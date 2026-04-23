@@ -1,0 +1,15 @@
+.DS_Store
+.idea/
+.vscode/
+
+# Language-agnostic common ignores; tighten once the stack is chosen.
+target/
+dist/
+build/
+node_modules/
+__pycache__/
+*.pyc
+.env
+.env.*
+!.env.example
+!.env.base
