@@ -1,0 +1,20 @@
+#!/bin/sh
+# Push the adk-go submodule branch before pushing the parent repo.
+# Prevents the parent from referencing a commit that does not exist on the remote.
+
+SUB=backend/internal/adk-upstream
+
+if [ -d "$SUB/.git" ]; then
+  branch=$(cd "$SUB" && git rev-parse --abbrev-ref HEAD 2>/dev/null)
+  if [ -z "$branch" ] || [ "$branch" = "HEAD" ]; then
+    exit 0
+  fi
+  ahead=$(cd "$SUB" && git rev-list --count "origin/$branch..$branch" 2>/dev/null)
+  if [ "$ahead" -gt 0 ] 2>/dev/null; then
+    echo "Pushing $SUB ($branch, $ahead commit(s) ahead)..."
+    if ! (cd "$SUB" && git push origin "$branch"); then
+      echo "ERROR: Failed to push $SUB. Aborting main push."
+      exit 1
+    fi
+  fi
+fi

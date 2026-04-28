@@ -1,0 +1,4 @@
+[submodule "backend/internal/adk-upstream"]
+	path = backend/internal/adk-upstream
+	url = https://github.com/lebeg/adk-go
+	branch = kodama
