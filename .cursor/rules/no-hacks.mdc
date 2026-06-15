@@ -1,0 +1,29 @@
+---
+description: Prefer proper architectural solutions over hacks, workarounds, and band-aids
+alwaysApply: true
+---
+
+# No Hacks — Fix the Root Cause
+
+When something doesn't work or doesn't fit the current architecture, **refactor the architecture** rather than adding a workaround.
+
+## Core Principles
+
+- **Root cause over symptom.** If a fix addresses only one narrow case and leaves the underlying problem intact — stop. Redesign the part that's actually broken.
+- **No special-case branches.** Don't add `if` guards or flags to patch over a design flaw.
+- **Propagate changes fully.** When a refactor touches an interface, update all callers.
+- **Ask before hacking.** If the proper fix looks too large, surface the trade-off rather than choosing the quick path silently.
+
+## Red Flags — Stop and Redesign
+
+- Boolean parameter to toggle behaviour for "just this one caller"
+- `try/catch` to silence an error that shouldn't happen
+- Duplicating code because "modifying the original is too risky"
+- Comments containing `HACK`, `FIXME`, `WORKAROUND`, `TODO: remove`
+- Casting to `any` to bypass the type system
+
+## When Scope Is Too Large
+
+1. Explain the architectural issue.
+2. Propose a plan with concrete steps.
+3. Get confirmation before proceeding.

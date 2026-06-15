@@ -1,0 +1,30 @@
+---
+description: Do not make changes beyond what the current task requires.
+alwaysApply: true
+---
+
+# Minimal Changes — Do Not Invent Work
+
+Change **only** what is directly necessary to complete the stated task.
+
+## Decision test
+
+> "If I remove this change, is the task still complete?"
+
+**Yes** → do not include it. **No** → include it.
+
+## Do not make
+
+- Rename variables "for clarity" when not part of the task
+- Reorder imports, struct fields, or file sections
+- Extract helpers "for the future" when used once
+- Replace a working construct with "more idiomatic" alternative
+- Add comments, type annotations, or logging unrelated to the task
+- Upgrade patterns in untouched code
+
+## Spotting nearby issues
+
+If you notice a genuine problem in adjacent code:
+1. Complete the current task first.
+2. Mention the issue after the response.
+3. Fix it only if the user asks.

@@ -1,0 +1,87 @@
+"""Listener app tasks (apps/listener/).
+
+uv run inv listener.run           # flutter run on connected device / macOS
+uv run inv listener.run --device=macos
+uv run inv listener.analyze       # flutter analyze
+uv run inv listener.test          # flutter test
+uv run inv listener.config-gen    # regenerate apps/listener/lib/generated/config.dart
+"""
+
+from pathlib import Path
+
+from invoke import task
+
+from tasks._utils import check_prerequisites, header, info, success
+
+MOBILE = Path(__file__).parent.parent / "apps" / "listener"
+FLUTTER = "flutter"
+
+
+@task
+def run(c, device=""):
+    """Run the listener Flutter app.
+
+    Usage:
+        uv run inv listener.run
+        uv run inv listener.run --device=macos
+    """
+    check_prerequisites(["flutter"])
+    config_gen(c)
+    header(c, "Launching listener app...")
+    with c.cd(str(MOBILE)):
+        d = f"-d {device}" if device else ""
+        c.run(f"{FLUTTER} run {d}", pty=True)
+
+
+@task
+def analyze(c):
+    """Run flutter analyze on the listener app."""
+    check_prerequisites(["flutter"])
+    header(c, "Analyzing listener app...")
+    with c.cd(str(MOBILE)):
+        c.run(f"{FLUTTER} analyze", pty=True, warn=True)
+    success(c, "Analyze done.")
+
+
+@task
+def test(c):
+    """Run flutter test on the listener app."""
+    check_prerequisites(["flutter"])
+    header(c, "Running listener app tests...")
+    with c.cd(str(MOBILE)):
+        c.run(f"{FLUTTER} test", pty=True)
+    success(c, "Flutter tests passed.")
+
+
+@task
+def config_gen(c):
+    """Generate mobile-listener/lib/generated/config.dart from the resolved config."""
+    from tasks._config import load_config
+    cfg = load_config()
+    _write_config(
+        app_dir=MOBILE,
+        lk_url=cfg.get("livekit", {}).get("url", "ws://localhost:7880"),
+        api_url=f"http://localhost:{cfg.get('http', {}).get('port', 8080)}",
+        bearer_token=cfg.get("auth", {}).get("listener_token", "dev-listener-token"),
+        dev_listener_id=cfg.get("dev_listener_id", ""),
+    )
+    info(c, f"  Written {MOBILE / 'lib' / 'generated' / 'config.dart'}")
+
+
+# ---------------------------------------------------------------------------
+
+def _write_config(app_dir: Path, lk_url: str, api_url: str, bearer_token: str, dev_listener_id: str):
+    gen_dir = app_dir / "lib" / "generated"
+    gen_dir.mkdir(parents=True, exist_ok=True)
+    dart_file = gen_dir / "config.dart"
+    dart_file.write_text(f"""\
+// GENERATED — do not edit by hand.
+// Re-generate with: uv run inv listener.config-gen
+
+class KodamaConfig {{
+  static const String livekitUrl = '{lk_url}';
+  static const String apiUrl = '{api_url}';
+  static const String bearerToken = '{bearer_token}';
+  static const String devListenerId = '{dev_listener_id}';
+}}
+""")

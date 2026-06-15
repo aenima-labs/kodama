@@ -1,0 +1,187 @@
+// Package config loads the structured YAML configuration.
+//
+// Merge order (later wins):
+//  1. config/base.yaml
+//  2. config/{KODAMA_ENV}.yaml   (default: local)
+//  3. config/secrets.yaml        (if present)
+//  4. Env-var overrides          KODAMA_SECTION__KEY -> section.key
+//
+// Additional env vars (not in YAML):
+//   KODAMA_WIKI_ROOT — path to wiki volume root (default: /wikis)
+//
+// See .cursor/rules/config-yaml.mdc for the full convention.
+package config
+
+import (
+	"fmt"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/spf13/viper"
+)
+
+// Config is the fully resolved configuration tree.
+type Config struct {
+	Env  string     `mapstructure:"env"`
+	HTTP HTTPConfig `mapstructure:"http"`
+	DB   DBConfig   `mapstructure:"database"`
+	NATS NATSConfig `mapstructure:"nats"`
+	LK   LKConfig   `mapstructure:"livekit"`
+
+	Ollama  OllamaConfig  `mapstructure:"ollama"`
+	Whisper WhisperConfig `mapstructure:"whisper"`
+	Piper   PiperConfig   `mapstructure:"piper"`
+	Storage StorageConfig `mapstructure:"storage"`
+	Log     LogConfig     `mapstructure:"log"`
+
+	Auth          AuthConfig `mapstructure:"auth"`
+	DevListenerID string     `mapstructure:"dev_listener_id"`
+	VAD           VADConfig  `mapstructure:"vad"`
+}
+
+// AuthConfig holds per-role static bearer tokens for local dev.
+// In production, replace with OIDC / proper auth infrastructure.
+type AuthConfig struct {
+	DonorToken    string `mapstructure:"donor_token"`
+	ListenerToken string `mapstructure:"listener_token"`
+}
+
+type HTTPConfig struct {
+	Port           int           `mapstructure:"port"`
+	ReadTimeoutS   int           `mapstructure:"read_timeout_s"`
+	WriteTimeoutS  int           `mapstructure:"write_timeout_s"`
+}
+
+func (h HTTPConfig) ReadTimeout() time.Duration  { return time.Duration(h.ReadTimeoutS) * time.Second }
+func (h HTTPConfig) WriteTimeout() time.Duration { return time.Duration(h.WriteTimeoutS) * time.Second }
+
+type DBConfig struct {
+	URL     string `mapstructure:"url"`
+	MaxOpen int    `mapstructure:"max_open"`
+	MaxIdle int    `mapstructure:"max_idle"`
+}
+
+type NATSConfig struct {
+	URL string `mapstructure:"url"`
+}
+
+type LKConfig struct {
+	URL       string `mapstructure:"url"`
+	PublicURL string `mapstructure:"public_url"` // URL returned to clients; defaults to URL if empty
+	APIKey    string `mapstructure:"api_key"`
+	APISecret string `mapstructure:"api_secret"`
+}
+
+// ClientURL returns the LiveKit URL to hand to clients.
+// Uses PublicURL when set (for Docker deployments where the internal URL differs from the external one).
+func (l LKConfig) ClientURL() string {
+	if l.PublicURL != "" {
+		return l.PublicURL
+	}
+	return l.URL
+}
+
+type OllamaConfig struct {
+	BaseURL    string `mapstructure:"base_url"`
+	Model      string `mapstructure:"model"`
+	EmbedModel string `mapstructure:"embed_model"`
+	TimeoutMS  int    `mapstructure:"timeout_ms"`
+}
+
+type WhisperConfig struct {
+	BaseURL  string `mapstructure:"base_url"`
+	Model    string `mapstructure:"model"`
+	Language string `mapstructure:"language"`
+}
+
+type PiperConfig struct {
+	BaseURL string `mapstructure:"base_url"`
+	Voice   string `mapstructure:"voice"`
+}
+
+type StorageConfig struct {
+	Endpoint    string `mapstructure:"endpoint"`
+	BucketMedia string `mapstructure:"bucket_media"`
+	AccessKey   string `mapstructure:"access_key"`
+	SecretKey   string `mapstructure:"secret_key"`
+}
+
+type LogConfig struct {
+	Level  string `mapstructure:"level"`
+	Format string `mapstructure:"format"`
+}
+
+// VADConfig controls energy-based voice activity detection in the agent-worker.
+type VADConfig struct {
+	// SpeechThreshold is the RMS amplitude (0–32767 scale) above which a 20ms
+	// frame is considered voiced. Increase to reduce false positives in noisy
+	// environments; decrease for quiet speakers.
+	SpeechThreshold float64 `mapstructure:"speech_threshold"`
+	// StartFrames is the number of consecutive voiced frames required to
+	// confirm that speech has started (20ms per frame → 3 = 60ms).
+	StartFrames int `mapstructure:"start_frames"`
+	// EndSilenceFrames is the number of consecutive silent frames required to
+	// confirm that speech has ended (20ms per frame → 30 = 600ms).
+	EndSilenceFrames int `mapstructure:"end_silence_frames"`
+	// PreRollFrames is the number of frames to include before the speech-start
+	// detection point, preserving audio that predates the VAD trigger.
+	PreRollFrames int `mapstructure:"pre_roll_frames"`
+}
+
+// WikiRoot returns the wiki volume root, falling back to /wikis.
+// This is read from KODAMA_WIKI_ROOT env var, not from YAML.
+func WikiRoot() string {
+	if v := os.Getenv("KODAMA_WIKI_ROOT"); v != "" {
+		return v
+	}
+	return "/wikis"
+}
+
+// Load merges config files and env-var overrides into a Config struct.
+// configDir is the path to the directory containing base.yaml, local.yaml, etc.
+// (typically the repo-root/config/ directory).
+func Load(configDir string) (*Config, error) {
+	v := viper.New()
+
+	env := os.Getenv("KODAMA_ENV")
+	if env == "" {
+		env = "local"
+	}
+
+	// 1. base.yaml
+	v.SetConfigName("base")
+	v.SetConfigType("yaml")
+	v.AddConfigPath(configDir)
+	if err := v.ReadInConfig(); err != nil {
+		return nil, fmt.Errorf("reading base.yaml: %w", err)
+	}
+
+	// 2. {env}.yaml
+	v.SetConfigName(env)
+	if err := v.MergeInConfig(); err != nil && !isNotFound(err) {
+		return nil, fmt.Errorf("merging %s.yaml: %w", env, err)
+	}
+
+	// 3. secrets.yaml (optional)
+	v.SetConfigName("secrets")
+	if err := v.MergeInConfig(); err != nil && !isNotFound(err) {
+		return nil, fmt.Errorf("merging secrets.yaml: %w", err)
+	}
+
+	// 4. Env-var overrides: KODAMA__DATABASE__URL -> database.url
+	v.SetEnvPrefix("KODAMA")
+	v.SetEnvKeyReplacer(strings.NewReplacer(".", "__"))
+	v.AutomaticEnv()
+
+	var cfg Config
+	if err := v.Unmarshal(&cfg); err != nil {
+		return nil, fmt.Errorf("unmarshalling config: %w", err)
+	}
+	return &cfg, nil
+}
+
+func isNotFound(err error) bool {
+	_, ok := err.(viper.ConfigFileNotFoundError)
+	return ok
+}

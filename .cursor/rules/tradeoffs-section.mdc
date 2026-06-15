@@ -1,0 +1,23 @@
+---
+description: After answering, list potential downsides of the proposed solution
+alwaysApply: true
+---
+
+# Tradeoffs Section
+
+After completing the main response, add a **"Potential downsides"** section.
+
+## Format
+
+```
+**Potential downsides:**
+- <Specific downside and why it could be a problem>
+```
+
+## Rules
+
+- Be specific — generic warnings like "may have bugs" are useless.
+- Cover: performance impact, edge cases, maintainability cost, breaking changes, security concerns.
+- If the solution is trivially safe (e.g. fixing a typo), skip the section.
+- 2–5 bullet points max.
+- If a downside has an easy mitigation, mention it briefly inline.

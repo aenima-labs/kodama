@@ -1,0 +1,444 @@
+openapi: "3.1.0"
+info:
+  title: Kodama REST API
+  version: "0.1.0"
+  description: |
+    REST endpoints served by cmd/api. All paths are prefixed /v1.
+    Authentication: Bearer token (Firebase ID token for account-level requests;
+    Kodama session token for presence-scoped requests).
+
+servers:
+  - url: https://api.kodama.app/v1
+    description: Production
+  - url: http://localhost:8080/v1
+    description: Local dev
+
+security:
+  - BearerAuth: []
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    UUID:
+      type: string
+      format: uuid
+
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:    { type: string }
+        message: { type: string }
+
+    # ---- Presence ----
+    PresenceInfo:
+      type: object
+      properties:
+        id:           { $ref: "#/components/schemas/UUID" }
+        display_name: { type: string }
+        lifecycle:
+          type: string
+          enum: [active, attenuating, retired]
+
+    # ---- Session token + LiveKit ----
+    SessionTokenResponse:
+      type: object
+      properties:
+        session_token:  { type: string }
+        livekit_token:  { type: string }
+        livekit_url:    { type: string }
+        session_id:     { $ref: "#/components/schemas/UUID" }
+        presence_id:    { $ref: "#/components/schemas/UUID" }
+        presence:       { $ref: "#/components/schemas/PresenceInfo" }
+
+    # ---- NFC tap ----
+    NfcTapRequest:
+      type: object
+      required: [sun_url]
+      properties:
+        sun_url:
+          type: string
+          description: Full SUN URL read from the NTAG 424 DNA tag.
+          example: "https://tap.kodama.app/?e=0102030405060708&m=AABBCC&c=DDEEFF00"
+
+    # ---- Upload ----
+    RequestUploadURLBody:
+      type: object
+      required: [presence_id, filename, mime_type, content_length, checksum_sha256]
+      properties:
+        presence_id:      { $ref: "#/components/schemas/UUID" }
+        filename:         { type: string }
+        mime_type:        { type: string }
+        content_length:   { type: integer, format: int64 }
+        checksum_sha256:  { type: string, description: "hex-encoded SHA-256" }
+
+    RequestUploadURLResponse:
+      type: object
+      properties:
+        media_id:     { $ref: "#/components/schemas/UUID" }
+        upload_url:   { type: string, description: "signed GCS resumable URL" }
+        tus_endpoint: { type: string }
+
+    # ---- Processing job ----
+    ProcessingJob:
+      type: object
+      properties:
+        job_id:     { $ref: "#/components/schemas/UUID" }
+        status:     { type: string, enum: [pending, running, done, failed, revoked] }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    # ---- Questionnaire ----
+    Question:
+      type: object
+      properties:
+        question_id: { type: string }
+        text:        { type: string }
+        answered:    { type: boolean }
+
+    Questionnaire:
+      type: object
+      properties:
+        questionnaire_id: { type: string }
+        title:            { type: string }
+        questions:
+          type: array
+          items: { $ref: "#/components/schemas/Question" }
+
+    # ---- Coverage ----
+    TopicCoverage:
+      type: object
+      properties:
+        topic:   { type: string }
+        density: { type: number, format: float, minimum: 0, maximum: 1 }
+
+    # ---- Consent ----
+    ConsentEventBody:
+      type: object
+      required: [tier, action]
+      properties:
+        media_id: { $ref: "#/components/schemas/UUID" }  # optional
+        tier:
+          type: string
+          enum: [standard, voice_clone, video_quote, minors_facing]
+        action:
+          type: string
+          enum: [grant, revoke]
+        note: { type: string }
+
+    # ---- Source pane ----
+    EvidenceTrail:
+      type: object
+      properties:
+        evidence_id:  { $ref: "#/components/schemas/UUID" }
+        media_id:     { $ref: "#/components/schemas/UUID" }
+        excerpt:      { type: string }
+        start_ms:     { type: integer, format: int64 }
+        end_ms:       { type: integer, format: int64 }
+        signed_url:   { type: string, description: "short-lived GCS signed URL" }
+        speaker:      { type: string }
+
+paths:
+
+  # ----------------------------------------------------------------
+  # AUTH
+  # ----------------------------------------------------------------
+  /auth/nfc-tap:
+    post:
+      summary: Verify NFC tap; open retrieval session
+      description: |
+        Accepts the SUN URL from an NTAG 424 DNA tap. Verifies MAC + counter,
+        resolves the presence, issues a Kodama session token and a LiveKit join token.
+      security:
+        - BearerAuth: []   # Firebase ID token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NfcTapRequest" }
+      responses:
+        "200":
+          description: Tap verified; session opened
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionTokenResponse" }
+        "401":
+          description: Invalid Firebase token
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "403":
+          description: Tag revoked or recipient not authorised for this presence
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422":
+          description: Bad SUN URL / MAC verification failure / counter replay
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /auth/session/refresh:
+    post:
+      summary: Refresh a Kodama session token
+      security:
+        - BearerAuth: []   # Existing Kodama session token
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  session_token: { type: string }
+
+  # ----------------------------------------------------------------
+  # DONATION
+  # ----------------------------------------------------------------
+  /donation/interview/start:
+    post:
+      summary: Start an AI-led interview session
+      security:
+        - BearerAuth: []   # Firebase ID token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [presence_id]
+              properties:
+                presence_id: { $ref: "#/components/schemas/UUID" }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  session_id:      { $ref: "#/components/schemas/UUID" }
+                  livekit_token:   { type: string }
+                  livekit_url:     { type: string }
+                  covered_topics:
+                    type: array
+                    items: { type: string }
+
+  /donation/interview/{session_id}/end:
+    post:
+      summary: End an interview session; enqueue processing
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: session_id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  job_id: { $ref: "#/components/schemas/UUID" }
+
+  /donation/coverage/{presence_id}:
+    get:
+      summary: Get topic coverage summary for a presence
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: presence_id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  topics:
+                    type: array
+                    items: { $ref: "#/components/schemas/TopicCoverage" }
+
+  /donation/upload/request:
+    post:
+      summary: Request a signed GCS upload URL
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RequestUploadURLBody" }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RequestUploadURLResponse" }
+
+  /donation/upload/{media_id}/confirm:
+    post:
+      summary: Confirm a completed upload; enqueue processing
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: media_id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  job_id: { $ref: "#/components/schemas/UUID" }
+
+  /donation/questionnaires/{presence_id}:
+    get:
+      summary: List questionnaires for a presence
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: presence_id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  questionnaires:
+                    type: array
+                    items: { $ref: "#/components/schemas/Questionnaire" }
+
+  /donation/questionnaires/{presence_id}/answer:
+    post:
+      summary: Submit one questionnaire answer
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: presence_id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [questionnaire_id, question_id]
+              properties:
+                questionnaire_id: { type: string }
+                question_id:      { type: string }
+                answer_text:      { type: string }
+                voice_memo_id:    { $ref: "#/components/schemas/UUID" }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+
+  # ----------------------------------------------------------------
+  # CONSENT
+  # ----------------------------------------------------------------
+  /consent/{presence_id}:
+    get:
+      summary: Get effective consent state for a presence (or one media item)
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: presence_id
+          required: true
+          schema: { type: string, format: uuid }
+        - in: query
+          name: media_id
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tier_grants:
+                    type: object
+                    additionalProperties: { type: boolean }
+
+    post:
+      summary: Record a consent event (grant or revoke)
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: presence_id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ConsentEventBody" }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  event_id: { $ref: "#/components/schemas/UUID" }
+
+  # ----------------------------------------------------------------
+  # SOURCE PANE (retrieval surface)
+  # ----------------------------------------------------------------
+  /retrieval/evidence/{evidence_id}:
+    get:
+      summary: Get full evidence trail for a cited chunk (source pane)
+      security:
+        - BearerAuth: []   # Kodama session token
+      parameters:
+        - in: path
+          name: evidence_id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EvidenceTrail" }
+
+  # ----------------------------------------------------------------
+  # PROCESSING JOBS
+  # ----------------------------------------------------------------
+  /jobs/{job_id}:
+    get:
+      summary: Poll a processing job
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: job_id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProcessingJob" }

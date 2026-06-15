@@ -1,0 +1,26 @@
+---
+description: Avoid shared in-memory state in Go services. Use NATS or Postgres for coordination.
+alwaysApply: false
+globs: "backend/**/*.go"
+---
+
+# No In-Memory Shared State
+
+For the prototype, the agent worker runs as a single process. In-memory state is acceptable in that context, but **design as if a second process might exist**:
+
+- Per-session state (transcript, working memory) lives in the session — acceptable in-memory per goroutine while the session is active.
+- Cross-session coordination (rate limiting, session registry) must go through NATS or Postgres, not a shared `sync.Map`.
+- Anything that must survive a process restart goes into Postgres.
+
+## Decision Test
+
+> "If a second agent-worker pod starts and never sees this data, does the system still work correctly?"
+
+**Yes** → in-memory is fine for the current scope.
+**No** → use NATS KV or Postgres.
+
+## Acceptable in-memory
+
+- Per-session semantic cache (Fast Talker FAISS slice) — tied to one goroutine, discarded at session end.
+- Read-only registries initialised at startup (tool registry, model config).
+- Per-connection WebSocket / LiveKit state.

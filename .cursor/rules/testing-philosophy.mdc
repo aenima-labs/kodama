@@ -1,0 +1,26 @@
+---
+description: Testing philosophy — test behavior from business requirements, design code for testability.
+alwaysApply: false
+---
+
+# Testing Philosophy
+
+Tests are **specifications of behavior**, not mirrors of implementation.
+
+## Core Principles
+
+1. **Write tests from the business requirement, not from the code.** If you can only understand what a function should do by reading its implementation, ask what the requirement is first.
+2. **Test observable outcomes** — return values, DB state, error types. Not internal call sequences.
+3. **Hard-to-write test = design problem.** Difficulty is a signal: extract pure functions, inject dependencies, narrow interfaces. Do not add mocks to work around bad design.
+4. **Derive test cases from requirements**, not from `if/else` branches.
+
+## For AI-assisted testing
+
+- **Never change a test to make it pass.** If a test fails, fix the code.
+- **Never write test and implementation at the same time.** Tests first (red), then code (green).
+
+## Anti-patterns
+
+- Mirror test: asserts that code calls method X — breaks on refactor, proves nothing
+- Mock-heavy test: 10+ mocks for one function — fix the design
+- Assertion-free test: calls a function without asserting the outcome

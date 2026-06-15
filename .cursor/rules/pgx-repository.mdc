@@ -1,0 +1,61 @@
+---
+description: pgx v5 repository patterns — scanning, transactions, pool creation. Use when writing Go repository code that queries PostgreSQL.
+alwaysApply: false
+globs: "backend/**/*.go"
+---
+
+# pgx Repository Patterns
+
+Use **pgx v5** (`*pgxpool.Pool`) for all Postgres access.
+
+## Query + Collect Pattern
+
+```go
+// ✅ Step 1: discard error from Query (pgx v5 always returns non-nil Rows)
+rows, _ := pool.Query(ctx, `SELECT id, content_text FROM evidence_chunks WHERE presence_id = $1`, presenceID)
+
+// ✅ Step 2: collect
+chunks, err := pgx.CollectRows(rows, pgx.RowToAddrOfStructByNameLax[model.EvidenceChunk])
+
+// ✅ Step 3: ALWAYS wrap the collect error
+if err != nil {
+    return nil, fmt.Errorf("listing chunks for presence %s: %w", presenceID, err)
+}
+return chunks, nil
+
+// ❌ Direct return — loses error context
+return pgx.CollectRows(rows, pgx.RowToAddrOfStructByNameLax[model.EvidenceChunk])
+```
+
+Use `pgx.CollectOneRow` for single-row queries; check `errors.Is(err, pgx.ErrNoRows)` before the general error check.
+
+## Struct Tags
+
+Every scanned field needs a `db:"column_name"` tag:
+
+```go
+type EvidenceChunk struct {
+    ID          string  `json:"id" db:"id"`
+    ContentText string  `json:"content_text" db:"content_text"`
+    PresenceID  string  `json:"presence_id" db:"presence_id"`
+}
+```
+
+## Scalar Queries
+
+```go
+// ✅ For single values, use QueryRow.Scan directly
+var count int
+err := pool.QueryRow(ctx, `SELECT count(*) FROM evidence_chunks WHERE presence_id = $1`, id).Scan(&count)
+```
+
+## Transactions
+
+Use a `WithTx` helper instead of manual Begin/Rollback/Commit:
+
+```go
+err := pgxutil.WithTx(ctx, pool, func(tx pgx.Tx) error {
+    // tx.Query / tx.Exec inside
+    return nil
+})
+```

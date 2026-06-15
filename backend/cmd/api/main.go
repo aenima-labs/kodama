@@ -1,0 +1,223 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"syscall"
+	"time"
+
+	"github.com/aenimalabs/kodama/internal/config"
+	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/google/uuid"
+	"github.com/livekit/protocol/auth"
+	"github.com/nats-io/nats.go"
+)
+
+func main() {
+	if err := run(context.Background()); err != nil {
+		fmt.Fprintf(os.Stderr, "fatal: %s\n", err)
+		os.Exit(1)
+	}
+}
+
+func run(ctx context.Context) error {
+	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	// Config
+	_, thisFile, _, _ := runtime.Caller(0)
+	repoRoot := filepath.Join(filepath.Dir(thisFile), "..", "..", "..")
+	configDir := filepath.Join(repoRoot, "config")
+	if d := os.Getenv("KODAMA_CONFIG_DIR"); d != "" {
+		configDir = d
+	}
+
+	cfg, err := config.Load(configDir)
+	if err != nil {
+		return fmt.Errorf("loading config: %w", err)
+	}
+
+	slog.SetDefault(config.NewLogger(cfg.Log))
+	slog.Info("logging configured", "level", cfg.Log.Level, "format", cfg.Log.Format)
+
+	// Database (for slug resolution)
+	pool, err := data.NewPool(ctx, cfg.DB.URL)
+	if err != nil {
+		return fmt.Errorf("db connect: %w", err)
+	}
+	defer pool.Close()
+	presenceRepo := data.NewPresenceRepo(pool)
+
+	// NATS
+	nc, err := nats.Connect(cfg.NATS.URL)
+	if err != nil {
+		return fmt.Errorf("nats connect: %w", err)
+	}
+	defer nc.Drain()
+
+	mux := http.NewServeMux()
+
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"status":"ok"}`))
+	})
+
+	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"status":"ok"}`))
+	})
+
+	// roleFromToken maps a bearer token to a role string ("donor" or "listener").
+	// Returns ("", false) when the token is unknown.
+	roleFromToken := func(token string) (string, bool) {
+		switch token {
+		case cfg.Auth.DonorToken:
+			return "donor", true
+		case cfg.Auth.ListenerToken:
+			return "listener", true
+		default:
+			return "", false
+		}
+	}
+
+	// POST /v1/sessions — create a session and return a LiveKit join token.
+	// Role is derived from the Authorization: Bearer <token> header.
+	// Body: {presence_slug, identity} — no mode field on the wire.
+	mux.HandleFunc("POST /v1/sessions", func(w http.ResponseWriter, r *http.Request) {
+		// --- Auth ---
+		authHeader := r.Header.Get("Authorization")
+		const prefix = "Bearer "
+		if len(authHeader) <= len(prefix) || authHeader[:len(prefix)] != prefix {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		bearerToken := authHeader[len(prefix):]
+		role, ok := roleFromToken(bearerToken)
+		if !ok {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+
+		var req struct {
+			// presence_id is treated as a slug (e.g. "donor-elias") for backward compat.
+			// presence_slug takes precedence if provided.
+			PresenceID   string `json:"presence_id"`
+			PresenceSlug string `json:"presence_slug"`
+			Identity     string `json:"identity"` // listener device UUID
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "bad request: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+
+		// Determine slug
+		slug := req.PresenceSlug
+		if slug == "" {
+			slug = req.PresenceID // treat presence_id as slug for backward compat
+		}
+		if slug == "" {
+			http.Error(w, "presence_slug or presence_id required", http.StatusBadRequest)
+			return
+		}
+
+		// Resolve slug → UUID
+		presenceID, err := presenceRepo.ResolveSlug(r.Context(), slug)
+		if err != nil {
+			http.Error(w, fmt.Sprintf("unknown presence slug: %s", slug), http.StatusNotFound)
+			return
+		}
+
+		listenerID := req.Identity
+		if listenerID == "" {
+			listenerID = "anonymous-" + uuid.NewString()[:8]
+		}
+
+		sessionID := uuid.NewString()
+		roomName := "session-" + sessionID
+
+		token, err := issueJoinToken(cfg.LK.APIKey, cfg.LK.APISecret, roomName, listenerID)
+		if err != nil {
+			slog.Error("failed to issue livekit token", "err", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+
+		slog.Info("session created",
+			"session_id", sessionID,
+			"room", roomName,
+			"role", role,
+			"listener_id", listenerID,
+			"presence_id", presenceID,
+			"slug", slug,
+		)
+
+		// Store session row in DB
+		_, _ = pool.Exec(r.Context(),
+			`INSERT INTO sessions (id, presence_id, livekit_room, listener_id)
+			 VALUES ($1, $2, $3, $4)
+			 ON CONFLICT (id) DO NOTHING`,
+			sessionID, presenceID, roomName, listenerID,
+		)
+
+		// Notify agent-worker — includes role so the worker picks the right prompt.
+		startPayload, _ := json.Marshal(map[string]string{
+			"session_id":    sessionID,
+			"room":          roomName,
+			"presence_id":   presenceID,
+			"presence_slug": slug,
+			"listener_id":   listenerID,
+			"role":          role,
+		})
+		if err := nc.Publish("sessions.start", startPayload); err != nil {
+			slog.Warn("failed to publish sessions.start", "err", err)
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]string{
+			"session_id":    sessionID,
+			"livekit_token": token,
+			"livekit_url":   cfg.LK.ClientURL(),
+		})
+	})
+
+	addr := fmt.Sprintf(":%d", cfg.HTTP.Port)
+	srv := &http.Server{
+		Addr:         addr,
+		Handler:      mux,
+		ReadTimeout:  cfg.HTTP.ReadTimeout(),
+		WriteTimeout: cfg.HTTP.WriteTimeout(),
+	}
+
+	go func() {
+		slog.Info("api server starting", "addr", addr)
+		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			slog.Error("api server error", "err", err)
+		}
+	}()
+
+	<-ctx.Done()
+	slog.Info("api server shutting down")
+
+	shutCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return srv.Shutdown(shutCtx)
+}
+
+func issueJoinToken(apiKey, apiSecret, room, identity string) (string, error) {
+	at := auth.NewAccessToken(apiKey, apiSecret)
+	grant := &auth.VideoGrant{
+		RoomJoin: true,
+		Room:     room,
+	}
+	at.SetVideoGrant(grant).
+		SetIdentity(identity).
+		SetValidFor(1 * time.Hour)
+	return at.ToJWT()
+}

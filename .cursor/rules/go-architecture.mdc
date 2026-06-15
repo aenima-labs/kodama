@@ -1,0 +1,117 @@
+---
+description: Go service architecture — composition root, dependency wiring, layer discipline, interface design, package organisation, goroutine lifecycle.
+alwaysApply: true
+---
+
+# Go Architecture
+
+## 1. Composition Root — Thin Main
+
+```go
+// ✅
+func main() {
+    if err := run(context.Background(), os.Args); err != nil {
+        fmt.Fprintf(os.Stderr, "%s\n", err)
+        os.Exit(1)
+    }
+}
+
+func run(ctx context.Context, args []string) error {
+    ctx, cancel := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
+    defer cancel()
+    // load config, wire deps, start server, handle shutdown
+}
+
+// ❌
+func main() {
+    runServer() // log.Fatalf inside, untestable
+}
+```
+
+Rules:
+- `main()` calls `run(ctx, args)` and exits on error. Nothing else.
+- `run()` returns `error` — never `log.Fatalf` or `os.Exit` inside.
+- No business types in `package main` — move to `internal/`.
+- Signal handling and graceful shutdown live in `run()`.
+
+## 2. Dependency Wiring
+
+All dependencies created in `run()` and passed via constructors.
+
+```go
+// ✅
+func run(ctx context.Context, args []string) error {
+    cfg := config.Load()
+    pool := database.Connect(ctx, cfg.Database.URL)
+    repo := repository.New(pool)
+    svc := service.New(repo, ...)
+    srv := handler.New(handler.Deps{...})
+}
+
+// ❌ — NewRouter creates services internally
+func NewRouter(cfg *config.Config) {
+    svc := service.New(cfg) // wrong: creating deps inside
+}
+```
+
+Rules:
+- No DI containers (dig, wire). No `func init`. No package-level mutable vars.
+- If arg list grows past ~8, use a deps struct.
+
+## 3. Layer Discipline
+
+```
+handler  →  service  →  repository  →  database
+                \→  external clients (ollama, livekit, whisper, piper)
+```
+
+- **Handler:** parses request, calls service, formats response. Never runs raw SQL.
+- **Service:** orchestrates business operations. Depends on repository interfaces.
+- **Repository:** CRUD against database. Returns domain types.
+
+## 4. Interface Design
+
+- **Accept interfaces, return structs.**
+- **Consumer defines the interface** in the consumer package (not the producer).
+- **1–5 methods per interface.** If you need more, the consumer is doing too much.
+
+```go
+// ✅ — handler defines what it needs
+type evidenceSearcher interface {
+    Search(ctx context.Context, presenceID, query string, k int) ([]Evidence, error)
+}
+
+// ❌ — depends on the 20-method full interface
+type agentHandler struct {
+    rt FullRetrievalService // uses only 1 of 20 methods
+}
+```
+
+## 5. Goroutine Lifecycle
+
+Never start a goroutine without knowing how it stops.
+
+```go
+// ✅ — errgroup with context
+g, ctx := errgroup.WithContext(ctx)
+g.Go(func() error { return worker.Run(ctx) })
+g.Go(func() error {
+    <-ctx.Done()
+    return srv.Shutdown(context.Background())
+})
+return g.Wait()
+
+// ❌ — fire-and-forget
+go doSomethingForever()
+```
+
+Rules:
+- Use `errgroup.Group` for groups that live and die together.
+- Every goroutine must check `ctx.Done()` in loops.
+- Background side effects (logging, metrics) use a bounded worker pool, never bare `go func()`.
+
+## 6. Observability
+
+- **Logging:** `slog` with structured fields. Pass loggers via DI, not `slog.Default()`.
+- **Log levels:** `error` for failures, `warn` for degraded state, `info` for state transitions. No happy-path `info` logging at scale.
+- **Tracing:** OpenTelemetry context propagation through `context.Context`.

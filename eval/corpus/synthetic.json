@@ -1,0 +1,113 @@
+{
+  "donors": [
+    {
+      "id": "donor-elias",
+      "name": "Elias Karvonen",
+      "language": "en",
+      "chunks": [
+        {
+          "id": "chunk-001",
+          "text": "I worked at the Finnish State Railways for thirty-four years, starting in 1967 as a locomotive fireman.",
+          "start_ms": 0,
+          "end_ms": 8200,
+          "speaker": "Elias"
+        },
+        {
+          "id": "chunk-002",
+          "text": "My wife Aino and I met at a dance in Tampere in 1972. She was the best dancer in the room.",
+          "start_ms": 8200,
+          "end_ms": 15400,
+          "speaker": "Elias"
+        },
+        {
+          "id": "chunk-003",
+          "text": "I believe strongly that honesty is more important than comfort. My father taught me that.",
+          "start_ms": 15400,
+          "end_ms": 21000,
+          "speaker": "Elias"
+        },
+        {
+          "id": "chunk-004",
+          "text": "We spent every summer at the cottage on Lake Pyhäjärvi from 1980 to 2005.",
+          "start_ms": 21000,
+          "end_ms": 27500,
+          "speaker": "Elias"
+        }
+      ],
+      "questions": [
+        {
+          "id": "q-001",
+          "question": "Where did Elias work?",
+          "expected_evidence_ids": ["chunk-001"],
+          "expected_answer_contains": ["railway", "railroad", "Finnish State Railways"]
+        },
+        {
+          "id": "q-002",
+          "question": "How did Elias meet his wife?",
+          "expected_evidence_ids": ["chunk-002"],
+          "expected_answer_contains": ["Aino", "dance", "Tampere"]
+        },
+        {
+          "id": "q-003",
+          "question": "What did Elias think about the moon landing?",
+          "expected_evidence_ids": [],
+          "expected_abstain": true
+        },
+        {
+          "id": "q-004",
+          "question": "What are Elias's values?",
+          "expected_evidence_ids": ["chunk-003"],
+          "expected_answer_contains": ["honesty"]
+        }
+      ]
+    },
+    {
+      "id": "donor-marta",
+      "name": "Marta García Ruiz",
+      "language": "es",
+      "chunks": [
+        {
+          "id": "chunk-m001",
+          "text": "Trabajé como profesora de matemáticas en Sevilla durante veintiocho años.",
+          "start_ms": 0,
+          "end_ms": 7000,
+          "speaker": "Marta"
+        },
+        {
+          "id": "chunk-m002",
+          "text": "Mi madre siempre decía que el secreto de la felicidad era encontrar trabajo que amases.",
+          "start_ms": 7000,
+          "end_ms": 13500,
+          "speaker": "Marta"
+        },
+        {
+          "id": "chunk-m003",
+          "text": "Tuve tres hijos, Luis, Carmen y Elena. Luis vive ahora en Buenos Aires.",
+          "start_ms": 13500,
+          "end_ms": 20000,
+          "speaker": "Marta"
+        }
+      ],
+      "questions": [
+        {
+          "id": "q-m001",
+          "question": "¿A qué se dedicaba Marta?",
+          "expected_evidence_ids": ["chunk-m001"],
+          "expected_answer_contains": ["profesora", "matemáticas", "Sevilla"]
+        },
+        {
+          "id": "q-m002",
+          "question": "¿Cuántos hijos tiene Marta?",
+          "expected_evidence_ids": ["chunk-m003"],
+          "expected_answer_contains": ["tres", "Luis", "Carmen", "Elena"]
+        },
+        {
+          "id": "q-m003",
+          "question": "¿Cuál era su color favorito?",
+          "expected_evidence_ids": [],
+          "expected_abstain": true
+        }
+      ]
+    }
+  ]
+}

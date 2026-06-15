@@ -1,0 +1,15 @@
+name: aenima_brand
+description: "Aenima Labs shared design system — brand tokens, typography, effects, and components."
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.9.2
+
+dependencies:
+  flutter:
+    sdk: flutter
+  google_fonts: ^6.2.1
+
+flutter:
+  uses-material-design: true

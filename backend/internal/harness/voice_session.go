@@ -1,0 +1,298 @@
+package harness
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"google.golang.org/genai"
+
+	adkagent "google.golang.org/adk/agent"
+
+	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/internal/harness/provenance"
+	"github.com/aenimalabs/kodama/internal/harness/tools"
+	kodamalivekit "github.com/aenimalabs/kodama/internal/livekit"
+	"github.com/aenimalabs/kodama/internal/model/piper"
+	"github.com/aenimalabs/kodama/internal/model/whisper"
+	"github.com/aenimalabs/kodama/internal/queue"
+	"github.com/nats-io/nats.go/jetstream"
+
+	lksdk "github.com/livekit/server-sdk-go/v2"
+)
+
+const (
+	whisperTimeout = 15 * time.Second
+	runnerTimeout  = 60 * time.Second
+	piperTimeout   = 15 * time.Second
+)
+
+// VoiceSessionDeps holds the external services for the voice session.
+type VoiceSessionDeps struct {
+	Room      *lksdk.Room
+	AudioCh   <-chan []byte    // receives WAV frames from the LiveKit data channel / RTP track
+	Whisper   *whisper.Client
+	Piper     *piper.Client
+	Handler   *SessionHandler
+	JS        jetstream.JetStream
+	AudioMute func(bool) // called with true while agent is speaking, false when done
+}
+
+// VoiceSession manages one end-to-end voice interaction session.
+//
+// Audio flow (prototype):
+//
+//	Flutter mic → LiveKit RTP track → decoded + resampled PCM → VAD → audioCh →
+//	Whisper STT → adk-go agent (wiki tools + recall tools) → Piper TTS →
+//	LiveKit data channel tts.audio → Flutter speaker
+type VoiceSession struct {
+	deps       VoiceSessionDeps
+	sessionID  string
+	presenceID string
+	listenerID string
+	role       string // "donor" or "listener"
+}
+
+// NewVoiceSession creates a VoiceSession.
+func NewVoiceSession(sessionID, presenceID, listenerID, role string, deps VoiceSessionDeps) *VoiceSession {
+	return &VoiceSession{
+		deps:       deps,
+		sessionID:  sessionID,
+		presenceID: presenceID,
+		listenerID: listenerID,
+		role:       role,
+	}
+}
+
+// Run blocks until the session ends or ctx is cancelled.
+// For listener sessions it also publishes a wiki.maintain.session message on exit.
+func (vs *VoiceSession) Run(ctx context.Context) error {
+	vs.publishAgentState("listening")
+	prov := &provenance.State{}
+	for {
+		select {
+		case <-ctx.Done():
+			vs.maybePublishMaintainJob(context.Background())
+			return nil
+		case audioFrame, ok := <-vs.deps.AudioCh:
+			if !ok {
+				vs.maybePublishMaintainJob(context.Background())
+				return nil
+			}
+			if err := vs.processTurn(ctx, audioFrame, prov); err != nil {
+				slog.Error("turn processing error", "session", vs.sessionID, "err", err)
+			}
+		}
+	}
+}
+
+// processTurn runs one complete utterance through STT → agent → TTS.
+// It always publishes "listening" on exit, even on error, so the client never stays stuck.
+func (vs *VoiceSession) processTurn(ctx context.Context, audioFrame []byte, prov *provenance.State) error {
+	prov.Reset()
+	// Always return to listening state when the turn finishes, even on error.
+	defer vs.publishAgentState("listening")
+	vs.publishAgentState("thinking")
+
+	// 1. STT — 15 s timeout
+	sttCtx, cancelSTT := context.WithTimeout(ctx, whisperTimeout)
+	text, err := vs.deps.Whisper.Transcribe(sttCtx, audioFrame, "audio.wav")
+	cancelSTT()
+	if err != nil {
+		vs.publishAgentError(fmt.Sprintf("Transcription failed: %s", err))
+		return fmt.Errorf("transcription: %w", err)
+	}
+	text = cleanText(text)
+	if text == "" {
+		return nil
+	}
+	slog.Info("transcribed", "session", vs.sessionID, "text", text)
+
+	// 2. Log listener utterance (embedding=NULL, queued asynchronously)
+	vs.saveAndPublishEmbed(ctx, data.Turn{
+		SessionID:   vs.sessionID,
+		PresenceID:  vs.presenceID,
+		ListenerID:  vs.listenerID,
+		Mode:        "interaction",
+		Role:        "listener",
+		ContentText: text,
+	})
+
+	// 3. Inject session context so tools can access presence/listener/embedder
+	sc := vs.deps.Handler.BuildSessionContext(vs.presenceID, vs.listenerID)
+
+	// 4. Agent — 60 s timeout; pick runner based on role
+	runCtx, cancelRun := context.WithTimeout(ctx, runnerTimeout)
+	agentCtx := tools.WithSessionContext(runCtx, sc)
+	userContent := genai.NewContentFromText(text, genai.RoleUser)
+	var replyBuf bytes.Buffer
+
+	for event, err := range vs.deps.Handler.RunnerForRole(vs.role).Run(agentCtx,
+		"recipient", vs.sessionID,
+		userContent, adkagent.RunConfig{},
+	) {
+		if err != nil {
+			slog.Error("runner event error", "err", err)
+			continue
+		}
+		if event == nil || event.Content == nil {
+			continue
+		}
+		for _, part := range event.Content.Parts {
+			if part == nil {
+				continue
+			}
+			if part.FunctionCall != nil {
+				switch part.FunctionCall.Name {
+				case "cite":
+					if path, _ := part.FunctionCall.Args["path"].(string); path != "" {
+						prov.RecordCite(path)
+					}
+				case "show_on_screen":
+					vs.sendRevealCard(part.FunctionCall.Args)
+				}
+			}
+			if part.Text != "" {
+				if err := prov.RecordToken(part.Text); err != nil {
+					slog.Warn("provenance violation", "token", part.Text[:min(len(part.Text), 40)])
+					continue
+				}
+				replyBuf.WriteString(part.Text)
+			}
+		}
+	}
+	cancelRun()
+
+	replyText := replyBuf.String()
+	if replyText == "" {
+		return nil
+	}
+
+	slog.Info("agent reply",
+		"session", vs.sessionID,
+		"cited", prov.HasCitation(),
+		"reply", replyText[:min(len(replyText), 80)],
+	)
+
+	// 5. Log agent reply
+	vs.saveAndPublishEmbed(ctx, data.Turn{
+		SessionID:   vs.sessionID,
+		PresenceID:  vs.presenceID,
+		ListenerID:  vs.listenerID,
+		Mode:        "interaction",
+		Role:        "agent",
+		ContentText: replyText,
+	})
+
+	// 6. TTS — 15 s timeout; mute VAD capture while agent speaks
+	if vs.deps.AudioMute != nil {
+		vs.deps.AudioMute(true)
+	}
+	vs.publishAgentState("speaking")
+
+	ttsCtx, cancelTTS := context.WithTimeout(ctx, piperTimeout)
+	audioOut, err := vs.deps.Piper.Synthesize(ttsCtx, replyText)
+	cancelTTS()
+	if err != nil {
+		slog.Error("tts synthesis failed", "err", err)
+		vs.publishAgentError("TTS synthesis failed")
+		if vs.deps.AudioMute != nil {
+			vs.deps.AudioMute(false)
+		}
+		return nil
+	}
+
+	// 7. Send synthesised WAV to Flutter via data channel (topic="tts.audio").
+	// TODO(phase2): Replace with outbound RTP track once audio codec package is in place.
+	ttsPacket := &lksdk.UserDataPacket{
+		Topic:   "tts.audio",
+		Payload: audioOut,
+	}
+	if err := vs.deps.Room.LocalParticipant.PublishDataPacket(
+		ttsPacket,
+		lksdk.WithDataPublishReliable(true),
+	); err != nil {
+		slog.Warn("failed to publish tts audio", "err", err)
+	} else {
+		slog.Info("tts audio sent to client", "session", vs.sessionID, "wav_bytes", len(audioOut))
+	}
+
+	if vs.deps.AudioMute != nil {
+		vs.deps.AudioMute(false)
+	}
+	return nil
+}
+
+// saveAndPublishEmbed saves a turn to the DB and publishes an embed job.
+// It is fire-and-forget — called without blocking the audio loop.
+func (vs *VoiceSession) saveAndPublishEmbed(ctx context.Context, t data.Turn) {
+	if vs.deps.Handler.conversations == nil {
+		return
+	}
+	id, err := vs.deps.Handler.conversations.Save(ctx, t)
+	if err != nil {
+		slog.Warn("failed to save conversation turn", "err", err)
+		return
+	}
+	if vs.deps.JS != nil {
+		if err := queue.PublishEmbed(ctx, vs.deps.JS, queue.EmbedConvSubject, id); err != nil {
+			slog.Warn("failed to publish embed job", "id", id, "err", err)
+		}
+	}
+}
+
+// maybePublishMaintainJob sends a wiki.maintain.session message after session end,
+// but only for listener sessions. Donor sessions do not yet produce wiki content.
+func (vs *VoiceSession) maybePublishMaintainJob(ctx context.Context) {
+	if vs.role == "donor" {
+		return
+	}
+	if vs.deps.JS == nil {
+		return
+	}
+	if err := queue.PublishMaintain(ctx, vs.deps.JS, vs.sessionID); err != nil {
+		slog.Warn("failed to publish wiki maintain job", "session", vs.sessionID, "err", err)
+	}
+}
+
+func (vs *VoiceSession) publishAgentState(state string) {
+	payload, _ := json.Marshal(map[string]string{
+		"type":  "agent.state",
+		"state": state,
+	})
+	kodamalivekit.PublishDataMessage(vs.deps.Room, payload)
+}
+
+// publishAgentError sends a transient error notification to the client.
+// The state machine is not changed — the deferred "listening" handles reset.
+func (vs *VoiceSession) publishAgentError(msg string) {
+	payload, _ := json.Marshal(map[string]string{
+		"type":    "agent.error",
+		"message": msg,
+	})
+	kodamalivekit.PublishDataMessage(vs.deps.Room, payload)
+}
+
+func (vs *VoiceSession) sendRevealCard(args map[string]any) {
+	path, _ := args["path"].(string)
+	caption, _ := args["caption"].(string)
+	payload, _ := json.Marshal(map[string]string{
+		"type":    "reveal.transcript_clip",
+		"path":    path,
+		"caption": caption,
+	})
+	kodamalivekit.PublishDataMessage(vs.deps.Room, payload)
+}
+
+func cleanText(s string) string {
+	for len(s) > 0 && (s[0] == ' ' || s[0] == '\n' || s[0] == '\t') {
+		s = s[1:]
+	}
+	for len(s) > 0 && (s[len(s)-1] == ' ' || s[len(s)-1] == '\n' || s[len(s)-1] == '\t') {
+		s = s[:len(s)-1]
+	}
+	return s
+}

@@ -1,0 +1,42 @@
+---
+description: Project conventions for the aenima monorepo
+alwaysApply: true
+---
+
+# Project Conventions
+
+## Task runner
+
+- This project uses **pyinvoke** managed by **uv**. Always run tasks with `uv run inv <namespace>.<task>`.
+- **No Makefile** anywhere in the repo. If you need a new automation, write an invoke task.
+- Tasks are grouped by namespace: `dev.*`, `backend.*`, `mobile.*`, `infra.*`, `corpus.*`, `llm.*`.
+- Run from the **repo root**, not from subdirectories.
+
+```bash
+# Correct
+uv run inv dev.up
+uv run inv backend.test
+uv run inv mobile.run
+uv run inv corpus.seed
+uv run inv llm.pull --model=gemma3:4b
+
+# Wrong — never run tools directly
+docker compose up
+go test ./...
+flutter run
+make build
+```
+
+## Infrastructure changes
+
+- All docker service changes go through `infra.*` or `dev.*` tasks.
+- Direct `docker compose` commands are acceptable for one-off debugging but not for automation.
+
+## Scope
+
+This is a **local-first prototype**. Out of scope until explicitly added:
+- Cloud deployment (GCP / GKE / Terraform / Helm)
+- NFC authentication
+- Presence / access control
+- Voice cloning
+- Firebase / Identity Platform

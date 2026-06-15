@@ -1,0 +1,47 @@
+import 'package:flutter/material.dart';
+
+/// Raw Aenima Labs brand colors extracted from the Brand Visual Identity deck
+/// (2026-06-11_Aenima_Brand_VisualIdentity_v4.pptx, slide 11).
+///
+/// These are private primitives. UI code must never reference this class
+/// directly — use [AenimaColors] semantic tokens instead.
+abstract final class BrandPalette {
+  // ---- Named palette -------------------------------------------------------
+
+  static const deepNavy = Color(0xFF1A1A2E);
+  static const charcoal = Color(0xFF2D2D3F);
+  static const nordicSage = Color(0xFF6B8F8E);
+  static const sageLight = Color(0xFFB8D4CC);
+  static const warmCopper = Color(0xFFC9956B);
+  static const warmWhite = Color(0xFFF5F3EF);
+  static const lightGray = Color(0xFFE8E6E1);
+
+  // ---- Semantic states -----------------------------------------------------
+
+  static const error = Color(0xFFE05555);
+  static const success = Color(0xFF4BB34B);
+  static const warning = Color(0xFFFFA000);
+
+  // ---- On-dark alpha ramps (white on navy) ---------------------------------
+
+  static Color get onDark88 => Colors.white.withValues(alpha: 0.88);
+  static Color get onDark65 => Colors.white.withValues(alpha: 0.65);
+  static Color get onDark40 => Colors.white.withValues(alpha: 0.40);
+  static Color get onDark24 => Colors.white.withValues(alpha: 0.24);
+  static Color get onDark12 => Colors.white.withValues(alpha: 0.12);
+  static Color get onDark06 => Colors.white.withValues(alpha: 0.06);
+
+  // ---- On-light alpha ramps (navy on white) --------------------------------
+
+  static Color get onLight88 => deepNavy.withValues(alpha: 0.88);
+  static Color get onLight65 => deepNavy.withValues(alpha: 0.65);
+  static Color get onLight40 => deepNavy.withValues(alpha: 0.40);
+  static Color get onLight24 => deepNavy.withValues(alpha: 0.24);
+  static Color get onLight12 => deepNavy.withValues(alpha: 0.12);
+  static Color get onLight06 => deepNavy.withValues(alpha: 0.06);
+
+  // ---- Overlay/scrim -------------------------------------------------------
+
+  static Color get scrimLight => deepNavy.withValues(alpha: 0.55);
+  static Color get scrimDark => Colors.black.withValues(alpha: 0.60);
+}

@@ -1,0 +1,851 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:developer' as developer;
+
+import 'package:aenima_brand/aenima_brand.dart';
+import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:livekit_client/livekit_client.dart';
+import 'package:permission_handler/permission_handler.dart';
+
+import '../generated/config.dart';
+import '../service/api_service.dart';
+import '../service/backend_discovery.dart';
+
+// ---- State ----------------------------------------------------------------
+
+enum DonorState { idle, discovering, connecting, listening, thinking, speaking, error }
+
+/// A single timestamped line in the in-app activity log.
+class LogLine {
+  final DateTime time;
+  final String message;
+  const LogLine(this.time, this.message);
+}
+
+class DonorSessionState {
+  final DonorState donorState;
+  final String? errorMessage;
+
+  /// Whether the backend agent participant has joined the room. Until this is
+  /// true nothing the donor says can be heard, so it is surfaced in the UI.
+  final bool agentJoined;
+
+  /// Count of TTS audio packets received from the backend — a concrete signal
+  /// that the round trip is working.
+  final int audioPacketsReceived;
+
+  /// Most recent activity-log lines (capped), newest last.
+  final List<LogLine> activityLog;
+
+  const DonorSessionState({
+    this.donorState = DonorState.idle,
+    this.errorMessage,
+    this.agentJoined = false,
+    this.audioPacketsReceived = 0,
+    this.activityLog = const [],
+  });
+
+  DonorSessionState copyWith({
+    DonorState? donorState,
+    String? errorMessage,
+    bool? agentJoined,
+    int? audioPacketsReceived,
+    List<LogLine>? activityLog,
+  }) =>
+      DonorSessionState(
+        donorState: donorState ?? this.donorState,
+        errorMessage: errorMessage,
+        agentJoined: agentJoined ?? this.agentJoined,
+        audioPacketsReceived: audioPacketsReceived ?? this.audioPacketsReceived,
+        activityLog: activityLog ?? this.activityLog,
+      );
+}
+
+// ---- Notifier -------------------------------------------------------------
+
+class DonorNotifier extends Notifier<DonorSessionState> {
+  Room? _room;
+  EventsListener<RoomEvent>? _roomListener;
+  final _player = AudioPlayer();
+  bool _audioContextSet = false;
+
+  /// Endpoints discovered earlier in this app run. Re-used on reconnect so we
+  /// skip the mDNS/health-check round trip (and the "Looking for server…"
+  /// screen) once the backend has already been found.
+  BackendEndpoints? _knownEndpoints;
+
+  static const _maxLogLines = 50;
+
+  @override
+  DonorSessionState build() => const DonorSessionState();
+
+  /// Append a timestamped line to the activity log, mirror it to the dev
+  /// console (`flutter run` / DevTools), and preserve the current error.
+  void _log(String message) {
+    developer.log(message, name: 'donor');
+    debugPrint('[donor] $message');
+    final next = [...state.activityLog, LogLine(DateTime.now(), message)];
+    if (next.length > _maxLogLines) {
+      next.removeRange(0, next.length - _maxLogLines);
+    }
+    state = state.copyWith(activityLog: next, errorMessage: state.errorMessage);
+  }
+
+  Future<void> connect({String? manualHost}) async {
+    state = state.copyWith(
+      donorState: DonorState.discovering,
+      errorMessage: null,
+      agentJoined: false,
+      audioPacketsReceived: 0,
+    );
+    try {
+      _log('Begin pressed — requesting microphone permission.');
+      final micStatus = await Permission.microphone.request();
+      if (!micStatus.isGranted) {
+        _log('Microphone permission denied.');
+        state = state.copyWith(
+          donorState: DonorState.error,
+          errorMessage: 'Microphone permission denied. Enable it in Settings.',
+        );
+        return;
+      }
+      _log('Microphone permission granted.');
+
+      // Resolve host via Bonjour, cache, or manual override.
+      final overrideHost = (manualHost != null && manualHost.isNotEmpty)
+          ? manualHost
+          : KodamaConfig.manualHostOverride.isNotEmpty
+              ? KodamaConfig.manualHostOverride
+              : null;
+
+      BackendEndpoints? endpoints;
+      if (_knownEndpoints != null && overrideHost == null) {
+        endpoints = _knownEndpoints;
+        _log('Reusing already-discovered backend: ${endpoints!.apiUrl}');
+      } else {
+        endpoints = await discoverBackend(manualHost: overrideHost, onLog: _log);
+      }
+
+      if (endpoints == null) {
+        _log('Discovery failed — no backend found.');
+        state = state.copyWith(
+          donorState: DonorState.error,
+          errorMessage: 'Could not find the Kodama server on this network.',
+        );
+        return;
+      }
+      _knownEndpoints = endpoints;
+      _log('Backend resolved: api=${endpoints.apiUrl}, livekit=${endpoints.livekitUrl}');
+
+      state = state.copyWith(donorState: DonorState.connecting);
+      await _configureAudioSession();
+
+      _log('Creating session…');
+      final session = await ApiService.createSession(
+        baseUrl: endpoints.apiUrl,
+        bearerToken: KodamaConfig.bearerToken,
+      );
+      _log('Session created: ${session.sessionId}');
+
+      _room = Room();
+      _roomListener = _room!.createListener();
+      _attachRoomListeners(_roomListener!);
+
+      // Use the discovered LiveKit URL — the server-returned URL is
+      // localhost inside Docker and would be unreachable from a device.
+      _log('Connecting to LiveKit at ${endpoints.livekitUrl}…');
+      await _room!.connect(endpoints.livekitUrl, session.livekitToken);
+      _log('Connected to LiveKit room.');
+
+      // If the agent already joined before our listener attached, reflect it.
+      final remoteCount = _room!.remoteParticipants.length;
+      if (remoteCount > 0) {
+        _log('$remoteCount participant(s) already in room.');
+        state = state.copyWith(agentJoined: true);
+      }
+
+      // Enable mic — the agent-worker runs VAD on the continuous RTP stream.
+      await _room!.localParticipant?.setMicrophoneEnabled(true);
+      _log('Microphone published — streaming audio to backend.');
+
+      state = state.copyWith(donorState: DonorState.listening);
+      _log('Ready — listening. Speak naturally.');
+    } catch (e) {
+      _log('Connection error: $e');
+      state = state.copyWith(
+        donorState: DonorState.error,
+        errorMessage: e.toString(),
+      );
+    }
+  }
+
+  void _attachRoomListeners(EventsListener<RoomEvent> listener) {
+    listener
+      ..on<DataReceivedEvent>((event) {
+        _log('Data received (topic=${event.topic ?? '-'}, ${event.data.length} bytes).');
+        _handleDataMessage(event.data, event.topic);
+      })
+      ..on<ParticipantConnectedEvent>((event) {
+        _log('Agent joined room: ${event.participant.identity}');
+        state = state.copyWith(agentJoined: true);
+      })
+      ..on<ParticipantDisconnectedEvent>((event) {
+        _log('Participant left: ${event.participant.identity}');
+      })
+      ..on<TrackSubscribedEvent>((event) {
+        _log('Track subscribed from ${event.participant.identity} (${event.track.kind}).');
+      })
+      ..on<RoomReconnectingEvent>((_) {
+        _log('LiveKit reconnecting…');
+      })
+      ..on<RoomReconnectedEvent>((_) {
+        _log('LiveKit reconnected.');
+      })
+      ..on<RoomDisconnectedEvent>((event) {
+        _log('LiveKit disconnected (reason=${event.reason}).');
+      });
+  }
+
+  void clearError() {
+    state = state.copyWith(donorState: DonorState.idle, errorMessage: null);
+  }
+
+  Future<void> disconnect() async {
+    _log('Ending session…');
+    await _room?.localParticipant?.setMicrophoneEnabled(false);
+    await _roomListener?.dispose();
+    _roomListener = null;
+    await _room?.disconnect();
+    _room = null;
+    await _player.stop();
+    // Keep the activity log and the discovered endpoints so the next Begin can
+    // reconnect quickly and the user can still read what happened.
+    state = DonorSessionState(activityLog: state.activityLog);
+    _log('Session ended. Backend stays discovered for a quick reconnect.');
+  }
+
+  Future<void> _configureAudioSession() async {
+    if (_audioContextSet) return;
+    _audioContextSet = true;
+    // PlayAndRecord lets the mic stay active while TTS audio plays through the
+    // speaker. defaultToSpeaker routes audio to the loudspeaker, not earpiece.
+    await AudioPlayer.global.setAudioContext(
+      AudioContext(
+        iOS: AudioContextIOS(
+          category: AVAudioSessionCategory.playAndRecord,
+          options: {
+            AVAudioSessionOptions.defaultToSpeaker,
+            AVAudioSessionOptions.allowBluetooth,
+          },
+        ),
+        android: const AudioContextAndroid(
+          isSpeakerphoneOn: false,
+          stayAwake: true,
+          contentType: AndroidContentType.speech,
+          usageType: AndroidUsageType.media,
+          audioFocus: AndroidAudioFocus.gain,
+        ),
+      ),
+    );
+  }
+
+  void _handleDataMessage(List<int> data, String? topic) {
+    try {
+      if (topic == 'tts.audio') {
+        _log('Received TTS audio (${data.length} bytes) — playing.');
+        state = state.copyWith(
+          audioPacketsReceived: state.audioPacketsReceived + 1,
+          errorMessage: state.errorMessage,
+        );
+        _playTtsAudio(Uint8List.fromList(data));
+        return;
+      }
+
+      final jsonStr = utf8.decode(data);
+      final json = jsonDecode(jsonStr) as Map<String, dynamic>;
+      final type = json['type'] as String?;
+
+      switch (type) {
+        case 'agent.state':
+          final s = json['state'] as String? ?? 'listening';
+          _log('Agent state → $s');
+          state = state.copyWith(
+            donorState: _parseDonorState(s),
+            // Clear error when state transitions to a non-error state.
+            errorMessage: null,
+          );
+        case 'agent.error':
+          final msg = json['message'] as String? ?? 'An error occurred';
+          _log('Agent error: $msg');
+          state = state.copyWith(errorMessage: msg);
+        default:
+          _log('Unhandled data message type: $type');
+      }
+    } catch (e) {
+      _log('Failed to parse data message: $e');
+    }
+  }
+
+  Future<void> _playTtsAudio(Uint8List wavBytes) async {
+    try {
+      await _player.play(BytesSource(wavBytes));
+    } catch (e) {
+      _log('TTS playback error: $e');
+    }
+  }
+
+  DonorState _parseDonorState(String s) => switch (s) {
+        'listening' => DonorState.listening,
+        'thinking' => DonorState.thinking,
+        'speaking' => DonorState.speaking,
+        _ => DonorState.listening,
+      };
+}
+
+final donorProvider =
+    NotifierProvider<DonorNotifier, DonorSessionState>(DonorNotifier.new);
+
+// ---- Screen ---------------------------------------------------------------
+
+class DonorScreen extends ConsumerStatefulWidget {
+  const DonorScreen({super.key});
+
+  @override
+  ConsumerState<DonorScreen> createState() => _DonorScreenState();
+}
+
+class _DonorScreenState extends ConsumerState<DonorScreen> {
+  final _hostController = TextEditingController();
+  bool _showLog = true;
+
+  @override
+  void dispose() {
+    _hostController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sess = ref.watch(donorProvider);
+    final notifier = ref.read(donorProvider.notifier);
+    final colors = context.aColors;
+    final showManualEntry = sess.donorState == DonorState.error &&
+        sess.errorMessage != null &&
+        sess.errorMessage!.contains('Could not find');
+    final inSession = sess.donorState != DonorState.idle &&
+        sess.donorState != DonorState.discovering &&
+        sess.donorState != DonorState.error;
+
+    return Scaffold(
+      backgroundColor: colors.background,
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        title: Text(
+          'Kodama — Share Your Story',
+          style: context.aText.titleMedium?.copyWith(
+            color: colors.textSecondary,
+            fontWeight: FontWeight.w300,
+          ),
+        ),
+        actions: [
+          IconButton(
+            icon: Icon(
+              _showLog ? Icons.bug_report : Icons.bug_report_outlined,
+              color: _showLog ? colors.accent : colors.textTertiary,
+            ),
+            tooltip: _showLog ? 'Hide activity log' : 'Show activity log',
+            onPressed: () => setState(() => _showLog = !_showLog),
+          ),
+          if (inSession)
+            IconButton(
+              icon: Icon(Icons.close, color: colors.textTertiary),
+              tooltip: 'End session',
+              onPressed: () => notifier.disconnect(),
+            ),
+        ],
+      ),
+      body: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          children: [
+            Expanded(
+              child: Center(
+                child: _DonorStateIndicator(state: sess.donorState),
+              ),
+            ),
+            if (inSession)
+              _ConnectionStatusRow(
+                agentJoined: sess.agentJoined,
+                audioPacketsReceived: sess.audioPacketsReceived,
+              ),
+            if (sess.errorMessage != null && !showManualEntry)
+              _ErrorBanner(
+                message: sess.errorMessage!,
+                onDismiss: () => notifier.clearError(),
+              ),
+            if (showManualEntry)
+              _ManualHostEntry(
+                controller: _hostController,
+                onConnect: () {
+                  notifier.connect(manualHost: _hostController.text.trim());
+                },
+                onDismiss: () => notifier.clearError(),
+              ),
+            const SizedBox(height: 24),
+            if (sess.donorState == DonorState.idle)
+              _BeginButton(onTap: () => notifier.connect())
+            else if (inSession)
+              _SessionActiveFooter(
+                state: sess.donorState,
+                agentJoined: sess.agentJoined,
+              ),
+            const SizedBox(height: 16),
+            if (_showLog) _ActivityLogPanel(lines: sess.activityLog),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ---- Widgets ---------------------------------------------------------------
+
+class _DonorStateIndicator extends StatelessWidget {
+  final DonorState state;
+  const _DonorStateIndicator({required this.state});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.aColors;
+
+    final (icon, label, sublabel, color) = switch (state) {
+      DonorState.idle => (
+          Icons.favorite_border,
+          'Begin sharing your story',
+          '',
+          colors.textTertiary,
+        ),
+      DonorState.discovering => (
+          Icons.wifi_find,
+          'Looking for server…',
+          'Searching local network',
+          colors.warning,
+        ),
+      DonorState.connecting => (
+          Icons.sync,
+          'Connecting…',
+          '',
+          colors.warning,
+        ),
+      DonorState.listening => (
+          Icons.hearing,
+          'I\'m listening',
+          'Just speak naturally',
+          colors.accent,
+        ),
+      DonorState.thinking => (
+          Icons.psychology,
+          'Thinking…',
+          '',
+          colors.highlight,
+        ),
+      DonorState.speaking => (
+          Icons.volume_up,
+          'Kodama is speaking',
+          '',
+          colors.accentMuted,
+        ),
+      DonorState.error => (
+          Icons.error_outline,
+          'Something went wrong',
+          '',
+          colors.error,
+        ),
+    };
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 72, color: color),
+        const SizedBox(height: 16),
+        Text(
+          label,
+          style: context.aText.titleMedium?.copyWith(
+            color: color,
+            fontWeight: FontWeight.w300,
+          ),
+          textAlign: TextAlign.center,
+        ),
+        if (sublabel.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              sublabel,
+              style: context.aText.bodySmall?.copyWith(
+                color: colors.textTertiary,
+              ),
+              textAlign: TextAlign.center,
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _ErrorBanner extends StatelessWidget {
+  final String message;
+  final VoidCallback onDismiss;
+  const _ErrorBanner({required this.message, required this.onDismiss});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.aColors;
+
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      decoration: BoxDecoration(
+        color: colors.error.withValues(alpha: 0.15),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: colors.error.withValues(alpha: 0.4)),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.warning_amber_rounded, color: colors.error, size: 18),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: context.aText.bodySmall?.copyWith(color: colors.error),
+            ),
+          ),
+          GestureDetector(
+            onTap: onDismiss,
+            child: Icon(Icons.close, color: colors.error, size: 16),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ManualHostEntry extends StatelessWidget {
+  final TextEditingController controller;
+  final VoidCallback onConnect;
+  final VoidCallback onDismiss;
+
+  const _ManualHostEntry({
+    required this.controller,
+    required this.onConnect,
+    required this.onDismiss,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.aColors;
+
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: colors.separator),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.wifi_off, color: colors.textTertiary, size: 16),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Server not found via Bonjour.\nEnter the host address manually:',
+                  style: context.aText.bodySmall?.copyWith(
+                    color: colors.textSecondary,
+                  ),
+                ),
+              ),
+              GestureDetector(
+                onTap: onDismiss,
+                child: Icon(Icons.close, color: colors.textTertiary, size: 16),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: controller,
+            style: context.aText.bodyMedium?.copyWith(color: colors.textPrimary),
+            decoration: InputDecoration(
+              hintText: '192.168.1.5',
+              hintStyle: context.aText.bodyMedium?.copyWith(
+                color: colors.textTertiary,
+              ),
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(6),
+                borderSide: BorderSide(color: colors.separator),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(6),
+                borderSide: BorderSide(color: colors.accent),
+              ),
+            ),
+            keyboardType: TextInputType.url,
+            onSubmitted: (_) => onConnect(),
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: TextButton(
+              onPressed: onConnect,
+              style: TextButton.styleFrom(
+                backgroundColor: colors.accent.withValues(alpha: 0.7),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(6),
+                ),
+              ),
+              child: Text(
+                'Connect',
+                style: context.aText.labelLarge?.copyWith(
+                  color: colors.textOnAccent,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BeginButton extends StatelessWidget {
+  final VoidCallback onTap;
+  const _BeginButton({required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.aColors;
+    final effects = context.aEffects;
+
+    return GestureDetector(
+      onTap: onTap,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: colors.accent,
+          boxShadow: effects.accentGlow,
+        ),
+        child: SizedBox(
+          width: 140,
+          height: 140,
+          child: Center(
+            child: Text(
+              'Begin',
+              style: context.aText.titleMedium?.copyWith(
+                color: colors.textOnAccent,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A non-interactive status indicator shown once a session is active.
+///
+/// This is intentionally NOT a button: the mic is always open while the session
+/// runs and server-side VAD decides when you start/stop talking. There is
+/// nothing to tap here — it just reflects whether the mic is currently capturing
+/// (listening) or muted (while Kodama is thinking/speaking).
+class _SessionActiveFooter extends StatelessWidget {
+  final DonorState state;
+  final bool agentJoined;
+  const _SessionActiveFooter({required this.state, required this.agentJoined});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.aColors;
+    final active = state == DonorState.listening;
+
+    final String hint;
+    if (!agentJoined) {
+      hint = 'Waiting for Kodama to join…';
+    } else {
+      hint = switch (state) {
+        DonorState.listening => 'Mic is on — just speak naturally',
+        DonorState.thinking => 'Mic paused while Kodama thinks',
+        DonorState.speaking => 'Mic paused while Kodama speaks',
+        DonorState.connecting => 'Connecting…',
+        _ => '',
+      };
+    }
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        AnimatedContainer(
+          duration: const Duration(milliseconds: 300),
+          width: active ? 72 : 64,
+          height: active ? 72 : 64,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: active
+                ? colors.accent.withValues(alpha: 0.6)
+                : colors.textTertiary,
+          ),
+          child: Icon(
+            active ? Icons.mic : Icons.mic_off,
+            size: 32,
+            color: active
+                ? colors.textOnAccent
+                : colors.textOnAccent.withValues(alpha: 0.5),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          hint,
+          style: context.aText.bodySmall?.copyWith(color: colors.textSecondary),
+        ),
+        Text(
+          '(status only — nothing to tap)',
+          style: context.aText.labelSmall?.copyWith(color: colors.textTertiary),
+        ),
+      ],
+    );
+  }
+}
+
+/// Compact row of live connection signals so it is obvious whether the round
+/// trip is actually working: whether the agent joined, and how many TTS audio
+/// packets have come back.
+class _ConnectionStatusRow extends StatelessWidget {
+  final bool agentJoined;
+  final int audioPacketsReceived;
+
+  const _ConnectionStatusRow({
+    required this.agentJoined,
+    required this.audioPacketsReceived,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.aColors;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          _StatusChip(
+            icon: agentJoined ? Icons.check_circle : Icons.hourglass_empty,
+            label: agentJoined ? 'Kodama connected' : 'Waiting for Kodama',
+            color: agentJoined ? colors.success : colors.warning,
+          ),
+          const SizedBox(width: 8),
+          _StatusChip(
+            icon: Icons.volume_up,
+            label: 'Replies: $audioPacketsReceived',
+            color: audioPacketsReceived > 0 ? colors.accent : colors.textTertiary,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StatusChip extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Color color;
+
+  const _StatusChip({
+    required this.icon,
+    required this.label,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.aColors;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: color.withValues(alpha: 0.4)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: color),
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: context.aText.labelMedium?.copyWith(color: color),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Scrollable, auto-pinned-to-bottom activity log surfaced directly in the app
+/// so issues are visible without attaching a `flutter run` console.
+class _ActivityLogPanel extends StatelessWidget {
+  final List<LogLine> lines;
+
+  const _ActivityLogPanel({required this.lines});
+
+  String _fmt(DateTime t) =>
+      '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}:${t.second.toString().padLeft(2, '0')}';
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.aColors;
+    final mono = context.aText.bodySmall?.copyWith(
+      color: colors.textSecondary,
+      fontFamily: 'monospace',
+      height: 1.3,
+    );
+
+    return Container(
+      height: 150,
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: colors.overlay,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: colors.separator),
+      ),
+      child: lines.isEmpty
+          ? Center(
+              child: Text(
+                'Activity log — events will appear here',
+                style: context.aText.bodySmall?.copyWith(
+                  color: colors.textTertiary,
+                ),
+              ),
+            )
+          : ListView.builder(
+              reverse: true,
+              itemCount: lines.length,
+              itemBuilder: (_, i) {
+                final line = lines[lines.length - 1 - i];
+                return Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 1),
+                  child: Text('${_fmt(line.time)}  ${line.message}', style: mono),
+                );
+              },
+            ),
+    );
+  }
+}

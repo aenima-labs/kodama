@@ -1,0 +1,34 @@
+---
+description: No dead code, backward compatibility shims, or speculative features. Cut cleanly.
+alwaysApply: true
+---
+
+# No Dead Code
+
+Every line must serve the **current** architecture.
+
+## What counts as dead code
+
+- Commented-out code — git has history
+- Unused types, functions, imports, variables
+- Speculative abstractions — interfaces with one implementation "for extensibility"
+- Feature flags for unfinished work behind `if false`
+- Fallback paths that never trigger in production
+
+## When replacing something
+
+```
+❌ Add new thing + keep old thing "for compat"
+✅ Add new thing + delete old thing + update all callers in the same commit
+
+❌ Migrate to new approach + leave legacy path "just in case"
+✅ Migrate + remove legacy entirely
+```
+
+## Decision
+
+> "Is there a caller of this code **right now**?"
+
+**Yes** → keep it.
+**No** → delete it.
+**"There might be one day"** → delete it. Add it back when the day comes.

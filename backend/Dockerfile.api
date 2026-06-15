@@ -1,0 +1,13 @@
+FROM golang:1.26-alpine AS builder
+WORKDIR /src
+COPY go.mod go.sum ./
+COPY internal/adk-upstream ./internal/adk-upstream
+RUN go mod download
+COPY . .
+RUN CGO_ENABLED=0 go build -trimpath -o /bin/api ./cmd/api
+
+FROM gcr.io/distroless/static-debian12
+COPY --from=builder /bin/api /api
+EXPOSE 8080
+USER nonroot:nonroot
+ENTRYPOINT ["/api"]

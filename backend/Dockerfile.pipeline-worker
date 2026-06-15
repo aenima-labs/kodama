@@ -1,0 +1,14 @@
+FROM golang:1.26-alpine AS builder
+RUN apk add --no-cache opus-dev gcc musl-dev
+WORKDIR /src
+COPY go.mod go.mod go.sum go.sum ./
+COPY internal/adk-upstream ./internal/adk-upstream
+RUN go mod download
+COPY . .
+RUN go build -trimpath -o /bin/pipeline-worker ./cmd/pipeline-worker
+
+FROM alpine:3.20
+RUN apk add --no-cache opus ca-certificates
+COPY --from=builder /bin/pipeline-worker /pipeline-worker
+USER nobody:nobody
+ENTRYPOINT ["/pipeline-worker"]
