@@ -1,0 +1,35 @@
+# CI environment overrides.
+# Applied when KODAMA_ENV=ci (set in GitHub Actions workflow).
+# Committed to the repo. No secrets here — CI injects them as env vars.
+
+env: ci
+
+log:
+  level: info
+  format: json
+
+# In CI all services run in the same docker network via docker-compose,
+# so service names resolve as hostnames.
+database:
+  url: postgres://kodama:kodama@postgres:5432/kodama?sslmode=disable
+  max_open: 5
+  max_idle: 2
+
+nats:
+  url: nats://nats:4222
+
+whisper:
+  base_url: http://whisper:9001
+
+piper:
+  base_url: http://piper:9002
+
+storage:
+  endpoint: http://minio:9000
+
+livekit:
+  url: ws://livekit:7880
+  api_key: devkey
+
+ollama:
+  base_url: http://host.docker.internal:11434

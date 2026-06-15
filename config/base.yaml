@@ -1,0 +1,77 @@
+# Kodama base configuration — defaults for every setting.
+# Committed to the repo. Contains NO secrets.
+# Override per-environment via config/local.yaml, config/ci.yaml, etc.
+# Override individual keys with env vars: KODAMA_SECTION__KEY=value
+
+env: local
+
+http:
+  port: 8080
+  read_timeout_s: 10
+  write_timeout_s: 30
+
+database:
+  # Points at the Docker Compose postgres container from the Mac host.
+  url: postgres://kodama:kodama@localhost:5433/kodama?sslmode=disable
+  max_open: 20
+  max_idle: 5
+
+nats:
+  url: nats://localhost:4222
+
+livekit:
+  url: ws://localhost:7880
+  # public_url is returned to clients; leave empty to use url (default for local dev).
+  # In Docker, the API container sets KODAMA_LIVEKIT__PUBLIC_URL=ws://localhost:7880
+  # so that Flutter apps on the Mac host can reach the LiveKit server.
+  public_url: ""
+  api_key: devkey
+  # api_secret must come from secrets.yaml
+  api_secret: ""
+
+# Ollama runs on the Mac host directly (GPU access).
+# Docker containers reach it via host.docker.internal.
+ollama:
+  base_url: http://localhost:11434
+  model: gemma3:4b
+  embed_model: nomic-embed-text
+  timeout_ms: 30000
+
+whisper:
+  base_url: http://localhost:9001
+  model: base.en
+  language: en
+
+piper:
+  base_url: http://localhost:9002
+  voice: en_US-lessac-medium
+
+storage:
+  endpoint: http://localhost:9000
+  bucket_media: kodama-media
+  access_key: minio
+  # secret_key must come from secrets.yaml
+  secret_key: ""
+
+log:
+  level: info
+  format: json
+
+auth:
+  donor_token: "dev-donor-token"
+  listener_token: "dev-listener-token"
+
+# Shared listener identity for local dev (injected into both app config.dart files
+# so donor-app turns and listener-app recall_listener share the same identity).
+dev_listener_id: "00000000-0000-0000-0000-00000000d00d"
+
+# Voice activity detection — energy-based, no CGO dependencies.
+# speech_threshold: RMS amplitude (0–32767) above which a 20ms frame is voiced.
+# start_frames: consecutive voiced frames to confirm speech start (3 × 20ms = 60ms).
+# end_silence_frames: consecutive silent frames to confirm speech end (30 × 20ms = 600ms).
+# pre_roll_frames: frames included before speech detection trigger (10 × 20ms = 200ms).
+vad:
+  speech_threshold: 500
+  start_frames: 3
+  end_silence_frames: 30
+  pre_roll_frames: 10

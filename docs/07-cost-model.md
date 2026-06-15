@@ -1,0 +1,67 @@
+# Kodama &mdash; Cost Model
+
+> **Last updated:** 2026-04-28
+
+---
+
+## Local prototype (current stack)
+
+| Component | Run cost | Notes |
+|-----------|----------|-------|
+| Ollama (gemma3:4b) | $0 | Runs on Mac host GPU; electricity only |
+| whisper.cpp (base.en) | $0 | ARM64 CPU inference in docker |
+| Piper TTS | $0 | ARM64 CPU in docker |
+| LiveKit OSS | $0 | Self-hosted |
+| Postgres + NATS + MinIO | $0 | Local docker volumes |
+| **Total per session** | **$0** | Bounded only by Mac hardware |
+
+**Latency targets (M-series Mac, warm cache):**
+- Whisper base.en: ~300 ms for a 5s utterance
+- Ollama gemma3:4b TTFT: 400&ndash;700 ms
+- Piper TTS TTFA: 100&ndash;200 ms
+- **End-to-end (P50):** ~1&ndash;1.5 s
+
+---
+
+## Cloud path (for reference — future sprint)
+
+These numbers apply if the stack is moved to GCP (Vertex AI + Deepgram + ElevenLabs + Cloud SQL + GKE).
+
+### Per-session unit costs
+
+A session = 30-minute voice conversation, ~60 turns, ~200 tokens/turn average.
+
+| Component | Unit | Rate (est.) | Per-session |
+|-----------|------|-------------|-------------|
+| Deepgram STT (Nova-3) | per minute | $0.0059/min | $0.177 |
+| Vertex AI Gemini 2.5 Flash | per 1M tokens | $0.15/M in + $0.60/M out | ~$0.025 |
+| ElevenLabs TTS | per 1K chars | $0.18/1K chars | ~$0.090 |
+| pgvector retrieval | negligible at this scale | — | ~$0.001 |
+| LiveKit OSS (GKE egress) | ~50 MB/session | $0.08/GB | ~$0.004 |
+| **Total per 30-min session** | | | **~$0.30** |
+
+### Monthly fixed cost (small-scale pilot, 200 sessions/month)
+
+| Component | Monthly cost |
+|-----------|-------------|
+| GKE Autopilot (API + workers) | ~$40 |
+| Cloud SQL Postgres (db-custom-2-7680) | ~$120 |
+| GCS storage (50 GB media) | ~$1 |
+| NATS (within GKE) | $0 |
+| Variable (200 sessions × $0.30) | $60 |
+| **Total** | **~$221/month** |
+
+At 1000 sessions/month the variable cost grows but fixed cost is shared:
+~$40 + $120 + $1 + $300 (variable) = **~$461/month**.
+
+### Break-even vs. cost crossover
+
+The local stack beats cloud until the Mac hardware becomes the bottleneck (~4 concurrent sessions on an M3 Pro). At that point, one Cloud Run instance for the agent-worker replaces the Mac at ~$20/month (without STT/LLM/TTS costs).
+
+---
+
+## Next steps for cost modeling
+
+- Benchmark actual Ollama TTFT and whisper latency on the specific Mac model.
+- Measure Gemini Flash token counts on the synthetic corpus to calibrate the cloud path.
+- Evaluate Gemma 4 E4B as the cloud Slow Thinker model ($0 model cost, GPU at ~$0.0002/hour).

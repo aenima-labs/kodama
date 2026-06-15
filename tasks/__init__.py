@@ -1,0 +1,36 @@
+"""Root invoke namespace — aenima monorepo task runner.
+
+Run from the repo root:
+    uv run inv --list
+    uv run inv dev.up
+    uv run inv backend.test
+    uv run inv listener.run --device=macos   # listener app
+    uv run inv donor.run    --device=macos   # donor app
+    uv run inv wiki.bootstrap --donor=donor-elias
+    uv run inv wiki.maintain --session=<uuid>
+    uv run inv llm.pull --model=gemma3:4b
+    uv run inv llm.bench
+"""
+
+from invoke import Collection
+
+from tasks import backend as backend_mod
+from tasks import corpus as corpus_mod
+from tasks import dev as dev_mod
+from tasks import donor as donor_mod
+from tasks import infra as infra_mod
+from tasks import listener as listener_mod
+from tasks import llm as llm_mod
+from tasks import queue as queue_mod
+from tasks import wiki as wiki_mod
+
+ns = Collection()
+ns.add_collection(Collection.from_module(dev_mod), name="dev")
+ns.add_collection(Collection.from_module(backend_mod), name="backend")
+ns.add_collection(Collection.from_module(listener_mod), name="listener")
+ns.add_collection(Collection.from_module(donor_mod), name="donor")
+ns.add_collection(Collection.from_module(infra_mod), name="infra")
+ns.add_collection(Collection.from_module(corpus_mod), name="corpus")
+ns.add_collection(Collection.from_module(llm_mod), name="llm")
+ns.add_collection(Collection.from_module(wiki_mod), name="wiki")
+ns.add_collection(Collection.from_module(queue_mod), name="queue")

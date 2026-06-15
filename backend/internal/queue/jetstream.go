@@ -1,0 +1,158 @@
+// Package queue declares and manages the Kodama JetStream streams and consumers.
+//
+// Two durable streams:
+//
+//	KODAMA_EMBEDDINGS    — fast, parallel, dedup'd; drives embed workers
+//	KODAMA_WIKI_MAINTAIN — slow, serial, durable; drives the wiki maintainer
+//
+// Both workers call EnsureStreams on startup; the call is idempotent.
+package queue
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/nats-io/nats.go"
+	"github.com/nats-io/nats.go/jetstream"
+)
+
+const (
+	// Embedding stream
+	EmbeddingsStream   = "KODAMA_EMBEDDINGS"
+	EmbedConvSubject   = "embeddings.pending.conversation"
+	EmbedWikiSubject   = "embeddings.pending.wiki_page"
+	EmbedConvConsumer  = "embed-conversation"
+	EmbedWikiConsumer  = "embed-wiki-page"
+	EmbedDLQSubject    = "embeddings.dlq"
+
+	// Wiki maintainer stream
+	MaintainStream    = "KODAMA_WIKI_MAINTAIN"
+	MaintainSubject   = "wiki.maintain.session"
+	MaintainConsumer  = "maintainer"
+	MaintainDLQSubject = "wiki.maintain.dlq"
+)
+
+// EnsureStreams creates the KODAMA_EMBEDDINGS and KODAMA_WIKI_MAINTAIN streams
+// and their consumers if they do not already exist. Safe to call concurrently
+// from multiple processes; JetStream returns OK if the spec matches.
+func EnsureStreams(ctx context.Context, nc *nats.Conn) (jetstream.JetStream, error) {
+	js, err := jetstream.New(nc)
+	if err != nil {
+		return nil, fmt.Errorf("jetstream init: %w", err)
+	}
+
+	if err := ensureEmbeddingsStream(ctx, js); err != nil {
+		return nil, err
+	}
+	if err := ensureMaintainStream(ctx, js); err != nil {
+		return nil, err
+	}
+
+	slog.Info("jetstream streams and consumers ready")
+	return js, nil
+}
+
+func ensureEmbeddingsStream(ctx context.Context, js jetstream.JetStream) error {
+	_, err := js.CreateOrUpdateStream(ctx, jetstream.StreamConfig{
+		Name:              EmbeddingsStream,
+		Subjects:          []string{"embeddings.pending.>"},
+		Storage:           jetstream.FileStorage,
+		Retention:         jetstream.WorkQueuePolicy,
+		MaxAge:            7 * 24 * time.Hour,
+		Duplicates:        5 * time.Minute,
+		Discard:           jetstream.DiscardOld,
+	})
+	if err != nil {
+		return fmt.Errorf("create embeddings stream: %w", err)
+	}
+
+	for _, cfg := range []jetstream.ConsumerConfig{
+		{
+			Name:           EmbedConvConsumer,
+			FilterSubject:  EmbedConvSubject,
+			DeliverPolicy:  jetstream.DeliverAllPolicy,
+			AckPolicy:      jetstream.AckExplicitPolicy,
+			AckWait:        30 * time.Second,
+			MaxDeliver:     5,
+			MaxAckPending:  16,
+		},
+		{
+			Name:           EmbedWikiConsumer,
+			FilterSubject:  EmbedWikiSubject,
+			DeliverPolicy:  jetstream.DeliverAllPolicy,
+			AckPolicy:      jetstream.AckExplicitPolicy,
+			AckWait:        30 * time.Second,
+			MaxDeliver:     5,
+			MaxAckPending:  16,
+		},
+	} {
+		if _, err := js.CreateOrUpdateConsumer(ctx, EmbeddingsStream, cfg); err != nil {
+			return fmt.Errorf("create consumer %s: %w", cfg.Name, err)
+		}
+	}
+	return nil
+}
+
+func ensureMaintainStream(ctx context.Context, js jetstream.JetStream) error {
+	_, err := js.CreateOrUpdateStream(ctx, jetstream.StreamConfig{
+		Name:       MaintainStream,
+		Subjects:   []string{"wiki.maintain.>"},
+		Storage:    jetstream.FileStorage,
+		Retention:  jetstream.WorkQueuePolicy,
+		MaxAge:     30 * 24 * time.Hour,
+		Duplicates: 30 * time.Second,
+		Discard:    jetstream.DiscardOld,
+	})
+	if err != nil {
+		return fmt.Errorf("create maintain stream: %w", err)
+	}
+
+	_, err = js.CreateOrUpdateConsumer(ctx, MaintainStream, jetstream.ConsumerConfig{
+		Name:          MaintainConsumer,
+		FilterSubject: MaintainSubject,
+		DeliverPolicy: jetstream.DeliverAllPolicy,
+		AckPolicy:     jetstream.AckExplicitPolicy,
+		AckWait:       5 * time.Minute,
+		MaxDeliver:    3,
+		MaxAckPending: 1, // serial: one maintainer job at a time
+	})
+	if err != nil {
+		return fmt.Errorf("create maintainer consumer: %w", err)
+	}
+	return nil
+}
+
+// PublishEmbed publishes an embed job for a conversation or wiki_page row.
+// msgID is used for deduplication within the DuplicateWindow.
+func PublishEmbed(ctx context.Context, js jetstream.JetStream, subject, rowID string) error {
+	msgID := fmt.Sprintf("%s:%s", subjectToPrefix(subject), rowID)
+	_, err := js.Publish(ctx, subject,
+		[]byte(fmt.Sprintf(`{"id":%q}`, rowID)),
+		jetstream.WithMsgID(msgID),
+	)
+	return err
+}
+
+// PublishMaintain publishes a wiki maintenance job for a session.
+// Idempotent within the DuplicateWindow.
+func PublishMaintain(ctx context.Context, js jetstream.JetStream, sessionID string) error {
+	msgID := fmt.Sprintf("session:%s", sessionID)
+	_, err := js.Publish(ctx, MaintainSubject,
+		[]byte(fmt.Sprintf(`{"session_id":%q}`, sessionID)),
+		jetstream.WithMsgID(msgID),
+	)
+	return err
+}
+
+func subjectToPrefix(subject string) string {
+	switch subject {
+	case EmbedConvSubject:
+		return "conv"
+	case EmbedWikiSubject:
+		return "wiki"
+	default:
+		return "embed"
+	}
+}

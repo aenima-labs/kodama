@@ -1,0 +1,65 @@
+---
+description: Pyinvoke task conventions for the aenima monorepo — no Makefiles, namespace layout, task writing style.
+alwaysApply: true
+---
+
+# Pyinvoke Tasks
+
+## The no-Makefile rule
+
+**There is no Makefile and there will never be one.** All automation lives as pyinvoke tasks in `tasks/`.
+
+## Running tasks
+
+Always run from the repo root via `uv run inv`:
+
+```bash
+uv run inv <namespace>.<task> [--option=value]
+```
+
+## Namespace layout
+
+| Module | File | Purpose |
+|--------|------|---------|
+| `dev` | `tasks/dev.py` | Start/stop/reset local docker stack |
+| `backend` | `tasks/backend.py` | Go build, test, lint, proto |
+| `mobile` | `tasks/mobile.py` | Flutter run, analyze, test, config-gen |
+| `infra` | `tasks/infra.py` | Low-level docker compose controls |
+| `corpus` | `tasks/corpus.py` | Seed / wipe donor corpus |
+| `llm` | `tasks/llm.py` | Ollama model management |
+
+The collection is assembled in `tasks/__init__.py`.
+
+## Adding a task
+
+1. Add the `@task` function to the appropriate module.
+2. Write a one-line docstring — it becomes the `--list` output.
+3. Use `check_prerequisites(["docker"])` for tools the task requires.
+4. For long-running commands, pass `pty=True` to `c.run()`.
+5. Use `header()`, `success()`, `info()` from `tasks/_utils.py` for output.
+
+```python
+from invoke import task
+from tasks._utils import check_prerequisites, header, success
+
+@task(help={"model": "Ollama model tag"})
+def pull(c, model="gemma3:4b"):
+    """Pull a model into the local Ollama store."""
+    check_prerequisites(["ollama"])
+    header(c, f"Pulling {model}...")
+    c.run(f"ollama pull {model}", pty=True)
+    success(c, f"{model} ready.")
+```
+
+## Config access inside tasks
+
+```python
+from tasks._config import load_config
+cfg = load_config()
+print(cfg.database.url)
+```
+
+## Prerequisites
+
+Accepted tool names for `check_prerequisites`: `docker`, `go`, `flutter`, `uv`, `ollama`, `buf`.
+Do not add cloud tools (`gcloud`, `kubectl`, `helm`, `terraform`) — they are out of scope.

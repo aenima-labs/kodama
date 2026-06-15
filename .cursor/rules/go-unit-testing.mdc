@@ -1,0 +1,61 @@
+---
+description: Go unit testing conventions. Use when writing or modifying Go test files (*_test.go).
+alwaysApply: false
+globs: "backend/**/*_test.go"
+---
+
+# Go Unit Testing Conventions
+
+## Framework
+
+Standard library `testing` only. No testify, no mockgen, no assertion libraries.
+
+## Mocks
+
+Manual stubs — no code generation.
+
+```go
+type stubEvidenceStore struct {
+    SearchFn func(ctx context.Context, presenceID, query string, k int) ([]model.EvidenceChunk, error)
+}
+
+func (s *stubEvidenceStore) Search(ctx context.Context, presenceID, query string, k int) ([]model.EvidenceChunk, error) {
+    return s.SearchFn(ctx, presenceID, query, k)
+}
+```
+
+## Test Structure
+
+```go
+func TestRetrieveEvidence(t *testing.T) {
+    t.Parallel()
+    tests := map[string]struct {
+        query    string
+        wantLen  int
+        wantErr  bool
+    }{
+        "returns_results_on_match": {query: "railroad", wantLen: 2},
+        "empty_on_no_match":        {query: "unicorn", wantLen: 0},
+    }
+    for name, tc := range tests {
+        t.Run(name, func(t *testing.T) {
+            t.Parallel()
+            // arrange, act, assert
+        })
+    }
+}
+```
+
+Rules:
+- `t.Parallel()` on every test and subtest.
+- Table-driven with `map[string]struct{}` (keys are unique by definition).
+- `t.Helper()` in every helper function.
+- Descriptive subtest names: `returns_results_on_match`, not `test_2`.
+
+## Do NOT
+
+- No `testify/assert`, `testify/mock`, `testify/suite`
+- No `mockgen`, `moq`, `mockery`
+- No `time.Sleep` in tests — use channels, contexts, or injected clocks
+- No `init()` in test files
+- No shared mutable state between subtests

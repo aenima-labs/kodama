@@ -6,6 +6,7 @@ uv run inv dev.down        # stop all docker services
 uv run inv dev.reset       # wipe postgres + minio data, re-run migrations
 uv run inv dev.logs        # tail logs for all (or one) service
 uv run inv dev.shell       # exec a shell into a container
+uv run inv dev.beacon      # start the mDNS beacon (foreground) so mobile apps can discover the backend
 """
 
 import time
@@ -17,6 +18,7 @@ from tasks._utils import check_prerequisites, error, header, info, success
 
 COMPOSE_FILE = Path(__file__).parent.parent / "infra" / "docker-compose.yml"
 COMPOSE = f"docker compose -f {COMPOSE_FILE}"
+BACKEND = Path(__file__).parent.parent / "backend"
 
 PREREQS = ["docker", "go", "flutter", "uv", "ollama"]
 
@@ -112,6 +114,25 @@ def shell(c, service):
     """
     check_prerequisites(["docker"])
     c.run(f"{COMPOSE} exec {service} /bin/sh", pty=True)
+
+
+@task
+def beacon(c):
+    """Start the mDNS beacon so mobile apps can discover the backend on the LAN.
+
+    Run this in its own terminal while 'dev.up' is running.  The beacon
+    advertises _kodama._tcp over Bonjour so the donor app finds the backend
+    host without a hardcoded IP address.
+
+    Usage:
+        uv run inv dev.beacon
+    """
+    check_prerequisites(["go"])
+    header(c, "Starting mDNS beacon...")
+    info(c, "  Advertising _kodama._tcp on the local network.")
+    info(c, "  Press Ctrl-C to stop.")
+    with c.cd(str(BACKEND)):
+        c.run("go run ./cmd/discoveryd", pty=True)
 
 
 # ---------------------------------------------------------------------------

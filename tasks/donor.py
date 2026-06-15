@@ -1,0 +1,146 @@
+"""Donor app tasks (apps/donor/).
+
+uv run inv donor.run                    # flutter run on connected device (auto-discovers backend via mDNS)
+uv run inv donor.run --device=macos     # macOS target (uses localhost)
+uv run inv donor.run --host=10.0.0.5   # explicit host override (skip mDNS)
+uv run inv donor.analyze       # flutter analyze
+uv run inv donor.test          # flutter test
+uv run inv donor.config-gen    # regenerate apps/donor/lib/generated/config.dart
+"""
+
+import subprocess
+from pathlib import Path
+
+from invoke import task
+
+from tasks._utils import check_prerequisites, header, info, success
+
+MOBILE = Path(__file__).parent.parent / "apps" / "donor"
+BACKEND = Path(__file__).parent.parent / "backend"
+FLUTTER = "flutter"
+
+
+def _start_beacon() -> subprocess.Popen:
+    """Start the mDNS beacon as a background process and return the handle."""
+    return subprocess.Popen(
+        ["go", "run", "./cmd/discoveryd"],
+        cwd=str(BACKEND),
+    )
+
+
+def _resolve_host(device: str, host: str) -> str:
+    """Return the manual host override for the mobile app config.
+
+    When a host is explicitly provided, write it as the manualHostOverride in
+    config.dart so the app skips mDNS discovery.  For the normal case (no
+    --host flag) return an empty string — the app will discover the host at
+    runtime via Bonjour.
+    """
+    if device == "macos":
+        return "localhost"
+    return host
+
+
+@task
+def run(c, device="", host=""):
+    """Run the donor Flutter app.
+
+    Automatically starts the mDNS beacon so the app can discover the backend
+    on the local network without a hardcoded IP.  The beacon is stopped when
+    flutter exits.
+
+    Usage:
+        uv run inv donor.run                   # physical device — discovers backend via mDNS
+        uv run inv donor.run --device=macos    # macOS target — uses localhost directly
+        uv run inv donor.run --host=10.0.0.5  # explicit host override — skip mDNS
+    """
+    check_prerequisites(["flutter", "go"])
+    resolved = _resolve_host(device, host)
+    config_gen(c, host=resolved)
+
+    beacon_proc = None
+    if device != "macos" and not host:
+        header(c, "Starting mDNS beacon...")
+        beacon_proc = _start_beacon()
+        info(c, "  Beacon running — the app will discover the backend via Bonjour.")
+
+    header(c, "Launching donor app...")
+    try:
+        with c.cd(str(MOBILE)):
+            d = f"-d {device}" if device else ""
+            c.run(f"{FLUTTER} run {d}", pty=True)
+    finally:
+        if beacon_proc is not None:
+            beacon_proc.terminate()
+            beacon_proc.wait()
+            info(c, "  mDNS beacon stopped.")
+
+
+@task
+def analyze(c):
+    """Run flutter analyze on the donor app."""
+    check_prerequisites(["flutter"])
+    header(c, "Analyzing donor app...")
+    with c.cd(str(MOBILE)):
+        c.run(f"{FLUTTER} analyze", pty=True, warn=True)
+    success(c, "Analyze done.")
+
+
+@task
+def test(c):
+    """Run flutter test on the donor app."""
+    check_prerequisites(["flutter"])
+    header(c, "Running donor app tests...")
+    with c.cd(str(MOBILE)):
+        c.run(f"{FLUTTER} test", pty=True)
+    success(c, "Flutter tests passed.")
+
+
+@task
+def config_gen(c, host=""):
+    """Generate apps/donor/lib/generated/config.dart from the resolved config.
+
+    The host is no longer baked into the generated file — the app discovers
+    the backend at runtime via Bonjour/mDNS.  Pass --host to write a
+    manualHostOverride (e.g. when targeting the macOS simulator or when mDNS
+    is unavailable on the current network).
+    """
+    from tasks._config import load_config
+    cfg = load_config()
+    port = cfg.get("http", {}).get("port", 8080)
+    lk_port = 7880
+    _write_config(
+        app_dir=MOBILE,
+        api_port=port,
+        livekit_port=lk_port,
+        bearer_token=cfg.get("auth", {}).get("donor_token", "dev-donor-token"),
+        dev_listener_id=cfg.get("dev_listener_id", ""),
+        manual_host_override=host,
+    )
+    host_note = f"manualHostOverride={host}" if host else "discovery via mDNS"
+    info(c, f"  Written {MOBILE / 'lib' / 'generated' / 'config.dart'} ({host_note})")
+
+
+# ---------------------------------------------------------------------------
+
+def _write_config(app_dir: Path, api_port: int, livekit_port: int, bearer_token: str, dev_listener_id: str, manual_host_override: str = ""):
+    gen_dir = app_dir / "lib" / "generated"
+    gen_dir.mkdir(parents=True, exist_ok=True)
+    dart_file = gen_dir / "config.dart"
+
+    override_line = f"  static const String manualHostOverride = '{manual_host_override}';"
+
+    dart_file.write_text(f"""\
+// GENERATED — do not edit by hand.
+// Re-generate with: uv run inv donor.config-gen
+// The host is resolved at runtime via Bonjour/mDNS discovery.
+// manualHostOverride is only set when you pass --host to donor.run or donor.config-gen.
+
+class KodamaConfig {{
+  static const int apiPort = {api_port};
+  static const int livekitPort = {livekit_port};
+  static const String bearerToken = '{bearer_token}';
+  static const String devListenerId = '{dev_listener_id}';
+{override_line}
+}}
+""")

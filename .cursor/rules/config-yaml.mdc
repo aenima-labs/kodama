@@ -1,0 +1,74 @@
+---
+description: YAML configuration system — settings vs secrets, merge order, env-var overrides, no dotenv files
+alwaysApply: false
+globs: "config/**/*.yaml,backend/internal/config/**/*.go,tasks/_config.py"
+---
+
+# Config YAML
+
+All configuration lives in the `config/` directory as structured YAML. **No `.env` files.**
+
+## File roles
+
+| File | Committed | Contains |
+|------|-----------|----------|
+| `config/base.yaml` | Yes | All settings with safe defaults |
+| `config/local.yaml` | Yes | Local dev overrides (docker URLs etc.) |
+| `config/ci.yaml` | Yes | CI overrides |
+| `config/secrets.example.yaml` | Yes | Required secret key placeholders (empty values) |
+| `config/secrets.yaml` | **No** | Developer's actual secret values |
+
+## Merge order (later wins)
+
+```
+base.yaml → {KODAMA_ENV}.yaml → secrets.yaml → env-var overrides
+```
+
+`KODAMA_ENV` defaults to `local`.
+
+## Env-var overrides
+
+Use double-underscore path notation with the `KODAMA__` prefix:
+
+```bash
+KODAMA__DATABASE__URL=postgres://...
+KODAMA__OLLAMA__MODEL=qwen2.5:7b
+KODAMA__LOG__LEVEL=debug
+```
+
+## Rules
+
+1. **No secrets in committed files.** `config/secrets.yaml` is gitignored. CI uses env-var overrides.
+2. **No new `.env` or dotenv files.** All config goes through this YAML system.
+3. **New settings** go into `base.yaml` first with a safe default; add to `secrets.example.yaml` if they hold secret values.
+4. **Pre-commit check:** `config/secrets.yaml` must never be staged. The `.gitignore` entry enforces this.
+
+## Go consumer (Viper)
+
+```go
+// backend/internal/config/config.go
+viper.SetConfigName("base")
+viper.SetConfigType("yaml")
+viper.AddConfigPath("./config")
+viper.ReadInConfig()
+
+env := os.Getenv("KODAMA_ENV")
+if env == "" { env = "local" }
+viper.SetConfigName(env)
+viper.MergeInConfig()
+
+viper.SetConfigName("secrets")
+viper.MergeInConfig() // ok if missing
+
+viper.SetEnvPrefix("KODAMA")
+viper.SetEnvKeyReplacer(strings.NewReplacer(".", "__"))
+viper.AutomaticEnv()
+```
+
+## Python consumer (OmegaConf)
+
+```python
+from tasks._config import load_config
+cfg = load_config()
+print(cfg.database.url)
+```

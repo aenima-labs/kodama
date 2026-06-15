@@ -1,0 +1,22 @@
+---
+description: How to regenerate protobuf bindings. Use when modifying .proto files or adding new RPC endpoints.
+alwaysApply: false
+globs: "backend/proto/**/*.proto"
+---
+
+# Protobuf Code Generation
+
+After editing any `.proto` file, regenerate bindings with **buf** via the invoke task:
+
+```bash
+uv run inv backend.proto
+```
+
+This runs `buf generate proto/` from `backend/` and writes Go types to `backend/gen/`.
+
+## Rules
+
+- **Never run `protoc` directly.** All plugins and output paths are in `backend/buf.gen.yaml`.
+- **Never hand-edit generated files** (`*.pb.go`, `*.connect.go`) — they are overwritten on regeneration.
+- Generated files are committed (CI runs `buf lint` + `buf build`).
+- When adding a new `.proto` file, add its path to `backend/buf.gen.yaml` inputs if the template enumerates explicitly.

@@ -1,0 +1,234 @@
+# Kodama local development stack
+# Usage: uv run inv dev.up
+#
+# Ollama is NOT in this file — it runs on the Mac host for GPU access.
+# All containers reach it via host.docker.internal:11434.
+
+name: kodama
+
+services:
+
+  # ---- Postgres 16 + pgvector + pg_search (ParadeDB) --------------------
+  postgres:
+    image: paradedb/paradedb:latest
+    environment:
+      POSTGRES_DB: kodama
+      POSTGRES_USER: kodama
+      POSTGRES_PASSWORD: kodama
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kodama -d kodama"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+
+  # ---- NATS JetStream ------------------------------------------------------
+  nats:
+    image: nats:2.10-alpine
+    command: ["-js", "-sd", "/data", "-m", "8222"]
+    ports:
+      - "4222:4222"    # client
+      - "8222:8222"    # monitoring
+    volumes:
+      - nats_data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8222/healthz"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ---- MinIO (S3-compatible object store) ---------------------------------
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minio
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports:
+      - "9000:9000"    # S3 API
+      - "9091:9001"    # MinIO console
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  minio-init:
+    image: minio/mc:latest
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+        mc alias set local http://minio:9000 minio minioadmin &&
+        mc mb --ignore-existing local/kodama-media &&
+        echo 'MinIO bucket ready'
+      "
+
+  # ---- LiveKit SFU (OSS, dev mode) -----------------------------------------
+  livekit:
+    image: livekit/livekit-server:latest
+    command: ["--dev", "--config", "/etc/livekit/config.yaml"]
+    ports:
+      - "7880:7880"      # HTTP + WebRTC
+      - "7881:7881"      # TCP media
+      - "50100-50200:50100-50200/udp"   # UDP media range
+    volumes:
+      - ./livekit/config-dev.yaml:/etc/livekit/config.yaml:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:7880/"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # ---- Backend: API server --------------------------------------------------
+  api:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile.api
+    ports:
+      - "8080:8080"
+    environment:
+      KODAMA_ENV: local
+      KODAMA_CONFIG_DIR: /config
+      KODAMA_DATABASE__URL: postgres://kodama:kodama@postgres:5432/kodama?sslmode=disable
+      KODAMA_NATS__URL: nats://nats:4222
+      KODAMA_LIVEKIT__URL: ws://livekit:7880
+      KODAMA_LIVEKIT__PUBLIC_URL: ws://localhost:7880
+      KODAMA_LIVEKIT__API_KEY: devkey
+      KODAMA_LIVEKIT__API_SECRET: devsecret
+      KODAMA_HTTP__PORT: "8080"
+      KODAMA_LOG__FORMAT: text
+      KODAMA_LOG__LEVEL: debug
+    volumes:
+      - ../config:/config:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_healthy
+      livekit:
+        condition: service_healthy
+    restart: unless-stopped
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  # ---- Backend: agent-harness worker ---------------------------------------
+  agent-worker:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile.agent-worker
+    environment:
+      KODAMA_ENV: local
+      KODAMA_CONFIG_DIR: /config
+      KODAMA_WIKI_ROOT: /wikis
+      KODAMA_DATABASE__URL: postgres://kodama:kodama@postgres:5432/kodama?sslmode=disable
+      KODAMA_NATS__URL: nats://nats:4222
+      KODAMA_LIVEKIT__URL: ws://livekit:7880
+      KODAMA_LIVEKIT__API_KEY: devkey
+      KODAMA_LIVEKIT__API_SECRET: devsecret
+      # Ollama runs on Mac host — accessible via host.docker.internal
+      KODAMA_OLLAMA__BASE_URL: http://host.docker.internal:11434
+      KODAMA_OLLAMA__MODEL: gemma3:4b
+      KODAMA_OLLAMA__EMBED_MODEL: nomic-embed-text
+      KODAMA_WHISPER__BASE_URL: http://whisper:9001
+      KODAMA_PIPER__BASE_URL: http://piper:9002
+      KODAMA_LOG__FORMAT: text
+      KODAMA_LOG__LEVEL: debug
+    volumes:
+      - ../config:/config:ro
+      - kodama_wikis:/wikis
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_healthy
+      livekit:
+        condition: service_healthy
+      whisper:
+        condition: service_healthy
+      piper:
+        condition: service_healthy
+    restart: unless-stopped
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  # ---- Backend: pipeline worker --------------------------------------------
+  pipeline-worker:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile.pipeline-worker
+    environment:
+      KODAMA_ENV: local
+      KODAMA_CONFIG_DIR: /config
+      KODAMA_WIKI_ROOT: /wikis
+      KODAMA_DATABASE__URL: postgres://kodama:kodama@postgres:5432/kodama?sslmode=disable
+      KODAMA_NATS__URL: nats://nats:4222
+      KODAMA_STORAGE__ENDPOINT: http://minio:9000
+      KODAMA_STORAGE__ACCESS_KEY: minio
+      KODAMA_STORAGE__SECRET_KEY: minioadmin
+      KODAMA_OLLAMA__BASE_URL: http://host.docker.internal:11434
+      KODAMA_OLLAMA__MODEL: gemma3:4b
+      KODAMA_OLLAMA__EMBED_MODEL: nomic-embed-text
+      KODAMA_LOG__FORMAT: text
+    volumes:
+      - ../config:/config:ro
+      - kodama_wikis:/wikis
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_healthy
+    restart: unless-stopped
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  # ---- whisper.cpp HTTP sidecar -------------------------------------------
+  whisper:
+    build:
+      context: ./whisper
+      dockerfile: Dockerfile
+    ports:
+      - "9001:9001"
+    environment:
+      WHISPER_MODEL: base.en
+      WHISPER_LANGUAGE: en
+    volumes:
+      - whisper_models:/root/.cache/whisper
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9001/health"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+      start_period: 60s    # model download on first run
+
+  # ---- Piper TTS HTTP sidecar ---------------------------------------------
+  piper:
+    build:
+      context: ./piper
+      dockerfile: Dockerfile
+    ports:
+      - "9002:9002"
+    environment:
+      PIPER_VOICE: en_US-lessac-medium
+    volumes:
+      - piper_models:/app/models
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9002/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+volumes:
+  postgres_data:
+  nats_data:
+  minio_data:
+  whisper_models:
+  piper_models:
+  kodama_wikis:

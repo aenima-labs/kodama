@@ -1,57 +1,78 @@
-# Kodama
+# Aenima
 
-> **Status:** Pre-implementation. Architecture in draft.
-> **Owner:** Anton Chernov
-> **Last updated:** 2026-04-24
-> **Version:** 0.2
+Monorepo for the Kodama prototype — a voice-first companion that knows a person's stories and speaks about them to the people who come after.
 
-## Changelog
+**Prototype goal:** voice-in / voice-out conversation between the Flutter app on a Mac and a fully local dockerised backend, with one hand-seeded donor corpus. No cloud, no NFC, no auth.
 
-| Version | Date       | Author | Summary of changes |
-|---------|------------|--------|--------------------|
-| 0.2     | 2026-04-24 | Anton  | Replace empty-repo stub with docs index; link the architecture documentation set |
-| 0.1     | 2026-04-23 | Anton  | Initial stub after Rust prototype was archived |
+## Quick start
 
----
+Prerequisites: `docker`, `go` 1.22+, `flutter` stable, `uv`, `ollama`.
 
-**Kodama** is aenima labs' first product: a voice-first companion that lives in relation to a physical bonsai tree. It knows the stories, values, and way of seeing the world of the person who shaped it &mdash; and speaks about them with warmth and authority to the people who come after.
+```bash
+# 1. Pull the local models (GPU inference on Mac via Ollama)
+uv run inv llm.pull --model=gemma3:4b
+ollama pull nomic-embed-text
 
-The name comes from Japanese folklore. *Kodama* (木霊) is both the spirit that dwells in an ancient tree and the echo it sends back through the forest. Our product is both.
+# 2. Copy the secrets template and fill in (only livekit + minio keys needed locally)
+cp config/secrets.example.yaml config/secrets.yaml
 
-## Where we are
+# 3. Start the backend stack + run migrations
+uv run inv dev.up
 
-The previous Rust prototype (hosted realtime voice + pgvector memory) has been retired as the architectural assumptions changed. It lives in a sibling repository for reference: [`chernov-consulting/aenima` branch `archive/anima-scaffold`](https://github.com/chernov-consulting/aenima/tree/archive/anima-scaffold).
+# 4. Bootstrap the donor wiki (replaces the old corpus.seed step)
+uv run inv wiki.bootstrap --donor=donor-elias
 
-The earlier "supercomputer in the bonsai pot" plan (see [`02 - Concept/04 - Hardware/anima-device-v1-implementation.md`](../../../Library/CloudStorage/GoogleDrive-anton@chernov.io/My%20Drive/projects/aenima/02%20-%20Concept/04%20-%20Hardware/anima-device-v1-implementation.md) in the Google Drive workspace) has been superseded. The new direction:
+# 5. Launch the listener app (macOS desktop)
+uv run inv listener.run --device=macos
 
-- The bonsai pot is an **NFC key**, not a compute host.
-- The **mobile app** is the primary client.
-- **Cloud-hosted models and data** for MVP; a local DGX Spark is a future deployment target, not a dependency.
-- Model and data layers are **pluggable behind stable interfaces** so that future swap is an integration, not a rewrite.
+# 6. In a separate terminal, launch the donor app (auto-detects LAN IP for physical device)
+uv run inv donor.run               # physical iOS device — auto-detects Wi-Fi IP
+uv run inv donor.run --device=macos  # macOS target
+```
+
+The **donor app** (`apps/donor/`) connects as an interviewer — Kodama asks for your name and where you live.
+The **listener app** (`apps/listener/`) connects as a friend — Kodama recalls what you shared and grounds claims about Elias in the wiki.
+
+## Task namespaces
+
+| Namespace | Purpose |
+|-----------|---------|
+| `dev.*` | Start/stop/reset the local stack |
+| `backend.*` | Go build, test, lint, proto-gen |
+| `listener.*` | Flutter listener app — run, analyze, test, config-gen |
+| `donor.*` | Flutter donor app — run, analyze, test, config-gen |
+| `infra.*` | Low-level docker compose controls |
+| `corpus.*` | `seed` (deprecated no-op) / `wipe` live tables |
+| `wiki.*` | Bootstrap donor wiki, trigger maintainer |
+| `llm.*` | Pull models, list, benchmark |
+
+Run `uv run inv --list` for a full list.
+
+## Layout
+
+```
+config/           YAML configuration (base + per-env + secrets)
+docs/             Architecture, stack, design decisions
+docs/archive/     Snapshot of v1 cloud architecture docs
+backend/          Go monorepo (api, agent-worker, pipeline-worker)
+apps/donor/       Flutter app — donor role (Kodama as interviewer)
+apps/listener/    Flutter app — listener role (Kodama as grounded friend)
+infra/            docker-compose.yml + service Dockerfiles
+eval/             Python evaluation harness + synthetic corpus
+tasks/            Pyinvoke task modules
+```
 
 ## Documentation
 
-All architecture documentation lives in [`docs/`](docs/):
-
-| # | Document | Purpose |
-|---|----------|---------|
-| 00 | [Overview](docs/00-overview.md) | Executive summary, the pivot, system-context diagram, hard constraints |
-| 01 | [References](docs/01-references.md) | Theoretical and practical foundations, and the specific lessons we adopt |
-| 02 | [Product surfaces](docs/02-product-surfaces.md) | The three product areas: data donation, processing, interactive retrieval |
-| 03 | [Architecture](docs/03-architecture.md) | Physical, mobile, transport, backend, agent harness, data and model layers, latency budget |
-| 04 | [Tech stack options](docs/04-tech-stack-options.md) | Side-by-side evaluation of concrete tools, with a recommended MVP stack |
-| 05 | [Open decisions](docs/05-open-decisions.md) | ADR-worthy calls still to make |
-
-Product vision, market research, ethics, and business strategy live in the Google Drive workspace (`projects/aenima/`). These engineering docs answer **how**; the Drive workspace answers **what** and **why**. The most relevant source documents to read alongside are:
-
-- `02 - Concept/03 - Vision/product-vision.md` &mdash; the scenarios and interaction philosophy
-- `02 - Concept/product-principles-questions.md` &mdash; consent, persona boundaries, harm prevention, lifecycle
-
-## Related
-
-- [aenima.io](https://aenima.io) &mdash; public site for the parent company
-- `~/Library/CloudStorage/GoogleDrive-anton@chernov.io/My Drive/projects/aenima/` &mdash; research, brand, strategy, and ethics documents (private)
+| Doc | Purpose |
+|-----|---------|
+| [docs/00-overview.md](docs/00-overview.md) | What this prototype does |
+| [docs/01-references.md](docs/01-references.md) | Prior art we lean on |
+| [docs/03-architecture.md](docs/03-architecture.md) | Local stack architecture |
+| [docs/04-stack.md](docs/04-stack.md) | Concrete tool choices |
+| [docs/06-mvp-scope.md](docs/06-mvp-scope.md) | IN / OUT for this prototype |
+| [docs/archive/](docs/archive/) | v1 cloud architecture (historical) |
 
 ## License
 
-All rights reserved. Not yet open source.
+All rights reserved.

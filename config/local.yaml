@@ -1,0 +1,31 @@
+# Local environment overrides.
+# Merged on top of base.yaml when KODAMA_ENV=local (the default).
+# Committed to the repo.
+
+env: local
+
+log:
+  level: debug
+  format: text   # human-readable in local terminal
+
+# When the backend runs inside docker-compose it talks to services by
+# container name. When it runs on the Mac host it talks to localhost.
+# These are the localhost values for running `go run` outside docker.
+database:
+  url: postgres://kodama:kodama@localhost:5433/kodama?sslmode=disable
+
+nats:
+  url: nats://localhost:4222
+
+whisper:
+  base_url: http://localhost:9001
+
+piper:
+  base_url: http://localhost:9002
+
+storage:
+  endpoint: http://localhost:9000
+
+livekit:
+  url: ws://localhost:7880
+  api_key: devkey
