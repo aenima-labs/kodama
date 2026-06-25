@@ -29,22 +29,26 @@ class SessionState {
   final AgentState agentState;
   final List<RevealCard> revealCards;
   final String? errorMessage;
+  final String presenceSlug;
 
   const SessionState({
     this.agentState = AgentState.idle,
     this.revealCards = const [],
     this.errorMessage,
+    this.presenceSlug = 'donor-elias',
   });
 
   SessionState copyWith({
     AgentState? agentState,
     List<RevealCard>? revealCards,
     String? errorMessage,
+    String? presenceSlug,
   }) =>
       SessionState(
         agentState: agentState ?? this.agentState,
         revealCards: revealCards ?? this.revealCards,
         errorMessage: errorMessage,
+        presenceSlug: presenceSlug ?? this.presenceSlug,
       );
 }
 
@@ -69,7 +73,8 @@ class SessionNotifier extends Notifier<SessionState> {
         return;
       }
 
-      final session = await ApiService.createSession();
+      final session =
+          await ApiService.createSession(presenceSlug: state.presenceSlug);
 
       _room = Room();
       _roomListener = _room!.createListener();
