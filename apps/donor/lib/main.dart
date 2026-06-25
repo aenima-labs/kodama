@@ -1,6 +1,7 @@
 import 'package:aenima_brand/aenima_brand.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import 'screen/donor_screen.dart';
 
 void main() {
@@ -14,7 +15,7 @@ class KodamaDonorApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Kodama — Donate',
+      title: 'Kodama — Donor',
       theme: AenimaTheme.light,
       darkTheme: AenimaTheme.dark,
       themeMode: ThemeMode.system,

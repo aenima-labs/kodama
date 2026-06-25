@@ -42,7 +42,7 @@ def health():
 @app.post("/v1/audio/transcriptions")
 async def transcribe(
     file: UploadFile = File(...),
-    model: str = Form(default="whisper-1"),   # ignored; we use the loaded model
+    model_name: str = Form(default="whisper-1"),  # ignored; we use the loaded model
     language: str = Form(default=""),
     response_format: str = Form(default="json"),
 ):

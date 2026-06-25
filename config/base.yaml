@@ -18,6 +18,8 @@ database:
 
 nats:
   url: nats://localhost:4222
+  embed: true      # start an in-process NATS JetStream server (set false to use an external nats)
+  store_dir: ""    # JetStream file store path; empty = <os.TempDir>/kodama-nats
 
 livekit:
   url: ws://localhost:7880
@@ -43,14 +45,16 @@ whisper:
   language: en
 
 piper:
-  base_url: http://localhost:9002
+  # Points at the merged audio sidecar (same host as whisper, different path).
+  base_url: http://localhost:9001
   voice: en_US-lessac-medium
 
 storage:
-  endpoint: http://localhost:9000
+  # Local dev uses the filesystem; MinIO/S3 are for cloud deployment only.
+  # endpoint, bucket_media, access_key, and secret_key are used when deploying to GCS/S3.
+  endpoint: ""
   bucket_media: kodama-media
-  access_key: minio
-  # secret_key must come from secrets.yaml
+  access_key: ""
   secret_key: ""
 
 log:

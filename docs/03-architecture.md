@@ -1,6 +1,6 @@
-# Kodama &mdash; Local Prototype Architecture
+# Kodama — Local Prototype Architecture
 
-> **Last updated:** 2026-04-28
+> **Last updated:** 2026-06-18
 
 ---
 
@@ -8,114 +8,100 @@
 
 ```mermaid
 flowchart TB
-    subgraph L1 [1. Mobile app - Flutter on macOS]
+    subgraph apps [Flutter apps]
         VoiceUI[Mic button + reveal surface]
         LKClient[LiveKit client-sdk-flutter]
     end
-    subgraph L2 [2. Realtime transport]
-        LKServer[LiveKit SFU - self-hosted]
+    subgraph bin [Single Go binary: kodama]
+        API[api goroutine\nREST + session token]
+        AW[agent-worker goroutine\nadk-go + harness]
+        PW[pipeline-worker goroutine\nembedding + wiki maintenance]
+        DISC[discovery goroutine\nmDNS beacon]
+        NATS_EMB[embedded NATS JetStream\nfile store in /tmp/kodama-nats]
     end
-    subgraph L3 [3. Backend services]
-        API[cmd/api\nREST + session token]
-        AW[cmd/agent-worker\nadk-go + harness]
-        PW[cmd/pipeline-worker\ningestion + embedding]
+    subgraph audio [Python audio sidecar]
+        STT[POST /v1/audio/transcriptions\nfaster-whisper STT]
+        TTS[POST /v1/tts\nPiper TTS or Higgs Audio v2]
     end
-    subgraph L4 [4. Agent harness]
-        ADK[adk-go core\nrunner + session + tool]
-        HarnessLayers[harness/provenance\nharness/dualagent\nharness/lanes]
-    end
-    subgraph L5 [5. Model layer - pluggable interfaces]
-        STT[SttClient\nwhisper.cpp HTTP]
-        LLM[LlmClient\nOllama OpenAI-compat]
-        TTS[TtsClient\nPiper HTTP]
-        Emb[Embedder\nOllama /api/embed]
-    end
-    subgraph L6 [6. Data layer - pluggable interfaces]
+    subgraph infra [External services]
+        LKServer[LiveKit SFU]
         PG[Postgres 16\npgvector + pg_search]
-        Minio[MinIO\nmedia files]
-        NATS[NATS JetStream\njob queue + session state]
     end
+    OLL[Ollama on Mac host\ngemma3:4b + nomic-embed-text]
 
     VoiceUI --> LKClient
     LKClient <--> LKServer
     VoiceUI --> API
     LKServer <--> AW
     API --> PG
-    API --> NATS
-    AW --> ADK
-    ADK --> HarnessLayers
-    AW --> STT
-    AW --> LLM
-    AW --> TTS
+    API --> NATS_EMB
+    AW --> audio
+    AW --> OLL
     AW --> PG
-    NATS --> PW
-    PW --> STT
-    PW --> Emb
+    AW --> NATS_EMB
+    PW --> OLL
     PW --> PG
-    PW --> Minio
+    NATS_EMB --> PW
 ```
 
 ---
 
 ## 1. Mobile app (Flutter)
 
-- **Single screen** for the prototype: mic button, agent-state indicator (listening / thinking / speaking), reveal panel for transcript clips.
+- **Two apps** for the prototype: `apps/donor/` (story donation) and `apps/listener/` (companion conversation).
 - **LiveKit** carries audio both ways and a data channel for control messages (reveal events, VAD hints).
-- **Config generated** at build time by `uv run inv mobile.config-gen` into `mobile/lib/generated/config.dart` (gitignored).
-- No NFC, no auth, no presence selection for the prototype.
+- **Config generated** at build time by `uv run inv donor.config-gen` / `listener.config-gen`.
+- Donor app discovers the backend via **Bonjour/mDNS** (`_kodama._tcp`) when running on a physical device. The mDNS beacon runs inside the `kodama` binary — no separate process needed.
 
 ## 2. Realtime transport (LiveKit)
 
-- `livekit-server --dev` in docker. Fixed API key `devkey` / secret from `config/secrets.yaml`.
+- `livekit-server --dev` in Docker. Fixed API key `devkey` / secret from `config/secrets.yaml`.
 - The agent worker joins the session room as a backend participant via `server-sdk-go`.
-- Audio transport: WebRTC / Opus 48 kHz. The agent worker decodes Opus to PCM before passing to whisper.cpp.
+- Audio transport: WebRTC / Opus 48 kHz. The agent worker decodes Opus to PCM before passing to the audio sidecar.
 
-## 3. Backend services
+## 3. Single Go binary (`kodama`)
 
-### cmd/api
+All four previous binaries (`cmd/api`, `cmd/agent-worker`, `cmd/pipeline-worker`, `cmd/discoveryd`) now live as goroutines in `cmd/kodama`, sharing one config load, one Postgres pool, one NATS connection, and one slog logger.
 
-- Minimal REST server (Go).
-- `POST /v1/sessions` &rarr; creates a session row, issues a LiveKit join token for the caller.
+### API goroutine (`internal/app/api`)
+
+- Minimal REST server.
+- `POST /v1/sessions` → creates a session row, issues a LiveKit join token for the caller.
 - `GET /healthz`, `GET /readyz`.
-- Reads config via Viper (`backend/internal/config/`).
 
-### cmd/agent-worker
+### Agent-worker goroutine (`internal/app/agent`)
 
-- Subscribes to LiveKit rooms via NATS session events.
+- Subscribes to LiveKit rooms via NATS `sessions.start` events.
 - Per-session goroutine runs the adk-go runner with the harness layers.
-- Hot path per turn: audio decode &rarr; whisper STT &rarr; Fast Talker (pgvector cache) &rarr; adk runner &rarr; Ollama LLM &rarr; Piper TTS &rarr; audio to LiveKit.
-- Provenance binding: runner events are inspected by `harness/provenance`; any token emitted without a preceding `cite()` call is rejected.
+- Hot path per turn: audio decode → audio sidecar STT → Fast Talker (pgvector cache) → adk runner → Ollama LLM → audio sidecar TTS → audio to LiveKit.
 
-### cmd/pipeline-worker
+### Pipeline-worker goroutine (`internal/app/pipeline`)
 
-- Listens to a NATS `pipeline.*` subject for ingestion jobs.
-- For the prototype, only called by `uv run inv corpus.seed` (synthetic data; no real upload).
-- Stages: normalize &rarr; chunk &rarr; embed &rarr; index (pgvector + pg_search).
+- Pulls from NATS JetStream consumers for embeddings (conversations + wiki pages) and wiki maintenance.
+- Maintainer: post-session LLM agent that reads the transcript and updates the markdown wiki.
 
-## 4. Agent harness (adk-go + kodama layers)
+### Discovery goroutine (`internal/app/discovery`)
 
-```mermaid
-flowchart TB
-    Turn[User utterance]
-    Lanes[harness/lanes\nper-session serial queue]
-    FastTalker[Fast Talker\nadk Agent]
-    SlowThinker[Slow Thinker\nadk Agent - parallel]
-    Prov[harness/provenance\ncite-or-abstain validator]
-    LLM[LlmClient]
-    Tools[Tool registry\nretrieve_evidence, cite, abstain, show_on_screen]
-    Cache[In-process pgvector cache]
+- Registers `_kodama._tcp.local.` via `grandcat/zeroconf`.
+- Runs in-process — no separate `discoveryd` binary or Docker container.
 
-    Turn --> Lanes
-    Lanes --> FastTalker
-    FastTalker --> Cache
-    FastTalker --> LLM
-    LLM --> Prov
-    Prov --> Tools
-    FastTalker -.->|"parallel prefetch"| SlowThinker
-    SlowThinker --> Cache
-```
+### Embedded NATS JetStream
 
-The **provenance binding** state machine tracks citations within each inner-loop iteration. If the LLM emits text tokens in a response without a preceding `cite()` tool call, `harness/provenance` intercepts and the harness either forces an `abstain` or rolls back the TTS stream.
+- `nats-server/v2` embedded via Go library (`server.NewServer`) when `nats.embed: true` (default).
+- JetStream file store at `$TMPDIR/kodama-nats` (or `nats.store_dir` in config).
+- External NATS can still be used by setting `nats.embed: false` and pointing `nats.url` at it.
+
+## 4. Audio sidecar (Python, `infra/audio/`)
+
+One FastAPI service replaces the former `whisper` and `piper` containers.
+
+| Route | Purpose |
+|-------|---------|
+| `POST /v1/audio/transcriptions` | STT — `faster-whisper` (`base.en`, CPU int8). OpenAI-compatible shape. |
+| `POST /v1/tts` | TTS — Piper (default) or Higgs Audio v2 (set `TTS_ENGINE=higgs`). Returns WAV. |
+| `GET /health` | Health check for the Docker healthcheck. |
+
+**Higgs Audio v2** (`bosonai/higgs-audio-v2-generation-3B-base`): a 3.6B + 2.2B DualFFN model with 102 languages, 21 emotions, singing/whispering/shouting. Enable with `TTS_ENGINE=higgs` after running `infra/audio/benchmark_higgs.py` to verify sub-second TTFA on your hardware.
 
 ## 5. Model layer
 
@@ -123,9 +109,9 @@ All model access goes through narrow Go interfaces in `backend/internal/model/`:
 
 | Interface | Prototype impl | Future swap |
 |-----------|---------------|-------------|
-| `SttClient` | whisper.cpp FastAPI sidecar | Deepgram / Gemini Live |
-| `LlmClient` | Ollama `http://host.docker.internal:11434/v1` (OpenAI-compat) | Vertex AI Gemini |
-| `TtsClient` | Piper HTTP sidecar | ElevenLabs / F5-TTS |
+| `SttClient` | audio sidecar `/v1/audio/transcriptions` | Deepgram / Gemini Live |
+| `LlmClient` | Ollama `http://localhost:11434/v1` (OpenAI-compat) | Vertex AI Gemini |
+| `TtsClient` | audio sidecar `/v1/tts` | ElevenLabs / Higgs (already available) |
 | `Embedder` | Ollama `/api/embed` | Vertex AI Embeddings |
 
 ## 6. Data layer
@@ -134,26 +120,25 @@ All data access goes through narrow Go interfaces in `backend/internal/data/`:
 
 | Interface | Prototype impl | Notes |
 |-----------|---------------|-------|
-| `EvidenceStore` | Postgres + pg_search (BM25) | Same schema cloud & local |
-| `VectorIndex` | Postgres + pgvector HNSW | Same schema cloud & local |
-| `MediaStore` | MinIO (S3-compatible) | GCS in cloud via same Go SDK |
-| `Relational` | Postgres | Users, sessions, audit log |
-| `Queue` | NATS JetStream | Same binary cloud & local |
+| `ConversationStore` | Postgres + pg_search (BM25) | Same schema cloud & local |
+| `WikiPageStore` | Postgres + pgvector HNSW | Same schema cloud & local |
+| `WikiLogStore` | Postgres | Append-only changelog |
+| `PresenceStore` | Postgres | Slug → UUID resolution |
 
 ## 7. Configuration
 
-See [`docs/04-stack.md`](04-stack.md) &sect;Configuration and [`.cursor/rules/config-yaml.mdc`](../.cursor/rules/config-yaml.mdc).
+See [`docs/04-stack.md`](04-stack.md) §Configuration.
 
 ## 8. Latency budget (target)
 
 | Stage | Target P50 |
 |-------|-----------|
-| Audio upstream (WebRTC) | &lt;50 ms |
-| Whisper STT (local, base.en) | 200&ndash;400 ms |
-| pgvector cache hit | &lt;5 ms |
-| Ollama TTFT (gemma3:4b, M-series) | 300&ndash;600 ms |
-| Piper TTFA | 100&ndash;200 ms |
-| Audio downstream (WebRTC) | &lt;50 ms |
-| **End-to-end perceived (warm cache)** | **~1&ndash;1.5 s** |
+| Audio upstream (WebRTC) | <50 ms |
+| Whisper STT (local, base.en) | 200–400 ms |
+| pgvector cache hit | <5 ms |
+| Ollama TTFT (gemma3:4b, M-series) | 300–600 ms |
+| Piper TTS TTFA | 100–200 ms |
+| Audio downstream (WebRTC) | <50 ms |
+| **End-to-end perceived (warm cache)** | **~1–1.5 s** |
 
 Cold-cache first turn may reach 2 s. Acceptable for the prototype.

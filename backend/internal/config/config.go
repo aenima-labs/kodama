@@ -63,7 +63,9 @@ type DBConfig struct {
 }
 
 type NATSConfig struct {
-	URL string `mapstructure:"url"`
+	URL      string `mapstructure:"url"`
+	Embed    bool   `mapstructure:"embed"`     // when true, start an in-process NATS JetStream server
+	StoreDir string `mapstructure:"store_dir"` // JetStream file store path; defaults to <os.TempDir>/kodama-nats
 }
 
 type LKConfig struct {

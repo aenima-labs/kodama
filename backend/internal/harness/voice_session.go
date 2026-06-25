@@ -3,6 +3,7 @@ package harness
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -28,6 +29,11 @@ const (
 	whisperTimeout = 15 * time.Second
 	runnerTimeout  = 60 * time.Second
 	piperTimeout   = 15 * time.Second
+
+	// ttsChunkSize is the max payload per tts.audio data-channel message.
+	// WebRTC SCTP (Pion) and the LiveKit SFU relay both work reliably at ≤15 KB;
+	// raw WAV blobs can be 400–700 KB and are silently dropped above this threshold.
+	ttsChunkSize = 15 * 1024
 )
 
 // VoiceSessionDeps holds the external services for the voice session.
@@ -128,6 +134,9 @@ func (vs *VoiceSession) processTurn(ctx context.Context, audioFrame []byte, prov
 	runCtx, cancelRun := context.WithTimeout(ctx, runnerTimeout)
 	agentCtx := tools.WithSessionContext(runCtx, sc)
 	userContent := genai.NewContentFromText(text, genai.RoleUser)
+	// Provenance enforcement only applies to the listener/friend role, which has
+	// wiki + cite tools. The donor/interviewer role has no tools and must speak freely.
+	enforceProvenance := vs.role != "donor"
 	var replyBuf bytes.Buffer
 
 	for event, err := range vs.deps.Handler.RunnerForRole(vs.role).Run(agentCtx,
@@ -156,9 +165,11 @@ func (vs *VoiceSession) processTurn(ctx context.Context, audioFrame []byte, prov
 				}
 			}
 			if part.Text != "" {
-				if err := prov.RecordToken(part.Text); err != nil {
-					slog.Warn("provenance violation", "token", part.Text[:min(len(part.Text), 40)])
-					continue
+				if enforceProvenance {
+					if err := prov.RecordToken(part.Text); err != nil {
+						slog.Warn("provenance violation", "token", part.Text[:min(len(part.Text), 40)])
+						continue
+					}
 				}
 				replyBuf.WriteString(part.Text)
 			}
@@ -206,24 +217,55 @@ func (vs *VoiceSession) processTurn(ctx context.Context, audioFrame []byte, prov
 	}
 
 	// 7. Send synthesised WAV to Flutter via data channel (topic="tts.audio").
+	// Raw WAV blobs are 400–700 KB; a single large data packet is silently dropped
+	// by the WebRTC SCTP stack or the LiveKit SFU relay.  We chunk the audio into
+	// ≤15 KB messages, each prefixed with [4-byte offset BE][4-byte total BE] so
+	// the client can reassemble before playback.
 	// TODO(phase2): Replace with outbound RTP track once audio codec package is in place.
-	ttsPacket := &lksdk.UserDataPacket{
-		Topic:   "tts.audio",
-		Payload: audioOut,
-	}
-	if err := vs.deps.Room.LocalParticipant.PublishDataPacket(
-		ttsPacket,
-		lksdk.WithDataPublishReliable(true),
-	); err != nil {
-		slog.Warn("failed to publish tts audio", "err", err)
-	} else {
-		slog.Info("tts audio sent to client", "session", vs.sessionID, "wav_bytes", len(audioOut))
-	}
+	vs.sendTtsAudio(audioOut)
 
 	if vs.deps.AudioMute != nil {
 		vs.deps.AudioMute(false)
 	}
 	return nil
+}
+
+// sendTtsAudio splits audioOut into ttsChunkSize-byte chunks and publishes each
+// as a reliable "tts.audio" data-channel message.
+//
+// Payload format per message: [uint32 offset big-endian][uint32 total big-endian][chunk bytes]
+//
+// The client accumulates chunks by offset and plays the audio once all bytes
+// have arrived (i.e. received == total).
+func (vs *VoiceSession) sendTtsAudio(audioOut []byte) {
+	total := len(audioOut)
+	chunks := (total + ttsChunkSize - 1) / ttsChunkSize
+	for i, start := 0, 0; start < total; i, start = i+1, start+ttsChunkSize {
+		end := start + ttsChunkSize
+		if end > total {
+			end = total
+		}
+		payload := make([]byte, 8+end-start)
+		binary.BigEndian.PutUint32(payload[0:4], uint32(start))
+		binary.BigEndian.PutUint32(payload[4:8], uint32(total))
+		copy(payload[8:], audioOut[start:end])
+
+		ttsPacket := &lksdk.UserDataPacket{
+			Topic:   "tts.audio",
+			Payload: payload,
+		}
+		if err := vs.deps.Room.LocalParticipant.PublishDataPacket(
+			ttsPacket,
+			lksdk.WithDataPublishReliable(true),
+		); err != nil {
+			slog.Warn("failed to publish tts chunk",
+				"session", vs.sessionID,
+				"chunk", i, "offset", start, "total", total, "err", err)
+			return
+		}
+	}
+	slog.Info("tts audio sent to client",
+		"session", vs.sessionID, "wav_bytes", total, "chunks", chunks)
 }
 
 // saveAndPublishEmbed saves a turn to the DB and publishes an embed job.
