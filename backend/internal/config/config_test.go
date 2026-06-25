@@ -1,0 +1,216 @@
+package config_test
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/aenimalabs/kodama/internal/config"
+)
+
+// writeYAML is a helper that creates a YAML file in a temp directory.
+func writeYAML(t *testing.T, dir, name, content string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+		t.Fatalf("writeYAML %s: %v", name, err)
+	}
+}
+
+// TestLoad_BaseOnly verifies that a minimal base.yaml is parsed correctly.
+func TestLoad_BaseOnly(t *testing.T) {
+	dir := t.TempDir()
+
+	writeYAML(t, dir, "base.yaml", `
+env: test
+http:
+  port: 9090
+database:
+  url: postgres://u:p@localhost:5432/db
+ollama:
+  base_url: http://localhost:11434
+  model: gemma3:4b
+  embed_model: nomic-embed-text
+  timeout_ms: 5000
+whisper:
+  base_url: http://localhost:9001
+  model: base.en
+  language: en
+piper:
+  base_url: http://localhost:9001
+  voice: en_US-lessac-medium
+log:
+  level: info
+  format: json
+auth:
+  donor_token: donor
+  listener_token: listener
+vad:
+  speech_threshold: 500
+  start_frames: 3
+  end_silence_frames: 30
+  pre_roll_frames: 10
+`)
+
+	t.Setenv("KODAMA_ENV", "test")
+
+	cfg, err := config.Load(dir)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	if cfg.HTTP.Port != 9090 {
+		t.Errorf("HTTP.Port = %d, want 9090", cfg.HTTP.Port)
+	}
+	if cfg.Ollama.Model != "gemma3:4b" {
+		t.Errorf("Ollama.Model = %q, want gemma3:4b", cfg.Ollama.Model)
+	}
+	if cfg.VAD.StartFrames != 3 {
+		t.Errorf("VAD.StartFrames = %d, want 3", cfg.VAD.StartFrames)
+	}
+}
+
+// TestLoad_EnvVarOverride verifies that KODAMA__SECTION__KEY env vars
+// override YAML values at the leaf level.
+func TestLoad_EnvVarOverride(t *testing.T) {
+	dir := t.TempDir()
+
+	writeYAML(t, dir, "base.yaml", `
+ollama:
+  model: gemma3:4b
+  base_url: http://localhost:11434
+  embed_model: nomic-embed-text
+  timeout_ms: 5000
+whisper:
+  base_url: http://localhost:9001
+  model: base.en
+  language: en
+piper:
+  base_url: http://localhost:9001
+  voice: en_US-lessac-medium
+log:
+  level: info
+  format: json
+auth:
+  donor_token: x
+  listener_token: y
+vad:
+  speech_threshold: 500
+  start_frames: 3
+  end_silence_frames: 30
+  pre_roll_frames: 10
+`)
+
+	t.Setenv("KODAMA_ENV", "test")
+	// The env-var key separator is __ (double underscore).
+	t.Setenv("KODAMA_OLLAMA__MODEL", "qwen2.5:7b")
+
+	cfg, err := config.Load(dir)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	if cfg.Ollama.Model != "qwen2.5:7b" {
+		t.Errorf("Ollama.Model = %q, want qwen2.5:7b after env-var override", cfg.Ollama.Model)
+	}
+}
+
+// TestLoad_EnvOverlayMerged verifies that the env-specific overlay (e.g.
+// local.yaml) is merged on top of base.yaml.
+func TestLoad_EnvOverlayMerged(t *testing.T) {
+	dir := t.TempDir()
+
+	writeYAML(t, dir, "base.yaml", `
+log:
+  level: info
+  format: json
+ollama:
+  base_url: http://localhost:11434
+  model: gemma3:4b
+  embed_model: nomic-embed-text
+  timeout_ms: 5000
+whisper:
+  base_url: http://localhost:9001
+  model: base.en
+  language: en
+piper:
+  base_url: http://localhost:9001
+  voice: en_US-lessac-medium
+auth:
+  donor_token: base-donor
+  listener_token: base-listener
+vad:
+  speech_threshold: 500
+  start_frames: 3
+  end_silence_frames: 30
+  pre_roll_frames: 10
+`)
+	writeYAML(t, dir, "testing.yaml", `
+log:
+  level: debug
+  format: text
+auth:
+  donor_token: test-donor
+`)
+
+	t.Setenv("KODAMA_ENV", "testing")
+
+	cfg, err := config.Load(dir)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	// From overlay.
+	if cfg.Log.Level != "debug" {
+		t.Errorf("Log.Level = %q, want debug", cfg.Log.Level)
+	}
+	// Also from overlay.
+	if cfg.Auth.DonorToken != "test-donor" {
+		t.Errorf("Auth.DonorToken = %q, want test-donor", cfg.Auth.DonorToken)
+	}
+	// Unchanged from base.
+	if cfg.Auth.ListenerToken != "base-listener" {
+		t.Errorf("Auth.ListenerToken = %q, want base-listener", cfg.Auth.ListenerToken)
+	}
+}
+
+// TestLKConfig_ClientURL verifies that ClientURL returns PublicURL when set,
+// and falls back to URL.
+func TestLKConfig_ClientURL(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		url       string
+		publicURL string
+		want      string
+	}{
+		{"public url set", "ws://internal:7880", "ws://external:7880", "ws://external:7880"},
+		{"no public url", "ws://localhost:7880", "", "ws://localhost:7880"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			lk := config.LKConfig{URL: tc.url, PublicURL: tc.publicURL}
+			if got := lk.ClientURL(); got != tc.want {
+				t.Errorf("ClientURL() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestWikiRoot verifies that WikiRoot respects KODAMA_WIKI_ROOT.
+// Note: cannot use t.Parallel() because t.Setenv is not safe in parallel tests.
+func TestWikiRoot(t *testing.T) {
+	t.Setenv("KODAMA_WIKI_ROOT", "/custom/wikis")
+	if got := config.WikiRoot(); got != "/custom/wikis" {
+		t.Errorf("WikiRoot() = %q, want /custom/wikis", got)
+	}
+}
+
+// TestWikiRoot_DefaultFallback verifies the default when env var is absent.
+func TestWikiRoot_DefaultFallback(t *testing.T) {
+	os.Unsetenv("KODAMA_WIKI_ROOT")
+	if got := config.WikiRoot(); got != "/wikis" {
+		t.Errorf("WikiRoot() = %q, want /wikis", got)
+	}
+}
