@@ -12,6 +12,8 @@ void main() {
         AgentState.connecting,
         AgentState.listening,
         AgentState.thinking,
+        AgentState.deciding,
+        AgentState.heardButSilent,
         AgentState.speaking,
         AgentState.error,
       };

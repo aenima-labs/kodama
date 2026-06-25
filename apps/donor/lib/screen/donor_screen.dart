@@ -18,7 +18,17 @@ import '../service/backend_discovery.dart';
 
 // ---- State ----------------------------------------------------------------
 
-enum DonorState { idle, discovering, connecting, listening, thinking, speaking, error }
+enum DonorState {
+  idle,
+  discovering,
+  connecting,
+  listening,
+  thinking,
+  deciding,
+  heardButSilent,
+  speaking,
+  error,
+}
 
 /// A single timestamped line in the in-app activity log.
 class LogLine {
@@ -367,6 +377,8 @@ class DonorNotifier extends Notifier<DonorSessionState> {
   DonorState _parseDonorState(String s) => switch (s) {
         'listening' => DonorState.listening,
         'thinking' => DonorState.thinking,
+        'deciding' => DonorState.deciding,
+        'heard_but_silent' => DonorState.heardButSilent,
         'speaking' => DonorState.speaking,
         _ => DonorState.listening,
       };
@@ -518,6 +530,18 @@ class _DonorStateIndicator extends StatelessWidget {
           'Thinking…',
           '',
           colors.highlight,
+        ),
+      DonorState.deciding => (
+          Icons.hearing_disabled,
+          'Deciding whether to respond…',
+          '',
+          colors.warning,
+        ),
+      DonorState.heardButSilent => (
+          Icons.mic_off,
+          'Heard — staying quiet',
+          'Ambient conversation',
+          colors.textTertiary,
         ),
       DonorState.speaking => (
           Icons.volume_up,
@@ -749,6 +773,8 @@ class _SessionActiveFooter extends StatelessWidget {
       hint = switch (state) {
         DonorState.listening => 'Mic is on — just speak naturally',
         DonorState.thinking => 'Mic paused while Kodama thinks',
+        DonorState.deciding => 'Deciding whether to respond…',
+        DonorState.heardButSilent => 'Heard — staying quiet',
         DonorState.speaking => 'Mic paused while Kodama speaks',
         DonorState.connecting => 'Connecting…',
         _ => '',
