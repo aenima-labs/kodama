@@ -286,6 +286,16 @@ class DonorNotifier extends Notifier<DonorSessionState> {
           final msg = json['message'] as String? ?? 'An error occurred';
           _log('Agent error: $msg');
           state = state.copyWith(errorMessage: msg);
+        case 'agent.metrics':
+          final stt = json['stt_ms'] as num? ?? 0;
+          final llmTtft = json['llm_ttft_ms'] as num? ?? 0;
+          final llmTotal = json['llm_total_ms'] as num? ?? 0;
+          final tts = json['tts_ms'] as num? ?? 0;
+          final total = json['total_ms'] as num? ?? 0;
+          _log(
+            'Latency — STT: ${stt}ms | LLM(TTFT): ${llmTtft}ms | '
+            'LLM(total): ${llmTotal}ms | TTS: ${tts}ms | Total: ${total}ms',
+          );
         default:
           _log('Unhandled data message type: $type');
       }

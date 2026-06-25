@@ -97,6 +97,10 @@ type AudioSession struct {
 	cfg     VADConfig
 	decoder *audio.Decoder
 
+	// speechStartedAt is set when speech detection is first confirmed.
+	// Used to compute vad_duration_ms (includes pre-roll + voiced content).
+	speechStartedAt time.Time
+
 	// VAD state
 	state  vadState
 	voiced int // consecutive voiced-frame count
@@ -175,6 +179,7 @@ func (a *AudioSession) processFrame(pcm16k []int16) {
 				a.preroll = a.preroll[:0]
 				a.voiced = 0
 				a.state = vadSpeaking
+				a.speechStartedAt = time.Now()
 				slog.Info("vad: speech start detected")
 			}
 		} else {
@@ -194,9 +199,12 @@ func (a *AudioSession) processFrame(pcm16k []int16) {
 				}
 
 				wav := audio.WrapWAV(a.speech)
+				vadDurationMs := time.Since(a.speechStartedAt).Milliseconds()
+				speechFrames := len(a.speech) / audio.FrameSamples16k
 				slog.Info("vad: utterance captured",
-					"frames", len(a.speech)/audio.FrameSamples16k,
-					"duration_ms", (len(a.speech)/audio.FrameSamples16k)*20,
+					"frames", speechFrames,
+					"duration_ms", speechFrames*20,
+					"vad_duration_ms", vadDurationMs,
 					"wav_bytes", len(wav),
 				)
 

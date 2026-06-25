@@ -99,14 +99,17 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 // It always publishes "listening" on exit, even on error, so the client never stays stuck.
 func (vs *VoiceSession) processTurn(ctx context.Context, audioFrame []byte, prov *provenance.State) error {
 	prov.Reset()
+	turnStart := time.Now()
 	// Always return to listening state when the turn finishes, even on error.
 	defer vs.publishAgentState("listening")
 	vs.publishAgentState("thinking")
 
 	// 1. STT — 15 s timeout
+	sttStart := time.Now()
 	sttCtx, cancelSTT := context.WithTimeout(ctx, whisperTimeout)
 	text, err := vs.deps.Whisper.Transcribe(sttCtx, audioFrame, "audio.wav")
 	cancelSTT()
+	sttMs := time.Since(sttStart).Milliseconds()
 	if err != nil {
 		vs.publishAgentError(fmt.Sprintf("Transcription failed: %s", err))
 		return fmt.Errorf("transcription: %w", err)
@@ -115,7 +118,7 @@ func (vs *VoiceSession) processTurn(ctx context.Context, audioFrame []byte, prov
 	if text == "" {
 		return nil
 	}
-	slog.Info("transcribed", "session", vs.sessionID, "text", text)
+	slog.Info("transcribed", "session", vs.sessionID, "text", text, "stt_ms", sttMs)
 
 	// 2. Log listener utterance (embedding=NULL, queued asynchronously)
 	vs.saveAndPublishEmbed(ctx, data.Turn{
@@ -131,6 +134,7 @@ func (vs *VoiceSession) processTurn(ctx context.Context, audioFrame []byte, prov
 	sc := vs.deps.Handler.BuildSessionContext(vs.presenceID, vs.listenerID)
 
 	// 4. Agent — 60 s timeout; pick runner based on role
+	llmStart := time.Now()
 	runCtx, cancelRun := context.WithTimeout(ctx, runnerTimeout)
 	agentCtx := tools.WithSessionContext(runCtx, sc)
 	userContent := genai.NewContentFromText(text, genai.RoleUser)
@@ -138,6 +142,7 @@ func (vs *VoiceSession) processTurn(ctx context.Context, audioFrame []byte, prov
 	// wiki + cite tools. The donor/interviewer role has no tools and must speak freely.
 	enforceProvenance := vs.role != "donor"
 	var replyBuf bytes.Buffer
+	var llmTTFTMs int64 // time to first text token
 
 	for event, err := range vs.deps.Handler.RunnerForRole(vs.role).Run(agentCtx,
 		"recipient", vs.sessionID,
@@ -165,6 +170,9 @@ func (vs *VoiceSession) processTurn(ctx context.Context, audioFrame []byte, prov
 				}
 			}
 			if part.Text != "" {
+				if llmTTFTMs == 0 {
+					llmTTFTMs = time.Since(llmStart).Milliseconds()
+				}
 				if enforceProvenance {
 					if err := prov.RecordToken(part.Text); err != nil {
 						slog.Warn("provenance violation", "token", part.Text[:min(len(part.Text), 40)])
@@ -176,6 +184,7 @@ func (vs *VoiceSession) processTurn(ctx context.Context, audioFrame []byte, prov
 		}
 	}
 	cancelRun()
+	llmTotalMs := time.Since(llmStart).Milliseconds()
 
 	replyText := replyBuf.String()
 	if replyText == "" {
@@ -185,6 +194,8 @@ func (vs *VoiceSession) processTurn(ctx context.Context, audioFrame []byte, prov
 	slog.Info("agent reply",
 		"session", vs.sessionID,
 		"cited", prov.HasCitation(),
+		"llm_ttft_ms", llmTTFTMs,
+		"llm_total_ms", llmTotalMs,
 		"reply", replyText[:min(len(replyText), 80)],
 	)
 
@@ -204,9 +215,11 @@ func (vs *VoiceSession) processTurn(ctx context.Context, audioFrame []byte, prov
 	}
 	vs.publishAgentState("speaking")
 
+	ttsStart := time.Now()
 	ttsCtx, cancelTTS := context.WithTimeout(ctx, piperTimeout)
 	audioOut, err := vs.deps.Piper.Synthesize(ttsCtx, replyText)
 	cancelTTS()
+	ttsMs := time.Since(ttsStart).Milliseconds()
 	if err != nil {
 		slog.Error("tts synthesis failed", "err", err)
 		vs.publishAgentError("TTS synthesis failed")
@@ -222,11 +235,30 @@ func (vs *VoiceSession) processTurn(ctx context.Context, audioFrame []byte, prov
 	// ≤15 KB messages, each prefixed with [4-byte offset BE][4-byte total BE] so
 	// the client can reassemble before playback.
 	// TODO(phase2): Replace with outbound RTP track once audio codec package is in place.
+	sendStart := time.Now()
 	vs.sendTtsAudio(audioOut)
+	sendMs := time.Since(sendStart).Milliseconds()
 
 	if vs.deps.AudioMute != nil {
 		vs.deps.AudioMute(false)
 	}
+
+	totalMs := time.Since(turnStart).Milliseconds()
+
+	// Emit a structured latency record for post-analysis (docs/09-latency.md).
+	slog.Info("turn.latency",
+		"session", vs.sessionID,
+		"stt_ms", sttMs,
+		"llm_ttft_ms", llmTTFTMs,
+		"llm_total_ms", llmTotalMs,
+		"tts_ms", ttsMs,
+		"send_ms", sendMs,
+		"total_ms", totalMs,
+	)
+
+	// Publish metrics to the Flutter app so they appear in the activity log.
+	vs.publishMetrics(sttMs, llmTTFTMs, llmTotalMs, ttsMs, sendMs, totalMs)
+
 	return nil
 }
 
@@ -304,6 +336,22 @@ func (vs *VoiceSession) publishAgentState(state string) {
 	payload, _ := json.Marshal(map[string]string{
 		"type":  "agent.state",
 		"state": state,
+	})
+	kodamalivekit.PublishDataMessage(vs.deps.Room, payload)
+}
+
+// publishMetrics emits a single "agent.metrics" data-channel message carrying
+// per-stage latency in milliseconds.  The Flutter app displays this in the
+// activity log so latency is observable without server-side tooling.
+func (vs *VoiceSession) publishMetrics(sttMs, llmTTFTMs, llmTotalMs, ttsMs, sendMs, totalMs int64) {
+	payload, _ := json.Marshal(map[string]any{
+		"type":          "agent.metrics",
+		"stt_ms":        sttMs,
+		"llm_ttft_ms":   llmTTFTMs,
+		"llm_total_ms":  llmTotalMs,
+		"tts_ms":        ttsMs,
+		"send_ms":       sendMs,
+		"total_ms":      totalMs,
 	})
 	kodamalivekit.PublishDataMessage(vs.deps.Room, payload)
 }
