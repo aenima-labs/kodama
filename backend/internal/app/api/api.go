@@ -20,8 +20,15 @@ import (
 // Run starts the HTTP API server. It blocks until ctx is cancelled.
 func Run(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool, nc *nats.Conn) error {
 	presenceRepo := data.NewPresenceRepo(pool)
+	mediaStore := data.NewFilesystemMediaStore(pool, config.WikiRoot())
 
 	mux := http.NewServeMux()
+
+	// Wiki + media routes (tree, file serve, media upload/list).
+	registerWikiRoutes(mux, cfg, presenceRepo, mediaStore)
+
+	// Presences list + create routes (M4).
+	registerPresenceRoutes(mux, cfg, presenceRepo)
 
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

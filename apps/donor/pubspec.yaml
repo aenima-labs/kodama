@@ -45,6 +45,9 @@ dependencies:
   uuid: ^4.5.1                # UUID v4 generation
   audioplayers: ^6.0.0        # TTS WAV playback from data channel
   nsd: ^5.0.0
+  flutter_markdown: ^0.7.7+1
+  file_picker: ^11.0.2
+  image_picker: ^1.2.2
 
 dev_dependencies:
   flutter_test:
