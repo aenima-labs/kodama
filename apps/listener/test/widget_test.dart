@@ -1,10 +1,12 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:kodama_listener/main.dart';
 
 void main() {
   testWidgets('App smoke test', (WidgetTester tester) async {
-    await tester.pumpWidget(const KodamaListenerApp());
+    // KodamaListenerApp does not include ProviderScope itself; add it here.
+    await tester.pumpWidget(const ProviderScope(child: KodamaListenerApp()));
     expect(find.text('Kodama'), findsOneWidget);
   });
 }

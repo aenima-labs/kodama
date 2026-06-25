@@ -3,7 +3,12 @@
 Run from the repo root:
     uv run inv --list
     uv run inv dev.up
-    uv run inv backend.test
+    uv run inv test.unit              # fast unit tests (CI gate)
+    uv run inv test.integration       # integration tests (needs dev.up)
+    uv run inv test.e2e               # end-to-end harness (needs dev.up)
+    uv run inv test.eval              # retrieval quality eval
+    uv run inv test.all               # full suite
+    uv run inv backend.test           # alias: Go tests only (use test.go instead)
     uv run inv listener.run --device=macos   # listener app
     uv run inv donor.run    --device=macos   # donor app
     uv run inv wiki.bootstrap --donor=donor-elias
@@ -22,6 +27,7 @@ from tasks import infra as infra_mod
 from tasks import listener as listener_mod
 from tasks import llm as llm_mod
 from tasks import queue as queue_mod
+from tasks import test as test_mod
 from tasks import wiki as wiki_mod
 
 ns = Collection()
@@ -34,3 +40,4 @@ ns.add_collection(Collection.from_module(corpus_mod), name="corpus")
 ns.add_collection(Collection.from_module(llm_mod), name="llm")
 ns.add_collection(Collection.from_module(wiki_mod), name="wiki")
 ns.add_collection(Collection.from_module(queue_mod), name="queue")
+ns.add_collection(Collection.from_module(test_mod), name="test")

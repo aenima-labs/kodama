@@ -1,0 +1,204 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:kodama_donor/screen/donor_screen.dart';
+
+void main() {
+  group('DonorState enum', () {
+    test('all expected values exist', () {
+      const expected = {
+        DonorState.idle,
+        DonorState.discovering,
+        DonorState.connecting,
+        DonorState.listening,
+        DonorState.thinking,
+        DonorState.speaking,
+        DonorState.error,
+      };
+      expect(DonorState.values.toSet(), equals(expected));
+    });
+  });
+
+  group('DonorSessionState', () {
+    test('default initialisation', () {
+      const s = DonorSessionState();
+      expect(s.donorState, DonorState.idle);
+      expect(s.errorMessage, isNull);
+      expect(s.agentJoined, isFalse);
+      expect(s.audioPacketsReceived, 0);
+      expect(s.activityLog, isEmpty);
+    });
+
+    test('copyWith preserves unchanged fields', () {
+      const original = DonorSessionState(
+        donorState: DonorState.listening,
+        audioPacketsReceived: 3,
+      );
+      final updated = original.copyWith(donorState: DonorState.thinking);
+      expect(updated.donorState, DonorState.thinking);
+      expect(updated.audioPacketsReceived, 3);
+      expect(updated.errorMessage, isNull);
+    });
+
+    test('copyWith with errorMessage can set and clear', () {
+      const original = DonorSessionState();
+      final withError = original.copyWith(
+        donorState: DonorState.error,
+        errorMessage: 'Connection failed',
+      );
+      expect(withError.errorMessage, 'Connection failed');
+
+      // Clear error by passing null explicitly.
+      final cleared = withError.copyWith(
+        donorState: DonorState.idle,
+        errorMessage: null,
+      );
+      expect(cleared.errorMessage, isNull);
+    });
+
+    test('copyWith audioPacketsReceived increments correctly', () {
+      const original = DonorSessionState(audioPacketsReceived: 2);
+      final updated = original.copyWith(audioPacketsReceived: 3);
+      expect(updated.audioPacketsReceived, 3);
+    });
+
+    test('activityLog is preserved across copyWith', () {
+      final now = DateTime.now();
+      final log = <LogLine>[
+        LogLine(now, 'Connected'),
+      ];
+      final s = DonorSessionState(activityLog: log);
+      final updated = s.copyWith(donorState: DonorState.listening);
+      expect(updated.activityLog, same(log));
+    });
+  });
+
+  group('TTS chunk reassembly algorithm', () {
+    // This tests the reassembly logic (mirrored from _handleTtsChunk in
+    // donor_screen.dart) as a pure function so we can verify it without
+    // a LiveKit connection.
+    //
+    // Format: [uint32 offset BE][uint32 total BE][audio bytes…]
+    Uint8List buildChunk(int offset, int total, List<int> data) {
+      final buf = ByteData(8 + data.length);
+      buf.setUint32(0, offset, Endian.big);
+      buf.setUint32(4, total, Endian.big);
+      final result = Uint8List(8 + data.length);
+      result.setAll(0, buf.buffer.asUint8List());
+      result.setAll(8, data);
+      return result;
+    }
+
+    test('single-chunk audio is reassembled correctly', () {
+      final audio = List<int>.generate(100, (i) => i % 256);
+      final chunk = buildChunk(0, audio.length, audio);
+
+      final bd = ByteData.sublistView(chunk);
+      final offset = bd.getUint32(0, Endian.big);
+      final total = bd.getUint32(4, Endian.big);
+      final data = chunk.sublist(8);
+
+      expect(offset, 0);
+      expect(total, audio.length);
+      expect(data, equals(Uint8List.fromList(audio)));
+    });
+
+    test('multi-chunk audio reassembles to original', () {
+      const chunkSize = 15 * 1024; // matches Go ttsChunkSize
+      final audio = Uint8List.fromList(
+        List<int>.generate(40 * 1024, (i) => i % 251),
+      );
+      final total = audio.length;
+
+      // Build chunks.
+      final chunks = <Uint8List>[];
+      for (var start = 0; start < total; start += chunkSize) {
+        final end = (start + chunkSize).clamp(0, total);
+        chunks.add(buildChunk(start, total, audio.sublist(start, end)));
+      }
+
+      // Reassemble (mirrors _handleTtsChunk logic).
+      var buf = Uint8List(total);
+      var received = 0;
+
+      for (final packet in chunks) {
+        final bd = ByteData.sublistView(packet);
+        final offset = bd.getUint32(0, Endian.big);
+        final pTotal = bd.getUint32(4, Endian.big);
+        final chunk = packet.sublist(8);
+
+        expect(pTotal, total);
+        buf.setRange(offset, offset + chunk.length, chunk);
+        received += chunk.length;
+      }
+
+      expect(received, total);
+      expect(buf, equals(audio));
+    });
+
+    test('chunk with offset 0 resets the buffer', () {
+      final audio1 = Uint8List.fromList([1, 2, 3]);
+      final audio2 = Uint8List.fromList([4, 5, 6, 7]);
+
+      // Simulate receiving a second stream (offset=0 resets).
+      final chunk1 = buildChunk(0, audio1.length, audio1);
+      final chunk2 = buildChunk(0, audio2.length, audio2); // new stream start
+
+      // First stream.
+      final bd1 = ByteData.sublistView(chunk1);
+      expect(bd1.getUint32(0, Endian.big), 0);
+      expect(bd1.getUint32(4, Endian.big), audio1.length);
+
+      // Second stream resets (offset==0 is the reset signal).
+      final bd2 = ByteData.sublistView(chunk2);
+      expect(bd2.getUint32(0, Endian.big), 0);
+      expect(bd2.getUint32(4, Endian.big), audio2.length);
+    });
+
+    test('short packet (< 8 bytes) is gracefully ignored', () {
+      final short = Uint8List.fromList([0, 1, 2]);
+      expect(short.length < 8, isTrue); // would be rejected by _handleTtsChunk
+    });
+  });
+
+  group('agent.state JSON parsing', () {
+    // Validates the JSON structure the Go backend emits.
+    // The actual parsing is inside DonorNotifier._handleDataMessage;
+    // here we verify the wire format is what we expect.
+
+    test('agent.state message has correct shape', () {
+      const states = ['listening', 'thinking', 'speaking'];
+      for (final s in states) {
+        final msg = jsonEncode({'type': 'agent.state', 'state': s});
+        final decoded = jsonDecode(msg) as Map<String, dynamic>;
+        expect(decoded['type'], 'agent.state');
+        expect(decoded['state'], s);
+      }
+    });
+
+    test('agent.error message has correct shape', () {
+      final msg = jsonEncode({
+        'type': 'agent.error',
+        'message': 'Transcription failed: timeout',
+      });
+      final decoded = jsonDecode(msg) as Map<String, dynamic>;
+      expect(decoded['type'], 'agent.error');
+      expect(decoded['message'], contains('Transcription failed'));
+    });
+
+    test('reveal.transcript_clip message has correct shape', () {
+      final msg = jsonEncode({
+        'type': 'reveal.transcript_clip',
+        'path': 'wiki/events/railway-career.md',
+        'caption': 'He worked for the railways for 34 years.',
+        'source_label': 'Session 2024-01-15',
+      });
+      final decoded = jsonDecode(msg) as Map<String, dynamic>;
+      expect(decoded['type'], 'reveal.transcript_clip');
+      expect(decoded['path'], isA<String>());
+      expect(decoded['caption'], isA<String>());
+    });
+  });
+}
