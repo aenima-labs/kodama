@@ -95,7 +95,41 @@ type WikiLogStore interface {
 	Recent(ctx context.Context, presenceID string, k int) ([]WikiLogEntry, error)
 }
 
-// PresenceStore resolves presence slugs to UUIDs.
+// PresenceStore resolves presence slugs to UUIDs and lists all presences.
 type PresenceStore interface {
 	ResolveSlug(ctx context.Context, slug string) (presenceID string, err error)
+	// List returns all presences ordered by display_name.
+	List(ctx context.Context) ([]Presence, error)
+	// Create inserts a new presence row and returns the new UUID.
+	Create(ctx context.Context, displayName, slug string) (presenceID string, err error)
+}
+
+// Presence is a summary of a presence row (used for listing / profile switching).
+type Presence struct {
+	ID          string
+	Slug        string
+	DisplayName string
+	CreatedAt   time.Time
+}
+
+// MediaItem is one uploaded media file in the object store.
+type MediaItem struct {
+	ID         string
+	PresenceID string
+	URI        string // local:// or s3:// or gcs://
+	MimeType   string
+	Filename   string
+	SizeBytes  int64
+	CreatedAt  time.Time
+}
+
+// MediaStore stores and retrieves uploaded media files.
+type MediaStore interface {
+	// Save writes content to storage and records the item in the DB.
+	// Returns the new MediaItem with its assigned ID and URI.
+	Save(ctx context.Context, presenceID, filename, mimeType string, content []byte) (MediaItem, error)
+	// List returns all media items for a presence, most recent first.
+	List(ctx context.Context, presenceID string) ([]MediaItem, error)
+	// GetContent retrieves the raw bytes for a media item by URI.
+	GetContent(ctx context.Context, uri string) ([]byte, error)
 }

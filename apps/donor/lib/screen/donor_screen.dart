@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
 import 'dart:io';
-import 'dart:typed_data';
+import 'wiki_screen.dart';
+import '../service/wiki_service.dart';
 
 import 'package:aenima_brand/aenima_brand.dart';
 import 'package:audioplayers/audioplayers.dart';
@@ -41,16 +42,17 @@ class DonorSessionState {
   final DonorState donorState;
   final String? errorMessage;
 
-  /// Whether the backend agent participant has joined the room. Until this is
-  /// true nothing the donor says can be heard, so it is surfaced in the UI.
+  /// Whether the backend agent participant has joined the room.
   final bool agentJoined;
 
-  /// Count of TTS audio packets received from the backend — a concrete signal
-  /// that the round trip is working.
+  /// Count of TTS audio packets received from the backend.
   final int audioPacketsReceived;
 
   /// Most recent activity-log lines (capped), newest last.
   final List<LogLine> activityLog;
+
+  /// The resolved API base URL (set after backend discovery).
+  final String? apiUrl;
 
   const DonorSessionState({
     this.donorState = DonorState.idle,
@@ -58,6 +60,7 @@ class DonorSessionState {
     this.agentJoined = false,
     this.audioPacketsReceived = 0,
     this.activityLog = const [],
+    this.apiUrl,
   });
 
   DonorSessionState copyWith({
@@ -66,6 +69,7 @@ class DonorSessionState {
     bool? agentJoined,
     int? audioPacketsReceived,
     List<LogLine>? activityLog,
+    String? apiUrl,
   }) =>
       DonorSessionState(
         donorState: donorState ?? this.donorState,
@@ -73,6 +77,7 @@ class DonorSessionState {
         agentJoined: agentJoined ?? this.agentJoined,
         audioPacketsReceived: audioPacketsReceived ?? this.audioPacketsReceived,
         activityLog: activityLog ?? this.activityLog,
+        apiUrl: apiUrl ?? this.apiUrl,
       );
 }
 
@@ -159,6 +164,7 @@ class DonorNotifier extends Notifier<DonorSessionState> {
       }
       _knownEndpoints = endpoints;
       _log('Backend resolved: api=${endpoints.apiUrl}, livekit=${endpoints.livekitUrl}');
+      state = state.copyWith(apiUrl: endpoints.apiUrl);
 
       state = state.copyWith(donorState: DonorState.connecting);
       await _configureAudioSession();
@@ -430,6 +436,20 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
           ),
         ),
         actions: [
+          if (sess.apiUrl != null)
+            IconButton(
+              icon: Icon(Icons.folder_open, color: colors.textTertiary),
+              tooltip: 'Knowledge Base',
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) => WikiScreen(
+                  wikiService: WikiService(
+                    baseUrl: sess.apiUrl!,
+                    bearerToken: KodamaConfig.bearerToken,
+                    presenceSlug: 'donor-elias',
+                  ),
+                ),
+              )),
+            ),
           IconButton(
             icon: Icon(
               _showLog ? Icons.bug_report : Icons.bug_report_outlined,

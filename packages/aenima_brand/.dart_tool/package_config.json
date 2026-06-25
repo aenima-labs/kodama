@@ -15,7 +15,7 @@
     },
     {
       "name": "characters",
-      "rootUri": "file:///Users/achernov/.pub-cache/hosted/pub.dev/characters-1.4.0",
+      "rootUri": "file:///Users/achernov/.pub-cache/hosted/pub.dev/characters-1.4.1",
       "packageUri": "lib/",
       "languageVersion": "3.4"
     },
@@ -41,7 +41,7 @@
       "name": "flutter",
       "rootUri": "file:///Users/achernov/projects/flutter/packages/flutter",
       "packageUri": "lib/",
-      "languageVersion": "3.8"
+      "languageVersion": "3.10"
     },
     {
       "name": "google_fonts",
@@ -75,15 +75,15 @@
     },
     {
       "name": "material_color_utilities",
-      "rootUri": "file:///Users/achernov/.pub-cache/hosted/pub.dev/material_color_utilities-0.11.1",
+      "rootUri": "file:///Users/achernov/.pub-cache/hosted/pub.dev/material_color_utilities-0.13.0",
       "packageUri": "lib/",
-      "languageVersion": "2.17"
+      "languageVersion": "3.5"
     },
     {
       "name": "meta",
-      "rootUri": "file:///Users/achernov/.pub-cache/hosted/pub.dev/meta-1.16.0",
+      "rootUri": "file:///Users/achernov/.pub-cache/hosted/pub.dev/meta-1.18.0",
       "packageUri": "lib/",
-      "languageVersion": "2.12"
+      "languageVersion": "3.5"
     },
     {
       "name": "package_config",
@@ -149,7 +149,7 @@
       "name": "sky_engine",
       "rootUri": "file:///Users/achernov/projects/flutter/bin/cache/pkg/sky_engine",
       "packageUri": "lib/",
-      "languageVersion": "3.8"
+      "languageVersion": "3.10"
     },
     {
       "name": "source_span",
@@ -201,8 +201,8 @@
     }
   ],
   "generator": "pub",
-  "generatorVersion": "3.9.2",
+  "generatorVersion": "3.12.2",
   "flutterRoot": "file:///Users/achernov/projects/flutter",
-  "flutterVersion": "3.35.6",
+  "flutterVersion": "3.44.2",
   "pubCache": "file:///Users/achernov/.pub-cache"
 }

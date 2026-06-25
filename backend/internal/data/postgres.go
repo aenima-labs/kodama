@@ -437,6 +437,56 @@ func (r *PresenceRepo) ResolveSlug(ctx context.Context, slug string) (string, er
 	return id, nil
 }
 
+func (r *PresenceRepo) List(ctx context.Context) ([]Presence, error) {
+	rows, err := r.pool.Query(ctx,
+		`SELECT id, COALESCE(slug,''), display_name, created_at
+		   FROM presences ORDER BY display_name`,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list presences: %w", err)
+	}
+	defer rows.Close()
+	var out []Presence
+	for rows.Next() {
+		var p Presence
+		if err := rows.Scan(&p.ID, &p.Slug, &p.DisplayName, &p.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+func (r *PresenceRepo) Create(ctx context.Context, displayName, slug string) (string, error) {
+	// presences requires a donor_id FK. For the prototype we create a system user+donor
+	// if one does not exist, keyed by a fixed sentinel UUID so repeated calls are idempotent.
+	const systemUserID = "00000000-0000-0000-0000-000000000001"
+	_, err := r.pool.Exec(ctx,
+		`INSERT INTO users (id, display_name) VALUES ($1, 'system') ON CONFLICT (id) DO NOTHING`,
+		systemUserID,
+	)
+	if err != nil {
+		return "", fmt.Errorf("ensure system user: %w", err)
+	}
+	_, err = r.pool.Exec(ctx,
+		`INSERT INTO donors (id, user_id) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING`,
+		systemUserID, systemUserID,
+	)
+	if err != nil {
+		return "", fmt.Errorf("ensure system donor: %w", err)
+	}
+	var id string
+	err = r.pool.QueryRow(ctx,
+		`INSERT INTO presences (donor_id, display_name, slug) VALUES ($1, $2, $3)
+		   RETURNING id`,
+		systemUserID, displayName, slug,
+	).Scan(&id)
+	if err != nil {
+		return "", fmt.Errorf("create presence: %w", err)
+	}
+	return id, nil
+}
+
 // ---- pgvector helper -------------------------------------------------------
 
 // pgvector converts a []float32 to a Postgres-compatible pgvector string representation.
