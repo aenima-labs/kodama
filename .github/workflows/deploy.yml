@@ -1,0 +1,156 @@
+name: Deploy
+
+on:
+  push:
+    branches: ["main"]
+  # Manual promotion trigger (deploy to a specific env, defaults to dev).
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Target environment"
+        required: true
+        default: dev
+        type: choice
+        options: [dev, prod]
+
+# Only one deploy per environment at a time.
+concurrency:
+  group: deploy-${{ github.event.inputs.environment || 'dev' }}
+  cancel-in-progress: false
+
+env:
+  PROJECT_ID: kodama-500509
+  REGION: europe-west1
+  REGISTRY: europe-west1-docker.pkg.dev/kodama-500509/kodama
+  SERVICE_NAME: kodama
+
+jobs:
+  # Gate: only deploy if CI passes.
+  ci-gate:
+    uses: ./.github/workflows/ci.yml
+
+  build-and-push:
+    name: Build & push image
+    needs: ci-gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    permissions:
+      contents: read
+      id-token: write   # required for Workload Identity Federation
+
+    outputs:
+      image: ${{ steps.build.outputs.image }}
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Authenticate to GCP via Workload Identity Federation
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Configure Docker for Artifact Registry
+        run: gcloud auth configure-docker ${{ env.REGION }}-docker.pkg.dev --quiet
+
+      - name: Install opus (needed for CGo build in Docker)
+        run: sudo apt-get update -q && sudo apt-get install -y libopus-dev
+
+      - name: Build and push image
+        id: build
+        env:
+          IMAGE: ${{ env.REGISTRY }}/backend:${{ github.sha }}
+        run: |
+          docker buildx build \
+            --file backend/Dockerfile \
+            --tag "$IMAGE" \
+            --tag "${{ env.REGISTRY }}/backend:latest" \
+            --push \
+            .
+          echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
+
+  deploy-dev:
+    name: Deploy to dev
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    environment: dev
+    timeout-minutes: 10
+
+    permissions:
+      contents: read
+      id-token: write
+
+    # Deploy to dev on every push to main; skip on manual prod deploys.
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'dev')
+
+    steps:
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
+
+      - name: Deploy to Cloud Run (dev)
+        uses: google-github-actions/deploy-cloudrun@v2
+        with:
+          service: ${{ env.SERVICE_NAME }}-dev
+          region: ${{ env.REGION }}
+          image: ${{ needs.build-and-push.outputs.image }}
+          env_vars: |
+            KODAMA_ENV=dev
+          secrets: |
+            KODAMA_DATABASE__URL=kodama-db-url-dev:latest
+            KODAMA_LIVEKIT__API_SECRET=kodama-livekit-secret:latest
+            KODAMA_AUTH__DONOR_TOKEN=kodama-donor-token:latest
+            KODAMA_AUTH__LISTENER_TOKEN=kodama-listener-token:latest
+
+      - name: Smoke test dev
+        run: |
+          URL=$(gcloud run services describe ${{ env.SERVICE_NAME }}-dev \
+            --region=${{ env.REGION }} \
+            --format='value(status.url)')
+          echo "Deployed to $URL"
+          STATUS=$(curl -sf "$URL/healthz" | jq -r '.status' 2>/dev/null || echo "error")
+          if [ "$STATUS" != "ok" ]; then
+            echo "Health check failed: $STATUS"
+            exit 1
+          fi
+          echo "Health check passed."
+
+  deploy-prod:
+    name: Deploy to prod (manual only)
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    environment: prod
+    timeout-minutes: 10
+
+    permissions:
+      contents: read
+      id-token: write
+
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'prod'
+
+    steps:
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
+
+      - name: Deploy to Cloud Run (prod)
+        uses: google-github-actions/deploy-cloudrun@v2
+        with:
+          service: ${{ env.SERVICE_NAME }}-prod
+          region: ${{ env.REGION }}
+          image: ${{ needs.build-and-push.outputs.image }}
+          env_vars: |
+            KODAMA_ENV=prod
+          secrets: |
+            KODAMA_DATABASE__URL=kodama-db-url-prod:latest
+            KODAMA_LIVEKIT__API_SECRET=kodama-livekit-secret:latest
+            KODAMA_AUTH__DONOR_TOKEN=kodama-donor-token:latest
+            KODAMA_AUTH__LISTENER_TOKEN=kodama-listener-token:latest
