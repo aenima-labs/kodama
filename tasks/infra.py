@@ -3,6 +3,9 @@
 These are lower-level than dev.* (which wraps them with migration logic).
 Use dev.up / dev.down for normal development; use infra.* for
 finer-grained control when debugging a specific service.
+
+Current services: postgres, livekit, audio, kodama
+Removed (consolidated): nats (embedded in kodama), minio, whisper, piper
 """
 
 from pathlib import Path

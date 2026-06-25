@@ -1,12 +1,12 @@
 """Dev stack lifecycle tasks.
 
 uv run inv dev.setup       # bootstrap a fresh clone (hooks + submodules) — run first
-uv run inv dev.up          # start all docker services + run db migrations
+uv run inv dev.up          # start all docker services (postgres, livekit, audio, kodama) + run db migrations
 uv run inv dev.down        # stop all docker services
-uv run inv dev.reset       # wipe postgres + minio data, re-run migrations
+uv run inv dev.reset       # wipe data volumes, restart with a clean state
 uv run inv dev.logs        # tail logs for all (or one) service
 uv run inv dev.shell       # exec a shell into a container
-uv run inv dev.beacon      # start the mDNS beacon (foreground) so mobile apps can discover the backend
+uv run inv dev.beacon      # (deprecated) mDNS beacon now runs inside the kodama binary
 """
 
 import time
@@ -39,9 +39,10 @@ def setup(c):
 
 @task
 def up(c):
-    """Start the local development stack (postgres, nats, minio, livekit, whisper, piper).
+    """Start the local development stack (postgres, livekit, audio, kodama).
 
     Also waits for postgres to be healthy and applies DB migrations.
+    NATS JetStream is embedded inside the kodama container — no separate service needed.
     Ollama is expected to already be running on the host (see llm.pull).
     """
     check_prerequisites(["docker"])
@@ -77,7 +78,7 @@ def down(c):
 
 @task
 def reset(c):
-    """Wipe postgres + minio data volumes and restart with a clean state."""
+    """Wipe postgres and JetStream data volumes and restart with a clean state."""
     check_prerequisites(["docker"])
     header(c, "Stopping services and removing data volumes...")
     c.run(f"{COMPOSE} down -v", pty=True)
@@ -118,21 +119,20 @@ def shell(c, service):
 
 @task
 def beacon(c):
-    """Start the mDNS beacon so mobile apps can discover the backend on the LAN.
+    """(Deprecated) The mDNS beacon now runs inside the kodama binary automatically.
 
-    Run this in its own terminal while 'dev.up' is running.  The beacon
-    advertises _kodama._tcp over Bonjour so the donor app finds the backend
-    host without a hardcoded IP address.
+    This task is kept for backward compatibility when running the backend
+    directly on the host (outside Docker) via 'go run ./cmd/kodama'.
 
     Usage:
-        uv run inv dev.beacon
+        uv run inv dev.beacon   # only needed for on-host development
     """
     check_prerequisites(["go"])
-    header(c, "Starting mDNS beacon...")
-    info(c, "  Advertising _kodama._tcp on the local network.")
+    header(c, "Starting kodama on-host (with embedded mDNS beacon)...")
+    info(c, "  The binary embeds the mDNS beacon — no separate discoveryd needed.")
     info(c, "  Press Ctrl-C to stop.")
     with c.cd(str(BACKEND)):
-        c.run("go run ./cmd/discoveryd", pty=True)
+        c.run("go run ./cmd/kodama", pty=True)
 
 
 # ---------------------------------------------------------------------------

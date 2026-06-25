@@ -21,9 +21,13 @@ FLUTTER = "flutter"
 
 
 def _start_beacon() -> subprocess.Popen:
-    """Start the mDNS beacon as a background process and return the handle."""
+    """Start the kodama binary as a background process (it includes the mDNS beacon).
+
+    Used when running a physical device build without a full docker stack.
+    The binary embeds NATS, so no other processes are required.
+    """
     return subprocess.Popen(
-        ["go", "run", "./cmd/discoveryd"],
+        ["go", "run", "./cmd/kodama"],
         cwd=str(BACKEND),
     )
 

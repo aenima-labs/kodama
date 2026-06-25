@@ -1,0 +1,465 @@
+// Package pipeline runs the Kodama async pipeline worker (embeddings + wiki maintenance).
+package pipeline
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"golang.org/x/sync/errgroup"
+
+	adkagent "google.golang.org/adk/agent"
+	adktool "google.golang.org/adk/tool"
+	"google.golang.org/adk/tool/functiontool"
+	"google.golang.org/genai"
+
+	"github.com/aenimalabs/kodama/internal/config"
+	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/internal/harness"
+	"github.com/aenimalabs/kodama/internal/harness/tools"
+	ollamamodel "github.com/aenimalabs/kodama/internal/model/ollama"
+	"github.com/aenimalabs/kodama/internal/queue"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/nats-io/nats.go"
+	"github.com/nats-io/nats.go/jetstream"
+)
+
+// Run starts the pipeline worker. It blocks until ctx is cancelled.
+func Run(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool, _ *nats.Conn, js jetstream.JetStream) error {
+	convRepo := data.NewConversationRepo(pool)
+	wikiRepo := data.NewWikiPageRepo(pool)
+	wikiLogRepo := data.NewWikiLogRepo(pool)
+	presenceRepo := data.NewPresenceRepo(pool)
+
+	embedder := ollamamodel.NewEmbedder(cfg.Ollama.BaseURL, cfg.Ollama.EmbedModel)
+	wikiRoot := config.WikiRoot()
+
+	slog.Info("pipeline worker starting",
+		"ollama", cfg.Ollama.BaseURL,
+		"embed_model", cfg.Ollama.EmbedModel,
+		"wiki_root", wikiRoot,
+	)
+
+	g, ctx := errgroup.WithContext(ctx)
+
+	g.Go(func() error {
+		return runEmbedConsumer(ctx, js, queue.EmbedConvConsumer, queue.EmbeddingsStream,
+			func(ctx context.Context, id string) error {
+				return embedConversation(ctx, id, convRepo, embedder)
+			})
+	})
+
+	g.Go(func() error {
+		return runEmbedConsumer(ctx, js, queue.EmbedWikiConsumer, queue.EmbeddingsStream,
+			func(ctx context.Context, id string) error {
+				return embedWikiPage(ctx, id, wikiRepo, embedder)
+			})
+	})
+
+	g.Go(func() error {
+		return runMaintainerConsumer(ctx, js, cfg, wikiRoot,
+			convRepo, wikiRepo, wikiLogRepo, presenceRepo, embedder)
+	})
+
+	slog.Info("pipeline worker ready")
+	return g.Wait()
+}
+
+// ---- Embed consumers --------------------------------------------------------
+
+func runEmbedConsumer(
+	ctx context.Context,
+	js jetstream.JetStream,
+	consumerName, streamName string,
+	handler func(ctx context.Context, id string) error,
+) error {
+	cons, err := js.Consumer(ctx, streamName, consumerName)
+	if err != nil {
+		return fmt.Errorf("get consumer %s: %w", consumerName, err)
+	}
+	slog.Info("embed consumer running", "consumer", consumerName)
+
+	msgCtx, err := cons.Messages()
+	if err != nil {
+		return fmt.Errorf("messages iter %s: %w", consumerName, err)
+	}
+	defer msgCtx.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		default:
+		}
+
+		msg, err := msgCtx.Next()
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			slog.Warn("embed consumer: next message error", "consumer", consumerName, "err", err)
+			time.Sleep(time.Second)
+			continue
+		}
+
+		var payload struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal(msg.Data(), &payload); err != nil || payload.ID == "" {
+			slog.Warn("embed consumer: invalid payload", "consumer", consumerName)
+			_ = msg.Ack()
+			continue
+		}
+
+		handleCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		err = handler(handleCtx, payload.ID)
+		cancel()
+
+		if err != nil {
+			slog.Warn("embed consumer: handler error", "consumer", consumerName, "id", payload.ID, "err", err)
+			_ = msg.Nak()
+			continue
+		}
+		_ = msg.Ack()
+	}
+}
+
+func embedConversation(ctx context.Context, id string, repo *data.ConversationRepo, emb *ollamamodel.Embedder) error {
+	var text string
+	err := repo.Pool().QueryRow(ctx,
+		`SELECT content_text FROM conversations WHERE id = $1 AND embedding IS NULL`, id,
+	).Scan(&text)
+	if err != nil {
+		return nil // already embedded or not found
+	}
+	vec, err := emb.EmbedText(ctx, text)
+	if err != nil {
+		return fmt.Errorf("embed conversation: %w", err)
+	}
+	return repo.UpdateEmbedding(ctx, id, vec)
+}
+
+func embedWikiPage(ctx context.Context, id string, repo *data.WikiPageRepo, emb *ollamamodel.Embedder) error {
+	var content string
+	err := repo.Pool().QueryRow(ctx,
+		`SELECT content FROM wiki_pages WHERE id = $1 AND embedding IS NULL`, id,
+	).Scan(&content)
+	if err != nil {
+		return nil // already embedded or not found
+	}
+	vec, err := emb.EmbedText(ctx, content)
+	if err != nil {
+		return fmt.Errorf("embed wiki page: %w", err)
+	}
+	return repo.UpdateEmbedding(ctx, id, vec)
+}
+
+// ---- Maintainer consumer ----------------------------------------------------
+
+func runMaintainerConsumer(
+	ctx context.Context,
+	js jetstream.JetStream,
+	cfg *config.Config,
+	wikiRoot string,
+	convRepo *data.ConversationRepo,
+	wikiRepo *data.WikiPageRepo,
+	wikiLogRepo *data.WikiLogRepo,
+	presenceRepo *data.PresenceRepo,
+	embedder *ollamamodel.Embedder,
+) error {
+	cons, err := js.Consumer(ctx, queue.MaintainStream, queue.MaintainConsumer)
+	if err != nil {
+		return fmt.Errorf("get maintainer consumer: %w", err)
+	}
+	slog.Info("maintainer consumer running")
+
+	msgCtx, err := cons.Messages()
+	if err != nil {
+		return fmt.Errorf("messages iter maintainer: %w", err)
+	}
+	defer msgCtx.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		default:
+		}
+
+		msg, err := msgCtx.Next()
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			slog.Warn("maintainer: next message error", "err", err)
+			time.Sleep(time.Second)
+			continue
+		}
+
+		var payload struct {
+			SessionID string `json:"session_id"`
+		}
+		if err := json.Unmarshal(msg.Data(), &payload); err != nil || payload.SessionID == "" {
+			slog.Warn("maintainer: invalid payload")
+			_ = msg.Ack()
+			continue
+		}
+
+		maintainCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+		err = maintainSession(maintainCtx, payload.SessionID, cfg, wikiRoot,
+			convRepo, wikiRepo, wikiLogRepo, presenceRepo, embedder, js)
+		cancel()
+
+		if err != nil {
+			slog.Error("maintainer: session error", "session_id", payload.SessionID, "err", err)
+			_ = msg.Nak()
+			continue
+		}
+		_ = msg.Ack()
+	}
+}
+
+func maintainSession(
+	ctx context.Context,
+	sessionID string,
+	cfg *config.Config,
+	wikiRoot string,
+	convRepo *data.ConversationRepo,
+	wikiRepo *data.WikiPageRepo,
+	wikiLogRepo *data.WikiLogRepo,
+	presenceRepo *data.PresenceRepo,
+	embedder *ollamamodel.Embedder,
+	js jetstream.JetStream,
+) error {
+	slog.Info("maintainer: starting session maintenance", "session_id", sessionID)
+
+	turns, err := convRepo.BySession(ctx, sessionID)
+	if err != nil {
+		return fmt.Errorf("fetch session turns: %w", err)
+	}
+	if len(turns) == 0 {
+		slog.Info("maintainer: no turns found, skipping", "session_id", sessionID)
+		return nil
+	}
+
+	presenceID := turns[0].PresenceID
+
+	var slug string
+	_ = presenceRepo.Pool().QueryRow(ctx, `SELECT COALESCE(slug,'') FROM presences WHERE id = $1`, presenceID).Scan(&slug)
+	if slug == "" {
+		slog.Warn("maintainer: no slug for presence, skipping", "presence_id", presenceID)
+		return nil
+	}
+
+	donorWikiRoot := filepath.Join(wikiRoot, slug)
+
+	transcriptPath := filepath.Join(donorWikiRoot, "raw", "transcripts", "session-"+sessionID+".md")
+	if err := writeTranscript(transcriptPath, sessionID, turns); err != nil {
+		return fmt.Errorf("write transcript: %w", err)
+	}
+
+	schemaPath := filepath.Join(donorWikiRoot, "SCHEMA.md")
+	schemaBytes, err := os.ReadFile(schemaPath)
+	if err != nil {
+		slog.Warn("maintainer: SCHEMA.md not found, using generic prompt", "err", err)
+		schemaBytes = []byte("Maintain the wiki by updating relevant pages based on the session transcript.")
+	}
+	systemPrompt := string(schemaBytes) + "\n\n## Your task\n\nYou have just received a session transcript. Read it, then update the appropriate wiki pages."
+
+	sc := tools.SessionContext{
+		PresenceID:    presenceID,
+		Embedder:      embedder,
+		Conversations: convRepo,
+		WikiPages:     wikiRepo,
+	}
+
+	toolset, err := buildMaintainerTools(ctx, sc, donorWikiRoot, presenceID, sessionID, wikiRepo, wikiLogRepo, js)
+	if err != nil {
+		return fmt.Errorf("build maintainer tools: %w", err)
+	}
+
+	runner, err := harness.RunnerForMaintainer(ctx, cfg, toolset, systemPrompt)
+	if err != nil {
+		return fmt.Errorf("build maintainer runner: %w", err)
+	}
+
+	prompt := formatTranscriptPrompt(sessionID, turns)
+	userContent := genai.NewContentFromText(prompt, genai.RoleUser)
+	agentCtx := tools.WithSessionContext(ctx, sc)
+
+	for _, runErr := range runner.Run(agentCtx, "maintainer", sessionID, userContent, adkagent.RunConfig{}) {
+		if runErr != nil {
+			slog.Warn("maintainer: runner event error", "err", runErr)
+		}
+	}
+
+	slog.Info("maintainer: session maintenance complete", "session_id", sessionID, "slug", slug)
+	return nil
+}
+
+func buildMaintainerTools(
+	ctx context.Context,
+	sc tools.SessionContext,
+	donorWikiRoot, presenceID, sessionID string,
+	wikiRepo *data.WikiPageRepo,
+	wikiLogRepo *data.WikiLogRepo,
+	js jetstream.JetStream,
+) ([]adktool.Tool, error) {
+	wikiSearchTool, err := functiontool.New(functiontool.Config{
+		Name:        "wiki_search",
+		Description: "Search the wiki for relevant pages.",
+	}, tools.WikiSearch)
+	if err != nil {
+		return nil, err
+	}
+
+	wikiReadTool, err := functiontool.New(functiontool.Config{
+		Name:        "wiki_read",
+		Description: "Read a wiki page by path.",
+	}, tools.WikiRead)
+	if err != nil {
+		return nil, err
+	}
+
+	wikiListTool, err := functiontool.New(functiontool.Config{
+		Name:        "wiki_list",
+		Description: "List pages under a folder prefix.",
+	}, tools.WikiList)
+	if err != nil {
+		return nil, err
+	}
+
+	wikiWriteTool, err := functiontool.New(functiontool.Config{
+		Name:        "wiki_write",
+		Description: "Create or overwrite a wiki page. Use for new pages or complete rewrites. Prefix path with 'wiki/' (e.g. wiki/listeners/some-uuid.md).",
+	}, func(ctx adktool.Context, args struct {
+		Path    string `json:"path"`
+		Content string `json:"content"`
+	}) (map[string]string, error) {
+		absPath := filepath.Join(donorWikiRoot, args.Path)
+		if err := atomicWrite(absPath, []byte(args.Content)); err != nil {
+			return nil, err
+		}
+		_ = wikiLogRepo.Append(ctx, presenceID, sessionID, "update", args.Path, "maintainer wrote")
+		_ = appendLogMD(donorWikiRoot, "update", args.Path, "maintainer wrote")
+		_, _ = wikiRepo.Upsert(ctx, presenceID, args.Path, tools.ExtractTitle(args.Content, args.Path), args.Content, time.Now())
+		return map[string]string{"status": "ok", "path": args.Path}, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	wikiAppendTool, err := functiontool.New(functiontool.Config{
+		Name:        "wiki_append",
+		Description: "Append content to an existing wiki page. Creates the file if it does not exist.",
+	}, func(ctx adktool.Context, args struct {
+		Path    string `json:"path"`
+		Content string `json:"content"`
+	}) (map[string]string, error) {
+		absPath := filepath.Join(donorWikiRoot, args.Path)
+		if err := appendFileBytes(absPath, []byte(args.Content)); err != nil {
+			return nil, err
+		}
+		_ = wikiLogRepo.Append(ctx, presenceID, sessionID, "append", args.Path, "maintainer appended")
+		_ = appendLogMD(donorWikiRoot, "append", args.Path, "maintainer appended")
+		contentBytes, _ := os.ReadFile(absPath)
+		_, _ = wikiRepo.Upsert(ctx, presenceID, args.Path, tools.ExtractTitle(string(contentBytes), args.Path), string(contentBytes), time.Now())
+		return map[string]string{"status": "ok", "path": args.Path}, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	logAppendTool, err := functiontool.New(functiontool.Config{
+		Name:        "log_append",
+		Description: "Append an entry to the wiki maintenance log. Always call after writing or updating a page.",
+	}, func(ctx adktool.Context, args struct {
+		Op      string `json:"op"`
+		Path    string `json:"path"`
+		Summary string `json:"summary"`
+	}) (map[string]string, error) {
+		_ = wikiLogRepo.Append(ctx, presenceID, sessionID, args.Op, args.Path, args.Summary)
+		_ = appendLogMD(donorWikiRoot, args.Op, args.Path, args.Summary)
+		return map[string]string{"status": "ok"}, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return []adktool.Tool{
+		wikiSearchTool, wikiReadTool, wikiListTool,
+		wikiWriteTool, wikiAppendTool, logAppendTool,
+	}, nil
+}
+
+// ---- File helpers -----------------------------------------------------------
+
+func writeTranscript(path string, sessionID string, turns []data.Turn) error {
+	if _, err := os.Stat(path); err == nil {
+		slog.Warn("transcript already exists, not overwriting", "path", path)
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	var sb strings.Builder
+	sb.WriteString("---\n")
+	sb.WriteString(fmt.Sprintf("session_id: %s\n", sessionID))
+	if len(turns) > 0 {
+		sb.WriteString(fmt.Sprintf("mode: %s\n", turns[0].Mode))
+		sb.WriteString(fmt.Sprintf("started_at: %s\n", turns[0].CreatedAt.Format(time.RFC3339)))
+		sb.WriteString(fmt.Sprintf("ended_at: %s\n", turns[len(turns)-1].CreatedAt.Format(time.RFC3339)))
+	}
+	sb.WriteString("---\n\n")
+	for _, t := range turns {
+		sb.WriteString(fmt.Sprintf("**%s** (%s): %s\n\n", strings.ToUpper(t.Role), t.CreatedAt.Format("15:04:05"), t.ContentText))
+	}
+	return atomicWrite(path, []byte(sb.String()))
+}
+
+func atomicWrite(path string, fileData []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, fileData, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+func appendFileBytes(path string, fileData []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	_, err = f.Write(fileData)
+	return err
+}
+
+func appendLogMD(donorWikiRoot, op, path, summary string) error {
+	logPath := filepath.Join(donorWikiRoot, "wiki", "log.md")
+	entry := fmt.Sprintf("## [%s] %s | %s | %s\n",
+		time.Now().Format("2006-01-02"), op, path, summary)
+	return appendFileBytes(logPath, []byte(entry))
+}
+
+func formatTranscriptPrompt(sessionID string, turns []data.Turn) string {
+	var sb strings.Builder
+	sb.WriteString(fmt.Sprintf("Session ID: %s\n\n", sessionID))
+	sb.WriteString("Transcript:\n\n")
+	for _, t := range turns {
+		sb.WriteString(fmt.Sprintf("[%s] %s: %s\n\n", t.CreatedAt.Format("15:04:05"), strings.ToUpper(t.Role), t.ContentText))
+	}
+	sb.WriteString("\nBased on this transcript, update the appropriate wiki pages. Follow the SCHEMA.md conventions.")
+	return sb.String()
+}

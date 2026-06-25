@@ -21,10 +21,10 @@ whisper:
   base_url: http://localhost:9001
 
 piper:
-  base_url: http://localhost:9002
+  base_url: http://localhost:9001
 
 storage:
-  endpoint: http://localhost:9000
+  endpoint: ""  # no MinIO in local dev; use filesystem
 
 livekit:
   url: ws://localhost:7880

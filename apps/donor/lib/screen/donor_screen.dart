@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
+import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:aenima_brand/aenima_brand.dart';
 import 'package:audioplayers/audioplayers.dart';
@@ -71,6 +73,14 @@ class DonorNotifier extends Notifier<DonorSessionState> {
   EventsListener<RoomEvent>? _roomListener;
   final _player = AudioPlayer();
   bool _audioContextSet = false;
+
+  // TTS chunk-reassembly state.
+  // The backend splits each WAV blob into ≤15 KB "tts.audio" messages, each
+  // prefixed with [uint32 offset BE][uint32 total BE].  We accumulate chunks
+  // here and play the audio only when all bytes have arrived.
+  Uint8List? _audioBuf;
+  int _audioExpectedTotal = 0;
+  int _audioReceived = 0;
 
   /// Endpoints discovered earlier in this app run. Re-used on reconnect so we
   /// skip the mDNS/health-check round trip (and the "Looking for server…"
@@ -255,12 +265,7 @@ class DonorNotifier extends Notifier<DonorSessionState> {
   void _handleDataMessage(List<int> data, String? topic) {
     try {
       if (topic == 'tts.audio') {
-        _log('Received TTS audio (${data.length} bytes) — playing.');
-        state = state.copyWith(
-          audioPacketsReceived: state.audioPacketsReceived + 1,
-          errorMessage: state.errorMessage,
-        );
-        _playTtsAudio(Uint8List.fromList(data));
+        _handleTtsChunk(data);
         return;
       }
 
@@ -289,9 +294,61 @@ class DonorNotifier extends Notifier<DonorSessionState> {
     }
   }
 
+  /// Accumulates a chunked "tts.audio" data-channel message and plays the WAV
+  /// once all chunks have been received.
+  ///
+  /// Each chunk payload: [uint32 offset BE][uint32 total BE][audio bytes…]
+  void _handleTtsChunk(List<int> raw) {
+    if (raw.length < 8) {
+      _log('TTS chunk too short (${raw.length} bytes) — ignoring.');
+      return;
+    }
+    final bytes = Uint8List.fromList(raw);
+    final bd = ByteData.sublistView(bytes);
+    final offset = bd.getUint32(0, Endian.big);
+    final total = bd.getUint32(4, Endian.big);
+    final chunk = bytes.sublist(8);
+
+    if (offset == 0 || _audioBuf == null || _audioExpectedTotal != total) {
+      _log('TTS stream start — total=$total bytes.');
+      _audioBuf = Uint8List(total);
+      _audioExpectedTotal = total;
+      _audioReceived = 0;
+    }
+
+    if (offset + chunk.length > _audioExpectedTotal) {
+      _log('TTS chunk out of range (offset=$offset len=${chunk.length} total=$_audioExpectedTotal) — resetting.');
+      _audioBuf = null;
+      _audioReceived = 0;
+      _audioExpectedTotal = 0;
+      return;
+    }
+
+    _audioBuf!.setRange(offset, offset + chunk.length, chunk);
+    _audioReceived += chunk.length;
+
+    if (_audioReceived >= _audioExpectedTotal) {
+      _log('TTS audio assembled ($_audioExpectedTotal bytes) — playing.');
+      state = state.copyWith(
+        audioPacketsReceived: state.audioPacketsReceived + 1,
+        errorMessage: state.errorMessage,
+      );
+      _playTtsAudio(_audioBuf!);
+      _audioBuf = null;
+      _audioReceived = 0;
+      _audioExpectedTotal = 0;
+    }
+  }
+
   Future<void> _playTtsAudio(Uint8List wavBytes) async {
     try {
-      await _player.play(BytesSource(wavBytes));
+      // audioplayers BytesSource writes to a temp file with no extension, which
+      // causes iOS AVPlayer to fail ("Failed to set playerItem") because it
+      // cannot determine the audio format from the filename.  Write to a named
+      // .wav file and use DeviceFileSource so AVPlayer sees the correct type.
+      final tmpFile = File('${Directory.systemTemp.path}/tts_kodama.wav');
+      await tmpFile.writeAsBytes(wavBytes, flush: true);
+      await _player.play(DeviceFileSource(tmpFile.path));
     } catch (e) {
       _log('TTS playback error: $e');
     }
