@@ -14,6 +14,8 @@ void main() {
         DonorState.connecting,
         DonorState.listening,
         DonorState.thinking,
+        DonorState.deciding,
+        DonorState.heardButSilent,
         DonorState.speaking,
         DonorState.error,
       };

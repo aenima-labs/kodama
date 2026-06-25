@@ -75,19 +75,64 @@ func NewVoiceSession(sessionID, presenceID, listenerID, role string, deps VoiceS
 
 // Run blocks until the session ends or ctx is cancelled.
 // For listener sessions it also publishes a wiki.maintain.session message on exit.
+//
+// Speak-first behaviour: when a session connects, the agent immediately
+// synthesises an opening greeting (one LLM turn with no user input). This
+// uses a synthetic "hello" prompt so the LLM picks up the system instruction
+// and produces an appropriate greeting.
+//
+// Idle-nudge: if the VAD has not emitted any audio for idleNudgeInterval,
+// the agent gently prompts the user once (per nudge period, up to maxNudges).
+// The nudge is a lightweight LLM call that produces a brief conversational
+// prompt. It does NOT apply on the listener side (only donor interviews).
 func (vs *VoiceSession) Run(ctx context.Context) error {
 	vs.publishAgentState("listening")
 	prov := &provenance.State{}
+
+	// Speak first: synthesise an opening greeting before waiting for audio.
+	if err := vs.speakFirst(ctx, prov); err != nil {
+		slog.Warn("speak-first failed, continuing silently", "err", err)
+	}
+
+	const idleNudgeInterval = 45 * time.Second
+	const maxNudges = 2
+	nudgeCount := 0
+	idleTimer := time.NewTimer(idleNudgeInterval)
+	defer idleTimer.Stop()
+
 	for {
 		select {
 		case <-ctx.Done():
 			vs.maybePublishMaintainJob(context.Background())
 			return nil
+
+		case <-idleTimer.C:
+			// Only nudge on the donor (interview) side — on the listener side
+			// ambient silence is expected while the listener listens.
+			if vs.role == "donor" && nudgeCount < maxNudges {
+				nudgeCount++
+				slog.Info("idle nudge", "session", vs.sessionID, "nudge", nudgeCount)
+				if err := vs.sendIdleNudge(ctx, prov); err != nil {
+					slog.Warn("idle nudge failed", "err", err)
+				}
+			}
+			idleTimer.Reset(idleNudgeInterval)
+
 		case audioFrame, ok := <-vs.deps.AudioCh:
 			if !ok {
 				vs.maybePublishMaintainJob(context.Background())
 				return nil
 			}
+			// Reset idle timer on any user audio.
+			if !idleTimer.Stop() {
+				select {
+				case <-idleTimer.C:
+				default:
+				}
+			}
+			idleTimer.Reset(idleNudgeInterval)
+			nudgeCount = 0
+
 			if err := vs.processTurn(ctx, audioFrame, prov); err != nil {
 				slog.Error("turn processing error", "session", vs.sessionID, "err", err)
 			}
@@ -95,8 +140,94 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 	}
 }
 
-// processTurn runs one complete utterance through STT → agent → TTS.
+// speakFirst synthesises an opening greeting before any user input.
+// It runs a short LLM turn with a system-level prompt injection so the
+// model produces an appropriate greeting based on the role.
+func (vs *VoiceSession) speakFirst(ctx context.Context, prov *provenance.State) error {
+	opening := "session_start"
+	return vs.runSyntheticTurn(ctx, prov, opening, "Greet the person warmly and briefly — one or two sentences — and open the conversation naturally. Do not wait; just begin.")
+}
+
+// sendIdleNudge sends a gentle conversational prompt after a period of silence.
+func (vs *VoiceSession) sendIdleNudge(ctx context.Context, prov *provenance.State) error {
+	return vs.runSyntheticTurn(ctx, prov, "idle_nudge", "The conversation has been quiet for a moment. Offer a gentle, open-ended prompt to keep the conversation going — one sentence only. Do not be pushy.")
+}
+
+// runSyntheticTurn runs a turn with a synthetic user message (no real audio).
+// Used for speak-first greetings and idle nudges.
+func (vs *VoiceSession) runSyntheticTurn(ctx context.Context, prov *provenance.State, label, syntheticInput string) error {
+	prov.Reset()
+	defer vs.publishAgentState("listening")
+	vs.publishAgentState("thinking")
+
+	sc := vs.deps.Handler.BuildSessionContext(vs.presenceID, vs.listenerID)
+	runCtx, cancelRun := context.WithTimeout(ctx, runnerTimeout)
+	agentCtx := tools.WithSessionContext(runCtx, sc)
+	userContent := genai.NewContentFromText(syntheticInput, genai.RoleUser)
+
+	var replyBuf bytes.Buffer
+	for event, err := range vs.deps.Handler.RunnerForRole(vs.role).Run(agentCtx,
+		"recipient", vs.sessionID+"-"+label,
+		userContent, adkagent.RunConfig{},
+	) {
+		if err != nil {
+			continue
+		}
+		if event == nil || event.Content == nil {
+			continue
+		}
+		for _, part := range event.Content.Parts {
+			if part != nil && part.Text != "" {
+				replyBuf.WriteString(part.Text)
+			}
+		}
+	}
+	cancelRun()
+
+	replyText := replyBuf.String()
+	if replyText == "" {
+		return nil
+	}
+
+	speechText := sanitizeForSpeech(replyText)
+	if speechText == "" {
+		return nil
+	}
+
+	vs.publishAgentState("speaking")
+	if vs.deps.AudioMute != nil {
+		vs.deps.AudioMute(true)
+	}
+
+	ttsCtx, cancelTTS := context.WithTimeout(ctx, piperTimeout)
+	audioOut, err := vs.deps.TTS.Synthesize(ttsCtx, speechText)
+	cancelTTS()
+	if err != nil {
+		slog.Warn("synthetic turn TTS failed", "label", label, "err", err)
+		if vs.deps.AudioMute != nil {
+			vs.deps.AudioMute(false)
+		}
+		return err
+	}
+
+	vs.sendTtsAudio(audioOut)
+	if vs.deps.AudioMute != nil {
+		vs.deps.AudioMute(false)
+	}
+	slog.Info("synthetic turn complete", "session", vs.sessionID, "label", label)
+	return nil
+}
+
+// processTurn runs one complete utterance through STT → (addressing gate) → agent → TTS.
 // It always publishes "listening" on exit, even on error, so the client never stays stuck.
+//
+// Addressed-vs-ambient detection (listener role only):
+// After transcription, a fast LLM classifier decides whether the utterance is:
+//   - "respond": the user is directly addressing Kodama or asking a question.
+//   - "silent": ambient conversation or unrelated speech; Kodama stays quiet.
+// The gate uses a very short system prompt and a single-word expected response to
+// keep latency under ~200 ms. If the gate is ambiguous, we default to responding.
+// On the donor side this gate is skipped (every utterance is addressed to the interviewer).
 func (vs *VoiceSession) processTurn(ctx context.Context, audioFrame []byte, prov *provenance.State) error {
 	prov.Reset()
 	turnStart := time.Now()
@@ -119,6 +250,18 @@ func (vs *VoiceSession) processTurn(ctx context.Context, audioFrame []byte, prov
 		return nil
 	}
 	slog.Info("transcribed", "session", vs.sessionID, "text", text, "stt_ms", sttMs)
+
+	// 1b. Addressed-vs-ambient gate (listener role only).
+	// The donor is always addressed to the interviewer — skip the gate.
+	if vs.role != "donor" {
+		vs.publishAgentState("deciding")
+		if !vs.isAddressed(ctx, text) {
+			slog.Info("ambient speech detected — staying silent",
+				"session", vs.sessionID, "text", text[:min(len(text), 60)])
+			vs.publishAgentState("heard_but_silent")
+			return nil
+		}
+	}
 
 	// 2. Log listener utterance (embedding=NULL, queued asynchronously)
 	vs.saveAndPublishEmbed(ctx, data.Turn{
@@ -338,6 +481,51 @@ func (vs *VoiceSession) maybePublishMaintainJob(ctx context.Context) {
 	if err := queue.PublishMaintain(ctx, vs.deps.JS, vs.sessionID); err != nil {
 		slog.Warn("failed to publish wiki maintain job", "session", vs.sessionID, "err", err)
 	}
+}
+
+// isAddressed uses a fast single-turn LLM call to determine whether the
+// transcribed text is directed at Kodama (requiring a response) or is
+// ambient / unrelated conversation.
+//
+// The classifier prompt is intentionally terse to minimise latency. It expects
+// a one-word reply: "respond" or "silent". Any other reply defaults to "respond"
+// so we err on the side of engaging rather than staying silent.
+func (vs *VoiceSession) isAddressed(ctx context.Context, text string) bool {
+	const classifierPrompt = `You are an AI assistant embedded in a room. Your job is to decide whether the following speech is addressed to you (the AI) and requires a response, or is ambient conversation between other people that you should ignore.
+
+Reply with exactly one word: "respond" if the speech is directed at you or is a question you should answer, or "silent" if the speech is unrelated ambient conversation.
+
+Transcription: `
+
+	sc := vs.deps.Handler.BuildSessionContext(vs.presenceID, vs.listenerID)
+	classifyCtx, cancel := context.WithTimeout(ctx, 8*time.Second) // fast timeout
+	agentCtx := tools.WithSessionContext(classifyCtx, sc)
+	defer cancel()
+
+	input := classifierPrompt + `"` + text + `"`
+	userContent := genai.NewContentFromText(input, genai.RoleUser)
+
+	var replyBuf bytes.Buffer
+	for event, err := range vs.deps.Handler.RunnerForRole("listener").Run(agentCtx,
+		"classifier", vs.sessionID+"-classify",
+		userContent, adkagent.RunConfig{},
+	) {
+		if err != nil || event == nil || event.Content == nil {
+			continue
+		}
+		for _, part := range event.Content.Parts {
+			if part != nil && part.Text != "" {
+				replyBuf.WriteString(part.Text)
+			}
+		}
+	}
+
+	reply := strings.ToLower(strings.TrimSpace(replyBuf.String()))
+	slog.Debug("addressing classifier", "session", vs.sessionID, "result", reply)
+
+	// Default to "respond" — it is better to respond unnecessarily than to
+	// ignore a genuine question. Only explicitly stay silent on "silent".
+	return !strings.HasPrefix(reply, "silent")
 }
 
 func (vs *VoiceSession) publishAgentState(state string) {

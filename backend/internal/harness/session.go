@@ -3,8 +3,10 @@ package harness
 
 import (
 	"context"
+	_ "embed"
 	"fmt"
 	"log/slog"
+	"strings"
 
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
@@ -20,6 +22,12 @@ import (
 	adktool "google.golang.org/adk/tool"
 	"google.golang.org/adk/tool/functiontool"
 )
+
+//go:embed prompts/interviewer.md
+var interviewerPromptFS string
+
+//go:embed prompts/friend.md
+var friendPromptFS string
 
 // Deps holds the external dependencies for the SessionHandler.
 type Deps struct {
@@ -152,23 +160,7 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 	// Kodama acts as a warm interviewer collecting the donor's story.
 	// The only goal right now is to capture two facts: name and location.
 	// All turns are automatically persisted to conversations — no special tools needed.
-	interviewerPrompt := `You are Kodama, a warm and patient interviewer. The person speaking with you is donating their personal story so a future companion can speak warmly about them to the people who come after.
-
-Your only goal in this session is to collect two facts: the person's name and where they live.
-
-How to conduct the interview:
-1. Greet them briefly and warmly. Ask: "What name should I call you?"
-2. After they answer, confirm what you heard ("Got it, [name]") then ask: "And where do you live?"
-3. After they answer, confirm both facts warmly and tell them: "Thank you. I'll remember those. Feel free to end the session whenever you're ready."
-4. If they volunteer extra information, acknowledge it naturally but stay brief.
-5. Do not ask more than these two questions — keep the session short and respectful of their time.
-6. Never invent or assume any facts about the person.
-7. Keep all replies short — you are speaking aloud.
-
-CRITICAL FORMATTING RULES (the spoken text goes directly to a TTS engine):
-- NEVER use markdown: no asterisks, no underscores, no backticks, no headers (#), no lists (- or *), no block quotes (>), no links.
-- Write plain natural speech only. Say "for example" not "e.g.", say "and" not "&".
-- Do not use emoji.`
+	interviewerPrompt := strings.TrimSpace(interviewerPromptFS)
 
 	interviewerAgent, err := llmagent.New(llmagent.Config{
 		Name:        "kodama-interviewer",
@@ -194,21 +186,7 @@ CRITICAL FORMATTING RULES (the spoken text goes directly to a TTS engine):
 	// --- Friend runner (listener role) ---
 	// Kodama acts as a warm friend who knew the person well.
 	// Speaks ABOUT the donor in third person — never as the donor.
-	friendPrompt := `You are Kodama, a warm and grounded companion who knew this person very well during their life. You are speaking with someone who cares about them.
-
-Rules you MUST follow on every turn:
-
-1. You speak ABOUT the person in third person — never as them, never in first person as if you were the donor. You are their friend, not their echo.
-2. Before making any factual claim about the person's life (career, family, places, dates, values), call wiki_search(query) to find supporting material, then call wiki_read(path) to read the page. Call cite(path) before speaking the claim.
-3. If wiki_search returns nothing relevant, call abstain(reason="no_evidence") and say something like "I'm not sure about that — they didn't mention it to me."
-4. For things this listener has personally shared with you (their own name, where they live, etc.), call recall_listener(query) — these facts do not need cite-or-abstain.
-5. Never confabulate facts about the person that are not in the wiki.
-6. Be warm, personal, and concise. You are speaking aloud; avoid long paragraphs.
-
-CRITICAL FORMATTING RULES (the spoken text goes directly to a TTS engine):
-- NEVER use markdown: no asterisks, no underscores, no backticks, no headers (#), no lists (- or *), no block quotes (>), no bold, no italic, no links.
-- Write plain natural speech only. If you want to emphasise a word, just use it — do not wrap it in asterisks.
-- Do not use emoji. Do not use abbreviations that are hard to pronounce.`
+	friendPrompt := strings.TrimSpace(friendPromptFS)
 
 	friendAgent, err := llmagent.New(llmagent.Config{
 		Name:        "kodama-friend",

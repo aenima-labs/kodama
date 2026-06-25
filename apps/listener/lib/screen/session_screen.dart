@@ -11,7 +11,7 @@ import '../service/api_service.dart';
 
 // ---- State ----------------------------------------------------------------
 
-enum AgentState { idle, connecting, listening, thinking, speaking, error }
+enum AgentState { idle, connecting, listening, thinking, deciding, heardButSilent, speaking, error }
 
 class RevealCard {
   final String path;
@@ -141,6 +141,8 @@ class SessionNotifier extends Notifier<SessionState> {
   AgentState _parseAgentState(String s) => switch (s) {
         'listening' => AgentState.listening,
         'thinking' => AgentState.thinking,
+        'deciding' => AgentState.deciding,
+        'heard_but_silent' => AgentState.heardButSilent,
         'speaking' => AgentState.speaking,
         _ => AgentState.listening,
       };
@@ -263,6 +265,8 @@ class _AgentStateIndicator extends StatelessWidget {
       AgentState.connecting => (Icons.sync, 'Connecting…', colors.warning),
       AgentState.listening => (Icons.hearing, 'Listening', colors.accent),
       AgentState.thinking => (Icons.psychology, 'Thinking…', colors.highlight),
+      AgentState.deciding => (Icons.hearing_disabled, 'Deciding…', colors.warning),
+      AgentState.heardButSilent => (Icons.mic_off, 'Heard — quiet', colors.textTertiary),
       AgentState.speaking => (Icons.volume_up, 'Speaking', colors.accentMuted),
       AgentState.error => (Icons.error_outline, 'Error', colors.error),
     };
