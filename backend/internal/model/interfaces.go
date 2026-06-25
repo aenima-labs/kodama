@@ -4,7 +4,25 @@ package model
 
 import "context"
 
-// ---- STT ------------------------------------------------------------------
+// ---- Batch STT / TTS (current pipeline) -----------------------------------
+//
+// The current voice pipeline is turn-based (full utterance in, full audio out).
+// BatchSttClient and BatchTtsClient match the local sidecar and cloud REST APIs.
+// The streaming SttClient / TtsClient below are reserved for the future
+// realtime pipeline (Gemini Live, Deepgram streaming, etc.).
+
+// BatchSttClient transcribes a complete audio clip and returns the transcript.
+// audio should be 16 kHz mono PCM or WAV; filename is used as the MIME hint.
+type BatchSttClient interface {
+	Transcribe(ctx context.Context, audio []byte, filename string) (string, error)
+}
+
+// BatchTtsClient synthesises text into a WAV audio clip and returns the raw bytes.
+type BatchTtsClient interface {
+	Synthesize(ctx context.Context, text string) ([]byte, error)
+}
+
+// ---- Streaming STT ----------------------------------------------------------
 
 // SttEvent is one event emitted by an active STT stream.
 type SttEvent struct {

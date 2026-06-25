@@ -19,16 +19,20 @@ import (
 	adkmodel "google.golang.org/adk/model"
 )
 
-// Model wraps the Ollama OpenAI-compatible endpoint as an adk-go model.LLM.
+// Model wraps an OpenAI-compatible /v1/chat/completions endpoint as an adk-go model.LLM.
+// It works with Ollama (no API key) and OpenAI (set APIKey) since both use the
+// same wire format.
 type Model struct {
 	baseURL    string
 	modelName  string
+	apiKey     string // optional; set for OpenAI and other authenticated endpoints
 	httpClient *http.Client
 }
 
-// New creates a new Ollama model.
-// baseURL should be the Ollama server root (e.g. "http://localhost:11434").
-// modelName is the Ollama model tag (e.g. "gemma3:4b").
+// New creates a new Ollama (or OpenAI-compatible) model.
+// baseURL should be the server root (e.g. "http://localhost:11434" for Ollama,
+// "https://api.openai.com" for OpenAI).
+// modelName is the model identifier (e.g. "gemma3:4b", "gpt-4o-mini").
 func New(baseURL, modelName string, timeoutMS int) *Model {
 	if timeoutMS == 0 {
 		timeoutMS = 30000
@@ -40,6 +44,13 @@ func New(baseURL, modelName string, timeoutMS int) *Model {
 			Timeout: time.Duration(timeoutMS) * time.Millisecond,
 		},
 	}
+}
+
+// NewWithAPIKey creates a model with an API key for authenticated endpoints.
+func NewWithAPIKey(baseURL, modelName, apiKey string, timeoutMS int) *Model {
+	m := New(baseURL, modelName, timeoutMS)
+	m.apiKey = apiKey
+	return m
 }
 
 func (m *Model) Name() string { return m.modelName }
@@ -73,6 +84,9 @@ func (m *Model) GenerateContent(ctx context.Context, req *adkmodel.LLMRequest, s
 			return
 		}
 		httpReq.Header.Set("Content-Type", "application/json")
+		if m.apiKey != "" {
+			httpReq.Header.Set("Authorization", "Bearer "+m.apiKey)
+		}
 
 		resp, err := m.httpClient.Do(httpReq)
 		if err != nil {

@@ -34,10 +34,51 @@ type Config struct {
 	Piper   PiperConfig   `mapstructure:"piper"`
 	Storage StorageConfig `mapstructure:"storage"`
 	Log     LogConfig     `mapstructure:"log"`
+	Models  ModelsConfig  `mapstructure:"models"`
 
 	Auth          AuthConfig `mapstructure:"auth"`
 	DevListenerID string     `mapstructure:"dev_listener_id"`
 	VAD           VADConfig  `mapstructure:"vad"`
+}
+
+// ModelsConfig selects providers and holds API credentials for cloud model services.
+//
+// Provider options:
+//   STT:  "local" (whisper sidecar), "openai" (Whisper API)
+//   TTS:  "local" (piper sidecar), "elevenlabs", "openai"
+//   LLM:  "local" (ollama), "openai", "gemini"
+type ModelsConfig struct {
+	// STTProvider selects the speech-to-text backend. Default: "local".
+	STTProvider string `mapstructure:"stt_provider"`
+	// TTSProvider selects the text-to-speech backend. Default: "local".
+	TTSProvider string `mapstructure:"tts_provider"`
+	// LLMProvider selects the language model backend. Default: "local".
+	LLMProvider string `mapstructure:"llm_provider"`
+
+	// OpenAIBaseURL allows pointing at a custom OpenAI-compatible endpoint
+	// (e.g. Azure OpenAI, an OpenAI-compatible local proxy). Default: https://api.openai.com.
+	OpenAIBaseURL string `mapstructure:"openai_base_url"`
+	// OpenAIAPIKey is the API key for OpenAI (or compatible) endpoints.
+	OpenAIAPIKey string `mapstructure:"openai_api_key"`
+	// OpenAIModel is the chat-completion model for OpenAI. Default: "gpt-4o-mini".
+	OpenAIModel string `mapstructure:"openai_model"`
+	// OpenAISTTModel is the speech-to-text model. Default: "whisper-1".
+	OpenAISTTModel string `mapstructure:"openai_stt_model"`
+	// OpenAITTSModel is the text-to-speech model. Default: "tts-1".
+	OpenAITTSModel string `mapstructure:"openai_tts_model"`
+	// OpenAITTSVoice is the voice used for OpenAI TTS. Default: "onyx".
+	OpenAITTSVoice string `mapstructure:"openai_tts_voice"`
+
+	// ElevenLabsAPIKey is the API key for ElevenLabs.
+	ElevenLabsAPIKey string `mapstructure:"elevenlabs_api_key"`
+	// ElevenLabsVoiceID is the voice ID used for ElevenLabs synthesis.
+	// Default: "cgSgspJ2msm6clMCkdW9" (Adam, a clear and neutral voice).
+	ElevenLabsVoiceID string `mapstructure:"elevenlabs_voice_id"`
+	// ElevenLabsModelID is the ElevenLabs model. Default: "eleven_turbo_v2_5".
+	ElevenLabsModelID string `mapstructure:"elevenlabs_model_id"`
+
+	// GeminiAPIKey is the key for Google Gemini (future).
+	GeminiAPIKey string `mapstructure:"gemini_api_key"`
 }
 
 // AuthConfig holds per-role static bearer tokens for local dev.

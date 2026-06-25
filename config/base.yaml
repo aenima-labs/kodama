@@ -61,6 +61,25 @@ log:
   level: info
   format: json
 
+# Model provider selection.
+# Change stt_provider / tts_provider / llm_provider to switch backends.
+# Provider options: "local" | "openai" | "elevenlabs" (TTS only) | "gemini"
+# API keys and voice IDs must come from config/secrets.yaml.
+models:
+  stt_provider: local      # "local" uses the whisper sidecar
+  tts_provider: local      # "local" uses the piper sidecar
+  llm_provider: local      # "local" uses ollama on the Mac host
+  openai_base_url: ""      # empty = https://api.openai.com
+  openai_api_key: ""
+  openai_model: "gpt-4o-mini"
+  openai_stt_model: "whisper-1"
+  openai_tts_model: "tts-1"
+  openai_tts_voice: "onyx"
+  elevenlabs_api_key: ""
+  elevenlabs_voice_id: "cgSgspJ2msm6clMCkdW9"  # Adam — clear, neutral
+  elevenlabs_model_id: "eleven_turbo_v2_5"
+  gemini_api_key: ""
+
 auth:
   donor_token: "dev-donor-token"
   listener_token: "dev-listener-token"

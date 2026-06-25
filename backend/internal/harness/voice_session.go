@@ -17,8 +17,7 @@ import (
 	"github.com/aenimalabs/kodama/internal/harness/provenance"
 	"github.com/aenimalabs/kodama/internal/harness/tools"
 	kodamalivekit "github.com/aenimalabs/kodama/internal/livekit"
-	"github.com/aenimalabs/kodama/internal/model/piper"
-	"github.com/aenimalabs/kodama/internal/model/whisper"
+	"github.com/aenimalabs/kodama/internal/model"
 	"github.com/aenimalabs/kodama/internal/queue"
 	"github.com/nats-io/nats.go/jetstream"
 
@@ -39,9 +38,9 @@ const (
 // VoiceSessionDeps holds the external services for the voice session.
 type VoiceSessionDeps struct {
 	Room      *lksdk.Room
-	AudioCh   <-chan []byte    // receives WAV frames from the LiveKit data channel / RTP track
-	Whisper   *whisper.Client
-	Piper     *piper.Client
+	AudioCh   <-chan []byte         // receives WAV frames from the LiveKit data channel / RTP track
+	STT       model.BatchSttClient  // speech-to-text (local whisper or cloud)
+	TTS       model.BatchTtsClient  // text-to-speech (local piper or cloud)
 	Handler   *SessionHandler
 	JS        jetstream.JetStream
 	AudioMute func(bool) // called with true while agent is speaking, false when done
@@ -107,7 +106,7 @@ func (vs *VoiceSession) processTurn(ctx context.Context, audioFrame []byte, prov
 	// 1. STT — 15 s timeout
 	sttStart := time.Now()
 	sttCtx, cancelSTT := context.WithTimeout(ctx, whisperTimeout)
-	text, err := vs.deps.Whisper.Transcribe(sttCtx, audioFrame, "audio.wav")
+	text, err := vs.deps.STT.Transcribe(sttCtx, audioFrame, "audio.wav")
 	cancelSTT()
 	sttMs := time.Since(sttStart).Milliseconds()
 	if err != nil {
@@ -217,7 +216,7 @@ func (vs *VoiceSession) processTurn(ctx context.Context, audioFrame []byte, prov
 
 	ttsStart := time.Now()
 	ttsCtx, cancelTTS := context.WithTimeout(ctx, piperTimeout)
-	audioOut, err := vs.deps.Piper.Synthesize(ttsCtx, replyText)
+	audioOut, err := vs.deps.TTS.Synthesize(ttsCtx, replyText)
 	cancelTTS()
 	ttsMs := time.Since(ttsStart).Milliseconds()
 	if err != nil {

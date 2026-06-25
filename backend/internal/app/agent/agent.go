@@ -4,6 +4,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 
 	"golang.org/x/sync/errgroup"
@@ -12,9 +13,8 @@ import (
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/internal/harness"
 	kodamalivekit "github.com/aenimalabs/kodama/internal/livekit"
-	ollamamodel "github.com/aenimalabs/kodama/internal/model/ollama"
-	"github.com/aenimalabs/kodama/internal/model/piper"
-	"github.com/aenimalabs/kodama/internal/model/whisper"
+	"github.com/aenimalabs/kodama/internal/model"
+	"github.com/aenimalabs/kodama/internal/model/provider"
 	"github.com/aenimalabs/kodama/internal/wiki"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/nats-io/nats.go"
@@ -28,15 +28,15 @@ func Run(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool, nc *nats.C
 	wikiLogRepo := data.NewWikiLogRepo(pool)
 	presenceRepo := data.NewPresenceRepo(pool)
 
-	embedder := ollamamodel.NewEmbedder(cfg.Ollama.BaseURL, cfg.Ollama.EmbedModel)
+	embedder := provider.BuildEmbedder(cfg)
 
 	wikiRoot := config.WikiRoot()
 
 	slog.Info("agent worker starting",
 		"livekit", cfg.LK.URL,
-		"ollama", cfg.Ollama.BaseURL,
-		"model", cfg.Ollama.Model,
-		"embed_model", cfg.Ollama.EmbedModel,
+		"stt_provider", cfg.Models.STTProvider,
+		"tts_provider", cfg.Models.TTSProvider,
+		"llm_provider", cfg.Models.LLMProvider,
 		"wiki_root", wikiRoot,
 	)
 
@@ -59,8 +59,14 @@ func Run(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool, nc *nats.C
 		APISecret: cfg.LK.APISecret,
 	}
 
-	whisperClient := whisper.New(cfg.Whisper.BaseURL, cfg.Whisper.Model, cfg.Whisper.Language)
-	piperClient := piper.New(cfg.Piper.BaseURL, cfg.Piper.Voice)
+	sttClient, err := provider.BuildSTT(cfg)
+	if err != nil {
+		return fmt.Errorf("agent: build STT: %w", err)
+	}
+	ttsClient, err := provider.BuildTTS(cfg)
+	if err != nil {
+		return fmt.Errorf("agent: build TTS: %w", err)
+	}
 
 	vadCfg := kodamalivekit.VADConfig{
 		SpeechThreshold:  cfg.VAD.SpeechThreshold,
@@ -73,7 +79,7 @@ func Run(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool, nc *nats.C
 	}
 
 	sub, err := nc.Subscribe("sessions.start", func(msg *nats.Msg) {
-		go startVoiceSession(ctx, msg.Data, sessionHandler, whisperClient, piperClient, lkCfg, js, vadCfg)
+		go startVoiceSession(ctx, msg.Data, sessionHandler, sttClient, ttsClient, lkCfg, js, vadCfg)
 	})
 	if err != nil {
 		return err
@@ -108,8 +114,8 @@ func startVoiceSession(
 	ctx context.Context,
 	rawMsg []byte,
 	handler *harness.SessionHandler,
-	whisperClient *whisper.Client,
-	piperClient *piper.Client,
+	sttClient model.BatchSttClient,
+	ttsClient model.BatchTtsClient,
 	lkCfg kodamalivekit.RoomConfig,
 	js jetstream.JetStream,
 	vadCfg kodamalivekit.VADConfig,
@@ -149,8 +155,8 @@ func startVoiceSession(
 		harness.VoiceSessionDeps{
 			Room:      room,
 			AudioCh:   audioCh,
-			Whisper:   whisperClient,
-			Piper:     piperClient,
+			STT:       sttClient,
+			TTS:       ttsClient,
 			Handler:   handler,
 			JS:        js,
 			AudioMute: audioMute,
