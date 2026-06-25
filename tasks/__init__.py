@@ -3,6 +3,10 @@
 Run from the repo root:
     uv run inv --list
     uv run inv dev.up
+    uv run inv deploy.bootstrap       # one-time GCP bootstrap
+    uv run inv deploy.plan / apply    # terraform plan / apply
+    uv run inv deploy.build           # build + push Docker image
+    uv run inv deploy.run --env=dev   # deploy to Cloud Run
     uv run inv test.unit              # fast unit tests (CI gate)
     uv run inv test.integration       # integration tests (needs dev.up)
     uv run inv test.e2e               # end-to-end harness (needs dev.up)
@@ -21,6 +25,7 @@ from invoke import Collection
 
 from tasks import backend as backend_mod
 from tasks import corpus as corpus_mod
+from tasks import deploy as deploy_mod
 from tasks import dev as dev_mod
 from tasks import donor as donor_mod
 from tasks import infra as infra_mod
@@ -41,3 +46,4 @@ ns.add_collection(Collection.from_module(llm_mod), name="llm")
 ns.add_collection(Collection.from_module(wiki_mod), name="wiki")
 ns.add_collection(Collection.from_module(queue_mod), name="queue")
 ns.add_collection(Collection.from_module(test_mod), name="test")
+ns.add_collection(Collection.from_module(deploy_mod), name="deploy")

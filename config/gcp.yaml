@@ -1,0 +1,31 @@
+# GCP deployment overlay — loaded when KODAMA_ENV=gcp (Cloud Run).
+# Non-secret values only; secrets are injected from Secret Manager by Cloud Run.
+#
+# This file is merged on top of base.yaml.
+# All database/auth/livekit secrets come from Secret Manager env-vars in deploy.yml.
+
+log:
+  level: info
+  format: json   # structured JSON for Cloud Logging
+
+nats:
+  embed: true    # embedded NATS JetStream (no external NATS server)
+
+models:
+  stt_provider: openai
+  tts_provider: elevenlabs
+  llm_provider: openai
+  openai_model: "gpt-4o-mini"
+  openai_stt_model: "whisper-1"
+  openai_tts_model: "tts-1"
+  openai_tts_voice: "onyx"
+  elevenlabs_model_id: "eleven_turbo_v2_5"
+
+storage:
+  # GCS bucket name is set via KODAMA_STORAGE__BUCKET_MEDIA env var in Cloud Run.
+  endpoint: ""   # empty = GCS via default credentials (ADC), not S3-compat
+
+http:
+  port: 8080
+  read_timeout_s: 10
+  write_timeout_s: 60   # longer write timeout for TTS responses
