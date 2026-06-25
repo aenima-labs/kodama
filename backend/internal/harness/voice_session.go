@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"google.golang.org/genai"
@@ -208,7 +209,15 @@ func (vs *VoiceSession) processTurn(ctx context.Context, audioFrame []byte, prov
 		ContentText: replyText,
 	})
 
-	// 6. TTS — 15 s timeout; mute VAD capture while agent speaks
+	// 6. TTS — 15 s timeout; mute VAD capture while agent speaks.
+	// Strip markdown formatting before synthesis so TTS does not pronounce
+	// "asterisk asterisk bold text" or "#heading". The LLM sometimes emits
+	// markdown despite being told to speak plainly.
+	speechText := sanitizeForSpeech(replyText)
+	if speechText == "" {
+		return nil
+	}
+
 	if vs.deps.AudioMute != nil {
 		vs.deps.AudioMute(true)
 	}
@@ -216,7 +225,7 @@ func (vs *VoiceSession) processTurn(ctx context.Context, audioFrame []byte, prov
 
 	ttsStart := time.Now()
 	ttsCtx, cancelTTS := context.WithTimeout(ctx, piperTimeout)
-	audioOut, err := vs.deps.TTS.Synthesize(ttsCtx, replyText)
+	audioOut, err := vs.deps.TTS.Synthesize(ttsCtx, speechText)
 	cancelTTS()
 	ttsMs := time.Since(ttsStart).Milliseconds()
 	if err != nil {
@@ -384,4 +393,135 @@ func cleanText(s string) string {
 		s = s[:len(s)-1]
 	}
 	return s
+}
+
+// SanitizeForSpeech is the exported form of sanitizeForSpeech for testing.
+func SanitizeForSpeech(s string) string { return sanitizeForSpeech(s) }
+
+// sanitizeForSpeech strips markdown markup so that TTS engines pronounce clean
+// natural language instead of saying "asterisk asterisk" or "hash hash".
+//
+// Rules applied (in order):
+//  1. Bold/italic: **text**, __text__, *text*, _text_ → text
+//  2. Code spans: `text` → text
+//  3. Headers: leading # → removed
+//  4. Block-quote markers: leading > → removed
+//  5. Unordered list markers: leading - , * , or + at line start → removed
+//  6. Ordered list markers: "1. " at line start → removed
+//  7. Links: [label](url) → label
+//  8. Images: ![alt](url) → alt
+//  9. Horizontal rules: ---, ***, ___ on their own line → removed
+// 10. Trailing/extra whitespace normalised.
+func sanitizeForSpeech(s string) string {
+	// Markdown link/image patterns require multi-step string manipulation.
+	// We keep this dependency-free (no regexp package import needed at call site)
+	// to avoid adding a new import; the function is in the same file as the
+	// existing imports which already include regexp-free string ops.
+	//
+	// Implementation uses a simple, ordered set of replacements and a line-
+	// scanner for per-line patterns.
+	s = sanitizeInlineMarkdown(s)
+	s = sanitizeLineMarkdown(s)
+	s = strings.Join(strings.Fields(s), " ") // collapse extra whitespace
+	return strings.TrimSpace(s)
+}
+
+func sanitizeInlineMarkdown(s string) string {
+	// Bold+italic: ***text*** or ___text___
+	s = replaceMarkdownSpan(s, "***", "***", "")
+	s = replaceMarkdownSpan(s, "___", "___", "")
+	// Bold: **text** or __text__
+	s = replaceMarkdownSpan(s, "**", "**", "")
+	s = replaceMarkdownSpan(s, "__", "__", "")
+	// Italic: *text* or _text_
+	s = replaceMarkdownSpan(s, "*", "*", "")
+	s = replaceMarkdownSpan(s, "_", "_", "")
+	// Inline code: `text`
+	s = replaceMarkdownSpan(s, "`", "`", "")
+	// Images: ![alt](url) → alt
+	s = replacePattern(s, "![", "](", ")", "")
+	// Links: [label](url) → label
+	s = replacePattern(s, "[", "](", ")", "")
+	// Ellipses
+	s = strings.ReplaceAll(s, "…", "...")
+	return s
+}
+
+// replaceMarkdownSpan removes wrapping delimiters (open==close) and keeps the
+// inner content. Only removes the outermost pair at each occurrence.
+func replaceMarkdownSpan(s, open, close, between string) string {
+	for {
+		start := strings.Index(s, open)
+		if start == -1 {
+			break
+		}
+		end := strings.Index(s[start+len(open):], close)
+		if end == -1 {
+			break
+		}
+		inner := s[start+len(open) : start+len(open)+end]
+		s = s[:start] + between + inner + s[start+len(open)+end+len(close):]
+	}
+	return s
+}
+
+// replacePattern removes [prefix][inner][sep][rest][suffix] and keeps inner.
+func replacePattern(s, prefix, sep, suffix, keep string) string {
+	for {
+		start := strings.Index(s, prefix)
+		if start == -1 {
+			break
+		}
+		mid := strings.Index(s[start+len(prefix):], sep)
+		if mid == -1 {
+			break
+		}
+		mid += start + len(prefix)
+		end := strings.Index(s[mid+len(sep):], suffix)
+		if end == -1 {
+			break
+		}
+		inner := s[start+len(prefix) : mid]
+		s = s[:start] + inner + s[mid+len(sep)+end+len(suffix):]
+	}
+	return s
+}
+
+func sanitizeLineMarkdown(s string) string {
+	lines := strings.Split(s, "\n")
+	out := make([]string, 0, len(lines))
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		// Horizontal rules
+		if trimmed == "---" || trimmed == "***" || trimmed == "___" {
+			continue
+		}
+		// Headers: strip leading # characters
+		if strings.HasPrefix(trimmed, "#") {
+			trimmed = strings.TrimLeft(trimmed, "#")
+			trimmed = strings.TrimSpace(trimmed)
+		}
+		// Block-quotes: strip leading >
+		if strings.HasPrefix(trimmed, ">") {
+			trimmed = strings.TrimPrefix(trimmed, ">")
+			trimmed = strings.TrimSpace(trimmed)
+		}
+		// Unordered list markers: "- ", "* ", "+ " at line start
+		if len(trimmed) >= 2 && (trimmed[0] == '-' || trimmed[0] == '*' || trimmed[0] == '+') && trimmed[1] == ' ' {
+			trimmed = trimmed[2:]
+		}
+		// Ordered list: "1. ", "2. ", etc.
+		rest := trimmed
+		for i, ch := range rest {
+			if ch >= '0' && ch <= '9' {
+				continue
+			}
+			if ch == '.' && i > 0 && len(rest) > i+1 && rest[i+1] == ' ' {
+				trimmed = rest[i+2:]
+			}
+			break
+		}
+		out = append(out, trimmed)
+	}
+	return strings.Join(out, " ")
 }
