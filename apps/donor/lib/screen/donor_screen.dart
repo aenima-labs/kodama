@@ -3,7 +3,9 @@ import 'dart:convert';
 import 'dart:developer' as developer;
 import 'dart:io';
 import 'wiki_screen.dart';
+import 'profile_selector_screen.dart';
 import '../service/wiki_service.dart';
+import '../service/presence_service.dart';
 
 import 'package:aenima_brand/aenima_brand.dart';
 import 'package:audioplayers/audioplayers.dart';
@@ -54,6 +56,9 @@ class DonorSessionState {
   /// The resolved API base URL (set after backend discovery).
   final String? apiUrl;
 
+  /// The currently selected presence profile slug.
+  final String activePresenceSlug;
+
   const DonorSessionState({
     this.donorState = DonorState.idle,
     this.errorMessage,
@@ -61,6 +66,7 @@ class DonorSessionState {
     this.audioPacketsReceived = 0,
     this.activityLog = const [],
     this.apiUrl,
+    this.activePresenceSlug = 'donor-elias',
   });
 
   DonorSessionState copyWith({
@@ -70,6 +76,7 @@ class DonorSessionState {
     int? audioPacketsReceived,
     List<LogLine>? activityLog,
     String? apiUrl,
+    String? activePresenceSlug,
   }) =>
       DonorSessionState(
         donorState: donorState ?? this.donorState,
@@ -78,6 +85,7 @@ class DonorSessionState {
         audioPacketsReceived: audioPacketsReceived ?? this.audioPacketsReceived,
         activityLog: activityLog ?? this.activityLog,
         apiUrl: apiUrl ?? this.apiUrl,
+        activePresenceSlug: activePresenceSlug ?? this.activePresenceSlug,
       );
 }
 
@@ -173,6 +181,7 @@ class DonorNotifier extends Notifier<DonorSessionState> {
       final session = await ApiService.createSession(
         baseUrl: endpoints.apiUrl,
         bearerToken: KodamaConfig.bearerToken,
+        presenceSlug: state.activePresenceSlug,
       );
       _log('Session created: ${session.sessionId}');
 
@@ -237,6 +246,12 @@ class DonorNotifier extends Notifier<DonorSessionState> {
 
   void clearError() {
     state = state.copyWith(donorState: DonorState.idle, errorMessage: null);
+  }
+
+  /// Switch to a different donor presence profile (only allowed when idle).
+  void setPresenceSlug(String slug) {
+    if (state.donorState != DonorState.idle) return;
+    state = state.copyWith(activePresenceSlug: slug);
   }
 
   Future<void> disconnect() async {
@@ -436,7 +451,26 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
           ),
         ),
         actions: [
-          if (sess.apiUrl != null)
+          if (sess.apiUrl != null) ...[
+            IconButton(
+              icon: Icon(Icons.switch_account, color: colors.textTertiary),
+              tooltip: 'Switch profile (${sess.activePresenceSlug})',
+              onPressed: () async {
+                if (sess.donorState != DonorState.idle) return;
+                final svc = PresenceService(
+                  baseUrl: sess.apiUrl!,
+                  bearerToken: KodamaConfig.bearerToken,
+                );
+                final profile = await Navigator.of(context).push<PresenceProfile>(
+                  MaterialPageRoute(
+                    builder: (_) => ProfileSelectorScreen(service: svc),
+                  ),
+                );
+                if (profile != null && mounted) {
+                  notifier.setPresenceSlug(profile.slug);
+                }
+              },
+            ),
             IconButton(
               icon: Icon(Icons.folder_open, color: colors.textTertiary),
               tooltip: 'Knowledge Base',
@@ -445,11 +479,12 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
                   wikiService: WikiService(
                     baseUrl: sess.apiUrl!,
                     bearerToken: KodamaConfig.bearerToken,
-                    presenceSlug: 'donor-elias',
+                    presenceSlug: sess.activePresenceSlug,
                   ),
                 ),
               )),
             ),
+          ],
           IconButton(
             icon: Icon(
               _showLog ? Icons.bug_report : Icons.bug_report_outlined,
