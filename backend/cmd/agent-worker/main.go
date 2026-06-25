@@ -203,8 +203,8 @@ func startVoiceSession(
 		harness.VoiceSessionDeps{
 			Room:      room,
 			AudioCh:   audioCh,
-			Whisper:   whisperClient,
-			Piper:     piperClient,
+			STT:       whisperClient,
+			TTS:       piperClient,
 			Handler:   handler,
 			JS:        js,
 			AudioMute: audioMute,

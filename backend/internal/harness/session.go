@@ -10,6 +10,7 @@ import (
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/internal/harness/tools"
 	ollamamodel "github.com/aenimalabs/kodama/internal/model/ollama"
+	"github.com/aenimalabs/kodama/internal/model/provider"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 
@@ -57,7 +58,10 @@ type sessionStartMsg struct {
 func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 	cfg := deps.Config
 
-	llm := ollamamodel.New(cfg.Ollama.BaseURL, cfg.Ollama.Model, cfg.Ollama.TimeoutMS)
+	llm, err := provider.BuildLLM(cfg)
+	if err != nil {
+		return nil, fmt.Errorf("session handler: build LLM: %w", err)
+	}
 
 	// --- Shared tools for the listener (friend) runner ---
 
