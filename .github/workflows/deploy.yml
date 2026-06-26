@@ -67,7 +67,7 @@ jobs:
             --tag "$IMAGE" \
             --tag "${{ env.REGISTRY }}/backend:latest" \
             --push \
-            backend/
+            .
           echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
 
   deploy-dev:
