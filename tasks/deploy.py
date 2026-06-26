@@ -224,13 +224,14 @@ def build(c, tag="latest"):
     )
     header(c, "Building and pushing kodama image...")
     image = f"{REGISTRY}/backend:{tag}"
+    # Build context = backend/ so the Dockerfile's COPY paths resolve correctly.
     c.run(
         f"docker buildx build "
         f"--platform linux/amd64 "
         f"--file {BACKEND_DIR}/Dockerfile "
         f"--tag {image} "
         f"--push "
-        f"{REPO}",
+        f"{BACKEND_DIR}",
         pty=True,
     )
     success(c, f"Image pushed: {image}")
