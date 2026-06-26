@@ -390,10 +390,9 @@ resource "google_compute_instance" "db" {
             [Service]
             TimeoutStartSec=300
             ExecStartPre=-/usr/bin/docker rm -f paradedb
-            ExecStartPre=/usr/bin/docker pull paradedb/paradedb:latest
             ExecStart=/usr/bin/docker run --name paradedb \
               -e POSTGRES_USER=kodama \
-              -e POSTGRES_PASSWORD_FILE=/run/secrets/db_password \
+              -e POSTGRES_PASSWORD=kodama \
               -e POSTGRES_DB=kodama \
               -v /mnt/db-data:/var/lib/postgresql/data \
               -p 5432:5432 \
@@ -403,12 +402,13 @@ resource "google_compute_instance" "db" {
             [Install]
             WantedBy=multi-user.target
       runcmd:
-        - mkfs.ext4 -F /dev/disk/by-id/google-db-data || true
+        - blkid /dev/disk/by-id/google-db-data || mkfs.ext4 /dev/disk/by-id/google-db-data
         - mkdir -p /mnt/db-data
         - mount /dev/disk/by-id/google-db-data /mnt/db-data
         - echo "/dev/disk/by-id/google-db-data /mnt/db-data ext4 defaults 0 2" >> /etc/fstab
         - systemctl daemon-reload
         - systemctl enable paradedb
+        - docker pull paradedb/paradedb:latest
         - systemctl start paradedb
     EOF
   }
@@ -667,8 +667,8 @@ resource "google_cloud_run_v2_service" "kodama" {
 
       startup_probe {
         http_get { path = "/healthz" }
-        initial_delay_seconds = 5
-        failure_threshold     = 5
+        initial_delay_seconds = 30
+        failure_threshold     = 12
         period_seconds        = 10
       }
 
