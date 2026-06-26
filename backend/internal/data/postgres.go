@@ -3,6 +3,7 @@ package data
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"sort"
 	"time"
 
@@ -12,7 +13,9 @@ import (
 
 // ---- Pool constructor -------------------------------------------------------
 
-// NewPool creates a pgxpool from a Postgres URL.
+// NewPool creates a pgxpool from a Postgres URL. Ping uses a 10-second timeout
+// so callers that retry with NewPoolWithRetry fail fast rather than waiting for
+// the OS TCP timeout (~2 min) on each attempt.
 func NewPool(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {
@@ -22,10 +25,35 @@ func NewPool(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	if err != nil {
 		return nil, fmt.Errorf("connect db: %w", err)
 	}
-	if err := pool.Ping(ctx); err != nil {
+	pingCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if err := pool.Ping(pingCtx); err != nil {
+		pool.Close()
 		return nil, fmt.Errorf("ping db: %w", err)
 	}
 	return pool, nil
+}
+
+// NewPoolWithRetry retries NewPool every 5 seconds until success or maxWait elapses.
+func NewPoolWithRetry(ctx context.Context, url string, maxWait time.Duration) (*pgxpool.Pool, error) {
+	deadline := time.Now().Add(maxWait)
+	attempt := 0
+	for {
+		attempt++
+		pool, err := NewPool(ctx, url)
+		if err == nil {
+			return pool, nil
+		}
+		if time.Now().After(deadline) {
+			return nil, fmt.Errorf("db not available after %s: %w", maxWait, err)
+		}
+		slog.Warn("db not ready, retrying in 5s", "attempt", attempt, "err", err)
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(5 * time.Second):
+		}
+	}
 }
 
 // ---- ConversationRepo -------------------------------------------------------
