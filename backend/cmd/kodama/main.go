@@ -15,10 +15,12 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"syscall"
+	"time"
 
 	"golang.org/x/sync/errgroup"
 
@@ -76,12 +78,35 @@ func run(ctx context.Context) error {
 		return fmt.Errorf("jetstream setup: %w", err)
 	}
 
-	// ---- Postgres pool ----
-	pool, err := data.NewPool(ctx, cfg.DB.URL)
+	// ---- Early health-check server ----
+	// Start /healthz immediately so Cloud Run startup probes pass while we wait
+	// for the database. The server is shut down once the full API takes over.
+	earlySrv := &http.Server{
+		Addr: fmt.Sprintf(":%d", cfg.HTTP.Port),
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			if r.URL.Path == "/healthz" || r.URL.Path == "/readyz" {
+				w.Write([]byte(`{"status":"ok"}`)) //nolint:errcheck
+				return
+			}
+			http.Error(w, "starting", http.StatusServiceUnavailable)
+		}),
+	}
+	go func() {
+		if err := earlySrv.ListenAndServe(); err != http.ErrServerClosed {
+			slog.Warn("early health server exited", "err", err)
+		}
+	}()
+
+	// ---- Postgres pool (retry until available) ----
+	pool, err := data.NewPoolWithRetry(ctx, cfg.DB.URL, 10*time.Minute)
 	if err != nil {
 		return fmt.Errorf("db connect: %w", err)
 	}
 	defer pool.Close()
+
+	// Hand the port back to the full API server.
+	earlySrv.Shutdown(context.Background()) //nolint:errcheck
 
 	// ---- Launch all subsystems via errgroup ----
 	g, gCtx := errgroup.WithContext(ctx)
