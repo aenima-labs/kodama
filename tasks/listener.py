@@ -54,18 +54,42 @@ def test(c):
 
 
 @task
-def config_gen(c):
-    """Generate mobile-listener/lib/generated/config.dart from the resolved config."""
+def config_gen(c, host=""):
+    """Generate mobile-listener/lib/generated/config.dart from the resolved config.
+
+    Pass --host to target a specific backend (e.g. a production domain or LAN IP).
+    When --host is a domain name (contains a dot), https/wss URLs are used automatically.
+    Without --host, defaults to localhost with plain http/ws.
+
+    Usage:
+        uv run inv listener.config-gen                         # localhost (dev)
+        uv run inv listener.config-gen --host=api.kodama.house  # production domain
+        uv run inv listener.config-gen --host=192.168.1.5       # LAN IP
+    """
     from tasks._config import load_config
     cfg = load_config()
+    port = cfg.get("http", {}).get("port", 8080)
+
+    if host:
+        is_domain = "." in host and ":" not in host
+        if is_domain:
+            api_url = f"https://{host}"
+            lk_url = cfg.get("livekit", {}).get("public_url") or f"wss://{host}"
+        else:
+            api_url = f"http://{host}:{port}"
+            lk_url = f"ws://{host}:7880"
+    else:
+        api_url = f"http://localhost:{port}"
+        lk_url = cfg.get("livekit", {}).get("url", "ws://localhost:7880")
+
     _write_config(
         app_dir=MOBILE,
-        lk_url=cfg.get("livekit", {}).get("url", "ws://localhost:7880"),
-        api_url=f"http://localhost:{cfg.get('http', {}).get('port', 8080)}",
+        lk_url=lk_url,
+        api_url=api_url,
         bearer_token=cfg.get("auth", {}).get("listener_token", "dev-listener-token"),
         dev_listener_id=cfg.get("dev_listener_id", ""),
     )
-    info(c, f"  Written {MOBILE / 'lib' / 'generated' / 'config.dart'}")
+    info(c, f"  Written {MOBILE / 'lib' / 'generated' / 'config.dart'} (apiUrl={api_url})")
 
 
 # ---------------------------------------------------------------------------
@@ -77,11 +101,12 @@ def _write_config(app_dir: Path, lk_url: str, api_url: str, bearer_token: str, d
     dart_file.write_text(f"""\
 // GENERATED — do not edit by hand.
 // Re-generate with: uv run inv listener.config-gen
+// Pass --host=api.kodama.house for a production build.
 
 class KodamaConfig {{
-  static const String livekitUrl = '{lk_url}';
-  static const String apiUrl = '{api_url}';
-  static const String bearerToken = '{bearer_token}';
+  static const String livekitUrl    = '{lk_url}';
+  static const String apiUrl        = '{api_url}';
+  static const String bearerToken   = '{bearer_token}';
   static const String devListenerId = '{dev_listener_id}';
 }}
 """)
