@@ -558,9 +558,10 @@ resource "google_compute_instance" "livekit" {
 # ---------------------------------------------------------------------------
 
 resource "google_cloud_run_v2_service" "kodama" {
-  name     = "${var.service_name_prefix}-${var.env}"
-  location = var.region
-  ingress  = "INGRESS_TRAFFIC_ALL"
+  name                = "${var.service_name_prefix}-${var.env}"
+  location            = var.region
+  ingress             = "INGRESS_TRAFFIC_ALL"
+  deletion_protection = false
 
   template {
     service_account = google_service_account.cloud_run.email
