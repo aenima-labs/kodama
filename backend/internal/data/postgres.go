@@ -25,7 +25,9 @@ func NewPool(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	if err != nil {
 		return nil, fmt.Errorf("connect db: %w", err)
 	}
-	pingCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	// 60s allows PostgreSQL to finish WAL recovery after unclean shutdown before
+	// we give up on a single ping attempt.
+	pingCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	if err := pool.Ping(pingCtx); err != nil {
 		pool.Close()
