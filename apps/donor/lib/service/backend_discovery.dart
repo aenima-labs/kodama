@@ -82,6 +82,15 @@ BackendEndpoints _buildEndpoints({
   required int apiPort,
   required int livekitPort,
 }) {
+  // KodamaConfig.useTls is baked in at build time by config_gen:
+  //   false for LAN IPs and localhost (plain http/ws)
+  //   true  for domain names like api.kodama.house (https/wss)
+  if (KodamaConfig.useTls) {
+    return BackendEndpoints(
+      apiUrl: 'https://$host',
+      livekitUrl: 'wss://$host',
+    );
+  }
   return BackendEndpoints(
     apiUrl: 'http://$host:$apiPort',
     livekitUrl: 'ws://$host:$livekitPort',

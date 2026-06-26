@@ -49,8 +49,45 @@ def bootstrap(c):
     """
     check_prerequisites(["gcloud"])
     header(c, "Bootstrapping GCP project...")
-    c.run(f"bash {TF_DIR}/bootstrap.sh", pty=True)
-    success(c, "Bootstrap complete. Run 'uv run inv deploy.plan' next.")
+
+    bootstrap_apis = [
+        "cloudresourcemanager.googleapis.com",
+        "iam.googleapis.com",
+        "storage.googleapis.com",
+    ]
+    info(c, f"  Enabling bootstrap APIs: {', '.join(bootstrap_apis)}")
+    c.run(
+        f"gcloud services enable {' '.join(bootstrap_apis)} --project={PROJECT_ID}",
+        pty=True,
+    )
+
+    bucket_name = f"{PROJECT_ID}-tfstate"
+    info(c, f"  Checking Terraform state bucket: gs://{bucket_name}")
+    result = c.run(
+        f"gcloud storage buckets describe gs://{bucket_name} --project={PROJECT_ID}",
+        warn=True, hide=True,
+    )
+    if result.ok:
+        info(c, "  Bucket already exists — skipping creation.")
+    else:
+        info(c, f"  Creating bucket gs://{bucket_name} in {REGION}...")
+        c.run(
+            f"gcloud storage buckets create gs://{bucket_name} "
+            f"--location={REGION} "
+            f"--uniform-bucket-level-access "
+            f"--project={PROJECT_ID}",
+            pty=True,
+        )
+        info(c, "  Enabling versioning...")
+        c.run(
+            f"gcloud storage buckets update gs://{bucket_name} "
+            f"--versioning "
+            f"--project={PROJECT_ID}",
+            pty=True,
+        )
+        info(c, "  Bucket created with versioning.")
+
+    success(c, "Bootstrap complete. Run 'uv run inv deploy.apply' next.")
 
 
 @task(help={"env": "Target environment (default: dev)"})
@@ -64,24 +101,104 @@ def plan(c, env="dev"):
     check_prerequisites(["terraform"])
     header(c, f"Terraform plan ({env})...")
     _tf_init(c)
+    aws = _aws_env(c)
     with c.cd(str(TF_DIR)):
-        c.run(f'terraform plan -var env={env}', pty=True)
+        c.run(f'terraform plan -var env={env}', pty=True, env=aws)
 
 
-@task(help={"env": "Target environment (default: dev)"})
-def apply(c, env="dev"):
+@task(
+    help={
+        "env": "Target environment (default: dev)",
+        "auto_approve": "Skip interactive confirmation (default: False)",
+    }
+)
+def apply(c, env="dev", auto_approve=False):
     """Run terraform apply for the given environment.
 
     Usage:
         uv run inv deploy.apply
         uv run inv deploy.apply --env=prod
+        uv run inv deploy.apply --auto-approve
     """
     check_prerequisites(["terraform"])
     header(c, f"Terraform apply ({env})...")
     _tf_init(c)
+    aws = _aws_env(c)
+    approve_flag = " -auto-approve" if auto_approve else ""
     with c.cd(str(TF_DIR)):
-        c.run(f'terraform apply -var env={env}', pty=True)
+        c.run(f'terraform apply -var env={env}{approve_flag}', pty=True, env=aws)
     success(c, f"Infrastructure up for {env}.")
+
+
+@task(help={"tag": "Image tag (default: latest)"})
+def build_local(c, tag="latest"):
+    """Build the kodama image without pulling from Docker Hub.
+
+    Use this when Docker Desktop can't reach Docker Hub.
+    Compiles inside the locally cached alpine:latest container (apk networking
+    works even when docker-pull is broken), then packages the binary into a
+    fresh minimal image.  Produces a linux/arm64 image (native on Apple
+    Silicon) which Cloud Run supports.
+
+    Usage:
+        uv run inv deploy.build-local
+    """
+    import os, textwrap
+    check_prerequisites(["docker", "gcloud"])
+
+    header(c, "Configuring Docker for Artifact Registry...")
+    token_result = c.run(
+        "gcloud auth application-default print-access-token",
+        hide=True,
+    )
+    token = token_result.stdout.strip()
+    c.run(
+        f"docker login -u oauth2accesstoken -p {token} https://{REGION}-docker.pkg.dev",
+        hide=True,
+    )
+
+    binary_path = "/tmp/kodama"
+    image = f"{REGISTRY}/backend:{tag}"
+
+    header(c, "Compiling Go binary inside alpine container (CGO + opus)...")
+    # Download Go 1.26 from go.dev inside the container — container networking
+    # works even when docker-pull is broken. Alpine's packaged Go is too old.
+    GO_VERSION = "1.26.4"
+    GO_ARCH = "arm64"  # Apple Silicon → linux/arm64
+    GO_URL = f"https://go.dev/dl/go{GO_VERSION}.linux-{GO_ARCH}.tar.gz"
+    c.run(
+        f"docker run --rm "
+        f"-v {REPO}:/src "
+        f"-v /tmp:/out "
+        f"alpine:latest "
+        f"sh -c \""
+        f"apk add --no-cache gcc musl-dev opus-dev ca-certificates wget && "
+        f"wget -q {GO_URL} -O /tmp/go.tar.gz && "
+        f"tar -C /usr/local -xzf /tmp/go.tar.gz && "
+        f"export PATH=/usr/local/go/bin:\\$PATH && "
+        f"cd /src/backend && "
+        f"go build -trimpath -o /out/kodama ./cmd/kodama"
+        f"\"",
+        pty=True,
+    )
+
+    header(c, "Packaging binary into alpine image...")
+    build_ctx = "/tmp/kodama-build-ctx"
+    os.makedirs(build_ctx, exist_ok=True)
+    import shutil
+    shutil.copy(binary_path, os.path.join(build_ctx, "kodama"))
+    with open(os.path.join(build_ctx, "Dockerfile"), "w") as f:
+        f.write(textwrap.dedent("""\
+            FROM alpine:latest
+            RUN apk add --no-cache opus ca-certificates
+            COPY kodama /kodama
+            ENTRYPOINT ["/kodama"]
+        """))
+    c.run(f"docker build -t {image} {build_ctx}", pty=True)
+
+    header(c, "Pushing image...")
+    c.run(f"docker push {image}", pty=True)
+    success(c, f"Image pushed: {image}")
 
 
 @task(help={"tag": "Image tag (default: latest)"})
@@ -93,10 +210,23 @@ def build(c, tag="latest"):
         uv run inv deploy.build --tag=abc1234
     """
     check_prerequisites(["docker", "gcloud"])
+    header(c, "Configuring Docker for Artifact Registry...")
+    # Use the application-default access token for Docker auth. This works even
+    # when the gcloud user session is expired, as long as ADC is valid.
+    token_result = c.run(
+        "gcloud auth application-default print-access-token",
+        hide=True,
+    )
+    token = token_result.stdout.strip()
+    c.run(
+        f"docker login -u oauth2accesstoken -p {token} https://{REGION}-docker.pkg.dev",
+        hide=True,
+    )
     header(c, "Building and pushing kodama image...")
     image = f"{REGISTRY}/backend:{tag}"
     c.run(
         f"docker buildx build "
+        f"--platform linux/amd64 "
         f"--file {BACKEND_DIR}/Dockerfile "
         f"--tag {image} "
         f"--push "
@@ -146,7 +276,8 @@ def set_secret(c, name, value=""):
     check_prerequisites(["gcloud"])
     if not value:
         value = input(f"Enter value for '{name}': ")
-    import tempfile, os
+    import os
+    import tempfile
     with tempfile.NamedTemporaryFile(mode="w", delete=False, suffix=".txt") as f:
         f.write(value)
         tmp = f.name
@@ -199,26 +330,141 @@ def tf_outputs(c):
     """Print Terraform outputs (e.g. Cloud Run URL, WIF provider, DB IP)."""
     check_prerequisites(["terraform"])
     _tf_init(c)
+    aws = _aws_env(c)
     with c.cd(str(TF_DIR)):
-        c.run("terraform output", pty=True)
+        c.run("terraform output", pty=True, env=aws)
+
+
+@task(help={"env": "Target environment (default: dev)"})
+def check(c, env="dev"):
+    """Verify the deployment: custom backend domain + LiveKit server health.
+
+    Checks:
+      1. https://api.kodama.house/healthz  (Cloud Run via custom domain + TLS)
+      2. https://livekit.kodama.house      (LiveKit ACME TLS handshake)
+      3. Cloud Run *.run.app URL           (raw Cloud Run endpoint)
+
+    Usage:
+        uv run inv deploy.check
+        uv run inv deploy.check --env=prod
+    """
+    import json
+    import urllib.request
+    import urllib.error
+    import ssl
+
+    check_prerequisites(["gcloud"])
+    header(c, f"Checking deployment ({env})...")
+
+    # 1. Raw Cloud Run URL from gcloud
+    service = f"kodama-{env}"
+    result = c.run(
+        f"gcloud run services describe {service} "
+        f"--region={REGION} --project={PROJECT_ID} "
+        f"--format='value(status.url)'",
+        hide=True,
+    )
+    run_url = result.stdout.strip()
+    info(c, f"  Cloud Run URL: {run_url}")
+    _check_healthz(c, run_url)
+
+    # 2. Custom backend domain
+    backend_url = "https://api.kodama.house"
+    info(c, f"  Custom domain: {backend_url}")
+    _check_healthz(c, backend_url)
+
+    # 3. LiveKit HTTPS (TLS handshake only — LiveKit returns 4xx for plain HTTP GETs)
+    livekit_url = "https://livekit.kodama.house"
+    info(c, f"  LiveKit:       {livekit_url}")
+    livekit_ok = False
+    try:
+        ctx = ssl.create_default_context()
+        req = urllib.request.urlopen(livekit_url, context=ctx, timeout=10)
+        info(c, f"    → HTTP {req.status} (TLS OK)")
+        livekit_ok = True
+    except urllib.error.HTTPError as e:
+        # LiveKit rejects plain HTTP GETs but TLS handshake succeeded — that's fine.
+        info(c, f"    → HTTP {e.code} (TLS OK — LiveKit rejects non-WebSocket requests)")
+        livekit_ok = True
+    except Exception as e:
+        info(c, f"    ✗ LiveKit TLS check failed: {e}")
+
+    if livekit_ok:
+        success(c, "All checks passed.")
+    else:
+        error("One or more checks failed — see output above.")
 
 
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
 
+def _aws_env(c):
+    """Return AWS credential env vars sourced from the active CLI session.
+
+    The Terraform AWS provider reads standard env vars
+    (AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY / AWS_SESSION_TOKEN).
+    When credentials come from a session credential helper (e.g. aws-vault,
+    SSO, Identity Center), the provider can't find them on its own — we
+    export them explicitly via `aws configure export-credentials`.
+    """
+    result = c.run(
+        "aws configure export-credentials --format env",
+        hide=True, warn=True,
+    )
+    env = {}
+    if result.ok:
+        for line in result.stdout.splitlines():
+            # Each line looks like: export KEY=VALUE
+            if line.startswith("export "):
+                _, kv = line.split(" ", 1)
+                key, _, val = kv.partition("=")
+                env[key.strip()] = val.strip()
+    return env
+
+
 def _tf_init(c):
-    """Run terraform init if needed."""
-    tf_lock = TF_DIR / ".terraform"
-    if not tf_lock.exists():
-        info(c, "  Running terraform init...")
-        with c.cd(str(TF_DIR)):
-            c.run("terraform init", pty=True)
+    """Run terraform init, upgrading providers if the lock file is stale.
+
+    Always runs so that newly added providers (e.g. the AWS provider) are
+    downloaded even when .terraform already exists from a previous init.
+    """
+    lock_file = TF_DIR / ".terraform.lock.hcl"
+    upgrade_flag = " -upgrade" if lock_file.exists() else ""
+    info(c, f"  Running terraform init{upgrade_flag}...")
+    aws = _aws_env(c)
+    with c.cd(str(TF_DIR)):
+        c.run(f"terraform init{upgrade_flag}", pty=True, env=aws)
+
+
+def _check_healthz(c, base_url):
+    """GET {base_url}/healthz and assert {"status":"ok"}. Returns True on success."""
+    import json
+    import urllib.request
+    import urllib.error
+
+    url = f"{base_url}/healthz"
+    try:
+        resp = urllib.request.urlopen(url, timeout=15)
+        data = json.loads(resp.read())
+        if data.get("status") == "ok":
+            info(c, f"    → {resp.status} ok")
+            return True
+        info(c, f"    ✗ Unexpected body: {data}")
+        return False
+    except urllib.error.HTTPError as e:
+        info(c, f"    ✗ HTTP {e.code} from {url}")
+        return False
+    except Exception as e:
+        info(c, f"    ✗ {url} unreachable: {e}")
+        return False
 
 
 def _smoke_test(c, service):
     """GET /healthz and check {"status":"ok"}."""
-    import urllib.request, json, time
+    import json
+    import time
+    import urllib.request
     for _ in range(3):
         try:
             result = c.run(

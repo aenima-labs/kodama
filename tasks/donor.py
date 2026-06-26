@@ -132,7 +132,9 @@ def _write_config(app_dir: Path, api_port: int, livekit_port: int, bearer_token:
     gen_dir.mkdir(parents=True, exist_ok=True)
     dart_file = gen_dir / "config.dart"
 
-    override_line = f"  static const String manualHostOverride = '{manual_host_override}';"
+    # Use TLS when the host override is a domain name (has a dot, no colon).
+    # LAN IPs and localhost get plain http/ws; domain names get https/wss.
+    use_tls = "." in manual_host_override and ":" not in manual_host_override
 
     dart_file.write_text(f"""\
 // GENERATED — do not edit by hand.
@@ -141,10 +143,11 @@ def _write_config(app_dir: Path, api_port: int, livekit_port: int, bearer_token:
 // manualHostOverride is only set when you pass --host to donor.run or donor.config-gen.
 
 class KodamaConfig {{
-  static const int apiPort = {api_port};
-  static const int livekitPort = {livekit_port};
-  static const String bearerToken = '{bearer_token}';
-  static const String devListenerId = '{dev_listener_id}';
-{override_line}
+  static const int    apiPort            = {api_port};
+  static const int    livekitPort        = {livekit_port};
+  static const bool   useTls             = {str(use_tls).lower()};
+  static const String bearerToken        = '{bearer_token}';
+  static const String devListenerId      = '{dev_listener_id}';
+  static const String manualHostOverride = '{manual_host_override}';
 }}
 """)
