@@ -4,6 +4,10 @@
 # This file is merged on top of base.yaml.
 # All database/auth/livekit secrets come from Secret Manager env-vars in deploy.yml.
 
+database:
+  # Cloud Run ephemeral disk; Litestream replicates to GCS for durability.
+  path: /data/kodama.db
+
 log:
   level: info
   format: json   # structured JSON for Cloud Logging

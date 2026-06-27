@@ -16,17 +16,16 @@ import (
 	"github.com/aenimalabs/kodama/internal/model"
 	"github.com/aenimalabs/kodama/internal/model/provider"
 	"github.com/aenimalabs/kodama/internal/wiki"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 )
 
 // Run starts the voice agent worker. It blocks until ctx is cancelled.
-func Run(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool, nc *nats.Conn, js jetstream.JetStream) error {
-	convRepo := data.NewConversationRepo(pool)
-	wikiRepo := data.NewWikiPageRepo(pool)
-	wikiLogRepo := data.NewWikiLogRepo(pool)
-	presenceRepo := data.NewPresenceRepo(pool)
+func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, js jetstream.JetStream) error {
+	convRepo := data.NewConversationRepo(db)
+	wikiRepo := data.NewWikiPageRepo(db)
+	wikiLogRepo := data.NewWikiLogRepo(db)
+	presenceRepo := data.NewPresenceRepo(db)
 
 	embedder := provider.BuildEmbedder(cfg)
 

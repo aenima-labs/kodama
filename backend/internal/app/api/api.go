@@ -12,15 +12,14 @@ import (
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/livekit/protocol/auth"
 	"github.com/nats-io/nats.go"
 )
 
 // Run starts the HTTP API server. It blocks until ctx is cancelled.
-func Run(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool, nc *nats.Conn) error {
-	presenceRepo := data.NewPresenceRepo(pool)
-	mediaStore := data.NewFilesystemMediaStore(pool, config.WikiRoot())
+func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) error {
+	presenceRepo := data.NewPresenceRepo(db)
+	mediaStore := data.NewFilesystemMediaStore(db, config.WikiRoot())
 
 	mux := http.NewServeMux()
 
@@ -114,9 +113,9 @@ func Run(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool, nc *nats.C
 			"slug", slug,
 		)
 
-		_, _ = pool.Exec(r.Context(),
+		_, _ = db.Exec(r.Context(),
 			`INSERT INTO sessions (id, presence_id, livekit_room, listener_id)
-			 VALUES ($1, $2, $3, $4)
+			 VALUES (?, ?, ?, ?)
 			 ON CONFLICT (id) DO NOTHING`,
 			sessionID, presenceID, roomName, listenerID,
 		)

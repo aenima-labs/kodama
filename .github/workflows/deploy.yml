@@ -25,14 +25,53 @@ env:
   SERVICE_NAME: kodama
 
 jobs:
-  build-and-push:
-    name: Build & push image
+  # ---- Terraform: own the infra shell (scaling, SA, volumes, env) ----------
+  terraform:
+    name: Terraform apply
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
     permissions:
       contents: read
-      id-token: write   # required for Workload Identity Federation
+      id-token: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Authenticate to GCP via Workload Identity Federation
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~> 1.7"
+
+      - name: Terraform init
+        working-directory: infra/terraform
+        run: terraform init
+
+      - name: Terraform apply
+        working-directory: infra/terraform
+        env:
+          TF_VAR_env: ${{ github.event.inputs.environment || 'dev' }}
+          # Long-lived Route53-only IAM key — never expires like SSO sessions.
+          TF_VAR_aws_access_key_id:     ${{ secrets.ROUTE53_AWS_ACCESS_KEY_ID }}
+          TF_VAR_aws_secret_access_key: ${{ secrets.ROUTE53_AWS_SECRET_ACCESS_KEY }}
+        run: terraform apply -auto-approve
+
+  # ---- Build & push image ---------------------------------------------------
+  build-and-push:
+    name: Build & push image
+    needs: terraform
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    permissions:
+      contents: read
+      id-token: write
 
     outputs:
       image: ${{ steps.build.outputs.image }}
@@ -70,6 +109,7 @@ jobs:
             .
           echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
 
+  # ---- Deploy to dev --------------------------------------------------------
   deploy-dev:
     name: Deploy to dev
     needs: build-and-push
@@ -90,16 +130,16 @@ jobs:
           workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
           service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
 
-      - name: Deploy to Cloud Run (dev)
+      - name: Deploy image to Cloud Run (dev)
+        # deploy-cloudrun updates only the image, creating a new revision.
+        # All other service config (SA, volumes, scaling, env) is owned by
+        # Terraform via lifecycle.ignore_changes and must not be set here.
         uses: google-github-actions/deploy-cloudrun@v2
         with:
           service: ${{ env.SERVICE_NAME }}-dev
           region: ${{ env.REGION }}
           image: ${{ needs.build-and-push.outputs.image }}
-          env_vars: |
-            KODAMA_ENV=dev
           secrets: |
-            KODAMA_DATABASE__URL=kodama-db-url-dev:latest
             KODAMA_LIVEKIT__API_SECRET=kodama-livekit-secret:latest
             KODAMA_AUTH__DONOR_TOKEN=kodama-donor-token:latest
             KODAMA_AUTH__LISTENER_TOKEN=kodama-listener-token:latest
@@ -117,6 +157,7 @@ jobs:
           fi
           echo "Health check passed."
 
+  # ---- Deploy to prod (manual only) ----------------------------------------
   deploy-prod:
     name: Deploy to prod (manual only)
     needs: build-and-push
@@ -136,16 +177,13 @@ jobs:
           workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
           service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
 
-      - name: Deploy to Cloud Run (prod)
+      - name: Deploy image to Cloud Run (prod)
         uses: google-github-actions/deploy-cloudrun@v2
         with:
           service: ${{ env.SERVICE_NAME }}-prod
           region: ${{ env.REGION }}
           image: ${{ needs.build-and-push.outputs.image }}
-          env_vars: |
-            KODAMA_ENV=prod
           secrets: |
-            KODAMA_DATABASE__URL=kodama-db-url-prod:latest
             KODAMA_LIVEKIT__API_SECRET=kodama-livekit-secret:latest
             KODAMA_AUTH__DONOR_TOKEN=kodama-donor-token:latest
             KODAMA_AUTH__LISTENER_TOKEN=kodama-listener-token:latest

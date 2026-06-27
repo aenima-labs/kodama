@@ -1,12 +1,16 @@
 """Deployment tasks for the GCP hosted environment.
 
 These tasks wrap Terraform and gcloud CLI to make deployments one command.
+In production, all deployment goes through GitHub Actions CI (canonical path).
+These tasks are for local development + debugging only.
 
 Prerequisites:
     brew install terraform gcloud
     gcloud auth login
     gcloud auth application-default login
     gcloud config set project kodama-500509
+    # Set ROUTE53_AWS_ACCESS_KEY_ID + ROUTE53_AWS_SECRET_ACCESS_KEY in terraform.tfvars
+    # (dedicated long-lived IAM key for Route53 — see example.tfvars)
 
 One-time bootstrap (creates Terraform state bucket):
     uv run inv deploy.bootstrap
@@ -15,12 +19,12 @@ Provision infrastructure:
     uv run inv deploy.plan           # terraform plan (dev env)
     uv run inv deploy.apply          # terraform apply (dev env)
 
-Build and deploy the Go backend:
+Build and deploy the Go backend (normally done by CI):
     uv run inv deploy.build          # build + push Docker image to Artifact Registry
     uv run inv deploy.run --env=dev  # deploy to Cloud Run (dev)
 
 Populate secrets (after terraform apply):
-    uv run inv deploy.set-secret --name=kodama-db-url-dev --value='postgres://...'
+    uv run inv deploy.set-secret --name=kodama-livekit-secret --value='...'
 
 Tail logs:
     uv run inv deploy.logs --env=dev
@@ -177,7 +181,7 @@ def build_local(c, tag="latest"):
         f"tar -C /usr/local -xzf /tmp/go.tar.gz && "
         f"export PATH=/usr/local/go/bin:\\$PATH && "
         f"cd /src/backend && "
-        f"go build -trimpath -o /out/kodama ./cmd/kodama"
+        f"go build -tags sqlite_fts5 -trimpath -o /out/kodama ./cmd/kodama"
         f"\"",
         pty=True,
     )
@@ -272,7 +276,7 @@ def set_secret(c, name, value=""):
     """Create or update a Secret Manager secret.
 
     Usage:
-        uv run inv deploy.set-secret --name=kodama-db-url-dev --value='postgres://...'
+        uv run inv deploy.set-secret --name=kodama-livekit-secret --value='...'
     """
     check_prerequisites(["gcloud"])
     if not value:

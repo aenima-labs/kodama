@@ -24,8 +24,14 @@ provider "google" {
   region  = var.region
 }
 
+# AWS provider uses a dedicated long-lived IAM key scoped to Route53 only.
+# Set aws_access_key_id + aws_secret_access_key in terraform.tfvars or as
+# GitHub Actions secrets; they never expire like SSO session tokens.
+# If the vars are empty the provider falls back to the usual chain (env vars, etc.).
 provider "aws" {
-  region = var.aws_region
+  region     = var.aws_region
+  access_key = var.aws_access_key_id != "" ? var.aws_access_key_id : null
+  secret_key = var.aws_secret_access_key != "" ? var.aws_secret_access_key : null
 }
 
 # ---------------------------------------------------------------------------
@@ -47,23 +53,13 @@ variable "env" {
   default     = "dev"
 }
 
-variable "db_tier" {
-  description = "GCE machine type for the ParadeDB VM"
-  default     = "e2-medium"
-}
-
-variable "db_disk_size_gb" {
-  description = "Persistent disk size for the ParadeDB VM"
-  default     = 20
-}
-
 variable "livekit_domain" {
   description = "Domain for the self-hosted LiveKit server (e.g. livekit.kodama.house)"
   default     = "livekit.kodama.house"
 }
 
 variable "livekit_api_key" {
-  description = "LiveKit API key identifier written into the server config (must match the value in kodama-livekit-secret)"
+  description = "LiveKit API key identifier written into the server config"
   default     = "kodama"
 }
 
@@ -75,6 +71,23 @@ variable "backend_domain" {
 variable "aws_region" {
   description = "AWS region for the Route53 provider (Route53 is global; any region works)"
   default     = "us-east-1"
+}
+
+variable "aws_access_key_id" {
+  description = "AWS access key for the dedicated Route53 IAM user (long-lived)"
+  default     = ""
+  sensitive   = true
+}
+
+variable "aws_secret_access_key" {
+  description = "AWS secret access key for the dedicated Route53 IAM user"
+  default     = ""
+  sensitive   = true
+}
+
+variable "service_name_prefix" {
+  description = "Cloud Run service name prefix"
+  default     = "kodama"
 }
 
 # ---------------------------------------------------------------------------
@@ -89,14 +102,14 @@ resource "google_project_service" "apis" {
     "secretmanager.googleapis.com",
     "iam.googleapis.com",
     "cloudresourcemanager.googleapis.com",
-    "vpcaccess.googleapis.com",
+    "storage.googleapis.com",
   ])
   service            = each.key
   disable_on_destroy = false
 }
 
 # ---------------------------------------------------------------------------
-# VPC
+# VPC (retained for LiveKit VM; NAT removed since LiveKit has a public IP)
 # ---------------------------------------------------------------------------
 
 resource "google_compute_network" "vpc" {
@@ -114,32 +127,6 @@ resource "google_compute_subnetwork" "subnet" {
   private_ip_google_access = true
 }
 
-# Cloud NAT for outbound internet access from VMs without public IPs.
-resource "google_compute_router" "router" {
-  name    = "kodama-${var.env}"
-  region  = var.region
-  network = google_compute_network.vpc.id
-}
-
-resource "google_compute_router_nat" "nat" {
-  name                               = "kodama-${var.env}"
-  router                             = google_compute_router.router.name
-  region                             = var.region
-  nat_ip_allocate_option             = "AUTO_ONLY"
-  source_subnetwork_ip_ranges_to_nat = "ALL_SUBNETWORKS_ALL_IP_RANGES"
-}
-
-# Serverless VPC Access connector so Cloud Run can reach the DB VM on the VPC.
-resource "google_vpc_access_connector" "connector" {
-  name           = "kodama-${var.env}"
-  region         = var.region
-  network        = google_compute_network.vpc.id
-  ip_cidr_range  = "10.10.1.0/28"
-  min_throughput = 200
-  max_throughput = 300
-  depends_on     = [google_project_service.apis]
-}
-
 # ---------------------------------------------------------------------------
 # Artifact Registry
 # ---------------------------------------------------------------------------
@@ -153,9 +140,25 @@ resource "google_artifact_registry_repository" "kodama" {
 }
 
 # ---------------------------------------------------------------------------
-# GCS media bucket
+# GCS buckets
 # ---------------------------------------------------------------------------
 
+# App-data bucket: holds the Litestream SQLite replica (db/) and any
+# overflow media that doesn't fit in the wiki FUSE volume.
+resource "google_storage_bucket" "appdata" {
+  name          = "${var.project_id}-appdata-${var.env}"
+  location      = var.region
+  force_destroy = false
+
+  uniform_bucket_level_access = true
+
+  lifecycle_rule {
+    condition { age = 365 }
+    action { type = "Delete" }
+  }
+}
+
+# Legacy media bucket (kept for backward compatibility; new uploads go to /wikis).
 resource "google_storage_bucket" "media" {
   name          = "${var.project_id}-media-${var.env}"
   location      = var.region
@@ -170,15 +173,14 @@ resource "google_storage_bucket" "media" {
 }
 
 # ---------------------------------------------------------------------------
-# Secret Manager — placeholders for secrets populated manually / via CI
+# Secret Manager — secrets populated manually / via CI
 # ---------------------------------------------------------------------------
 
 locals {
   secrets = {
-    "kodama-db-url-${var.env}" = "placeholder-replaced-by-ci"
-    "kodama-livekit-secret"    = "placeholder-replaced-by-ci"
-    "kodama-donor-token"       = "placeholder-replaced-by-ci"
-    "kodama-listener-token"    = "placeholder-replaced-by-ci"
+    "kodama-livekit-secret" = "placeholder-replaced-by-ci"
+    "kodama-donor-token"    = "placeholder-replaced-by-ci"
+    "kodama-listener-token" = "placeholder-replaced-by-ci"
   }
 }
 
@@ -220,6 +222,13 @@ resource "google_project_iam_member" "run_secret_accessor" {
   member  = "serviceAccount:${google_service_account.cloud_run.email}"
 }
 
+# Allow Cloud Run SA to read+write to the app-data bucket (Litestream + wiki FUSE).
+resource "google_storage_bucket_iam_member" "run_appdata_rw" {
+  bucket = google_storage_bucket.appdata.name
+  role   = "roles/storage.objectAdmin"
+  member = "serviceAccount:${google_service_account.cloud_run.email}"
+}
+
 # Allow Cloud Run SA to write to the media bucket.
 resource "google_storage_bucket_iam_member" "run_media_rw" {
   bucket = google_storage_bucket.media.name
@@ -229,7 +238,6 @@ resource "google_storage_bucket_iam_member" "run_media_rw" {
 
 # ---------------------------------------------------------------------------
 # Workload Identity Federation for GitHub Actions (keyless auth)
-# Adapted from the goclaw.io reference.
 # ---------------------------------------------------------------------------
 
 resource "google_iam_workload_identity_pool" "github" {
@@ -286,140 +294,19 @@ resource "google_project_iam_member" "ga_sa_user" {
   member  = "serviceAccount:${google_service_account.github_actions.email}"
 }
 
-# ---------------------------------------------------------------------------
-# ParadeDB GCE VM
-# ---------------------------------------------------------------------------
-
-resource "google_compute_firewall" "allow_ssh_iap" {
-  name    = "kodama-${var.env}-allow-iap-ssh"
-  network = google_compute_network.vpc.name
-
-  allow {
-    protocol = "tcp"
-    ports    = ["22"]
-  }
-
-  # Allow SSH only from IAP tunnels (35.235.240.0/20).
-  source_ranges = ["35.235.240.0/20"]
-  target_tags   = ["kodama-db"]
+# GitHub Actions also needs to apply Terraform (read/write resources) so we
+# grant editor-ish scoped permissions via run.admin + project viewer rather
+# than full editor (principle of least privilege).
+resource "google_project_iam_member" "ga_compute_viewer" {
+  project = var.project_id
+  role    = "roles/compute.viewer"
+  member  = "serviceAccount:${google_service_account.github_actions.email}"
 }
 
-resource "google_compute_firewall" "allow_db_from_vpc" {
-  name    = "kodama-${var.env}-allow-db-vpc"
-  network = google_compute_network.vpc.name
-
-  allow {
-    protocol = "tcp"
-    ports    = ["5432"]
-  }
-
-  # Only allow Postgres connections from within the VPC (Cloud Run + VPC connector).
-  source_ranges = ["10.10.0.0/24", "10.10.1.0/28"]
-  target_tags   = ["kodama-db"]
-}
-
-resource "google_compute_disk" "db_data" {
-  name = "kodama-${var.env}-db-data"
-  type = "pd-balanced"
-  zone = "${var.region}-b"
-  size = var.db_disk_size_gb
-}
-
-# Daily snapshot schedule for the data disk.
-resource "google_compute_resource_policy" "db_snapshot" {
-  name   = "kodama-${var.env}-db-snapshots"
-  region = var.region
-
-  snapshot_schedule_policy {
-    schedule {
-      daily_schedule {
-        days_in_cycle = 1
-        start_time    = "03:00"
-      }
-    }
-    retention_policy {
-      max_retention_days    = 14
-      on_source_disk_delete = "KEEP_AUTO_SNAPSHOTS"
-    }
-  }
-}
-
-resource "google_compute_disk_resource_policy_attachment" "db_snapshot_attach" {
-  name = google_compute_resource_policy.db_snapshot.name
-  disk = google_compute_disk.db_data.name
-  zone = "${var.region}-b"
-}
-
-resource "google_compute_instance" "db" {
-  name         = "kodama-${var.env}-db"
-  machine_type = var.db_tier
-  zone         = "${var.region}-b"
-
-  tags = ["kodama-db"]
-
-  boot_disk {
-    initialize_params {
-      image = "cos-cloud/cos-stable"
-      size  = 20
-    }
-  }
-
-  # Persistent data disk (Postgres data directory).
-  attached_disk {
-    source      = google_compute_disk.db_data.id
-    device_name = "db-data"
-  }
-
-  network_interface {
-    network    = google_compute_network.vpc.id
-    subnetwork = google_compute_subnetwork.subnet.id
-    # No access_config block = no public IP (only reachable via IAP or VPC).
-  }
-
-  # Container-Optimized OS runs the ParadeDB container via cloud-init.
-  metadata = {
-    user-data = <<-EOF
-      #cloud-config
-      write_files:
-        - path: /etc/systemd/system/paradedb.service
-          content: |
-            [Unit]
-            Description=ParadeDB container
-            After=docker.service
-            Requires=docker.service
-            [Service]
-            TimeoutStartSec=300
-            ExecStartPre=-/usr/bin/docker rm -f paradedb
-            ExecStart=/usr/bin/docker run --name paradedb \
-              -e POSTGRES_USER=kodama \
-              -e POSTGRES_PASSWORD=kodama \
-              -e POSTGRES_DB=kodama \
-              -v /mnt/db-data:/var/lib/postgresql/data \
-              -p 5432:5432 \
-              paradedb/paradedb:latest
-            Restart=always
-            RestartSec=10
-            [Install]
-            WantedBy=multi-user.target
-      runcmd:
-        - blkid /dev/disk/by-id/google-db-data || mkfs.ext4 /dev/disk/by-id/google-db-data
-        - mkdir -p /mnt/db-data
-        - mount /dev/disk/by-id/google-db-data /mnt/db-data
-        - echo "/dev/disk/by-id/google-db-data /mnt/db-data ext4 defaults 0 2" >> /etc/fstab
-        - systemctl daemon-reload
-        - systemctl enable paradedb
-        - docker pull paradedb/paradedb:latest
-        - systemctl start paradedb
-    EOF
-  }
-
-  service_account {
-    email  = google_service_account.cloud_run.email
-    scopes = ["cloud-platform"]
-  }
-
-  allow_stopping_for_update = true
-  depends_on                = [google_project_service.apis]
+resource "google_project_iam_member" "ga_storage_admin" {
+  project = var.project_id
+  role    = "roles/storage.admin"
+  member  = "serviceAccount:${google_service_account.github_actions.email}"
 }
 
 # ---------------------------------------------------------------------------
@@ -566,10 +453,7 @@ resource "google_cloud_run_v2_service" "kodama" {
   template {
     service_account = google_service_account.cloud_run.email
 
-    vpc_access {
-      connector = google_vpc_access_connector.connector.id
-      egress    = "PRIVATE_RANGES_ONLY"
-    }
+    # No vpc_access block — Cloud Run no longer needs to reach a private DB VM.
 
     containers {
       image = "${var.region}-docker.pkg.dev/${var.project_id}/kodama/backend:latest"
@@ -578,16 +462,7 @@ resource "google_cloud_run_v2_service" "kodama" {
         container_port = 8080
       }
 
-      # All secrets injected as env vars from Secret Manager.
-      env {
-        name = "KODAMA_DATABASE__URL"
-        value_source {
-          secret_key_ref {
-            secret  = google_secret_manager_secret.secrets["kodama-db-url-${var.env}"].secret_id
-            version = "latest"
-          }
-        }
-      }
+      # Secrets from Secret Manager.
       env {
         name = "KODAMA_LIVEKIT__API_SECRET"
         value_source {
@@ -619,7 +494,15 @@ resource "google_cloud_run_v2_service" "kodama" {
       # Non-secret config via plain env vars.
       env {
         name  = "KODAMA_ENV"
-        value = var.env
+        value = "gcp"
+      }
+      env {
+        name  = "KODAMA_DATABASE__PATH"
+        value = "/data/kodama.db"
+      }
+      env {
+        name  = "LITESTREAM_GCS_BUCKET"
+        value = google_storage_bucket.appdata.name
       }
       env {
         name  = "KODAMA_LIVEKIT__URL"
@@ -647,7 +530,7 @@ resource "google_cloud_run_v2_service" "kodama" {
       }
       env {
         name  = "KODAMA_STORAGE__BUCKET_MEDIA"
-        value = "${var.project_id}-media-${var.env}"
+        value = google_storage_bucket.media.name
       }
       env {
         name  = "KODAMA_NATS__EMBED"
@@ -658,42 +541,63 @@ resource "google_cloud_run_v2_service" "kodama" {
         value = "/wikis"
       }
 
+      # GCS FUSE volume mount for the wiki/media filesystem.
+      volume_mounts {
+        name       = "wikis"
+        mount_path = "/wikis"
+      }
+
       resources {
         limits = {
           cpu    = "2"
-          memory = "1Gi"
+          memory = "2Gi"
         }
       }
 
       startup_probe {
-        http_get { path = "/healthz" }
-        initial_delay_seconds = 30
+        http_get {
+          path = "/healthz"
+        }
+        initial_delay_seconds = 5
         failure_threshold     = 12
-        period_seconds        = 10
+        period_seconds        = 5
       }
 
       liveness_probe {
-        http_get { path = "/healthz" }
+        http_get {
+          path = "/healthz"
+        }
         period_seconds = 30
       }
     }
 
+    # GCS FUSE volume — wiki markdown + media files.
+    volumes {
+      name = "wikis"
+      gcs {
+        bucket    = google_storage_bucket.appdata.name
+        read_only = false
+      }
+    }
+
+    # Single instance: SQLite is a single-writer database.
     scaling {
-      min_instance_count = 0
-      max_instance_count = 3
+      min_instance_count = 1
+      max_instance_count = 1
     }
   }
 
+  # Terraform owns the service shell (scaling, env, volumes, SA).
+  # CI owns the image via deploy-cloudrun; this prevents fights between the two.
+  lifecycle {
+    ignore_changes = [template[0].containers[0].image]
+  }
+
   depends_on = [
-    google_vpc_access_connector.connector,
     google_project_service.apis,
     google_secret_manager_secret_version.initial,
+    google_storage_bucket.appdata,
   ]
-}
-
-variable "service_name_prefix" {
-  description = "Cloud Run service name prefix"
-  default     = "kodama"
 }
 
 # Allow unauthenticated invocations (the app handles auth via bearer tokens).
@@ -771,14 +675,14 @@ output "livekit_url" {
   value       = "wss://${var.livekit_domain}"
 }
 
+output "appdata_bucket" {
+  description = "GCS bucket for SQLite Litestream replica + wiki FUSE volume"
+  value       = google_storage_bucket.appdata.name
+}
+
 output "artifact_registry" {
   description = "Artifact Registry repository path"
   value       = "${var.region}-docker.pkg.dev/${var.project_id}/kodama"
-}
-
-output "db_internal_ip" {
-  description = "Internal IP of the ParadeDB VM"
-  value       = google_compute_instance.db.network_interface[0].network_ip
 }
 
 output "wif_provider" {

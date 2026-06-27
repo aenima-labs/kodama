@@ -24,17 +24,16 @@ import (
 	"github.com/aenimalabs/kodama/internal/harness/tools"
 	ollamamodel "github.com/aenimalabs/kodama/internal/model/ollama"
 	"github.com/aenimalabs/kodama/internal/queue"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 )
 
 // Run starts the pipeline worker. It blocks until ctx is cancelled.
-func Run(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool, _ *nats.Conn, js jetstream.JetStream) error {
-	convRepo := data.NewConversationRepo(pool)
-	wikiRepo := data.NewWikiPageRepo(pool)
-	wikiLogRepo := data.NewWikiLogRepo(pool)
-	presenceRepo := data.NewPresenceRepo(pool)
+func Run(ctx context.Context, cfg *config.Config, db *data.DB, _ *nats.Conn, js jetstream.JetStream) error {
+	convRepo := data.NewConversationRepo(db)
+	wikiRepo := data.NewWikiPageRepo(db)
+	wikiLogRepo := data.NewWikiLogRepo(db)
+	presenceRepo := data.NewPresenceRepo(db)
 
 	embedder := ollamamodel.NewEmbedder(cfg.Ollama.BaseURL, cfg.Ollama.EmbedModel)
 	wikiRoot := config.WikiRoot()
@@ -131,8 +130,8 @@ func runEmbedConsumer(
 
 func embedConversation(ctx context.Context, id string, repo *data.ConversationRepo, emb *ollamamodel.Embedder) error {
 	var text string
-	err := repo.Pool().QueryRow(ctx,
-		`SELECT content_text FROM conversations WHERE id = $1 AND embedding IS NULL`, id,
+	err := repo.DB().QueryRow(ctx,
+		`SELECT content_text FROM conversations WHERE id = ? AND embedding IS NULL`, id,
 	).Scan(&text)
 	if err != nil {
 		return nil // already embedded or not found
@@ -146,8 +145,8 @@ func embedConversation(ctx context.Context, id string, repo *data.ConversationRe
 
 func embedWikiPage(ctx context.Context, id string, repo *data.WikiPageRepo, emb *ollamamodel.Embedder) error {
 	var content string
-	err := repo.Pool().QueryRow(ctx,
-		`SELECT content FROM wiki_pages WHERE id = $1 AND embedding IS NULL`, id,
+	err := repo.DB().QueryRow(ctx,
+		`SELECT content FROM wiki_pages WHERE id = ? AND embedding IS NULL`, id,
 	).Scan(&content)
 	if err != nil {
 		return nil // already embedded or not found
@@ -250,7 +249,7 @@ func maintainSession(
 	presenceID := turns[0].PresenceID
 
 	var slug string
-	_ = presenceRepo.Pool().QueryRow(ctx, `SELECT COALESCE(slug,'') FROM presences WHERE id = $1`, presenceID).Scan(&slug)
+	_ = presenceRepo.DB().QueryRow(ctx, `SELECT COALESCE(slug,'') FROM presences WHERE id = ?`, presenceID).Scan(&slug)
 	if slug == "" {
 		slog.Warn("maintainer: no slug for presence, skipping", "presence_id", presenceID)
 		return nil

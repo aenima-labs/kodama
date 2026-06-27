@@ -58,16 +58,16 @@ func run(ctx context.Context) error {
 	slog.Info("logging configured", "level", cfg.Log.Level, "format", cfg.Log.Format)
 
 	// Database
-	pool, err := data.NewPool(ctx, cfg.DB.URL)
+	db, err := data.OpenSQLite(cfg.DB.Path)
 	if err != nil {
-		return fmt.Errorf("db connect: %w", err)
+		return fmt.Errorf("db open: %w", err)
 	}
-	defer pool.Close()
+	defer db.Close()
 
-	convRepo := data.NewConversationRepo(pool)
-	wikiRepo := data.NewWikiPageRepo(pool)
-	wikiLogRepo := data.NewWikiLogRepo(pool)
-	presenceRepo := data.NewPresenceRepo(pool)
+	convRepo := data.NewConversationRepo(db)
+	wikiRepo := data.NewWikiPageRepo(db)
+	wikiLogRepo := data.NewWikiLogRepo(db)
+	presenceRepo := data.NewPresenceRepo(db)
 
 	// Embedder
 	embedder := ollamamodel.NewEmbedder(cfg.Ollama.BaseURL, cfg.Ollama.EmbedModel)
@@ -181,11 +181,9 @@ func runEmbedConsumer(
 }
 
 func embedConversation(ctx context.Context, id string, repo *data.ConversationRepo, emb *ollamamodel.Embedder) error {
-	// Fetch the turn text (we need to query directly)
-	pool := repo.Pool()
 	var text string
-	err := pool.QueryRow(ctx,
-		`SELECT content_text FROM conversations WHERE id = $1 AND embedding IS NULL`, id,
+	err := repo.DB().QueryRow(ctx,
+		`SELECT content_text FROM conversations WHERE id = ? AND embedding IS NULL`, id,
 	).Scan(&text)
 	if err != nil {
 		return nil // already embedded or not found — skip
@@ -198,10 +196,9 @@ func embedConversation(ctx context.Context, id string, repo *data.ConversationRe
 }
 
 func embedWikiPage(ctx context.Context, id string, repo *data.WikiPageRepo, emb *ollamamodel.Embedder) error {
-	pool := repo.Pool()
 	var content string
-	err := pool.QueryRow(ctx,
-		`SELECT content FROM wiki_pages WHERE id = $1 AND embedding IS NULL`, id,
+	err := repo.DB().QueryRow(ctx,
+		`SELECT content FROM wiki_pages WHERE id = ? AND embedding IS NULL`, id,
 	).Scan(&content)
 	if err != nil {
 		return nil // already embedded or not found
@@ -306,8 +303,7 @@ func maintainSession(
 
 	// Determine donor slug from presence UUID
 	var slug string
-	pool := presenceRepo.Pool()
-	_ = pool.QueryRow(ctx, `SELECT COALESCE(slug,'') FROM presences WHERE id = $1`, presenceID).Scan(&slug)
+	_ = presenceRepo.DB().QueryRow(ctx, `SELECT COALESCE(slug,'') FROM presences WHERE id = ?`, presenceID).Scan(&slug)
 	if slug == "" {
 		slog.Warn("maintainer: no slug for presence, skipping", "presence_id", presenceID)
 		return nil

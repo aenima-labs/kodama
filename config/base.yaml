@@ -11,10 +11,9 @@ http:
   write_timeout_s: 30
 
 database:
-  # Points at the Docker Compose postgres container from the Mac host.
-  url: postgres://kodama:kodama@localhost:5433/kodama?sslmode=disable
-  max_open: 20
-  max_idle: 5
+  # Path to the SQLite database file.
+  # Override per environment via gcp.yaml or KODAMA_DATABASE__PATH env var.
+  path: ./data/kodama.db
 
 nats:
   url: nats://localhost:4222

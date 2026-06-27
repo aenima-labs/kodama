@@ -1,0 +1,716 @@
+package data
+
+import (
+	"context"
+	"database/sql"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"math"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// ---- time helpers -----------------------------------------------------------
+
+func unixToTime(sec int64) time.Time { return time.Unix(sec, 0).UTC() }
+func timeToUnix(t time.Time) int64   { return t.Unix() }
+
+// ---- embedding helpers ------------------------------------------------------
+
+// encodeVec encodes a float32 slice as little-endian IEEE 754 bytes.
+func encodeVec(v []float32) []byte {
+	if len(v) == 0 {
+		return nil
+	}
+	b := make([]byte, 4*len(v))
+	for i, f := range v {
+		binary.LittleEndian.PutUint32(b[i*4:], math.Float32bits(f))
+	}
+	return b
+}
+
+// decodeVec decodes little-endian IEEE 754 bytes back to float32.
+func decodeVec(b []byte) []float32 {
+	if len(b) == 0 || len(b)%4 != 0 {
+		return nil
+	}
+	v := make([]float32, len(b)/4)
+	for i := range v {
+		v[i] = math.Float32frombits(binary.LittleEndian.Uint32(b[i*4:]))
+	}
+	return v
+}
+
+// cosine returns the cosine similarity of two equal-length vectors.
+// Returns 0 for zero vectors.
+func cosine(a, b []float32) float64 {
+	if len(a) != len(b) || len(a) == 0 {
+		return 0
+	}
+	var dot, na, nb float64
+	for i := range a {
+		dot += float64(a[i]) * float64(b[i])
+		na += float64(a[i]) * float64(a[i])
+		nb += float64(b[i]) * float64(b[i])
+	}
+	if na == 0 || nb == 0 {
+		return 0
+	}
+	return dot / (math.Sqrt(na) * math.Sqrt(nb))
+}
+
+// ---- ConversationRepo -------------------------------------------------------
+
+// ConversationRepo implements ConversationStore over SQLite.
+type ConversationRepo struct{ d *DB }
+
+// NewConversationRepo creates a ConversationRepo backed by db.
+func NewConversationRepo(d *DB) *ConversationRepo { return &ConversationRepo{d: d} }
+
+// DB returns the underlying DB for direct queries (used by pipeline workers).
+func (r *ConversationRepo) DB() *DB { return r.d }
+
+func (r *ConversationRepo) Save(ctx context.Context, t Turn) (string, error) {
+	id := uuid.NewString()
+	var listenerID any
+	if t.ListenerID != "" {
+		listenerID = t.ListenerID
+	}
+	_, err := r.d.Exec(ctx, `
+		INSERT INTO conversations (id, session_id, presence_id, listener_id, mode, role, content_text)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		id, t.SessionID, t.PresenceID, listenerID, t.Mode, t.Role, t.ContentText,
+	)
+	if err != nil {
+		return "", fmt.Errorf("save conversation: %w", err)
+	}
+	return id, nil
+}
+
+func (r *ConversationRepo) UpdateEmbedding(ctx context.Context, id string, vec []float32) error {
+	_, err := r.d.Exec(ctx,
+		`UPDATE conversations SET embedding = ? WHERE id = ? AND embedding IS NULL`,
+		encodeVec(vec), id,
+	)
+	return err
+}
+
+// RecallByListener retrieves past turns for this listener+presence, ranked by
+// cosine similarity when a query vector is provided, or by recency otherwise.
+func (r *ConversationRepo) RecallByListener(
+	ctx context.Context, listenerID, presenceID string, queryVec []float32, k int,
+) ([]Turn, error) {
+	if len(queryVec) == 0 {
+		return r.RecallByListenerFTS(ctx, listenerID, presenceID, "", k)
+	}
+
+	// Load all turns for this listener+presence that have embeddings.
+	rows, err := r.d.Query(ctx, `
+		SELECT id, session_id, presence_id, COALESCE(listener_id,''), mode, role,
+		       content_text, embedding, created_at
+		FROM conversations
+		WHERE listener_id = ? AND presence_id = ? AND embedding IS NOT NULL`,
+		listenerID, presenceID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("recall by listener: %w", err)
+	}
+	defer rows.Close()
+
+	type candidate struct {
+		turn  Turn
+		score float64
+	}
+	var candidates []candidate
+	for rows.Next() {
+		var t Turn
+		var embBytes []byte
+		var createdAt int64
+		if err := rows.Scan(
+			&t.ID, &t.SessionID, &t.PresenceID, &t.ListenerID,
+			&t.Mode, &t.Role, &t.ContentText, &embBytes, &createdAt,
+		); err != nil {
+			return nil, err
+		}
+		t.CreatedAt = unixToTime(createdAt)
+		t.Embedding = decodeVec(embBytes)
+		score := cosine(queryVec, t.Embedding)
+		candidates = append(candidates, candidate{t, score})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	sort.Slice(candidates, func(i, j int) bool {
+		return candidates[i].score > candidates[j].score
+	})
+	if len(candidates) > k {
+		candidates = candidates[:k]
+	}
+	out := make([]Turn, len(candidates))
+	for i, c := range candidates {
+		out[i] = c.turn
+	}
+	return out, nil
+}
+
+func (r *ConversationRepo) RecallByListenerFTS(
+	ctx context.Context, listenerID, presenceID, query string, k int,
+) ([]Turn, error) {
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if query == "" {
+		rows, err = r.d.Query(ctx, `
+			SELECT id, session_id, presence_id, COALESCE(listener_id,''), mode, role,
+			       content_text, created_at
+			FROM conversations
+			WHERE listener_id = ? AND presence_id = ?
+			ORDER BY created_at DESC
+			LIMIT ?`,
+			listenerID, presenceID, k,
+		)
+	} else {
+		// FTS5 BM25 search — subquery gets matching rowids + rank, outer JOIN
+		// filters by listener/presence and fetches columns.
+		rows, err = r.d.Query(ctx, `
+			SELECT c.id, c.session_id, c.presence_id, COALESCE(c.listener_id,''),
+			       c.mode, c.role, c.content_text, c.created_at
+			FROM (
+			    SELECT rowid, rank
+			    FROM conversations_fts
+			    WHERE conversations_fts MATCH ?
+			) AS fts
+			JOIN conversations c ON c.rowid = fts.rowid
+			WHERE c.listener_id = ?
+			  AND c.presence_id = ?
+			ORDER BY fts.rank
+			LIMIT ?`,
+			query, listenerID, presenceID, k,
+		)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("recall fts: %w", err)
+	}
+	defer rows.Close()
+	return scanTurnsSQLite(rows)
+}
+
+func (r *ConversationRepo) Recent(
+	ctx context.Context, listenerID, presenceID string, k int,
+) ([]Turn, error) {
+	rows, err := r.d.Query(ctx, `
+		SELECT id, session_id, presence_id, COALESCE(listener_id,''), mode, role,
+		       content_text, created_at
+		FROM conversations
+		WHERE listener_id = ? AND presence_id = ?
+		ORDER BY created_at DESC
+		LIMIT ?`,
+		listenerID, presenceID, k,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("recent turns: %w", err)
+	}
+	defer rows.Close()
+	return scanTurnsSQLite(rows)
+}
+
+func (r *ConversationRepo) BySession(ctx context.Context, sessionID string) ([]Turn, error) {
+	rows, err := r.d.Query(ctx, `
+		SELECT id, session_id, presence_id, COALESCE(listener_id,''), mode, role,
+		       content_text, created_at
+		FROM conversations
+		WHERE session_id = ?
+		ORDER BY created_at ASC`,
+		sessionID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("by session: %w", err)
+	}
+	defer rows.Close()
+	return scanTurnsSQLite(rows)
+}
+
+func scanTurnsSQLite(rows *sql.Rows) ([]Turn, error) {
+	var out []Turn
+	for rows.Next() {
+		var t Turn
+		var createdAt int64
+		if err := rows.Scan(
+			&t.ID, &t.SessionID, &t.PresenceID, &t.ListenerID,
+			&t.Mode, &t.Role, &t.ContentText, &createdAt,
+		); err != nil {
+			return nil, err
+		}
+		t.CreatedAt = unixToTime(createdAt)
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+// ---- WikiPageRepo -----------------------------------------------------------
+
+// WikiPageRepo implements WikiPageStore over SQLite.
+type WikiPageRepo struct{ d *DB }
+
+// NewWikiPageRepo creates a WikiPageRepo backed by db.
+func NewWikiPageRepo(d *DB) *WikiPageRepo { return &WikiPageRepo{d: d} }
+
+// DB returns the underlying DB for direct queries (used by pipeline workers).
+func (r *WikiPageRepo) DB() *DB { return r.d }
+
+func (r *WikiPageRepo) Upsert(
+	ctx context.Context, presenceID, path, title, content string, mtime time.Time,
+) (string, error) {
+	// Check for existing row so we can return the same ID on update.
+	var existingID string
+	err := r.d.QueryRow(ctx,
+		`SELECT id FROM wiki_pages WHERE presence_id = ? AND path = ?`,
+		presenceID, path,
+	).Scan(&existingID)
+
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", fmt.Errorf("upsert wiki check: %w", err)
+	}
+
+	if existingID != "" {
+		_, err = r.d.Exec(ctx, `
+			UPDATE wiki_pages
+			SET title = ?, content = ?, file_mtime = ?, indexed_at = ?, embedding = NULL
+			WHERE id = ?`,
+			title, content, timeToUnix(mtime), timeToUnix(time.Now()), existingID,
+		)
+		return existingID, err
+	}
+
+	id := uuid.NewString()
+	_, err = r.d.Exec(ctx, `
+		INSERT INTO wiki_pages (id, presence_id, path, title, content, file_mtime, indexed_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		id, presenceID, path, title, content, timeToUnix(mtime), timeToUnix(time.Now()),
+	)
+	if err != nil {
+		return "", fmt.Errorf("upsert wiki page: %w", err)
+	}
+	return id, nil
+}
+
+func (r *WikiPageRepo) UpdateEmbedding(ctx context.Context, id string, vec []float32) error {
+	_, err := r.d.Exec(ctx,
+		`UPDATE wiki_pages SET embedding = ? WHERE id = ? AND embedding IS NULL`,
+		encodeVec(vec), id,
+	)
+	return err
+}
+
+func (r *WikiPageRepo) DeleteByPath(ctx context.Context, presenceID, path string) error {
+	_, err := r.d.Exec(ctx,
+		`DELETE FROM wiki_pages WHERE presence_id = ? AND path = ?`,
+		presenceID, path,
+	)
+	return err
+}
+
+func (r *WikiPageRepo) GetMtime(ctx context.Context, presenceID, path string) (time.Time, error) {
+	var sec int64
+	err := r.d.QueryRow(ctx,
+		`SELECT file_mtime FROM wiki_pages WHERE presence_id = ? AND path = ?`,
+		presenceID, path,
+	).Scan(&sec)
+	if errors.Is(err, sql.ErrNoRows) {
+		return time.Time{}, nil
+	}
+	if err != nil {
+		return time.Time{}, err
+	}
+	return unixToTime(sec), nil
+}
+
+// Search performs hybrid BM25 + ANN with Reciprocal Rank Fusion.
+// BM25 leg uses FTS5; ANN leg loads embeddings and scores in Go (brute-force
+// cosine). Both legs are safe for corpora in the hundreds-to-low-thousands
+// range typical of a single user's wiki.
+func (r *WikiPageRepo) Search(
+	ctx context.Context, presenceID, query string, queryVec []float32, k int,
+) ([]WikiHit, error) {
+	rrfScores := make(map[string]float64)
+	excerpts := make(map[string]string)
+	titles := make(map[string]string)
+	paths := make(map[string]string)
+
+	const rrfK = 60
+
+	// BM25 leg via FTS5 — subquery pattern avoids issues with mixed FTS/non-FTS WHEREs.
+	if query != "" {
+		rows, err := r.d.Query(ctx, `
+			SELECT w.id, w.path, w.title,
+			       SUBSTR(w.content, 1, 300) AS excerpt
+			FROM (
+			    SELECT rowid, rank
+			    FROM wiki_pages_fts
+			    WHERE wiki_pages_fts MATCH ?
+			    LIMIT ?
+			) AS fts
+			JOIN wiki_pages w ON w.rowid = fts.rowid
+			WHERE w.presence_id = ?
+			ORDER BY fts.rank`,
+			query, k*2, presenceID,
+		)
+		if err == nil {
+			defer rows.Close()
+			rank := int64(1)
+			for rows.Next() {
+				var id, p, t, exc string
+				if err := rows.Scan(&id, &p, &t, &exc); err == nil {
+					rrfScores[id] += 1.0 / float64(rank+rrfK)
+					paths[id] = p
+					titles[id] = t
+					excerpts[id] = exc
+					rank++
+				}
+			}
+		}
+	}
+
+	// ANN leg: brute-force cosine over rows with embeddings
+	if len(queryVec) > 0 {
+		rows, err := r.d.Query(ctx, `
+			SELECT id, path, title, SUBSTR(content, 1, 300) AS excerpt, embedding
+			FROM wiki_pages
+			WHERE presence_id = ? AND embedding IS NOT NULL`,
+			presenceID,
+		)
+		if err == nil {
+			defer rows.Close()
+			type annCandidate struct {
+				id, path, title, excerpt string
+				score                    float64
+			}
+			var candidates []annCandidate
+			for rows.Next() {
+				var id, path, title, excerpt string
+				var embBytes []byte
+				if err := rows.Scan(&id, &path, &title, &excerpt, &embBytes); err == nil {
+					vec := decodeVec(embBytes)
+					score := cosine(queryVec, vec)
+					candidates = append(candidates, annCandidate{id, path, title, excerpt, score})
+				}
+			}
+			sort.Slice(candidates, func(i, j int) bool {
+				return candidates[i].score > candidates[j].score
+			})
+			if len(candidates) > k*2 {
+				candidates = candidates[:k*2]
+			}
+			for rank, c := range candidates {
+				rrfScores[c.id] += 1.0 / float64(int64(rank)+rrfK)
+				if _, ok := paths[c.id]; !ok {
+					paths[c.id] = c.path
+					titles[c.id] = c.title
+					excerpts[c.id] = c.excerpt
+				}
+			}
+		}
+	}
+
+	type scored struct {
+		id    string
+		score float64
+	}
+	var merged []scored
+	for id, s := range rrfScores {
+		merged = append(merged, scored{id, s})
+	}
+	sort.Slice(merged, func(i, j int) bool { return merged[i].score > merged[j].score })
+	if len(merged) > k {
+		merged = merged[:k]
+	}
+
+	hits := make([]WikiHit, 0, len(merged))
+	for _, m := range merged {
+		hits = append(hits, WikiHit{
+			ID:         m.id,
+			PresenceID: presenceID,
+			Path:       paths[m.id],
+			Title:      titles[m.id],
+			Excerpt:    excerpts[m.id],
+			RRFScore:   m.score,
+		})
+	}
+	return hits, nil
+}
+
+func (r *WikiPageRepo) Get(ctx context.Context, presenceID, path string) (*WikiPage, error) {
+	var p WikiPage
+	var fileMtime, indexedAt int64
+	err := r.d.QueryRow(ctx, `
+		SELECT id, presence_id, path, COALESCE(title,''), content, file_mtime, indexed_at
+		FROM wiki_pages
+		WHERE presence_id = ? AND path = ?`,
+		presenceID, path,
+	).Scan(&p.ID, &p.PresenceID, &p.Path, &p.Title, &p.Content, &fileMtime, &indexedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("wiki page not found: %s", path)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get wiki page: %w", err)
+	}
+	p.FileMtime = unixToTime(fileMtime)
+	p.IndexedAt = unixToTime(indexedAt)
+	return &p, nil
+}
+
+func (r *WikiPageRepo) List(ctx context.Context, presenceID, folderPrefix string) ([]string, error) {
+	rows, err := r.d.Query(ctx, `
+		SELECT path FROM wiki_pages
+		WHERE presence_id = ? AND path LIKE ?
+		ORDER BY path`,
+		presenceID, folderPrefix+"%",
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list wiki pages: %w", err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// ---- WikiLogRepo ------------------------------------------------------------
+
+// WikiLogRepo implements WikiLogStore over SQLite.
+type WikiLogRepo struct{ d *DB }
+
+// NewWikiLogRepo creates a WikiLogRepo backed by db.
+func NewWikiLogRepo(d *DB) *WikiLogRepo { return &WikiLogRepo{d: d} }
+
+func (r *WikiLogRepo) Append(
+	ctx context.Context, presenceID, sessionID, op, path, summary string,
+) error {
+	var sessArg any
+	if sessionID != "" {
+		sessArg = sessionID
+	}
+	_, err := r.d.Exec(ctx, `
+		INSERT INTO wiki_log (presence_id, session_id, op, path, summary)
+		VALUES (?, ?, ?, ?, ?)`,
+		presenceID, sessArg, op, path, summary,
+	)
+	return err
+}
+
+func (r *WikiLogRepo) Recent(ctx context.Context, presenceID string, k int) ([]WikiLogEntry, error) {
+	rows, err := r.d.Query(ctx, `
+		SELECT id, presence_id, COALESCE(session_id,''), op, path, COALESCE(summary,''), occurred_at
+		FROM wiki_log
+		WHERE presence_id = ?
+		ORDER BY occurred_at DESC
+		LIMIT ?`,
+		presenceID, k,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("recent wiki log: %w", err)
+	}
+	defer rows.Close()
+	var out []WikiLogEntry
+	for rows.Next() {
+		var e WikiLogEntry
+		var occurredAt int64
+		if err := rows.Scan(
+			&e.ID, &e.PresenceID, &e.SessionID, &e.Op, &e.Path, &e.Summary, &occurredAt,
+		); err != nil {
+			return nil, err
+		}
+		e.OccurredAt = unixToTime(occurredAt)
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// ---- PresenceRepo -----------------------------------------------------------
+
+// PresenceRepo implements PresenceStore over SQLite.
+type PresenceRepo struct{ d *DB }
+
+// NewPresenceRepo creates a PresenceRepo backed by db.
+func NewPresenceRepo(d *DB) *PresenceRepo { return &PresenceRepo{d: d} }
+
+// DB returns the underlying DB for direct queries (used by pipeline workers).
+func (r *PresenceRepo) DB() *DB { return r.d }
+
+func (r *PresenceRepo) ResolveSlug(ctx context.Context, slug string) (string, error) {
+	var id string
+	err := r.d.QueryRow(ctx,
+		`SELECT id FROM presences WHERE slug = ?`, slug,
+	).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", fmt.Errorf("presence slug not found: %s", slug)
+	}
+	if err != nil {
+		return "", fmt.Errorf("resolve slug: %w", err)
+	}
+	return id, nil
+}
+
+func (r *PresenceRepo) List(ctx context.Context) ([]Presence, error) {
+	rows, err := r.d.Query(ctx,
+		`SELECT id, COALESCE(slug,''), display_name, created_at FROM presences ORDER BY display_name`,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list presences: %w", err)
+	}
+	defer rows.Close()
+	var out []Presence
+	for rows.Next() {
+		var p Presence
+		var createdAt int64
+		if err := rows.Scan(&p.ID, &p.Slug, &p.DisplayName, &createdAt); err != nil {
+			return nil, err
+		}
+		p.CreatedAt = unixToTime(createdAt)
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+func (r *PresenceRepo) Create(ctx context.Context, displayName, slug string) (string, error) {
+	// Ensure the sentinel system user+donor exist (idempotent).
+	const systemUserID = "00000000-0000-0000-0000-000000000001"
+	_, err := r.d.Exec(ctx,
+		`INSERT INTO users (id, display_name) VALUES (?, 'system') ON CONFLICT (id) DO NOTHING`,
+		systemUserID,
+	)
+	if err != nil {
+		return "", fmt.Errorf("ensure system user: %w", err)
+	}
+	_, err = r.d.Exec(ctx,
+		`INSERT INTO donors (id, user_id) VALUES (?, ?) ON CONFLICT (id) DO NOTHING`,
+		systemUserID, systemUserID,
+	)
+	if err != nil {
+		return "", fmt.Errorf("ensure system donor: %w", err)
+	}
+
+	id := uuid.NewString()
+	_, err = r.d.Exec(ctx, `
+		INSERT INTO presences (id, donor_id, display_name, slug) VALUES (?, ?, ?, ?)`,
+		id, systemUserID, displayName, slug,
+	)
+	if err != nil {
+		return "", fmt.Errorf("create presence: %w", err)
+	}
+	return id, nil
+}
+
+// ---- FilesystemMediaStore ---------------------------------------------------
+
+// FilesystemMediaStore implements MediaStore using the local filesystem
+// (mounted /wikis volume) for file blobs and SQLite for metadata.
+//
+// Files are stored at: {wikiRoot}/{slug}/raw/media/{uuid}.{ext}
+// URI scheme: local://{absPath}
+type FilesystemMediaStore struct {
+	d        *DB
+	wikiRoot string
+}
+
+// NewFilesystemMediaStore creates a MediaStore backed by the local filesystem.
+func NewFilesystemMediaStore(d *DB, wikiRoot string) *FilesystemMediaStore {
+	return &FilesystemMediaStore{d: d, wikiRoot: wikiRoot}
+}
+
+func (s *FilesystemMediaStore) Save(ctx context.Context, presenceID, filename, mimeType string, content []byte) (MediaItem, error) {
+	var slug string
+	err := s.d.QueryRow(ctx,
+		`SELECT COALESCE(slug, id) FROM presences WHERE id = ?`, presenceID,
+	).Scan(&slug)
+	if err != nil {
+		return MediaItem{}, fmt.Errorf("mediastore: resolve slug: %w", err)
+	}
+
+	ext := filepath.Ext(filename)
+	mediaID := uuid.NewString()
+	relName := mediaID + ext
+	dir := filepath.Join(s.wikiRoot, slug, "raw", "media")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return MediaItem{}, fmt.Errorf("mediastore: mkdir: %w", err)
+	}
+
+	absPath := filepath.Join(dir, relName)
+	if err := os.WriteFile(absPath, content, 0o644); err != nil {
+		return MediaItem{}, fmt.Errorf("mediastore: write file: %w", err)
+	}
+
+	uri := "local://" + absPath
+	_, err = s.d.Exec(ctx, `
+		INSERT INTO media (id, presence_id, gcs_uri, mime_type)
+		VALUES (?, ?, ?, ?)`,
+		mediaID, presenceID, uri, mimeType,
+	)
+	if err != nil {
+		os.Remove(absPath)
+		return MediaItem{}, fmt.Errorf("mediastore: insert media row: %w", err)
+	}
+
+	return MediaItem{
+		ID:         mediaID,
+		PresenceID: presenceID,
+		URI:        uri,
+		MimeType:   mimeType,
+		Filename:   filename,
+		SizeBytes:  int64(len(content)),
+		CreatedAt:  time.Now(),
+	}, nil
+}
+
+func (s *FilesystemMediaStore) List(ctx context.Context, presenceID string) ([]MediaItem, error) {
+	rows, err := s.d.Query(ctx, `
+		SELECT id, presence_id, gcs_uri, mime_type, created_at
+		FROM media WHERE presence_id = ? ORDER BY created_at DESC`,
+		presenceID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("mediastore: list: %w", err)
+	}
+	defer rows.Close()
+
+	var items []MediaItem
+	for rows.Next() {
+		var m MediaItem
+		var createdAt int64
+		if err := rows.Scan(&m.ID, &m.PresenceID, &m.URI, &m.MimeType, &createdAt); err != nil {
+			return nil, err
+		}
+		m.CreatedAt = unixToTime(createdAt)
+		m.Filename = filepath.Base(strings.TrimPrefix(m.URI, "local://"))
+		if strings.HasPrefix(m.URI, "local://") {
+			localPath := strings.TrimPrefix(m.URI, "local://")
+			if fi, err := os.Stat(localPath); err == nil {
+				m.SizeBytes = fi.Size()
+			}
+		}
+		items = append(items, m)
+	}
+	return items, rows.Err()
+}
+
+func (s *FilesystemMediaStore) GetContent(_ context.Context, uri string) ([]byte, error) {
+	if !strings.HasPrefix(uri, "local://") {
+		return nil, fmt.Errorf("mediastore: unsupported URI scheme: %q", uri)
+	}
+	localPath := strings.TrimPrefix(uri, "local://")
+	return os.ReadFile(filepath.Clean(localPath))
+}

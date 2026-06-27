@@ -48,12 +48,12 @@ func run(ctx context.Context) error {
 	slog.Info("logging configured", "level", cfg.Log.Level, "format", cfg.Log.Format)
 
 	// Database (for slug resolution)
-	pool, err := data.NewPool(ctx, cfg.DB.URL)
+	db, err := data.OpenSQLite(cfg.DB.Path)
 	if err != nil {
 		return fmt.Errorf("db connect: %w", err)
 	}
-	defer pool.Close()
-	presenceRepo := data.NewPresenceRepo(pool)
+	defer db.Close()
+	presenceRepo := data.NewPresenceRepo(db)
 
 	// NATS
 	nc, err := nats.Connect(cfg.NATS.URL)
@@ -159,9 +159,9 @@ func run(ctx context.Context) error {
 		)
 
 		// Store session row in DB
-		_, _ = pool.Exec(r.Context(),
+		_, _ = db.Exec(r.Context(),
 			`INSERT INTO sessions (id, presence_id, livekit_room, listener_id)
-			 VALUES ($1, $2, $3, $4)
+			 VALUES (?, ?, ?, ?)
 			 ON CONFLICT (id) DO NOTHING`,
 			sessionID, presenceID, roomName, listenerID,
 		)
