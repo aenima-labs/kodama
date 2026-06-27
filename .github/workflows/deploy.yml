@@ -49,6 +49,16 @@ jobs:
         with:
           terraform_version: "~> 1.7"
 
+      - name: Grant tfstate bucket access (idempotent bootstrap step)
+        # The github-actions SA needs storage.admin on the state bucket to run
+        # terraform init. This step is idempotent and harmless if already granted.
+        run: |
+          gcloud storage buckets add-iam-policy-binding \
+            gs://kodama-500509-tfstate \
+            --member="serviceAccount:${{ secrets.WIF_SERVICE_ACCOUNT }}" \
+            --role=roles/storage.admin \
+            --project=kodama-500509 || echo "Warning: could not grant bucket IAM (may already exist)"
+
       - name: Terraform init
         working-directory: infra/terraform
         run: terraform init
