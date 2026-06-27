@@ -1,0 +1,220 @@
+//go:build sqlite_fts5
+
+package data_test
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/aenimalabs/kodama/internal/data"
+)
+
+func openTestDB(t *testing.T) *data.DB {
+	t.Helper()
+	db, err := data.OpenSQLite(":memory:")
+	if err != nil {
+		t.Fatalf("OpenSQLite: %v", err)
+	}
+	t.Cleanup(func() { db.Close() })
+	return db
+}
+
+func TestPresenceRepo_CreateAndResolve(t *testing.T) {
+	db := openTestDB(t)
+	repo := data.NewPresenceRepo(db)
+	ctx := context.Background()
+
+	id, err := repo.Create(ctx, "Alice", "alice")
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if id == "" {
+		t.Fatal("got empty id")
+	}
+
+	resolved, err := repo.ResolveSlug(ctx, "alice")
+	if err != nil {
+		t.Fatalf("ResolveSlug: %v", err)
+	}
+	if resolved != id {
+		t.Fatalf("ResolveSlug returned %q, want %q", resolved, id)
+	}
+
+	presences, err := repo.List(ctx)
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(presences) != 1 {
+		t.Fatalf("expected 1 presence, got %d", len(presences))
+	}
+}
+
+func TestConversationRepo_SaveAndRecall(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+
+	presenceRepo := data.NewPresenceRepo(db)
+	presenceID, err := presenceRepo.Create(ctx, "Bob", "bob")
+	if err != nil {
+		t.Fatalf("Create presence: %v", err)
+	}
+
+	convRepo := data.NewConversationRepo(db)
+	listenerID := "listener-1"
+
+	turn := data.Turn{
+		SessionID:   "session-1",
+		PresenceID:  presenceID,
+		ListenerID:  listenerID,
+		Mode:        "interaction",
+		Role:        "donor",
+		ContentText: "Hello from the test",
+	}
+	id, err := convRepo.Save(ctx, turn)
+	if err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	if id == "" {
+		t.Fatal("got empty turn id")
+	}
+
+	// Recall recent — should return the saved turn.
+	recent, err := convRepo.Recent(ctx, listenerID, presenceID, 10)
+	if err != nil {
+		t.Fatalf("Recent: %v", err)
+	}
+	if len(recent) != 1 {
+		t.Fatalf("expected 1 turn, got %d", len(recent))
+	}
+	if recent[0].ContentText != "Hello from the test" {
+		t.Fatalf("unexpected content: %q", recent[0].ContentText)
+	}
+
+	// FTS search.
+	fts, err := convRepo.RecallByListenerFTS(ctx, listenerID, presenceID, "Hello", 10)
+	if err != nil {
+		t.Fatalf("RecallByListenerFTS: %v", err)
+	}
+	if len(fts) == 0 {
+		t.Fatal("FTS returned no results for 'Hello'")
+	}
+}
+
+func TestWikiPageRepo_UpsertAndSearch(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+
+	presenceRepo := data.NewPresenceRepo(db)
+	presenceID, err := presenceRepo.Create(ctx, "Carol", "carol")
+	if err != nil {
+		t.Fatalf("Create presence: %v", err)
+	}
+
+	wikiRepo := data.NewWikiPageRepo(db)
+
+	id, err := wikiRepo.Upsert(ctx, presenceID, "wiki/home.md", "Home", "Welcome to the wiki", time.Now())
+	if err != nil {
+		t.Fatalf("Upsert: %v", err)
+	}
+	if id == "" {
+		t.Fatal("got empty page id")
+	}
+
+	// Get by path.
+	page, err := wikiRepo.Get(ctx, presenceID, "wiki/home.md")
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if page.Title != "Home" {
+		t.Fatalf("unexpected title: %q", page.Title)
+	}
+
+	// FTS search.
+	hits, err := wikiRepo.Search(ctx, presenceID, "Welcome", nil, 5)
+	if err != nil {
+		t.Fatalf("Search: %v", err)
+	}
+	if len(hits) == 0 {
+		t.Fatal("Search returned no hits for 'Welcome'")
+	}
+
+	// List.
+	paths, err := wikiRepo.List(ctx, presenceID, "wiki/")
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(paths) != 1 || paths[0] != "wiki/home.md" {
+		t.Fatalf("List returned unexpected paths: %v", paths)
+	}
+
+	// Upsert again (update path).
+	id2, err := wikiRepo.Upsert(ctx, presenceID, "wiki/home.md", "Home Updated", "New content", time.Now())
+	if err != nil {
+		t.Fatalf("Upsert update: %v", err)
+	}
+	if id2 != id {
+		t.Fatalf("upsert returned different id on update: got %q, want %q", id2, id)
+	}
+
+	page2, err := wikiRepo.Get(ctx, presenceID, "wiki/home.md")
+	if err != nil {
+		t.Fatalf("Get after update: %v", err)
+	}
+	if page2.Title != "Home Updated" {
+		t.Fatalf("title not updated: %q", page2.Title)
+	}
+}
+
+func TestWikiLogRepo_AppendAndRecent(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+
+	presenceRepo := data.NewPresenceRepo(db)
+	presenceID, _ := presenceRepo.Create(ctx, "Dan", "dan")
+
+	logRepo := data.NewWikiLogRepo(db)
+	if err := logRepo.Append(ctx, presenceID, "session-42", "update", "wiki/foo.md", "wrote intro"); err != nil {
+		t.Fatalf("Append: %v", err)
+	}
+
+	entries, err := logRepo.Recent(ctx, presenceID, 10)
+	if err != nil {
+		t.Fatalf("Recent: %v", err)
+	}
+	if len(entries) != 1 {
+		t.Fatalf("expected 1 entry, got %d", len(entries))
+	}
+	if entries[0].Op != "update" {
+		t.Fatalf("unexpected op: %q", entries[0].Op)
+	}
+}
+
+func TestEmbeddingRoundTrip(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+
+	presenceRepo := data.NewPresenceRepo(db)
+	presenceID, _ := presenceRepo.Create(ctx, "Eve", "eve")
+
+	wikiRepo := data.NewWikiPageRepo(db)
+	id, _ := wikiRepo.Upsert(ctx, presenceID, "wiki/a.md", "A", "content", time.Now())
+
+	// Store a small embedding.
+	vec := []float32{0.1, 0.2, 0.3}
+	if err := wikiRepo.UpdateEmbedding(ctx, id, vec); err != nil {
+		t.Fatalf("UpdateEmbedding: %v", err)
+	}
+
+	// ANN search (brute-force cosine) should return the page.
+	hits, err := wikiRepo.Search(ctx, presenceID, "", vec, 5)
+	if err != nil {
+		t.Fatalf("Search with vec: %v", err)
+	}
+	if len(hits) == 0 {
+		t.Fatal("ANN search returned no hits")
+	}
+	if hits[0].ID != id {
+		t.Fatalf("expected page %q, got %q", id, hits[0].ID)
+	}
+}

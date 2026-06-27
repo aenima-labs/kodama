@@ -54,16 +54,16 @@ func run(ctx context.Context) error {
 	slog.Info("logging configured", "level", cfg.Log.Level, "format", cfg.Log.Format)
 
 	// Database
-	pool, err := data.NewPool(ctx, cfg.DB.URL)
+	db, err := data.OpenSQLite(cfg.DB.Path)
 	if err != nil {
 		return fmt.Errorf("db connect: %w", err)
 	}
-	defer pool.Close()
+	defer db.Close()
 
-	convRepo := data.NewConversationRepo(pool)
-	wikiRepo := data.NewWikiPageRepo(pool)
-	wikiLogRepo := data.NewWikiLogRepo(pool)
-	presenceRepo := data.NewPresenceRepo(pool)
+	convRepo := data.NewConversationRepo(db)
+	wikiRepo := data.NewWikiPageRepo(db)
+	wikiLogRepo := data.NewWikiLogRepo(db)
+	presenceRepo := data.NewPresenceRepo(db)
 
 	// Embedder
 	embedder := ollamamodel.NewEmbedder(cfg.Ollama.BaseURL, cfg.Ollama.EmbedModel)

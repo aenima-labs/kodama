@@ -13,23 +13,6 @@ name: kodama
 
 services:
 
-  # ---- Postgres 16 + pgvector + pg_search (ParadeDB) ----------------------
-  postgres:
-    image: paradedb/paradedb:latest
-    environment:
-      POSTGRES_DB: kodama
-      POSTGRES_USER: kodama
-      POSTGRES_PASSWORD: kodama
-    ports:
-      - "5433:5432"
-    volumes:
-      - postgres_data:/var/lib/postgresql
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U kodama -d kodama"]
-      interval: 5s
-      timeout: 5s
-      retries: 15
-
   # ---- LiveKit SFU (OSS, dev mode) ----------------------------------------
   livekit:
     image: livekit/livekit-server:latest
@@ -78,7 +61,7 @@ services:
       KODAMA_ENV: local
       KODAMA_CONFIG_DIR: /config
       KODAMA_WIKI_ROOT: /wikis
-      KODAMA_DATABASE__URL: postgres://kodama:kodama@postgres:5432/kodama?sslmode=disable
+      KODAMA_DATABASE__PATH: /data/kodama.db
       # NATS is embedded in-process; nats.embed=true in base.yaml handles it.
       # Keep url pointing at localhost since the embedded server binds to default port 4222.
       KODAMA_NATS__URL: nats://localhost:4222
@@ -99,10 +82,9 @@ services:
     volumes:
       - ../config:/config:ro
       - kodama_wikis:/wikis
+      - kodama_data:/data         # SQLite DB file
       - kodama_nats:/data/nats  # JetStream file store
     depends_on:
-      postgres:
-        condition: service_healthy
       livekit:
         condition: service_healthy
       audio:
@@ -112,7 +94,7 @@ services:
       - "host.docker.internal:host-gateway"
 
 volumes:
-  postgres_data:
   audio_models:
   kodama_wikis:
+  kodama_data:
   kodama_nats:

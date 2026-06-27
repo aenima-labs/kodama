@@ -9,18 +9,18 @@
 //
 // Subsystems can be disabled individually via env vars (future work);
 // for now all start together. The process exits cleanly on SIGINT/SIGTERM.
+//
+// Build with -tags sqlite_fts5 to enable FTS5 full-text search (required).
 package main
 
 import (
 	"context"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"syscall"
-	"time"
 
 	"golang.org/x/sync/errgroup"
 
@@ -56,6 +56,7 @@ func run(ctx context.Context) error {
 	slog.Info("kodama starting",
 		"env", cfg.Env,
 		"nats_embed", cfg.NATS.Embed,
+		"db_path", cfg.DB.Path,
 	)
 
 	// ---- Embedded NATS (optional) ----
@@ -78,52 +79,31 @@ func run(ctx context.Context) error {
 		return fmt.Errorf("jetstream setup: %w", err)
 	}
 
-	// ---- Early health-check server ----
-	// Start /healthz immediately so Cloud Run startup probes pass while we wait
-	// for the database. The server is shut down once the full API takes over.
-	earlySrv := &http.Server{
-		Addr: fmt.Sprintf(":%d", cfg.HTTP.Port),
-		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Content-Type", "application/json")
-			if r.URL.Path == "/healthz" || r.URL.Path == "/readyz" {
-				w.Write([]byte(`{"status":"ok"}`)) //nolint:errcheck
-				return
-			}
-			http.Error(w, "starting", http.StatusServiceUnavailable)
-		}),
-	}
-	go func() {
-		if err := earlySrv.ListenAndServe(); err != http.ErrServerClosed {
-			slog.Warn("early health server exited", "err", err)
-		}
-	}()
-
-	// ---- Postgres pool (retry until available) ----
-	pool, err := data.NewPoolWithRetry(ctx, cfg.DB.URL, 10*time.Minute)
+	// ---- SQLite database ----
+	// SQLite opens instantly (no network round-trip), so no health-server
+	// preamble is needed. The DB file is created if absent.
+	db, err := data.OpenSQLite(cfg.DB.Path)
 	if err != nil {
-		return fmt.Errorf("db connect: %w", err)
+		return fmt.Errorf("db open: %w", err)
 	}
-	defer pool.Close()
-
-	// Hand the port back to the full API server.
-	earlySrv.Shutdown(context.Background()) //nolint:errcheck
+	defer db.Close()
 
 	// ---- Launch all subsystems via errgroup ----
 	g, gCtx := errgroup.WithContext(ctx)
 
 	g.Go(func() error {
 		slog.Info("starting api")
-		return api.Run(gCtx, cfg, pool, nc)
+		return api.Run(gCtx, cfg, db, nc)
 	})
 
 	g.Go(func() error {
 		slog.Info("starting agent worker")
-		return agent.Run(gCtx, cfg, pool, nc, js)
+		return agent.Run(gCtx, cfg, db, nc, js)
 	})
 
 	g.Go(func() error {
 		slog.Info("starting pipeline worker")
-		return pipeline.Run(gCtx, cfg, pool, nc, js)
+		return pipeline.Run(gCtx, cfg, db, nc, js)
 	})
 
 	g.Go(func() error {
@@ -139,7 +119,6 @@ func run(ctx context.Context) error {
 func loadConfig() (*config.Config, error) {
 	configDir := os.Getenv("KODAMA_CONFIG_DIR")
 	if configDir == "" {
-		// Walk up from the current working directory looking for config/base.yaml.
 		candidates := []string{"config", "../config", "../../config", "../../../config"}
 		for _, c := range candidates {
 			if _, err := os.Stat(filepath.Join(c, "base.yaml")); err == nil {

@@ -12,7 +12,7 @@ log:
 # container name. When it runs on the Mac host it talks to localhost.
 # These are the localhost values for running `go run` outside docker.
 database:
-  url: postgres://kodama:kodama@localhost:5433/kodama?sslmode=disable
+  path: ./data/kodama.db
 
 nats:
   url: nats://localhost:4222

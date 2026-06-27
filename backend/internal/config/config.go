@@ -98,7 +98,9 @@ func (h HTTPConfig) ReadTimeout() time.Duration  { return time.Duration(h.ReadTi
 func (h HTTPConfig) WriteTimeout() time.Duration { return time.Duration(h.WriteTimeoutS) * time.Second }
 
 type DBConfig struct {
-	URL     string `mapstructure:"url"`
+	// Path is the filesystem path to the SQLite database file.
+	// Defaults to /data/kodama.db (GCP) or ./data/kodama.db (local).
+	Path    string `mapstructure:"path"`
 	MaxOpen int    `mapstructure:"max_open"`
 	MaxIdle int    `mapstructure:"max_idle"`
 }
