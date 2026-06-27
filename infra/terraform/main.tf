@@ -295,8 +295,7 @@ resource "google_project_iam_member" "ga_sa_user" {
 }
 
 # GitHub Actions also needs to apply Terraform (read/write resources) so we
-# grant editor-ish scoped permissions via run.admin + project viewer rather
-# than full editor (principle of least privilege).
+# grant scoped permissions.
 resource "google_project_iam_member" "ga_compute_viewer" {
   project = var.project_id
   role    = "roles/compute.viewer"
@@ -307,6 +306,15 @@ resource "google_project_iam_member" "ga_storage_admin" {
   project = var.project_id
   role    = "roles/storage.admin"
   member  = "serviceAccount:${google_service_account.github_actions.email}"
+}
+
+# Grant GitHub Actions SA access to the Terraform remote state bucket.
+# NOTE: this is a bootstrap dependency — if the state bucket doesn't exist
+# yet, run 'uv run inv deploy.bootstrap' first which grants this via gcloud.
+resource "google_storage_bucket_iam_member" "ga_tfstate_admin" {
+  bucket = "kodama-500509-tfstate"
+  role   = "roles/storage.admin"
+  member = "serviceAccount:${google_service_account.github_actions.email}"
 }
 
 # ---------------------------------------------------------------------------

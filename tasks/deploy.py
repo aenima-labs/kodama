@@ -91,6 +91,18 @@ def bootstrap(c):
         )
         info(c, "  Bucket created with versioning.")
 
+    # Grant the GitHub Actions SA access to the state bucket.
+    # This is a bootstrap dependency that Terraform cannot manage itself.
+    ga_sa = f"serviceAccount:kodama-github-actions@{PROJECT_ID}.iam.gserviceaccount.com"
+    info(c, f"  Granting tfstate bucket access to {ga_sa} ...")
+    c.run(
+        f"gcloud storage buckets add-iam-policy-binding gs://{bucket_name} "
+        f"--member={ga_sa} "
+        f"--role=roles/storage.admin "
+        f"--project={PROJECT_ID}",
+        pty=True, warn=True,
+    )
+
     success(c, "Bootstrap complete. Run 'uv run inv deploy.apply' next.")
 
 
