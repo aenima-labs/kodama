@@ -53,14 +53,15 @@ variable "env" {
   default     = "dev"
 }
 
-variable "livekit_domain" {
-  description = "Domain for the self-hosted LiveKit server (e.g. livekit.kodama.house)"
-  default     = "livekit.kodama.house"
+variable "livekit_url" {
+  description = "LiveKit Cloud WebSocket URL (e.g. wss://your-project.livekit.cloud)"
+  type        = string
+  sensitive   = false
 }
 
 variable "livekit_api_key" {
-  description = "LiveKit API key identifier written into the server config"
-  default     = "kodama"
+  description = "LiveKit Cloud API key ID (non-secret identifier; the secret itself lives in kodama-livekit-secret)"
+  type        = string
 }
 
 variable "backend_domain" {
@@ -106,25 +107,6 @@ resource "google_project_service" "apis" {
   ])
   service            = each.key
   disable_on_destroy = false
-}
-
-# ---------------------------------------------------------------------------
-# VPC (retained for LiveKit VM; NAT removed since LiveKit has a public IP)
-# ---------------------------------------------------------------------------
-
-resource "google_compute_network" "vpc" {
-  name                    = "kodama-${var.env}"
-  auto_create_subnetworks = false
-  depends_on              = [google_project_service.apis]
-}
-
-resource "google_compute_subnetwork" "subnet" {
-  name          = "kodama-${var.env}"
-  region        = var.region
-  network       = google_compute_network.vpc.id
-  ip_cidr_range = "10.10.0.0/24"
-
-  private_ip_google_access = true
 }
 
 # ---------------------------------------------------------------------------
@@ -318,137 +300,6 @@ resource "google_storage_bucket_iam_member" "ga_tfstate_admin" {
 }
 
 # ---------------------------------------------------------------------------
-# LiveKit GCE VM
-# ---------------------------------------------------------------------------
-
-resource "google_compute_address" "livekit" {
-  name         = "kodama-${var.env}-livekit"
-  region       = var.region
-  address_type = "EXTERNAL"
-  depends_on   = [google_project_service.apis]
-}
-
-resource "google_service_account" "livekit" {
-  account_id   = "kodama-livekit-${var.env}"
-  display_name = "Kodama LiveKit VM SA (${var.env})"
-}
-
-# Grant the LiveKit VM SA access to the livekit API secret.
-resource "google_secret_manager_secret_iam_member" "livekit_secret_access" {
-  secret_id = google_secret_manager_secret.secrets["kodama-livekit-secret"].secret_id
-  role      = "roles/secretmanager.secretAccessor"
-  member    = "serviceAccount:${google_service_account.livekit.email}"
-}
-
-# TCP 80 + 443 for WebSocket signalling and ACME HTTP-01 challenge.
-resource "google_compute_firewall" "livekit_signaling" {
-  name    = "kodama-${var.env}-livekit-signaling"
-  network = google_compute_network.vpc.name
-
-  allow {
-    protocol = "tcp"
-    ports    = ["80", "443"]
-  }
-
-  source_ranges = ["0.0.0.0/0"]
-  target_tags   = ["kodama-livekit"]
-}
-
-# UDP 50000-50200 for WebRTC media — must go direct to the VM (no LB).
-resource "google_compute_firewall" "livekit_media" {
-  name    = "kodama-${var.env}-livekit-media"
-  network = google_compute_network.vpc.name
-
-  allow {
-    protocol = "udp"
-    ports    = ["50000-50200"]
-  }
-
-  source_ranges = ["0.0.0.0/0"]
-  target_tags   = ["kodama-livekit"]
-}
-
-resource "google_compute_instance" "livekit" {
-  name         = "kodama-${var.env}-livekit"
-  machine_type = "e2-standard-2"
-  zone         = "${var.region}-b"
-
-  tags = ["kodama-livekit"]
-
-  boot_disk {
-    initialize_params {
-      image = "cos-cloud/cos-stable"
-      size  = 20
-    }
-  }
-
-  network_interface {
-    network    = google_compute_network.vpc.id
-    subnetwork = google_compute_subnetwork.subnet.id
-    access_config {
-      nat_ip = google_compute_address.livekit.address
-    }
-  }
-
-  # startup-script runs as root on COS. Uses curl + awk to fetch the LiveKit
-  # API secret from Secret Manager at boot time, then launches the server.
-  metadata = {
-    startup-script = <<-STARTUP
-      #!/bin/bash
-      set -euo pipefail
-
-      # Obtain service-account OAuth token from the GCE metadata server.
-      TOKEN=$(curl -sf \
-        -H "Metadata-Flavor: Google" \
-        "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token" \
-        | awk -F'"' '/"access_token"/{print $4}')
-
-      # Fetch the LiveKit API secret from Secret Manager (base64-encoded payload).
-      API_SECRET=$(curl -sf \
-        -H "Authorization: Bearer $TOKEN" \
-        "https://secretmanager.googleapis.com/v1/projects/${var.project_id}/secrets/kodama-livekit-secret/versions/latest:access" \
-        | awk -F'"' '/"data"/{print $4}' \
-        | base64 -d)
-
-      mkdir -p /etc/livekit/certs
-
-      # Write the LiveKit config. The heredoc delimiter is unquoted so bash
-      # expands $API_SECRET; Terraform has already rendered the other values.
-      cat > /etc/livekit/config.yaml << LKEOF
-      port: 7880
-      rtc:
-        port_range_start: 50000
-        port_range_end: 50200
-        use_external_ip: true
-      keys:
-        ${var.livekit_api_key}: $API_SECRET
-      domain: ${var.livekit_domain}
-      cert_cache: /etc/livekit/certs
-      room:
-        empty_timeout: 300
-        max_participants: 10
-        enable_remote_unmute: true
-      logging:
-        level: info
-      LKEOF
-
-      docker run -d --name livekit --restart always --network host \
-        -v /etc/livekit:/etc/livekit \
-        livekit/livekit-server:latest \
-        --config /etc/livekit/config.yaml
-      STARTUP
-  }
-
-  service_account {
-    email  = google_service_account.livekit.email
-    scopes = ["cloud-platform"]
-  }
-
-  allow_stopping_for_update = true
-  depends_on                = [google_project_service.apis, google_secret_manager_secret_version.initial]
-}
-
-# ---------------------------------------------------------------------------
 # Cloud Run — kodama Go binary
 # ---------------------------------------------------------------------------
 
@@ -514,11 +365,15 @@ resource "google_cloud_run_v2_service" "kodama" {
       }
       env {
         name  = "KODAMA_LIVEKIT__URL"
-        value = "wss://${var.livekit_domain}"
+        value = var.livekit_url
       }
       env {
         name  = "KODAMA_LIVEKIT__PUBLIC_URL"
-        value = "wss://${var.livekit_domain}"
+        value = var.livekit_url
+      }
+      env {
+        name  = "KODAMA_LIVEKIT__API_KEY"
+        value = var.livekit_api_key
       }
       env {
         name  = "KODAMA_MODELS__STT_PROVIDER"
@@ -641,15 +496,6 @@ data "aws_route53_zone" "kodama_house" {
   name = "kodama.house."
 }
 
-# LiveKit: A record pointing to the static GCE IP.
-resource "aws_route53_record" "livekit" {
-  zone_id = data.aws_route53_zone.kodama_house.zone_id
-  name    = var.livekit_domain
-  type    = "A"
-  ttl     = 60
-  records = [google_compute_address.livekit.address]
-}
-
 # Backend: CNAME to the GCP Cloud Run domain mapping endpoint.
 resource "aws_route53_record" "api" {
   zone_id = data.aws_route53_zone.kodama_house.zone_id
@@ -673,14 +519,9 @@ output "backend_url" {
   value       = "https://${var.backend_domain}"
 }
 
-output "livekit_ip" {
-  description = "Static external IP of the LiveKit GCE VM"
-  value       = google_compute_address.livekit.address
-}
-
 output "livekit_url" {
-  description = "Self-hosted LiveKit WebSocket URL"
-  value       = "wss://${var.livekit_domain}"
+  description = "LiveKit Cloud WebSocket URL"
+  value       = var.livekit_url
 }
 
 output "appdata_bucket" {

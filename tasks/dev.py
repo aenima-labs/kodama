@@ -9,7 +9,6 @@ uv run inv dev.shell       # exec a shell into a container
 uv run inv dev.beacon      # (deprecated) mDNS beacon now runs inside the kodama binary
 """
 
-import time
 from pathlib import Path
 
 from invoke import task
@@ -39,32 +38,17 @@ def setup(c):
 
 @task
 def up(c):
-    """Start the local development stack (postgres, livekit, audio, kodama).
+    """Start the local development stack (livekit, audio, kodama).
 
-    Also waits for postgres to be healthy and applies DB migrations.
-    NATS JetStream is embedded inside the kodama container — no separate service needed.
+    The backend uses embedded SQLite — no separate database service needed.
+    NATS JetStream is embedded inside the kodama container.
     Ollama is expected to already be running on the host (see llm.pull).
     """
     check_prerequisites(["docker"])
     header(c, "Starting docker services...")
-    c.run(f"{COMPOSE} up -d --remove-orphans", pty=True)
+    c.run(f"{COMPOSE} up -d --build --remove-orphans", pty=True)
 
-    header(c, "Waiting for postgres to be healthy...")
-    for _ in range(30):
-        result = c.run(
-            f"{COMPOSE} exec -T postgres pg_isready -U kodama -d kodama",
-            warn=True, hide=True,
-        )
-        if result.ok:
-            break
-        time.sleep(2)
-    else:
-        error("Postgres did not become healthy within 60 s")
-
-    header(c, "Running DB migrations...")
-    _run_migrations(c)
-
-    success(c, "Dev stack ready.")
+    success(c, "Dev stack ready. Run 'uv run inv dev.logs' to tail logs.")
 
 
 @task
@@ -78,7 +62,7 @@ def down(c):
 
 @task
 def reset(c):
-    """Wipe postgres and JetStream data volumes and restart with a clean state."""
+    """Wipe data volumes (SQLite DB + NATS) and restart with a clean state."""
     check_prerequisites(["docker"])
     header(c, "Stopping services and removing data volumes...")
     c.run(f"{COMPOSE} down -v", pty=True)
@@ -135,22 +119,4 @@ def beacon(c):
         c.run("go run ./cmd/kodama", pty=True)
 
 
-# ---------------------------------------------------------------------------
-# Internal helpers
-# ---------------------------------------------------------------------------
-
-def _run_migrations(c):
-    """Apply all SQL migrations in backend/db/schema/ against the local DB."""
-    from tasks._config import load_config
-    cfg = load_config()
-    schema_dir = Path(__file__).parent.parent / "backend" / "db" / "schema"
-    if not schema_dir.exists():
-        info(c, f"  No schema dir found at {schema_dir} — skipping migrations")
-        return
-    for sql_file in sorted(schema_dir.glob("*.sql")):
-        info(c, f"  Applying {sql_file.name}...")
-        c.run(
-            f'docker compose -f {COMPOSE_FILE} exec -T postgres '
-            f'psql -U kodama -d kodama -f /dev/stdin < {sql_file}',
-            warn=True,
-        )
+# (SQLite schema is applied automatically by OpenSQLite on first start — no migrations needed)
