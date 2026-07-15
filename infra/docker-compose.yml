@@ -1,12 +1,12 @@
 # Kodama local development stack
 # Usage: uv run inv dev.up
 #
-# 4 services (down from 10):
-#   postgres   — ParadeDB (pgvector + pg_search)
+# 3 services:
 #   livekit    — WebRTC SFU
 #   audio      — merged STT (Whisper) + TTS (Piper or Higgs) sidecar
-#   kodama     — single Go binary (API + agent-worker + pipeline-worker + mDNS beacon + embedded NATS)
+#   kodama     — single Go binary (API + workers + mDNS beacon + embedded NATS + embedded SQLite)
 #
+# SQLite DB is stored in the kodama_data volume (auto-initialised on first start).
 # Ollama runs on the Mac host for GPU access; containers reach it via host.docker.internal:11434.
 
 name: kodama
@@ -53,8 +53,8 @@ services:
   # ---- Kodama single binary (API + workers + beacon + embedded NATS) -------
   kodama:
     build:
-      context: ../backend
-      dockerfile: Dockerfile
+      context: ..         # repo root so COPY config/ /config/ works in the Dockerfile
+      dockerfile: backend/Dockerfile
     ports:
       - "8080:8080"
     environment:

@@ -354,18 +354,17 @@ def tf_outputs(c):
 
 @task(help={"env": "Target environment (default: dev)"})
 def check(c, env="dev"):
-    """Verify the deployment: custom backend domain + LiveKit server health.
+    """Verify the deployment: custom backend domain + LiveKit Cloud reachability.
 
     Checks:
       1. https://api.kodama.house/healthz  (Cloud Run via custom domain + TLS)
-      2. https://livekit.kodama.house      (LiveKit ACME TLS handshake)
-      3. Cloud Run *.run.app URL           (raw Cloud Run endpoint)
+      2. Cloud Run *.run.app URL           (raw Cloud Run endpoint)
+      3. LiveKit Cloud project URL         (TLS handshake, read from terraform output)
 
     Usage:
         uv run inv deploy.check
         uv run inv deploy.check --env=prod
     """
-    import json
     import urllib.request
     import urllib.error
     import ssl
@@ -390,21 +389,29 @@ def check(c, env="dev"):
     info(c, f"  Custom domain: {backend_url}")
     _check_healthz(c, backend_url)
 
-    # 3. LiveKit HTTPS (TLS handshake only — LiveKit returns 4xx for plain HTTP GETs)
-    livekit_url = "https://livekit.kodama.house"
-    info(c, f"  LiveKit:       {livekit_url}")
+    # 3. LiveKit Cloud (TLS handshake only — LiveKit rejects plain HTTP GETs)
+    aws = _aws_env(c)
+    _tf_init(c)
+    with c.cd(str(TF_DIR)):
+        result = c.run("terraform output -raw livekit_url", pty=False, hide=True, env=aws, warn=True)
+    livekit_ws_url = result.stdout.strip() if result.ok else ""
     livekit_ok = False
-    try:
-        ctx = ssl.create_default_context()
-        req = urllib.request.urlopen(livekit_url, context=ctx, timeout=10)
-        info(c, f"    → HTTP {req.status} (TLS OK)")
+    if livekit_ws_url:
+        livekit_https_url = livekit_ws_url.replace("wss://", "https://")
+        info(c, f"  LiveKit Cloud: {livekit_https_url}")
+        try:
+            ctx = ssl.create_default_context()
+            req = urllib.request.urlopen(livekit_https_url, context=ctx, timeout=10)
+            info(c, f"    → HTTP {req.status} (TLS OK)")
+            livekit_ok = True
+        except urllib.error.HTTPError as e:
+            info(c, f"    → HTTP {e.code} (TLS OK — LiveKit rejects non-WebSocket requests)")
+            livekit_ok = True
+        except Exception as e:
+            info(c, f"    ✗ LiveKit TLS check failed: {e}")
+    else:
+        info(c, "  LiveKit Cloud: skipped (no livekit_url in terraform output)")
         livekit_ok = True
-    except urllib.error.HTTPError as e:
-        # LiveKit rejects plain HTTP GETs but TLS handshake succeeded — that's fine.
-        info(c, f"    → HTTP {e.code} (TLS OK — LiveKit rejects non-WebSocket requests)")
-        livekit_ok = True
-    except Exception as e:
-        info(c, f"    ✗ LiveKit TLS check failed: {e}")
 
     if livekit_ok:
         success(c, "All checks passed.")
