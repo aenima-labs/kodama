@@ -1,10 +1,13 @@
 # Litestream configuration for Kodama.
-# The GCS bucket is set via LITESTREAM_GCS_BUCKET environment variable.
+# KODAMA_DATABASE__PATH and LITESTREAM_GCS_BUCKET are always set by Terraform
+# in the GCP deployment (see main.tf), so no default-value fallback is used
+# here — Litestream's env expansion does not support bash-style ${VAR:-default}
+# syntax; it silently mis-resolves it (observed resolving to "/").
 # Litestream replicates WAL frames continuously so the GCS copy is always
 # near-current; recovery is typically sub-second for small databases.
 
 dbs:
-  - path: ${KODAMA_DATABASE__PATH:-/data/kodama.db}
+  - path: ${KODAMA_DATABASE__PATH}
     replicas:
       - type: gcs
         bucket: ${LITESTREAM_GCS_BUCKET}
