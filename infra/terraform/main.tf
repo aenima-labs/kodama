@@ -56,12 +56,13 @@ variable "env" {
 variable "livekit_url" {
   description = "LiveKit Cloud WebSocket URL (e.g. wss://your-project.livekit.cloud)"
   type        = string
-  sensitive   = false
+  default     = "wss://kodama-ts7p7ah6.livekit.cloud"
 }
 
 variable "livekit_api_key" {
   description = "LiveKit Cloud API key ID (non-secret identifier; the secret itself lives in kodama-livekit-secret)"
   type        = string
+  default     = "API6dP3Ug8LNiet"
 }
 
 variable "backend_domain" {
