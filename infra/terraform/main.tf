@@ -91,6 +91,16 @@ variable "service_name_prefix" {
   default     = "kodama"
 }
 
+variable "site_verification_tokens" {
+  description = "Google site-verification TXT record values for the kodama.house apex (one per verified Google account/property)"
+  type        = list(string)
+  default = [
+    "google-site-verification=7_UoG9MTu5gu9wJs7bLPEvQkuutzV3k-UQd4MeYJdfM",
+    "google-site-verification=zsY5mPvHZgqab7e_qMwmIRZW3gnPxBHKG_-tjDK3ttU",
+    "google-site-verification=S6gzB6Iazm7NKA-h4K-gBkrBuiWMRqVxXvRZDsNu01w",
+  ]
+}
+
 # ---------------------------------------------------------------------------
 # APIs
 # ---------------------------------------------------------------------------
@@ -503,6 +513,20 @@ resource "aws_route53_record" "api" {
   type    = "CNAME"
   ttl     = 300
   records = ["ghs.googlehosted.com"]
+}
+
+# Google site-verification TXT records at the domain apex.
+# Verifying ownership of the apex (kodama.house) — rather than the api.*
+# subdomain — is required because api.kodama.house already has a CNAME
+# (DNS forbids TXT + CNAME coexisting at the same name), and apex
+# verification automatically extends to all subdomains, including the
+# Cloud Run domain mapping's ownership check for api.kodama.house.
+resource "aws_route53_record" "site_verification" {
+  zone_id = data.aws_route53_zone.kodama_house.zone_id
+  name    = "kodama.house"
+  type    = "TXT"
+  ttl     = 300
+  records = var.site_verification_tokens
 }
 
 # ---------------------------------------------------------------------------
