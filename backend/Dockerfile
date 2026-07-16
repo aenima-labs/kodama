@@ -15,14 +15,16 @@ COPY backend/ .
 RUN go build -tags sqlite_fts5 -trimpath -o /bin/kodama ./cmd/kodama
 
 # ---- Litestream download stage ----------------------------------------------
+# TARGETARCH is set automatically by buildx to match --platform (e.g. amd64,
+# arm64). Using it directly avoids silently installing the wrong-architecture
+# binary — `curl | tar` succeeds regardless of the binary's actual machine
+# code, so a naive try/fallback can't detect an architecture mismatch.
 FROM alpine:3.20 AS litestream
 RUN apk add --no-cache curl
 ARG LITESTREAM_VERSION=v0.3.13
+ARG TARGETARCH
 RUN curl -fsSL \
-    "https://github.com/benbjohnson/litestream/releases/download/${LITESTREAM_VERSION}/litestream-${LITESTREAM_VERSION}-linux-arm64.tar.gz" \
-    | tar -xz -C /usr/local/bin litestream 2>/dev/null || \
-    curl -fsSL \
-    "https://github.com/benbjohnson/litestream/releases/download/${LITESTREAM_VERSION}/litestream-${LITESTREAM_VERSION}-linux-amd64.tar.gz" \
+    "https://github.com/benbjohnson/litestream/releases/download/${LITESTREAM_VERSION}/litestream-${LITESTREAM_VERSION}-linux-${TARGETARCH}.tar.gz" \
     | tar -xz -C /usr/local/bin litestream
 
 # ---- Runtime image ----------------------------------------------------------
