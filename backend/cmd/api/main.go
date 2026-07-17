@@ -64,18 +64,18 @@ func run(ctx context.Context) error {
 
 	mux := http.NewServeMux()
 
-	// NOTE: paths must not end in "z" — Cloud Run's Google Front End reserves
-	// and intercepts those paths, returning a generic 404 before the request
-	// reaches this container. See https://cloud.google.com/run/docs/known-issues.
-	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
+	// /health(z) and /ready(z): see comment in internal/app/api/api.go —
+	// /health(/ready) is for external checks, /healthz(/readyz) is kept
+	// solely for Cloud Run's internal probes (GFE intercepts "z"-suffixed
+	// paths for external traffic only).
+	healthHandler := func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Write([]byte(`{"status":"ok"}`))
-	})
-
-	mux.HandleFunc("GET /ready", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"status":"ok"}`))
-	})
+	}
+	mux.HandleFunc("GET /health", healthHandler)
+	mux.HandleFunc("GET /healthz", healthHandler)
+	mux.HandleFunc("GET /ready", healthHandler)
+	mux.HandleFunc("GET /readyz", healthHandler)
 
 	// roleFromToken maps a bearer token to a role string ("donor" or "listener").
 	// Returns ("", false) when the token is unknown.
