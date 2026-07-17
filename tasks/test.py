@@ -211,10 +211,10 @@ def _assert_stack_healthy(c):
     """Fail fast if the backend API is not reachable."""
     import urllib.request
     try:
-        urllib.request.urlopen("http://localhost:8080/healthz", timeout=5)
+        urllib.request.urlopen("http://localhost:8080/health", timeout=5)
     except Exception:
         error(
-            "Backend API is not reachable at http://localhost:8080/healthz. "
+            "Backend API is not reachable at http://localhost:8080/health. "
             "Run 'uv run inv dev.up' first."
         )
         raise SystemExit(1)

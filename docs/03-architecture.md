@@ -67,7 +67,8 @@ All four previous binaries (`cmd/api`, `cmd/agent-worker`, `cmd/pipeline-worker`
 
 - Minimal REST server.
 - `POST /v1/sessions` → creates a session row, issues a LiveKit join token for the caller.
-- `GET /healthz`, `GET /readyz`.
+- `GET /health`, `GET /ready` (not `/healthz`/`/readyz` — those paths are
+  reserved and intercepted by Cloud Run's Google Front End).
 
 ### Agent-worker goroutine (`internal/app/agent`)
 

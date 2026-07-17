@@ -22,7 +22,7 @@ env:
   PROJECT_ID: kodama-500509
   REGION: europe-west1
   REGISTRY: europe-west1-docker.pkg.dev/kodama-500509/kodama
-  SERVICE_NAME: kodama
+  SERVICE_NAME: kodama-api
 
 jobs:
   # ---- Terraform: own the infra shell (scaling, SA, volumes, env) ----------
@@ -160,7 +160,10 @@ jobs:
             --region=${{ env.REGION }} \
             --format='value(status.url)')
           echo "Deployed to $URL"
-          STATUS=$(curl -sf "$URL/healthz" | jq -r '.status' 2>/dev/null || echo "error")
+          # NOTE: use /health, not /healthz — Cloud Run's Google Front End
+          # reserves and intercepts paths ending in "z" for internal use,
+          # returning a generic 404 before the request reaches the container.
+          STATUS=$(curl -sf "$URL/health" | jq -r '.status' 2>/dev/null || echo "error")
           if [ "$STATUS" != "ok" ]; then
             echo "Health check failed: $STATUS"
             exit 1

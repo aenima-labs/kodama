@@ -106,10 +106,14 @@ func run(ctx context.Context) error {
 		return pipeline.Run(gCtx, cfg, db, nc, js)
 	})
 
-	g.Go(func() error {
-		slog.Info("starting discovery beacon")
-		return discovery.Run(gCtx, cfg)
-	})
+	// mDNS/Bonjour is for LAN discovery only and is meaningless in a cloud
+	// environment — only run it outside of gcp.
+	if cfg.Env != "gcp" {
+		g.Go(func() error {
+			slog.Info("starting discovery beacon")
+			return discovery.Run(gCtx, cfg)
+		})
+	}
 
 	return g.Wait()
 }

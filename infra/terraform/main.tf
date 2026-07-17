@@ -92,6 +92,12 @@ variable "service_name_prefix" {
   default     = "kodama"
 }
 
+locals {
+  # Dev gets its own subdomain (dev.api.kodama.house); prod keeps the bare
+  # apex-style backend domain (api.kodama.house).
+  backend_domain = var.env == "prod" ? var.backend_domain : "dev.${var.backend_domain}"
+}
+
 variable "site_verification_tokens" {
   description = "Google site-verification TXT record values for the kodama.house apex (one per verified Google account/property)"
   type        = list(string)
@@ -315,7 +321,11 @@ resource "google_storage_bucket_iam_member" "ga_tfstate_admin" {
 # ---------------------------------------------------------------------------
 
 resource "google_cloud_run_v2_service" "kodama" {
-  name                = "${var.service_name_prefix}-${var.env}"
+  # Renamed from "${var.service_name_prefix}-${var.env}" (kodama-dev) after that
+  # service's URL got stuck returning 404 from Google's edge (GFE) indefinitely
+  # following a delete+recreate that reused the same URL hash. A fresh name
+  # guarantees a brand-new, never-before-seen URL hash.
+  name                = "${var.service_name_prefix}-api-${var.env}"
   location            = var.region
   ingress             = "INGRESS_TRAFFIC_ALL"
   deletion_protection = false
@@ -430,7 +440,7 @@ resource "google_cloud_run_v2_service" "kodama" {
 
       startup_probe {
         http_get {
-          path = "/healthz"
+          path = "/health"
         }
         initial_delay_seconds = 5
         failure_threshold     = 12
@@ -439,7 +449,7 @@ resource "google_cloud_run_v2_service" "kodama" {
 
       liveness_probe {
         http_get {
-          path = "/healthz"
+          path = "/health"
         }
         period_seconds = 30
       }
@@ -486,7 +496,7 @@ resource "google_cloud_run_v2_service_iam_member" "public" {
 # managed TLS cert. After apply, add the CNAME to Route53 (done below).
 resource "google_cloud_run_domain_mapping" "api" {
   location = var.region
-  name     = var.backend_domain
+  name     = local.backend_domain
 
   metadata {
     namespace = var.project_id
@@ -510,7 +520,7 @@ data "aws_route53_zone" "kodama_house" {
 # Backend: CNAME to the GCP Cloud Run domain mapping endpoint.
 resource "aws_route53_record" "api" {
   zone_id = data.aws_route53_zone.kodama_house.zone_id
-  name    = var.backend_domain
+  name    = local.backend_domain
   type    = "CNAME"
   ttl     = 300
   records = ["ghs.googlehosted.com"]
@@ -541,7 +551,7 @@ output "cloud_run_url" {
 
 output "backend_url" {
   description = "Custom backend URL served via Cloud Run domain mapping"
-  value       = "https://${var.backend_domain}"
+  value       = "https://${local.backend_domain}"
 }
 
 output "livekit_url" {
