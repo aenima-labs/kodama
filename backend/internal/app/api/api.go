@@ -29,12 +29,16 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 	// Presences list + create routes (M4).
 	registerPresenceRoutes(mux, cfg, presenceRepo)
 
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+	// NOTE: paths must not end in "z" (e.g. /healthz, /readyz) — Cloud Run's
+	// Google Front End reserves and intercepts those paths for its own
+	// internal use, returning a generic 404 before the request ever reaches
+	// this container. See https://cloud.google.com/run/docs/known-issues.
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Write([]byte(`{"status":"ok"}`))
 	})
 
-	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /ready", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Write([]byte(`{"status":"ok"}`))
 	})

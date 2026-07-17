@@ -11,13 +11,13 @@ import (
 	"github.com/aenimalabs/kodama/internal/config"
 )
 
-// TestHealthz verifies the /healthz endpoint returns {"status":"ok"}.
+// TestHealthz verifies the /health endpoint returns {"status":"ok"}.
 func TestHealthz(t *testing.T) {
 	t.Parallel()
 	srv := startTestServer(t)
-	resp, err := http.Get(srv.URL + "/healthz")
+	resp, err := http.Get(srv.URL + "/health")
 	if err != nil {
-		t.Fatalf("GET /healthz: %v", err)
+		t.Fatalf("GET /health: %v", err)
 	}
 	defer resp.Body.Close()
 
@@ -33,13 +33,13 @@ func TestHealthz(t *testing.T) {
 	}
 }
 
-// TestReadyz verifies the /readyz endpoint.
+// TestReadyz verifies the /ready endpoint.
 func TestReadyz(t *testing.T) {
 	t.Parallel()
 	srv := startTestServer(t)
-	resp, err := http.Get(srv.URL + "/readyz")
+	resp, err := http.Get(srv.URL + "/ready")
 	if err != nil {
-		t.Fatalf("GET /readyz: %v", err)
+		t.Fatalf("GET /ready: %v", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -84,7 +84,7 @@ func TestCreateSession_Unauthorized(t *testing.T) {
 }
 
 // startTestServer starts a minimal HTTP test server that exercises only the
-// routes that do not require a real Postgres/NATS connection (healthz, readyz,
+// routes that do not require a real Postgres/NATS connection (health, ready,
 // and the auth-gate of /v1/sessions).
 //
 // It uses the real mux registered by api.Run but with a no-op DB/NATS — the
@@ -111,12 +111,12 @@ func startTestServer(t *testing.T) *httptest.Server {
 
 	mux := http.NewServeMux()
 
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Write([]byte(`{"status":"ok"}`))
 	})
 
-	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET /ready", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Write([]byte(`{"status":"ok"}`))
 	})

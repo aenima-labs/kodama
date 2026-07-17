@@ -264,7 +264,7 @@ def run(c, env="dev", image=""):
     check_prerequisites(["gcloud"])
     if not image:
         image = f"{REGISTRY}/backend:latest"
-    service = f"kodama-{env}"
+    service = f"kodama-api-{env}"
     header(c, f"Deploying {image} to {service}...")
     c.run(
         f"gcloud run deploy {service} "
@@ -332,7 +332,7 @@ def logs(c, env="dev", tail=100):
         uv run inv deploy.logs --env=prod
     """
     check_prerequisites(["gcloud"])
-    service = f"kodama-{env}"
+    service = f"kodama-api-{env}"
     header(c, f"Tailing logs for {service}...")
     c.run(
         f"gcloud beta run services logs tail {service} "
@@ -357,7 +357,7 @@ def check(c, env="dev"):
     """Verify the deployment: custom backend domain + LiveKit Cloud reachability.
 
     Checks:
-      1. https://api.kodama.house/healthz  (Cloud Run via custom domain + TLS)
+      1. Custom backend domain (dev.api.kodama.house / api.kodama.house)
       2. Cloud Run *.run.app URL           (raw Cloud Run endpoint)
       3. LiveKit Cloud project URL         (TLS handshake, read from terraform output)
 
@@ -372,26 +372,30 @@ def check(c, env="dev"):
     check_prerequisites(["gcloud"])
     header(c, f"Checking deployment ({env})...")
 
-    # 1. Raw Cloud Run URL from gcloud
-    service = f"kodama-{env}"
-    result = c.run(
-        f"gcloud run services describe {service} "
-        f"--region={REGION} --project={PROJECT_ID} "
-        f"--format='value(status.url)'",
-        hide=True,
-    )
-    run_url = result.stdout.strip()
-    info(c, f"  Cloud Run URL: {run_url}")
-    _check_healthz(c, run_url)
-
-    # 2. Custom backend domain
-    backend_url = "https://api.kodama.house"
-    info(c, f"  Custom domain: {backend_url}")
-    _check_healthz(c, backend_url)
-
-    # 3. LiveKit Cloud (TLS handshake only — LiveKit rejects plain HTTP GETs)
     aws = _aws_env(c)
     _tf_init(c)
+    with c.cd(str(TF_DIR)):
+        cr_url_result = c.run(
+            "terraform output -raw cloud_run_url", pty=False, hide=True, env=aws, warn=True
+        )
+        backend_url_result = c.run(
+            "terraform output -raw backend_url", pty=False, hide=True, env=aws, warn=True
+        )
+
+    # 1. Raw Cloud Run URL (from Terraform output — the service name changes
+    # across renames, so this avoids hardcoding it here).
+    run_url = cr_url_result.stdout.strip() if cr_url_result.ok else ""
+    info(c, f"  Cloud Run URL: {run_url}")
+    if run_url:
+        _check_healthz(c, run_url)
+
+    # 2. Custom backend domain
+    backend_url = backend_url_result.stdout.strip() if backend_url_result.ok else ""
+    info(c, f"  Custom domain: {backend_url}")
+    if backend_url:
+        _check_healthz(c, backend_url)
+
+    # 3. LiveKit Cloud (TLS handshake only — LiveKit rejects plain HTTP GETs)
     with c.cd(str(TF_DIR)):
         result = c.run("terraform output -raw livekit_url", pty=False, hide=True, env=aws, warn=True)
     livekit_ws_url = result.stdout.strip() if result.ok else ""
@@ -462,12 +466,18 @@ def _tf_init(c):
 
 
 def _check_healthz(c, base_url):
-    """GET {base_url}/healthz and assert {"status":"ok"}. Returns True on success."""
+    """GET {base_url}/health and assert {"status":"ok"}. Returns True on success.
+
+    NOTE: uses /health, not /healthz — Cloud Run's Google Front End reserves
+    and intercepts paths ending in "z" for internal use, returning a generic
+    404 before the request reaches the container. See
+    https://cloud.google.com/run/docs/known-issues.
+    """
     import json
     import urllib.request
     import urllib.error
 
-    url = f"{base_url}/healthz"
+    url = f"{base_url}/health"
     try:
         resp = urllib.request.urlopen(url, timeout=15)
         data = json.loads(resp.read())
@@ -485,7 +495,7 @@ def _check_healthz(c, base_url):
 
 
 def _smoke_test(c, service):
-    """GET /healthz and check {"status":"ok"}."""
+    """GET /health and check {"status":"ok"}."""
     import json
     import time
     import urllib.request
@@ -498,10 +508,10 @@ def _smoke_test(c, service):
                 hide=True,
             )
             url = result.stdout.strip()
-            resp = urllib.request.urlopen(f"{url}/healthz", timeout=10)
+            resp = urllib.request.urlopen(f"{url}/health", timeout=10)
             data = json.loads(resp.read())
             if data.get("status") == "ok":
-                info(c, f"  Health check passed: {url}/healthz")
+                info(c, f"  Health check passed: {url}/health")
                 return
         except Exception as e:
             info(c, f"  Smoke test attempt failed: {e}")

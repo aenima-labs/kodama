@@ -28,13 +28,13 @@ const (
 	listenerToken = "dev-listener-token"
 )
 
-// waitForAPI blocks until /healthz returns 200 or the deadline passes.
+// waitForAPI blocks until /health returns 200 or the deadline passes.
 func waitForAPI(t *testing.T) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	for {
-		resp, err := http.Get(apiBase + "/healthz")
+		resp, err := http.Get(apiBase + "/health")
 		if err == nil && resp.StatusCode == http.StatusOK {
 			resp.Body.Close()
 			return
@@ -53,13 +53,13 @@ func waitForAPI(t *testing.T) {
 // TestIntegration_Healthz verifies the backend is reachable and healthy.
 func TestIntegration_Healthz(t *testing.T) {
 	waitForAPI(t)
-	resp, err := http.Get(apiBase + "/healthz")
+	resp, err := http.Get(apiBase + "/health")
 	if err != nil {
-		t.Fatalf("GET /healthz: %v", err)
+		t.Fatalf("GET /health: %v", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("healthz status = %d, want 200", resp.StatusCode)
+		t.Fatalf("health status = %d, want 200", resp.StatusCode)
 	}
 	var body map[string]string
 	json.NewDecoder(resp.Body).Decode(&body)

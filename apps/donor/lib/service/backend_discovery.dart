@@ -35,7 +35,7 @@ class BackendEndpoints {
 ///
 /// Resolution order:
 ///   1. [manualHost] if provided — skips mDNS and cache.
-///   2. Cached host from SharedPreferences if it still responds to /healthz.
+///   2. Cached host from SharedPreferences if it still responds to /health.
 ///   3. Bonjour/mDNS browse for [_serviceType] (_kodama._tcp).
 ///
 /// Returns null if all approaches fail; the caller should surface a manual
@@ -147,7 +147,7 @@ Future<BackendEndpoints?> _discoverViaMdns(LogSink log) async {
         await _saveHost(host);
         if (!completer.isCompleted) completer.complete(endpoints);
       } else {
-        log('$host did not respond to /healthz — skipping.');
+        log('$host did not respond to /health — skipping.');
       }
     });
 
@@ -182,7 +182,9 @@ String? _extractHost(Service service) {
 
 Future<bool> _isReachable(String apiUrl) async {
   try {
-    final uri = Uri.parse('$apiUrl/healthz');
+    // NOTE: /health, not /healthz — Cloud Run's Google Front End reserves
+    // and intercepts paths ending in "z" for cloud-hosted backends.
+    final uri = Uri.parse('$apiUrl/health');
     final response =
         await http.get(uri).timeout(_healthTimeout);
     return response.statusCode == 200;

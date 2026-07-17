@@ -87,7 +87,7 @@ uv run inv dev.up
 uv run inv corpus.seed
 
 # 5. Verify backend health
-curl http://localhost:8080/healthz  # → {"status":"ok"}
+curl http://localhost:8080/health  # → {"status":"ok"}
 
 # 6. Launch the Flutter app on macOS
 uv run inv mobile.run --device=macos

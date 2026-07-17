@@ -129,8 +129,10 @@ uv run inv deploy.run --env=dev
 Check it's live:
 
 ```bash
-curl https://$(gcloud run services describe kodama-dev --region europe-west1 --format 'value(status.url)')/healthz
+curl https://$(gcloud run services describe kodama-api-dev --region europe-west1 --format 'value(status.url)')/health
 # → {"status":"ok"}
+# NOTE: /health, not /healthz — Cloud Run's Google Front End reserves and
+# intercepts paths ending in "z" for its own internal use.
 ```
 
 ---
