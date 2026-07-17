@@ -29,19 +29,22 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 	// Presences list + create routes (M4).
 	registerPresenceRoutes(mux, cfg, presenceRepo)
 
-	// NOTE: paths must not end in "z" (e.g. /healthz, /readyz) — Cloud Run's
-	// Google Front End reserves and intercepts those paths for its own
-	// internal use, returning a generic 404 before the request ever reaches
-	// this container. See https://cloud.google.com/run/docs/known-issues.
-	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
+	// /health and /ready are for external checks (CI smoke tests, the
+	// mobile app's reachability check, `inv deploy.check`). /healthz and
+	// /readyz are kept too, solely for Cloud Run's own internal
+	// startup/liveness probes (configured in Terraform) — Cloud Run's Google
+	// Front End reserves and intercepts any *externally* routed path ending
+	// in "z", returning a generic 404 before the request ever reaches this
+	// container, but internal probes bypass GFE entirely and are unaffected.
+	// See https://cloud.google.com/run/docs/known-issues.
+	healthHandler := func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Write([]byte(`{"status":"ok"}`))
-	})
-
-	mux.HandleFunc("GET /ready", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"status":"ok"}`))
-	})
+	}
+	mux.HandleFunc("GET /health", healthHandler)
+	mux.HandleFunc("GET /healthz", healthHandler)
+	mux.HandleFunc("GET /ready", healthHandler)
+	mux.HandleFunc("GET /readyz", healthHandler)
 
 	roleFromToken := func(token string) (string, bool) {
 		switch token {

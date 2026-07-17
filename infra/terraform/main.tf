@@ -438,9 +438,16 @@ resource "google_cloud_run_v2_service" "kodama" {
         }
       }
 
+      # NOTE: Cloud Run's own startup/liveness probes are internal-only and
+      # never routed through the Google Front End, so /healthz is fine (and
+      # safer for zero-downtime deploys: it works with both old and new
+      # image revisions, avoiding a chicken-and-egg problem where changing
+      # this path would fail against whatever image is currently running).
+      # /health (not /healthz) is used for all *external* checks, since GFE
+      # reserves and intercepts paths ending in "z" for public traffic.
       startup_probe {
         http_get {
-          path = "/health"
+          path = "/healthz"
         }
         initial_delay_seconds = 5
         failure_threshold     = 12
@@ -449,7 +456,7 @@ resource "google_cloud_run_v2_service" "kodama" {
 
       liveness_probe {
         http_get {
-          path = "/health"
+          path = "/healthz"
         }
         period_seconds = 30
       }
