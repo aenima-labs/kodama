@@ -172,14 +172,60 @@ resource "google_storage_bucket" "media" {
 }
 
 # ---------------------------------------------------------------------------
-# Secret Manager — secrets populated manually / via CI
+# Per-environment value sets.
+#
+# NOTE: these are placeholder secret values only — see the "Secret Manager"
+# section below for why the *actual* secret value is never set by Terraform.
+#
+# Deliberately an explicit lookup table (env -> its own set of values) rather
+# than deriving names by string-suffixing a shared key with var.env
+# (e.g. "kodama-donor-token-${var.env}"). Suffix interpolation silently
+# assumes every per-env value follows the same naming convention forever; a
+# table makes each environment's value set independent and explicit, so dev
+# and prod can diverge in naming, structure, or contents without having to
+# touch every call site that computes a suffix. Extend this map (not string
+# interpolation elsewhere) whenever a new per-env value is needed.
+# ---------------------------------------------------------------------------
+
+locals {
+  environments = {
+    dev = {
+      donor_token_secret_id = "kodama-donor-token-dev"
+    }
+    prod = {
+      donor_token_secret_id = "kodama-donor-token-prod"
+    }
+  }
+
+  # The active environment's value set, resolved once from var.env.
+  env = local.environments[var.env]
+}
+
+# ---------------------------------------------------------------------------
+# Secret Manager
+#
+# IMPORTANT: despite the placeholder text below, CI never rotates these
+# secret *values* — Terraform only creates the secret resource + one
+# placeholder version, then (via ignore_changes below) never touches
+# secret_data again. A human must set the real value exactly once per
+# secret with:
+#   uv run inv deploy.set-secret --name=<secret-id> --value='...'
+# Forgetting this step is why kodama-donor-token sat at the literal string
+# "placeholder-replaced-by-ci" in production for weeks — nothing was ever
+# going to replace it automatically.
 # ---------------------------------------------------------------------------
 
 locals {
   secrets = {
-    "kodama-livekit-secret" = "placeholder-replaced-by-ci"
-    "kodama-donor-token"    = "placeholder-replaced-by-ci"
-    "kodama-listener-token" = "placeholder-replaced-by-ci"
+    "kodama-livekit-secret" = "placeholder-set-via-deploy.set-secret"
+    # Donor token is split per-environment (dev/prod use distinct values, see
+    # local.environments above) so a leaked/rotated dev token can never be
+    # replayed against prod and vice versa. Both entries always exist
+    # regardless of which env this config is applied for — only
+    # google_cloud_run_v2_service.kodama below picks the one for var.env.
+    "kodama-donor-token-dev"  = "placeholder-set-via-deploy.set-secret"
+    "kodama-donor-token-prod" = "placeholder-set-via-deploy.set-secret"
+    "kodama-listener-token"   = "placeholder-set-via-deploy.set-secret"
   }
 }
 
@@ -356,7 +402,7 @@ resource "google_cloud_run_v2_service" "kodama" {
         name = "KODAMA_AUTH__DONOR_TOKEN"
         value_source {
           secret_key_ref {
-            secret  = google_secret_manager_secret.secrets["kodama-donor-token"].secret_id
+            secret  = google_secret_manager_secret.secrets[local.env.donor_token_secret_id].secret_id
             version = "latest"
           }
         }

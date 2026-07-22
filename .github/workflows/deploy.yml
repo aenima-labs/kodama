@@ -151,7 +151,7 @@ jobs:
           image: ${{ needs.build-and-push.outputs.image }}
           secrets: |
             KODAMA_LIVEKIT__API_SECRET=kodama-livekit-secret:latest
-            KODAMA_AUTH__DONOR_TOKEN=kodama-donor-token:latest
+            KODAMA_AUTH__DONOR_TOKEN=kodama-donor-token-dev:latest
             KODAMA_AUTH__LISTENER_TOKEN=kodama-listener-token:latest
 
       - name: Smoke test dev
@@ -198,5 +198,5 @@ jobs:
           image: ${{ needs.build-and-push.outputs.image }}
           secrets: |
             KODAMA_LIVEKIT__API_SECRET=kodama-livekit-secret:latest
-            KODAMA_AUTH__DONOR_TOKEN=kodama-donor-token:latest
+            KODAMA_AUTH__DONOR_TOKEN=kodama-donor-token-prod:latest
             KODAMA_AUTH__LISTENER_TOKEN=kodama-listener-token:latest

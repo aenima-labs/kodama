@@ -102,6 +102,9 @@ type PresenceStore interface {
 	List(ctx context.Context) ([]Presence, error)
 	// Create inserts a new presence row and returns the new UUID.
 	Create(ctx context.Context, displayName, slug string) (presenceID string, err error)
+	// DeleteSlug removes the presence row matching slug. Returns an error
+	// wrapping sql.ErrNoRows (check with errors.Is) if no row matched.
+	DeleteSlug(ctx context.Context, slug string) error
 }
 
 // Presence is a summary of a presence row (used for listing / profile switching).

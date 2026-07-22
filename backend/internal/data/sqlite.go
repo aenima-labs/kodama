@@ -615,6 +615,23 @@ func (r *PresenceRepo) Create(ctx context.Context, displayName, slug string) (st
 	return id, nil
 }
 
+// DeleteSlug removes the presence row matching slug.
+// Returns an error wrapping sql.ErrNoRows if no row matched.
+func (r *PresenceRepo) DeleteSlug(ctx context.Context, slug string) error {
+	res, err := r.d.Exec(ctx, `DELETE FROM presences WHERE slug = ?`, slug)
+	if err != nil {
+		return fmt.Errorf("delete presence: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("delete presence: %w", err)
+	}
+	if n == 0 {
+		return fmt.Errorf("presence slug not found: %s: %w", slug, sql.ErrNoRows)
+	}
+	return nil
+}
+
 // ---- FilesystemMediaStore ---------------------------------------------------
 
 // FilesystemMediaStore implements MediaStore using the local filesystem

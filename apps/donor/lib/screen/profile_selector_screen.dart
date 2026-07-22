@@ -3,6 +3,15 @@ import 'package:flutter/material.dart';
 
 import '../service/presence_service.dart';
 
+/// Derives a URL/slug-safe identifier from a display name (e.g.
+/// "Elias Karvonen" -> "elias-karvonen"), so the donor only has to type a
+/// name in the common case — the Slug field is an optional override.
+String _slugify(String input) {
+  final lower = input.toLowerCase().trim();
+  final replaced = lower.replaceAll(RegExp(r'[^a-z0-9]+'), '-');
+  return replaced.replaceAll(RegExp(r'^-+|-+$'), '');
+}
+
 /// ProfileSelectorScreen lets the donor pick an existing presence profile
 /// or create a new one. Returns the selected/created [PresenceProfile] via
 /// Navigator.pop().
@@ -67,16 +76,36 @@ class _ProfileSelectorScreenState extends State<ProfileSelectorScreen> {
   }
 
   Future<void> _createProfile() async {
-    final slug = _slugController.text.trim();
     final name = _nameController.text.trim();
-    if (slug.isEmpty || name.isEmpty) return;
+    // Slug is optional — derive it from the display name so filling in just
+    // the name is enough (e.g. "Elias Karvonen" -> "elias-karvonen").
+    final typedSlug = _slugController.text.trim();
+    final slug = typedSlug.isNotEmpty ? _slugify(typedSlug) : _slugify(name);
 
+    if (name.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Enter a display name first.')),
+      );
+      return;
+    }
+    if (slug.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not derive a slug from that name — enter one manually.'),
+        ),
+      );
+      return;
+    }
+
+    debugPrint('[presence] Creating profile slug=$slug name=$name…');
     setState(() => _creating = true);
     try {
       final profile =
           await widget.service.create(slug: slug, displayName: name);
+      debugPrint('[presence] Created profile ${profile.slug} (${profile.id}).');
       if (mounted) Navigator.of(context).pop(profile);
     } catch (e) {
+      debugPrint('[presence] Create failed: $e');
       setState(() => _creating = false);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -200,8 +229,8 @@ class _ProfileSelectorScreenState extends State<ProfileSelectorScreen> {
                       child: TextField(
                         controller: _slugController,
                         decoration: const InputDecoration(
-                          labelText: 'Slug',
-                          hintText: 'e.g. donor-elias',
+                          labelText: 'Slug (optional)',
+                          hintText: 'auto-filled from name',
                           isDense: true,
                           border: OutlineInputBorder(),
                         ),

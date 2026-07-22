@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:http/http.dart' as http;
 
 /// PresenceProfile mirrors the Go backend Presence type.
@@ -42,15 +43,22 @@ class PresenceService {
   /// Fetch all presence profiles.
   Future<List<PresenceProfile>> list() async {
     final uri = Uri.parse('$baseUrl/v1/presences');
-    final resp = await http.get(uri, headers: _headers);
-    if (resp.statusCode != 200) {
-      throw Exception('Presence list failed: ${resp.statusCode}');
+    debugPrint('[presence] GET $uri');
+    try {
+      final resp = await http.get(uri, headers: _headers);
+      debugPrint('[presence] GET $uri -> ${resp.statusCode}');
+      if (resp.statusCode != 200) {
+        throw Exception('Presence list failed: ${resp.statusCode} ${resp.body}');
+      }
+      final list = jsonDecode(resp.body) as List<dynamic>;
+      return list
+          .cast<Map<String, dynamic>>()
+          .map(PresenceProfile.fromJson)
+          .toList();
+    } catch (e) {
+      debugPrint('[presence] GET $uri failed: $e');
+      rethrow;
     }
-    final list = jsonDecode(resp.body) as List<dynamic>;
-    return list
-        .cast<Map<String, dynamic>>()
-        .map(PresenceProfile.fromJson)
-        .toList();
   }
 
   /// Create a new presence profile.
@@ -59,15 +67,22 @@ class PresenceService {
     required String displayName,
   }) async {
     final uri = Uri.parse('$baseUrl/v1/presences');
-    final resp = await http.post(
-      uri,
-      headers: _headers,
-      body: jsonEncode({'slug': slug, 'display_name': displayName}),
-    );
-    if (resp.statusCode != 201) {
-      throw Exception('Presence create failed: ${resp.statusCode} ${resp.body}');
+    debugPrint('[presence] POST $uri (slug=$slug, display_name=$displayName)');
+    try {
+      final resp = await http.post(
+        uri,
+        headers: _headers,
+        body: jsonEncode({'slug': slug, 'display_name': displayName}),
+      );
+      debugPrint('[presence] POST $uri -> ${resp.statusCode}');
+      if (resp.statusCode != 201) {
+        throw Exception('Presence create failed: ${resp.statusCode} ${resp.body}');
+      }
+      return PresenceProfile.fromJson(
+          jsonDecode(resp.body) as Map<String, dynamic>);
+    } catch (e) {
+      debugPrint('[presence] POST $uri failed: $e');
+      rethrow;
     }
-    return PresenceProfile.fromJson(
-        jsonDecode(resp.body) as Map<String, dynamic>);
   }
 }

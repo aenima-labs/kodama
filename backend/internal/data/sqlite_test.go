@@ -4,6 +4,8 @@ package data_test
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"testing"
 	"time"
 
@@ -47,6 +49,43 @@ func TestPresenceRepo_CreateAndResolve(t *testing.T) {
 	}
 	if len(presences) != 1 {
 		t.Fatalf("expected 1 presence, got %d", len(presences))
+	}
+}
+
+func TestPresenceRepo_Delete(t *testing.T) {
+	db := openTestDB(t)
+	repo := data.NewPresenceRepo(db)
+	ctx := context.Background()
+
+	if _, err := repo.Create(ctx, "Bob", "bob"); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	if err := repo.DeleteSlug(ctx, "bob"); err != nil {
+		t.Fatalf("DeleteSlug: %v", err)
+	}
+
+	if _, err := repo.ResolveSlug(ctx, "bob"); err == nil {
+		t.Fatal("expected ResolveSlug to fail after delete, got nil error")
+	}
+
+	presences, err := repo.List(ctx)
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(presences) != 0 {
+		t.Fatalf("expected 0 presences after delete, got %d", len(presences))
+	}
+}
+
+func TestPresenceRepo_DeleteMissingSlug(t *testing.T) {
+	db := openTestDB(t)
+	repo := data.NewPresenceRepo(db)
+	ctx := context.Background()
+
+	err := repo.DeleteSlug(ctx, "does-not-exist")
+	if !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("expected sql.ErrNoRows, got %v", err)
 	}
 }
 
