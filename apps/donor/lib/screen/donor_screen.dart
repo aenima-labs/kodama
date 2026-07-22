@@ -4,8 +4,10 @@ import 'dart:developer' as developer;
 import 'dart:io';
 import 'wiki_screen.dart';
 import 'profile_selector_screen.dart';
+import 'backend_selector_screen.dart';
 import '../service/wiki_service.dart';
 import '../service/presence_service.dart';
+import '../service/backend_profile_service.dart';
 
 import 'package:aenima_brand/aenima_brand.dart';
 import 'package:audioplayers/audioplayers.dart';
@@ -59,6 +61,12 @@ class DonorSessionState {
   /// The currently selected presence profile slug.
   final String activePresenceSlug;
 
+  /// The debug-selected backend to connect to (null until the debug store has
+  /// finished its initial async load, at which point it is always set — see
+  /// [DonorNotifier.loadSavedBackend]). Debug builds only; production builds
+  /// always fall through to mDNS discovery regardless of this value's kind.
+  final BackendProfile? selectedBackend;
+
   const DonorSessionState({
     this.donorState = DonorState.idle,
     this.errorMessage,
@@ -67,6 +75,7 @@ class DonorSessionState {
     this.activityLog = const [],
     this.apiUrl,
     this.activePresenceSlug = 'donor-elias',
+    this.selectedBackend,
   });
 
   DonorSessionState copyWith({
@@ -77,6 +86,7 @@ class DonorSessionState {
     List<LogLine>? activityLog,
     String? apiUrl,
     String? activePresenceSlug,
+    BackendProfile? selectedBackend,
   }) =>
       DonorSessionState(
         donorState: donorState ?? this.donorState,
@@ -86,6 +96,7 @@ class DonorSessionState {
         activityLog: activityLog ?? this.activityLog,
         apiUrl: apiUrl ?? this.apiUrl,
         activePresenceSlug: activePresenceSlug ?? this.activePresenceSlug,
+        selectedBackend: selectedBackend ?? this.selectedBackend,
       );
 }
 
@@ -110,10 +121,20 @@ class DonorNotifier extends Notifier<DonorSessionState> {
   /// screen) once the backend has already been found.
   BackendEndpoints? _knownEndpoints;
 
+  final _backendStore = const BackendProfileStore();
+
   static const _maxLogLines = 50;
 
   @override
   DonorSessionState build() => const DonorSessionState();
+
+  /// Loads the debug-persisted backend selection (defaults to "Local
+  /// network"). Called once from the screen's `initState` — debug builds
+  /// only; the value is otherwise ignored by [connect].
+  Future<void> loadSavedBackend() async {
+    final backend = await _backendStore.selected();
+    state = state.copyWith(selectedBackend: backend);
+  }
 
   /// Append a timestamped line to the activity log, mirror it to the dev
   /// console (`flutter run` / DevTools), and preserve the current error.
@@ -147,31 +168,49 @@ class DonorNotifier extends Notifier<DonorSessionState> {
       }
       _log('Microphone permission granted.');
 
-      // Resolve host via Bonjour, cache, or manual override.
-      final overrideHost = (manualHost != null && manualHost.isNotEmpty)
-          ? manualHost
-          : KodamaConfig.manualHostOverride.isNotEmpty
-              ? KodamaConfig.manualHostOverride
-              : null;
+      // A debug-selected fixed backend (e.g. a GCP Cloud Run URL) skips
+      // mDNS/manual-host discovery entirely — see backend_selector_screen.dart.
+      final fixedBackend = state.selectedBackend?.kind == BackendKind.fixed
+          ? state.selectedBackend
+          : null;
 
       BackendEndpoints? endpoints;
-      if (_knownEndpoints != null && overrideHost == null) {
-        endpoints = _knownEndpoints;
-        _log('Reusing already-discovered backend: ${endpoints!.apiUrl}');
+      String bearerToken = KodamaConfig.bearerToken;
+
+      if (fixedBackend != null) {
+        _log('Using debug-selected backend: ${fixedBackend.name} (${fixedBackend.baseUrl})');
+        bearerToken = fixedBackend.effectiveBearerToken;
+        // livekitUrl is unknown ahead of time for hosted backends — the
+        // session response below carries the authoritative LiveKit URL
+        // (e.g. LiveKit Cloud), so this is only a placeholder.
+        endpoints = BackendEndpoints(apiUrl: fixedBackend.baseUrl, livekitUrl: '');
       } else {
-        endpoints = await discoverBackend(manualHost: overrideHost, onLog: _log);
+        // Resolve host via Bonjour, cache, or manual override.
+        final overrideHost = (manualHost != null && manualHost.isNotEmpty)
+            ? manualHost
+            : KodamaConfig.manualHostOverride.isNotEmpty
+                ? KodamaConfig.manualHostOverride
+                : null;
+
+        if (_knownEndpoints != null && overrideHost == null) {
+          endpoints = _knownEndpoints;
+          _log('Reusing already-discovered backend: ${endpoints!.apiUrl}');
+        } else {
+          endpoints = await discoverBackend(manualHost: overrideHost, onLog: _log);
+        }
+
+        if (endpoints == null) {
+          _log('Discovery failed — no backend found.');
+          state = state.copyWith(
+            donorState: DonorState.error,
+            errorMessage: 'Could not find the Kodama server on this network.',
+          );
+          return;
+        }
+        _knownEndpoints = endpoints;
       }
 
-      if (endpoints == null) {
-        _log('Discovery failed — no backend found.');
-        state = state.copyWith(
-          donorState: DonorState.error,
-          errorMessage: 'Could not find the Kodama server on this network.',
-        );
-        return;
-      }
-      _knownEndpoints = endpoints;
-      _log('Backend resolved: api=${endpoints.apiUrl}, livekit=${endpoints.livekitUrl}');
+      _log('Backend resolved: api=${endpoints.apiUrl}');
       state = state.copyWith(apiUrl: endpoints.apiUrl);
 
       state = state.copyWith(donorState: DonorState.connecting);
@@ -180,7 +219,7 @@ class DonorNotifier extends Notifier<DonorSessionState> {
       _log('Creating session…');
       final session = await ApiService.createSession(
         baseUrl: endpoints.apiUrl,
-        bearerToken: KodamaConfig.bearerToken,
+        bearerToken: bearerToken,
         presenceSlug: state.activePresenceSlug,
       );
       _log('Session created: ${session.sessionId}');
@@ -189,10 +228,15 @@ class DonorNotifier extends Notifier<DonorSessionState> {
       _roomListener = _room!.createListener();
       _attachRoomListeners(_roomListener!);
 
-      // Use the discovered LiveKit URL — the server-returned URL is
-      // localhost inside Docker and would be unreachable from a device.
-      _log('Connecting to LiveKit at ${endpoints.livekitUrl}…');
-      await _room!.connect(endpoints.livekitUrl, session.livekitToken);
+      // For a fixed/hosted backend there is no local-network LiveKit
+      // endpoint to discover — use the server-provided URL (e.g. LiveKit
+      // Cloud). For local discovery, the discovered URL is used instead
+      // because Docker returns a localhost URL that's unreachable from a
+      // device.
+      final livekitUrl =
+          fixedBackend != null ? session.livekitUrl : endpoints.livekitUrl;
+      _log('Connecting to LiveKit at $livekitUrl…');
+      await _room!.connect(livekitUrl, session.livekitToken);
       _log('Connected to LiveKit room.');
 
       // If the agent already joined before our listener attached, reflect it.
@@ -254,6 +298,16 @@ class DonorNotifier extends Notifier<DonorSessionState> {
     state = state.copyWith(activePresenceSlug: slug);
   }
 
+  /// Debug-only: switch which backend `connect()` targets, and persist the
+  /// choice so it survives app restarts.
+  Future<void> setBackend(BackendProfile backend) async {
+    await _backendStore.setSelectedId(backend.id);
+    // A newly-selected backend invalidates any previously-discovered
+    // endpoints (they belonged to whichever backend was active before).
+    _knownEndpoints = null;
+    state = state.copyWith(selectedBackend: backend);
+  }
+
   Future<void> disconnect() async {
     _log('Ending session…');
     await _room?.localParticipant?.setMicrophoneEnabled(false);
@@ -262,9 +316,14 @@ class DonorNotifier extends Notifier<DonorSessionState> {
     await _room?.disconnect();
     _room = null;
     await _player.stop();
-    // Keep the activity log and the discovered endpoints so the next Begin can
-    // reconnect quickly and the user can still read what happened.
-    state = DonorSessionState(activityLog: state.activityLog);
+    // Keep the activity log, presence slug, and debug backend selection so
+    // the next Begin can reconnect quickly and the user can still read what
+    // happened.
+    state = DonorSessionState(
+      activityLog: state.activityLog,
+      activePresenceSlug: state.activePresenceSlug,
+      selectedBackend: state.selectedBackend,
+    );
     _log('Session ended. Backend stays discovered for a quick reconnect.');
   }
 
@@ -422,9 +481,35 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
   bool _showLog = true;
 
   @override
+  void initState() {
+    super.initState();
+    if (kDebugMode) {
+      // Load the persisted debug backend selection (defaults to "Local
+      // network"). No-op in release builds, where connect() always uses
+      // mDNS/manual-host discovery regardless of this state.
+      Future.microtask(() => ref.read(donorProvider.notifier).loadSavedBackend());
+    }
+  }
+
+  @override
   void dispose() {
     _hostController.dispose();
     super.dispose();
+  }
+
+  Future<void> _openBackendSelector(BuildContext context) async {
+    final notifier = ref.read(donorProvider.notifier);
+    final selection = await Navigator.of(context).push<BackendSelection>(
+      MaterialPageRoute(builder: (_) => const BackendSelectorScreen()),
+    );
+    if (selection != null) {
+      await notifier.setBackend(selection.backend);
+      notifier.setPresenceSlug(selection.profile.slug);
+    } else {
+      // The user may have only switched to "Local network" (which pops
+      // without a BackendSelection) — re-sync in case the selection changed.
+      await notifier.loadSavedBackend();
+    }
   }
 
   @override
@@ -527,6 +612,12 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
                   notifier.connect(manualHost: _hostController.text.trim());
                 },
                 onDismiss: () => notifier.clearError(),
+              ),
+            if (kDebugMode && sess.donorState == DonorState.idle)
+              _DebugBackendBar(
+                backend: sess.selectedBackend,
+                presenceSlug: sess.activePresenceSlug,
+                onTap: () => _openBackendSelector(context),
               ),
             const SizedBox(height: 24),
             if (sess.donorState == DonorState.idle)
@@ -765,6 +856,61 @@ class _ManualHostEntry extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Debug-only pre-flight control shown above the Begin button: lets the
+/// developer see and change which backend + presence profile will be used
+/// *before* starting the conversation. Compiled out of release builds by the
+/// `kDebugMode` check at the call site.
+class _DebugBackendBar extends StatelessWidget {
+  final BackendProfile? backend;
+  final String presenceSlug;
+  final VoidCallback onTap;
+
+  const _DebugBackendBar({
+    required this.backend,
+    required this.presenceSlug,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.aColors;
+    final backendName = backend?.name ?? 'Local network';
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Material(
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(20),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(20),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: colors.separator),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.dns, size: 14, color: colors.textTertiary),
+                const SizedBox(width: 6),
+                Text(
+                  'Backend: $backendName · Profile: $presenceSlug',
+                  style: context.aText.labelMedium
+                      ?.copyWith(color: colors.textSecondary),
+                ),
+                const SizedBox(width: 4),
+                Icon(Icons.edit, size: 12, color: colors.textTertiary),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

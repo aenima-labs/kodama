@@ -1,7 +1,9 @@
 package api
 
 import (
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -11,10 +13,19 @@ import (
 	"github.com/aenimalabs/kodama/internal/data"
 )
 
+// hasValidDonorToken reports whether r carries the configured donor bearer token.
+func hasValidDonorToken(r *http.Request, cfg *config.Config) bool {
+	auth := r.Header.Get("Authorization")
+	const prefix = "Bearer "
+	return len(auth) > len(prefix) && auth[:len(prefix)] == prefix &&
+		auth[len(prefix):] == cfg.Auth.DonorToken
+}
+
 // registerPresenceRoutes wires presence (profile) management routes onto the mux.
 // Routes:
-//   GET  /v1/presences           — list all presence profiles
-//   POST /v1/presences           — create a new presence profile
+//   GET    /v1/presences          — list all presence profiles
+//   POST   /v1/presences          — create a new presence profile
+//   DELETE /v1/presences/{slug}   — delete a presence profile
 func registerPresenceRoutes(mux *http.ServeMux, cfg *config.Config, presenceRepo data.PresenceStore) {
 	mux.HandleFunc("GET /v1/presences", func(w http.ResponseWriter, r *http.Request) {
 		list, err := presenceRepo.List(r.Context())
@@ -29,12 +40,34 @@ func registerPresenceRoutes(mux *http.ServeMux, cfg *config.Config, presenceRepo
 		json.NewEncoder(w).Encode(list)
 	})
 
+	mux.HandleFunc("DELETE /v1/presences/{slug}", func(w http.ResponseWriter, r *http.Request) {
+		// Require donor bearer token to delete a profile.
+		if !hasValidDonorToken(r, cfg) {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+
+		slug := r.PathValue("slug")
+		if !isValidSlug(slug) {
+			http.Error(w, "invalid slug", http.StatusBadRequest)
+			return
+		}
+
+		if err := presenceRepo.DeleteSlug(r.Context(), slug); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				http.Error(w, "presence not found", http.StatusNotFound)
+				return
+			}
+			http.Error(w, "delete presence: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+
+		w.WriteHeader(http.StatusNoContent)
+	})
+
 	mux.HandleFunc("POST /v1/presences", func(w http.ResponseWriter, r *http.Request) {
 		// Require donor bearer token to create a profile.
-		auth := r.Header.Get("Authorization")
-		const prefix = "Bearer "
-		if len(auth) <= len(prefix) || auth[:len(prefix)] != prefix ||
-			auth[len(prefix):] != cfg.Auth.DonorToken {
+		if !hasValidDonorToken(r, cfg) {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}

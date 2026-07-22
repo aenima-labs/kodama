@@ -113,13 +113,16 @@ def config_gen(c, host=""):
     cfg = load_config()
     port = cfg.get("http", {}).get("port", 8080)
     lk_port = 7880
+    auth = cfg.get("auth", {})
     _write_config(
         app_dir=MOBILE,
         api_port=port,
         livekit_port=lk_port,
-        bearer_token=cfg.get("auth", {}).get("donor_token", "dev-donor-token"),
+        bearer_token=auth.get("donor_token", "dev-donor-token"),
         dev_listener_id=cfg.get("dev_listener_id", ""),
         manual_host_override=host,
+        gcp_dev_bearer_token=auth.get("gcp_dev_donor_token", ""),
+        gcp_prod_bearer_token=auth.get("gcp_prod_donor_token", ""),
     )
     host_note = f"manualHostOverride={host}" if host else "discovery via mDNS"
     info(c, f"  Written {MOBILE / 'lib' / 'generated' / 'config.dart'} ({host_note})")
@@ -127,7 +130,16 @@ def config_gen(c, host=""):
 
 # ---------------------------------------------------------------------------
 
-def _write_config(app_dir: Path, api_port: int, livekit_port: int, bearer_token: str, dev_listener_id: str, manual_host_override: str = ""):
+def _write_config(
+    app_dir: Path,
+    api_port: int,
+    livekit_port: int,
+    bearer_token: str,
+    dev_listener_id: str,
+    manual_host_override: str = "",
+    gcp_dev_bearer_token: str = "",
+    gcp_prod_bearer_token: str = "",
+):
     gen_dir = app_dir / "lib" / "generated"
     gen_dir.mkdir(parents=True, exist_ok=True)
     dart_file = gen_dir / "config.dart"
@@ -136,11 +148,15 @@ def _write_config(app_dir: Path, api_port: int, livekit_port: int, bearer_token:
     # LAN IPs and localhost get plain http/ws; domain names get https/wss.
     use_tls = "." in manual_host_override and ":" not in manual_host_override
 
+    # NOTE: config.dart is gitignored (never commit — it may carry real GCP
+    # bearer tokens read from the local, gitignored config/secrets.yaml).
     dart_file.write_text(f"""\
-// GENERATED — do not edit by hand.
+// GENERATED — do not edit by hand. Never commit — may contain real secrets.
 // Re-generate with: uv run inv donor.config-gen
 // The host is resolved at runtime via Bonjour/mDNS discovery.
 // manualHostOverride is only set when you pass --host to donor.run or donor.config-gen.
+// gcpDevBearerToken/gcpProdBearerToken come from config/secrets.yaml
+// (auth.gcp_dev_donor_token / auth.gcp_prod_donor_token), which is gitignored.
 
 class KodamaConfig {{
   static const int    apiPort            = {api_port};
@@ -149,5 +165,7 @@ class KodamaConfig {{
   static const String bearerToken        = '{bearer_token}';
   static const String devListenerId      = '{dev_listener_id}';
   static const String manualHostOverride = '{manual_host_override}';
+  static const String gcpDevBearerToken  = '{gcp_dev_bearer_token}';
+  static const String gcpProdBearerToken = '{gcp_prod_bearer_token}';
 }}
 """)
