@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 
+	lksdk "github.com/livekit/server-sdk-go/v2"
 	"golang.org/x/sync/errgroup"
 
 	"github.com/aenimalabs/kodama/internal/config"
@@ -130,8 +131,32 @@ func startVoiceSession(
 		"listener_id", payload.ListenerID,
 	)
 
+	// A session's room holds exactly one remote participant (the donor/listener
+	// client). Once that participant leaves — or the agent itself gets
+	// disconnected from the room for any reason — there is no one left to talk
+	// to, so cancel this session's context to stop the Run loop.
+	// Without this, sessionCtx would stay open on the worker's top-level ctx
+	// (which only ends at process shutdown), leaking a goroutine per session
+	// that keeps firing idle nudges into an empty, abandoned room forever.
+	sessionCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
 	audioCh := make(chan []byte, 8)
 	cb, as := kodamalivekit.NewAgentCallback(audioCh, vadCfg)
+	origOnDisconnected := cb.OnDisconnected
+	cb.OnDisconnected = func() {
+		if origOnDisconnected != nil {
+			origOnDisconnected()
+		}
+		cancel()
+	}
+	origOnParticipantDisconnected := cb.OnParticipantDisconnected
+	cb.OnParticipantDisconnected = func(rp *lksdk.RemoteParticipant) {
+		if origOnParticipantDisconnected != nil {
+			origOnParticipantDisconnected(rp)
+		}
+		cancel()
+	}
 
 	room, err := kodamalivekit.JoinRoom(lkCfg, payload.Room, "agent-"+payload.SessionID[:8], cb)
 	if err != nil {
@@ -162,7 +187,7 @@ func startVoiceSession(
 		},
 	)
 
-	if err := vs.Run(ctx); err != nil {
+	if err := vs.Run(sessionCtx); err != nil {
 		slog.Error("voice session error", "session_id", payload.SessionID, "err", err)
 	}
 }

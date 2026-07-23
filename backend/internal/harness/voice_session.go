@@ -17,7 +17,6 @@ import (
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/internal/harness/provenance"
 	"github.com/aenimalabs/kodama/internal/harness/tools"
-	kodamalivekit "github.com/aenimalabs/kodama/internal/livekit"
 	"github.com/aenimalabs/kodama/internal/model"
 	"github.com/aenimalabs/kodama/internal/queue"
 	"github.com/nats-io/nats.go/jetstream"
@@ -34,6 +33,14 @@ const (
 	// WebRTC SCTP (Pion) and the LiveKit SFU relay both work reliably at ≤15 KB;
 	// raw WAV blobs can be 400–700 KB and are silently dropped above this threshold.
 	ttsChunkSize = 15 * 1024
+
+	// dataPublishTimeout bounds each PublishDataPacket call. The livekit SDK
+	// call has no context/deadline of its own, and on a degraded network path
+	// (e.g. a stalled ICE/SCTP connection) it can block indefinitely. Without
+	// this guard a stuck publish call wedges the whole turn goroutine, so the
+	// deferred "listening" state (and any remaining TTS chunks) never fires and
+	// the client is left stuck showing "speaking" forever.
+	dataPublishTimeout = 5 * time.Second
 )
 
 // VoiceSessionDeps holds the external services for the voice session.
@@ -437,11 +444,8 @@ func (vs *VoiceSession) sendTtsAudio(audioOut []byte) {
 			Topic:   "tts.audio",
 			Payload: payload,
 		}
-		if err := vs.deps.Room.LocalParticipant.PublishDataPacket(
-			ttsPacket,
-			lksdk.WithDataPublishReliable(true),
-		); err != nil {
-			slog.Warn("failed to publish tts chunk",
+		if err := vs.publishDataPacket(ttsPacket); err != nil {
+			slog.Warn("failed to publish tts chunk — aborting remaining chunks",
 				"session", vs.sessionID,
 				"chunk", i, "offset", start, "total", total, "err", err)
 			return
@@ -449,6 +453,26 @@ func (vs *VoiceSession) sendTtsAudio(audioOut []byte) {
 	}
 	slog.Info("tts audio sent to client",
 		"session", vs.sessionID, "wav_bytes", total, "chunks", chunks)
+}
+
+// publishDataPacket wraps Room.LocalParticipant.PublishDataPacket with
+// dataPublishTimeout so a stalled network connection can never block the
+// calling goroutine indefinitely (see dataPublishTimeout for why this
+// matters). The underlying SDK call has no cancellation hook, so on timeout
+// this abandons the in-flight call rather than truly cancelling it — that's
+// an acceptable trade-off since the alternative is wedging the whole turn
+// (and the client's UI state) forever.
+func (vs *VoiceSession) publishDataPacket(pck lksdk.DataPacket) error {
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- vs.deps.Room.LocalParticipant.PublishDataPacket(pck, lksdk.WithDataPublishReliable(true))
+	}()
+	select {
+	case err := <-errCh:
+		return err
+	case <-time.After(dataPublishTimeout):
+		return fmt.Errorf("publish data packet: timed out after %s", dataPublishTimeout)
+	}
 }
 
 // saveAndPublishEmbed saves a turn to the DB and publishes an embed job.
@@ -528,19 +552,27 @@ Transcription: `
 	return !strings.HasPrefix(reply, "silent")
 }
 
+// publishJSON marshals v and publishes it as a reliable data-channel message,
+// bounded by dataPublishTimeout so a stalled connection can't hang the caller.
+func (vs *VoiceSession) publishJSON(v any) {
+	payload, _ := json.Marshal(v)
+	if err := vs.publishDataPacket(lksdk.UserData(payload)); err != nil {
+		slog.Warn("failed to publish data message", "session", vs.sessionID, "err", err)
+	}
+}
+
 func (vs *VoiceSession) publishAgentState(state string) {
-	payload, _ := json.Marshal(map[string]string{
+	vs.publishJSON(map[string]string{
 		"type":  "agent.state",
 		"state": state,
 	})
-	kodamalivekit.PublishDataMessage(vs.deps.Room, payload)
 }
 
 // publishMetrics emits a single "agent.metrics" data-channel message carrying
 // per-stage latency in milliseconds.  The Flutter app displays this in the
 // activity log so latency is observable without server-side tooling.
 func (vs *VoiceSession) publishMetrics(sttMs, llmTTFTMs, llmTotalMs, ttsMs, sendMs, totalMs int64) {
-	payload, _ := json.Marshal(map[string]any{
+	vs.publishJSON(map[string]any{
 		"type":          "agent.metrics",
 		"stt_ms":        sttMs,
 		"llm_ttft_ms":   llmTTFTMs,
@@ -549,28 +581,25 @@ func (vs *VoiceSession) publishMetrics(sttMs, llmTTFTMs, llmTotalMs, ttsMs, send
 		"send_ms":       sendMs,
 		"total_ms":      totalMs,
 	})
-	kodamalivekit.PublishDataMessage(vs.deps.Room, payload)
 }
 
 // publishAgentError sends a transient error notification to the client.
 // The state machine is not changed — the deferred "listening" handles reset.
 func (vs *VoiceSession) publishAgentError(msg string) {
-	payload, _ := json.Marshal(map[string]string{
+	vs.publishJSON(map[string]string{
 		"type":    "agent.error",
 		"message": msg,
 	})
-	kodamalivekit.PublishDataMessage(vs.deps.Room, payload)
 }
 
 func (vs *VoiceSession) sendRevealCard(args map[string]any) {
 	path, _ := args["path"].(string)
 	caption, _ := args["caption"].(string)
-	payload, _ := json.Marshal(map[string]string{
+	vs.publishJSON(map[string]string{
 		"type":    "reveal.transcript_clip",
 		"path":    path,
 		"caption": caption,
 	})
-	kodamalivekit.PublishDataMessage(vs.deps.Room, payload)
 }
 
 func cleanText(s string) string {
