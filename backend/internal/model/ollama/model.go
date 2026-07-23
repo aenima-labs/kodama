@@ -23,10 +23,11 @@ import (
 // It works with Ollama (no API key) and OpenAI (set APIKey) since both use the
 // same wire format.
 type Model struct {
-	baseURL    string
-	modelName  string
-	apiKey     string // optional; set for OpenAI and other authenticated endpoints
-	httpClient *http.Client
+	baseURL     string
+	modelName   string
+	apiKey      string  // optional; set for OpenAI and other authenticated endpoints
+	temperature float64 // 0 = provider default; set via SetTemperature
+	httpClient  *http.Client
 }
 
 // New creates a new Ollama (or OpenAI-compatible) model.
@@ -55,6 +56,10 @@ func NewWithAPIKey(baseURL, modelName, apiKey string, timeoutMS int) *Model {
 
 func (m *Model) Name() string { return m.modelName }
 
+// SetTemperature sets the sampling temperature sent with each request.
+// A value of 0 means "omit the field and let the provider use its default".
+func (m *Model) SetTemperature(t float64) { m.temperature = t }
+
 // GenerateContent calls the Ollama /v1/chat/completions endpoint and returns
 // adk-go LLMResponse events. stream=false for now (streaming can be added later).
 func (m *Model) GenerateContent(ctx context.Context, req *adkmodel.LLMRequest, stream bool) iter.Seq2[*adkmodel.LLMResponse, error] {
@@ -74,6 +79,9 @@ func (m *Model) GenerateContent(ctx context.Context, req *adkmodel.LLMRequest, s
 		}
 		if len(tools) > 0 {
 			body["tools"] = tools
+		}
+		if m.temperature > 0 {
+			body["temperature"] = m.temperature
 		}
 
 		bodyBytes, _ := json.Marshal(body)
@@ -128,11 +136,11 @@ func (m *Model) GenerateContent(ctx context.Context, req *adkmodel.LLMRequest, s
 // ---- OpenAI JSON types -------------------------------------------------------
 
 type openAIMessage struct {
-	Role       string         `json:"role"`
-	Content    string         `json:"content,omitempty"`
+	Role       string           `json:"role"`
+	Content    string           `json:"content,omitempty"`
 	ToolCalls  []openAIToolCall `json:"tool_calls,omitempty"`
-	ToolCallID string         `json:"tool_call_id,omitempty"`
-	Name       string         `json:"name,omitempty"`
+	ToolCallID string           `json:"tool_call_id,omitempty"`
+	Name       string           `json:"name,omitempty"`
 }
 
 type openAIToolCall struct {
@@ -155,8 +163,8 @@ type openAIChoice struct {
 }
 
 type openAITool struct {
-	Type     string             `json:"type"`
-	Function openAIFunctionDef  `json:"function"`
+	Type     string            `json:"type"`
+	Function openAIFunctionDef `json:"function"`
 }
 
 type openAIFunctionDef struct {

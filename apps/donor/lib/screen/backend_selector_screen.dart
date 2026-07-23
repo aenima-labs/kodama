@@ -114,13 +114,16 @@ class _BackendSelectorScreenState extends State<BackendSelectorScreen> {
           ),
         ),
         actions: [
-          TextButton(
+          AButton(
+            label: 'Cancel',
+            size: AButtonSize.small,
+            variant: AButtonVariant.ghost,
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
           ),
-          TextButton(
+          AButton(
+            label: 'Save',
+            size: AButtonSize.small,
             onPressed: () => Navigator.of(ctx).pop(controller.text.trim()),
-            child: const Text('Save'),
           ),
         ],
       ),
@@ -204,13 +207,16 @@ class _BackendSelectorScreenState extends State<BackendSelectorScreen> {
             '(Cloud Run) or misconfigured. Continue anyway?',
           ),
           actions: [
-            TextButton(
+            AButton(
+              label: 'Cancel',
+              size: AButtonSize.small,
+              variant: AButtonVariant.ghost,
               onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Cancel'),
             ),
-            TextButton(
+            AButton(
+              label: 'Continue',
+              size: AButtonSize.small,
               onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('Continue'),
             ),
           ],
         ),
@@ -232,7 +238,7 @@ class _BackendSelectorScreenState extends State<BackendSelectorScreen> {
         ],
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const ALoadingView(label: 'Loading backends…')
           : Column(
               children: [
                 if (_showAddForm) _buildAddForm(colors),
@@ -345,10 +351,12 @@ class _BackendSelectorScreenState extends State<BackendSelectorScreen> {
               ),
             ),
             const SizedBox(height: 12),
-            ElevatedButton.icon(
+            AButton.icon(
+              icon: Icons.add,
+              label: 'Add backend',
+              size: AButtonSize.medium,
+              expanded: true,
               onPressed: _addCustom,
-              icon: const Icon(Icons.add),
-              label: const Text('Add backend'),
             ),
           ],
         ),

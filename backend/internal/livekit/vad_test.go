@@ -177,6 +177,63 @@ func TestVAD_InsufficientVoicedFramesNoTrigger(t *testing.T) {
 	}
 }
 
+// TestVAD_MaxUtteranceForceFlushes verifies that a speech segment exceeding
+// MaxUtteranceFrames is flushed even without trailing silence — the safety
+// valve against an utterance growing unbounded (e.g. sustained background
+// noise keeps `voiced` true and EndSilenceFrames never fires).
+func TestVAD_MaxUtteranceForceFlushes(t *testing.T) {
+	t.Parallel()
+	ch := make(chan []byte, 10)
+	a := newTestAudioSession(t, ch)
+	a.cfg.MaxUtteranceFrames = 10
+
+	// StartFrames=3 loud frames to trigger speech start.
+	for i := 0; i < 3; i++ {
+		a.processFrame(loudFrame())
+	}
+	// Keep talking well past MaxUtteranceFrames without ever going silent.
+	for i := 0; i < 20; i++ {
+		a.processFrame(loudFrame())
+	}
+
+	select {
+	case wav := <-ch:
+		if string(wav[:4]) != "RIFF" {
+			t.Errorf("expected RIFF header, got %q", string(wav[:4]))
+		}
+	default:
+		t.Fatal("expected a force-flushed utterance once MaxUtteranceFrames was exceeded")
+	}
+
+	// VAD state must have reset to idle so a new utterance can start.
+	if a.state != vadIdle {
+		t.Errorf("expected state to reset to vadIdle after force-flush, got %v", a.state)
+	}
+}
+
+// TestVAD_MaxUtteranceDisabledWhenZero verifies that MaxUtteranceFrames=0
+// (the "disabled" sentinel) never force-flushes, even for a very long
+// sustained utterance.
+func TestVAD_MaxUtteranceDisabledWhenZero(t *testing.T) {
+	t.Parallel()
+	ch := make(chan []byte, 10)
+	a := newTestAudioSession(t, ch)
+	a.cfg.MaxUtteranceFrames = 0
+
+	for i := 0; i < 3; i++ {
+		a.processFrame(loudFrame())
+	}
+	for i := 0; i < 500; i++ {
+		a.processFrame(loudFrame())
+	}
+
+	select {
+	case <-ch:
+		t.Fatal("expected no flush while MaxUtteranceFrames is disabled (0)")
+	default:
+	}
+}
+
 // TestRMSInt16 verifies the energy estimation helper directly.
 func TestRMSInt16(t *testing.T) {
 	t.Parallel()

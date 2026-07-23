@@ -131,28 +131,19 @@ class _ProfileSelectorScreenState extends State<ProfileSelectorScreen> {
         ],
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const ALoadingView(label: 'Loading profiles…')
           : _error != null
               ? _buildError(colors)
               : _buildContent(colors),
     );
   }
 
-  Widget _buildError(AenimaColors colors) => Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.error_outline, color: colors.error, size: 48),
-            const SizedBox(height: 12),
-            Text(_error!, style: TextStyle(color: colors.error)),
-            const SizedBox(height: 16),
-            ElevatedButton.icon(
-              onPressed: _load,
-              icon: const Icon(Icons.refresh),
-              label: const Text('Retry'),
-            ),
-          ],
-        ),
+  Widget _buildError(AenimaColors colors) => AEmptyState(
+        icon: Icons.error_outline,
+        message: _error!,
+        isError: true,
+        actionLabel: 'Retry',
+        onAction: _load,
       );
 
   Widget _buildContent(AenimaColors colors) => Column(
@@ -190,11 +181,9 @@ class _ProfileSelectorScreenState extends State<ProfileSelectorScreen> {
             )
           else
             Expanded(
-              child: Center(
-                child: Text(
-                  'No profiles yet — create one below.',
-                  style: TextStyle(color: colors.textTertiary),
-                ),
+              child: AEmptyState(
+                icon: Icons.person_outline,
+                message: 'No profiles yet — create one below.',
               ),
             ),
 
@@ -239,16 +228,13 @@ class _ProfileSelectorScreenState extends State<ProfileSelectorScreen> {
                   ],
                 ),
                 const SizedBox(height: 12),
-                ElevatedButton.icon(
-                  onPressed: _creating ? null : _createProfile,
-                  icon: _creating
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Icon(Icons.person_add),
-                  label:
-                      Text(_creating ? 'Creating…' : 'Create profile'),
+                AButton.icon(
+                  icon: Icons.person_add,
+                  label: _creating ? 'Creating…' : 'Create profile',
+                  size: AButtonSize.medium,
+                  expanded: true,
+                  loading: _creating,
+                  onPressed: _createProfile,
                 ),
               ],
             ),

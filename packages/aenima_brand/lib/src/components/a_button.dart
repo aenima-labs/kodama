@@ -40,7 +40,7 @@ enum AButtonSize {
 ///   onPressed: () => ...,
 /// )
 /// ```
-class AButton extends StatelessWidget {
+class AButton extends StatefulWidget {
   const AButton({
     super.key,
     this.label,
@@ -70,6 +70,38 @@ class AButton extends StatelessWidget {
   final bool loading;
   final VoidCallback? onPressed;
   final bool expanded;
+
+  @override
+  State<AButton> createState() => _AButtonState();
+}
+
+class _AButtonState extends State<AButton> {
+  final WidgetStatesController _statesController = WidgetStatesController();
+
+  @override
+  void initState() {
+    super.initState();
+    _statesController.addListener(() {
+      final pressed = _statesController.value.contains(WidgetState.pressed);
+      if (pressed != _pressed) setState(() => _pressed = pressed);
+    });
+  }
+
+  bool _pressed = false;
+
+  @override
+  void dispose() {
+    _statesController.dispose();
+    super.dispose();
+  }
+
+  String? get label => widget.label;
+  IconData? get icon => widget.icon;
+  AButtonVariant get variant => widget.variant;
+  AButtonSize get size => widget.size;
+  bool get loading => widget.loading;
+  VoidCallback? get onPressed => widget.onPressed;
+  bool get expanded => widget.expanded;
 
   double get _height => switch (size) {
         AButtonSize.small => 32,
@@ -187,8 +219,14 @@ class AButton extends StatelessWidget {
 
     Widget button = TextButton(
       onPressed: enabled ? onPressed : null,
+      statesController: _statesController,
       style: style,
-      child: child,
+      child: AnimatedScale(
+        scale: (_pressed && enabled) ? 0.94 : 1.0,
+        duration: const Duration(milliseconds: 100),
+        curve: Curves.easeOut,
+        child: child,
+      ),
     );
 
     if (glowBoxDecoration != null) {

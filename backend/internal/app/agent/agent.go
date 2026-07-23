@@ -14,7 +14,6 @@ import (
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/internal/harness"
 	kodamalivekit "github.com/aenimalabs/kodama/internal/livekit"
-	"github.com/aenimalabs/kodama/internal/model"
 	"github.com/aenimalabs/kodama/internal/model/provider"
 	"github.com/aenimalabs/kodama/internal/wiki"
 	"github.com/nats-io/nats.go"
@@ -59,27 +58,29 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, js
 		APISecret: cfg.LK.APISecret,
 	}
 
-	sttClient, err := provider.BuildSTT(cfg)
-	if err != nil {
+	// Fail fast at startup if the deployment-default providers are
+	// misconfigured, even though STT/TTS/LLM are actually (re)built per
+	// session below so that a session's model_settings overrides take effect.
+	if _, err := provider.BuildSTT(cfg, provider.ModelSettings{}); err != nil {
 		return fmt.Errorf("agent: build STT: %w", err)
 	}
-	ttsClient, err := provider.BuildTTS(cfg)
-	if err != nil {
+	if _, err := provider.BuildTTS(cfg, provider.ModelSettings{}); err != nil {
 		return fmt.Errorf("agent: build TTS: %w", err)
 	}
 
 	vadCfg := kodamalivekit.VADConfig{
-		SpeechThreshold:  cfg.VAD.SpeechThreshold,
-		StartFrames:      cfg.VAD.StartFrames,
-		EndSilenceFrames: cfg.VAD.EndSilenceFrames,
-		PreRollFrames:    cfg.VAD.PreRollFrames,
+		SpeechThreshold:    cfg.VAD.SpeechThreshold,
+		StartFrames:        cfg.VAD.StartFrames,
+		EndSilenceFrames:   cfg.VAD.EndSilenceFrames,
+		PreRollFrames:      cfg.VAD.PreRollFrames,
+		MaxUtteranceFrames: cfg.VAD.MaxUtteranceFrames,
 	}
 	if vadCfg.SpeechThreshold == 0 {
 		vadCfg = kodamalivekit.DefaultVADConfig()
 	}
 
 	sub, err := nc.Subscribe("sessions.start", func(msg *nats.Msg) {
-		go startVoiceSession(ctx, msg.Data, sessionHandler, sttClient, ttsClient, lkCfg, js, vadCfg)
+		go startVoiceSession(ctx, msg.Data, sessionHandler, cfg, lkCfg, js, vadCfg)
 	})
 	if err != nil {
 		return err
@@ -102,20 +103,20 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, js
 }
 
 type sessionPayload struct {
-	SessionID    string `json:"session_id"`
-	Room         string `json:"room"`
-	PresenceID   string `json:"presence_id"`
-	PresenceSlug string `json:"presence_slug"`
-	ListenerID   string `json:"listener_id"`
-	Role         string `json:"role"`
+	SessionID     string                 `json:"session_id"`
+	Room          string                 `json:"room"`
+	PresenceID    string                 `json:"presence_id"`
+	PresenceSlug  string                 `json:"presence_slug"`
+	ListenerID    string                 `json:"listener_id"`
+	Role          string                 `json:"role"`
+	ModelSettings provider.ModelSettings `json:"model_settings"`
 }
 
 func startVoiceSession(
 	ctx context.Context,
 	rawMsg []byte,
 	handler *harness.SessionHandler,
-	sttClient model.BatchSttClient,
-	ttsClient model.BatchTtsClient,
+	cfg *config.Config,
 	lkCfg kodamalivekit.RoomConfig,
 	js jetstream.JetStream,
 	vadCfg kodamalivekit.VADConfig,
@@ -129,7 +130,37 @@ func startVoiceSession(
 		"session_id", payload.SessionID,
 		"room", payload.Room,
 		"listener_id", payload.ListenerID,
+		"model_settings", payload.ModelSettings,
 	)
+
+	// Build this session's STT/TTS clients and LLM/runner set from the merged
+	// (deployment defaults + per-session overrides) settings. Building these
+	// is cheap local construction (no network I/O), so doing it per session
+	// rather than once at worker startup is not a meaningful cost.
+	sttClient, err := provider.BuildSTT(cfg, payload.ModelSettings)
+	if err != nil {
+		slog.Error("failed to build STT client for session", "session_id", payload.SessionID, "err", err)
+		return
+	}
+	ttsClient, err := provider.BuildTTS(cfg, payload.ModelSettings)
+	if err != nil {
+		slog.Error("failed to build TTS client for session", "session_id", payload.SessionID, "err", err)
+		return
+	}
+	interviewerRunner, friendRunner, err := handler.RunnersForSettings(payload.ModelSettings)
+	if err != nil {
+		slog.Error("failed to resolve runners for session", "session_id", payload.SessionID, "err", err)
+		return
+	}
+
+	// Layer any per-session VAD overrides onto the deployment-default config.
+	sessionVadCfg := vadCfg
+	if payload.ModelSettings.VADEndSilenceFrames > 0 {
+		sessionVadCfg.EndSilenceFrames = payload.ModelSettings.VADEndSilenceFrames
+	}
+	if payload.ModelSettings.VADSpeechThreshold > 0 {
+		sessionVadCfg.SpeechThreshold = payload.ModelSettings.VADSpeechThreshold
+	}
 
 	// A session's room holds exactly one remote participant (the donor/listener
 	// client). Once that participant leaves — or the agent itself gets
@@ -141,8 +172,11 @@ func startVoiceSession(
 	sessionCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	audioCh := make(chan []byte, 8)
-	cb, as := kodamalivekit.NewAgentCallback(audioCh, vadCfg)
+	// Buffer sized generously above the expected steady-state of "one utterance
+	// in flight" so a slow STT/LLM/TTS turn doesn't cause the VAD to silently
+	// drop the next utterance while the previous one is still being processed.
+	audioCh := make(chan []byte, 16)
+	cb, as := kodamalivekit.NewAgentCallback(audioCh, sessionVadCfg)
 	origOnDisconnected := cb.OnDisconnected
 	cb.OnDisconnected = func() {
 		if origOnDisconnected != nil {
@@ -177,13 +211,15 @@ func startVoiceSession(
 
 	vs := harness.NewVoiceSession(payload.SessionID, payload.PresenceID, payload.ListenerID, role,
 		harness.VoiceSessionDeps{
-			Room:      room,
-			AudioCh:   audioCh,
-			STT:       sttClient,
-			TTS:       ttsClient,
-			Handler:   handler,
-			JS:        js,
-			AudioMute: audioMute,
+			Room:              room,
+			AudioCh:           audioCh,
+			STT:               sttClient,
+			TTS:               ttsClient,
+			Handler:           handler,
+			InterviewerRunner: interviewerRunner,
+			FriendRunner:      friendRunner,
+			JS:                js,
+			AudioMute:         audioMute,
 		},
 	)
 

@@ -13,6 +13,7 @@ import (
 	"google.golang.org/genai"
 
 	adkagent "google.golang.org/adk/agent"
+	adkrunner "google.golang.org/adk/runner"
 
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/internal/harness/provenance"
@@ -45,11 +46,18 @@ const (
 
 // VoiceSessionDeps holds the external services for the voice session.
 type VoiceSessionDeps struct {
-	Room      *lksdk.Room
-	AudioCh   <-chan []byte         // receives WAV frames from the LiveKit data channel / RTP track
-	STT       model.BatchSttClient  // speech-to-text (local whisper or cloud)
-	TTS       model.BatchTtsClient  // text-to-speech (local piper or cloud)
-	Handler   *SessionHandler
+	Room    *lksdk.Room
+	AudioCh <-chan []byte        // receives WAV frames from the LiveKit data channel / RTP track
+	STT     model.BatchSttClient // speech-to-text (local whisper or cloud), already resolved for this session's model settings
+	TTS     model.BatchTtsClient // text-to-speech (local piper or cloud), already resolved for this session's model settings
+	Handler *SessionHandler
+
+	// InterviewerRunner/FriendRunner are the adk-go runners already resolved
+	// for this session's model settings (see SessionHandler.RunnersForSettings),
+	// so the hot turn-processing path never needs to look up/build an LLM.
+	InterviewerRunner *adkrunner.Runner
+	FriendRunner      *adkrunner.Runner
+
 	JS        jetstream.JetStream
 	AudioMute func(bool) // called with true while agent is speaking, false when done
 }
@@ -67,6 +75,15 @@ type VoiceSession struct {
 	presenceID string
 	listenerID string
 	role       string // "donor" or "listener"
+}
+
+// runnerForRole returns the runner resolved for this session's model
+// settings that matches role: "donor" → interviewer, anything else → friend.
+func (vs *VoiceSession) runnerForRole(role string) *adkrunner.Runner {
+	if role == "donor" {
+		return vs.deps.InterviewerRunner
+	}
+	return vs.deps.FriendRunner
 }
 
 // NewVoiceSession creates a VoiceSession.
@@ -173,7 +190,7 @@ func (vs *VoiceSession) runSyntheticTurn(ctx context.Context, prov *provenance.S
 	userContent := genai.NewContentFromText(syntheticInput, genai.RoleUser)
 
 	var replyBuf bytes.Buffer
-	for event, err := range vs.deps.Handler.RunnerForRole(vs.role).Run(agentCtx,
+	for event, err := range vs.runnerForRole(vs.role).Run(agentCtx,
 		"recipient", vs.sessionID+"-"+label,
 		userContent, adkagent.RunConfig{},
 	) {
@@ -200,6 +217,7 @@ func (vs *VoiceSession) runSyntheticTurn(ctx context.Context, prov *provenance.S
 	if speechText == "" {
 		return nil
 	}
+	vs.publishTranscript("agent", replyText)
 
 	vs.publishAgentState("speaking")
 	if vs.deps.AudioMute != nil {
@@ -232,6 +250,7 @@ func (vs *VoiceSession) runSyntheticTurn(ctx context.Context, prov *provenance.S
 // After transcription, a fast LLM classifier decides whether the utterance is:
 //   - "respond": the user is directly addressing Kodama or asking a question.
 //   - "silent": ambient conversation or unrelated speech; Kodama stays quiet.
+//
 // The gate uses a very short system prompt and a single-word expected response to
 // keep latency under ~200 ms. If the gate is ambiguous, we default to responding.
 // On the donor side this gate is skipped (every utterance is addressed to the interviewer).
@@ -257,6 +276,7 @@ func (vs *VoiceSession) processTurn(ctx context.Context, audioFrame []byte, prov
 		return nil
 	}
 	slog.Info("transcribed", "session", vs.sessionID, "text", text, "stt_ms", sttMs)
+	vs.publishTranscript("user", text)
 
 	// 1b. Addressed-vs-ambient gate (listener role only).
 	// The donor is always addressed to the interviewer — skip the gate.
@@ -270,13 +290,17 @@ func (vs *VoiceSession) processTurn(ctx context.Context, audioFrame []byte, prov
 		}
 	}
 
-	// 2. Log listener utterance (embedding=NULL, queued asynchronously)
+	// 2. Log the human's utterance (embedding=NULL, queued asynchronously).
+	// Donor sessions are labeled role="donor"/mode="donation" so the maintainer
+	// writes an accurate raw transcript and the listener-recall tools don't
+	// mistake donor interview turns for listener turns.
+	humanRole, mode := turnRoleAndMode(vs.role)
 	vs.saveAndPublishEmbed(ctx, data.Turn{
 		SessionID:   vs.sessionID,
 		PresenceID:  vs.presenceID,
 		ListenerID:  vs.listenerID,
-		Mode:        "interaction",
-		Role:        "listener",
+		Mode:        mode,
+		Role:        humanRole,
 		ContentText: text,
 	})
 
@@ -294,7 +318,7 @@ func (vs *VoiceSession) processTurn(ctx context.Context, audioFrame []byte, prov
 	var replyBuf bytes.Buffer
 	var llmTTFTMs int64 // time to first text token
 
-	for event, err := range vs.deps.Handler.RunnerForRole(vs.role).Run(agentCtx,
+	for event, err := range vs.runnerForRole(vs.role).Run(agentCtx,
 		"recipient", vs.sessionID,
 		userContent, adkagent.RunConfig{},
 	) {
@@ -348,13 +372,15 @@ func (vs *VoiceSession) processTurn(ctx context.Context, audioFrame []byte, prov
 		"llm_total_ms", llmTotalMs,
 		"reply", replyText[:min(len(replyText), 80)],
 	)
+	vs.publishTranscript("agent", replyText)
 
-	// 5. Log agent reply
+	// 5. Log agent reply (same mode as the human turn above, so a session's
+	// turns are consistently tagged for the transcript writer / recall tools).
 	vs.saveAndPublishEmbed(ctx, data.Turn{
 		SessionID:   vs.sessionID,
 		PresenceID:  vs.presenceID,
 		ListenerID:  vs.listenerID,
-		Mode:        "interaction",
+		Mode:        mode,
 		Role:        "agent",
 		ContentText: replyText,
 	})
@@ -493,12 +519,12 @@ func (vs *VoiceSession) saveAndPublishEmbed(ctx context.Context, t data.Turn) {
 	}
 }
 
-// maybePublishMaintainJob sends a wiki.maintain.session message after session end,
-// but only for listener sessions. Donor sessions do not yet produce wiki content.
+// maybePublishMaintainJob sends a wiki.maintain.session message after session
+// end, for both donor and listener sessions. The maintainer always writes the
+// immutable raw transcript (raw/transcripts/session-<id>.md) for every session,
+// and additionally runs the LLM wiki-page maintainer — for donor sessions this
+// is exactly how their interview turns become the person's wiki content.
 func (vs *VoiceSession) maybePublishMaintainJob(ctx context.Context) {
-	if vs.role == "donor" {
-		return
-	}
 	if vs.deps.JS == nil {
 		return
 	}
@@ -530,7 +556,7 @@ Transcription: `
 	userContent := genai.NewContentFromText(input, genai.RoleUser)
 
 	var replyBuf bytes.Buffer
-	for event, err := range vs.deps.Handler.RunnerForRole("listener").Run(agentCtx,
+	for event, err := range vs.deps.FriendRunner.Run(agentCtx,
 		"classifier", vs.sessionID+"-classify",
 		userContent, adkagent.RunConfig{},
 	) {
@@ -573,13 +599,25 @@ func (vs *VoiceSession) publishAgentState(state string) {
 // activity log so latency is observable without server-side tooling.
 func (vs *VoiceSession) publishMetrics(sttMs, llmTTFTMs, llmTotalMs, ttsMs, sendMs, totalMs int64) {
 	vs.publishJSON(map[string]any{
-		"type":          "agent.metrics",
-		"stt_ms":        sttMs,
-		"llm_ttft_ms":   llmTTFTMs,
-		"llm_total_ms":  llmTotalMs,
-		"tts_ms":        ttsMs,
-		"send_ms":       sendMs,
-		"total_ms":      totalMs,
+		"type":         "agent.metrics",
+		"stt_ms":       sttMs,
+		"llm_ttft_ms":  llmTTFTMs,
+		"llm_total_ms": llmTotalMs,
+		"tts_ms":       ttsMs,
+		"send_ms":      sendMs,
+		"total_ms":     totalMs,
+	})
+}
+
+// publishTranscript sends the plain-text content of a turn to the client so
+// it can render a readable conversation log. role is "user" or "agent".
+// This is purely informational — it does not affect persistence (see
+// saveAndPublishEmbed) and carries the raw (un-sanitized-for-speech) text.
+func (vs *VoiceSession) publishTranscript(role, text string) {
+	vs.publishJSON(map[string]string{
+		"type": "transcript",
+		"role": role,
+		"text": text,
 	})
 }
 
@@ -600,6 +638,23 @@ func (vs *VoiceSession) sendRevealCard(args map[string]any) {
 		"path":    path,
 		"caption": caption,
 	})
+}
+
+// TurnRoleAndMode is the exported form of turnRoleAndMode for testing.
+func TurnRoleAndMode(sessionRole string) (humanRole, mode string) {
+	return turnRoleAndMode(sessionRole)
+}
+
+// turnRoleAndMode maps a session role ("donor" or "listener") to the
+// (role, mode) pair used to persist conversation turns and, downstream, to
+// select the wiki-maintainer prompt and write the raw transcript. Donor
+// sessions must be labeled distinctly from listener sessions — see
+// maybePublishMaintainJob and pipeline.writeTranscript.
+func turnRoleAndMode(sessionRole string) (humanRole, mode string) {
+	if sessionRole == "donor" {
+		return "donor", "donation"
+	}
+	return "listener", "interaction"
 }
 
 func cleanText(s string) string {
@@ -628,6 +683,7 @@ func SanitizeForSpeech(s string) string { return sanitizeForSpeech(s) }
 //  7. Links: [label](url) → label
 //  8. Images: ![alt](url) → alt
 //  9. Horizontal rules: ---, ***, ___ on their own line → removed
+//
 // 10. Trailing/extra whitespace normalised.
 func sanitizeForSpeech(s string) string {
 	// Markdown link/image patterns require multi-step string manipulation.

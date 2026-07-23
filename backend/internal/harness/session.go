@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
@@ -15,6 +16,8 @@ import (
 	"github.com/aenimalabs/kodama/internal/model/provider"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
+
+	adkmodel "google.golang.org/adk/model"
 
 	"google.golang.org/adk/agent/llmagent"
 	adkrunner "google.golang.org/adk/runner"
@@ -40,33 +43,53 @@ type Deps struct {
 	Embedder      *ollamamodel.Embedder
 }
 
+// runnerSet holds one built adk-go runner per Kodama role, all sharing the
+// same underlying LLM (see SessionHandler.RunnersForSettings).
+type runnerSet struct {
+	interviewer *adkrunner.Runner // donor role: Kodama as interviewer
+	friend      *adkrunner.Runner // listener role: Kodama as grounded friend
+}
+
 // SessionHandler processes incoming session-start NATS messages.
 type SessionHandler struct {
-	cfg               *config.Config
-	nc                *nats.Conn
-	js                jetstream.JetStream
-	interviewerRunner *adkrunner.Runner // donor role: Kodama as interviewer
-	friendRunner      *adkrunner.Runner // listener role: Kodama as grounded friend
-	conversations     data.ConversationStore
-	wikiPages         data.WikiPageStore
-	wikiLog           data.WikiLogStore
-	embedder          *ollamamodel.Embedder
+	cfg *config.Config
+	nc  *nats.Conn
+	js  jetstream.JetStream
+
+	// interviewerPrompt/friendPrompt and the *Tools slices are shared across
+	// every runner set — only the underlying LLM differs per session settings.
+	interviewerPrompt string
+	friendPrompt      string
+	interviewerTools  []adktool.Tool
+	friendTools       []adktool.Tool
+
+	// runnerCache holds one runnerSet per distinct LLM selection (keyed by
+	// provider.ModelSettings.LLMKey()), built lazily on first use by a
+	// session with that settings key and reused by later sessions with the
+	// same key. Building a runner set is cheap (no network I/O) but keeping a
+	// cache avoids doing it on every single turn.
+	runnerCache sync.Map // string -> runnerSet
+
+	conversations data.ConversationStore
+	wikiPages     data.WikiPageStore
+	wikiLog       data.WikiLogStore
+	embedder      *ollamamodel.Embedder
 }
 
 // sessionStartMsg is the NATS payload for a sessions.start message.
 type sessionStartMsg struct {
-	SessionID   string `json:"session_id"`
-	Room        string `json:"room"`
-	PresenceID  string `json:"presence_id"`
+	SessionID    string `json:"session_id"`
+	Room         string `json:"room"`
+	PresenceID   string `json:"presence_id"`
 	PresenceSlug string `json:"presence_slug"`
-	ListenerID  string `json:"listener_id"`
+	ListenerID   string `json:"listener_id"`
 }
 
 // NewSessionHandler builds the adk-go runners for both Kodama roles.
 func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 	cfg := deps.Config
 
-	llm, err := provider.BuildLLM(cfg)
+	llm, err := provider.BuildLLM(cfg, provider.ModelSettings{})
 	if err != nil {
 		return nil, fmt.Errorf("session handler: build LLM: %w", err)
 	}
@@ -156,21 +179,60 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 		return nil, fmt.Errorf("building abstain tool: %w", err)
 	}
 
-	// --- Interviewer runner (donor role) ---
+	// --- Interviewer role (donor) ---
 	// Kodama acts as a warm interviewer collecting the donor's story.
-	// The only goal right now is to capture two facts: name and location.
-	// All turns are automatically persisted to conversations — no special tools needed.
-	interviewerPrompt := strings.TrimSpace(interviewerPromptFS)
+	// Turns are automatically persisted to conversations — no write tools needed.
+	// It does get read-only wiki tools so it can recall what this same person
+	// shared in earlier sessions (see prompts/interviewer.md) and avoid asking
+	// the same thing twice. Provenance/cite enforcement is intentionally NOT
+	// applied to this role (see enforceProvenance in voice_session.go) — the
+	// interviewer speaks freely; the wiki here is memory aid, not a fact source
+	// it must ground every claim in.
+	h := &SessionHandler{
+		cfg:               cfg,
+		nc:                deps.NATS,
+		js:                deps.JS,
+		interviewerPrompt: strings.TrimSpace(interviewerPromptFS),
+		friendPrompt:      strings.TrimSpace(friendPromptFS),
+		interviewerTools: []adktool.Tool{
+			wikiSearchTool, wikiReadTool, wikiListTool,
+		},
+		// --- Friend role (listener) ---
+		// Kodama acts as a warm friend who knew the person well.
+		// Speaks ABOUT the donor in third person — never as the donor.
+		friendTools: []adktool.Tool{
+			wikiSearchTool, wikiReadTool, wikiListTool,
+			recallListenerTool, recentTurnsTool,
+			citeTool, abstainTool,
+		},
+		conversations: deps.Conversations,
+		wikiPages:     deps.WikiPages,
+		wikiLog:       deps.WikiLog,
+		embedder:      deps.Embedder,
+	}
 
+	defaultRunners, err := h.buildRunnerSet(llm)
+	if err != nil {
+		return nil, fmt.Errorf("building default runner set: %w", err)
+	}
+	h.runnerCache.Store(provider.ModelSettings{}.LLMKey(), defaultRunners)
+
+	return h, nil
+}
+
+// buildRunnerSet constructs a fresh interviewer + friend adk-go agent/runner
+// pair backed by the given llm. Tool sets and prompts are shared/reused
+// across every runner set — only the LLM differs.
+func (h *SessionHandler) buildRunnerSet(llm adkmodel.LLM) (runnerSet, error) {
 	interviewerAgent, err := llmagent.New(llmagent.Config{
 		Name:        "kodama-interviewer",
-		Description: "Kodama donor interviewer — collects name and location",
+		Description: "Kodama donor interviewer — collects the donor's life story",
 		Model:       llm,
-		Instruction: interviewerPrompt,
-		Tools:       []adktool.Tool{}, // No tools needed; turns auto-persist
+		Instruction: h.interviewerPrompt,
+		Tools:       h.interviewerTools,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("building interviewer agent: %w", err)
+		return runnerSet{}, fmt.Errorf("building interviewer agent: %w", err)
 	}
 
 	interviewerRunner, err := adkrunner.New(adkrunner.Config{
@@ -180,27 +242,18 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 		AutoCreateSession: true,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("building interviewer runner: %w", err)
+		return runnerSet{}, fmt.Errorf("building interviewer runner: %w", err)
 	}
-
-	// --- Friend runner (listener role) ---
-	// Kodama acts as a warm friend who knew the person well.
-	// Speaks ABOUT the donor in third person — never as the donor.
-	friendPrompt := strings.TrimSpace(friendPromptFS)
 
 	friendAgent, err := llmagent.New(llmagent.Config{
 		Name:        "kodama-friend",
 		Description: "Kodama grounded friend — speaks about the donor in third person",
 		Model:       llm,
-		Instruction: friendPrompt,
-		Tools: []adktool.Tool{
-			wikiSearchTool, wikiReadTool, wikiListTool,
-			recallListenerTool, recentTurnsTool,
-			citeTool, abstainTool,
-		},
+		Instruction: h.friendPrompt,
+		Tools:       h.friendTools,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("building friend agent: %w", err)
+		return runnerSet{}, fmt.Errorf("building friend agent: %w", err)
 	}
 
 	friendRunner, err := adkrunner.New(adkrunner.Config{
@@ -210,20 +263,33 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 		AutoCreateSession: true,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("building friend runner: %w", err)
+		return runnerSet{}, fmt.Errorf("building friend runner: %w", err)
 	}
 
-	return &SessionHandler{
-		cfg:               cfg,
-		nc:                deps.NATS,
-		js:                deps.JS,
-		interviewerRunner: interviewerRunner,
-		friendRunner:      friendRunner,
-		conversations:     deps.Conversations,
-		wikiPages:         deps.WikiPages,
-		wikiLog:           deps.WikiLog,
-		embedder:          deps.Embedder,
-	}, nil
+	return runnerSet{interviewer: interviewerRunner, friend: friendRunner}, nil
+}
+
+// RunnersForSettings returns the (interviewer, friend) runner pair for the
+// given per-session model settings, building and caching a new LLM/runner
+// set the first time a given settings key is seen. Pass a zero ModelSettings
+// to get the deployment-default LLM.
+func (h *SessionHandler) RunnersForSettings(o provider.ModelSettings) (interviewer, friend *adkrunner.Runner, err error) {
+	key := o.LLMKey()
+	if cached, ok := h.runnerCache.Load(key); ok {
+		set := cached.(runnerSet)
+		return set.interviewer, set.friend, nil
+	}
+
+	llm, err := provider.BuildLLM(h.cfg, o)
+	if err != nil {
+		return nil, nil, fmt.Errorf("runners for settings: build LLM: %w", err)
+	}
+	set, err := h.buildRunnerSet(llm)
+	if err != nil {
+		return nil, nil, fmt.Errorf("runners for settings: build runner set: %w", err)
+	}
+	h.runnerCache.Store(key, set)
+	return set.interviewer, set.friend, nil
 }
 
 // BuildSessionContext creates a SessionContext for a given session, for injection into tool calls.
@@ -237,13 +303,23 @@ func (h *SessionHandler) BuildSessionContext(presenceID, listenerID string) tool
 	}
 }
 
-// RunnerForRole returns the appropriate adk runner based on the session role.
-// "donor" → interviewer runner; anything else → friend runner (listener default).
+// RunnerForRole returns the appropriate default (deployment-config) adk
+// runner for the given session role. "donor" → interviewer runner; anything
+// else → friend runner (listener default). Prefer RunnersForSettings when a
+// session may have per-session model overrides — VoiceSession resolves and
+// caches those once at session start rather than calling this per turn.
 func (h *SessionHandler) RunnerForRole(role string) *adkrunner.Runner {
-	if role == "donor" {
-		return h.interviewerRunner
+	interviewer, friend, err := h.RunnersForSettings(provider.ModelSettings{})
+	if err != nil {
+		// The default runner set is built and cached in NewSessionHandler, so
+		// this should never actually hit the build path (and thus never fail).
+		slog.Error("RunnerForRole: unexpected error resolving default runners", "err", err)
+		return nil
 	}
-	return h.friendRunner
+	if role == "donor" {
+		return interviewer
+	}
+	return friend
 }
 
 // RunnerForMaintainer creates a separate adk runner for the wiki maintainer agent.
