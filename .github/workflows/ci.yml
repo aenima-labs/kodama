@@ -43,6 +43,18 @@ jobs:
         working-directory: backend
         run: go test -short -race -timeout 120s -count=1 ./...
 
+      # ---- Python (invoke task runner + audio sidecar) -------------------------
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: infra/audio/requirements-test.txt
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
       # ---- Flutter -------------------------------------------------------------
 
       - name: Set up Flutter
@@ -58,6 +70,18 @@ jobs:
       - name: Flutter pub get (listener)
         working-directory: apps/listener
         run: flutter pub get
+
+      # Both apps import a generated lib/generated/config.dart that is
+      # gitignored (it can carry real secrets when generated locally), so a
+      # fresh checkout has no such file and analyze/test would fail with
+      # "Target of URI doesn't exist". Generate it here with safe local
+      # defaults — config/secrets.yaml is absent in CI, which load_config()
+      # tolerates by falling back to the empty-string defaults in base.yaml.
+      - name: Generate donor app config
+        run: uv run inv donor.config-gen
+
+      - name: Generate listener app config
+        run: uv run inv listener.config-gen
 
       - name: Flutter analyze (donor)
         working-directory: apps/donor
@@ -76,13 +100,6 @@ jobs:
         run: flutter test
 
       # ---- Python audio sidecar ------------------------------------------------
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-          cache: "pip"
-          cache-dependency-path: infra/audio/requirements-test.txt
 
       - name: Install Python test deps (models mocked — no heavy downloads)
         working-directory: infra/audio
