@@ -33,7 +33,7 @@ jobs:
 
       - name: Filter changed paths
         id: filter
-        uses: dorny/paths-filter@v3
+        uses: dorny/paths-filter@v4
         with:
           filters: |
             backend:
@@ -109,6 +109,9 @@ jobs:
         uses: astral-sh/setup-uv@v9.0.0
         with:
           enable-cache: true
+          # Matrix jobs run concurrently and would otherwise race to save
+          # a cache under the same key, so scope it per app.
+          cache-suffix: ${{ matrix.app }}
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
