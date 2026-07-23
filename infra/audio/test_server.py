@@ -91,17 +91,34 @@ def piper_client():
     ]:
         sys.modules.setdefault(name, mod)
 
+    # Also patch the model-loading path so the .onnx glob returns a fake file.
+    # server.py eagerly loads the default Piper voice at *both* module-import
+    # time and again on the importlib.reload() below (each full module
+    # execution calls _get_piper_voice once at startup, see the try/except
+    # near the bottom of server.py's Piper setup block). A one-shot
+    # `return_value=iter([...])` gets exhausted by the first execution,
+    # leaving the second (reload) run with an empty iterator and a spurious
+    # FileNotFoundError — use side_effect to hand back a fresh iterator on
+    # every call instead.
+    glob_patcher = patch(
+        "pathlib.Path.glob",
+        side_effect=lambda *_a, **_kw: iter([MagicMock(name="en_US-lessac-medium.onnx")]),
+    )
+    mkdir_patcher = patch("pathlib.Path.mkdir")
+    glob_patcher.start()
+    mkdir_patcher.start()
+
     # Force a fresh import of server.py with TTS_ENGINE=piper.
     with patch.dict("os.environ", {"TTS_ENGINE": "piper", "PIPER_VOICE": "en_US-lessac-medium"}):
         # Remove cached module if present (e.g. from a previous test run).
         sys.modules.pop("server", None)
-        # Also patch the model-loading path so the .onnx glob returns a fake file.
-        with patch("pathlib.Path.glob", return_value=iter([MagicMock(name="en_US-lessac-medium.onnx")])):
-            with patch("pathlib.Path.mkdir"):
-                import server as srv_mod
-                importlib.reload(srv_mod)
+        import server as srv_mod
+        importlib.reload(srv_mod)
 
-    return TestClient(srv_mod.app), srv_mod
+    yield TestClient(srv_mod.app), srv_mod
+
+    glob_patcher.stop()
+    mkdir_patcher.stop()
 
 
 # ---------------------------------------------------------------------------
