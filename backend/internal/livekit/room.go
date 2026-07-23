@@ -66,15 +66,26 @@ type VADConfig struct {
 	StartFrames      int     // consecutive voiced frames to confirm speech start
 	EndSilenceFrames int     // consecutive silent frames to confirm speech end
 	PreRollFrames    int     // frames to prepend before the speech-start trigger
+	// MaxUtteranceFrames caps how long a single utterance can grow before it is
+	// force-flushed to STT, even without trailing silence. This is a safeguard
+	// against a stuck-open utterance (e.g. background noise keeps `voiced` true)
+	// growing unbounded; it does not affect normal turn-taking. 0 disables the cap.
+	MaxUtteranceFrames int
 }
 
 // DefaultVADConfig returns conservative defaults suitable for quiet indoor use.
+//
+// EndSilenceFrames=45 (900 ms) trades a bit of latency for fewer premature
+// cut-offs on natural mid-sentence pauses — see docs/09-latency.md for the
+// tradeoff discussion. MaxUtteranceFrames=1500 (30 s) is a safety cap so a
+// stuck-open utterance can't grow forever.
 func DefaultVADConfig() VADConfig {
 	return VADConfig{
-		SpeechThreshold:  500,
-		StartFrames:      3,
-		EndSilenceFrames: 30,
-		PreRollFrames:    10,
+		SpeechThreshold:    500,
+		StartFrames:        3,
+		EndSilenceFrames:   45,
+		PreRollFrames:      10,
+		MaxUtteranceFrames: 1500,
 	}
 }
 
@@ -194,36 +205,60 @@ func (a *AudioSession) processFrame(pcm16k []int16) {
 			if a.silent >= a.cfg.EndSilenceFrames {
 				// Trim trailing silence before sending to Whisper.
 				trimLen := a.cfg.EndSilenceFrames * audio.FrameSamples16k
-				if trimLen < len(a.speech) {
-					a.speech = a.speech[:len(a.speech)-trimLen]
-				}
-
-				wav := audio.WrapWAV(a.speech)
-				vadDurationMs := time.Since(a.speechStartedAt).Milliseconds()
-				speechFrames := len(a.speech) / audio.FrameSamples16k
-				slog.Info("vad: utterance captured",
-					"frames", speechFrames,
-					"duration_ms", speechFrames*20,
-					"vad_duration_ms", vadDurationMs,
-					"wav_bytes", len(wav),
-				)
-
-				select {
-				case a.audioCh <- wav:
-					slog.Debug("vad: utterance dispatched to STT")
-				default:
-					slog.Warn("vad: audioCh full, dropping utterance")
-				}
-
-				a.speech = nil
-				a.silent = 0
-				a.voiced = 0
-				a.state = vadIdle
+				a.flushUtterance(trimLen, "end_silence")
+				return
 			}
 		} else {
 			a.silent = 0
 		}
+
+		// Safety valve: force-flush an utterance that has grown suspiciously
+		// long (e.g. sustained background noise keeps `voiced` true and the
+		// end-silence condition never fires). Without this the speech buffer
+		// would grow unbounded and the user would never get a reply.
+		if a.cfg.MaxUtteranceFrames > 0 {
+			speechFrames := len(a.speech) / audio.FrameSamples16k
+			if speechFrames >= a.cfg.MaxUtteranceFrames {
+				slog.Warn("vad: max utterance length reached, force-flushing",
+					"frames", speechFrames)
+				a.flushUtterance(0, "max_length")
+			}
+		}
 	}
+}
+
+// flushUtterance trims trailAllowance samples of trailing audio (typically
+// the trailing-silence tail), wraps the buffered speech as WAV, dispatches it
+// to audioCh (non-blocking — a full channel drops the utterance rather than
+// blocking the RTP read loop), and resets VAD state back to idle.
+// Must be called with the lock held.
+func (a *AudioSession) flushUtterance(trailAllowance int, reason string) {
+	if trailAllowance > 0 && trailAllowance < len(a.speech) {
+		a.speech = a.speech[:len(a.speech)-trailAllowance]
+	}
+
+	wav := audio.WrapWAV(a.speech)
+	vadDurationMs := time.Since(a.speechStartedAt).Milliseconds()
+	speechFrames := len(a.speech) / audio.FrameSamples16k
+	slog.Info("vad: utterance captured",
+		"reason", reason,
+		"frames", speechFrames,
+		"duration_ms", speechFrames*20,
+		"vad_duration_ms", vadDurationMs,
+		"wav_bytes", len(wav),
+	)
+
+	select {
+	case a.audioCh <- wav:
+		slog.Debug("vad: utterance dispatched to STT")
+	default:
+		slog.Warn("vad: audioCh full, dropping utterance")
+	}
+
+	a.speech = nil
+	a.silent = 0
+	a.voiced = 0
+	a.state = vadIdle
 }
 
 func (a *AudioSession) consumeTrack(track *webrtc.TrackRemote) {

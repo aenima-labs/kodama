@@ -233,6 +233,8 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
 
             if (sess.agentState == AgentState.idle)
               _ConnectButton(onTap: () => notifier.connect())
+            else if (sess.agentState == AgentState.connecting)
+              const _ConnectButton(onTap: null, loading: true)
             else
               _MicButton(
                 isHeld: _isMicHeld,
@@ -332,16 +334,19 @@ class _RevealCardWidget extends StatelessWidget {
 }
 
 class _ConnectButton extends StatelessWidget {
-  final VoidCallback onTap;
-  const _ConnectButton({required this.onTap});
+  final VoidCallback? onTap;
+  final bool loading;
+  const _ConnectButton({required this.onTap, this.loading = false});
 
   @override
   Widget build(BuildContext context) {
     final colors = context.aColors;
     final effects = context.aEffects;
 
-    return GestureDetector(
+    return APressable(
       onTap: onTap,
+      loading: loading,
+      semanticLabel: 'Connect and begin session',
       child: DecoratedBox(
         decoration: BoxDecoration(
           shape: BoxShape.circle,
@@ -379,9 +384,12 @@ class _MicButton extends StatelessWidget {
     final activeColor = isHeld ? colors.accentMuted : colors.accent;
     final disabledColor = colors.textTertiary;
 
-    return GestureDetector(
-      onLongPressStart: enabled ? (_) => onHoldStart() : null,
-      onLongPressEnd: enabled ? (_) => onHoldEnd() : null,
+    return APressable(
+      enabled: enabled,
+      pressedScale: 1.0, // isHeld grow already provides feedback below.
+      onLongPressStart: (_) => onHoldStart(),
+      onLongPressEnd: (_) => onHoldEnd(),
+      semanticLabel: 'Hold to talk',
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 150),
         width: isHeld ? 140 : 120,

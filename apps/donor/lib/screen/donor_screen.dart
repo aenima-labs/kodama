@@ -2,12 +2,14 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
 import 'dart:io';
-import 'wiki_screen.dart';
+import 'wiki/wiki_hub_screen.dart';
 import 'profile_selector_screen.dart';
 import 'backend_selector_screen.dart';
+import 'model_settings_screen.dart';
 import '../service/wiki_service.dart';
 import '../service/presence_service.dart';
 import '../service/backend_profile_service.dart';
+import '../service/model_settings_service.dart';
 
 import 'package:aenima_brand/aenima_brand.dart';
 import 'package:audioplayers/audioplayers.dart';
@@ -42,6 +44,15 @@ class LogLine {
   const LogLine(this.time, this.message);
 }
 
+/// A single turn of the live conversation transcript, as reported by the
+/// backend over the "transcript" data-channel message.
+class TranscriptLine {
+  final DateTime time;
+  final String role; // "user" or "agent"
+  final String text;
+  const TranscriptLine(this.time, this.role, this.text);
+}
+
 class DonorSessionState {
   final DonorState donorState;
   final String? errorMessage;
@@ -54,6 +65,9 @@ class DonorSessionState {
 
   /// Most recent activity-log lines (capped), newest last.
   final List<LogLine> activityLog;
+
+  /// Live conversation transcript (capped), newest last.
+  final List<TranscriptLine> transcript;
 
   /// The resolved API base URL (set after backend discovery).
   final String? apiUrl;
@@ -73,6 +87,7 @@ class DonorSessionState {
     this.agentJoined = false,
     this.audioPacketsReceived = 0,
     this.activityLog = const [],
+    this.transcript = const [],
     this.apiUrl,
     this.activePresenceSlug = 'donor-elias',
     this.selectedBackend,
@@ -84,6 +99,7 @@ class DonorSessionState {
     bool? agentJoined,
     int? audioPacketsReceived,
     List<LogLine>? activityLog,
+    List<TranscriptLine>? transcript,
     String? apiUrl,
     String? activePresenceSlug,
     BackendProfile? selectedBackend,
@@ -94,6 +110,7 @@ class DonorSessionState {
         agentJoined: agentJoined ?? this.agentJoined,
         audioPacketsReceived: audioPacketsReceived ?? this.audioPacketsReceived,
         activityLog: activityLog ?? this.activityLog,
+        transcript: transcript ?? this.transcript,
         apiUrl: apiUrl ?? this.apiUrl,
         activePresenceSlug: activePresenceSlug ?? this.activePresenceSlug,
         selectedBackend: selectedBackend ?? this.selectedBackend,
@@ -146,6 +163,16 @@ class DonorNotifier extends Notifier<DonorSessionState> {
       next.removeRange(0, next.length - _maxLogLines);
     }
     state = state.copyWith(activityLog: next, errorMessage: state.errorMessage);
+  }
+
+  /// Append a line to the conversation transcript panel (separate from the
+  /// diagnostic activity log below it).
+  void _logTranscript(String role, String text) {
+    final next = [...state.transcript, TranscriptLine(DateTime.now(), role, text)];
+    if (next.length > _maxLogLines) {
+      next.removeRange(0, next.length - _maxLogLines);
+    }
+    state = state.copyWith(transcript: next, errorMessage: state.errorMessage);
   }
 
   Future<void> connect({String? manualHost}) async {
@@ -216,11 +243,20 @@ class DonorNotifier extends Notifier<DonorSessionState> {
       state = state.copyWith(donorState: DonorState.connecting);
       await _configureAudioSession();
 
+      // Debug-only per-session model overrides (STT/Reasoning/TTS/VAD) — see
+      // model_settings_screen.dart. No-op in release builds since the
+      // settings screen is unreachable there and the store defaults to empty.
+      final modelSettings = kDebugMode ? await const ModelSettingsStore().load() : null;
+      if (modelSettings != null && !modelSettings.isEmpty) {
+        _log('Using debug model settings override.');
+      }
+
       _log('Creating session…');
       final session = await ApiService.createSession(
         baseUrl: endpoints.apiUrl,
         bearerToken: bearerToken,
         presenceSlug: state.activePresenceSlug,
+        modelSettings: modelSettings,
       );
       _log('Session created: ${session.sessionId}');
 
@@ -321,6 +357,7 @@ class DonorNotifier extends Notifier<DonorSessionState> {
     // happened.
     state = DonorSessionState(
       activityLog: state.activityLog,
+      transcript: state.transcript,
       activePresenceSlug: state.activePresenceSlug,
       selectedBackend: state.selectedBackend,
     );
@@ -364,6 +401,13 @@ class DonorNotifier extends Notifier<DonorSessionState> {
       final type = json['type'] as String?;
 
       switch (type) {
+        case 'transcript':
+          final role = json['role'] as String? ?? 'agent';
+          final text = json['text'] as String? ?? '';
+          if (text.isNotEmpty) {
+            _log('${role == 'user' ? 'You' : 'Kodama'}: $text');
+            _logTranscript(role, text);
+          }
         case 'agent.state':
           final s = json['state'] as String? ?? 'listening';
           _log('Agent state → $s');
@@ -497,6 +541,34 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
     super.dispose();
   }
 
+  /// Opens the debug model-settings screen. Requires a known API base URL to
+  /// fetch GET /v1/model-options from — either the currently-discovered
+  /// backend, or a fixed debug-selected backend's baseUrl (available even
+  /// before the first connect). Local-network mode with no prior connection
+  /// has no known URL yet; ask the user to connect once first.
+  Future<void> _openModelSettings(BuildContext context, DonorSessionState sess) async {
+    final fixedBaseUrl = sess.selectedBackend?.kind == BackendKind.fixed
+        ? sess.selectedBackend!.baseUrl
+        : null;
+    final baseUrl = sess.apiUrl ?? fixedBaseUrl;
+    if (baseUrl == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Connect once (or pick a fixed backend) before configuring model settings.'),
+        ),
+      );
+      return;
+    }
+    final bearerToken = sess.selectedBackend?.effectiveBearerToken ?? KodamaConfig.bearerToken;
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ModelSettingsScreen(
+          optionsService: ModelOptionsService(baseUrl: baseUrl, bearerToken: bearerToken),
+        ),
+      ),
+    );
+  }
+
   Future<void> _openBackendSelector(BuildContext context) async {
     final notifier = ref.read(donorProvider.notifier);
     final selection = await Navigator.of(context).push<BackendSelection>(
@@ -536,6 +608,14 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
           ),
         ),
         actions: [
+          if (kDebugMode)
+            IconButton(
+              icon: Icon(Icons.tune, color: colors.textTertiary),
+              tooltip: 'Model settings (STT/Reasoning/TTS)',
+              onPressed: sess.donorState != DonorState.idle
+                  ? null
+                  : () => _openModelSettings(context, sess),
+            ),
           if (sess.apiUrl != null) ...[
             IconButton(
               icon: Icon(Icons.switch_account, color: colors.textTertiary),
@@ -560,7 +640,7 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
               icon: Icon(Icons.folder_open, color: colors.textTertiary),
               tooltip: 'Knowledge Base',
               onPressed: () => Navigator.of(context).push(MaterialPageRoute(
-                builder: (_) => WikiScreen(
+                builder: (_) => WikiHubScreen(
                   wikiService: WikiService(
                     baseUrl: sess.apiUrl!,
                     bearerToken: KodamaConfig.bearerToken,
@@ -587,7 +667,7 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
         ],
       ),
       body: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(ASpacing.xl),
         child: Column(
           children: [
             Expanded(
@@ -619,14 +699,19 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
                 presenceSlug: sess.activePresenceSlug,
                 onTap: () => _openBackendSelector(context),
               ),
-            const SizedBox(height: 24),
+            const SizedBox(height: ASpacing.xl),
             if (sess.donorState == DonorState.idle)
               _BeginButton(onTap: () => notifier.connect())
+            else if (sess.donorState == DonorState.discovering ||
+                sess.donorState == DonorState.connecting)
+              _BeginButton(onTap: () {}, loading: true)
             else if (inSession)
               _SessionActiveFooter(
                 state: sess.donorState,
                 agentJoined: sess.agentJoined,
               ),
+            const SizedBox(height: 12),
+            if (sess.transcript.isNotEmpty) _TranscriptPanel(lines: sess.transcript),
             const SizedBox(height: 16),
             if (_showLog) _ActivityLogPanel(lines: sess.activityLog),
           ],
@@ -759,8 +844,9 @@ class _ErrorBanner extends StatelessWidget {
               style: context.aText.bodySmall?.copyWith(color: colors.error),
             ),
           ),
-          GestureDetector(
+          APressable(
             onTap: onDismiss,
+            semanticLabel: 'Dismiss error',
             child: Icon(Icons.close, color: colors.error, size: 16),
           ),
         ],
@@ -807,8 +893,9 @@ class _ManualHostEntry extends StatelessWidget {
                   ),
                 ),
               ),
-              GestureDetector(
+              APressable(
                 onTap: onDismiss,
+                semanticLabel: 'Dismiss',
                 child: Icon(Icons.close, color: colors.textTertiary, size: 16),
               ),
             ],
@@ -837,23 +924,11 @@ class _ManualHostEntry extends StatelessWidget {
             onSubmitted: (_) => onConnect(),
           ),
           const SizedBox(height: 8),
-          SizedBox(
-            width: double.infinity,
-            child: TextButton(
-              onPressed: onConnect,
-              style: TextButton.styleFrom(
-                backgroundColor: colors.accent.withValues(alpha: 0.7),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(6),
-                ),
-              ),
-              child: Text(
-                'Connect',
-                style: context.aText.labelLarge?.copyWith(
-                  color: colors.textOnAccent,
-                ),
-              ),
-            ),
+          AButton(
+            label: 'Connect',
+            size: AButtonSize.medium,
+            expanded: true,
+            onPressed: onConnect,
           ),
         ],
       ),
@@ -883,32 +958,30 @@ class _DebugBackendBar extends StatelessWidget {
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
-      child: Material(
-        color: colors.surface,
-        borderRadius: BorderRadius.circular(20),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(20),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: colors.separator),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.dns, size: 14, color: colors.textTertiary),
-                const SizedBox(width: 6),
-                Text(
-                  'Backend: $backendName · Profile: $presenceSlug',
-                  style: context.aText.labelMedium
-                      ?.copyWith(color: colors.textSecondary),
-                ),
-                const SizedBox(width: 4),
-                Icon(Icons.edit, size: 12, color: colors.textTertiary),
-              ],
-            ),
+      child: APressable(
+        onTap: onTap,
+        pressedScale: 0.97,
+        semanticLabel: 'Change backend and profile',
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          decoration: BoxDecoration(
+            color: colors.surface,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: colors.separator),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.dns, size: 14, color: colors.textTertiary),
+              const SizedBox(width: 6),
+              Text(
+                'Backend: $backendName · Profile: $presenceSlug',
+                style: context.aText.labelMedium
+                    ?.copyWith(color: colors.textSecondary),
+              ),
+              const SizedBox(width: 4),
+              Icon(Icons.edit, size: 12, color: colors.textTertiary),
+            ],
           ),
         ),
       ),
@@ -918,15 +991,18 @@ class _DebugBackendBar extends StatelessWidget {
 
 class _BeginButton extends StatelessWidget {
   final VoidCallback onTap;
-  const _BeginButton({required this.onTap});
+  final bool loading;
+  const _BeginButton({required this.onTap, this.loading = false});
 
   @override
   Widget build(BuildContext context) {
     final colors = context.aColors;
     final effects = context.aEffects;
 
-    return GestureDetector(
+    return APressable(
       onTap: onTap,
+      loading: loading,
+      semanticLabel: 'Begin sharing your story',
       child: DecoratedBox(
         decoration: BoxDecoration(
           shape: BoxShape.circle,
@@ -1087,6 +1163,76 @@ class _StatusChip extends StatelessWidget {
             style: context.aText.labelMedium?.copyWith(color: color),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Scrollable, auto-pinned-to-bottom conversation transcript: what was said,
+/// by whom, as reported by the backend's "transcript" data-channel messages.
+/// This is the human-readable counterpart to the diagnostic activity log below.
+class _TranscriptPanel extends StatelessWidget {
+  final List<TranscriptLine> lines;
+
+  const _TranscriptPanel({required this.lines});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.aColors;
+
+    return Container(
+      height: 180,
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: colors.separator),
+      ),
+      child: ListView.builder(
+        reverse: true,
+        itemCount: lines.length,
+        itemBuilder: (_, i) {
+          final line = lines[lines.length - 1 - i];
+          final isUser = line.role == 'user';
+          return Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Align(
+              alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
+              child: Container(
+                constraints: BoxConstraints(
+                  maxWidth: MediaQuery.of(context).size.width * 0.75,
+                ),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: isUser
+                      ? colors.accent.withValues(alpha: 0.15)
+                      : colors.overlay,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Column(
+                  crossAxisAlignment:
+                      isUser ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      isUser ? 'You' : 'Kodama',
+                      style: context.aText.labelSmall?.copyWith(
+                        color: colors.textTertiary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      line.text,
+                      style: context.aText.bodySmall?.copyWith(
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
       ),
     );
   }

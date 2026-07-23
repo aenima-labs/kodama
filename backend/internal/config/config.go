@@ -172,6 +172,10 @@ type VADConfig struct {
 	// PreRollFrames is the number of frames to include before the speech-start
 	// detection point, preserving audio that predates the VAD trigger.
 	PreRollFrames int `mapstructure:"pre_roll_frames"`
+	// MaxUtteranceFrames caps the length of a single utterance before it is
+	// force-flushed to STT even without trailing silence (safety valve against
+	// an unbounded speech buffer). 20ms per frame → 1500 = 30s. 0 disables it.
+	MaxUtteranceFrames int `mapstructure:"max_utterance_frames"`
 }
 
 // WikiRoot returns the wiki volume root, falling back to /wikis.

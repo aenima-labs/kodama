@@ -71,6 +71,20 @@ class WikiService {
         'Authorization': 'Bearer $bearerToken',
       };
 
+  /// Auth headers needed to fetch protected resources directly (e.g. via
+  /// `Image.network(url, headers: wikiService.authHeaders)`).
+  Map<String, String> get authHeaders => _headers;
+
+  /// Uploaded media is stored under `raw/media/<filename>` (see backend
+  /// `FilesystemMediaStore`), so it's servable through the same `/file`
+  /// endpoint used for wiki/raw text files — no separate media-content
+  /// endpoint is needed.
+  Uri mediaFileUri(MediaItem item) {
+    final path = 'raw/media/${item.filename}';
+    return Uri.parse(
+        '$baseUrl/v1/wikis/$presenceSlug/file?path=${Uri.encodeComponent(path)}');
+  }
+
   /// Fetch the tree of all wiki and raw files for the current presence.
   Future<List<WikiFileEntry>> fetchTree() async {
     final uri = Uri.parse('$baseUrl/v1/wikis/$presenceSlug/tree');

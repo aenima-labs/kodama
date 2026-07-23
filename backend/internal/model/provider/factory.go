@@ -24,8 +24,10 @@ import (
 	adkmodel "google.golang.org/adk/model"
 )
 
-// BuildSTT returns a BatchSttClient for the configured stt_provider.
-func BuildSTT(cfg *config.Config) (model.BatchSttClient, error) {
+// BuildSTT returns a BatchSttClient for the configured stt_provider, with any
+// per-session overrides layered on top of the deployment defaults.
+func BuildSTT(cfg *config.Config, overrides ModelSettings) (model.BatchSttClient, error) {
+	cfg = mergeConfig(cfg, overrides)
 	p := cfg.Models.STTProvider
 	if p == "" {
 		p = "local"
@@ -50,8 +52,10 @@ func BuildSTT(cfg *config.Config) (model.BatchSttClient, error) {
 	}
 }
 
-// BuildTTS returns a BatchTtsClient for the configured tts_provider.
-func BuildTTS(cfg *config.Config) (model.BatchTtsClient, error) {
+// BuildTTS returns a BatchTtsClient for the configured tts_provider, with any
+// per-session overrides layered on top of the deployment defaults.
+func BuildTTS(cfg *config.Config, overrides ModelSettings) (model.BatchTtsClient, error) {
+	cfg = mergeConfig(cfg, overrides)
 	p := cfg.Models.TTSProvider
 	if p == "" {
 		p = "local"
@@ -87,8 +91,11 @@ func BuildTTS(cfg *config.Config) (model.BatchTtsClient, error) {
 	}
 }
 
-// BuildLLM returns an adk-go model.LLM for the configured llm_provider.
-func BuildLLM(cfg *config.Config) (adkmodel.LLM, error) {
+// BuildLLM returns an adk-go model.LLM for the configured llm_provider, with
+// any per-session overrides (provider, model, temperature) layered on top of
+// the deployment defaults.
+func BuildLLM(cfg *config.Config, overrides ModelSettings) (adkmodel.LLM, error) {
+	cfg = mergeConfig(cfg, overrides)
 	p := cfg.Models.LLMProvider
 	if p == "" {
 		p = "local"
@@ -97,7 +104,9 @@ func BuildLLM(cfg *config.Config) (adkmodel.LLM, error) {
 	case "local":
 		slog.Info("provider: using local Ollama for LLM",
 			"base_url", cfg.Ollama.BaseURL, "model", cfg.Ollama.Model)
-		return ollamamodel.New(cfg.Ollama.BaseURL, cfg.Ollama.Model, cfg.Ollama.TimeoutMS), nil
+		m := ollamamodel.New(cfg.Ollama.BaseURL, cfg.Ollama.Model, cfg.Ollama.TimeoutMS)
+		m.SetTemperature(overrides.LLMTemperature)
+		return m, nil
 
 	case "openai":
 		baseURL := cfg.Models.OpenAIBaseURL
@@ -109,7 +118,9 @@ func BuildLLM(cfg *config.Config) (adkmodel.LLM, error) {
 			model = "gpt-4o-mini"
 		}
 		slog.Info("provider: using OpenAI for LLM", "base_url", baseURL, "model", model)
-		return ollamamodel.NewWithAPIKey(baseURL, model, cfg.Models.OpenAIAPIKey, cfg.Ollama.TimeoutMS), nil
+		m := ollamamodel.NewWithAPIKey(baseURL, model, cfg.Models.OpenAIAPIKey, cfg.Ollama.TimeoutMS)
+		m.SetTemperature(overrides.LLMTemperature)
+		return m, nil
 
 	default:
 		return nil, fmt.Errorf("provider: unknown llm_provider %q (valid: local, openai)", p)

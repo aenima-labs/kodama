@@ -11,6 +11,7 @@ import (
 
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/internal/model/provider"
 	"github.com/google/uuid"
 	"github.com/livekit/protocol/auth"
 	"github.com/nats-io/nats.go"
@@ -46,6 +47,13 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 	mux.HandleFunc("GET /ready", healthHandler)
 	mux.HandleFunc("GET /readyz", healthHandler)
 
+	// Model settings catalog (debug/settings screen): providers, models,
+	// voices, and whether each is actually usable given configured API keys.
+	mux.HandleFunc("GET /v1/model-options", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(provider.Options(cfg))
+	})
+
 	roleFromToken := func(token string) (string, bool) {
 		switch token {
 		case cfg.Auth.DonorToken:
@@ -72,9 +80,10 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 		}
 
 		var req struct {
-			PresenceID   string `json:"presence_id"`
-			PresenceSlug string `json:"presence_slug"`
-			Identity     string `json:"identity"`
+			PresenceID    string                 `json:"presence_id"`
+			PresenceSlug  string                 `json:"presence_slug"`
+			Identity      string                 `json:"identity"`
+			ModelSettings provider.ModelSettings `json:"model_settings"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "bad request: "+err.Error(), http.StatusBadRequest)
@@ -127,13 +136,14 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 			sessionID, presenceID, roomName, listenerID,
 		)
 
-		startPayload, _ := json.Marshal(map[string]string{
-			"session_id":    sessionID,
-			"room":          roomName,
-			"presence_id":   presenceID,
-			"presence_slug": slug,
-			"listener_id":   listenerID,
-			"role":          role,
+		startPayload, _ := json.Marshal(map[string]any{
+			"session_id":     sessionID,
+			"room":           roomName,
+			"presence_id":    presenceID,
+			"presence_slug":  slug,
+			"listener_id":    listenerID,
+			"role":           role,
+			"model_settings": req.ModelSettings,
 		})
 		if err := nc.Publish("sessions.start", startPayload); err != nil {
 			slog.Warn("failed to publish sessions.start", "err", err)

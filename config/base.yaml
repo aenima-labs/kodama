@@ -90,10 +90,14 @@ dev_listener_id: "00000000-0000-0000-0000-00000000d00d"
 # Voice activity detection — energy-based, no CGO dependencies.
 # speech_threshold: RMS amplitude (0–32767) above which a 20ms frame is voiced.
 # start_frames: consecutive voiced frames to confirm speech start (3 × 20ms = 60ms).
-# end_silence_frames: consecutive silent frames to confirm speech end (30 × 20ms = 600ms).
+# end_silence_frames: consecutive silent frames to confirm speech end (45 × 20ms = 900ms).
+#   Raised from 30 (600ms) — 600ms was cutting users off on natural mid-sentence
+#   pauses. See docs/09-latency.md for the latency/cutoff tradeoff.
 # pre_roll_frames: frames included before speech detection trigger (10 × 20ms = 200ms).
+# max_utterance_frames: safety cap on utterance length (1500 × 20ms = 30s); 0 disables.
 vad:
   speech_threshold: 500
   start_frames: 3
-  end_silence_frames: 30
+  end_silence_frames: 45
   pre_roll_frames: 10
+  max_utterance_frames: 1500
