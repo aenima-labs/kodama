@@ -15,20 +15,57 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  lint-and-unit-tests:
-    name: Lint + Unit Tests
+  # ---- Detect which suites actually need to run ----------------------------
+  # On PRs we only run the suites touched by the diff. On any non-PR trigger
+  # (workflow_call from Deploy, workflow_dispatch, etc.) every job's `if:`
+  # guard below falls back to running regardless, so a deploy always gets
+  # full validation.
+  changes:
+    name: Detect changes
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 5
+    outputs:
+      backend: ${{ steps.filter.outputs.backend }}
+      flutter: ${{ steps.filter.outputs.flutter }}
+      python: ${{ steps.filter.outputs.python }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Filter changed paths
+        id: filter
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            backend:
+              - 'backend/**'
+              - '.github/workflows/ci.yml'
+            flutter:
+              - 'apps/**'
+              - 'tasks/**'
+              - 'pyproject.toml'
+              - 'uv.lock'
+              - 'config/**'
+              - '.github/workflows/ci.yml'
+            python:
+              - 'infra/audio/**'
+              - '.github/workflows/ci.yml'
+
+  # ---- Go -------------------------------------------------------------------
+
+  go:
+    name: Go (vet + unit tests)
+    needs: changes
+    if: needs.changes.outputs.backend == 'true' || github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           submodules: recursive
 
-      # ---- Go ------------------------------------------------------------------
-
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v6
         with:
           go-version-file: backend/go.mod
           cache: true
@@ -45,19 +82,33 @@ jobs:
         working-directory: backend
         run: go test -short -race -timeout 120s -count=1 ./...
 
-      # ---- Python (invoke task runner + audio sidecar) -------------------------
+  # ---- Flutter ---------------------------------------------------------------
 
+  flutter:
+    name: Flutter (${{ matrix.app }})
+    needs: changes
+    if: needs.changes.outputs.flutter == 'true' || github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [donor, listener]
+
+    steps:
+      - uses: actions/checkout@v5
+
+      # config-gen (below) runs via the `inv` task runner, so we need Python + uv here too.
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.11"
-          cache: "pip"
-          cache-dependency-path: infra/audio/requirements-test.txt
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v5
-
-      # ---- Flutter -------------------------------------------------------------
+        uses: astral-sh/setup-uv@v9.0.0
+        with:
+          enable-cache: true
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
@@ -65,13 +116,13 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Flutter pub get (donor)
-        working-directory: apps/donor
-        run: flutter pub get
-
-      - name: Flutter pub get (listener)
-        working-directory: apps/listener
-        run: flutter pub get
+      - name: Cache pub packages
+        uses: actions/cache@v5
+        with:
+          path: ~/.pub-cache
+          key: pub-${{ runner.os }}-${{ matrix.app }}-${{ hashFiles(format('apps/{0}/pubspec.lock', matrix.app)) }}
+          restore-keys: |
+            pub-${{ runner.os }}-${{ matrix.app }}-
 
       # Both apps import a generated lib/generated/config.dart that is
       # gitignored (it can carry real secrets when generated locally), so a
@@ -79,29 +130,39 @@ jobs:
       # "Target of URI doesn't exist". Generate it here with safe local
       # defaults — config/secrets.yaml is absent in CI, which load_config()
       # tolerates by falling back to the empty-string defaults in base.yaml.
-      - name: Generate donor app config
-        run: uv run inv donor.config-gen
+      - name: Generate ${{ matrix.app }} app config
+        run: uv run inv ${{ matrix.app }}.config-gen
 
-      - name: Generate listener app config
-        run: uv run inv listener.config-gen
+      - name: Flutter pub get
+        working-directory: apps/${{ matrix.app }}
+        run: flutter pub get
 
-      - name: Flutter analyze (donor)
-        working-directory: apps/donor
+      - name: Flutter analyze
+        working-directory: apps/${{ matrix.app }}
         run: flutter analyze
 
-      - name: Flutter analyze (listener)
-        working-directory: apps/listener
-        run: flutter analyze
-
-      - name: Flutter test (donor)
-        working-directory: apps/donor
+      - name: Flutter test
+        working-directory: apps/${{ matrix.app }}
         run: flutter test
 
-      - name: Flutter test (listener)
-        working-directory: apps/listener
-        run: flutter test
+  # ---- Python (audio sidecar) ------------------------------------------------
 
-      # ---- Python audio sidecar ------------------------------------------------
+  python:
+    name: Python audio sidecar
+    needs: changes
+    if: needs.changes.outputs.python == 'true' || github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: infra/audio/requirements-test.txt
 
       - name: Install Python test deps (models mocked — no heavy downloads)
         working-directory: infra/audio
@@ -110,3 +171,23 @@ jobs:
       - name: Python sidecar tests
         working-directory: infra/audio
         run: python -m pytest test_server.py -v
+
+  # ---- Aggregation gate -------------------------------------------------------
+  # go/flutter/python are conditionally skipped on PRs that don't touch their
+  # paths, so this job gives Deploy and branch protection a single, always-run
+  # check to depend on. It fails only if a dependency actually failed —
+  # skipped dependencies are fine.
+  ci:
+    name: CI
+    needs: [go, flutter, python]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check suite results
+        run: |
+          if [[ "${{ contains(needs.*.result, 'failure') }}" == "true" || "${{ contains(needs.*.result, 'cancelled') }}" == "true" ]]; then
+            echo "One or more CI suites failed or were cancelled."
+            exit 1
+          fi
+          echo "All CI suites passed or were skipped (no relevant changes)."
