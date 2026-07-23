@@ -223,9 +223,11 @@ locals {
     # replayed against prod and vice versa. Both entries always exist
     # regardless of which env this config is applied for — only
     # google_cloud_run_v2_service.kodama below picks the one for var.env.
-    "kodama-donor-token-dev"  = "placeholder-set-via-deploy.set-secret"
-    "kodama-donor-token-prod" = "placeholder-set-via-deploy.set-secret"
-    "kodama-listener-token"   = "placeholder-set-via-deploy.set-secret"
+    "kodama-donor-token-dev"    = "placeholder-set-via-deploy.set-secret"
+    "kodama-donor-token-prod"   = "placeholder-set-via-deploy.set-secret"
+    "kodama-listener-token"     = "placeholder-set-via-deploy.set-secret"
+    "kodama-openai-api-key"     = "placeholder-set-via-deploy.set-secret"
+    "kodama-elevenlabs-api-key" = "placeholder-set-via-deploy.set-secret"
   }
 }
 
@@ -412,6 +414,24 @@ resource "google_cloud_run_v2_service" "kodama" {
         value_source {
           secret_key_ref {
             secret  = google_secret_manager_secret.secrets["kodama-listener-token"].secret_id
+            version = "latest"
+          }
+        }
+      }
+      env {
+        name = "KODAMA_MODELS__OPENAI_API_KEY"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.secrets["kodama-openai-api-key"].secret_id
+            version = "latest"
+          }
+        }
+      }
+      env {
+        name = "KODAMA_MODELS__ELEVENLABS_API_KEY"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.secrets["kodama-elevenlabs-api-key"].secret_id
             version = "latest"
           }
         }
