@@ -1,8 +1,10 @@
 name: CI
 
 on:
-  push:
-    branches: ["main"]
+  # Pushes to main are covered by Deploy calling this workflow as a gate
+  # (see deploy.yml's `ci` job) rather than a separate push trigger here —
+  # otherwise every push to main would run this lint/test job twice
+  # (once standalone, once nested inside Deploy).
   pull_request:
     branches: ["main"]
   workflow_call:

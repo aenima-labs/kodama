@@ -25,9 +25,19 @@ env:
   SERVICE_NAME: kodama-api
 
 jobs:
+  # ---- Gate on CI: lint/tests must pass before anything gets deployed ------
+  # Runs ci.yml as a reusable workflow (it declares `workflow_call` in its
+  # `on:` block) so Deploy and CI don't just race each other on every push —
+  # previously they ran fully independently, which is how a broken build kept
+  # deploying to dev for weeks while CI stayed red.
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+
   # ---- Terraform: own the infra shell (scaling, SA, volumes, env) ----------
   terraform:
     name: Terraform apply
+    needs: ci
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
