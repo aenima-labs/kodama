@@ -35,6 +35,15 @@
 	<string>Kodama discovers the local session server on your Wi-Fi network.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Kodama needs microphone access to record your voice during donation sessions.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Kodama needs camera access so you can take a photo to attach to your story.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Kodama needs photo library access so you can attach a photo to your story.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+		<string>voip</string>
+	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
