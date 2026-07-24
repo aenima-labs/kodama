@@ -47,6 +47,13 @@
 	<array>
 		<string>_dartobservatory._tcp</string>
 	</array>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Kodama needs microphone access so you can talk during a listening session.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+		<string>voip</string>
+	</array>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>

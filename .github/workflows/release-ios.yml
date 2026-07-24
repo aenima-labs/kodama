@@ -1,0 +1,109 @@
+name: Release iOS (TestFlight)
+
+# Manual-only mobile release: builds donor and/or listener and uploads to
+# TestFlight. Decoupled from ci.yml/deploy.yml on purpose — mobile releases
+# don't need to happen on every backend deploy.
+on:
+  workflow_dispatch:
+    inputs:
+      app:
+        description: "Which app to release"
+        required: true
+        default: donor
+        type: choice
+        options: [donor, listener, both]
+
+concurrency:
+  group: release-ios-${{ github.event.inputs.app }}
+  cancel-in-progress: false
+
+jobs:
+  # ---- Compute the app matrix from the single choice input -----------------
+  matrix-setup:
+    name: Compute app matrix
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      apps: ${{ steps.set.outputs.apps }}
+    steps:
+      - id: set
+        run: |
+          if [ "${{ github.event.inputs.app }}" = "both" ]; then
+            echo 'apps=["donor","listener"]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'apps=["${{ github.event.inputs.app }}"]' >> "$GITHUB_OUTPUT"
+          fi
+
+  # ---- Build + upload -------------------------------------------------------
+  release:
+    name: Release ${{ matrix.app }} to TestFlight
+    needs: matrix-setup
+    runs-on: macos-14
+    timeout-minutes: 45
+
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ fromJSON(needs.matrix-setup.outputs.apps) }}
+
+    env:
+      # fastlane match — read-only in CI, decrypts certs/profiles from the
+      # private chernov-consulting/kodama-ios-certs repo.
+      MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
+      MATCH_GIT_URL: ${{ secrets.MATCH_GIT_URL }}
+      MATCH_GIT_BASIC_AUTHORIZATION: ${{ secrets.MATCH_GIT_BASIC_AUTHORIZATION }}
+      # App Store Connect API key — used for match auth and TestFlight upload.
+      APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+      APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+      APP_STORE_CONNECT_API_KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}
+      BUILD_NUMBER: ${{ github.run_number }}
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode.app
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v9.0.0
+        with:
+          enable-cache: true
+          cache-suffix: ${{ matrix.app }}
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      # Donor bakes a gcpProdBearerToken into config.dart and switches
+      # backend at runtime via its debug backend selector — no --host needed.
+      - name: Generate donor app config (prod GCP token)
+        if: matrix.app == 'donor'
+        env:
+          KODAMA__AUTH__GCP_PROD_DONOR_TOKEN: ${{ secrets.KODAMA_GCP_PROD_DONOR_TOKEN }}
+        run: uv run inv donor.config-gen
+
+      # Listener bakes a single apiUrl/bearerToken pair, so --host must point
+      # at the production Cloud Run domain for a TestFlight build to work.
+      - name: Generate listener app config (prod backend)
+        if: matrix.app == 'listener'
+        env:
+          KODAMA__AUTH__LISTENER_TOKEN: ${{ secrets.KODAMA_GCP_PROD_LISTENER_TOKEN }}
+        run: uv run inv listener.config-gen --host=api.kodama.house
+
+      - name: Flutter pub get
+        working-directory: apps/${{ matrix.app }}
+        run: flutter pub get
+
+      - name: Install fastlane
+        run: gem install fastlane --no-document
+
+      - name: Build and upload to TestFlight
+        working-directory: apps/${{ matrix.app }}/ios
+        run: fastlane beta

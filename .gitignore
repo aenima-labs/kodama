@@ -1,5 +1,6 @@
 # ---- Secrets (never commit) ----
 config/secrets.yaml
+.secrets/
 
 # ---- Python / uv ----
 __pycache__/

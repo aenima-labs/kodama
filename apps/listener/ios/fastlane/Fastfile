@@ -1,0 +1,48 @@
+default_platform(:ios)
+
+# CI-driven TestFlight release for the listener app.
+# Signing is handled by fastlane match (read-only in CI, read-write when a
+# human runs `fastlane match appstore` locally to seed/rotate certs).
+# The build itself goes through `flutter build ipa` rather than fastlane's
+# `gym`, since Flutter owns the asset/plugin build steps.
+platform :ios do
+  desc "Build the listener app and upload it to TestFlight"
+  lane :beta do
+    api_key = app_store_connect_api_key(
+      key_id: ENV["APP_STORE_CONNECT_KEY_ID"],
+      issuer_id: ENV["APP_STORE_CONNECT_ISSUER_ID"],
+      key_content: ENV["APP_STORE_CONNECT_API_KEY_P8"],
+      is_key_content_base64: true,
+      in_house: false
+    )
+
+    match(
+      type: "appstore",
+      api_key: api_key,
+      readonly: is_ci
+    )
+
+    update_code_signing_settings(
+      use_automatic_signing: false,
+      path: "Runner.xcodeproj",
+      team_id: "H5GUXF2ES5",
+      code_sign_identity: "Apple Distribution",
+      profile_name: "match AppStore app.kodama.listener",
+      targets: ["Runner"]
+    )
+
+    build_number = ENV["BUILD_NUMBER"] || Time.now.strftime("%Y%m%d%H%M")
+
+    # fastlane's working directory is the folder containing `fastlane/`,
+    # i.e. apps/listener/ios — flutter commands need to run from apps/listener.
+    Dir.chdir("..") do
+      sh("flutter build ipa --release --build-number=#{build_number} --export-options-plist=ios/ExportOptions.plist")
+    end
+
+    upload_to_testflight(
+      api_key: api_key,
+      ipa: Dir.glob("../build/ios/ipa/*.ipa").first,
+      skip_waiting_for_build_processing: true
+    )
+  end
+end
