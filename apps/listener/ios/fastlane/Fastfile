@@ -33,15 +33,21 @@ platform :ios do
 
     build_number = ENV["BUILD_NUMBER"] || Time.now.strftime("%Y%m%d%H%M")
 
-    # fastlane's working directory is the folder containing `fastlane/`,
-    # i.e. apps/listener/ios — flutter commands need to run from apps/listener.
-    Dir.chdir("..") do
-      sh("flutter build ipa --release --build-number=#{build_number} --export-options-plist=ios/ExportOptions.plist")
+    # Resolve everything to absolute paths up front — fastlane's `sh` action
+    # does not reliably honor a Ruby-level Dir.chdir for the child process's
+    # cwd, so relative paths like "ios/ExportOptions.plist" can resolve
+    # against the wrong directory depending on fastlane version/platform.
+    ios_dir = Dir.pwd
+    app_dir = File.expand_path("..", ios_dir)
+    export_options_path = File.join(ios_dir, "ExportOptions.plist")
+
+    Dir.chdir(app_dir) do
+      sh("flutter build ipa --release --build-number=#{build_number} --export-options-plist=#{export_options_path}")
     end
 
     upload_to_testflight(
       api_key: api_key,
-      ipa: Dir.glob("../build/ios/ipa/*.ipa").first,
+      ipa: Dir.glob(File.join(app_dir, "build/ios/ipa/*.ipa")).first,
       skip_waiting_for_build_processing: true
     )
   end
