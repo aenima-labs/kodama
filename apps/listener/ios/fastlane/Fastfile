@@ -33,12 +33,13 @@ platform :ios do
 
     build_number = ENV["BUILD_NUMBER"] || Time.now.strftime("%Y%m%d%H%M")
 
-    # Resolve everything to absolute paths up front — fastlane's `sh` action
-    # does not reliably honor a Ruby-level Dir.chdir for the child process's
-    # cwd, so relative paths like "ios/ExportOptions.plist" can resolve
-    # against the wrong directory depending on fastlane version/platform.
-    ios_dir = Dir.pwd
-    app_dir = File.expand_path("..", ios_dir)
+    # Resolve everything to absolute paths up front. fastlane actually runs
+    # lane code with cwd == the `fastlane/` directory itself (i.e.
+    # apps/listener/ios/fastlane), not its parent — so Dir.pwd here is one
+    # level deeper than ios/, and app_dir is two levels up from it.
+    fastlane_dir = Dir.pwd
+    ios_dir = File.expand_path("..", fastlane_dir)
+    app_dir = File.expand_path("../..", fastlane_dir)
     export_options_path = File.join(ios_dir, "ExportOptions.plist")
 
     Dir.chdir(app_dir) do
