@@ -39,10 +39,11 @@ jobs:
     name: Release ${{ matrix.app }} to TestFlight
     needs: matrix-setup
     runs-on: macos-15
-    # LiveKit's flutter_webrtc pod compiles its bundled WebRTC static lib from
-    # source, which regularly takes 40-60+ minutes on a cold DerivedData/Pods
-    # cache. Caching below keeps repeat runs much faster.
-    timeout-minutes: 90
+    # A full match+build+upload run takes ~3-5 minutes end to end (verified
+    # locally). This generous ceiling exists only to fail fast if something
+    # hangs again (e.g. an unattended codesign/keychain prompt) rather than
+    # burning the full 6h GitHub Actions job cap.
+    timeout-minutes: 30
 
     strategy:
       fail-fast: false
@@ -114,10 +115,8 @@ jobs:
       - name: Install fastlane
         run: gem install fastlane --no-document
 
-      # flutter_webrtc/livekit_client compile a bundled WebRTC static lib from
-      # source — a cold build regularly takes 40-60+ minutes. Caching
-      # DerivedData and installed Pods makes repeat runs (same Podfile.lock)
-      # dramatically faster; a Podfile.lock change still forces a clean build.
+      # Minor speedup for repeat runs with an unchanged Podfile.lock/pubspec.lock
+      # (pod install + incremental Xcode build). Not required for correctness.
       - name: Cache Xcode DerivedData and Pods
         uses: actions/cache@v4
         with:
