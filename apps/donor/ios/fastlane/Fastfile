@@ -8,6 +8,15 @@ default_platform(:ios)
 platform :ios do
   desc "Build the donor app and upload it to TestFlight"
   lane :beta do
+    # Creates/unlocks a dedicated temporary keychain on CI runners and makes
+    # it the default. Without this, the login keychain has no password on
+    # GitHub-hosted macOS runners, so `security` can't set an ACL on the
+    # imported certificate — every codesign invocation during `xcodebuild
+    # archive` then blocks indefinitely on an interactive keychain prompt
+    # that can never be answered headlessly (this is what actually caused
+    # CI runs to hang for 45-90+ minutes rather than "slowly compiling").
+    setup_ci if is_ci
+
     api_key = app_store_connect_api_key(
       key_id: ENV["APP_STORE_CONNECT_KEY_ID"],
       issuer_id: ENV["APP_STORE_CONNECT_ISSUER_ID"],
@@ -19,7 +28,12 @@ platform :ios do
     match(
       type: "appstore",
       api_key: api_key,
-      readonly: is_ci
+      readonly: is_ci,
+      # setup_ci creates a keychain named "fastlane_tmp_keychain" with an
+      # empty password — target it explicitly on CI so match/codesign don't
+      # fall back to the passwordless, ACL-less login.keychain.
+      keychain_name: is_ci ? "fastlane_tmp_keychain" : "login.keychain",
+      keychain_password: is_ci ? "" : nil
     )
 
     update_code_signing_settings(
