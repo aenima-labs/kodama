@@ -86,10 +86,8 @@ const localBackendId = 'local';
 ///
 /// The GCP entries ship with their bearer tokens already baked in via
 /// [KodamaConfig] (generated from the gitignored `config/secrets.yaml` at
-/// build time by `uv run inv donor.config-gen`) — no manual token entry is
-/// needed for the default dev/prod backends. The per-backend token override
-/// in [BackendProfileStore] still exists for custom backends or to swap in a
-/// rotated token without rebuilding the app.
+/// build time by `uv run inv donor.config-gen`) — bearer tokens are never
+/// entered or edited in the app itself, only ever supplied at build time.
 List<BackendProfile> _builtinProfiles() => const [
       BackendProfile(
         id: localBackendId,
@@ -117,7 +115,7 @@ List<BackendProfile> _builtinProfiles() => const [
 
 const _profilesKey = 'kodama_backend_profiles';
 const _selectedIdKey = 'kodama_backend_selected_id';
-const _tokenOverridesKey = 'kodama_backend_token_overrides';
+const _lastProfileByBackendKey = 'kodama_backend_last_profile';
 
 /// Persists the list of backend profiles and the currently-selected one in
 /// [SharedPreferences], mirroring the existing host-cache pattern used by
@@ -127,10 +125,7 @@ class BackendProfileStore {
 
   /// All known backend profiles: built-ins first, then any custom ones the
   /// user has added. Built-in presets are always present even if the saved
-  /// list predates a preset change. Bearer-token overrides (see [setToken])
-  /// are merged in for both built-in and custom profiles — this is how a
-  /// developer plugs in the real `donor_token` secret for a hosted backend
-  /// like "GCP — dev" without having to duplicate it as a custom entry.
+  /// list predates a preset change.
   Future<List<BackendProfile>> list() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_profilesKey);
@@ -146,11 +141,7 @@ class BackendProfileStore {
         // Corrupt/old data — fall back to just the builtins.
       }
     }
-    final overrides = await _tokenOverrides();
-    return [..._builtinProfiles(), ...custom].map((p) {
-      final override = overrides[p.id];
-      return override != null ? p.copyWith(bearerToken: override) : p;
-    }).toList();
+    return [..._builtinProfiles(), ...custom];
   }
 
   /// Add (or update, by id) a custom backend profile.
@@ -198,24 +189,25 @@ class BackendProfileStore {
     await prefs.setString(_selectedIdKey, id);
   }
 
-  /// Set (or clear, with an empty string) the bearer-token override for any
-  /// backend by id, built-in or custom. Needed because built-in hosted
-  /// backends (e.g. "GCP — dev") ship with no baked-in token — each
-  /// developer supplies their own copy of the `kodama-donor-token` secret.
-  Future<void> setToken(String id, String token) async {
-    final overrides = await _tokenOverrides();
-    if (token.isEmpty) {
-      overrides.remove(id);
-    } else {
-      overrides[id] = token;
-    }
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_tokenOverridesKey, jsonEncode(overrides));
+  /// The last presence-profile slug used with the given backend, if any.
+  /// Profiles are fetched live per-backend, so the last-used slug is
+  /// remembered per backend id rather than globally.
+  Future<String?> lastProfileSlug(String backendId) async {
+    final all = await _lastProfileByBackend();
+    return all[backendId];
   }
 
-  Future<Map<String, String>> _tokenOverrides() async {
+  /// Remember `slug` as the last-used presence profile for `backendId`.
+  Future<void> setLastProfileSlug(String backendId, String slug) async {
+    final all = await _lastProfileByBackend();
+    all[backendId] = slug;
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_tokenOverridesKey);
+    await prefs.setString(_lastProfileByBackendKey, jsonEncode(all));
+  }
+
+  Future<Map<String, String>> _lastProfileByBackend() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_lastProfileByBackendKey);
     if (raw == null) return {};
     try {
       final decoded = jsonDecode(raw) as Map<String, dynamic>;

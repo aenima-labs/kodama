@@ -54,7 +54,54 @@ func OpenSQLite(path string) (*DB, error) {
 		return nil, fmt.Errorf("apply schema: %w", err)
 	}
 
+	if err := migrateAddColumns(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("migrate schema: %w", err)
+	}
+
 	return &DB{db: db}, nil
+}
+
+// migrateAddColumns adds columns introduced after the initial schema to
+// databases that predate them. SQLite's ALTER TABLE has no
+// "ADD COLUMN IF NOT EXISTS", so each addition checks PRAGMA table_info
+// first; a fresh database already has the column via schema.sql, so this
+// is a no-op for it.
+func migrateAddColumns(db *sql.DB) error {
+	return addColumnIfMissing(db, "sessions", "maintained_at", "INTEGER")
+}
+
+func addColumnIfMissing(db *sql.DB, table, column, sqlType string) error {
+	rows, err := db.Query(fmt.Sprintf(`PRAGMA table_info(%s)`, table))
+	if err != nil {
+		return fmt.Errorf("inspect %s: %w", table, err)
+	}
+	defer rows.Close()
+
+	hasColumn := false
+	for rows.Next() {
+		var cid int
+		var name, ctype string
+		var notNull, pk int
+		var dflt any
+		if err := rows.Scan(&cid, &name, &ctype, &notNull, &dflt, &pk); err != nil {
+			return fmt.Errorf("scan %s columns: %w", table, err)
+		}
+		if name == column {
+			hasColumn = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if hasColumn {
+		return nil
+	}
+
+	if _, err := db.Exec(fmt.Sprintf(`ALTER TABLE %s ADD COLUMN %s %s`, table, column, sqlType)); err != nil {
+		return fmt.Errorf("add column %s.%s: %w", table, column, err)
+	}
+	return nil
 }
 
 // Close closes the underlying database. Idempotent.

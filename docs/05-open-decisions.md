@@ -1,6 +1,6 @@
 # Kodama &mdash; Open Decisions
 
-> **Last updated:** 2026-04-28
+> **Last updated:** 2026-07-24
 
 Architectural decisions still open for the prototype. This list is intentionally short.
 
@@ -35,3 +35,24 @@ Architectural decisions still open for the prototype. This list is intentionally
 - **Context:** Ollama can serve embedding models (`nomic-embed-text`, `mxbai-embed-large`). The `pgvector` HNSW index dimension must match the embedding model's output dimension (768 or 1024). The DDL uses 768 as a placeholder.
 - **How to close:** Pick one embedding model, pull it, confirm dimension, update DDL.
 - **Default:** `nomic-embed-text` (768 dim, fast, good retrieval benchmarks).
+
+## OD-005 &mdash; Guardrail monitor severity-decay policy
+
+- **Status:** Open
+- **Context:** The planned L0 guardrail monitor (see `03-architecture.md` §9 and the Kodama Product Roadmap v1.2, §2) tracks a per-conversation severity state that must decay for S1/S2 context-warning weight to shrink back down and for the S0 sync safety hook to disarm. Whether this should be a continuous half-life decay or a hard reset after a fixed quiet period — and whether the policy differs per KDL/severity — is undecided.
+- **How to close:** Decide during guardrail-monitor v1 design (roadmap Phase 4); needs Ethics Council input since it affects how long a flagged conversation stays under an elevated response.
+- **Impact if delayed:** Blocks guardrail-monitor implementation.
+
+## OD-006 &mdash; Guardrail monitor cadence and model choice
+
+- **Status:** Open
+- **Context:** The monitor evaluates turn events off the hot path, but "off the hot path" still needs a concrete batching/evaluation cadence and a model capable of running the check (possibly fully offline on a local backend, tying into whether S0 crisis classification must also run offline).
+- **How to close:** Prototype against realistic conversation volume and measure monitor lag (event-to-flag latency); decide the model per the same bench approach as OD-001.
+- **Impact if delayed:** Blocks guardrail-monitor implementation; affects how large the async-detection risk window (see `08-risks.md`) actually is in practice.
+
+## OD-007 &mdash; Sync safety hook and 24-hour override scope
+
+- **Status:** Open
+- **Context:** The hybrid synchronous safety hook (armed once a conversation's severity crosses a threshold) needs concrete arm/disarm thresholds, and the S0 24-hour answer override needs a defined scope — the specific donor–listener pairing only, or the donor's whole profile.
+- **How to close:** Decide during guardrail-monitor v1 design; likely configurable per severity/KDL rather than a single global value.
+- **Impact if delayed:** Blocks guardrail-monitor implementation.

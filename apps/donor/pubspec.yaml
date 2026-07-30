@@ -60,6 +60,36 @@ dev_dependencies:
   # rules and activating additional ones.
   flutter_lints: ^5.0.0
 
+  # Generates the native (pre-Flutter-engine) splash screen. Configured below
+  # to a solid Kodama forest-deep fill with no image, so the very first frame
+  # the OS paints already matches the lock screen background — the K mark
+  # then draws its ensō ring on for the real "first screen" animation instead
+  # of a static logo flash. Regenerate with:
+  #   dart run flutter_native_splash:create
+  flutter_native_splash: ^2.4.6
+
+  # Regenerates the Android/iOS launcher icons from the Kodama K/Æ mark.
+  # Regenerate with:
+  #   dart run flutter_launcher_icons
+  flutter_launcher_icons: ^0.14.3
+
+# flutter_native_splash config — solid Kodama forest-deep, no image. See the
+# dev_dependencies comment above for why there is deliberately no logo here.
+flutter_native_splash:
+  color: "#1F2418"
+  color_dark: "#1F2418"
+  fullscreen: true
+
+# flutter_launcher_icons config — generates Android/iOS launcher icons from
+# the Kodama K/Æ mark, on its native forest-deep background.
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: "assets/brand/kodama_mark.png"
+  min_sdk_android: 21
+  adaptive_icon_background: "#1F2418"
+  adaptive_icon_foreground: "assets/brand/kodama_mark.png"
+
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
 
@@ -75,6 +105,8 @@ flutter:
   # assets:
   #   - images/a_dot_burr.jpeg
   #   - images/a_dot_ham.jpeg
+  assets:
+    - assets/brand/
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

@@ -40,7 +40,11 @@ A user has a voice conversation with a seeded presence. The agent grounds every 
 | Voice cloning | Needs consent infra + ElevenLabs |
 | Photo reveal card | Needs multi-modal corpus (not yet seeded) |
 | Barge-in (user interrupts agent) | Audio format negotiation needs spike |
-| Slow Thinker prefetcher | Fast Talker alone is sufficient for prototype |
+| Slow Thinker prefetcher (dual-agent semantic-cache prefetch, see `01-references.md`) | Fast Talker alone is sufficient for prototype |
+
+> Note: distinct from the wiki **maintainer**, which is implemented and runs
+> continuously in the background (session-end trigger + a periodic scanner,
+> see `03-architecture.md`), not just the deferred latency-prefetch pattern above.
 
 ---
 

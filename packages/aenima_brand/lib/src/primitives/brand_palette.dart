@@ -22,6 +22,21 @@ abstract final class BrandPalette {
   static const success = Color(0xFF4BB34B);
   static const warning = Color(0xFFFFA000);
 
+  // ---- Kodama palette (2026-05-12 Kodama Design System v2) -----------------
+  //
+  // A distinct, forest-grounded register for the Kodama donor app's lock
+  // screen and mark — separate from the Aenima Labs palette above. Wood /
+  // stone / leaf tones only; no neon, no gradients.
+
+  static const kodamaForestDeep = Color(0xFF1F2418);
+  static const kodamaParchment = Color(0xFFF4EDE0);
+  static const kodamaMoss = Color(0xFF3D4A2F);
+  static const kodamaOchre = Color(0xFF8A6F3F);
+
+  /// Terra — "rare highlight, error states, sacred accents" per the Kodama
+  /// Design System v2.
+  static const kodamaTerra = Color(0xFF6B1F1F);
+
   // ---- On-dark alpha ramps (white on navy) ---------------------------------
 
   static Color get onDark88 => Colors.white.withValues(alpha: 0.88);

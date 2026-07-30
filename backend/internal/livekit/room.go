@@ -71,6 +71,27 @@ type VADConfig struct {
 	// against a stuck-open utterance (e.g. background noise keeps `voiced` true)
 	// growing unbounded; it does not affect normal turn-taking. 0 disables the cap.
 	MaxUtteranceFrames int
+	// MinUtteranceFrames drops an utterance (never dispatched to STT) if it is
+	// shorter than this many frames after trailing-silence trimming. This is a
+	// defense-in-depth filter against brief noise/echo blips that clear
+	// SpeechThreshold for just long enough to trigger speech-start but are too
+	// short to be real speech — Whisper is prone to hallucinating short
+	// phrases ("I'll", "something", "Thank you") on such clips. 0 disables it.
+	MinUtteranceFrames int
+
+	// InterruptThreshold and InterruptStartFrames govern barge-in detection
+	// while the agent is speaking (muted): normal VAD capture is suppressed
+	// during that window to prevent the agent's own TTS echo from being
+	// mistaken for user speech (see MuteFor), but we still want a genuine,
+	// deliberate interruption from the user to cut the agent off. Since there
+	// is no acoustic echo cancellation in this pipeline, that echo can be
+	// loud too — so barge-in uses a stricter energy threshold and a longer
+	// minimum voiced-frame run than normal speech-start detection, biased
+	// toward NOT false-triggering on echo rather than toward the lowest
+	// possible interruption latency. 0 (either field) disables barge-in
+	// detection entirely (the pre-existing plain-mute behavior).
+	InterruptThreshold   float64
+	InterruptStartFrames int
 }
 
 // DefaultVADConfig returns conservative defaults suitable for quiet indoor use.
@@ -86,6 +107,12 @@ func DefaultVADConfig() VADConfig {
 		EndSilenceFrames:   45,
 		PreRollFrames:      10,
 		MaxUtteranceFrames: 1500,
+		MinUtteranceFrames: 5, // 100 ms — filters brief noise/echo blips, not real short answers
+		// Conservative barge-in defaults given no AEC: ~3.6x the normal
+		// speech threshold, sustained for 160ms, before we trust it's a
+		// deliberate interruption rather than the agent's own echo.
+		InterruptThreshold:   1800,
+		InterruptStartFrames: 8,
 	}
 }
 
@@ -122,6 +149,38 @@ type AudioSession struct {
 
 	// muted is true while the agent is speaking; suppresses capture.
 	muted bool
+	// muteGen increments on every mute call; a delayed unmute scheduled by
+	// MuteFor only takes effect if no newer mute call has superseded it.
+	muteGen int
+
+	// Barge-in detection state — only evaluated while muted (see
+	// checkBargeIn). Reset at the start of every new mute period so each
+	// agent-speaking turn gets a fresh chance to detect an interruption.
+	interruptVoiced int  // consecutive frames above InterruptThreshold while muted
+	bargeInFired    bool // true once OnBargeIn has fired for the current mute period
+
+	// OnSpeechStart, if set, is invoked every time the VAD confirms the start
+	// of a new speech segment (idle → speaking transition) — i.e. as soon as
+	// the user starts talking again, roughly StartFrames*20ms after they do,
+	// well before that segment eventually flushes as a complete utterance.
+	// The harness layer uses this to cancel in-flight "is this turn/utterance
+	// complete?" classifier calls the moment they're superseded by new
+	// speech, instead of letting them run to completion pointlessly.
+	//
+	// Called while a.mu is held, so it must be fast and non-blocking (e.g. a
+	// non-blocking channel send) and must not call back into AudioSession.
+	OnSpeechStart func()
+
+	// OnBargeIn, if set, is invoked once per mute period when checkBargeIn
+	// judges the user is deliberately talking over the agent (see
+	// InterruptThreshold/InterruptStartFrames). By the time this fires,
+	// AudioSession has already unmuted itself (muted=false) so the ensuing
+	// speech is captured normally from this point on — OnBargeIn is purely a
+	// notification so the harness can tell the client to stop playing the
+	// now-superseded TTS audio (see VoiceSession.publishTtsStop).
+	//
+	// Called while a.mu is held — same constraints as OnSpeechStart.
+	OnBargeIn func()
 }
 
 func newAudioSession(audioCh chan<- []byte, cfg VADConfig) *AudioSession {
@@ -149,12 +208,86 @@ func (a *AudioSession) SetMuted(muted bool) {
 		a.silent = 0
 		a.speech = nil
 		a.preroll = a.preroll[:0]
+		a.muteGen++
+		// Fresh barge-in window for this new mute period.
+		a.interruptVoiced = 0
+		a.bargeInFired = false
 	}
 	a.mu.Unlock()
 	if muted {
 		slog.Debug("audio: VAD muted (agent speaking)")
 	} else {
 		slog.Debug("audio: VAD unmuted")
+	}
+}
+
+// MuteFor mutes capture immediately (discarding any in-progress speech, same
+// as SetMuted(true)) and automatically unmutes after d elapses — unless a
+// newer mute call (SetMuted(true) or another MuteFor) has superseded it in
+// the meantime. This lets callers hold the VAD mute for the client's actual
+// TTS playback duration instead of unmuting the instant audio bytes are
+// handed off, which would otherwise let the agent's own speech (picked up as
+// speaker→mic echo, since the client mic stays open) trigger a phantom
+// "user" utterance.
+func (a *AudioSession) MuteFor(d time.Duration) {
+	a.mu.Lock()
+	a.muted = true
+	a.state = vadIdle
+	a.voiced = 0
+	a.silent = 0
+	a.speech = nil
+	a.preroll = a.preroll[:0]
+	a.muteGen++
+	gen := a.muteGen
+	// Fresh barge-in window for this new mute period.
+	a.interruptVoiced = 0
+	a.bargeInFired = false
+	a.mu.Unlock()
+	slog.Debug("audio: VAD muted for playback", "duration", d)
+
+	time.AfterFunc(d, func() {
+		a.mu.Lock()
+		if a.muteGen == gen {
+			a.muted = false
+		}
+		a.mu.Unlock()
+		if a.muteGen == gen {
+			slog.Debug("audio: VAD unmuted after playback")
+		}
+	})
+}
+
+// checkBargeIn evaluates one muted frame for a deliberate interruption.
+// Unlike normal speech-start detection, it uses a stricter threshold and a
+// longer minimum voiced run (InterruptThreshold/InterruptStartFrames) to
+// avoid mistaking the agent's own TTS speaker→mic echo for the user talking
+// over it — there's no acoustic echo cancellation in this pipeline, so that
+// echo can otherwise be loud enough to look like normal speech.
+//
+// On confirming a barge-in, it unmutes immediately (rather than waiting for
+// the pending MuteFor timer) so the user's actual speech is captured by the
+// normal VAD path from this point on, then fires OnBargeIn exactly once for
+// this mute period so the harness can tell the client to stop playing the
+// now-superseded TTS audio. Must be called with the lock held.
+func (a *AudioSession) checkBargeIn(pcm16k []int16) {
+	if a.bargeInFired || a.cfg.InterruptThreshold <= 0 || a.cfg.InterruptStartFrames <= 0 {
+		return
+	}
+	if rmsInt16(pcm16k) <= a.cfg.InterruptThreshold {
+		a.interruptVoiced = 0
+		return
+	}
+	a.interruptVoiced++
+	if a.interruptVoiced < a.cfg.InterruptStartFrames {
+		return
+	}
+
+	a.bargeInFired = true
+	a.interruptVoiced = 0
+	a.muted = false
+	slog.Info("vad: barge-in detected — unmuting and interrupting agent speech")
+	if a.OnBargeIn != nil {
+		a.OnBargeIn()
 	}
 }
 
@@ -165,6 +298,7 @@ func (a *AudioSession) processFrame(pcm16k []int16) {
 	defer a.mu.Unlock()
 
 	if a.muted {
+		a.checkBargeIn(pcm16k)
 		return
 	}
 
@@ -192,6 +326,9 @@ func (a *AudioSession) processFrame(pcm16k []int16) {
 				a.state = vadSpeaking
 				a.speechStartedAt = time.Now()
 				slog.Info("vad: speech start detected")
+				if a.OnSpeechStart != nil {
+					a.OnSpeechStart()
+				}
 			}
 		} else {
 			a.voiced = 0
@@ -237,9 +374,24 @@ func (a *AudioSession) flushUtterance(trailAllowance int, reason string) {
 		a.speech = a.speech[:len(a.speech)-trailAllowance]
 	}
 
-	wav := audio.WrapWAV(a.speech)
 	vadDurationMs := time.Since(a.speechStartedAt).Milliseconds()
 	speechFrames := len(a.speech) / audio.FrameSamples16k
+
+	if a.cfg.MinUtteranceFrames > 0 && speechFrames < a.cfg.MinUtteranceFrames {
+		slog.Info("vad: utterance too short — dropping without dispatch",
+			"reason", reason,
+			"frames", speechFrames,
+			"duration_ms", speechFrames*20,
+			"min_frames", a.cfg.MinUtteranceFrames,
+		)
+		a.speech = nil
+		a.silent = 0
+		a.voiced = 0
+		a.state = vadIdle
+		return
+	}
+
+	wav := audio.WrapWAV(a.speech)
 	slog.Info("vad: utterance captured",
 		"reason", reason,
 		"frames", speechFrames,
