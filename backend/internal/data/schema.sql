@@ -26,13 +26,22 @@ CREATE TABLE IF NOT EXISTS presences (
 );
 
 -- ---- Sessions (written by api.go on POST /v1/sessions) --------------------
+-- maintained_at is set once the wiki maintainer ("slow thinker") has folded
+-- this session's turns into the wiki — either via the fast, session-end
+-- NATS trigger or the periodic maintenance scanner (see pipeline.go). NULL
+-- means "not yet maintained". New columns added after the initial release
+-- are migrated in by migrateAddColumns in db.go, since SQLite has no
+-- `ADD COLUMN IF NOT EXISTS`.
 CREATE TABLE IF NOT EXISTS sessions (
-    id           TEXT    NOT NULL PRIMARY KEY,
-    presence_id  TEXT    NOT NULL REFERENCES presences(id),
-    livekit_room TEXT    NOT NULL DEFAULT '',
-    listener_id  TEXT    NOT NULL DEFAULT '',
-    created_at   INTEGER NOT NULL DEFAULT (unixepoch('now'))
+    id            TEXT    NOT NULL PRIMARY KEY,
+    presence_id   TEXT    NOT NULL REFERENCES presences(id),
+    livekit_room  TEXT    NOT NULL DEFAULT '',
+    listener_id   TEXT    NOT NULL DEFAULT '',
+    maintained_at INTEGER,
+    created_at    INTEGER NOT NULL DEFAULT (unixepoch('now'))
 );
+CREATE INDEX IF NOT EXISTS idx_sessions_maintained
+    ON sessions (maintained_at);
 
 -- ---- Conversations ---------------------------------------------------------
 CREATE TABLE IF NOT EXISTS conversations (

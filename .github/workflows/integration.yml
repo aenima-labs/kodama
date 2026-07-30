@@ -3,9 +3,9 @@ name: Integration Tests
 on:
   # Manual trigger for on-demand integration runs.
   workflow_dispatch: {}
-  # Nightly run against main.
-  schedule:
-    - cron: "0 3 * * *"   # 03:00 UTC every day
+  # Nightly run against main — disabled for now, re-enable by uncommenting.
+  # schedule:
+  #   - cron: "0 3 * * *"   # 03:00 UTC every day
 
 jobs:
   integration:

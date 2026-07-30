@@ -82,6 +82,12 @@ class _AButtonState extends State<AButton> {
   void initState() {
     super.initState();
     _statesController.addListener(() {
+      // The states controller can still fire after the surrounding route
+      // (e.g. a dialog) has been popped but before this element is fully
+      // unmounted — guard against calling setState on a defunct element,
+      // which otherwise throws a "RenderObject was still attached when
+      // attempting to deactivate" assertion.
+      if (!mounted) return;
       final pressed = _statesController.value.contains(WidgetState.pressed);
       if (pressed != _pressed) setState(() => _pressed = pressed);
     });

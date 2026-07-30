@@ -17,6 +17,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
+	"time"
 
 	pionopus "github.com/pion/opus"
 )
@@ -162,6 +163,20 @@ func ParseWAV(wavBytes []byte) ([]int16, int, error) {
 		samples[i] = int16(binary.LittleEndian.Uint16(raw[i*2:]))
 	}
 	return samples, sampleRate, nil
+}
+
+// WavDuration returns the playback duration of a PCM WAV blob, derived from
+// its RIFF header (dataSize / byteRate). Returns 0 for malformed input.
+func WavDuration(wav []byte) time.Duration {
+	if len(wav) < 44 {
+		return 0
+	}
+	byteRate := binary.LittleEndian.Uint32(wav[28:32])
+	dataSize := binary.LittleEndian.Uint32(wav[40:44])
+	if byteRate == 0 {
+		return 0
+	}
+	return time.Duration(float64(dataSize) / float64(byteRate) * float64(time.Second))
 }
 
 // SplitFrames20ms divides PCM into FrameSamples48k-sized chunks (zero-padded last).

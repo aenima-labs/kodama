@@ -46,6 +46,7 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, js
 		Conversations: convRepo,
 		WikiPages:     wikiRepo,
 		WikiLog:       wikiLogRepo,
+		Presences:     presenceRepo,
 		Embedder:      embedder,
 	})
 	if err != nil {
@@ -69,11 +70,14 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, js
 	}
 
 	vadCfg := kodamalivekit.VADConfig{
-		SpeechThreshold:    cfg.VAD.SpeechThreshold,
-		StartFrames:        cfg.VAD.StartFrames,
-		EndSilenceFrames:   cfg.VAD.EndSilenceFrames,
-		PreRollFrames:      cfg.VAD.PreRollFrames,
-		MaxUtteranceFrames: cfg.VAD.MaxUtteranceFrames,
+		SpeechThreshold:      cfg.VAD.SpeechThreshold,
+		StartFrames:          cfg.VAD.StartFrames,
+		EndSilenceFrames:     cfg.VAD.EndSilenceFrames,
+		PreRollFrames:        cfg.VAD.PreRollFrames,
+		MaxUtteranceFrames:   cfg.VAD.MaxUtteranceFrames,
+		MinUtteranceFrames:   cfg.VAD.MinUtteranceFrames,
+		InterruptThreshold:   cfg.VAD.InterruptThreshold,
+		InterruptStartFrames: cfg.VAD.InterruptStartFrames,
 	}
 	if vadCfg.SpeechThreshold == 0 {
 		vadCfg = kodamalivekit.DefaultVADConfig()

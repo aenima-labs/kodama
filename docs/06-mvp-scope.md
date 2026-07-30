@@ -40,8 +40,14 @@ The prototype is complete when all of the following are true:
 | Voice cloning | Needs consent infra |
 | Photo reveal card | Multi-modal corpus not seeded |
 | Barge-in | Audio format OD-002 unresolved |
-| Slow Thinker prefetcher | Fast Talker sufficient for prototype |
+| Slow Thinker prefetcher (dual-agent semantic-cache prefetch, see `01-references.md`) | Fast Talker sufficient for prototype |
 | Donor onboarding UI | Replaced by corpus.seed script |
+
+> Note: "Slow Thinker" above refers specifically to the deferred Fast-Talker/
+> Slow-Thinker *latency prefetch cache* pattern. It is unrelated to the wiki
+> **maintainer**, which is implemented and — since the identity/continuity
+> work in `03-architecture.md` — runs continuously in the background
+> (`internal/app/pipeline.runMaintenanceScanner`), not just at session end.
 
 ---
 

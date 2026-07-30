@@ -41,6 +41,7 @@ apps/*/devtools_options.yaml
 
 # ---- Docker volumes baked in by mistake ----
 *.pid
+.dev-discoveryd.log
 
 # ---- Eval artefacts ----
 eval/__pycache__/

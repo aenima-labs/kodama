@@ -29,12 +29,13 @@ type Config struct {
 	NATS NATSConfig `mapstructure:"nats"`
 	LK   LKConfig   `mapstructure:"livekit"`
 
-	Ollama  OllamaConfig  `mapstructure:"ollama"`
-	Whisper WhisperConfig `mapstructure:"whisper"`
-	Piper   PiperConfig   `mapstructure:"piper"`
-	Storage StorageConfig `mapstructure:"storage"`
-	Log     LogConfig     `mapstructure:"log"`
-	Models  ModelsConfig  `mapstructure:"models"`
+	Ollama   OllamaConfig   `mapstructure:"ollama"`
+	Whisper  WhisperConfig  `mapstructure:"whisper"`
+	Piper    PiperConfig    `mapstructure:"piper"`
+	Storage  StorageConfig  `mapstructure:"storage"`
+	Log      LogConfig      `mapstructure:"log"`
+	Models   ModelsConfig   `mapstructure:"models"`
+	Pipeline PipelineConfig `mapstructure:"pipeline"`
 
 	Auth          AuthConfig `mapstructure:"auth"`
 	DevListenerID string     `mapstructure:"dev_listener_id"`
@@ -157,6 +158,39 @@ type LogConfig struct {
 	Format string `mapstructure:"format"`
 }
 
+// PipelineConfig tunes the pipeline worker's background "slow thinker".
+// The session-end NATS trigger (see voice_session.maybePublishMaintainJob)
+// remains the fast path; this scanner is the continuously-running backstop
+// that folds a session into the wiki even if that trigger is missed
+// (process restart, dropped message, unclean disconnect).
+type PipelineConfig struct {
+	// MaintainIntervalMS is how often the scanner looks for sessions that
+	// need maintaining. Default (if 0): 60000 (60s).
+	MaintainIntervalMS int `mapstructure:"maintain_interval_ms"`
+	// MaintainSettleMS is how long a session's most recent turn must be
+	// quiet before the scanner will pick it up, so an in-progress
+	// conversation is never grabbed mid-session. Default (if 0): 30000 (30s).
+	MaintainSettleMS int `mapstructure:"maintain_settle_ms"`
+}
+
+// MaintainInterval returns the configured maintenance scan interval,
+// falling back to a sane default when unset.
+func (p PipelineConfig) MaintainInterval() time.Duration {
+	if p.MaintainIntervalMS <= 0 {
+		return 60 * time.Second
+	}
+	return time.Duration(p.MaintainIntervalMS) * time.Millisecond
+}
+
+// MaintainSettle returns the configured settle window, falling back to a
+// sane default when unset.
+func (p PipelineConfig) MaintainSettle() time.Duration {
+	if p.MaintainSettleMS <= 0 {
+		return 30 * time.Second
+	}
+	return time.Duration(p.MaintainSettleMS) * time.Millisecond
+}
+
 // VADConfig controls energy-based voice activity detection in the agent-worker.
 type VADConfig struct {
 	// SpeechThreshold is the RMS amplitude (0–32767 scale) above which a 20ms
@@ -176,6 +210,20 @@ type VADConfig struct {
 	// force-flushed to STT even without trailing silence (safety valve against
 	// an unbounded speech buffer). 20ms per frame → 1500 = 30s. 0 disables it.
 	MaxUtteranceFrames int `mapstructure:"max_utterance_frames"`
+	// MinUtteranceFrames drops utterances shorter than this after trailing-
+	// silence trimming, filtering brief noise/echo blips before they reach
+	// STT. 20ms per frame → 5 = 100ms. 0 disables it.
+	MinUtteranceFrames int `mapstructure:"min_utterance_frames"`
+	// InterruptThreshold is the RMS amplitude above which a frame counts
+	// toward a barge-in while the agent is speaking (muted) — deliberately
+	// higher than speech_threshold since there is no acoustic echo
+	// cancellation and the agent's own TTS echo must not be mistaken for the
+	// user interrupting. 0 disables barge-in detection.
+	InterruptThreshold float64 `mapstructure:"interrupt_threshold"`
+	// InterruptStartFrames is the number of consecutive frames above
+	// InterruptThreshold required to confirm a deliberate interruption
+	// (20ms per frame → 8 = 160ms). 0 disables barge-in detection.
+	InterruptStartFrames int `mapstructure:"interrupt_start_frames"`
 }
 
 // WikiRoot returns the wiki volume root, falling back to /wikis.

@@ -8,9 +8,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/internal/harness"
 )
 
 // hasValidDonorToken reports whether r carries the configured donor bearer token.
@@ -112,9 +114,13 @@ func registerPresenceRoutes(mux *http.ServeMux, cfg *config.Config, presenceRepo
 	})
 }
 
-// scaffoldWiki creates the directory structure for a new donor wiki by copying
-// the template from data/wiki-starter/donor-elias but replacing donor-specific
-// content with the new donor's name.
+// scaffoldWiki creates the directory structure and starter files for a new
+// donor wiki, following the convention documented in
+// harness.DefaultSchemaMD (see backend/internal/harness/prompts/schema_default.md,
+// adapted from the Karpathy LLM-wiki pattern). The maintainer agent (see
+// backend/internal/app/pipeline) owns everything under wiki/ from here on;
+// this just lays down the skeleton so a brand-new presence's first session
+// has somewhere to file into.
 //
 // Structure created:
 //
@@ -123,6 +129,8 @@ func registerPresenceRoutes(mux *http.ServeMux, cfg *config.Config, presenceRepo
 //	  wiki/
 //	    index.md
 //	    log.md
+//	    synthesis/current.md   — read by BuildSessionBrief at session start
+//	    entities/ events/ themes/ voice/ listeners/ synthesis/
 //	  raw/
 //	    transcripts/
 //	    media/
@@ -145,23 +153,38 @@ func scaffoldWiki(wikiRoot, slug, displayName string) error {
 		}
 	}
 
-	schema := "# " + displayName + " — Wiki Schema\n\n" +
-		"**Slug**: `" + slug + "`\n\n" +
-		"## Directory conventions\n\n" +
-		"wiki/ — processed knowledge (indexed by vector search)\n" +
-		"raw/  — immutable transcripts and uploaded media\n"
+	schema := harness.DefaultSchemaMD(displayName)
 	if err := os.WriteFile(filepath.Join(slugDir, "SCHEMA.md"), []byte(schema), 0o644); err != nil {
 		return err
 	}
 
-	index := "# " + displayName + " — Wiki Index\n\n" +
+	today := time.Now().Format("2006-01-02")
+
+	index := "---\n" +
+		"title: Index\n" +
+		"tags: [index]\n" +
+		"updated: " + today + "\n" +
+		"---\n\n" +
+		"# " + displayName + " — Wiki Index\n\n" +
 		"*Auto-updated by the wiki maintainer agent after each session.*\n\n" +
-		"No pages yet.\n"
+		"## Synthesis\n\n" +
+		"| Page | Summary |\n" +
+		"|------|---------|\n" +
+		"| [current](synthesis/current.md) | Short session-start briefing, kept current on every ingest |\n\n" +
+		"No other pages yet.\n"
 	if err := os.WriteFile(filepath.Join(slugDir, "wiki", "index.md"), []byte(index), 0o644); err != nil {
 		return err
 	}
 
 	log := "# " + displayName + " — Change Log\n\n" +
 		"*Append-only. Format: ## [YYYY-MM-DD] op | path | summary*\n"
-	return os.WriteFile(filepath.Join(slugDir, "wiki", "log.md"), []byte(log), 0o644)
+	if err := os.WriteFile(filepath.Join(slugDir, "wiki", "log.md"), []byte(log), 0o644); err != nil {
+		return err
+	}
+
+	// The session-start continuity brief (see harness.BuildSessionBrief)
+	// reads this page first; seed it so the very first session already has
+	// somewhere to read from (and the maintainer somewhere to rewrite).
+	current := harness.DefaultCurrentBriefMD(displayName, today)
+	return os.WriteFile(filepath.Join(slugDir, "wiki", "synthesis", "current.md"), []byte(current), 0o644)
 }

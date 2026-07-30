@@ -65,6 +65,16 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, _ *nats.Conn, js 
 			convRepo, wikiRepo, wikiLogRepo, presenceRepo, embedder)
 	})
 
+	// The continuously-running "slow thinker": independent of the session-end
+	// NATS trigger above, this scanner periodically looks for any session
+	// that has gone quiet but was never maintained (missed trigger, dropped
+	// message, process restart) and folds it into the wiki. See
+	// runMaintenanceScanner for details.
+	g.Go(func() error {
+		return runMaintenanceScanner(ctx, cfg, wikiRoot,
+			convRepo, wikiRepo, wikiLogRepo, presenceRepo, embedder, js)
+	})
+
 	slog.Info("pipeline worker ready")
 	return g.Wait()
 }
@@ -223,6 +233,122 @@ func runMaintainerConsumer(
 	}
 }
 
+// ---- Continuous maintenance scanner ("slow thinker") -----------------------
+
+// runMaintenanceScanner is the continuously-running background process the
+// wiki depends on for staying current: on a fixed interval it looks for any
+// session whose turns have gone quiet (settled) but that was never
+// maintained — e.g. the process crashed before the session-end NATS message
+// was published, the message was dropped, or the client disconnected
+// uncleanly. It runs the exact same maintainSession path as the fast,
+// event-triggered route in runMaintainerConsumer, so the wiki converges
+// eventually even without a clean session-end signal, not just when one
+// arrives.
+func runMaintenanceScanner(
+	ctx context.Context,
+	cfg *config.Config,
+	wikiRoot string,
+	convRepo *data.ConversationRepo,
+	wikiRepo *data.WikiPageRepo,
+	wikiLogRepo *data.WikiLogRepo,
+	presenceRepo *data.PresenceRepo,
+	embedder *ollamamodel.Embedder,
+	js jetstream.JetStream,
+) error {
+	interval := cfg.Pipeline.MaintainInterval()
+	settle := cfg.Pipeline.MaintainSettle()
+	slog.Info("maintenance scanner running", "interval", interval, "settle", settle)
+
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-ticker.C:
+			ids, err := sessionsNeedingMaintenance(ctx, convRepo.DB(), settle)
+			if err != nil {
+				slog.Warn("maintenance scanner: list error", "err", err)
+				continue
+			}
+			for _, id := range ids {
+				scanCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+				if err := maintainSession(scanCtx, id, cfg, wikiRoot,
+					convRepo, wikiRepo, wikiLogRepo, presenceRepo, embedder, js); err != nil {
+					slog.Warn("maintenance scanner: session error", "session_id", id, "err", err)
+				}
+				cancel()
+			}
+		}
+	}
+}
+
+// sessionsNeedingMaintenance returns session IDs that have conversation
+// turns, are not yet maintained, and whose most recent turn is older than
+// settle — so an in-progress conversation is never grabbed mid-session.
+func sessionsNeedingMaintenance(ctx context.Context, db *data.DB, settle time.Duration) ([]string, error) {
+	rows, err := db.Query(ctx, `
+		SELECT s.id
+		FROM sessions s
+		JOIN conversations c ON c.session_id = s.id
+		WHERE s.maintained_at IS NULL
+		GROUP BY s.id
+		HAVING MAX(c.created_at) <= unixepoch('now') - ?`,
+		int64(settle/time.Second),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("sessions needing maintenance: %w", err)
+	}
+	defer rows.Close()
+
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+// claimSessionForMaintenance atomically marks a session maintained,
+// returning true only if this call performed the claim — i.e. no other
+// caller (the event-triggered consumer or a previous scan tick) had already
+// maintained it. A caller that fails after claiming must call
+// releaseSessionClaim so the session is retried on the next pass.
+func claimSessionForMaintenance(ctx context.Context, db *data.DB, sessionID string) (bool, error) {
+	res, err := db.Exec(ctx,
+		`UPDATE sessions SET maintained_at = unixepoch('now') WHERE id = ? AND maintained_at IS NULL`,
+		sessionID,
+	)
+	if err != nil {
+		return false, fmt.Errorf("claim session: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("claim session: %w", err)
+	}
+	return n > 0, nil
+}
+
+// releaseSessionClaim clears maintained_at so a failed maintenance attempt
+// is retried by a later scan tick or NATS redelivery instead of silently
+// leaving the session un-maintained forever.
+func releaseSessionClaim(ctx context.Context, db *data.DB, sessionID string) {
+	if _, err := db.Exec(ctx, `UPDATE sessions SET maintained_at = NULL WHERE id = ?`, sessionID); err != nil {
+		slog.Warn("failed to release session maintenance claim", "session_id", sessionID, "err", err)
+	}
+}
+
+// maintainSession is the "slow thinker" itself: it folds one session's
+// turns into the wiki. It is called from two places — the fast, event-
+// triggered path (runMaintainerConsumer, on session end) and the
+// continuously-running backstop (runMaintenanceScanner, on a timer) — so it
+// claims the session via sessions.maintained_at before doing any work,
+// guaranteeing a session is only ever maintained once regardless of which
+// path (or how many concurrent ticks) reach it first.
 func maintainSession(
 	ctx context.Context,
 	sessionID string,
@@ -234,22 +360,40 @@ func maintainSession(
 	presenceRepo *data.PresenceRepo,
 	embedder *ollamamodel.Embedder,
 	js jetstream.JetStream,
-) error {
+) (err error) {
 	slog.Info("maintainer: starting session maintenance", "session_id", sessionID)
 
-	turns, err := convRepo.BySession(ctx, sessionID)
-	if err != nil {
-		return fmt.Errorf("fetch session turns: %w", err)
+	turns, ferr := convRepo.BySession(ctx, sessionID)
+	if ferr != nil {
+		return fmt.Errorf("fetch session turns: %w", ferr)
 	}
 	if len(turns) == 0 {
 		slog.Info("maintainer: no turns found, skipping", "session_id", sessionID)
 		return nil
 	}
 
+	claimed, cerr := claimSessionForMaintenance(ctx, convRepo.DB(), sessionID)
+	if cerr != nil {
+		return fmt.Errorf("claim session: %w", cerr)
+	}
+	if !claimed {
+		slog.Info("maintainer: session already maintained, skipping", "session_id", sessionID)
+		return nil
+	}
+	// If anything below fails, release the claim so a later delivery/scan
+	// retries this session instead of silently leaving it un-maintained.
+	defer func() {
+		if err != nil {
+			releaseSessionClaim(context.Background(), convRepo.DB(), sessionID)
+		}
+	}()
+
 	presenceID := turns[0].PresenceID
 
-	var slug string
-	_ = presenceRepo.DB().QueryRow(ctx, `SELECT COALESCE(slug,'') FROM presences WHERE id = ?`, presenceID).Scan(&slug)
+	var slug, displayName string
+	_ = presenceRepo.DB().QueryRow(ctx,
+		`SELECT COALESCE(slug,''), COALESCE(display_name,'') FROM presences WHERE id = ?`, presenceID,
+	).Scan(&slug, &displayName)
 	if slug == "" {
 		slog.Warn("maintainer: no slug for presence, skipping", "presence_id", presenceID)
 		return nil
@@ -263,10 +407,14 @@ func maintainSession(
 	}
 
 	schemaPath := filepath.Join(donorWikiRoot, "SCHEMA.md")
-	schemaBytes, err := os.ReadFile(schemaPath)
-	if err != nil {
-		slog.Warn("maintainer: SCHEMA.md not found, using generic prompt", "err", err)
-		schemaBytes = []byte("Maintain the wiki by updating relevant pages based on the session transcript.")
+	schemaBytes, readErr := os.ReadFile(schemaPath)
+	if readErr != nil {
+		slog.Warn("maintainer: SCHEMA.md not found, using default schema", "err", readErr)
+		name := displayName
+		if name == "" {
+			name = slug
+		}
+		schemaBytes = []byte(harness.DefaultSchemaMD(name))
 	}
 	systemPrompt := string(schemaBytes) + "\n\n## Your task\n\nYou have just received a session transcript. Read it, then update the appropriate wiki pages."
 
