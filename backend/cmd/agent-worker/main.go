@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"syscall"
+	"time"
 
 	"golang.org/x/sync/errgroup"
 
@@ -182,6 +183,31 @@ func startVoiceSession(
 	audioCh := make(chan []byte, 8)
 	cb, as := kodamalivekit.NewAgentCallback(audioCh, vadCfg)
 
+	// speechStartCh carries a (coalesced, capacity-1) signal every time the
+	// VAD detects the user has resumed speaking — used by the harness to
+	// cancel in-flight end-of-turn/addressing classifier calls the instant
+	// they're superseded by new speech, rather than waiting them out.
+	speechStartCh := make(chan struct{}, 1)
+	// bargeInCh carries a (coalesced, capacity-1) signal every time the VAD
+	// detects a deliberate interruption while the agent is speaking — used
+	// by the harness to stop an in-flight/about-to-play TTS reply and tell
+	// the client to stop playback (see AudioSession.OnBargeIn).
+	bargeInCh := make(chan struct{}, 1)
+	if as != nil {
+		as.OnSpeechStart = func() {
+			select {
+			case speechStartCh <- struct{}{}:
+			default:
+			}
+		}
+		as.OnBargeIn = func() {
+			select {
+			case bargeInCh <- struct{}{}:
+			default:
+			}
+		}
+	}
+
 	room, err := kodamalivekit.JoinRoom(lkCfg, payload.Room, "agent-"+payload.SessionID[:8], cb)
 	if err != nil {
 		slog.Error("failed to join livekit room", "err", err)
@@ -195,19 +221,24 @@ func startVoiceSession(
 	}
 
 	var audioMute func(bool)
+	var audioMuteFor func(time.Duration)
 	if as != nil {
 		audioMute = as.SetMuted
+		audioMuteFor = as.MuteFor
 	}
 
 	vs := harness.NewVoiceSession(payload.SessionID, payload.PresenceID, payload.ListenerID, role,
 		harness.VoiceSessionDeps{
-			Room:      room,
-			AudioCh:   audioCh,
-			STT:       whisperClient,
-			TTS:       piperClient,
-			Handler:   handler,
-			JS:        js,
-			AudioMute: audioMute,
+			Room:          room,
+			AudioCh:       audioCh,
+			STT:           whisperClient,
+			TTS:           piperClient,
+			Handler:       handler,
+			JS:            js,
+			AudioMute:     audioMute,
+			AudioMuteFor:  audioMuteFor,
+			SpeechStartCh: speechStartCh,
+			BargeInCh:     bargeInCh,
 		},
 	)
 

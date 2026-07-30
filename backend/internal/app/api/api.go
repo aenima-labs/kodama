@@ -51,7 +51,7 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 	// voices, and whether each is actually usable given configured API keys.
 	mux.HandleFunc("GET /v1/model-options", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(provider.Options(cfg))
+		json.NewEncoder(w).Encode(provider.Options(r.Context(), cfg))
 	})
 
 	roleFromToken := func(token string) (string, bool) {

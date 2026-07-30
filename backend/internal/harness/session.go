@@ -40,6 +40,7 @@ type Deps struct {
 	Conversations data.ConversationStore
 	WikiPages     data.WikiPageStore
 	WikiLog       data.WikiLogStore
+	Presences     data.PresenceStore
 	Embedder      *ollamamodel.Embedder
 }
 
@@ -73,6 +74,7 @@ type SessionHandler struct {
 	conversations data.ConversationStore
 	wikiPages     data.WikiPageStore
 	wikiLog       data.WikiLogStore
+	presences     data.PresenceStore
 	embedder      *ollamamodel.Embedder
 }
 
@@ -208,6 +210,7 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 		conversations: deps.Conversations,
 		wikiPages:     deps.WikiPages,
 		wikiLog:       deps.WikiLog,
+		presences:     deps.Presences,
 		embedder:      deps.Embedder,
 	}
 
@@ -301,6 +304,17 @@ func (h *SessionHandler) BuildSessionContext(presenceID, listenerID string) tool
 		Conversations: h.conversations,
 		WikiPages:     h.wikiPages,
 	}
+}
+
+// PresenceDisplayName resolves the donor's display name for presenceID, used
+// to address them by name in the session-start continuity brief (see
+// BuildSessionBrief). Returns "" (no error) if no presence store was wired
+// or the presence has no display name.
+func (h *SessionHandler) PresenceDisplayName(ctx context.Context, presenceID string) (string, error) {
+	if h.presences == nil {
+		return "", nil
+	}
+	return h.presences.GetDisplayName(ctx, presenceID)
 }
 
 // RunnerForRole returns the appropriate default (deployment-config) adk

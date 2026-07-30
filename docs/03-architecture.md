@@ -1,6 +1,6 @@
 # Kodama — Local Prototype Architecture
 
-> **Last updated:** 2026-06-18
+> **Last updated:** 2026-07-24
 
 ---
 
@@ -79,7 +79,17 @@ All four previous binaries (`cmd/api`, `cmd/agent-worker`, `cmd/pipeline-worker`
 ### Pipeline-worker goroutine (`internal/app/pipeline`)
 
 - Pulls from NATS JetStream consumers for embeddings (conversations + wiki pages) and wiki maintenance.
-- Maintainer: post-session LLM agent that reads the transcript and updates the markdown wiki.
+- Maintainer ("slow thinker"): a post-session LLM agent that reads a transcript and updates the markdown wiki, following the conventions in the presence's `SCHEMA.md`. It runs on two paths that both call the same `maintainSession`, guarded by an atomic claim on `sessions.maintained_at` so a session is only ever maintained once:
+  - **Fast path** — event-triggered. `VoiceSession.maybePublishMaintainJob` publishes a `wiki.maintain.session` NATS message when a session ends (donor or listener side); a serial JetStream consumer (`MaxAckPending: 1`) picks it up immediately.
+  - **Continuous path** — `runMaintenanceScanner` runs on a fixed interval (`pipeline.maintain_interval_ms`, default 60s) independent of any session-end signal. It looks for sessions whose turns have gone quiet for at least `pipeline.maintain_settle_ms` (default 30s) but were never maintained — e.g. the process restarted, the NATS message was dropped, or the client disconnected uncleanly — and folds them in. This is what makes the wiki converge continuously rather than depending on every session ending cleanly.
+- Kodama does not wait for the maintainer at conversation time: continuity is provided separately by `harness.BuildSessionBrief` (see below), a fast, deterministic read built directly from the wiki + conversation stores at session start.
+
+### Session-start continuity brief (`internal/harness/brief.go`)
+
+- Built once per session in `VoiceSession.Run`, before the opening greeting — no LLM call, just a handful of `WikiPages.Get` / `Conversations.Recent(ByPresence)` reads.
+- Donor sessions: reads `wiki/synthesis/current.md` (falling back to `life-overview.md`) plus the donor's most recent donation-mode turns, so a returning donor is greeted by name and the interview picks up rather than restarting.
+- Listener sessions: reads the same `current.md` plus the listener's own `wiki/listeners/<uuid>.md` page and recent turns with that listener.
+- The result is prepended to the synthetic speak-first prompt and shares processTurn's adk in-memory session key, so it (and the greeting) stay in context for the rest of the live conversation.
 
 ### Discovery goroutine (`internal/app/discovery`)
 
@@ -143,3 +153,15 @@ See [`docs/04-stack.md`](04-stack.md) §Configuration.
 | **End-to-end perceived (warm cache)** | **~1–1.5 s** |
 
 Cold-cache first turn may reach 2 s. Acceptable for the prototype.
+
+## 9. Planned: background thinkers & the guardrail monitor
+
+Not yet implemented — recorded here so the pipeline-worker patterns above are followed rather than reinvented when this work starts (see the Kodama Product Roadmap v1.2, §2, for the full design).
+
+The maintainer's dual-path pattern (§3 above — event-triggered via NATS JetStream, plus `runMaintenanceScanner`'s fixed-interval scan as a backstop, both funnelling into one idempotent operation guarded by an atomic claim column) is the template for a general **background thinkers** framework: any process that continuously reviews live conversation state and feeds it back into the harness without sitting on the per-turn hot path. Two thinkers already exist in spirit — the maintainer/slow-thinker (§3) and the planned listener thought-preparation job — and the **guardrail monitor** (L0 enforcement) is planned as the third, and the first with a control interface beyond pure content contribution:
+
+- **Trigger.** A dedicated JetStream stream/consumer (alongside `KODAMA_EMBEDDINGS` and `KODAMA_WIKI_MAINTAIN` in `internal/queue/jetstream.go`) fed by turn events as they're persisted, plus a periodic scanner backstop matching `runMaintenanceScanner`'s claim-column idempotency pattern.
+- **Output.** Rather than writing to the wiki like the maintainer, the guardrail monitor emits *context contributions* — prioritized, budgeted text blocks — consumed by a new context-assembler step ahead of `VoiceSession.processTurn`'s adk-go run. `harness.BuildSessionBrief` (§3 above) becomes the first such contribution under this model; a future listener thought-preparation job would be a second.
+- **Control.** Unlike the maintainer, the guardrail monitor can also act on the live session directly: interrupt in-flight TTS output, close a session, and arm/disarm a synchronous safety-hook check in the hot path for a specific conversation once its severity state (tracked per-conversation, decaying over time) crosses a configurable threshold. This hybrid — async by default, synchronous only while a conversation is actively escalating — avoids adding guardrail latency to every turn while still bounding the async-detection risk window.
+- **S0 handling.** On a crisis/child-safety flag the monitor abruptly closes the conversation, fires the configured human-escalation path, and places a 24-hour answer override on the affected donor–listener pairing.
+- **Flag-event log.** A new append-only log distinct from `WikiLogStore` and ordinary turn logs, one row per flagged event, carrying the triggering guardrail, severity, trigger excerpt, the monitor's reasoning, the active L0 version, and the action taken — the durable audit trail L0 governance requires.

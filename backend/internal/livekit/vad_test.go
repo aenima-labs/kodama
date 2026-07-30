@@ -2,6 +2,7 @@ package livekit
 
 import (
 	"testing"
+	"time"
 
 	"github.com/aenimalabs/kodama/internal/audio"
 )
@@ -21,7 +22,41 @@ func loudFrame() []int16 {
 
 // newTestAudioSession creates an AudioSession with a deterministic VAD config
 // suitable for unit tests. It does NOT create a real Opus decoder.
+//
+// Barge-in detection is disabled by default (InterruptThreshold=0) so
+// existing plain-mute tests aren't affected by it — loudFrame()'s RMS (2000)
+// exceeds the default InterruptThreshold (1800) by design, since barge-in
+// must tolerate louder-than-normal-speech echo. Tests exercising barge-in
+// explicitly opt in via barge-in-enabled helpers below.
 func newTestAudioSession(t *testing.T, ch chan<- []byte) *AudioSession {
+	t.Helper()
+	cfg := DefaultVADConfig()
+	cfg.StartFrames = 3
+	cfg.EndSilenceFrames = 5
+	cfg.PreRollFrames = 2
+	cfg.InterruptThreshold = 0
+	cfg.InterruptStartFrames = 0
+	return &AudioSession{
+		audioCh: ch,
+		cfg:     cfg,
+	}
+}
+
+// veryLoudFrame returns a 16 kHz 20ms frame whose RMS exceeds the default
+// barge-in InterruptThreshold (1800) — representing a deliberate,
+// close-talking interruption rather than ordinary speech/echo level.
+func veryLoudFrame() []int16 {
+	f := make([]int16, audio.FrameSamples16k)
+	for i := range f {
+		f[i] = 4000
+	}
+	return f
+}
+
+// newBargeInTestAudioSession is like newTestAudioSession but leaves barge-in
+// detection enabled (using DefaultVADConfig's thresholds) for tests that
+// specifically exercise checkBargeIn.
+func newBargeInTestAudioSession(t *testing.T, ch chan<- []byte) *AudioSession {
 	t.Helper()
 	cfg := DefaultVADConfig()
 	cfg.StartFrames = 3
@@ -231,6 +266,118 @@ func TestVAD_MaxUtteranceDisabledWhenZero(t *testing.T) {
 	case <-ch:
 		t.Fatal("expected no flush while MaxUtteranceFrames is disabled (0)")
 	default:
+	}
+}
+
+// TestVAD_BargeInUnmutesAndFiresCallback verifies that a sustained,
+// sufficiently loud run of frames while muted (a) fires OnBargeIn exactly
+// once, (b) unmutes capture immediately (rather than waiting for a MuteFor
+// timer), and (c) lets the ensuing speech be captured normally afterward.
+func TestVAD_BargeInUnmutesAndFiresCallback(t *testing.T) {
+	t.Parallel()
+	ch := make(chan []byte, 10)
+	a := newBargeInTestAudioSession(t, ch)
+
+	bargeInFires := 0
+	a.OnBargeIn = func() { bargeInFires++ }
+
+	a.MuteFor(10 * time.Second)
+	if !a.muted {
+		t.Fatal("expected muted after MuteFor")
+	}
+
+	// Fewer than InterruptStartFrames (8) very-loud frames must not fire yet.
+	for i := 0; i < 7; i++ {
+		a.processFrame(veryLoudFrame())
+	}
+	if bargeInFires != 0 {
+		t.Fatalf("expected no barge-in before InterruptStartFrames reached, got %d fires", bargeInFires)
+	}
+	if !a.muted {
+		t.Fatal("expected still muted before InterruptStartFrames reached")
+	}
+
+	// The 8th consecutive very-loud frame confirms the barge-in.
+	a.processFrame(veryLoudFrame())
+	if bargeInFires != 1 {
+		t.Fatalf("expected exactly one barge-in fire, got %d", bargeInFires)
+	}
+	if a.muted {
+		t.Fatal("expected AudioSession to have unmuted itself on barge-in")
+	}
+
+	// Further very-loud frames must not re-fire OnBargeIn for this mute period.
+	for i := 0; i < 20; i++ {
+		a.processFrame(veryLoudFrame())
+	}
+	if bargeInFires != 1 {
+		t.Fatalf("expected OnBargeIn to fire only once per mute period, got %d fires", bargeInFires)
+	}
+
+	// The ensuing loud speech, now unmuted, should be captured normally.
+	for i := 0; i < 5; i++ {
+		a.processFrame(silentFrame())
+	}
+	select {
+	case wav := <-ch:
+		if string(wav[:4]) != "RIFF" {
+			t.Errorf("expected RIFF header, got %q", string(wav[:4]))
+		}
+	default:
+		t.Fatal("expected the post-barge-in speech to be captured as a normal utterance")
+	}
+}
+
+// TestVAD_OrdinaryLoudEchoDoesNotBargeIn verifies that loudFrame() (RMS 2000,
+// enough to trigger *normal* speech-start detection at SpeechThreshold=500)
+// does NOT cross the stricter barge-in threshold (1800 in DefaultVADConfig
+// is close to 2000, but the point of this test is regression-proofing: a
+// separate, ordinary-speech-level signal must not be mistaken for a
+// deliberate interruption). This uses an explicitly low volume relative to
+// InterruptThreshold to make the intent unambiguous.
+func TestVAD_OrdinaryLoudEchoDoesNotBargeIn(t *testing.T) {
+	t.Parallel()
+	ch := make(chan []byte, 10)
+	a := newBargeInTestAudioSession(t, ch)
+	a.cfg.InterruptThreshold = 3000 // well above loudFrame()'s RMS (2000)
+
+	fired := false
+	a.OnBargeIn = func() { fired = true }
+
+	a.MuteFor(10 * time.Second)
+	for i := 0; i < 50; i++ {
+		a.processFrame(loudFrame())
+	}
+
+	if fired {
+		t.Fatal("expected ordinary loud (echo-level) frames not to trigger barge-in")
+	}
+	if !a.muted {
+		t.Fatal("expected to remain muted — barge-in must not have fired")
+	}
+}
+
+// TestVAD_BargeInDisabledWhenThresholdZero verifies that InterruptStartFrames
+// or InterruptThreshold set to 0 fully disables barge-in detection, leaving
+// the original plain-mute-suppresses-everything behavior intact.
+func TestVAD_BargeInDisabledWhenThresholdZero(t *testing.T) {
+	t.Parallel()
+	ch := make(chan []byte, 10)
+	a := newTestAudioSession(t, ch) // InterruptThreshold/InterruptStartFrames == 0
+
+	fired := false
+	a.OnBargeIn = func() { fired = true }
+
+	a.SetMuted(true)
+	for i := 0; i < 50; i++ {
+		a.processFrame(veryLoudFrame())
+	}
+
+	if fired {
+		t.Fatal("expected no barge-in when disabled via zero threshold/frames")
+	}
+	if !a.muted {
+		t.Fatal("expected to remain muted when barge-in detection is disabled")
 	}
 }
 

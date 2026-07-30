@@ -262,7 +262,7 @@ class _StageSection extends StatelessWidget {
                   value: p.id,
                   enabled: p.available,
                   child: Text(
-                    p.available ? p.label : '${p.label} (no API key configured)',
+                    p.available ? p.label : '${p.label} (unavailable)',
                   ),
                 )),
           ],
