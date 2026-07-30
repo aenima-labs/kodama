@@ -1,6 +1,6 @@
 # Kodama &mdash; Risk Register
 
-> **Last updated:** 2026-04-28
+> **Last updated:** 2026-07-24
 
 ---
 
@@ -85,3 +85,19 @@ Or implement a one-shot `uv run inv corpus.embed` task that embeds all chunks vi
 | R-008 | PKG extraction quality (extractor agent on small models) | Extractor not built yet; deferred to post-prototype |
 | R-009 | ParadeDB / pg_search compatibility with Cloud SQL | Cloud SQL supports custom extensions via `cloudsql.enable_pg_search`; validate before cloud sprint |
 | R-010 | NATS JetStream message loss under pod restart | Use `JetStream.Publish` with ACK confirmation; add DLQ |
+
+---
+
+### R-011 — Asynchronous guardrail detection window (S0)
+
+**Risk:** The planned L0 guardrail monitor (`03-architecture.md` §9, Kodama Product Roadmap v1.2 §2) evaluates turn events off the hot path rather than as a synchronous per-turn gate, chosen specifically to avoid adding guardrail-check latency to every turn. This means an S0-triggering reply (crisis, child safety) could in principle already be generated — and spoken — before the monitor reacts, at minimum on the very first flagged turn of a conversation.
+
+**Likelihood:** Low per-conversation, but non-zero by design; this is the accepted tradeoff of moving off synchronous gates rather than a bug.
+
+**Impact:** A harmful reply reaches the listener/donor before the abrupt session close, escalation, and 24-hour override fire.
+
+**Mitigation:**
+1. Minimize monitor lag (event-to-flag latency) — tracked as its own metric per `03-architecture.md` §9 and the roadmap's observability section.
+2. The hybrid synchronous safety hook: once a conversation's severity state crosses a configurable threshold, arm a lightweight synchronous check in the hot path for that conversation only, bounding the risk window to conversations that are already escalating rather than paying the cost on every turn everywhere.
+3. On S0 detection, interrupt in-flight TTS/streaming output immediately rather than waiting for the current utterance to finish.
+4. Track false-negative/near-miss incidents via the dedicated flag-event log for Ethics Council audit (see the L0 review notes, §1.5).

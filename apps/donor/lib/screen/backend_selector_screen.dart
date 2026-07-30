@@ -4,11 +4,13 @@ import 'package:aenima_brand/aenima_brand.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
+import '../service/backend_discovery.dart';
 import '../service/backend_profile_service.dart';
 import '../service/presence_service.dart';
 import 'profile_selector_screen.dart';
 
 const _healthCheckTimeout = Duration(seconds: 3);
+const _localProbeTimeout = Duration(seconds: 2);
 
 /// Result of the combined backend + profile pre-flight flow.
 class BackendSelection {
@@ -35,12 +37,15 @@ class BackendSelectorScreen extends StatefulWidget {
 class _BackendSelectorScreenState extends State<BackendSelectorScreen> {
   final _store = const BackendProfileStore();
   List<BackendProfile> _profiles = [];
+  // Keyed by BackendProfile.id. Populated by _load()'s pre-flight probe pass;
+  // a profile absent from this map is treated as unavailable (disabled)
+  // rather than optimistically available.
+  Map<String, bool> _availability = {};
   bool _loading = true;
   String? _busyId;
 
   final _nameController = TextEditingController();
   final _urlController = TextEditingController();
-  final _tokenController = TextEditingController();
   bool _showAddForm = false;
 
   @override
@@ -53,38 +58,54 @@ class _BackendSelectorScreenState extends State<BackendSelectorScreen> {
   void dispose() {
     _nameController.dispose();
     _urlController.dispose();
-    _tokenController.dispose();
     super.dispose();
   }
 
   Future<void> _load() async {
     setState(() => _loading = true);
     final profiles = await _store.list();
+    final availability = await _probeAvailability(profiles);
     if (!mounted) return;
     setState(() {
       _profiles = profiles;
+      _availability = availability;
       _loading = false;
     });
+  }
+
+  /// Pre-flight-checks every profile so unreachable backends can be shown
+  /// disabled in the list, rather than only discovering that at select time.
+  /// "Local network" is checked with a quick mDNS advertise-only probe
+  /// (see [isLocalBackendAdvertising]); fixed (hosted/custom) backends are
+  /// checked against their `/health` endpoint. Runs concurrently across all
+  /// profiles so total latency is bounded by the slowest single probe.
+  Future<Map<String, bool>> _probeAvailability(List<BackendProfile> profiles) async {
+    final entries = await Future.wait(profiles.map((profile) async {
+      final available = profile.kind == BackendKind.local
+          ? await isLocalBackendAdvertising(timeout: _localProbeTimeout)
+          : await _isReachable(profile.baseUrl);
+      return MapEntry(profile.id, available);
+    }));
+    return Map.fromEntries(entries);
   }
 
   Future<void> _addCustom() async {
     final name = _nameController.text.trim();
     var url = _urlController.text.trim();
-    final token = _tokenController.text.trim();
     if (name.isEmpty || url.isEmpty) return;
     if (url.endsWith('/')) url = url.substring(0, url.length - 1);
 
+    // Bearer tokens are never entered in the app — they come baked in from
+    // build config (see KodamaConfig / BackendProfile.effectiveBearerToken).
     final profile = BackendProfile(
       id: 'custom-${DateTime.now().microsecondsSinceEpoch}',
       name: name,
       kind: BackendKind.fixed,
       baseUrl: url,
-      bearerToken: token,
     );
     await _store.upsert(profile);
     _nameController.clear();
     _urlController.clear();
-    _tokenController.clear();
     setState(() => _showAddForm = false);
     await _load();
   }
@@ -94,54 +115,11 @@ class _BackendSelectorScreenState extends State<BackendSelectorScreen> {
     await _load();
   }
 
-  /// Edit the bearer-token override for a fixed backend (built-in or
-  /// custom) — e.g. pasting the real `kodama-donor-token` secret value for
-  /// "GCP — dev" so `/v1/presences` calls stop 401'ing against the
-  /// build-time default token.
-  Future<void> _editToken(BackendProfile profile) async {
-    final controller = TextEditingController(text: profile.bearerToken);
-    final token = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Bearer token — ${profile.name}'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'Bearer token',
-            hintText: 'e.g. the kodama-donor-token secret value',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          AButton(
-            label: 'Cancel',
-            size: AButtonSize.small,
-            variant: AButtonVariant.ghost,
-            onPressed: () => Navigator.of(ctx).pop(),
-          ),
-          AButton(
-            label: 'Save',
-            size: AButtonSize.small,
-            onPressed: () => Navigator.of(ctx).pop(controller.text.trim()),
-          ),
-        ],
-      ),
-    );
-    controller.dispose();
-    if (token == null) return;
-
-    if (profile.builtin) {
-      await _store.setToken(profile.id, token);
-    } else {
-      await _store.upsert(profile.copyWith(bearerToken: token));
-    }
-    await _load();
-  }
-
   /// Quick reachability probe for a fixed backend, mirroring the convention
   /// in `backend_discovery.dart` (`/health`, not `/healthz` — Cloud Run's
-  /// front end reserves paths ending in "z").
+  /// front end reserves paths ending in "z"). Used by [_probeAvailability]
+  /// to decide whether the tile is selectable at all, so by the time
+  /// [_select] runs for a fixed backend it is already known reachable.
   Future<bool> _isReachable(String baseUrl) async {
     try {
       final uri = Uri.parse('$baseUrl/health');
@@ -155,17 +133,6 @@ class _BackendSelectorScreenState extends State<BackendSelectorScreen> {
   Future<void> _select(BackendProfile profile) async {
     setState(() => _busyId = profile.id);
     try {
-      if (profile.kind == BackendKind.fixed) {
-        final reachable = await _isReachable(profile.baseUrl);
-        if (!reachable && mounted) {
-          final proceed = await _confirmUnreachable(profile);
-          if (proceed != true) {
-            setState(() => _busyId = null);
-            return;
-          }
-        }
-      }
-
       await _store.setSelectedId(profile.id);
 
       if (!mounted) return;
@@ -197,31 +164,6 @@ class _BackendSelectorScreenState extends State<BackendSelectorScreen> {
     }
   }
 
-  Future<bool?> _confirmUnreachable(BackendProfile profile) => showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Backend unreachable'),
-          content: Text(
-            '${profile.baseUrl} did not respond to /health within '
-            '${_healthCheckTimeout.inSeconds}s. It may be cold-starting '
-            '(Cloud Run) or misconfigured. Continue anyway?',
-          ),
-          actions: [
-            AButton(
-              label: 'Cancel',
-              size: AButtonSize.small,
-              variant: AButtonVariant.ghost,
-              onPressed: () => Navigator.of(ctx).pop(false),
-            ),
-            AButton(
-              label: 'Continue',
-              size: AButtonSize.small,
-              onPressed: () => Navigator.of(ctx).pop(true),
-            ),
-          ],
-        ),
-      );
-
   @override
   Widget build(BuildContext context) {
     final colors = context.aColors;
@@ -230,6 +172,11 @@ class _BackendSelectorScreenState extends State<BackendSelectorScreen> {
       appBar: AppBar(
         title: const Text('Select Backend'),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.refresh),
+            tooltip: 'Re-check backend availability',
+            onPressed: _loading ? null : _load,
+          ),
           IconButton(
             icon: Icon(_showAddForm ? Icons.close : Icons.add),
             tooltip: _showAddForm ? 'Cancel' : 'Add custom backend',
@@ -257,22 +204,31 @@ class _BackendSelectorScreenState extends State<BackendSelectorScreen> {
 
   Widget _buildTile(BackendProfile profile, AenimaColors colors) {
     final busy = _busyId == profile.id;
-    final hasToken = profile.bearerToken.isNotEmpty;
-    final subtitle = profile.kind == BackendKind.local
+    // Absent from the map (shouldn't normally happen post-_load) is treated
+    // as unavailable rather than optimistically selectable.
+    final available = _availability[profile.id] ?? false;
+    final baseSubtitle = profile.kind == BackendKind.local
         ? 'Auto-discover via Bonjour/mDNS'
-        : hasToken
-            ? '${profile.baseUrl} · token set'
-            : '${profile.baseUrl} · no token override (uses build default)';
+        : profile.baseUrl;
+    final subtitle = available
+        ? baseSubtitle
+        : '$baseSubtitle · unreachable';
+
+    final iconColor = available ? colors.accent : colors.textTertiary;
 
     return ListTile(
+      enabled: available,
       leading: Icon(
         profile.kind == BackendKind.local ? Icons.wifi : Icons.cloud,
-        color: colors.accent,
+        color: iconColor,
       ),
       title: Text(profile.name),
       subtitle: Text(
         subtitle,
-        style: TextStyle(color: colors.textTertiary, fontSize: 12),
+        style: TextStyle(
+          color: available ? colors.textTertiary : colors.error,
+          fontSize: 12,
+        ),
       ),
       trailing: busy
           ? const SizedBox(
@@ -283,26 +239,17 @@ class _BackendSelectorScreenState extends State<BackendSelectorScreen> {
           : Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (profile.kind == BackendKind.fixed)
-                  IconButton(
-                    icon: Icon(
-                      hasToken ? Icons.key : Icons.key_outlined,
-                      color: hasToken ? colors.accent : colors.textTertiary,
-                    ),
-                    tooltip: 'Set bearer token',
-                    onPressed: () => _editToken(profile),
-                  ),
                 if (!profile.builtin)
                   IconButton(
                     icon: Icon(Icons.delete_outline, color: colors.error),
                     tooltip: 'Remove',
                     onPressed: () => _removeCustom(profile),
                   ),
-                if (profile.builtin && profile.kind == BackendKind.local)
+                if (profile.builtin && profile.kind == BackendKind.local && available)
                   const Icon(Icons.chevron_right),
               ],
             ),
-      onTap: _busyId != null ? null : () => _select(profile),
+      onTap: (_busyId != null || !available) ? null : () => _select(profile),
     );
   }
 
@@ -339,16 +286,6 @@ class _BackendSelectorScreenState extends State<BackendSelectorScreen> {
                 border: OutlineInputBorder(),
               ),
               keyboardType: TextInputType.url,
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: _tokenController,
-              decoration: const InputDecoration(
-                labelText: 'Bearer token (optional)',
-                hintText: 'defaults to the built-in dev token',
-                isDense: true,
-                border: OutlineInputBorder(),
-              ),
             ),
             const SizedBox(height: 12),
             AButton.icon(

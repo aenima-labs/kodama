@@ -60,6 +60,15 @@ log:
   level: info
   format: json
 
+# The pipeline worker's background "slow thinker". The session-end trigger
+# (fast path) folds a session into the wiki as soon as it ends; this scanner
+# is a continuously-running backstop that catches any session it missed
+# (process restart, dropped NATS message, unclean disconnect), so the wiki
+# never depends on a single clean shutdown to stay current.
+pipeline:
+  maintain_interval_ms: 60000   # how often the scanner looks for unmaintained sessions
+  maintain_settle_ms: 30000     # how long a session must be quiet before it's eligible
+
 # Model provider selection.
 # Change stt_provider / tts_provider / llm_provider to switch backends.
 # Provider options: "local" | "openai" | "elevenlabs" (TTS only) | "gemini"
@@ -95,9 +104,18 @@ dev_listener_id: "00000000-0000-0000-0000-00000000d00d"
 #   pauses. See docs/09-latency.md for the latency/cutoff tradeoff.
 # pre_roll_frames: frames included before speech detection trigger (10 × 20ms = 200ms).
 # max_utterance_frames: safety cap on utterance length (1500 × 20ms = 30s); 0 disables.
+# min_utterance_frames: drops utterances shorter than this (5 × 20ms = 100ms); filters
+#   brief noise/echo blips before they reach STT. 0 disables.
+# interrupt_threshold / interrupt_start_frames: barge-in detection while the agent is
+#   speaking. Deliberately stricter than speech_threshold/start_frames (no acoustic
+#   echo cancellation in this pipeline, so the agent's own TTS echo must not be
+#   mistaken for the user interrupting). 0 (either) disables barge-in detection.
 vad:
   speech_threshold: 500
   start_frames: 3
   end_silence_frames: 45
   pre_roll_frames: 10
   max_utterance_frames: 1500
+  min_utterance_frames: 5
+  interrupt_threshold: 1800
+  interrupt_start_frames: 8

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:kodama_donor/screen/donor_screen.dart';
+import 'package:kodama_donor/service/activity_log.dart';
 
 void main() {
   group('DonorState enum', () {

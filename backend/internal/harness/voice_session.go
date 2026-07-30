@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"google.golang.org/genai"
@@ -15,6 +16,7 @@ import (
 	adkagent "google.golang.org/adk/agent"
 	adkrunner "google.golang.org/adk/runner"
 
+	"github.com/aenimalabs/kodama/internal/audio"
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/internal/harness/provenance"
 	"github.com/aenimalabs/kodama/internal/harness/tools"
@@ -60,7 +62,42 @@ type VoiceSessionDeps struct {
 
 	JS        jetstream.JetStream
 	AudioMute func(bool) // called with true while agent is speaking, false when done
+
+	// AudioMuteFor, if set, mutes capture immediately and auto-unmutes after
+	// the given duration (see AudioSession.MuteFor). Used instead of
+	// AudioMute(false) so the VAD stays muted for the client's actual TTS
+	// playback duration rather than unmuting the instant bytes are sent —
+	// otherwise speaker→mic echo of the agent's own reply can trigger a
+	// phantom "user" utterance. Falls back to AudioMute(false) if nil.
+	AudioMuteFor func(time.Duration)
+
+	// SpeechStartCh, if set, receives a (coalesced) signal every time the VAD
+	// detects that the user has resumed speaking (see AudioSession.OnSpeechStart).
+	// processTurn uses this to cancel in-flight end-of-turn/addressing
+	// classifier calls the instant they're superseded by new speech, rather
+	// than waiting them out — see withSpeechCancel.
+	SpeechStartCh <-chan struct{}
+
+	// BargeInCh, if set, receives a (coalesced) signal every time the VAD
+	// detects a deliberate interruption while the agent is speaking (see
+	// AudioSession.OnBargeIn). By the time this fires, VAD capture has
+	// already been unmuted by AudioSession itself; respondToTurn/Run use
+	// this purely to stop sending/tell the client to stop playing the
+	// now-superseded TTS reply — see withBargeInCancel and publishTtsStop.
+	BargeInCh <-chan struct{}
 }
+
+// ttsPlaybackMargin is added on top of the computed WAV playback duration
+// before re-enabling VAD capture, to absorb final-chunk network transit,
+// client-side reassembly, and any residual echo tail.
+const ttsPlaybackMargin = 1200 * time.Millisecond
+
+// maxPendingTurnWait bounds how long processTurn will keep accumulating
+// consecutive speech chunks (separated by VAD pauses) into one pending turn
+// before forcing a response, even if the end-of-turn classifier still judges
+// the speaker's turn incomplete. This is a safety valve against a
+// long-winded utterance or a misclassification stalling the conversation.
+const maxPendingTurnWait = 6 * time.Second
 
 // VoiceSession manages one end-to-end voice interaction session.
 //
@@ -75,6 +112,27 @@ type VoiceSession struct {
 	presenceID string
 	listenerID string
 	role       string // "donor" or "listener"
+
+	// brief is the session-start continuity briefing (see BuildSessionBrief),
+	// built once in Run before speakFirst and reused for the lifetime of the
+	// session. It is never spoken aloud — only fed into the synthetic
+	// speak-first prompt so the opening greeting (and, because speakFirst
+	// shares processTurn's adk session key, every turn after it) already
+	// knows who it is talking to and what happened last time.
+	brief string
+
+	// pendingText accumulates transcribed speech across consecutive
+	// VAD-flushed chunks that the end-of-turn classifier (isTurnComplete)
+	// judged incomplete — e.g. a mid-sentence pause — so the agent doesn't
+	// respond prematurely. It is cleared once a turn is judged complete (or
+	// forced by maxPendingTurnWait) and dispatched to the agent. Only
+	// processTurn touches this; VoiceSession.Run calls it serially, so no
+	// locking is needed.
+	pendingText string
+	// pendingSince is when the current pending turn's first chunk arrived;
+	// the zero Time means there is no pending turn. Used to enforce
+	// maxPendingTurnWait.
+	pendingSince time.Time
 }
 
 // runnerForRole returns the runner resolved for this session's model
@@ -102,8 +160,9 @@ func NewVoiceSession(sessionID, presenceID, listenerID, role string, deps VoiceS
 //
 // Speak-first behaviour: when a session connects, the agent immediately
 // synthesises an opening greeting (one LLM turn with no user input). This
-// uses a synthetic "hello" prompt so the LLM picks up the system instruction
-// and produces an appropriate greeting.
+// uses a synthetic "hello" prompt, prefixed with a deterministic session
+// brief (see BuildSessionBrief), so the LLM picks up the system instruction
+// and produces a continuity-aware greeting instead of starting cold.
 //
 // Idle-nudge: if the VAD has not emitted any audio for idleNudgeInterval,
 // the agent gently prompts the user once (per nudge period, up to maxNudges).
@@ -112,6 +171,16 @@ func NewVoiceSession(sessionID, presenceID, listenerID, role string, deps VoiceS
 func (vs *VoiceSession) Run(ctx context.Context) error {
 	vs.publishAgentState("listening")
 	prov := &provenance.State{}
+
+	// Build the session-start continuity brief once, before speaking. This
+	// is a handful of fast local DB/file reads (no LLM call), so it adds
+	// negligible latency ahead of the opening greeting.
+	sc := vs.deps.Handler.BuildSessionContext(vs.presenceID, vs.listenerID)
+	donorName, err := vs.deps.Handler.PresenceDisplayName(ctx, vs.presenceID)
+	if err != nil {
+		slog.Warn("failed to resolve donor display name for brief", "err", err)
+	}
+	vs.brief = BuildSessionBrief(ctx, sc, vs.role, donorName)
 
 	// Speak first: synthesise an opening greeting before waiting for audio.
 	if err := vs.speakFirst(ctx, prov); err != nil {
@@ -124,11 +193,58 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 	idleTimer := time.NewTimer(idleNudgeInterval)
 	defer idleTimer.Stop()
 
+	// pendingTurnTicker is the watchdog for processTurn's end-of-turn
+	// accumulation (see pendingText/pendingSince, maxPendingTurnWait):
+	// isTurnComplete/maxPendingTurnWait only ever get (re-)evaluated when
+	// another VAD chunk arrives. If the speaker pauses mid-thought and then
+	// falls fully silent — no further chunk ever arrives — a pending turn
+	// would otherwise sit unresolved forever, and that speech would simply
+	// be lost. This ticker checks independently of new audio and forces the
+	// pending turn through once it has waited longer than maxPendingTurnWait.
+	const pendingTurnCheckInterval = 1 * time.Second
+	pendingTicker := time.NewTicker(pendingTurnCheckInterval)
+	defer pendingTicker.Stop()
+
 	for {
 		select {
 		case <-ctx.Done():
 			vs.maybePublishMaintainJob(context.Background())
 			return nil
+
+		case <-pendingTicker.C:
+			if vs.pendingSince.IsZero() || time.Since(vs.pendingSince) <= maxPendingTurnWait {
+				continue
+			}
+			turnText := vs.pendingText
+			vs.pendingText = ""
+			vs.pendingSince = time.Time{}
+			slog.Info("pending turn wait exceeded with no further speech — forcing response",
+				"session", vs.sessionID, "pending", turnText[:min(len(turnText), 80)])
+			vs.publishAgentState("thinking")
+			if err := vs.respondToTurn(ctx, prov, time.Now(), turnText, 0); err != nil {
+				slog.Error("forced pending-turn response error", "session", vs.sessionID, "err", err)
+			}
+			vs.publishAgentState("listening")
+
+		case <-vs.deps.BargeInCh:
+			// AudioSession already unmuted itself the moment it detected this
+			// (see AudioSession.checkBargeIn) — the user's continued speech
+			// is already flowing through the normal VAD path. This case only
+			// exists to catch a barge-in landing during the *trailing*
+			// playback tail, after respondToTurn/runSyntheticTurn have
+			// already returned (so nothing there is still watching
+			// BargeInCh) — tell the client to stop playing the now-superseded
+			// reply.
+			slog.Info("barge-in detected during trailing TTS playback — stopping", "session", vs.sessionID)
+			vs.publishTtsStop()
+			if !idleTimer.Stop() {
+				select {
+				case <-idleTimer.C:
+				default:
+				}
+			}
+			idleTimer.Reset(idleNudgeInterval)
+			nudgeCount = 0
 
 		case <-idleTimer.C:
 			// Only nudge on the donor (interview) side — on the listener side
@@ -167,19 +283,32 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 // speakFirst synthesises an opening greeting before any user input.
 // It runs a short LLM turn with a system-level prompt injection so the
 // model produces an appropriate greeting based on the role.
+//
+// The session-start brief (see BuildSessionBrief) is prepended so the
+// greeting itself is continuity-aware — Kodama can acknowledge a returning
+// donor/listener by name or reference what was covered last time instead of
+// opening cold. This turn runs on the same adk session key as processTurn
+// (vs.sessionID), so the brief + greeting persist in the adk runner's
+// in-memory history for the rest of the live session, not just this turn.
 func (vs *VoiceSession) speakFirst(ctx context.Context, prov *provenance.State) error {
-	opening := "session_start"
-	return vs.runSyntheticTurn(ctx, prov, opening, "Greet the person warmly and briefly — one or two sentences — and open the conversation naturally. Do not wait; just begin.")
+	prompt := vs.brief +
+		"\nUsing the briefing above (never read it aloud or mention it), greet the person warmly and briefly — one or two sentences. " +
+		"If the briefing shows you have spoken before, acknowledge that naturally instead of starting cold. " +
+		"Do not wait; just begin."
+	return vs.runSyntheticTurn(ctx, prov, "session_start", vs.sessionID, prompt)
 }
 
 // sendIdleNudge sends a gentle conversational prompt after a period of silence.
 func (vs *VoiceSession) sendIdleNudge(ctx context.Context, prov *provenance.State) error {
-	return vs.runSyntheticTurn(ctx, prov, "idle_nudge", "The conversation has been quiet for a moment. Offer a gentle, open-ended prompt to keep the conversation going — one sentence only. Do not be pushy.")
+	return vs.runSyntheticTurn(ctx, prov, "idle_nudge", vs.sessionID+"-idle_nudge", "The conversation has been quiet for a moment. Offer a gentle, open-ended prompt to keep the conversation going — one sentence only. Do not be pushy.")
 }
 
 // runSyntheticTurn runs a turn with a synthetic user message (no real audio).
-// Used for speak-first greetings and idle nudges.
-func (vs *VoiceSession) runSyntheticTurn(ctx context.Context, prov *provenance.State, label, syntheticInput string) error {
+// Used for speak-first greetings and idle nudges. adkSessionKey selects which
+// adk-go in-memory conversation this turn is appended to — speakFirst shares
+// processTurn's key (vs.sessionID) so the greeting/brief carry into the real
+// conversation; idle nudges use a separate key so they don't pollute it.
+func (vs *VoiceSession) runSyntheticTurn(ctx context.Context, prov *provenance.State, label, adkSessionKey, syntheticInput string) error {
 	prov.Reset()
 	defer vs.publishAgentState("listening")
 	vs.publishAgentState("thinking")
@@ -191,7 +320,7 @@ func (vs *VoiceSession) runSyntheticTurn(ctx context.Context, prov *provenance.S
 
 	var replyBuf bytes.Buffer
 	for event, err := range vs.runnerForRole(vs.role).Run(agentCtx,
-		"recipient", vs.sessionID+"-"+label,
+		"recipient", adkSessionKey,
 		userContent, adkagent.RunConfig{},
 	) {
 		if err != nil {
@@ -235,15 +364,22 @@ func (vs *VoiceSession) runSyntheticTurn(ctx context.Context, prov *provenance.S
 		return err
 	}
 
-	vs.sendTtsAudio(audioOut)
-	if vs.deps.AudioMute != nil {
-		vs.deps.AudioMute(false)
+	bargeCtx, checkBargedIn := vs.withBargeInCancel(ctx)
+	interrupted := vs.sendTtsAudio(bargeCtx, audioOut)
+	if interrupted || checkBargedIn() {
+		slog.Info("synthetic turn interrupted by barge-in", "session", vs.sessionID, "label", label)
+		vs.publishTtsStop()
+		// AudioSession already unmuted itself as part of detecting the
+		// barge-in — nothing further to do here.
+		return nil
 	}
+	vs.unmuteAfterPlayback(audioOut)
 	slog.Info("synthetic turn complete", "session", vs.sessionID, "label", label)
 	return nil
 }
 
-// processTurn runs one complete utterance through STT → (addressing gate) → agent → TTS.
+// processTurn runs one VAD-flushed speech chunk through
+// STT → (addressing gate) → (end-of-turn gate) → agent → TTS.
 // It always publishes "listening" on exit, even on error, so the client never stays stuck.
 //
 // Addressed-vs-ambient detection (listener role only):
@@ -254,8 +390,20 @@ func (vs *VoiceSession) runSyntheticTurn(ctx context.Context, prov *provenance.S
 // The gate uses a very short system prompt and a single-word expected response to
 // keep latency under ~200 ms. If the gate is ambiguous, we default to responding.
 // On the donor side this gate is skipped (every utterance is addressed to the interviewer).
+//
+// End-of-turn detection (both roles):
+// The VAD flushes a speech chunk to audioCh whenever the user pauses for
+// EndSilenceFrames — but a pause doesn't necessarily mean the user is done
+// talking (mid-sentence pauses, trailing off, "um... let me think"). Rather
+// than assume every VAD-flushed chunk is a finished turn, processTurn appends
+// each chunk's text to vs.pendingText and asks a fast semantic classifier
+// (isTurnComplete) whether the accumulated text is a complete thought. If
+// not — and we haven't exceeded maxPendingTurnWait — it keeps listening
+// instead of responding; the next chunk is appended to the same pending
+// turn. Once judged complete (or forced by the wait cap), the *entire*
+// accumulated pendingText is what gets persisted and sent to the agent, not
+// just the last chunk.
 func (vs *VoiceSession) processTurn(ctx context.Context, audioFrame []byte, prov *provenance.State) error {
-	prov.Reset()
 	turnStart := time.Now()
 	// Always return to listening state when the turn finishes, even on error.
 	defer vs.publishAgentState("listening")
@@ -278,11 +426,27 @@ func (vs *VoiceSession) processTurn(ctx context.Context, audioFrame []byte, prov
 	slog.Info("transcribed", "session", vs.sessionID, "text", text, "stt_ms", sttMs)
 	vs.publishTranscript("user", text)
 
+	// Discard any stale speech-start signal belonging to this same chunk's
+	// own start (see drainSpeechStart) before guarding any classifier calls
+	// below with withSpeechCancel — otherwise the very first guard would
+	// immediately misfire as "superseded".
+	vs.drainSpeechStart()
+
 	// 1b. Addressed-vs-ambient gate (listener role only).
 	// The donor is always addressed to the interviewer — skip the gate.
 	if vs.role != "donor" {
 		vs.publishAgentState("deciding")
-		if !vs.isAddressed(ctx, text) {
+		addrCtx, checkSuperseded := vs.withSpeechCancel(ctx)
+		addressed := vs.isAddressed(addrCtx, text)
+		if checkSuperseded() {
+			// The user is already talking again — don't trust a
+			// cancelled/blank classification either way, just keep going
+			// (isAddressed's own default already leans "respond" on a blank
+			// reply, so this is mostly a documented no-op, but we're
+			// explicit rather than relying on that coincidence).
+			slog.Debug("addressing check superseded by new speech — treating as addressed",
+				"session", vs.sessionID)
+		} else if !addressed {
 			slog.Info("ambient speech detected — staying silent",
 				"session", vs.sessionID, "text", text[:min(len(text), 60)])
 			vs.publishAgentState("heard_but_silent")
@@ -290,10 +454,74 @@ func (vs *VoiceSession) processTurn(ctx context.Context, audioFrame []byte, prov
 		}
 	}
 
+	// 1c. Accumulate this chunk into the current pending turn, then ask a
+	// fast semantic classifier whether the speaker's turn is actually
+	// complete. VAD flushed this chunk merely because of a pause, which may
+	// be mid-sentence rather than end-of-turn. If incomplete — and we haven't
+	// been waiting too long — keep listening instead of responding: the next
+	// chunk will be appended to the same pending turn on the next call.
+	if vs.pendingSince.IsZero() {
+		vs.pendingSince = turnStart
+		vs.pendingText = text
+	} else {
+		vs.pendingText = strings.TrimSpace(vs.pendingText + " " + text)
+	}
+	turnText := vs.pendingText
+
+	vs.publishAgentState("deciding")
+	waitedTooLong := time.Since(vs.pendingSince) > maxPendingTurnWait
+	if !waitedTooLong {
+		eotCtx, checkSuperseded := vs.withSpeechCancel(ctx)
+		complete := vs.isTurnComplete(eotCtx, turnText)
+		if checkSuperseded() {
+			// Unlike isAddressed's default, isTurnComplete defaults to
+			// "complete" on a blank/cancelled reply — exactly the wrong bias
+			// here: new speech starting is direct evidence the prior pause
+			// was NOT the end of the turn, so we override the classifier's
+			// verdict rather than trust it, and keep pendingText intact for
+			// the next (already-arriving) chunk.
+			slog.Info("end-of-turn check superseded by new speech — turn stays open",
+				"session", vs.sessionID, "pending", turnText[:min(len(turnText), 80)])
+			return nil
+		}
+		if !complete {
+			slog.Info("turn incomplete — awaiting continuation",
+				"session", vs.sessionID, "pending", turnText[:min(len(turnText), 80)])
+			return nil
+		}
+	}
+	// Turn is complete (or the wait cap was hit) — clear the pending buffer
+	// now so a downstream failure below doesn't wedge a future chunk onto
+	// stale, already-dispatched text.
+	vs.pendingText = ""
+	vs.pendingSince = time.Time{}
+
+	return vs.respondToTurn(ctx, prov, turnStart, turnText, sttMs)
+}
+
+// respondToTurn runs the agent pipeline — persist the human turn, call the
+// LLM, persist/publish/speak the reply — for one fully-assembled turnText.
+//
+// This is split out of processTurn so it can be invoked from two places:
+//   - processTurn itself, once isTurnComplete/maxPendingTurnWait judges the
+//     accumulated pendingText a finished turn;
+//   - Run's pending-turn watchdog, which force-dispatches a still-pending
+//     turn if the speaker falls silent (no further VAD chunks at all) before
+//     either of those ever resolves it — otherwise that speech would simply
+//     be lost rather than answered.
+//
+// sttMs is purely informational (surfaced in the final latency log/metrics);
+// pass 0 when there's no STT call directly attached to this dispatch (the
+// watchdog path, where turnText was already fully transcribed earlier).
+func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.State, turnStart time.Time, turnText string, sttMs int64) error {
+	prov.Reset()
+
 	// 2. Log the human's utterance (embedding=NULL, queued asynchronously).
 	// Donor sessions are labeled role="donor"/mode="donation" so the maintainer
 	// writes an accurate raw transcript and the listener-recall tools don't
-	// mistake donor interview turns for listener turns.
+	// mistake donor interview turns for listener turns. This logs the full,
+	// possibly multi-chunk turn text — not just the chunk that triggered
+	// completion — so the persisted transcript reads as one natural turn.
 	humanRole, mode := turnRoleAndMode(vs.role)
 	vs.saveAndPublishEmbed(ctx, data.Turn{
 		SessionID:   vs.sessionID,
@@ -301,7 +529,7 @@ func (vs *VoiceSession) processTurn(ctx context.Context, audioFrame []byte, prov
 		ListenerID:  vs.listenerID,
 		Mode:        mode,
 		Role:        humanRole,
-		ContentText: text,
+		ContentText: turnText,
 	})
 
 	// 3. Inject session context so tools can access presence/listener/embedder
@@ -310,8 +538,14 @@ func (vs *VoiceSession) processTurn(ctx context.Context, audioFrame []byte, prov
 	// 4. Agent — 60 s timeout; pick runner based on role
 	llmStart := time.Now()
 	runCtx, cancelRun := context.WithTimeout(ctx, runnerTimeout)
+	// Guard the generation call against being superseded by the user
+	// starting to talk again while Kodama is still "thinking" — the mic is
+	// normally live at this point (muting only starts once we commit to
+	// speaking, below), so a genuine new utterance is the right signal to
+	// abandon a reply that's about to be moot anyway.
+	runCtx, checkInterrupted := vs.withSpeechCancel(runCtx)
 	agentCtx := tools.WithSessionContext(runCtx, sc)
-	userContent := genai.NewContentFromText(text, genai.RoleUser)
+	userContent := genai.NewContentFromText(turnText, genai.RoleUser)
 	// Provenance enforcement only applies to the listener/friend role, which has
 	// wiki + cite tools. The donor/interviewer role has no tools and must speak freely.
 	enforceProvenance := vs.role != "donor"
@@ -359,6 +593,12 @@ func (vs *VoiceSession) processTurn(ctx context.Context, audioFrame []byte, prov
 	}
 	cancelRun()
 	llmTotalMs := time.Since(llmStart).Milliseconds()
+
+	if checkInterrupted() {
+		slog.Info("reply generation interrupted — user started speaking",
+			"session", vs.sessionID, "llm_total_ms", llmTotalMs)
+		return nil
+	}
 
 	replyText := replyBuf.String()
 	if replyText == "" {
@@ -419,13 +659,27 @@ func (vs *VoiceSession) processTurn(ctx context.Context, audioFrame []byte, prov
 	// ≤15 KB messages, each prefixed with [4-byte offset BE][4-byte total BE] so
 	// the client can reassemble before playback.
 	// TODO(phase2): Replace with outbound RTP track once audio codec package is in place.
+	//
+	// bargeCtx guards the send loop itself against a barge-in stopping any
+	// remaining chunks mid-flight (see withBargeInCancel/sendTtsAudio). A
+	// barge-in landing just *after* the last chunk is already sent — while
+	// the client is still playing it back — is instead caught by Run()'s own
+	// BargeInCh case, since respondToTurn will have already returned by then.
+	bargeCtx, checkBargedIn := vs.withBargeInCancel(ctx)
 	sendStart := time.Now()
-	vs.sendTtsAudio(audioOut)
+	interrupted := vs.sendTtsAudio(bargeCtx, audioOut)
 	sendMs := time.Since(sendStart).Milliseconds()
 
-	if vs.deps.AudioMute != nil {
-		vs.deps.AudioMute(false)
+	if interrupted || checkBargedIn() {
+		slog.Info("reply interrupted by barge-in mid-send — stopping",
+			"session", vs.sessionID, "send_ms", sendMs)
+		vs.publishTtsStop()
+		// AudioSession already unmuted itself as part of detecting the
+		// barge-in (see AudioSession.checkBargeIn) — nothing further to do.
+		return nil
 	}
+
+	vs.unmuteAfterPlayback(audioOut)
 
 	totalMs := time.Since(turnStart).Milliseconds()
 
@@ -446,6 +700,21 @@ func (vs *VoiceSession) processTurn(ctx context.Context, audioFrame []byte, prov
 	return nil
 }
 
+// unmuteAfterPlayback re-enables VAD capture, but not immediately — it holds
+// the mute for the estimated client-side playback duration of audioOut (plus
+// ttsPlaybackMargin) so the agent doesn't hear its own reply as speaker→mic
+// echo and mistake it for a new user utterance. Falls back to an immediate
+// unmute if AudioMuteFor isn't wired (e.g. VAD disabled).
+func (vs *VoiceSession) unmuteAfterPlayback(audioOut []byte) {
+	if vs.deps.AudioMuteFor != nil {
+		vs.deps.AudioMuteFor(audio.WavDuration(audioOut) + ttsPlaybackMargin)
+		return
+	}
+	if vs.deps.AudioMute != nil {
+		vs.deps.AudioMute(false)
+	}
+}
+
 // sendTtsAudio splits audioOut into ttsChunkSize-byte chunks and publishes each
 // as a reliable "tts.audio" data-channel message.
 //
@@ -453,10 +722,21 @@ func (vs *VoiceSession) processTurn(ctx context.Context, audioFrame []byte, prov
 //
 // The client accumulates chunks by offset and plays the audio once all bytes
 // have arrived (i.e. received == total).
-func (vs *VoiceSession) sendTtsAudio(audioOut []byte) {
+//
+// ctx is checked between chunks so a barge-in (see withBargeInCancel) stops
+// any remaining chunks from being sent rather than finishing a reply the
+// user has already talked over. Returns true if sending was stopped early
+// because ctx was cancelled (as opposed to completing normally or aborting
+// due to a publish error).
+func (vs *VoiceSession) sendTtsAudio(ctx context.Context, audioOut []byte) bool {
 	total := len(audioOut)
 	chunks := (total + ttsChunkSize - 1) / ttsChunkSize
 	for i, start := 0, 0; start < total; i, start = i+1, start+ttsChunkSize {
+		if ctx.Err() != nil {
+			slog.Info("tts send interrupted — aborting remaining chunks",
+				"session", vs.sessionID, "chunk", i, "total", total)
+			return true
+		}
 		end := start + ttsChunkSize
 		if end > total {
 			end = total
@@ -474,11 +754,12 @@ func (vs *VoiceSession) sendTtsAudio(audioOut []byte) {
 			slog.Warn("failed to publish tts chunk — aborting remaining chunks",
 				"session", vs.sessionID,
 				"chunk", i, "offset", start, "total", total, "err", err)
-			return
+			return false
 		}
 	}
 	slog.Info("tts audio sent to client",
 		"session", vs.sessionID, "wav_bytes", total, "chunks", chunks)
+	return false
 }
 
 // publishDataPacket wraps Room.LocalParticipant.PublishDataPacket with
@@ -533,6 +814,85 @@ func (vs *VoiceSession) maybePublishMaintainJob(ctx context.Context) {
 	}
 }
 
+// withSignalCancel returns a child of ctx that is cancelled the instant sig
+// fires, plus a check function that must be called exactly once, after the
+// guarded call returns, to (a) stop the internal watcher goroutine and
+// (b) report whether cancellation was actually caused by sig (as opposed to
+// the call simply finishing normally, timing out on its own, or ctx itself
+// ending). If sig is nil, this is a no-op passthrough.
+//
+// This is the shared plumbing behind withSpeechCancel (interrupting
+// in-flight "is this turn/utterance complete?" classifier calls the moment
+// the user starts talking again) and withBargeInCancel (interrupting an
+// in-flight/about-to-play TTS reply the moment the user talks over the
+// agent). In both cases, letting the guarded call run to completion after
+// the signal fires would be pointless — its eventual answer is already
+// moot — so callers treat a superseded call as neither "yes" nor "no" and
+// override its result explicitly, rather than trusting whatever its normal
+// default-on-blank-reply fallback happens to say.
+func withSignalCancel(ctx context.Context, sig <-chan struct{}) (context.Context, func() bool) {
+	if sig == nil {
+		return ctx, func() bool { return false }
+	}
+	child, cancel := context.WithCancel(ctx)
+	var superseded atomic.Bool
+	stop := make(chan struct{})
+	go func() {
+		select {
+		case <-sig:
+			superseded.Store(true)
+			cancel()
+		case <-stop:
+		}
+	}()
+	var stopped atomic.Bool
+	check := func() bool {
+		if stopped.CompareAndSwap(false, true) {
+			close(stop)
+			cancel()
+		}
+		return superseded.Load()
+	}
+	return child, check
+}
+
+// withSpeechCancel guards a call against being superseded by the VAD
+// reporting that the user has resumed speaking (deps.SpeechStartCh) — see
+// withSignalCancel. Used around isAddressed/isTurnComplete and the main LLM
+// reply generation, all of which are full LLM round trips that can become
+// stale mid-flight.
+func (vs *VoiceSession) withSpeechCancel(ctx context.Context) (context.Context, func() bool) {
+	return withSignalCancel(ctx, vs.deps.SpeechStartCh)
+}
+
+// withBargeInCancel guards a call against being superseded by the VAD
+// detecting a deliberate interruption while the agent is speaking
+// (deps.BargeInCh) — see withSignalCancel. Used around sending the
+// synthesised TTS audio, so a barge-in stops any remaining chunks from being
+// sent rather than finishing a reply the user has already talked over.
+func (vs *VoiceSession) withBargeInCancel(ctx context.Context) (context.Context, func() bool) {
+	return withSignalCancel(ctx, vs.deps.BargeInCh)
+}
+
+// drainSpeechStart discards any signal already buffered on deps.SpeechStartCh.
+// A signal fired for the very utterance processTurn is currently handling
+// (its own idle→speaking transition, from before it paused and flushed) would
+// otherwise still be sitting in the channel and immediately — and incorrectly
+// — trip the very next withSpeechCancel watcher as "superseded by new
+// speech". Callers must drain once per chunk, after confirming a real
+// (non-empty) transcript, before setting up any withSpeechCancel guard for
+// that chunk, so only speech that starts *during* this chunk's classifier
+// calls counts as supersession.
+func (vs *VoiceSession) drainSpeechStart() {
+	if vs.deps.SpeechStartCh == nil {
+		return
+	}
+	select {
+	case <-vs.deps.SpeechStartCh:
+	default:
+	}
+}
+
 // isAddressed uses a fast single-turn LLM call to determine whether the
 // transcribed text is directed at Kodama (requiring a response) or is
 // ambient / unrelated conversation.
@@ -576,6 +936,62 @@ Transcription: `
 	// Default to "respond" — it is better to respond unnecessarily than to
 	// ignore a genuine question. Only explicitly stay silent on "silent".
 	return !strings.HasPrefix(reply, "silent")
+}
+
+// isTurnComplete uses a fast single-turn LLM call to decide whether the
+// speaker's turn — the text accumulated so far across one or more
+// VAD-flushed speech chunks separated by pauses (see processTurn's
+// pendingText) — is a complete thought that warrants a response now, or
+// whether the speaker is mid-sentence, trailing off, or otherwise likely to
+// keep talking after this pause.
+//
+// This is the semantic end-of-turn gate: VAD's EndSilenceFrames only tells us
+// the user paused, not that they're done, so relying on silence duration
+// alone either responds too eagerly (cutting people off mid-thought) or
+// requires an uncomfortably long fixed pause for everyone. Classifying the
+// transcript itself lets short natural pauses pass silently while still
+// responding promptly to genuinely finished statements/questions.
+//
+// The prompt is intentionally terse to minimise latency, expecting a single
+// word reply: "complete" or "continue". Any other/ambiguous reply defaults
+// to "complete" — better to respond a little early than leave the speaker
+// waiting in silence indefinitely; processTurn's maxPendingTurnWait is a
+// second, independent safety net against the same failure mode.
+func (vs *VoiceSession) isTurnComplete(ctx context.Context, text string) bool {
+	const classifierPrompt = `You are listening to a live speech-to-text transcript of one speaker's turn. Decide whether the speaker has just finished a complete thought, statement, or question — so a response is appropriate now — or whether they are mid-sentence, trailing off (e.g. "um", "and", "so", a dangling list), or otherwise likely to keep talking after this brief pause.
+
+Reply with exactly one word: "complete" if the speaker's turn is finished, or "continue" if they probably have more to say.
+
+Transcript so far: `
+
+	sc := vs.deps.Handler.BuildSessionContext(vs.presenceID, vs.listenerID)
+	classifyCtx, cancel := context.WithTimeout(ctx, 8*time.Second) // fast timeout
+	agentCtx := tools.WithSessionContext(classifyCtx, sc)
+	defer cancel()
+
+	input := classifierPrompt + `"` + text + `"`
+	userContent := genai.NewContentFromText(input, genai.RoleUser)
+
+	var replyBuf bytes.Buffer
+	for event, err := range vs.runnerForRole(vs.role).Run(agentCtx,
+		"classifier", vs.sessionID+"-eot",
+		userContent, adkagent.RunConfig{},
+	) {
+		if err != nil || event == nil || event.Content == nil {
+			continue
+		}
+		for _, part := range event.Content.Parts {
+			if part != nil && part.Text != "" {
+				replyBuf.WriteString(part.Text)
+			}
+		}
+	}
+
+	reply := strings.ToLower(strings.TrimSpace(replyBuf.String()))
+	slog.Debug("end-of-turn classifier", "session", vs.sessionID, "result", reply)
+
+	// Default to "complete" — see the doc comment above for the rationale.
+	return !strings.HasPrefix(reply, "continue")
 }
 
 // publishJSON marshals v and publishes it as a reliable data-channel message,
@@ -628,6 +1044,14 @@ func (vs *VoiceSession) publishAgentError(msg string) {
 		"type":    "agent.error",
 		"message": msg,
 	})
+}
+
+// publishTtsStop tells the client to immediately stop playing/discard any
+// in-progress "tts.audio" reassembly — used when a genuine barge-in
+// interrupts the agent (see AudioSession.OnBargeIn / deps.BargeInCh), so the
+// now-superseded reply doesn't keep playing over the user.
+func (vs *VoiceSession) publishTtsStop() {
+	vs.publishJSON(map[string]string{"type": "tts.stop"})
 }
 
 func (vs *VoiceSession) sendRevealCard(args map[string]any) {

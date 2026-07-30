@@ -222,6 +222,30 @@ func (r *ConversationRepo) Recent(
 	return scanTurnsSQLite(rows)
 }
 
+// RecentByPresence returns the most recent k turns for this presence in the
+// given mode, across all sessions and listeners. Unlike Recent, this is not
+// keyed by listener_id — donation-mode turns have no listener, so this is
+// the only way to build a "last time you told me..." recap for the donor
+// interviewer role.
+func (r *ConversationRepo) RecentByPresence(
+	ctx context.Context, presenceID, mode string, k int,
+) ([]Turn, error) {
+	rows, err := r.d.Query(ctx, `
+		SELECT id, session_id, presence_id, COALESCE(listener_id,''), mode, role,
+		       content_text, created_at
+		FROM conversations
+		WHERE presence_id = ? AND mode = ?
+		ORDER BY created_at DESC
+		LIMIT ?`,
+		presenceID, mode, k,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("recent by presence: %w", err)
+	}
+	defer rows.Close()
+	return scanTurnsSQLite(rows)
+}
+
 func (r *ConversationRepo) BySession(ctx context.Context, sessionID string) ([]Turn, error) {
 	rows, err := r.d.Query(ctx, `
 		SELECT id, session_id, presence_id, COALESCE(listener_id,''), mode, role,
@@ -613,6 +637,21 @@ func (r *PresenceRepo) Create(ctx context.Context, displayName, slug string) (st
 		return "", fmt.Errorf("create presence: %w", err)
 	}
 	return id, nil
+}
+
+// GetDisplayName returns the display name for a presence ID, or "" if not found.
+func (r *PresenceRepo) GetDisplayName(ctx context.Context, presenceID string) (string, error) {
+	var name string
+	err := r.d.QueryRow(ctx,
+		`SELECT display_name FROM presences WHERE id = ?`, presenceID,
+	).Scan(&name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("get display name: %w", err)
+	}
+	return name, nil
 }
 
 // DeleteSlug removes the presence row matching slug.

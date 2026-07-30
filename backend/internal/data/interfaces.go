@@ -69,6 +69,12 @@ type ConversationStore interface {
 	Recent(ctx context.Context, listenerID, presenceID string, k int) ([]Turn, error)
 	// BySession returns all turns for the given session in chronological order.
 	BySession(ctx context.Context, sessionID string) ([]Turn, error)
+	// RecentByPresence returns the most recent k turns for this presence in
+	// the given mode ("donation" | "interaction"), across all sessions and
+	// listeners, most-recent-first. Used to build the session-start
+	// continuity brief (see harness.BuildSessionBrief) — in particular for
+	// donation-mode recaps, which have no listener_id to key off of.
+	RecentByPresence(ctx context.Context, presenceID, mode string, k int) ([]Turn, error)
 }
 
 // WikiPageStore stores and queries the wiki page index.
@@ -105,6 +111,10 @@ type PresenceStore interface {
 	// DeleteSlug removes the presence row matching slug. Returns an error
 	// wrapping sql.ErrNoRows (check with errors.Is) if no row matched.
 	DeleteSlug(ctx context.Context, slug string) error
+	// GetDisplayName returns the display name for a presence ID, or "" if
+	// the presence does not exist. Used to address the donor by name in the
+	// session-start continuity brief.
+	GetDisplayName(ctx context.Context, presenceID string) (string, error)
 }
 
 // Presence is a summary of a presence row (used for listing / profile switching).

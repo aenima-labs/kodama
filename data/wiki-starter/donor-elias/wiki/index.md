@@ -13,6 +13,7 @@ Auto-maintained catalog. Updated by the maintainer agent after each session.
 | Page | Summary |
 |------|---------|
 | [life-overview](synthesis/life-overview.md) | High-level overview of Elias's life |
+| [current](synthesis/current.md) | Short session-start briefing, kept current on every ingest |
 
 ## Entities
 

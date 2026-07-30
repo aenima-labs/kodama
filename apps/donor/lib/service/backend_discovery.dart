@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show InternetAddressType, NetworkInterface;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
@@ -19,6 +20,13 @@ const _cacheKey = 'kodama_discovered_host';
 const _serviceType = '_kodama._tcp';
 const _discoveryTimeout = Duration(seconds: 10);
 const _healthTimeout = Duration(milliseconds: 800);
+const _quickProbeTimeout = Duration(seconds: 2);
+
+// Fallback subnet sweep — see [_sweepSubnet]. Runs only after mDNS finds
+// nothing, so a slow local network cannot make the app hang for much longer
+// than the sweep's own worst case (~8 batches x _subnetSweepTimeout).
+const _subnetSweepConcurrency = 32;
+const _subnetSweepTimeout = Duration(milliseconds: 400);
 
 /// The resolved API and LiveKit endpoints for a Kodama backend.
 class BackendEndpoints {
@@ -74,7 +82,58 @@ Future<BackendEndpoints?> discoverBackend({
     log('No cached host — starting mDNS discovery.');
   }
 
-  return _discoverViaMdns(log);
+  final viaMdns = await _discoverViaMdns(log);
+  if (viaMdns != null) return viaMdns;
+
+  // mDNS/Bonjour requires the backend to be running a beacon on the host
+  // (see `discoveryd` — Docker containers can't multicast onto the LAN) and
+  // requires the OS's local-network permission to be granted. Both are easy
+  // to get wrong, and the failure is otherwise silent to the donor. A direct
+  // /health sweep of the phone's own /24 subnet catches a running backend
+  // even when neither of those held up.
+  return _sweepSubnet(log);
+}
+
+/// Lightweight pre-flight check for whether a Kodama backend appears to be
+/// advertising on the local network right now.
+///
+/// Unlike [discoverBackend], this does not resolve a host, verify `/health`,
+/// or touch the host cache — it just asks "is anything advertising
+/// `_kodama._tcp` (with the expected `service` TXT record) within
+/// [timeout]?". This is meant to be cheap enough to run every time a backend
+/// picker is shown, e.g. to decide whether "Local network" should be
+/// offered as selectable alongside fixed (hosted) backends.
+Future<bool> isLocalBackendAdvertising({Duration timeout = _quickProbeTimeout}) async {
+  final completer = Completer<bool>();
+  Discovery? discovery;
+
+  final timer = Timer(timeout, () {
+    if (!completer.isCompleted) completer.complete(false);
+  });
+
+  try {
+    discovery = await startDiscovery(_serviceType, autoResolve: true);
+    discovery.addServiceListener((service, status) {
+      if (completer.isCompleted) return;
+      if (status != ServiceStatus.found) return;
+
+      // Reject services that have a mismatched service identifier in TXT,
+      // mirroring the check in _discoverViaMdns.
+      final txtServiceName = _txtString(service.txt, 'service');
+      if (txtServiceName != null && txtServiceName != 'kodama-api') return;
+
+      completer.complete(true);
+    });
+    return await completer.future;
+  } catch (_) {
+    if (!completer.isCompleted) completer.complete(false);
+    return false;
+  } finally {
+    timer.cancel();
+    if (discovery != null) {
+      await stopDiscovery(discovery);
+    }
+  }
 }
 
 BackendEndpoints _buildEndpoints({
@@ -180,17 +239,88 @@ String? _extractHost(Service service) {
   return null;
 }
 
-Future<bool> _isReachable(String apiUrl) async {
+Future<bool> _isReachable(String apiUrl, {Duration timeout = _healthTimeout}) async {
   try {
     // NOTE: /health, not /healthz — Cloud Run's Google Front End reserves
     // and intercepts paths ending in "z" for cloud-hosted backends.
     final uri = Uri.parse('$apiUrl/health');
-    final response =
-        await http.get(uri).timeout(_healthTimeout);
+    final response = await http.get(uri).timeout(timeout);
     return response.statusCode == 200;
   } catch (_) {
     return false;
   }
+}
+
+/// Fallback for when mDNS finds nothing: sweeps the phone's own /24 subnet
+/// for a Kodama backend by hitting `/health` directly, in small concurrent
+/// batches so a whole 254-address subnet takes a few seconds rather than
+/// minutes. This is what makes discovery work even when the backend has no
+/// mDNS beacon running (e.g. it's only reachable inside Docker) or the
+/// beacon can't reach this device (blocked multicast, missing local-network
+/// permission, different VLAN).
+Future<BackendEndpoints?> _sweepSubnet(LogSink log) async {
+  final prefix = await _localSubnetPrefix();
+  if (prefix == null) {
+    log('Could not determine the local subnet — skipping the /health sweep.');
+    return null;
+  }
+  log('mDNS found nothing — sweeping $prefix.0/24 for a Kodama backend…');
+
+  for (var start = 1; start <= 254; start += _subnetSweepConcurrency) {
+    final end = (start + _subnetSweepConcurrency - 1).clamp(1, 254);
+    final candidates = [for (var i = start; i <= end; i++) '$prefix.$i'];
+
+    final results = await Future.wait(candidates.map((host) async {
+      final endpoints = _buildEndpoints(
+        host: host,
+        apiPort: KodamaConfig.apiPort,
+        livekitPort: KodamaConfig.livekitPort,
+      );
+      final reachable =
+          await _isReachable(endpoints.apiUrl, timeout: _subnetSweepTimeout);
+      return reachable ? endpoints : null;
+    }));
+
+    BackendEndpoints? found;
+    for (final result in results) {
+      if (result != null) {
+        found = result;
+        break;
+      }
+    }
+    if (found != null) {
+      log('Found a backend at ${found.apiUrl} via subnet sweep.');
+      await _saveHost(Uri.parse(found.apiUrl).host);
+      return found;
+    }
+  }
+
+  log('Subnet sweep found nothing.');
+  return null;
+}
+
+/// The first three octets of this device's own IPv4 LAN address (e.g.
+/// "192.168.1" from "192.168.1.42"), or null if none could be determined.
+Future<String?> _localSubnetPrefix() async {
+  try {
+    final interfaces = await NetworkInterface.list(
+      includeLoopback: false,
+      type: InternetAddressType.IPv4,
+    );
+    for (final iface in interfaces) {
+      for (final addr in iface.addresses) {
+        if (addr.isLoopback) continue;
+        final parts = addr.address.split('.');
+        if (parts.length == 4) {
+          return '${parts[0]}.${parts[1]}.${parts[2]}';
+        }
+      }
+    }
+  } catch (_) {
+    // NetworkInterface.list can throw depending on platform/permissions —
+    // treat it the same as "couldn't determine a subnet".
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------------------
