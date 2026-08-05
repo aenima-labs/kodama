@@ -23,6 +23,7 @@ import (
 	"github.com/aenimalabs/kodama/internal/harness"
 	"github.com/aenimalabs/kodama/internal/harness/tools"
 	ollamamodel "github.com/aenimalabs/kodama/internal/model/ollama"
+	"github.com/aenimalabs/kodama/internal/model/provider"
 	"github.com/aenimalabs/kodama/internal/queue"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
@@ -399,6 +400,23 @@ func maintainSession(
 		return nil
 	}
 
+	// The maintainer ("slow thinker") uses its own independently-selected
+	// LLM slot — see provider.ProfileSettings.Thinker — rather than the
+	// realtime voice reasoning slot, since it can afford a larger/slower
+	// model with higher reasoning effort. Falls back to the deployment
+	// default (zero LLMSettings) if the profile has no saved settings.
+	var thinkerSettings provider.LLMSettings
+	if rawSettings, serr := presenceRepo.GetSettings(ctx, presenceID); serr != nil {
+		slog.Warn("maintainer: failed to load presence settings, using deployment default", "presence_id", presenceID, "err", serr)
+	} else if rawSettings != "" {
+		var profile provider.ProfileSettings
+		if uerr := json.Unmarshal([]byte(rawSettings), &profile); uerr != nil {
+			slog.Warn("maintainer: failed to parse presence settings, using deployment default", "presence_id", presenceID, "err", uerr)
+		} else {
+			thinkerSettings = profile.Thinker
+		}
+	}
+
 	donorWikiRoot := filepath.Join(wikiRoot, slug)
 
 	transcriptPath := filepath.Join(donorWikiRoot, "raw", "transcripts", "session-"+sessionID+".md")
@@ -430,7 +448,7 @@ func maintainSession(
 		return fmt.Errorf("build maintainer tools: %w", err)
 	}
 
-	runner, err := harness.RunnerForMaintainer(ctx, cfg, toolset, systemPrompt)
+	runner, err := harness.RunnerForMaintainer(ctx, cfg, thinkerSettings, toolset, systemPrompt)
 	if err != nil {
 		return fmt.Errorf("build maintainer runner: %w", err)
 	}

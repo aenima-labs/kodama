@@ -654,6 +654,40 @@ func (r *PresenceRepo) GetDisplayName(ctx context.Context, presenceID string) (s
 	return name, nil
 }
 
+// GetSettings returns the raw JSON model-settings document for a presence,
+// or "" if none has been saved yet or the presence does not exist.
+func (r *PresenceRepo) GetSettings(ctx context.Context, presenceID string) (string, error) {
+	var settings string
+	err := r.d.QueryRow(ctx,
+		`SELECT settings FROM presences WHERE id = ?`, presenceID,
+	).Scan(&settings)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("get settings: %w", err)
+	}
+	return settings, nil
+}
+
+// SetSettings overwrites the raw JSON model-settings document for a presence.
+func (r *PresenceRepo) SetSettings(ctx context.Context, presenceID, settingsJSON string) error {
+	result, err := r.d.Exec(ctx,
+		`UPDATE presences SET settings = ? WHERE id = ?`, settingsJSON, presenceID,
+	)
+	if err != nil {
+		return fmt.Errorf("set settings: %w", err)
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("set settings: rows affected: %w", err)
+	}
+	if n == 0 {
+		return fmt.Errorf("set settings: presence not found: %s", presenceID)
+	}
+	return nil
+}
+
 // DeleteSlug removes the presence row matching slug.
 // Returns an error wrapping sql.ErrNoRows if no row matched.
 func (r *PresenceRepo) DeleteSlug(ctx context.Context, slug string) error {

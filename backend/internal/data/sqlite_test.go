@@ -52,6 +52,43 @@ func TestPresenceRepo_CreateAndResolve(t *testing.T) {
 	}
 }
 
+func TestPresenceRepo_SettingsRoundTrip(t *testing.T) {
+	db := openTestDB(t)
+	repo := data.NewPresenceRepo(db)
+	ctx := context.Background()
+
+	id, err := repo.Create(ctx, "Carol", "carol")
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	// A freshly-created presence has no saved settings.
+	initial, err := repo.GetSettings(ctx, id)
+	if err != nil {
+		t.Fatalf("GetSettings (initial): %v", err)
+	}
+	if initial != "" {
+		t.Fatalf("GetSettings (initial) = %q, want empty string", initial)
+	}
+
+	const settingsJSON = `{"realtime":{"provider":"anthropic","model":"claude-sonnet-5"},"thinker":{"provider":"anthropic","model":"claude-opus-5","thinking_mode":"adaptive","thinking_effort":"high"}}`
+	if err := repo.SetSettings(ctx, id, settingsJSON); err != nil {
+		t.Fatalf("SetSettings: %v", err)
+	}
+
+	got, err := repo.GetSettings(ctx, id)
+	if err != nil {
+		t.Fatalf("GetSettings: %v", err)
+	}
+	if got != settingsJSON {
+		t.Fatalf("GetSettings = %q, want %q", got, settingsJSON)
+	}
+
+	if err := repo.SetSettings(ctx, "does-not-exist", settingsJSON); err == nil {
+		t.Fatal("expected SetSettings to fail for unknown presence ID, got nil error")
+	}
+}
+
 func TestPresenceRepo_Delete(t *testing.T) {
 	db := openTestDB(t)
 	repo := data.NewPresenceRepo(db)

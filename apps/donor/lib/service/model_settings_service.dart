@@ -1,122 +1,275 @@
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
 
-/// Per-session overrides for the STT/Reasoning(LLM)/TTS stages, plus the VAD
-/// knobs that control how aggressively a turn is cut off. Every field is
-/// optional (empty string / zero = "use the backend's deployment default").
-/// Mirrors `provider.ModelSettings` on the backend
-/// (kodama/backend/internal/model/provider/settings.go) — keep field names
-/// and JSON keys in sync with that struct.
-class ModelSettings {
-  final String sttProvider;
-  final String sttModel;
-  final String sttLanguage;
+/// STT overrides for one profile. Mirrors `provider.STTSettings` on the
+/// backend (kodama/backend/internal/model/provider/settings.go).
+class SttSettings {
+  final String provider;
+  final String model;
+  final String language;
 
-  final String llmProvider;
-  final String llmModel;
-  final double llmTemperature;
+  const SttSettings({this.provider = '', this.model = '', this.language = ''});
 
-  final String ttsProvider;
-  final String ttsModel;
-  final String ttsVoice;
+  bool get isEmpty => provider.isEmpty && model.isEmpty && language.isEmpty;
 
-  final int vadEndSilenceFrames;
-  final double vadSpeechThreshold;
+  SttSettings copyWith({String? provider, String? model, String? language}) => SttSettings(
+        provider: provider ?? this.provider,
+        model: model ?? this.model,
+        language: language ?? this.language,
+      );
 
-  const ModelSettings({
-    this.sttProvider = '',
-    this.sttModel = '',
-    this.sttLanguage = '',
-    this.llmProvider = '',
-    this.llmModel = '',
-    this.llmTemperature = 0,
-    this.ttsProvider = '',
-    this.ttsModel = '',
-    this.ttsVoice = '',
-    this.vadEndSilenceFrames = 0,
-    this.vadSpeechThreshold = 0,
+  Map<String, dynamic> toJson() => {
+        if (provider.isNotEmpty) 'provider': provider,
+        if (model.isNotEmpty) 'model': model,
+        if (language.isNotEmpty) 'language': language,
+      };
+
+  factory SttSettings.fromJson(Map<String, dynamic>? j) => SttSettings(
+        provider: j?['provider'] as String? ?? '',
+        model: j?['model'] as String? ?? '',
+        language: j?['language'] as String? ?? '',
+      );
+}
+
+/// TTS overrides for one profile. Mirrors `provider.TTSSettings`.
+class TtsSettings {
+  final String provider;
+  final String model;
+  final String voice;
+
+  const TtsSettings({this.provider = '', this.model = '', this.voice = ''});
+
+  bool get isEmpty => provider.isEmpty && model.isEmpty && voice.isEmpty;
+
+  TtsSettings copyWith({String? provider, String? model, String? voice}) => TtsSettings(
+        provider: provider ?? this.provider,
+        model: model ?? this.model,
+        voice: voice ?? this.voice,
+      );
+
+  Map<String, dynamic> toJson() => {
+        if (provider.isNotEmpty) 'provider': provider,
+        if (model.isNotEmpty) 'model': model,
+        if (voice.isNotEmpty) 'voice': voice,
+      };
+
+  factory TtsSettings.fromJson(Map<String, dynamic>? j) => TtsSettings(
+        provider: j?['provider'] as String? ?? '',
+        model: j?['model'] as String? ?? '',
+        voice: j?['voice'] as String? ?? '',
+      );
+}
+
+/// VAD tuning overrides. Mirrors `provider.VADSettings`.
+class VadSettings {
+  final int endSilenceFrames;
+  final double speechThreshold;
+
+  const VadSettings({this.endSilenceFrames = 0, this.speechThreshold = 0});
+
+  VadSettings copyWith({int? endSilenceFrames, double? speechThreshold}) => VadSettings(
+        endSilenceFrames: endSilenceFrames ?? this.endSilenceFrames,
+        speechThreshold: speechThreshold ?? this.speechThreshold,
+      );
+
+  Map<String, dynamic> toJson() => {
+        if (endSilenceFrames != 0) 'end_silence_frames': endSilenceFrames,
+        if (speechThreshold != 0) 'speech_threshold': speechThreshold,
+      };
+
+  factory VadSettings.fromJson(Map<String, dynamic>? j) => VadSettings(
+        endSilenceFrames: (j?['end_silence_frames'] as num?)?.toInt() ?? 0,
+        speechThreshold: (j?['speech_threshold'] as num?)?.toDouble() ?? 0,
+      );
+}
+
+/// One independently-selectable LLM slot's settings. `ProfileSettings` has
+/// two of these — [ProfileSettings.realtime] (the LiveKit voice agent) and
+/// [ProfileSettings.thinker] (the background wiki-maintenance "slow
+/// thinker") — because they have very different latency/quality tradeoffs.
+/// Mirrors `provider.LLMSettings` on the backend.
+class LlmSettings {
+  final String provider;
+  final String model;
+  final double temperature;
+  final int maxTokens;
+  final double topP;
+
+  /// "" (unset — model/provider default), "adaptive", or "extended". Only
+  /// meaningful for providers that support a reasoning-effort control
+  /// (currently Anthropic) — see [ModelChoice.thinkingMode] for which
+  /// control a given model actually accepts.
+  final String thinkingMode;
+
+  /// Used when [thinkingMode] == "adaptive": one of
+  /// [ModelChoice.effortLevels] (e.g. "low", "medium", "high", "xhigh", "max").
+  final String thinkingEffort;
+
+  /// Used when [thinkingMode] == "extended": the token budget for internal
+  /// reasoning (must stay below [maxTokens]).
+  final int thinkingBudget;
+
+  const LlmSettings({
+    this.provider = '',
+    this.model = '',
+    this.temperature = 0,
+    this.maxTokens = 0,
+    this.topP = 0,
+    this.thinkingMode = '',
+    this.thinkingEffort = '',
+    this.thinkingBudget = 0,
   });
 
   bool get isEmpty =>
-      sttProvider.isEmpty &&
-      sttModel.isEmpty &&
-      sttLanguage.isEmpty &&
-      llmProvider.isEmpty &&
-      llmModel.isEmpty &&
-      llmTemperature == 0 &&
-      ttsProvider.isEmpty &&
-      ttsModel.isEmpty &&
-      ttsVoice.isEmpty &&
-      vadEndSilenceFrames == 0 &&
-      vadSpeechThreshold == 0;
+      provider.isEmpty &&
+      model.isEmpty &&
+      temperature == 0 &&
+      maxTokens == 0 &&
+      topP == 0 &&
+      thinkingMode.isEmpty &&
+      thinkingEffort.isEmpty &&
+      thinkingBudget == 0;
 
-  ModelSettings copyWith({
-    String? sttProvider,
-    String? sttModel,
-    String? sttLanguage,
-    String? llmProvider,
-    String? llmModel,
-    double? llmTemperature,
-    String? ttsProvider,
-    String? ttsModel,
-    String? ttsVoice,
-    int? vadEndSilenceFrames,
-    double? vadSpeechThreshold,
-  }) => ModelSettings(
-        sttProvider: sttProvider ?? this.sttProvider,
-        sttModel: sttModel ?? this.sttModel,
-        sttLanguage: sttLanguage ?? this.sttLanguage,
-        llmProvider: llmProvider ?? this.llmProvider,
-        llmModel: llmModel ?? this.llmModel,
-        llmTemperature: llmTemperature ?? this.llmTemperature,
-        ttsProvider: ttsProvider ?? this.ttsProvider,
-        ttsModel: ttsModel ?? this.ttsModel,
-        ttsVoice: ttsVoice ?? this.ttsVoice,
-        vadEndSilenceFrames: vadEndSilenceFrames ?? this.vadEndSilenceFrames,
-        vadSpeechThreshold: vadSpeechThreshold ?? this.vadSpeechThreshold,
+  LlmSettings copyWith({
+    String? provider,
+    String? model,
+    double? temperature,
+    int? maxTokens,
+    double? topP,
+    String? thinkingMode,
+    String? thinkingEffort,
+    int? thinkingBudget,
+  }) =>
+      LlmSettings(
+        provider: provider ?? this.provider,
+        model: model ?? this.model,
+        temperature: temperature ?? this.temperature,
+        maxTokens: maxTokens ?? this.maxTokens,
+        topP: topP ?? this.topP,
+        thinkingMode: thinkingMode ?? this.thinkingMode,
+        thinkingEffort: thinkingEffort ?? this.thinkingEffort,
+        thinkingBudget: thinkingBudget ?? this.thinkingBudget,
       );
 
-  /// Only non-empty/non-zero fields are included, matching the backend's
-  /// `omitempty` JSON tags (an omitted field means "use the default").
   Map<String, dynamic> toJson() => {
-        if (sttProvider.isNotEmpty) 'stt_provider': sttProvider,
-        if (sttModel.isNotEmpty) 'stt_model': sttModel,
-        if (sttLanguage.isNotEmpty) 'stt_language': sttLanguage,
-        if (llmProvider.isNotEmpty) 'llm_provider': llmProvider,
-        if (llmModel.isNotEmpty) 'llm_model': llmModel,
-        if (llmTemperature != 0) 'llm_temperature': llmTemperature,
-        if (ttsProvider.isNotEmpty) 'tts_provider': ttsProvider,
-        if (ttsModel.isNotEmpty) 'tts_model': ttsModel,
-        if (ttsVoice.isNotEmpty) 'tts_voice': ttsVoice,
-        if (vadEndSilenceFrames != 0) 'vad_end_silence_frames': vadEndSilenceFrames,
-        if (vadSpeechThreshold != 0) 'vad_speech_threshold': vadSpeechThreshold,
+        if (provider.isNotEmpty) 'provider': provider,
+        if (model.isNotEmpty) 'model': model,
+        if (temperature != 0) 'temperature': temperature,
+        if (maxTokens != 0) 'max_tokens': maxTokens,
+        if (topP != 0) 'top_p': topP,
+        if (thinkingMode.isNotEmpty) 'thinking_mode': thinkingMode,
+        if (thinkingEffort.isNotEmpty) 'thinking_effort': thinkingEffort,
+        if (thinkingBudget != 0) 'thinking_budget': thinkingBudget,
       };
 
-  factory ModelSettings.fromJson(Map<String, dynamic> j) => ModelSettings(
-        sttProvider: j['stt_provider'] as String? ?? '',
-        sttModel: j['stt_model'] as String? ?? '',
-        sttLanguage: j['stt_language'] as String? ?? '',
-        llmProvider: j['llm_provider'] as String? ?? '',
-        llmModel: j['llm_model'] as String? ?? '',
-        llmTemperature: (j['llm_temperature'] as num?)?.toDouble() ?? 0,
-        ttsProvider: j['tts_provider'] as String? ?? '',
-        ttsModel: j['tts_model'] as String? ?? '',
-        ttsVoice: j['tts_voice'] as String? ?? '',
-        vadEndSilenceFrames: (j['vad_end_silence_frames'] as num?)?.toInt() ?? 0,
-        vadSpeechThreshold: (j['vad_speech_threshold'] as num?)?.toDouble() ?? 0,
+  factory LlmSettings.fromJson(Map<String, dynamic>? j) => LlmSettings(
+        provider: j?['provider'] as String? ?? '',
+        model: j?['model'] as String? ?? '',
+        temperature: (j?['temperature'] as num?)?.toDouble() ?? 0,
+        maxTokens: (j?['max_tokens'] as num?)?.toInt() ?? 0,
+        topP: (j?['top_p'] as num?)?.toDouble() ?? 0,
+        thinkingMode: j?['thinking_mode'] as String? ?? '',
+        thinkingEffort: j?['thinking_effort'] as String? ?? '',
+        thinkingBudget: (j?['thinking_budget'] as num?)?.toInt() ?? 0,
+      );
+}
+
+/// The full per-profile model configuration: four independently-selectable
+/// slots (STT, Realtime reasoning, TTS, and the background Thinker), plus
+/// VAD tuning. Mirrors `provider.ProfileSettings` on the backend — this is
+/// the document owned and persisted by the backend per presence (see
+/// `PresenceStore.GetSettings`/`SetSettings`), not a device-local setting;
+/// every field is optional, a zero value meaning "use the deployment
+/// default from config.yaml".
+class ProfileSettings {
+  final SttSettings stt;
+  final LlmSettings realtime;
+  final TtsSettings tts;
+  final LlmSettings thinker;
+  final VadSettings vad;
+
+  const ProfileSettings({
+    this.stt = const SttSettings(),
+    this.realtime = const LlmSettings(),
+    this.tts = const TtsSettings(),
+    this.thinker = const LlmSettings(),
+    this.vad = const VadSettings(),
+  });
+
+  bool get isEmpty =>
+      stt.isEmpty && realtime.isEmpty && tts.isEmpty && thinker.isEmpty;
+
+  ProfileSettings copyWith({
+    SttSettings? stt,
+    LlmSettings? realtime,
+    TtsSettings? tts,
+    LlmSettings? thinker,
+    VadSettings? vad,
+  }) =>
+      ProfileSettings(
+        stt: stt ?? this.stt,
+        realtime: realtime ?? this.realtime,
+        tts: tts ?? this.tts,
+        thinker: thinker ?? this.thinker,
+        vad: vad ?? this.vad,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'stt': stt.toJson(),
+        'realtime': realtime.toJson(),
+        'tts': tts.toJson(),
+        'thinker': thinker.toJson(),
+        'vad': vad.toJson(),
+      };
+
+  factory ProfileSettings.fromJson(Map<String, dynamic> j) => ProfileSettings(
+        stt: SttSettings.fromJson(j['stt'] as Map<String, dynamic>?),
+        realtime: LlmSettings.fromJson(j['realtime'] as Map<String, dynamic>?),
+        tts: TtsSettings.fromJson(j['tts'] as Map<String, dynamic>?),
+        thinker: LlmSettings.fromJson(j['thinker'] as Map<String, dynamic>?),
+        vad: VadSettings.fromJson(j['vad'] as Map<String, dynamic>?),
       );
 }
 
 /// One selectable model or voice, as returned by GET /v1/model-options.
+///
+/// The `thinking*`/`maxOutputTokens`/`fixedTemperature` fields are
+/// capability metadata for LLM choices only — they exist because Anthropic's
+/// two reasoning-effort controls are mutually exclusive and the correct one
+/// is a property of the specific model, not the provider (sending the wrong
+/// shape is rejected by the API). The settings screen uses these to decide
+/// which control (if any) to render for the selected model.
 class ModelChoice {
   final String id;
   final String label;
-  const ModelChoice({required this.id, required this.label});
+  final String thinkingMode; // "", "adaptive", "extended", or "both"
+  final bool thinkingDefault;
+  final List<String> effortLevels;
+  final int maxOutputTokens;
+  final bool fixedTemperature;
 
-  factory ModelChoice.fromJson(Map<String, dynamic> j) =>
-      ModelChoice(id: j['id'] as String, label: j['label'] as String);
+  const ModelChoice({
+    required this.id,
+    required this.label,
+    this.thinkingMode = '',
+    this.thinkingDefault = false,
+    this.effortLevels = const [],
+    this.maxOutputTokens = 0,
+    this.fixedTemperature = false,
+  });
+
+  factory ModelChoice.fromJson(Map<String, dynamic> j) => ModelChoice(
+        id: j['id'] as String,
+        label: j['label'] as String,
+        thinkingMode: j['thinking_mode'] as String? ?? '',
+        thinkingDefault: j['thinking_default'] as bool? ?? false,
+        effortLevels: ((j['effort_levels'] as List<dynamic>?) ?? [])
+            .map((e) => e as String)
+            .toList(),
+        maxOutputTokens: (j['max_output_tokens'] as num?)?.toInt() ?? 0,
+        fixedTemperature: j['fixed_temperature'] as bool? ?? false,
+      );
 }
 
 /// One selectable provider for a stage, with its curated model/voice list.
@@ -168,6 +321,13 @@ class ModelOptions {
   final StageOptions stt;
   final StageOptions llm;
   final StageOptions tts;
+
+  /// The background "slow thinker" catalog (see
+  /// `provider.ProfileSettings.thinker`). Currently offers the same
+  /// providers/models as [llm], but is kept separate since a slot being
+  /// independently selectable doesn't mean the two catalogs must be
+  /// identical forever.
+  final StageOptions thinker;
   final int vadEndSilenceFramesDefault;
   final double vadSpeechThresholdDefault;
 
@@ -175,6 +335,7 @@ class ModelOptions {
     this.stt = const StageOptions(),
     this.llm = const StageOptions(),
     this.tts = const StageOptions(),
+    this.thinker = const StageOptions(),
     this.vadEndSilenceFramesDefault = 0,
     this.vadSpeechThresholdDefault = 0,
   });
@@ -183,6 +344,7 @@ class ModelOptions {
         stt: StageOptions.fromJson(j['stt'] as Map<String, dynamic>? ?? {}),
         llm: StageOptions.fromJson(j['llm'] as Map<String, dynamic>? ?? {}),
         tts: StageOptions.fromJson(j['tts'] as Map<String, dynamic>? ?? {}),
+        thinker: StageOptions.fromJson(j['thinker'] as Map<String, dynamic>? ?? {}),
         vadEndSilenceFramesDefault:
             (j['vad']?['end_silence_frames_default'] as num?)?.toInt() ?? 0,
         vadSpeechThresholdDefault:
@@ -209,26 +371,48 @@ class ModelOptionsService {
   }
 }
 
-const _settingsKey = 'kodama_model_settings';
+/// Reads and writes a profile's [ProfileSettings] against the backend — the
+/// backend is the source of truth (see `PresenceStore.GetSettings`/
+/// `SetSettings`), not device-local storage, so every client acting on
+/// behalf of a profile (this donor app editing, the listener app inheriting)
+/// sees the same resolved settings. Writes require the donor bearer token
+/// (the backend gates `PUT .../settings` on it, matching presence
+/// create/delete).
+class ProfileSettingsService {
+  final String baseUrl;
+  final String bearerToken;
+  final String presenceSlug;
 
-/// Persists the debug-selected [ModelSettings] in [SharedPreferences],
-/// mirroring the pattern used by `BackendProfileStore`.
-class ModelSettingsStore {
-  const ModelSettingsStore();
+  const ProfileSettingsService({
+    required this.baseUrl,
+    required this.bearerToken,
+    required this.presenceSlug,
+  });
 
-  Future<ModelSettings> load() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_settingsKey);
-    if (raw == null) return const ModelSettings();
-    try {
-      return ModelSettings.fromJson(jsonDecode(raw) as Map<String, dynamic>);
-    } catch (_) {
-      return const ModelSettings();
+  Map<String, String> get _headers => {
+        'Authorization': 'Bearer $bearerToken',
+        'Content-Type': 'application/json',
+      };
+
+  Future<ProfileSettings> fetch() async {
+    final uri = Uri.parse('$baseUrl/v1/presences/$presenceSlug/settings');
+    final resp = await http.get(uri, headers: _headers);
+    if (resp.statusCode != 200) {
+      throw Exception('Failed to fetch profile settings: ${resp.statusCode} ${resp.body}');
     }
+    return ProfileSettings.fromJson(jsonDecode(resp.body) as Map<String, dynamic>);
   }
 
-  Future<void> save(ModelSettings settings) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_settingsKey, jsonEncode(settings.toJson()));
+  Future<ProfileSettings> save(ProfileSettings settings) async {
+    final uri = Uri.parse('$baseUrl/v1/presences/$presenceSlug/settings');
+    final resp = await http.put(
+      uri,
+      headers: _headers,
+      body: jsonEncode(settings.toJson()),
+    );
+    if (resp.statusCode != 200) {
+      throw Exception('Failed to save profile settings: ${resp.statusCode} ${resp.body}');
+    }
+    return ProfileSettings.fromJson(jsonDecode(resp.body) as Map<String, dynamic>);
   }
 }

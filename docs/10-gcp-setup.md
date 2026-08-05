@@ -101,7 +101,22 @@ uv run inv deploy.set-secret --name=kodama-donor-token    --value='<choose_a_sec
 uv run inv deploy.set-secret --name=kodama-listener-token --value='<choose_a_secret>'
 ```
 
-For the OpenAI / ElevenLabs / Gemini keys, add them via env vars or additional Secret Manager entries and update `deploy.yml` accordingly.
+The OpenAI, ElevenLabs, and Anthropic keys are already declared as Secret Manager
+entries and Cloud Run `env {}` blocks in `infra/terraform/main.tf` (created as
+empty placeholders by `terraform apply`) — just populate the real values:
+
+```bash
+uv run inv deploy.set-secret --name=kodama-openai-api-key     --value='sk-...'
+uv run inv deploy.set-secret --name=kodama-elevenlabs-api-key --value='...'
+uv run inv deploy.set-secret --name=kodama-anthropic-api-key  --value='sk-ant-...'
+```
+
+No `deploy.yml` changes are needed — that workflow only overlays the LiveKit
+secret and the donor/listener bearer tokens; every other secret's Cloud Run
+wiring lives in Terraform's `env {}` blocks and persists across deploys
+(`lifecycle.ignore_changes` on the image only). Adding a brand-new provider
+key requires a `terraform apply` (to create the Secret Manager secret +
+Cloud Run env var) followed by exactly one `deploy.set-secret` call.
 
 ### 6. Run DB migrations on the VM
 
