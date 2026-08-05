@@ -71,7 +71,7 @@ pipeline:
 
 # Model provider selection.
 # Change stt_provider / tts_provider / llm_provider to switch backends.
-# Provider options: "local" | "openai" | "elevenlabs" (TTS only) | "gemini"
+# Provider options: "local" | "openai" | "elevenlabs" (TTS only) | "anthropic" (LLM only) | "gemini" (not yet implemented)
 # API keys and voice IDs must come from config/secrets.yaml.
 models:
   stt_provider: local      # "local" uses the whisper sidecar
@@ -87,6 +87,10 @@ models:
   elevenlabs_voice_id: "cgSgspJ2msm6clMCkdW9"  # Adam — clear, neutral
   elevenlabs_model_id: "eleven_turbo_v2_5"
   gemini_api_key: ""
+  anthropic_base_url: ""      # empty = https://api.anthropic.com
+  anthropic_api_key: ""
+  anthropic_model: "claude-sonnet-5"
+  anthropic_max_tokens: 4096  # Anthropic requires max_tokens on every request
 
 auth:
   donor_token: "dev-donor-token"

@@ -228,6 +228,7 @@ locals {
     "kodama-listener-token"     = "placeholder-set-via-deploy.set-secret"
     "kodama-openai-api-key"     = "placeholder-set-via-deploy.set-secret"
     "kodama-elevenlabs-api-key" = "placeholder-set-via-deploy.set-secret"
+    "kodama-anthropic-api-key"  = "placeholder-set-via-deploy.set-secret"
   }
 }
 
@@ -432,6 +433,15 @@ resource "google_cloud_run_v2_service" "kodama" {
         value_source {
           secret_key_ref {
             secret  = google_secret_manager_secret.secrets["kodama-elevenlabs-api-key"].secret_id
+            version = "latest"
+          }
+        }
+      }
+      env {
+        name = "KODAMA_MODELS__ANTHROPIC_API_KEY"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.secrets["kodama-anthropic-api-key"].secret_id
             version = "latest"
           }
         }

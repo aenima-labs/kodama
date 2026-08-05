@@ -80,10 +80,15 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 		}
 
 		var req struct {
-			PresenceID    string                 `json:"presence_id"`
-			PresenceSlug  string                 `json:"presence_slug"`
-			Identity      string                 `json:"identity"`
-			ModelSettings provider.ModelSettings `json:"model_settings"`
+			PresenceID   string `json:"presence_id"`
+			PresenceSlug string `json:"presence_slug"`
+			Identity     string `json:"identity"`
+			// ModelSettings is a debug-only per-request override, layered on
+			// top of the presence's persisted settings below (see
+			// provider.ProfileSettings.Overlay). Clients — including the
+			// listener app, which never sends this field — normally inherit
+			// whatever was saved via PUT /v1/presences/{slug}/settings.
+			ModelSettings provider.ProfileSettings `json:"model_settings"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "bad request: "+err.Error(), http.StatusBadRequest)
@@ -104,6 +109,21 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 			http.Error(w, fmt.Sprintf("unknown presence slug: %s", slug), http.StatusNotFound)
 			return
 		}
+
+		// Resolve this profile's persisted model settings — the backend is
+		// the source of truth (see PresenceStore.GetSettings) — and layer any
+		// request-supplied override on top. This is what lets the listener
+		// app inherit the donor-configured profile settings without any
+		// client-side settings UI of its own.
+		var resolvedSettings provider.ProfileSettings
+		if rawSettings, serr := presenceRepo.GetSettings(r.Context(), presenceID); serr != nil {
+			slog.Warn("failed to load presence settings, using deployment defaults", "presence_id", presenceID, "err", serr)
+		} else if rawSettings != "" {
+			if uerr := json.Unmarshal([]byte(rawSettings), &resolvedSettings); uerr != nil {
+				slog.Warn("failed to parse presence settings, using deployment defaults", "presence_id", presenceID, "err", uerr)
+			}
+		}
+		resolvedSettings = resolvedSettings.Overlay(req.ModelSettings)
 
 		listenerID := req.Identity
 		if listenerID == "" {
@@ -143,7 +163,7 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 			"presence_slug":  slug,
 			"listener_id":    listenerID,
 			"role":           role,
-			"model_settings": req.ModelSettings,
+			"model_settings": resolvedSettings,
 		})
 		if err := nc.Publish("sessions.start", startPayload); err != nil {
 			slog.Warn("failed to publish sessions.start", "err", err)

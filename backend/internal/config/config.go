@@ -47,7 +47,7 @@ type Config struct {
 // Provider options:
 //   STT:  "local" (whisper sidecar), "openai" (Whisper API)
 //   TTS:  "local" (piper sidecar), "elevenlabs", "openai"
-//   LLM:  "local" (ollama), "openai", "gemini"
+//   LLM:  "local" (ollama), "openai", "anthropic", "gemini" (not yet implemented)
 type ModelsConfig struct {
 	// STTProvider selects the speech-to-text backend. Default: "local".
 	STTProvider string `mapstructure:"stt_provider"`
@@ -80,6 +80,18 @@ type ModelsConfig struct {
 
 	// GeminiAPIKey is the key for Google Gemini (future).
 	GeminiAPIKey string `mapstructure:"gemini_api_key"`
+
+	// AnthropicBaseURL allows pointing at a custom Anthropic-compatible
+	// endpoint. Default: https://api.anthropic.com.
+	AnthropicBaseURL string `mapstructure:"anthropic_base_url"`
+	// AnthropicAPIKey is the API key for Anthropic (Claude).
+	AnthropicAPIKey string `mapstructure:"anthropic_api_key"`
+	// AnthropicModel is the default Claude model. Default: "claude-sonnet-5".
+	AnthropicModel string `mapstructure:"anthropic_model"`
+	// AnthropicMaxTokens is the default max_tokens sent with every request —
+	// Anthropic (unlike OpenAI/Ollama) requires this field on every call.
+	// Default: 4096.
+	AnthropicMaxTokens int `mapstructure:"anthropic_max_tokens"`
 }
 
 // AuthConfig holds per-role static bearer tokens for local dev.

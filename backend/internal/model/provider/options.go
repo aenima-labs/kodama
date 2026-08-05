@@ -103,9 +103,36 @@ func fallbackDefault(provider string, providers []ProviderOption) string {
 }
 
 // ModelChoice is one selectable model (or voice) for a stage/provider pair.
+//
+// The Thinking* / MaxOutputTokens / FixedTemperature fields are capability
+// metadata for LLM choices only (voices and STT/TTS models leave them at
+// their zero value). They exist because Anthropic's two reasoning-effort
+// controls are mutually exclusive and the correct one is a property of the
+// specific model, not the provider — sending the wrong shape to a model
+// returns an HTTP 400 (see internal/model/anthropic.ThinkingMode). Clients
+// should use these fields to decide which control (if any) to render for a
+// given model, rather than assuming every model in a provider behaves the
+// same way.
 type ModelChoice struct {
 	ID    string `json:"id"`
 	Label string `json:"label"`
+
+	// ThinkingMode is "" (no thinking support), "adaptive", "extended", or
+	// "both" (accepts either — currently only Claude 4.6-generation models).
+	ThinkingMode string `json:"thinking_mode,omitempty"`
+	// ThinkingDefault reports whether thinking is on by default for this
+	// model without any explicit configuration.
+	ThinkingDefault bool `json:"thinking_default,omitempty"`
+	// EffortLevels lists the valid values for ThinkingEffort when
+	// ThinkingMode is "adaptive" or "both", e.g. ["low","medium","high"].
+	EffortLevels []string `json:"effort_levels,omitempty"`
+	// MaxOutputTokens is the model's maximum max_tokens value, used by
+	// clients to bound a max-tokens input/slider.
+	MaxOutputTokens int `json:"max_output_tokens,omitempty"`
+	// FixedTemperature reports whether this model ignores/rejects a
+	// temperature override (true for Anthropic models while using extended
+	// thinking, which forces temperature=1 server-side).
+	FixedTemperature bool `json:"fixed_temperature,omitempty"`
 }
 
 // ProviderOption is one selectable provider for a stage (STT, LLM, or TTS).
@@ -131,12 +158,52 @@ type StageOptions struct {
 // provider/model/voice lists.
 type ModelOptions struct {
 	STT StageOptions `json:"stt"`
+	// LLM is the realtime voice-reasoning slot's catalog (see
+	// provider.ProfileSettings.Realtime).
 	LLM StageOptions `json:"llm"`
 	TTS StageOptions `json:"tts"`
-	VAD struct {
+	// Thinker is the background wiki-maintainer's catalog (see
+	// provider.ProfileSettings.Thinker and harness.RunnerForMaintainer). It
+	// currently offers the same providers/models as LLM — a slot being
+	// independently *selectable* doesn't mean the two catalogs must differ —
+	// but is a separate field so the UI can present it as its own section
+	// and so the two catalogs can diverge later (e.g. the thinker offering
+	// larger/slower models not worth the latency for realtime voice).
+	Thinker StageOptions `json:"thinker"`
+	VAD     struct {
 		EndSilenceFramesDefault int     `json:"end_silence_frames_default"`
 		SpeechThresholdDefault  float64 `json:"speech_threshold_default"`
 	} `json:"vad"`
+}
+
+// anthropicModels returns the curated catalog of selectable Claude models,
+// tagged with the thinking-mode capability each one accepts. Anthropic's two
+// thinking modes are mutually exclusive per model (see
+// internal/model/anthropic.ThinkingMode) — sending the wrong one to a model
+// is rejected by the API with an HTTP 400 — so this metadata lets clients
+// render only the control a given model actually supports.
+func anthropicModels() []ModelChoice {
+	adaptiveEffort := []string{"low", "medium", "high", "xhigh", "max"}
+	return []ModelChoice{
+		// Adaptive-only: thinking is always on, only output_config.effort
+		// is configurable.
+		{ID: "claude-opus-5", Label: "Claude Opus 5", ThinkingMode: "adaptive", ThinkingDefault: true, EffortLevels: adaptiveEffort, MaxOutputTokens: 64000},
+		{ID: "claude-sonnet-5", Label: "Claude Sonnet 5", ThinkingMode: "adaptive", ThinkingDefault: true, EffortLevels: adaptiveEffort, MaxOutputTokens: 64000},
+		{ID: "claude-fable-5", Label: "Claude Fable 5", ThinkingMode: "adaptive", ThinkingDefault: true, EffortLevels: adaptiveEffort, MaxOutputTokens: 64000},
+		{ID: "claude-mythos-5", Label: "Claude Mythos 5", ThinkingMode: "adaptive", ThinkingDefault: true, EffortLevels: adaptiveEffort, MaxOutputTokens: 64000},
+		{ID: "claude-opus-4-8", Label: "Claude Opus 4.8", ThinkingMode: "adaptive", EffortLevels: adaptiveEffort, MaxOutputTokens: 32000},
+		{ID: "claude-opus-4-7", Label: "Claude Opus 4.7", ThinkingMode: "adaptive", EffortLevels: adaptiveEffort, MaxOutputTokens: 32000},
+
+		// Both modes accepted (extended deprecated but functional).
+		{ID: "claude-opus-4-6", Label: "Claude Opus 4.6", ThinkingMode: "both", EffortLevels: adaptiveEffort, MaxOutputTokens: 32000},
+		{ID: "claude-sonnet-4-6", Label: "Claude Sonnet 4.6", ThinkingMode: "both", EffortLevels: adaptiveEffort, MaxOutputTokens: 32000},
+
+		// Extended-only (legacy manual budget_tokens; fixed temperature=1
+		// while thinking is enabled).
+		{ID: "claude-opus-4-5", Label: "Claude Opus 4.5", ThinkingMode: "extended", FixedTemperature: true, MaxOutputTokens: 16000},
+		{ID: "claude-sonnet-4-5", Label: "Claude Sonnet 4.5", ThinkingMode: "extended", FixedTemperature: true, MaxOutputTokens: 16000},
+		{ID: "claude-haiku-4-5", Label: "Claude Haiku 4.5", ThinkingMode: "extended", FixedTemperature: true, MaxOutputTokens: 16000},
+	}
 }
 
 // Options builds the catalog of available providers/models/voices for every
@@ -151,6 +218,7 @@ type ModelOptions struct {
 func Options(ctx context.Context, cfg *config.Config) ModelOptions {
 	hasOpenAI := cfg.Models.OpenAIAPIKey != ""
 	hasElevenLabs := cfg.Models.ElevenLabsAPIKey != ""
+	hasAnthropic := cfg.Models.AnthropicAPIKey != ""
 	sttLocalAvailable, llmLocalAvailable, ttsLocalAvailable := probeLocalSidecars(ctx, cfg)
 
 	sttDefault := cfg.Models.STTProvider
@@ -210,6 +278,12 @@ func Options(ctx context.Context, cfg *config.Config) ModelOptions {
 				{ID: "gpt-4.1", Label: "GPT-4.1"},
 			},
 		},
+		{
+			ID:        "anthropic",
+			Label:     "Anthropic",
+			Available: hasAnthropic,
+			Models:    anthropicModels(),
+		},
 	}
 
 	ttsProviders := []ProviderOption{
@@ -266,6 +340,13 @@ func Options(ctx context.Context, cfg *config.Config) ModelOptions {
 		TTS: StageOptions{
 			Default:   fallbackDefault(ttsDefault, ttsProviders),
 			Providers: ttsProviders,
+		},
+		// The thinker slot shares the LLM catalog — see the ModelOptions.Thinker
+		// doc comment for why this is a separate field rather than clients
+		// reusing LLM for both.
+		Thinker: StageOptions{
+			Default:   fallbackDefault(llmDefault, llmProviders),
+			Providers: llmProviders,
 		},
 		VAD: struct {
 			EndSilenceFramesDefault int     `json:"end_silence_frames_default"`

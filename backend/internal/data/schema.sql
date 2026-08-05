@@ -17,11 +17,17 @@ CREATE TABLE IF NOT EXISTS donors (
 );
 
 -- ---- Presences -------------------------------------------------------------
+-- settings is the raw JSON provider.ProfileSettings document (STT/Realtime/
+-- TTS/Thinker model selection + VAD tuning) for this profile; '' means "use
+-- every deployment default". New columns added after the initial release are
+-- migrated in by migrateAddColumns in db.go, since SQLite has no
+-- `ADD COLUMN IF NOT EXISTS`.
 CREATE TABLE IF NOT EXISTS presences (
     id           TEXT    NOT NULL PRIMARY KEY,
     donor_id     TEXT    NOT NULL REFERENCES donors(id),
     display_name TEXT    NOT NULL DEFAULT '',
     slug         TEXT    UNIQUE,
+    settings     TEXT    NOT NULL DEFAULT '',
     created_at   INTEGER NOT NULL DEFAULT (unixepoch('now'))
 );
 

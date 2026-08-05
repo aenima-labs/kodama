@@ -115,6 +115,16 @@ type PresenceStore interface {
 	// the presence does not exist. Used to address the donor by name in the
 	// session-start continuity brief.
 	GetDisplayName(ctx context.Context, presenceID string) (string, error)
+	// GetSettings returns the raw JSON model-settings document for a
+	// presence (see provider.ProfileSettings), or "" if none has been saved
+	// yet (deployment defaults apply). The backend owns this document —
+	// clients read/write it via GET/PUT /v1/presences/{slug}/settings rather
+	// than storing it locally, so every app (donor, listener) sees the same
+	// resolved settings for a given profile.
+	GetSettings(ctx context.Context, presenceID string) (string, error)
+	// SetSettings overwrites the raw JSON model-settings document for a
+	// presence.
+	SetSettings(ctx context.Context, presenceID, settingsJSON string) error
 }
 
 // Presence is a summary of a presence row (used for listing / profile switching).
