@@ -31,14 +31,19 @@ OCHRE = (0x8A, 0x6F, 0x3F, 0xFF)
 # ---- Layout constants (fractions of the 1024 canvas) ------------------------
 CANVAS_SIZE = 1024
 K_CAP_FRACTION = 0.39
-AE_TO_K_RATIO = 0.34
-DONOR_TO_K_RATIO = 0.12
-AE_GAP_FRACTION = 0.10  # gap between Æ and the K stem, relative to K width
-DONOR_GAP_FRACTION = 0.22  # gap between the K baseline and DONOR, relative to K cap height
-DONOR_TRACKING_FRACTION = 0.18  # letter-spacing, relative to DONOR font size
+K_WEIGHT = 400  # Cinzel Regular — the AI-generated original read much thinner
+AE_TO_K_RATIO = 0.34  # Æ subscript height, relative to the K's cap height
+AE_WEIGHT = 500
+AE_GAP_FRACTION = 0.08  # gap between the K stem and Æ, relative to K width
+DONOR_WEIGHT = 500
+DONOR_WIDTH_RATIO = 1.0  # DONOR's tracked width, relative to the K's own width
+DONOR_GAP_FRACTION = 0.20  # gap between the K baseline and DONOR, relative to K cap height
+DONOR_TRACKING_FRACTION = 0.16  # letter-spacing, relative to DONOR font size
 
-# Union bbox of all drawn elements must fit within this fraction of the
-# canvas (margin on every side); the lockup is rescaled uniformly if not.
+# The K's own bbox is always centered on the canvas, regardless of whether
+# Æ/DONOR are present — the rest of the lockup is positioned relative to it.
+# If Æ and/or DONOR would then spill past this margin, the whole lockup
+# (K included) is rescaled uniformly around the K's own center.
 CONTENT_FIT_FRACTION = 0.86
 
 # Android adaptive icons only guarantee the central ~66% of the foreground
@@ -63,6 +68,22 @@ def _font_for_height(
     actual_height = bbox[3] - bbox[1]
     size = max(1, round(1000 * target_height / actual_height))
     return _weighted_font(size, weight)
+
+
+def _font_for_tracked_width(
+    target_width: float, weight: int, text: str, tracking_fraction: float
+) -> tuple[ImageFont.FreeTypeFont, float]:
+    """Return a Cinzel instance (and its tracking in px) such that `text`,
+    rendered letter-by-letter with `tracking_fraction`-relative
+    letter-spacing, has a total width of exactly `target_width` px."""
+    probe = _weighted_font(1000, weight)
+    bbox = probe.getbbox(text)
+    width_1000 = bbox[2] - bbox[0]
+    tracking_1000 = 1000 * tracking_fraction
+    total_1000 = width_1000 + tracking_1000 * (len(text) - 1)
+    size = max(1, round(1000 * target_width / total_1000))
+    font = _weighted_font(size, weight)
+    return font, font.size * tracking_fraction
 
 
 def _render_glyph(
@@ -111,49 +132,56 @@ def render_mark(
     scale: float = 1.0,
     _fit_correction: float = 1.0,
 ) -> Image.Image:
-    """Render the K + Æ (+ optional DONOR) lockup, centered on a `size` x
-    `size` canvas. `scale` shrinks the whole lockup around its own center
-    (used for the Android adaptive-icon foreground, which must fit inside
-    the launcher mask's ~66% safe zone). Internally self-corrects once if
-    the DONOR label makes the lockup wider than the canvas allows."""
+    """Render the K (with a small Æ subscript to its lower-right, and an
+    optional DONOR label beneath) on a `size` x `size` canvas. The K's own
+    bbox is always centered on the canvas — Æ and DONOR are positioned
+    relative to the K, never the other way around. `scale` shrinks the
+    whole lockup around the K's center (used for the Android adaptive-icon
+    foreground, which must fit inside the launcher mask's ~66% safe zone).
+    Internally self-corrects once (rescaling everything, K included) if Æ
+    or DONOR would otherwise spill past the canvas margin."""
     k_cap = size * K_CAP_FRACTION * scale * _fit_correction
     ae_cap = k_cap * AE_TO_K_RATIO
     fg = PARCHMENT
 
-    k_font = _font_for_height(k_cap, weight=600, sample_text="K")
-    ae_font = _font_for_height(ae_cap, weight=600, sample_text="Æ")
+    k_font = _font_for_height(k_cap, weight=K_WEIGHT, sample_text="K")
+    ae_font = _font_for_height(ae_cap, weight=AE_WEIGHT, sample_text="Æ")
 
     k_img = _render_glyph(k_font, "K", fg)
     ae_img = _render_glyph(ae_font, "Æ", OCHRE)
 
-    gap = k_img.width * AE_GAP_FRACTION
-    k_x, k_y = ae_img.width + gap, 0.0
-    ae_x, ae_y = 0.0, 0.0
+    # The K is always centered on the canvas — independent of Æ/DONOR.
+    k_x = (size - k_img.width) / 2
+    k_y = (size - k_img.height) / 2
 
-    minx, miny = min(0.0, k_x), 0.0
-    maxx = max(ae_img.width, k_x + k_img.width)
-    maxy = max(ae_img.height, k_img.height)
+    # Æ subscript: to the K's lower-right, resting on the K's baseline
+    # (the bottom of the K's own ink bbox, since it has no descender).
+    ae_gap = k_img.width * AE_GAP_FRACTION
+    ae_x = k_x + k_img.width + ae_gap
+    ae_y = k_y + k_img.height - ae_img.height
 
     donor_img = None
     donor_x = donor_y = 0.0
     if include_donor:
-        donor_cap = size * DONOR_TO_K_RATIO * scale
-        donor_font = _font_for_height(donor_cap, weight=500, sample_text="DONOR")
-        tracking = donor_font.size * DONOR_TRACKING_FRACTION
+        donor_font, tracking = _font_for_tracked_width(
+            target_width=k_img.width * DONOR_WIDTH_RATIO,
+            weight=DONOR_WEIGHT,
+            text="DONOR",
+            tracking_fraction=DONOR_TRACKING_FRACTION,
+        )
         donor_img = _render_tracked(donor_font, "DONOR", fg, tracking)
 
-        k_center_x = k_x + k_img.width / 2
-        donor_x = k_center_x - donor_img.width / 2
-        donor_y = k_img.height + k_cap * DONOR_GAP_FRACTION
+        donor_x = k_x + k_img.width / 2 - donor_img.width / 2
+        donor_y = k_y + k_img.height + k_cap * DONOR_GAP_FRACTION
 
-        minx = min(minx, donor_x)
-        maxx = max(maxx, donor_x + donor_img.width)
-        maxy = max(maxy, donor_y + donor_img.height)
-
-    content_w, content_h = maxx - minx, maxy - miny
-
-    fit_limit = size * CONTENT_FIT_FRACTION
-    overflow = max(content_w / fit_limit, content_h / fit_limit)
+    # Check whether Æ/DONOR spill past the margin around the (fixed) K —
+    # if so, rescale the whole lockup uniformly and re-center the (smaller)
+    # K, rather than shifting anything off-center to compensate.
+    margin = size * (1 - CONTENT_FIT_FRACTION) / 2
+    overflow = 1.0
+    overflow = max(overflow, (ae_x + ae_img.width) / (size - margin))
+    if donor_img is not None:
+        overflow = max(overflow, (donor_y + donor_img.height) / (size - margin))
     if overflow > 1.0 and _fit_correction == 1.0:
         return render_mark(
             size=size,
@@ -163,15 +191,12 @@ def render_mark(
             _fit_correction=1.0 / overflow,
         )
 
-    off_x = (size - content_w) / 2 - minx
-    off_y = (size - content_h) / 2 - miny
-
     background = (0, 0, 0, 0) if transparent else FOREST_DEEP
     canvas = Image.new("RGBA", (size, size), background)
-    canvas.alpha_composite(ae_img, (round(ae_x + off_x), round(ae_y + off_y)))
-    canvas.alpha_composite(k_img, (round(k_x + off_x), round(k_y + off_y)))
+    canvas.alpha_composite(k_img, (round(k_x), round(k_y)))
+    canvas.alpha_composite(ae_img, (round(ae_x), round(ae_y)))
     if donor_img is not None:
-        canvas.alpha_composite(donor_img, (round(donor_x + off_x), round(donor_y + off_y)))
+        canvas.alpha_composite(donor_img, (round(donor_x), round(donor_y)))
     return canvas
 
 
