@@ -55,6 +55,24 @@ dev_dependencies:
   # rules and activating additional ones.
   flutter_lints: ^5.0.0
 
+  # Regenerates the Android/iOS launcher icons from the Kodama K/Æ mark
+  # (icon/app_icon*.png, rendered by `uv run inv brand.marks`).
+  # Regenerate with:
+  #   dart run flutter_launcher_icons
+  flutter_launcher_icons: ^0.14.3
+
+# flutter_launcher_icons config — generates Android/iOS launcher icons from
+# the plain Kodama K/Æ mark (no DONOR label — that's the donor app only),
+# on its native forest-deep background.
+flutter_launcher_icons:
+  android: true
+  ios: true
+  remove_alpha_ios: true
+  image_path: "icon/app_icon.png"
+  min_sdk_android: 21
+  adaptive_icon_background: "#1F2418"
+  adaptive_icon_foreground: "icon/app_icon_foreground.png"
+
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
 

@@ -15,6 +15,7 @@ Run from the repo root:
     uv run inv backend.test           # alias: Go tests only (use test.go instead)
     uv run inv listener.run --device=macos   # listener app
     uv run inv donor.run    --device=macos   # donor app
+    uv run inv brand.marks                   # regenerate donor/listener icons & marks
     uv run inv wiki.bootstrap --donor=donor-elias
     uv run inv wiki.maintain --session=<uuid>
     uv run inv llm.pull --model=gemma3:4b
@@ -24,6 +25,7 @@ Run from the repo root:
 from invoke import Collection
 
 from tasks import backend as backend_mod
+from tasks import brand as brand_mod
 from tasks import corpus as corpus_mod
 from tasks import deploy as deploy_mod
 from tasks import dev as dev_mod
@@ -38,6 +40,7 @@ from tasks import wiki as wiki_mod
 ns = Collection()
 ns.add_collection(Collection.from_module(dev_mod), name="dev")
 ns.add_collection(Collection.from_module(backend_mod), name="backend")
+ns.add_collection(Collection.from_module(brand_mod), name="brand")
 ns.add_collection(Collection.from_module(listener_mod), name="listener")
 ns.add_collection(Collection.from_module(donor_mod), name="donor")
 ns.add_collection(Collection.from_module(infra_mod), name="infra")
