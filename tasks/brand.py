@@ -31,8 +31,15 @@ OCHRE = (0x8A, 0x6F, 0x3F, 0xFF)
 # ---- Layout constants (fractions of the 1024 canvas) ------------------------
 CANVAS_SIZE = 1024
 K_CAP_FRACTION = 0.39
-K_WEIGHT = 400  # Cinzel Regular — the AI-generated original read much thinner
-AE_TO_K_RATIO = 0.34  # Æ subscript height, relative to the K's cap height
+K_WEIGHT = 400  # Cinzel Regular — the variable font's own minimum weight
+# Cinzel's Weight axis is clamped at 400 (Regular is already the thinnest
+# named instance the font ships), so a visually thinner K needs an actual
+# stroke-erosion pass rather than a smaller weight value. Rendered at
+# K_ERODE_SUPERSAMPLE x and eroded by K_ERODE_KERNEL px, then downsampled —
+# the erosion amount at final size is roughly K_ERODE_KERNEL / K_ERODE_SUPERSAMPLE.
+K_ERODE_SUPERSAMPLE = 4
+K_ERODE_KERNEL = 27
+AE_TO_K_RATIO = 0.24  # Æ subscript height, relative to the K's cap height
 AE_WEIGHT = 500
 AE_GAP_FRACTION = 0.08  # gap between the K stem and Æ, relative to K width
 DONOR_WEIGHT = 500
@@ -124,6 +131,31 @@ def _render_tracked(
     return img
 
 
+def _render_eroded_glyph(
+    target_height: float,
+    weight: int,
+    text: str,
+    fill: tuple[int, int, int, int],
+    erode_kernel: int,
+    supersample: int,
+) -> Image.Image:
+    """Like `_render_glyph`, but renders at `supersample`x and erodes the
+    alpha mask by `erode_kernel` px before downsampling — a genuinely
+    thinner stroke than any weight the font itself offers."""
+    big_font = _font_for_height(target_height * supersample, weight, text)
+    big_img = _render_glyph(big_font, text, fill)
+    eroded = big_img.filter(ImageFilter.MinFilter(erode_kernel))
+    ink_bbox = eroded.getchannel("A").getbbox()
+    if ink_bbox is None:
+        raise RuntimeError(f"Erosion removed all ink for {text!r} — kernel too large?")
+    eroded = eroded.crop(ink_bbox)
+    final_size = (
+        max(1, round(eroded.width / supersample)),
+        max(1, round(eroded.height / supersample)),
+    )
+    return eroded.resize(final_size, Image.LANCZOS)
+
+
 def render_mark(
     *,
     size: int = CANVAS_SIZE,
@@ -144,10 +176,10 @@ def render_mark(
     ae_cap = k_cap * AE_TO_K_RATIO
     fg = PARCHMENT
 
-    k_font = _font_for_height(k_cap, weight=K_WEIGHT, sample_text="K")
+    k_img = _render_eroded_glyph(
+        k_cap, K_WEIGHT, "K", fg, K_ERODE_KERNEL, K_ERODE_SUPERSAMPLE
+    )
     ae_font = _font_for_height(ae_cap, weight=AE_WEIGHT, sample_text="Æ")
-
-    k_img = _render_glyph(k_font, "K", fg)
     ae_img = _render_glyph(ae_font, "Æ", OCHRE)
 
     # The K is always centered on the canvas — independent of Æ/DONOR.
