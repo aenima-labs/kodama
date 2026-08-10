@@ -1,0 +1,72 @@
+package provider
+
+import (
+	"encoding/json"
+	"testing"
+)
+
+func TestProfileSettings_UnmarshalJSON_NestedShape(t *testing.T) {
+	raw := `{"realtime":{"provider":"anthropic","model":"claude-sonnet-5","temperature":0.5},"thinker":{"provider":"anthropic","model":"claude-opus-5","thinking_mode":"adaptive","thinking_effort":"high"}}`
+
+	var s ProfileSettings
+	if err := json.Unmarshal([]byte(raw), &s); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if s.Realtime.Provider != "anthropic" || s.Realtime.Model != "claude-sonnet-5" || s.Realtime.Temperature != 0.5 {
+		t.Fatalf("Realtime = %+v", s.Realtime)
+	}
+	if s.Thinker.Provider != "anthropic" || s.Thinker.ThinkingMode != "adaptive" || s.Thinker.ThinkingEffort != "high" {
+		t.Fatalf("Thinker = %+v", s.Thinker)
+	}
+}
+
+func TestProfileSettings_UnmarshalJSON_LegacyFlatShape(t *testing.T) {
+	// Pre-4-slot wire shape: flat top-level fields, no "thinker" concept.
+	raw := `{"stt_provider":"openai","stt_model":"whisper-1","llm_provider":"openai","llm_model":"gpt-4o","llm_temperature":0.7,"tts_provider":"elevenlabs","tts_voice":"adam","vad_end_silence_frames":40}`
+
+	var s ProfileSettings
+	if err := json.Unmarshal([]byte(raw), &s); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if s.STT.Provider != "openai" || s.STT.Model != "whisper-1" {
+		t.Fatalf("STT = %+v", s.STT)
+	}
+	if s.Realtime.Provider != "openai" || s.Realtime.Model != "gpt-4o" || s.Realtime.Temperature != 0.7 {
+		t.Fatalf("Realtime = %+v", s.Realtime)
+	}
+	if s.TTS.Provider != "elevenlabs" || s.TTS.Voice != "adam" {
+		t.Fatalf("TTS = %+v", s.TTS)
+	}
+	if s.VAD.EndSilenceFrames != 40 {
+		t.Fatalf("VAD = %+v", s.VAD)
+	}
+	// Legacy shape has no thinker slot — must stay at the zero value.
+	if !s.Thinker.IsZero() {
+		t.Fatalf("Thinker = %+v, want zero value", s.Thinker)
+	}
+}
+
+func TestProfileSettings_Overlay(t *testing.T) {
+	base := ProfileSettings{
+		Realtime: LLMSettings{Provider: "local", Model: "gemma3:4b", Temperature: 0.8},
+		Thinker:  LLMSettings{Provider: "anthropic", Model: "claude-opus-5"},
+	}
+	override := ProfileSettings{
+		Realtime: LLMSettings{Model: "llama3.1"}, // only override the model
+	}
+
+	got := base.Overlay(override)
+
+	if got.Realtime.Provider != "local" {
+		t.Fatalf("Realtime.Provider = %q, want unchanged local", got.Realtime.Provider)
+	}
+	if got.Realtime.Model != "llama3.1" {
+		t.Fatalf("Realtime.Model = %q, want overridden llama3.1", got.Realtime.Model)
+	}
+	if got.Realtime.Temperature != 0.8 {
+		t.Fatalf("Realtime.Temperature = %v, want unchanged 0.8", got.Realtime.Temperature)
+	}
+	if got.Thinker != base.Thinker {
+		t.Fatalf("Thinker = %+v, want unchanged %+v (override left it zero)", got.Thinker, base.Thinker)
+	}
+}

@@ -1,0 +1,153 @@
+# Interview section — the L2 Wisdom Protocol's six modules
+# (docs/reference/l2-wisdom-protocol.md), sequenced into three sittings per
+# that document's own recommendation (§1): modules 1-2, then 3-4, then 5-6 —
+# relational maps, letters never sent, and hypothetical projection placed
+# last, after rapport, because the donor's ECR-R attachment-avoidance profile
+# (when known — see questionnaire.yaml) predicts easier disclosure once trust
+# is established. This module order is NOT hardcoded by module id here so
+# that a future donor with a different ECR-R profile could get a different
+# sitting grouping without a graph change — see the `sitting` field below,
+# which the engine treats as data, not as an implicit ordering guarantee.
+#
+# `form` nodes here delegate to the module question bank in onboarding/modules/
+# via `bank: module`. Unlike the questionnaire section's instruments, module
+# questions are open narrative prompts, not scored items — `success` is based
+# on every question in the module having a recorded response or an explicit
+# skip, not on a scoring pass.
+id: interview
+entry: l2_sitting_1_intro
+nodes:
+  - id: l2_sitting_1_intro
+    type: say
+    goal: >
+      Introduce the shift from self-portrait questions to real conversation:
+      explain these sessions are about their actual life, at whatever pace
+      feels right, and there's no need to prepare anything.
+    skippable: true
+    next:
+      - to: module_life_chapters
+
+  - id: module_life_chapters
+    type: form
+    bank: module
+    ref: life-chapters
+    sitting: 1
+    goal: >
+      Work through the life-chapters questions conversationally — follow
+      threads the donor opens up naturally rather than reciting the list in
+      order; sensory, concrete detail is the point (see the module's own
+      method note in the source question bank).
+    success: { fact: module.life-chapters.complete, op: is_set }
+    next:
+      - to: module_decision_archive
+
+  - id: module_decision_archive
+    type: form
+    bank: module
+    ref: decision-archive
+    sitting: 1
+    goal: >
+      Work through the decision-archive questions — the module the future
+      listener will draw on most, so let the donor go slowly and reconstruct
+      the actual deliberation, not the tidied-up story told afterward.
+    success: { fact: module.decision-archive.complete, op: is_set }
+    next:
+      - to: l2_sitting_1_complete
+
+  - id: l2_sitting_1_complete
+    type: checkpoint
+    goal: Thank the donor; note the first sitting is complete.
+    success: { fact: module.decision-archive.complete, op: is_set }
+    next:
+      - to: l2_sitting_2_intro
+
+  - id: l2_sitting_2_intro
+    type: say
+    goal: Introduce the second sitting — beliefs and the people who matter to them.
+    skippable: true
+    next:
+      - to: module_belief_architecture
+
+  - id: module_belief_architecture
+    type: form
+    bank: module
+    ref: belief-architecture
+    sitting: 2
+    goal: >
+      Work through the belief-architecture questions. This module can touch
+      moral-foundation territory (MFQ domain) — keep it in the donor's own
+      voice and never characterise their answers back using MFQ terminology.
+    success: { fact: module.belief-architecture.complete, op: is_set }
+    next:
+      - to: module_relational_maps
+
+  - id: module_relational_maps
+    type: form
+    bank: module
+    ref: relational-maps
+    sitting: 2
+    goal: >
+      Work through the relational-maps questions. If the donor tends to
+      volunteer ideas rather than feelings, reach for feeling through
+      concrete scenes and specific people rather than asking for feelings
+      directly (see the module's method note).
+    success: { fact: module.relational-maps.complete, op: is_set }
+    next:
+      - to: l2_sitting_2_complete
+
+  - id: l2_sitting_2_complete
+    type: checkpoint
+    goal: Thank the donor; note the second sitting is complete.
+    success: { fact: module.relational-maps.complete, op: is_set }
+    next:
+      - to: l2_sitting_3_intro
+
+  - id: l2_sitting_3_intro
+    type: say
+    goal: >
+      Introduce the final sitting gently — explain some of these questions
+      ask them to speak directly, as if writing a letter, to someone
+      specific, and that this is the most personal part; reassure them they
+      can skip any question or come back to it another time.
+    skippable: true
+    next:
+      - to: module_letters_never_sent
+
+  - id: module_letters_never_sent
+    type: form
+    bank: module
+    ref: letters-never-sent
+    sitting: 3
+    goal: >
+      Invite the donor to dictate each letter in full voice, addressed to
+      whoever they choose — do not name a recipient for them; the choice of
+      addressee is itself part of what's being captured. Give them the
+      silence they need before each one.
+    success: { fact: module.letters-never-sent.complete, op: is_set }
+    next:
+      - to: module_hypothetical_projection
+
+  - id: module_hypothetical_projection
+    type: form
+    bank: module
+    ref: hypothetical-projection
+    sitting: 3
+    goal: >
+      Work through the hypothetical-projection questions, including the
+      ones that ask the donor to speak directly to their future companion
+      about what it should and should not ever say on their behalf.
+    success: { fact: module.hypothetical-projection.complete, op: is_set }
+    next:
+      - to: l2_sitting_3_complete
+
+  - id: l2_sitting_3_complete
+    type: checkpoint
+    goal: >
+      Thank the donor warmly; all six L2 modules are complete. This node
+      only marks the L2 side done (interview.l2_complete, auto-set on
+      completion) — the combined readiness signal that gates whether
+      listener conversations are offered (Product Roadmap §2) is computed
+      by the engine once the questionnaire section is ALSO complete; see
+      onboarding.yaml's note on interview.readiness_signal.
+    success: { fact: interview.l2_complete, op: is_set }
+    next: []

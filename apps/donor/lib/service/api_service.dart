@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'identity.dart';
-import 'model_settings_service.dart';
 
 class SessionResponse {
   final String sessionId;
@@ -30,14 +29,16 @@ class ApiService {
   /// cannot reach localhost.
   /// [bearerToken] is the per-role bearer token from KodamaConfig.
   /// Role is determined server-side by the bearer token — no mode field on the wire.
-  /// [modelSettings], when non-empty, overrides the backend's deployment
-  /// default STT/Reasoning/TTS providers/models/voices for this session only
-  /// (debug builds — see model_settings_screen.dart).
+  ///
+  /// Model settings are resolved entirely server-side from the profile's
+  /// persisted settings document (see ProfileSettingsService /
+  /// model_settings_screen.dart) — this call never sends a model_settings
+  /// override, so both the donor and listener apps always get whatever the
+  /// profile is configured with.
   static Future<SessionResponse> createSession({
     required String baseUrl,
     required String bearerToken,
     String presenceSlug = 'donor-elias',
-    ModelSettings? modelSettings,
   }) async {
     final identity = await getListenerIdentity();
 
@@ -50,8 +51,6 @@ class ApiService {
       body: jsonEncode({
         'presence_slug': presenceSlug,
         'identity': identity,
-        if (modelSettings != null && !modelSettings.isEmpty)
-          'model_settings': modelSettings.toJson(),
       }),
     );
 

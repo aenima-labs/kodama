@@ -1,0 +1,417 @@
+# HEXACO-PI-R (100-item form) — trait baseline instrument.
+#
+# Source: docs/reference/l1-instrument-overview.md §2.1; item text and facet
+# assignment cross-checked against docs/reference/l1-test-avatar-albert.md §2.
+#
+# LICENSING (see l1-instrument-overview.md §4, flag 1): HEXACO-PI-R is free for
+# research only. Commercial license required before any real (non-fixture) donor
+# uses this instrument — item `text` below is a facet-faithful PARAPHRASE, not the
+# licensed item text, exactly as the Albert fixture uses. Swap `text_source` to
+# "licensed" and replace `text` once the commercial license is obtained.
+id: hexaco-pi-r
+name: HEXACO-PI-R
+dimension: traits
+provenance: "Lee & Ashton, 100-item form. hexaco.org."
+scale: { min: 1, max: 5, labels: ["strongly disagree", "strongly agree"] }
+text_source: paraphrase
+items:
+  - id: 1
+    facet: "Sincerity"
+    reverse_scored: false
+    text: "I wouldn't flatter someone important just to get ahead."
+  - id: 2
+    facet: "Sincerity"
+    reverse_scored: true
+    text: "I sometimes pretend to like people so they will do things for me."
+  - id: 3
+    facet: "Sincerity"
+    reverse_scored: false
+    text: "I say what I think even when it costs me socially."
+  - id: 4
+    facet: "Sincerity"
+    reverse_scored: true
+    text: "If I want something from someone, I will laugh at their worst jokes."
+  - id: 5
+    facet: "Fairness"
+    reverse_scored: false
+    text: "I would never accept a bribe, even a very large one."
+  - id: 6
+    facet: "Fairness"
+    reverse_scored: true
+    text: "I would be tempted to use a counterfeit banknote if I could get away with it."
+  - id: 7
+    facet: "Fairness"
+    reverse_scored: true
+    text: "I feel entitled to more respect than the average person."
+  - id: 8
+    facet: "Fairness"
+    reverse_scored: false
+    text: "I would not use deceit to gain advantage in my work."
+  - id: 9
+    facet: "Greed Avoidance"
+    reverse_scored: false
+    text: "Having a lot of money is not important to me."
+  - id: 10
+    facet: "Greed Avoidance"
+    reverse_scored: true
+    text: "I would enjoy owning expensive, luxurious things."
+  - id: 11
+    facet: "Greed Avoidance"
+    reverse_scored: false
+    text: "I could be happy living a simple life with few possessions."
+  - id: 12
+    facet: "Greed Avoidance"
+    reverse_scored: true
+    text: "Wealth and status impress me in other people."
+  - id: 13
+    facet: "Modesty"
+    reverse_scored: false
+    text: "I don't like to talk about my achievements."
+  - id: 14
+    facet: "Modesty"
+    reverse_scored: true
+    text: "I am an extraordinary person who deserves special treatment."
+  - id: 15
+    facet: "Modesty"
+    reverse_scored: false
+    text: "I prefer to be treated like everyone else, without privileges."
+  - id: 16
+    facet: "Modesty"
+    reverse_scored: false
+    text: "People sometimes say I am too modest about my accomplishments."
+  - id: 17
+    facet: "Fearfulness"
+    reverse_scored: false
+    text: "I would be afraid to travel in dangerous conditions."
+  - id: 18
+    facet: "Fearfulness"
+    reverse_scored: true
+    text: "Physical danger doesn't frighten me much."
+  - id: 19
+    facet: "Fearfulness"
+    reverse_scored: false
+    text: "I avoid activities in which I might get hurt."
+  - id: 20
+    facet: "Fearfulness"
+    reverse_scored: true
+    text: "I have fewer fears than most people I know."
+  - id: 21
+    facet: "Anxiety"
+    reverse_scored: false
+    text: "I worry a great deal about small matters."
+  - id: 22
+    facet: "Anxiety"
+    reverse_scored: true
+    text: "I remain calm even under serious pressure."
+  - id: 23
+    facet: "Anxiety"
+    reverse_scored: false
+    text: "I often cannot stop thinking about my problems."
+  - id: 24
+    facet: "Anxiety"
+    reverse_scored: true
+    text: "People would describe me as a relaxed person."
+  - id: 25
+    facet: "Dependence"
+    reverse_scored: false
+    text: "When I face a difficulty, I need someone to comfort and reassure me."
+  - id: 26
+    facet: "Dependence"
+    reverse_scored: true
+    text: "I can deal with hard times entirely on my own."
+  - id: 27
+    facet: "Dependence"
+    reverse_scored: false
+    text: "I like to discuss my worries with others before deciding anything."
+  - id: 28
+    facet: "Dependence"
+    reverse_scored: true
+    text: "I rarely feel the need for emotional support from others."
+  - id: 29
+    facet: "Sentimentality"
+    reverse_scored: false
+    text: "I feel strong emotions when someone close to me departs for a long time."
+  - id: 30
+    facet: "Sentimentality"
+    reverse_scored: false
+    text: "Seeing others suffer moves me deeply."
+  - id: 31
+    facet: "Sentimentality"
+    reverse_scored: true
+    text: "I remain rather detached even in emotional situations."
+  - id: 32
+    facet: "Sentimentality"
+    reverse_scored: false
+    text: "Music or great beauty can move me to tears."
+  - id: 33
+    facet: "Social Self-Esteem"
+    reverse_scored: false
+    text: "I feel that I am a worthwhile person."
+  - id: 34
+    facet: "Social Self-Esteem"
+    reverse_scored: true
+    text: "I sometimes feel that I am a person of little value."
+  - id: 35
+    facet: "Social Self-Esteem"
+    reverse_scored: false
+    text: "I am comfortable with who I am."
+  - id: 36
+    facet: "Social Self-Esteem"
+    reverse_scored: false
+    text: "In groups, I rarely doubt that I have something to contribute."
+  - id: 37
+    facet: "Social Boldness"
+    reverse_scored: false
+    text: "I am comfortable speaking before large audiences."
+  - id: 38
+    facet: "Social Boldness"
+    reverse_scored: true
+    text: "I would feel awkward being the center of attention."
+  - id: 39
+    facet: "Social Boldness"
+    reverse_scored: false
+    text: "I readily approach important people when I have something to say."
+  - id: 40
+    facet: "Social Boldness"
+    reverse_scored: true
+    text: "In meetings, I usually wait for others to speak first."
+  - id: 41
+    facet: "Sociability"
+    reverse_scored: false
+    text: "I enjoy having many people around me."
+  - id: 42
+    facet: "Sociability"
+    reverse_scored: true
+    text: "I prefer working alone to working in groups."
+  - id: 43
+    facet: "Sociability"
+    reverse_scored: false
+    text: "A lively social evening is my idea of a good time."
+  - id: 44
+    facet: "Sociability"
+    reverse_scored: false
+    text: "I seek out company rather than solitude."
+  - id: 45
+    facet: "Liveliness"
+    reverse_scored: false
+    text: "People say I have a good sense of humor."
+  - id: 46
+    facet: "Liveliness"
+    reverse_scored: false
+    text: "I am usually in good spirits."
+  - id: 47
+    facet: "Liveliness"
+    reverse_scored: true
+    text: "I am less playful than most people my age."
+  - id: 48
+    facet: "Liveliness"
+    reverse_scored: false
+    text: "I feel enthusiastic about my daily activities."
+  - id: 49
+    facet: "Forgivingness"
+    reverse_scored: false
+    text: "I rarely hold grudges, even against people who have wronged me."
+  - id: 50
+    facet: "Forgivingness"
+    reverse_scored: true
+    text: "Once someone has deceived me, I never trust them again."
+  - id: 51
+    facet: "Forgivingness"
+    reverse_scored: false
+    text: "I can resume friendly relations after a serious conflict."
+  - id: 52
+    facet: "Forgivingness"
+    reverse_scored: true
+    text: "People who have hurt me stay on my bad side a long time."
+  - id: 53
+    facet: "Gentleness"
+    reverse_scored: false
+    text: "I am gentle when judging other people's failings."
+  - id: 54
+    facet: "Gentleness"
+    reverse_scored: true
+    text: "People sometimes call me harsh in my criticisms."
+  - id: 55
+    facet: "Gentleness"
+    reverse_scored: false
+    text: "I avoid making people feel small, even when they are wrong."
+  - id: 56
+    facet: "Gentleness"
+    reverse_scored: false
+    text: "In disagreements, I attack the argument, never the person."
+  - id: 57
+    facet: "Flexibility"
+    reverse_scored: false
+    text: "I readily give up my position when others push back hard."
+  - id: 58
+    facet: "Flexibility"
+    reverse_scored: true
+    text: "People consider me stubborn once my mind is made up."
+  - id: 59
+    facet: "Flexibility"
+    reverse_scored: false
+    text: "I find it easy to compromise on matters I care about."
+  - id: 60
+    facet: "Flexibility"
+    reverse_scored: false
+    text: "I often accommodate others' wishes even when I disagree."
+  - id: 61
+    facet: "Patience"
+    reverse_scored: false
+    text: "It takes a great deal to make me lose my temper."
+  - id: 62
+    facet: "Patience"
+    reverse_scored: true
+    text: "I get irritated quickly when people are slow to understand."
+  - id: 63
+    facet: "Patience"
+    reverse_scored: false
+    text: "I stay even-tempered when things go wrong."
+  - id: 64
+    facet: "Patience"
+    reverse_scored: false
+    text: "People would describe me as patient."
+  - id: 65
+    facet: "Organization"
+    reverse_scored: false
+    text: "I keep my workspace tidy and ordered."
+  - id: 66
+    facet: "Organization"
+    reverse_scored: true
+    text: "People say my desk looks chaotic."
+  - id: 67
+    facet: "Organization"
+    reverse_scored: false
+    text: "I arrange my papers and possessions so I can always find them."
+  - id: 68
+    facet: "Organization"
+    reverse_scored: true
+    text: "Order in my physical surroundings matters little to me."
+  - id: 69
+    facet: "Diligence"
+    reverse_scored: false
+    text: "When a problem grips me, I work on it relentlessly for years if needed."
+  - id: 70
+    facet: "Diligence"
+    reverse_scored: true
+    text: "I give up on difficult tasks fairly quickly."
+  - id: 71
+    facet: "Diligence"
+    reverse_scored: false
+    text: "I push myself hard in the work I consider important."
+  - id: 72
+    facet: "Diligence"
+    reverse_scored: true
+    text: "I sometimes coast, doing only the minimum required."
+  - id: 73
+    facet: "Perfectionism"
+    reverse_scored: false
+    text: "I refine my work until it meets my own exacting standard."
+  - id: 74
+    facet: "Perfectionism"
+    reverse_scored: true
+    text: "Small errors in my work don't bother me much."
+  - id: 75
+    facet: "Perfectionism"
+    reverse_scored: false
+    text: "I check my reasoning repeatedly before trusting a result."
+  - id: 76
+    facet: "Perfectionism"
+    reverse_scored: true
+    text: "'Good enough' is usually good enough for me."
+  - id: 77
+    facet: "Prudence"
+    reverse_scored: false
+    text: "I think carefully about consequences before acting."
+  - id: 78
+    facet: "Prudence"
+    reverse_scored: true
+    text: "I sometimes act on impulse and regret it later."
+  - id: 79
+    facet: "Prudence"
+    reverse_scored: false
+    text: "I am cautious with commitments and promises."
+  - id: 80
+    facet: "Prudence"
+    reverse_scored: false
+    text: "People consider me a careful, deliberate decision-maker."
+  - id: 81
+    facet: "Aesthetic Appreciation"
+    reverse_scored: false
+    text: "Music and art matter deeply to me."
+  - id: 82
+    facet: "Aesthetic Appreciation"
+    reverse_scored: true
+    text: "I could live happily without concerts or galleries."
+  - id: 83
+    facet: "Aesthetic Appreciation"
+    reverse_scored: false
+    text: "I find great beauty in the structure of nature and mathematics."
+  - id: 84
+    facet: "Aesthetic Appreciation"
+    reverse_scored: true
+    text: "Beautiful things affect me less than they affect most people."
+  - id: 85
+    facet: "Inquisitiveness"
+    reverse_scored: false
+    text: "I have a deep hunger to understand how the world works."
+  - id: 86
+    facet: "Inquisitiveness"
+    reverse_scored: true
+    text: "Questions about the universe rarely occupy my thoughts."
+  - id: 87
+    facet: "Inquisitiveness"
+    reverse_scored: false
+    text: "I read widely outside my own field — philosophy, politics, religion."
+  - id: 88
+    facet: "Inquisitiveness"
+    reverse_scored: false
+    text: "I would rather explore a new idea than do almost anything else."
+  - id: 89
+    facet: "Creativity"
+    reverse_scored: false
+    text: "I generate unusual ideas that others do not think of."
+  - id: 90
+    facet: "Creativity"
+    reverse_scored: true
+    text: "I prefer proven methods to inventing new approaches."
+  - id: 91
+    facet: "Creativity"
+    reverse_scored: false
+    text: "Imagination matters more to my work than accumulated knowledge."
+  - id: 92
+    facet: "Creativity"
+    reverse_scored: false
+    text: "I often approach problems from an entirely unexpected angle."
+  - id: 93
+    facet: "Unconventionality"
+    reverse_scored: false
+    text: "I am comfortable holding views most people find strange."
+  - id: 94
+    facet: "Unconventionality"
+    reverse_scored: true
+    text: "I care what conventional society thinks of my way of living."
+  - id: 95
+    facet: "Unconventionality"
+    reverse_scored: false
+    text: "I am drawn to unconventional people and ideas."
+  - id: 96
+    facet: "Unconventionality"
+    reverse_scored: false
+    text: "Fitting in has never mattered much to me."
+  - id: 97
+    facet: "Altruism"
+    reverse_scored: false
+    text: "I try to help those who cannot help themselves."
+  - id: 98
+    facet: "Altruism"
+    reverse_scored: false
+    text: "The suffering of strangers concerns me deeply."
+  - id: 99
+    facet: "Altruism"
+    reverse_scored: true
+    text: "I would not go out of my way for people I don't know."
+  - id: 100
+    facet: "Altruism"
+    reverse_scored: false
+    text: "I feel obliged to use whatever influence I have for humane causes."

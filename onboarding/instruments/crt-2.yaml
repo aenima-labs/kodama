@@ -1,0 +1,30 @@
+# Cognitive Reflection Test (CRT-2) — cognitive-signature instrument, paired
+# with NFC-18 (see nfc-18.yaml). Open-response, scored correct / intuitive / other,
+# rather than a rating scale. CRT-2 (Thomson & Oppenheimer, 2016) is used instead
+# of the original CRT to avoid practice contamination from widely-memed items.
+#
+# Source: docs/reference/l1-instrument-overview.md §2.5;
+# docs/reference/l1-test-avatar-albert.md §6.
+id: crt-2
+name: "Cognitive Reflection Test (CRT-2)"
+dimension: cognitive
+provenance: "Frederick (2005); CRT-2 form Thomson & Oppenheimer (2016)."
+response_type: open
+text_source: literature
+items:
+  - id: 1
+    intuitive_lure: "first"
+    text: "If you're running a race and you pass the person in second place, what place are you in?"
+    correct_answer: "second place"
+  - id: 2
+    intuitive_lure: "seven"
+    text: "A farmer had 15 sheep and all but 8 died. How many are left?"
+    correct_answer: "eight"
+  - id: 3
+    intuitive_lure: "june"
+    text: "Emily's father has three daughters. The first two are named April and May. What is the third daughter's name?"
+    correct_answer: "Emily"
+  - id: 4
+    intuitive_lure: "twenty-seven"
+    text: "How many cubic feet of dirt are there in a hole that is 3 feet deep, 3 feet wide, and 3 feet long?"
+    correct_answer: "none — a hole is empty, it has no dirt in it"

@@ -15,6 +15,7 @@ import (
 	"github.com/aenimalabs/kodama/internal/harness"
 	kodamalivekit "github.com/aenimalabs/kodama/internal/livekit"
 	"github.com/aenimalabs/kodama/internal/model/provider"
+	"github.com/aenimalabs/kodama/internal/onboarding"
 	"github.com/aenimalabs/kodama/internal/wiki"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
@@ -31,12 +32,32 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, js
 
 	wikiRoot := config.WikiRoot()
 
+	// The onboarding graph definitions (kodama/onboarding/) are loaded from
+	// the filesystem, not go:embed — see onboarding.DefaultRoot's doc
+	// comment for why. A definition failing to load or validate is a
+	// deploy-blocking config error, same severity as a bad STT/TTS/LLM
+	// provider config below, so it fails worker startup rather than
+	// degrading silently into "onboarding just never runs."
+	onboardingRoot := onboarding.DefaultRoot()
+	onboardingDef, err := onboarding.Load(onboardingRoot)
+	if err != nil {
+		return fmt.Errorf("agent: load onboarding definitions from %q: %w", onboardingRoot, err)
+	}
+	if err := onboarding.Validate(onboardingDef); err != nil {
+		return fmt.Errorf("agent: onboarding definitions failed validation: %w", err)
+	}
+	onboardingEngine := onboarding.NewEngine(onboardingDef,
+		data.NewOnboardingStateRepo(db), data.NewOnboardingStackRepo(db),
+		data.NewOnboardingFactRepo(db), data.NewOnboardingVisitRepo(db), data.NewOnboardingResponseRepo(db))
+
 	slog.Info("agent worker starting",
 		"livekit", cfg.LK.URL,
 		"stt_provider", cfg.Models.STTProvider,
 		"tts_provider", cfg.Models.TTSProvider,
 		"llm_provider", cfg.Models.LLMProvider,
 		"wiki_root", wikiRoot,
+		"onboarding_root", onboardingRoot,
+		"onboarding_version", onboardingDef.Version,
 	)
 
 	sessionHandler, err := harness.NewSessionHandler(ctx, harness.Deps{
@@ -48,6 +69,7 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, js
 		WikiLog:       wikiLogRepo,
 		Presences:     presenceRepo,
 		Embedder:      embedder,
+		Onboarding:    onboardingEngine,
 	})
 	if err != nil {
 		return err
@@ -62,10 +84,10 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, js
 	// Fail fast at startup if the deployment-default providers are
 	// misconfigured, even though STT/TTS/LLM are actually (re)built per
 	// session below so that a session's model_settings overrides take effect.
-	if _, err := provider.BuildSTT(cfg, provider.ModelSettings{}); err != nil {
+	if _, err := provider.BuildSTT(cfg, provider.STTSettings{}); err != nil {
 		return fmt.Errorf("agent: build STT: %w", err)
 	}
-	if _, err := provider.BuildTTS(cfg, provider.ModelSettings{}); err != nil {
+	if _, err := provider.BuildTTS(cfg, provider.TTSSettings{}); err != nil {
 		return fmt.Errorf("agent: build TTS: %w", err)
 	}
 
@@ -107,13 +129,18 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, js
 }
 
 type sessionPayload struct {
-	SessionID     string                 `json:"session_id"`
-	Room          string                 `json:"room"`
-	PresenceID    string                 `json:"presence_id"`
-	PresenceSlug  string                 `json:"presence_slug"`
-	ListenerID    string                 `json:"listener_id"`
-	Role          string                 `json:"role"`
-	ModelSettings provider.ModelSettings `json:"model_settings"`
+	SessionID    string `json:"session_id"`
+	Room         string `json:"room"`
+	PresenceID   string `json:"presence_id"`
+	PresenceSlug string `json:"presence_slug"`
+	ListenerID   string `json:"listener_id"`
+	Role         string `json:"role"`
+	// ModelSettings is the profile's fully-resolved settings — the API
+	// server has already merged the presence's persisted document with any
+	// per-request debug override (see api.go's POST /v1/sessions handler
+	// and provider.ProfileSettings.Overlay) before publishing this message,
+	// so the agent worker never needs to load presence settings itself.
+	ModelSettings provider.ProfileSettings `json:"model_settings"`
 }
 
 func startVoiceSession(
@@ -141,17 +168,17 @@ func startVoiceSession(
 	// (deployment defaults + per-session overrides) settings. Building these
 	// is cheap local construction (no network I/O), so doing it per session
 	// rather than once at worker startup is not a meaningful cost.
-	sttClient, err := provider.BuildSTT(cfg, payload.ModelSettings)
+	sttClient, err := provider.BuildSTT(cfg, payload.ModelSettings.STT)
 	if err != nil {
 		slog.Error("failed to build STT client for session", "session_id", payload.SessionID, "err", err)
 		return
 	}
-	ttsClient, err := provider.BuildTTS(cfg, payload.ModelSettings)
+	ttsClient, err := provider.BuildTTS(cfg, payload.ModelSettings.TTS)
 	if err != nil {
 		slog.Error("failed to build TTS client for session", "session_id", payload.SessionID, "err", err)
 		return
 	}
-	interviewerRunner, friendRunner, err := handler.RunnersForSettings(payload.ModelSettings)
+	interviewerRunner, friendRunner, err := handler.RunnersForSettings(payload.ModelSettings.Realtime)
 	if err != nil {
 		slog.Error("failed to resolve runners for session", "session_id", payload.SessionID, "err", err)
 		return
@@ -159,11 +186,11 @@ func startVoiceSession(
 
 	// Layer any per-session VAD overrides onto the deployment-default config.
 	sessionVadCfg := vadCfg
-	if payload.ModelSettings.VADEndSilenceFrames > 0 {
-		sessionVadCfg.EndSilenceFrames = payload.ModelSettings.VADEndSilenceFrames
+	if payload.ModelSettings.VAD.EndSilenceFrames > 0 {
+		sessionVadCfg.EndSilenceFrames = payload.ModelSettings.VAD.EndSilenceFrames
 	}
-	if payload.ModelSettings.VADSpeechThreshold > 0 {
-		sessionVadCfg.SpeechThreshold = payload.ModelSettings.VADSpeechThreshold
+	if payload.ModelSettings.VAD.SpeechThreshold > 0 {
+		sessionVadCfg.SpeechThreshold = payload.ModelSettings.VAD.SpeechThreshold
 	}
 
 	// A session's room holds exactly one remote participant (the donor/listener

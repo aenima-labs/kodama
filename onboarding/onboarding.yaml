@@ -1,0 +1,137 @@
+# Kodama donor onboarding graph — top-level manifest.
+#
+# This is DATA, not code: node scripts, branching, and instrument/module content
+# all live in this directory as versioned YAML, loaded by
+# backend/internal/onboarding (go:embed) and validated by `inv onboarding.validate`.
+# See docs/11-worklog.md (workstream W-001) for the design rationale, and
+# docs/reference/ for the source documents this content is transcribed from.
+#
+# Versioning: `version` below is the graph version pinned per-donor in the
+# onboarding_state table (see backend/internal/data/schema.sql). Bump it on any
+# change to node ids, edges, or fact keys that could invalidate an in-flight
+# donor journey; additive changes (new on_request nodes, new copy on an
+# existing node's `goal`) do not require a bump.
+version: 1
+
+# Section order defines the default top-to-bottom donor journey. Each section
+# is an independent graph file with its own entry node; the engine transitions
+# from one section's terminal `checkpoint` node to the next section's entry
+# node. A donor's current section + node is persisted in onboarding_state.
+sections:
+  - id: introduction
+    file: graph/introduction.yaml
+  - id: questionnaire
+    file: graph/questionnaire.yaml
+  - id: interview
+    file: graph/interview.yaml
+
+# Instrument and module banks referenced by `form` nodes in graph/*.yaml via
+# `bank: instrument|module` + `ref: <id>`. Validated: every `ref` in the graph
+# must resolve to an id listed here, and every id listed here must be
+# referenced by at least one graph node (no orphaned content).
+instruments:
+  - id: hexaco-pi-r
+    file: instruments/hexaco-pi-r.yaml
+  - id: pvq-rr
+    file: instruments/pvq-rr.yaml
+  - id: mfq-30
+    file: instruments/mfq-30.yaml
+  - id: ecr-r
+    file: instruments/ecr-r.yaml
+  - id: nfc-18
+    file: instruments/nfc-18.yaml
+  - id: crt-2
+    file: instruments/crt-2.yaml
+
+modules:
+  - id: life-chapters
+    file: modules/01-life-chapters.yaml
+  - id: decision-archive
+    file: modules/02-decision-archive.yaml
+  - id: belief-architecture
+    file: modules/03-belief-architecture.yaml
+  - id: relational-maps
+    file: modules/04-relational-maps.yaml
+  - id: letters-never-sent
+    file: modules/05-letters-never-sent.yaml
+  - id: hypothetical-projection
+    file: modules/06-hypothetical-projection.yaml
+
+# Fact schema. Every `fact` referenced by a node's `records`, `success`, or a
+# `next[].when` predicate anywhere in graph/*.yaml must be declared here with a
+# type — this is one of the checks `inv onboarding.validate` runs, precisely
+# to avoid the social-pro failure mode of a stringly-typed key that silently
+# does nothing because of a typo. `instrument.<id>.complete` and
+# `module.<id>.complete` facts are set automatically by the engine when a
+# `form` node's underlying instrument/module is fully answered — they do not
+# need a node to explicitly record them.
+facts:
+  - key: preferred_name
+    type: string
+  - key: pronouns
+    type: string
+  - key: intro.greeted
+    type: bool
+  - key: intro.explained_kodama
+    type: bool
+  - key: interest.use_cases
+    type: enum
+    values: [wants_more, satisfied, skipped]
+  - key: intro.explained_process_deep
+    type: bool
+  - key: consent.data_donorship
+    type: bool
+  - key: onboarding.declined
+    type: bool
+    # Auto-set by the `consent_declined` end node (see graph/introduction.yaml)
+    # when the donor does not consent — a structural checkpoint fact, not one
+    # the agent records directly.
+  - key: safety_contact.name
+    type: string
+  - key: safety_contact.method
+    type: string
+  - key: locale
+    type: string
+  - key: intro.explained_journey
+    type: bool
+  - key: intro.complete
+    type: bool
+  - key: instrument.hexaco-pi-r.complete
+    type: bool
+  - key: instrument.pvq-rr.complete
+    type: bool
+  - key: instrument.mfq-30.complete
+    type: bool
+  - key: instrument.crt-2.complete
+    type: bool
+  - key: instrument.nfc-18.complete
+    type: bool
+  - key: instrument.ecr-r.complete
+    type: bool
+  - key: questionnaire.debrief_given
+    type: bool
+  - key: questionnaire.complete
+    type: bool
+    # Auto-set by the `questionnaire_complete` checkpoint node.
+  - key: module.life-chapters.complete
+    type: bool
+  - key: module.decision-archive.complete
+    type: bool
+  - key: module.belief-architecture.complete
+    type: bool
+  - key: module.relational-maps.complete
+    type: bool
+  - key: module.letters-never-sent.complete
+    type: bool
+  - key: module.hypothetical-projection.complete
+    type: bool
+  - key: interview.l2_complete
+    type: bool
+    # Auto-set by the `l2_sitting_3_complete` checkpoint node.
+  - key: interview.readiness_signal
+    type: bool
+    # Purely derived: the engine sets this (not any single node) once both
+    # questionnaire.complete and interview.l2_complete are true — see
+    # Engine.recomputeDerivedFacts in backend/internal/onboarding/engine.go.
+    # No node's `success` predicate should depend on this fact being set by
+    # reaching that same node, to avoid a circular gate.

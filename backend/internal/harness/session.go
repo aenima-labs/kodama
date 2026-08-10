@@ -14,6 +14,7 @@ import (
 	"github.com/aenimalabs/kodama/internal/harness/tools"
 	ollamamodel "github.com/aenimalabs/kodama/internal/model/ollama"
 	"github.com/aenimalabs/kodama/internal/model/provider"
+	"github.com/aenimalabs/kodama/internal/onboarding"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 
@@ -42,6 +43,11 @@ type Deps struct {
 	WikiLog       data.WikiLogStore
 	Presences     data.PresenceStore
 	Embedder      *ollamamodel.Embedder
+	// Onboarding is nil in deployments/tests that haven't wired the
+	// donor onboarding graph — SessionHandler and VoiceSession degrade
+	// gracefully (no onboarding tools, no onboarding context contribution)
+	// when it is nil, matching how Embedder already degrades.
+	Onboarding *onboarding.Engine
 }
 
 // runnerSet holds one built adk-go runner per Kodama role, all sharing the
@@ -65,7 +71,7 @@ type SessionHandler struct {
 	friendTools       []adktool.Tool
 
 	// runnerCache holds one runnerSet per distinct LLM selection (keyed by
-	// provider.ModelSettings.LLMKey()), built lazily on first use by a
+	// provider.LLMSettings.Key()), built lazily on first use by a
 	// session with that settings key and reused by later sessions with the
 	// same key. Building a runner set is cheap (no network I/O) but keeping a
 	// cache avoids doing it on every single turn.
@@ -76,6 +82,7 @@ type SessionHandler struct {
 	wikiLog       data.WikiLogStore
 	presences     data.PresenceStore
 	embedder      *ollamamodel.Embedder
+	onboarding    *onboarding.Engine
 }
 
 // sessionStartMsg is the NATS payload for a sessions.start message.
@@ -91,7 +98,7 @@ type sessionStartMsg struct {
 func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 	cfg := deps.Config
 
-	llm, err := provider.BuildLLM(cfg, provider.ModelSettings{})
+	llm, err := provider.BuildLLM(cfg, provider.LLMSettings{})
 	if err != nil {
 		return nil, fmt.Errorf("session handler: build LLM: %w", err)
 	}
@@ -181,6 +188,57 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 		return nil, fmt.Errorf("building abstain tool: %w", err)
 	}
 
+	// --- Onboarding tools (interviewer/donor role only) ---
+	// See harness/tools/onboarding.go and the ONBOARDING STATE block
+	// injected by context_contributions.go — the model is told which node
+	// it may currently complete/skip/answer; these tools re-validate that
+	// against the live frontier server-side rather than trusting the
+	// prompt, so a confused or adversarial model call is rejected, not
+	// silently accepted.
+	onboardingRecordTool, err := functiontool.New(
+		functiontool.Config{
+			Name:        "onboarding_record",
+			Description: "Record a fact learned from the donor during onboarding (e.g. their preferred name, or consent). Use only fact keys mentioned in the ONBOARDING STATE briefing.",
+		},
+		tools.OnboardingRecord,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("building onboarding_record tool: %w", err)
+	}
+
+	onboardingCompleteTool, err := functiontool.New(
+		functiontool.Config{
+			Name:        "onboarding_complete_node",
+			Description: "Mark the current onboarding step complete once its goal has genuinely been covered in conversation. Only the step named in the ONBOARDING STATE briefing (or an on-request step you just answered) may be completed.",
+		},
+		tools.OnboardingCompleteNode,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("building onboarding_complete_node tool: %w", err)
+	}
+
+	onboardingSkipTool, err := functiontool.New(
+		functiontool.Config{
+			Name:        "onboarding_skip_node",
+			Description: "Skip the current onboarding step if the donor doesn't want to engage with it. Only allowed for steps marked skippable in the ONBOARDING STATE briefing.",
+		},
+		tools.OnboardingSkipNode,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("building onboarding_skip_node tool: %w", err)
+	}
+
+	onboardingAnswerTool, err := functiontool.New(
+		functiontool.Config{
+			Name:        "onboarding_answer",
+			Description: "Record the donor's answer to one questionnaire item or interview question during a form-type onboarding step. bank is \"instrument\" or \"module\"; ref and item_id come from the current step.",
+		},
+		tools.OnboardingAnswer,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("building onboarding_answer tool: %w", err)
+	}
+
 	// --- Interviewer role (donor) ---
 	// Kodama acts as a warm interviewer collecting the donor's story.
 	// Turns are automatically persisted to conversations — no write tools needed.
@@ -198,6 +256,7 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 		friendPrompt:      strings.TrimSpace(friendPromptFS),
 		interviewerTools: []adktool.Tool{
 			wikiSearchTool, wikiReadTool, wikiListTool,
+			onboardingRecordTool, onboardingCompleteTool, onboardingSkipTool, onboardingAnswerTool,
 		},
 		// --- Friend role (listener) ---
 		// Kodama acts as a warm friend who knew the person well.
@@ -212,13 +271,14 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 		wikiLog:       deps.WikiLog,
 		presences:     deps.Presences,
 		embedder:      deps.Embedder,
+		onboarding:    deps.Onboarding,
 	}
 
 	defaultRunners, err := h.buildRunnerSet(llm)
 	if err != nil {
 		return nil, fmt.Errorf("building default runner set: %w", err)
 	}
-	h.runnerCache.Store(provider.ModelSettings{}.LLMKey(), defaultRunners)
+	h.runnerCache.Store(provider.LLMSettings{}.Key(), defaultRunners)
 
 	return h, nil
 }
@@ -273,11 +333,11 @@ func (h *SessionHandler) buildRunnerSet(llm adkmodel.LLM) (runnerSet, error) {
 }
 
 // RunnersForSettings returns the (interviewer, friend) runner pair for the
-// given per-session model settings, building and caching a new LLM/runner
-// set the first time a given settings key is seen. Pass a zero ModelSettings
-// to get the deployment-default LLM.
-func (h *SessionHandler) RunnersForSettings(o provider.ModelSettings) (interviewer, friend *adkrunner.Runner, err error) {
-	key := o.LLMKey()
+// given per-session realtime-reasoning settings, building and caching a new
+// LLM/runner set the first time a given settings key is seen. Pass a zero
+// LLMSettings to get the deployment-default LLM.
+func (h *SessionHandler) RunnersForSettings(o provider.LLMSettings) (interviewer, friend *adkrunner.Runner, err error) {
+	key := o.Key()
 	if cached, ok := h.runnerCache.Load(key); ok {
 		set := cached.(runnerSet)
 		return set.interviewer, set.friend, nil
@@ -296,13 +356,15 @@ func (h *SessionHandler) RunnersForSettings(o provider.ModelSettings) (interview
 }
 
 // BuildSessionContext creates a SessionContext for a given session, for injection into tool calls.
-func (h *SessionHandler) BuildSessionContext(presenceID, listenerID string) tools.SessionContext {
+func (h *SessionHandler) BuildSessionContext(presenceID, listenerID, sessionID string) tools.SessionContext {
 	return tools.SessionContext{
 		PresenceID:    presenceID,
 		ListenerID:    listenerID,
+		SessionID:     sessionID,
 		Embedder:      h.embedder,
 		Conversations: h.conversations,
 		WikiPages:     h.wikiPages,
+		Onboarding:    h.onboarding,
 	}
 }
 
@@ -323,7 +385,7 @@ func (h *SessionHandler) PresenceDisplayName(ctx context.Context, presenceID str
 // session may have per-session model overrides — VoiceSession resolves and
 // caches those once at session start rather than calling this per turn.
 func (h *SessionHandler) RunnerForRole(role string) *adkrunner.Runner {
-	interviewer, friend, err := h.RunnersForSettings(provider.ModelSettings{})
+	interviewer, friend, err := h.RunnersForSettings(provider.LLMSettings{})
 	if err != nil {
 		// The default runner set is built and cached in NewSessionHandler, so
 		// this should never actually hit the build path (and thus never fail).
@@ -336,15 +398,25 @@ func (h *SessionHandler) RunnerForRole(role string) *adkrunner.Runner {
 	return friend
 }
 
-// RunnerForMaintainer creates a separate adk runner for the wiki maintainer agent.
-// The maintainer uses a different system prompt (from SCHEMA.md) and has write tools.
+// RunnerForMaintainer creates a separate adk runner for the wiki maintainer
+// agent — the background "slow thinker" described in config/base.yaml's
+// pipeline: comment. The maintainer uses a different system prompt (from
+// SCHEMA.md), has write tools, and — unlike the realtime interviewer/friend
+// runners — is deliberately independent of the realtime reasoning slot: it
+// can afford a larger/slower model with high reasoning effort since it runs
+// as a background scan rather than in a live voice turn. Pass a zero
+// LLMSettings to fall back to the deployment default (cfg.Models.LLMProvider).
 func RunnerForMaintainer(
 	ctx context.Context,
 	cfg *config.Config,
+	overrides provider.LLMSettings,
 	toolset []adktool.Tool,
 	systemPrompt string,
 ) (*adkrunner.Runner, error) {
-	llm := ollamamodel.New(cfg.Ollama.BaseURL, cfg.Ollama.Model, cfg.Ollama.TimeoutMS)
+	llm, err := provider.BuildLLM(cfg, overrides)
+	if err != nil {
+		return nil, fmt.Errorf("building maintainer LLM: %w", err)
+	}
 
 	agent, err := llmagent.New(llmagent.Config{
 		Name:        "kodama-maintainer",

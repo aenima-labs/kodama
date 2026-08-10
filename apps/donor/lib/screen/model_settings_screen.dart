@@ -3,29 +3,36 @@ import 'package:flutter/material.dart';
 
 import '../service/model_settings_service.dart';
 
-/// Debug-only screen for picking per-session STT / Reasoning (LLM) / TTS
-/// providers, models, and voices, plus the VAD end-silence tuning knob.
+/// Debug-only screen for picking a profile's STT / Realtime reasoning / TTS /
+/// Background thinker providers, models, and voices, plus the VAD
+/// end-silence tuning knob and per-model reasoning-effort controls.
 ///
 /// Pushed from `donor_screen.dart` behind a `kDebugMode` check, alongside the
 /// existing backend/profile selector — it is not part of the shipped donor
-/// experience. Selections are persisted locally via [ModelSettingsStore] and
-/// sent to the backend as `model_settings` on the next `POST /v1/sessions`
-/// call (see `ApiService.createSession`); the backend resolves any field left
-/// unset to its deployment default (see provider.ModelSettings on the Go side).
+/// experience. Settings are read from and saved to the backend via
+/// [ProfileSettingsService] — the backend is the source of truth for a
+/// profile's settings (see `PresenceStore.GetSettings`/`SetSettings`), not
+/// device-local storage, so the listener app automatically inherits whatever
+/// is configured here without any settings UI of its own.
 class ModelSettingsScreen extends StatefulWidget {
   final ModelOptionsService optionsService;
+  final ProfileSettingsService settingsService;
 
-  const ModelSettingsScreen({super.key, required this.optionsService});
+  const ModelSettingsScreen({
+    super.key,
+    required this.optionsService,
+    required this.settingsService,
+  });
 
   @override
   State<ModelSettingsScreen> createState() => _ModelSettingsScreenState();
 }
 
 class _ModelSettingsScreenState extends State<ModelSettingsScreen> {
-  final _store = const ModelSettingsStore();
   ModelOptions? _options;
-  ModelSettings _settings = const ModelSettings();
+  ProfileSettings _settings = const ProfileSettings();
   bool _loading = true;
+  bool _saving = false;
   String? _error;
 
   @override
@@ -41,7 +48,7 @@ class _ModelSettingsScreenState extends State<ModelSettingsScreen> {
     });
     try {
       final options = await widget.optionsService.fetch();
-      final settings = await _store.load();
+      final settings = await widget.settingsService.fetch();
       if (!mounted) return;
       setState(() {
         _options = options;
@@ -51,30 +58,51 @@ class _ModelSettingsScreenState extends State<ModelSettingsScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = 'Failed to load model options: $e';
+        _error = 'Failed to load model settings: $e';
         _loading = false;
       });
     }
   }
 
-  Future<void> _update(ModelSettings Function(ModelSettings) fn) async {
+  Future<void> _update(ProfileSettings Function(ProfileSettings) fn) async {
     final next = fn(_settings);
-    setState(() => _settings = next);
-    await _store.save(next);
+    setState(() {
+      _settings = next;
+      _saving = true;
+    });
+    try {
+      await widget.settingsService.save(next);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to save: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   Future<void> _resetAll() async {
-    await _store.save(const ModelSettings());
-    if (!mounted) return;
-    setState(() => _settings = const ModelSettings());
+    await _update((_) => const ProfileSettings());
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Model settings'),
+        title: const Text('Profile model settings'),
         actions: [
+          if (_saving)
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 16),
+              child: Center(
+                child: SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              ),
+            ),
           IconButton(
             icon: const Icon(Icons.restart_alt),
             tooltip: 'Reset to deployment defaults',
@@ -83,7 +111,7 @@ class _ModelSettingsScreenState extends State<ModelSettingsScreen> {
         ],
       ),
       body: _loading
-          ? const ALoadingView(label: 'Loading model options…')
+          ? const ALoadingView(label: 'Loading model settings…')
           : _error != null
               ? _ErrorView(message: _error!, onRetry: _load)
               : _buildForm(context),
@@ -98,8 +126,9 @@ class _ModelSettingsScreenState extends State<ModelSettingsScreen> {
       padding: const EdgeInsets.all(16),
       children: [
         Text(
-          'These settings apply to the next session you start (Begin). '
-          'Leave a field on "Default" to use the backend\'s deployment config.',
+          'These settings apply to this profile — the backend stores them, '
+          'so the listener app inherits them automatically too. Leave a '
+          'field on "Default" to use the backend\'s deployment config.',
           style: context.aText.bodySmall?.copyWith(color: colors.textTertiary),
         ),
         const SizedBox(height: 20),
@@ -107,55 +136,54 @@ class _ModelSettingsScreenState extends State<ModelSettingsScreen> {
           title: 'Speech-to-text (STT)',
           icon: Icons.mic,
           stage: options.stt,
-          selectedProvider: _settings.sttProvider,
-          selectedModel: _settings.sttModel,
+          selectedProvider: _settings.stt.provider,
+          selectedModel: _settings.stt.model,
           onProviderChanged: (v) => _update((s) => s.copyWith(
-                sttProvider: v,
-                sttModel: '', // provider changed — model choice no longer valid
+                stt: s.stt.copyWith(provider: v, model: ''), // provider changed — model choice no longer valid
               )),
-          onModelChanged: (v) => _update((s) => s.copyWith(sttModel: v)),
+          onModelChanged: (v) => _update((s) => s.copyWith(stt: s.stt.copyWith(model: v))),
           modelLabel: 'Model',
         ),
         const SizedBox(height: 8),
         _TextSettingRow(
           label: 'Language (e.g. en, es, fr)',
-          value: _settings.sttLanguage,
-          onChanged: (v) => _update((s) => s.copyWith(sttLanguage: v)),
+          value: _settings.stt.language,
+          onChanged: (v) => _update((s) => s.copyWith(stt: s.stt.copyWith(language: v))),
         ),
         const Divider(height: 32),
-        _StageSection(
-          title: 'Reasoning (LLM)',
+        _LlmSlotSection(
+          title: 'Realtime reasoning (LiveKit voice)',
+          subtitle: 'Used live during a donor/listener session — favors low latency.',
           icon: Icons.psychology,
           stage: options.llm,
-          selectedProvider: _settings.llmProvider,
-          selectedModel: _settings.llmModel,
-          onProviderChanged: (v) => _update((s) => s.copyWith(
-                llmProvider: v,
-                llmModel: '',
-              )),
-          onModelChanged: (v) => _update((s) => s.copyWith(llmModel: v)),
-          modelLabel: 'Model',
+          settings: _settings.realtime,
+          onChanged: (fn) => _update((s) => s.copyWith(realtime: fn(s.realtime))),
         ),
-        const SizedBox(height: 8),
-        _TemperatureSlider(
-          value: _settings.llmTemperature,
-          onChanged: (v) => _update((s) => s.copyWith(llmTemperature: v)),
+        const Divider(height: 32),
+        _LlmSlotSection(
+          title: 'Background thinker (slow)',
+          subtitle:
+              'The wiki maintainer that folds a finished session into the '
+              'profile\'s wiki. Runs in the background, so a larger model '
+              'with higher reasoning effort is worth the extra latency.',
+          icon: Icons.auto_awesome,
+          stage: options.thinker,
+          settings: _settings.thinker,
+          onChanged: (fn) => _update((s) => s.copyWith(thinker: fn(s.thinker))),
         ),
         const Divider(height: 32),
         _StageSection(
           title: 'Text-to-speech (TTS)',
           icon: Icons.volume_up,
           stage: options.tts,
-          selectedProvider: _settings.ttsProvider,
-          selectedModel: _settings.ttsModel,
-          selectedVoice: _settings.ttsVoice,
+          selectedProvider: _settings.tts.provider,
+          selectedModel: _settings.tts.model,
+          selectedVoice: _settings.tts.voice,
           onProviderChanged: (v) => _update((s) => s.copyWith(
-                ttsProvider: v,
-                ttsModel: '',
-                ttsVoice: '',
+                tts: s.tts.copyWith(provider: v, model: '', voice: ''),
               )),
-          onModelChanged: (v) => _update((s) => s.copyWith(ttsModel: v)),
-          onVoiceChanged: (v) => _update((s) => s.copyWith(ttsVoice: v)),
+          onModelChanged: (v) => _update((s) => s.copyWith(tts: s.tts.copyWith(model: v))),
+          onVoiceChanged: (v) => _update((s) => s.copyWith(tts: s.tts.copyWith(voice: v))),
           modelLabel: 'Model',
         ),
         const Divider(height: 32),
@@ -172,9 +200,9 @@ class _ModelSettingsScreenState extends State<ModelSettingsScreen> {
           style: context.aText.bodySmall?.copyWith(color: colors.textTertiary),
         ),
         _EndSilenceSlider(
-          frames: _settings.vadEndSilenceFrames,
+          frames: _settings.vad.endSilenceFrames,
           defaultFrames: options.vadEndSilenceFramesDefault,
-          onChanged: (v) => _update((s) => s.copyWith(vadEndSilenceFrames: v)),
+          onChanged: (v) => _update((s) => s.copyWith(vad: s.vad.copyWith(endSilenceFrames: v))),
         ),
       ],
     );
@@ -200,6 +228,255 @@ class _ErrorView extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// One LLM slot's full picker: provider + model, temperature, max tokens,
+/// and a capability-aware thinking control (effort dropdown for adaptive
+/// models, a budget slider for extended-only models, hidden entirely for
+/// models with no thinking support). Used for both the Realtime and
+/// Thinker slots — see [ModelSettingsScreen._buildForm].
+class _LlmSlotSection extends StatelessWidget {
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final StageOptions stage;
+  final LlmSettings settings;
+  final void Function(LlmSettings Function(LlmSettings)) onChanged;
+
+  const _LlmSlotSection({
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.stage,
+    required this.settings,
+    required this.onChanged,
+  });
+
+  ModelChoice? _selectedModelChoice() {
+    final effectiveProviderId =
+        settings.provider.isNotEmpty ? settings.provider : stage.defaultProvider;
+    final provider = _findById(stage.providers, effectiveProviderId, (p) => p.id);
+    if (provider == null || provider.models.isEmpty) return null;
+    final effectiveModelId =
+        settings.model.isNotEmpty ? settings.model : provider.models.first.id;
+    return _findById(provider.models, effectiveModelId, (m) => m.id);
+  }
+
+  static T? _findById<T>(List<T> items, String id, String Function(T) idOf) {
+    for (final item in items) {
+      if (idOf(item) == id) return item;
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.aColors;
+    final selectedModel = _selectedModelChoice();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _StageSection(
+          title: title,
+          icon: icon,
+          stage: stage,
+          selectedProvider: settings.provider,
+          selectedModel: settings.model,
+          onProviderChanged: (v) => onChanged((s) => s.copyWith(provider: v, model: '')),
+          onModelChanged: (v) => onChanged((s) => s.copyWith(model: v)),
+          modelLabel: 'Model',
+        ),
+        const SizedBox(height: 4),
+        Text(subtitle, style: context.aText.bodySmall?.copyWith(color: colors.textTertiary)),
+        const SizedBox(height: 8),
+        _TemperatureSlider(
+          value: settings.temperature,
+          enabled: selectedModel == null || !selectedModel.fixedTemperature,
+          onChanged: (v) => onChanged((s) => s.copyWith(temperature: v)),
+        ),
+        if (selectedModel != null && selectedModel.fixedTemperature)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              'This model fixes temperature while thinking is enabled — override ignored.',
+              style: context.aText.bodySmall?.copyWith(color: colors.textTertiary),
+            ),
+          ),
+        const SizedBox(height: 8),
+        _MaxTokensField(
+          value: settings.maxTokens,
+          maxAllowed: selectedModel?.maxOutputTokens ?? 0,
+          onChanged: (v) => onChanged((s) => s.copyWith(maxTokens: v)),
+        ),
+        if (selectedModel != null && selectedModel.thinkingMode.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          _ThinkingControl(
+            model: selectedModel,
+            settings: settings,
+            onChanged: onChanged,
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// Renders the reasoning-effort control matching the selected model's
+/// thinking capability. Anthropic's two thinking modes are mutually
+/// exclusive per model (adaptive vs. extended/manual budget) — showing the
+/// wrong control would let a user pick a combination the backend rejects
+/// with an HTTP 400, so this always matches [ModelChoice.thinkingMode].
+class _ThinkingControl extends StatelessWidget {
+  final ModelChoice model;
+  final LlmSettings settings;
+  final void Function(LlmSettings Function(LlmSettings)) onChanged;
+
+  const _ThinkingControl({
+    required this.model,
+    required this.settings,
+    required this.onChanged,
+  });
+
+  bool get _supportsAdaptive => model.thinkingMode == 'adaptive' || model.thinkingMode == 'both';
+  bool get _supportsExtended => model.thinkingMode == 'extended' || model.thinkingMode == 'both';
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.aColors;
+
+    // "both" (Claude 4.6-generation): default to the adaptive control,
+    // since extended is deprecated on those models.
+    final showAdaptive = _supportsAdaptive;
+    final showExtended = !showAdaptive && _supportsExtended;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          model.thinkingDefault ? 'Thinking (always on for this model)' : 'Thinking',
+          style: context.aText.bodySmall?.copyWith(color: colors.textSecondary),
+        ),
+        const SizedBox(height: 4),
+        if (showAdaptive)
+          _Dropdown<String>(
+            label: 'Reasoning effort',
+            value: settings.thinkingEffort,
+            items: [
+              const DropdownMenuItem(value: '', child: Text('Default')),
+              ...model.effortLevels.map(
+                (e) => DropdownMenuItem(value: e, child: Text(e)),
+              ),
+            ],
+            onChanged: (v) => onChanged((s) => s.copyWith(
+                  thinkingMode: 'adaptive',
+                  thinkingEffort: v ?? '',
+                )),
+          )
+        else if (showExtended)
+          _ThinkingBudgetSlider(
+            budget: settings.thinkingBudget,
+            maxTokens: settings.maxTokens > 0 ? settings.maxTokens : model.maxOutputTokens,
+            onChanged: (v) => onChanged((s) => s.copyWith(
+                  thinkingMode: 'extended',
+                  thinkingBudget: v,
+                )),
+          ),
+      ],
+    );
+  }
+}
+
+class _ThinkingBudgetSlider extends StatelessWidget {
+  final int budget; // 0 = default (provider picks a budget)
+  final int maxTokens;
+  final ValueChanged<int> onChanged;
+
+  const _ThinkingBudgetSlider({
+    required this.budget,
+    required this.maxTokens,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.aColors;
+    final cap = maxTokens > 0 ? maxTokens - 1 : 16000;
+    final effective = budget > 0 ? budget.clamp(0, cap) : (cap / 2).round();
+    return Row(
+      children: [
+        Text('Thinking budget', style: context.aText.bodySmall?.copyWith(color: colors.textSecondary)),
+        Expanded(
+          child: Slider(
+            value: effective.toDouble(),
+            min: 0,
+            max: cap.toDouble(),
+            divisions: 20,
+            label: budget == 0 ? 'Default' : '$effective tokens',
+            onChanged: (v) => onChanged(v.round()),
+          ),
+        ),
+        SizedBox(
+          width: 72,
+          child: Text(
+            budget == 0 ? 'Default' : '$effective tok',
+            textAlign: TextAlign.end,
+            style: context.aText.bodySmall?.copyWith(color: colors.textTertiary),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _MaxTokensField extends StatefulWidget {
+  final int value; // 0 = default
+  final int maxAllowed; // 0 = no known cap
+  final ValueChanged<int> onChanged;
+
+  const _MaxTokensField({required this.value, required this.maxAllowed, required this.onChanged});
+
+  @override
+  State<_MaxTokensField> createState() => _MaxTokensFieldState();
+}
+
+class _MaxTokensFieldState extends State<_MaxTokensField> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.value == 0 ? '' : '${widget.value}');
+  }
+
+  @override
+  void didUpdateWidget(covariant _MaxTokensField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final text = widget.value == 0 ? '' : '${widget.value}';
+    if (_controller.text != text) _controller.text = text;
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hint = widget.maxAllowed > 0 ? 'Default (max ${widget.maxAllowed})' : 'Default';
+    return TextField(
+      controller: _controller,
+      keyboardType: TextInputType.number,
+      decoration: InputDecoration(
+        labelText: 'Max output tokens',
+        hintText: hint,
+        isDense: true,
+        border: const OutlineInputBorder(),
+      ),
+      onChanged: (v) => widget.onChanged(int.tryParse(v) ?? 0),
     );
   }
 }
@@ -372,8 +649,9 @@ class _TextSettingRowState extends State<_TextSettingRow> {
 
 class _TemperatureSlider extends StatelessWidget {
   final double value;
+  final bool enabled;
   final ValueChanged<double> onChanged;
-  const _TemperatureSlider({required this.value, required this.onChanged});
+  const _TemperatureSlider({required this.value, required this.onChanged, this.enabled = true});
 
   @override
   Widget build(BuildContext context) {
@@ -388,7 +666,7 @@ class _TemperatureSlider extends StatelessWidget {
             max: 2,
             divisions: 20,
             label: value == 0 ? 'Default' : value.toStringAsFixed(1),
-            onChanged: onChanged,
+            onChanged: enabled ? onChanged : null,
           ),
         ),
         SizedBox(

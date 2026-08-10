@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/internal/harness"
+	"github.com/aenimalabs/kodama/internal/model/provider"
 )
 
 // hasValidDonorToken reports whether r carries the configured donor bearer token.
@@ -25,9 +27,11 @@ func hasValidDonorToken(r *http.Request, cfg *config.Config) bool {
 
 // registerPresenceRoutes wires presence (profile) management routes onto the mux.
 // Routes:
-//   GET    /v1/presences          — list all presence profiles
-//   POST   /v1/presences          — create a new presence profile
-//   DELETE /v1/presences/{slug}   — delete a presence profile
+//   GET    /v1/presences                   — list all presence profiles
+//   POST   /v1/presences                   — create a new presence profile
+//   DELETE /v1/presences/{slug}            — delete a presence profile
+//   GET    /v1/presences/{slug}/settings   — read a profile's model settings
+//   PUT    /v1/presences/{slug}/settings   — write a profile's model settings
 func registerPresenceRoutes(mux *http.ServeMux, cfg *config.Config, presenceRepo data.PresenceStore) {
 	mux.HandleFunc("GET /v1/presences", func(w http.ResponseWriter, r *http.Request) {
 		list, err := presenceRepo.List(r.Context())
@@ -112,6 +116,133 @@ func registerPresenceRoutes(mux *http.ServeMux, cfg *config.Config, presenceRepo
 			"display_name": req.DisplayName,
 		})
 	})
+
+	// The backend is the source of truth for model settings — every profile
+	// (presence) owns exactly one settings document (see
+	// provider.ProfileSettings), read/written here rather than stored
+	// per-device, so any client acting on behalf of that profile (donor app
+	// editing, listener app inheriting via POST /v1/sessions) sees the same
+	// resolved STT/Realtime-reasoning/TTS/Thinker configuration.
+	mux.HandleFunc("GET /v1/presences/{slug}/settings", func(w http.ResponseWriter, r *http.Request) {
+		slug := r.PathValue("slug")
+		presenceID, err := presenceRepo.ResolveSlug(r.Context(), slug)
+		if err != nil {
+			http.Error(w, "presence not found", http.StatusNotFound)
+			return
+		}
+
+		var settings provider.ProfileSettings
+		if raw, serr := presenceRepo.GetSettings(r.Context(), presenceID); serr != nil {
+			http.Error(w, "get settings: "+serr.Error(), http.StatusInternalServerError)
+			return
+		} else if raw != "" {
+			if uerr := json.Unmarshal([]byte(raw), &settings); uerr != nil {
+				http.Error(w, "stored settings corrupted: "+uerr.Error(), http.StatusInternalServerError)
+				return
+			}
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(settings)
+	})
+
+	mux.HandleFunc("PUT /v1/presences/{slug}/settings", func(w http.ResponseWriter, r *http.Request) {
+		// Require donor bearer token — model settings are configured by the
+		// donor app, not the listener app (which only ever reads/inherits
+		// them implicitly via POST /v1/sessions).
+		if !hasValidDonorToken(r, cfg) {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+
+		slug := r.PathValue("slug")
+		presenceID, err := presenceRepo.ResolveSlug(r.Context(), slug)
+		if err != nil {
+			http.Error(w, "presence not found", http.StatusNotFound)
+			return
+		}
+
+		var settings provider.ProfileSettings
+		if err := json.NewDecoder(r.Body).Decode(&settings); err != nil {
+			http.Error(w, "invalid JSON", http.StatusBadRequest)
+			return
+		}
+
+		options := provider.Options(r.Context(), cfg)
+		if err := validateProfileSettings(settings, options); err != nil {
+			http.Error(w, "invalid settings: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+
+		raw, err := json.Marshal(settings)
+		if err != nil {
+			http.Error(w, "encode settings: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+		if err := presenceRepo.SetSettings(r.Context(), presenceID, string(raw)); err != nil {
+			http.Error(w, "set settings: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(settings)
+	})
+}
+
+// validateProfileSettings rejects a settings document that selects a
+// provider or model not present (and available) in the current deployment's
+// catalog, so a stale/unavailable provider can never be persisted against a
+// profile. Empty provider/model fields ("use the deployment default") are
+// always valid.
+func validateProfileSettings(s provider.ProfileSettings, options provider.ModelOptions) error {
+	if err := validateStage("stt", s.STT.Provider, s.STT.Model, "", options.STT); err != nil {
+		return err
+	}
+	if err := validateStage("realtime", s.Realtime.Provider, s.Realtime.Model, "", options.LLM); err != nil {
+		return err
+	}
+	if err := validateStage("tts", s.TTS.Provider, s.TTS.Model, s.TTS.Voice, options.TTS); err != nil {
+		return err
+	}
+	if err := validateStage("thinker", s.Thinker.Provider, s.Thinker.Model, "", options.Thinker); err != nil {
+		return err
+	}
+	return nil
+}
+
+func validateStage(stage, providerID, modelID, voiceID string, stageOptions provider.StageOptions) error {
+	if providerID == "" {
+		return nil // "use deployment default" is always valid
+	}
+	var match *provider.ProviderOption
+	for i := range stageOptions.Providers {
+		if stageOptions.Providers[i].ID == providerID {
+			match = &stageOptions.Providers[i]
+			break
+		}
+	}
+	if match == nil {
+		return fmt.Errorf("%s: unknown provider %q", stage, providerID)
+	}
+	if !match.Available {
+		return fmt.Errorf("%s: provider %q is not available in this deployment", stage, providerID)
+	}
+	if modelID != "" && len(match.Models) > 0 && !containsChoice(match.Models, modelID) {
+		return fmt.Errorf("%s: unknown model %q for provider %q", stage, modelID, providerID)
+	}
+	if voiceID != "" && len(match.Voices) > 0 && !containsChoice(match.Voices, voiceID) {
+		return fmt.Errorf("%s: unknown voice %q for provider %q", stage, voiceID, providerID)
+	}
+	return nil
+}
+
+func containsChoice(choices []provider.ModelChoice, id string) bool {
+	for _, c := range choices {
+		if c.ID == id {
+			return true
+		}
+	}
+	return false
 }
 
 // scaffoldWiki creates the directory structure and starter files for a new

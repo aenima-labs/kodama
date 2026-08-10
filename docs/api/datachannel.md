@@ -24,6 +24,16 @@ Show a short transcript excerpt card on the reveal surface.
 }
 ```
 
+### `onboarding.progress`
+
+Emitted after every donor-role turn once onboarding is active for that presence (see the onboarding graph, `backend/internal/onboarding`). Informational — a future donor-app status screen's live data source; the durable record is `onboarding_node_visits` (queried via `SectionDurations` for per-stage timing), not this message.
+
+```json
+{ "type": "onboarding.progress", "complete": false, "section": "introduction", "node_id": "ask_preferred_name", "goal": "Ask what the donor would like to be called..." }
+```
+
+Once a presence has finished every section, subsequent messages carry only `complete: true`.
+
 ### `agent.state`
 
 Agent processing state indicator for the mic-button animation.

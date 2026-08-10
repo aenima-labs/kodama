@@ -12,7 +12,6 @@ import '../service/activity_log.dart';
 import '../service/wiki_service.dart';
 import '../service/presence_service.dart';
 import '../service/backend_profile_service.dart';
-import '../service/model_settings_service.dart';
 import '../ui/hold_gesture.dart';
 import '../ui/motion.dart';
 import '../ui/whirlwind/whirlwind.dart';
@@ -249,20 +248,15 @@ class DonorNotifier extends Notifier<DonorSessionState> {
       state = state.copyWith(donorState: DonorState.connecting);
       await _configureAudioSession();
 
-      // Debug-only per-session model overrides (STT/Reasoning/TTS/VAD) — see
-      // model_settings_screen.dart. No-op in release builds since the
-      // settings screen is unreachable there and the store defaults to empty.
-      final modelSettings = kDebugMode ? await const ModelSettingsStore().load() : null;
-      if (modelSettings != null && !modelSettings.isEmpty) {
-        _log('Using debug model settings override.');
-      }
-
+      // Model settings (STT/Reasoning/TTS/VAD, plus the background thinker)
+      // are resolved entirely server-side from the profile's persisted
+      // settings — see model_settings_screen.dart and
+      // provider.ProfileSettings on the backend — so nothing is sent here.
       _log('Creating session…');
       final session = await ApiService.createSession(
         baseUrl: endpoints.apiUrl,
         bearerToken: bearerToken,
         presenceSlug: state.activePresenceSlug,
-        modelSettings: modelSettings,
       );
       _log('Session created: ${session.sessionId}');
 

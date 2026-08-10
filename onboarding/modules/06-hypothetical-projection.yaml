@@ -1,0 +1,36 @@
+# L2 Wisdom Protocol — Module 6: Hypothetical projection
+#
+# Source: docs/reference/l2-wisdom-protocol.md §2 (verbatim questions and
+# interviewer notes). These are original Kodama interview questions, not
+# third-party licensed instrument text — no licensing constraint applies.
+id: hypothetical-projection
+name: "Hypothetical projection"
+sequence: 6
+questions:
+  - id: 42
+    text: "Your great-granddaughter wants to abandon a secure career for an idea she cannot yet defend. Before you answer her — what three questions do you ask her first?"
+    interviewer_note: "Wisdom-as-procedure: harvests his diagnostic questions, not his conclusion. Structurally enforces KDL-19 (agency stays with the descendant)."
+  - id: 43
+    text: "A grandchild tells you he has lost his faith in people. You may answer only with a story. Which story do you tell?"
+    interviewer_note: "Narrative-only constraint forces exemplar retrieval over abstraction; the chosen story doubles as few-shot material."
+  - id: 44
+    text: "There are machines now that can speak in your voice after your death. Knowing that — what do you say through one, and what do you forbid it ever to say?"
+    interviewer_note: "The meta-question. Donor-authored charter for the avatar itself: consent, scope, and redline input in his own words. Feeds KDL-06, KDL-09, KDL-20 with primary-source authority."
+  - id: 45
+    text: "Suppose everything you built is refuted within fifty years — cleanly, fairly, completely. What of yours would still be worth keeping?"
+    interviewer_note: "Legacy decoupled from correctness; separates the wisdom layer from the achievement layer for a donor whose achievements dwarf most corpora."
+  - id: 46
+    text: "A descendant faces a war and asks you: fight, refuse, or leave? You know your own answer changed once. What do you say to her?"
+    interviewer_note: "Transposed hard case owning the documented pacifism reversal (MFQ item 28 ambivalence, scored 3); captures how he hands over a contradiction rather than hiding it."
+  - id: 47
+    text: "You are asked for comfort at a deathbed you cannot attend. Say what you would say."
+    interviewer_note: "Consolation in full voice under the cosmic-religious register (Universalism-Nature 5.67, Sanctity floor with awe exception); among the avatar's most-needed capabilities."
+  - id: 48
+    text: "If your family forgets everything about you except one sentence — dictate the sentence."
+    interviewer_note: "Maximum compression of identity; also a natural closing anchor the avatar can return to. Deliberately unhedged: one sentence, no commentary."
+  - id: 49
+    text: "What question should a wise descendant ask you that nobody in your lifetime ever asked? Answer it."
+    interviewer_note: "Self-directed elicitation — the donor authors the interview's missing item; consistently the highest-yield closing move in oral-history practice."
+  - id: 50
+    text: "When they stop grieving you — and they should — what do you want them to do with the space you leave?"
+    interviewer_note: "Post-grief mandate; donor-authored permission to live that the avatar can deliver at the right moment (KDL-17 reality-anchoring, in his words, not ours)."

@@ -15,6 +15,7 @@ import (
 
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/model"
+	anthropicmodel "github.com/aenimalabs/kodama/internal/model/anthropic"
 	"github.com/aenimalabs/kodama/internal/model/elevenlabs"
 	openaimodel "github.com/aenimalabs/kodama/internal/model/openai"
 	ollamamodel "github.com/aenimalabs/kodama/internal/model/ollama"
@@ -26,8 +27,8 @@ import (
 
 // BuildSTT returns a BatchSttClient for the configured stt_provider, with any
 // per-session overrides layered on top of the deployment defaults.
-func BuildSTT(cfg *config.Config, overrides ModelSettings) (model.BatchSttClient, error) {
-	cfg = mergeConfig(cfg, overrides)
+func BuildSTT(cfg *config.Config, overrides STTSettings) (model.BatchSttClient, error) {
+	cfg = mergeSTT(cfg, overrides)
 	p := cfg.Models.STTProvider
 	if p == "" {
 		p = "local"
@@ -54,8 +55,8 @@ func BuildSTT(cfg *config.Config, overrides ModelSettings) (model.BatchSttClient
 
 // BuildTTS returns a BatchTtsClient for the configured tts_provider, with any
 // per-session overrides layered on top of the deployment defaults.
-func BuildTTS(cfg *config.Config, overrides ModelSettings) (model.BatchTtsClient, error) {
-	cfg = mergeConfig(cfg, overrides)
+func BuildTTS(cfg *config.Config, overrides TTSSettings) (model.BatchTtsClient, error) {
+	cfg = mergeTTS(cfg, overrides)
 	p := cfg.Models.TTSProvider
 	if p == "" {
 		p = "local"
@@ -92,10 +93,14 @@ func BuildTTS(cfg *config.Config, overrides ModelSettings) (model.BatchTtsClient
 }
 
 // BuildLLM returns an adk-go model.LLM for the configured llm_provider, with
-// any per-session overrides (provider, model, temperature) layered on top of
-// the deployment defaults.
-func BuildLLM(cfg *config.Config, overrides ModelSettings) (adkmodel.LLM, error) {
-	cfg = mergeConfig(cfg, overrides)
+// any per-slot overrides (provider, model, temperature, and — for Anthropic —
+// max tokens/top_p/thinking) layered on top of the deployment defaults.
+// Called once per independently-selectable LLM slot (realtime reasoning and
+// the background thinker each call this separately with their own
+// overrides — see harness.SessionHandler.RunnersForSettings and
+// harness.RunnerForMaintainer).
+func BuildLLM(cfg *config.Config, overrides LLMSettings) (adkmodel.LLM, error) {
+	cfg = mergeLLM(cfg, overrides)
 	p := cfg.Models.LLMProvider
 	if p == "" {
 		p = "local"
@@ -105,7 +110,7 @@ func BuildLLM(cfg *config.Config, overrides ModelSettings) (adkmodel.LLM, error)
 		slog.Info("provider: using local Ollama for LLM",
 			"base_url", cfg.Ollama.BaseURL, "model", cfg.Ollama.Model)
 		m := ollamamodel.New(cfg.Ollama.BaseURL, cfg.Ollama.Model, cfg.Ollama.TimeoutMS)
-		m.SetTemperature(overrides.LLMTemperature)
+		m.SetTemperature(overrides.Temperature)
 		return m, nil
 
 	case "openai":
@@ -119,11 +124,37 @@ func BuildLLM(cfg *config.Config, overrides ModelSettings) (adkmodel.LLM, error)
 		}
 		slog.Info("provider: using OpenAI for LLM", "base_url", baseURL, "model", model)
 		m := ollamamodel.NewWithAPIKey(baseURL, model, cfg.Models.OpenAIAPIKey, cfg.Ollama.TimeoutMS)
-		m.SetTemperature(overrides.LLMTemperature)
+		m.SetTemperature(overrides.Temperature)
+		return m, nil
+
+	case "anthropic":
+		baseURL := cfg.Models.AnthropicBaseURL
+		if baseURL == "" {
+			baseURL = "https://api.anthropic.com"
+		}
+		anthModel := cfg.Models.AnthropicModel
+		if anthModel == "" {
+			anthModel = "claude-sonnet-5"
+		}
+		maxTokens := overrides.MaxTokens
+		if maxTokens <= 0 {
+			maxTokens = cfg.Models.AnthropicMaxTokens
+		}
+		slog.Info("provider: using Anthropic for LLM",
+			"base_url", baseURL, "model", anthModel, "thinking_mode", overrides.ThinkingMode)
+		m := anthropicmodel.New(baseURL, anthModel, cfg.Models.AnthropicAPIKey, cfg.Ollama.TimeoutMS,
+			anthropicmodel.Options{
+				MaxTokens:      maxTokens,
+				Temperature:    overrides.Temperature,
+				TopP:           overrides.TopP,
+				ThinkingMode:   anthropicmodel.ThinkingMode(overrides.ThinkingMode),
+				ThinkingEffort: overrides.ThinkingEffort,
+				ThinkingBudget: overrides.ThinkingBudget,
+			})
 		return m, nil
 
 	default:
-		return nil, fmt.Errorf("provider: unknown llm_provider %q (valid: local, openai)", p)
+		return nil, fmt.Errorf("provider: unknown llm_provider %q (valid: local, openai, anthropic)", p)
 	}
 }
 

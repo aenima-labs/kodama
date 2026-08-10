@@ -1,0 +1,67 @@
+# Need for Cognition (NFC), 18-item short form — cognitive-signature instrument,
+# paired with CRT-2 (see crt-2.yaml). Correlate at only ~0.3 with each other —
+# overlapping but not redundant (l1-instrument-overview.md §2.5).
+#
+# Source: docs/reference/l1-instrument-overview.md §2.5; item text reproduced
+# verbatim from Cacioppo, Petty & Kao (1984).
+id: nfc-18
+name: "Need for Cognition (18-item short form)"
+dimension: cognitive
+provenance: "Cacioppo & Petty (1982); short form Cacioppo, Petty & Kao (1984)."
+scale: { min: 1, max: 5, labels: ["extremely uncharacteristic", "extremely characteristic"] }
+text_source: literature
+items:
+  - id: 1
+    reverse_scored: false
+    text: "I would prefer complex to simple problems."
+  - id: 2
+    reverse_scored: false
+    text: "I like to have the responsibility of handling a situation that requires a lot of thinking."
+  - id: 3
+    reverse_scored: true
+    text: "Thinking is not my idea of fun."
+  - id: 4
+    reverse_scored: true
+    text: "I would rather do something that requires little thought than something that is sure to challenge my thinking abilities."
+  - id: 5
+    reverse_scored: true
+    text: "I try to anticipate and avoid situations where there is a likely chance I will have to think in depth about something."
+  - id: 6
+    reverse_scored: false
+    text: "I find satisfaction in deliberating hard and for long hours."
+  - id: 7
+    reverse_scored: true
+    text: "I only think as hard as I have to."
+  - id: 8
+    reverse_scored: true
+    text: "I prefer to think about small, daily projects to long-term ones."
+  - id: 9
+    reverse_scored: true
+    text: "I like tasks that require little thought once I've learned them."
+  - id: 10
+    reverse_scored: false
+    text: "The idea of relying on thought to make my way to the top appeals to me."
+  - id: 11
+    reverse_scored: false
+    text: "I really enjoy a task that involves coming up with new solutions to problems."
+  - id: 12
+    reverse_scored: true
+    text: "Learning new ways to think doesn't excite me very much."
+  - id: 13
+    reverse_scored: false
+    text: "I prefer my life to be filled with puzzles that I must solve."
+  - id: 14
+    reverse_scored: false
+    text: "The notion of thinking abstractly is appealing to me."
+  - id: 15
+    reverse_scored: false
+    text: "I would prefer a task that is intellectual, difficult, and important to one that is somewhat important but does not require much thought."
+  - id: 16
+    reverse_scored: true
+    text: "I feel relief rather than satisfaction after completing a task that required a lot of mental effort."
+  - id: 17
+    reverse_scored: true
+    text: "It's enough for me that something gets the job done; I don't care how or why it works."
+  - id: 18
+    reverse_scored: false
+    text: "I usually end up deliberating about issues even when they do not affect me personally."
