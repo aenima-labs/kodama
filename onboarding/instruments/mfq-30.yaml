@@ -1,0 +1,120 @@
+# Moral Foundations Questionnaire (MFQ-30, 2008 revision) — ethical signature
+# instrument. INTERNAL-ONLY: never surfaced to the donor/client as "your moral
+# profile" (see l1-instrument-overview.md §2.3 failure-mode note).
+#
+# Source: docs/reference/l1-instrument-overview.md §2.3; item text reproduced
+# verbatim from the published literature (Graham, Haidt & Nosek 2008), per the
+# licensing note in docs/reference/l1-test-avatar-albert.md §1.
+id: mfq-30
+name: MFQ-30
+dimension: morals
+internal_only: true
+provenance: "Graham, Haidt & Nosek (Virginia/NYU), 2008 revision. moralfoundations.org."
+text_source: literature
+parts:
+  - id: relevance
+    instruction: "How much relevance does each consideration have to your judgments of right and wrong?"
+    scale: { min: 0, max: 5, labels: ["not at all relevant", "extremely relevant"] }
+    items:
+      - id: 1
+        foundation: "Care"
+        text: "Whether or not someone suffered emotionally"
+      - id: 2
+        foundation: "Fairness"
+        text: "Whether or not some people were treated differently than others"
+      - id: 3
+        foundation: "Loyalty"
+        text: "Whether or not someone's action showed love for his or her country"
+      - id: 4
+        foundation: "Authority"
+        text: "Whether or not someone showed a lack of respect for authority"
+      - id: 5
+        foundation: "Sanctity"
+        text: "Whether or not someone violated standards of purity and decency"
+      - id: 6
+        foundation: "CATCH"
+        catch_item: true
+        text: "Whether or not someone was good at math"
+      - id: 7
+        foundation: "Care"
+        text: "Whether or not someone cared for someone weak or vulnerable"
+      - id: 8
+        foundation: "Fairness"
+        text: "Whether or not someone acted unfairly"
+      - id: 9
+        foundation: "Loyalty"
+        text: "Whether or not someone did something to betray his or her group"
+      - id: 10
+        foundation: "Authority"
+        text: "Whether or not someone conformed to the traditions of society"
+      - id: 11
+        foundation: "Sanctity"
+        text: "Whether or not someone did something disgusting"
+      - id: 12
+        foundation: "Care"
+        text: "Whether or not someone was cruel"
+      - id: 13
+        foundation: "Fairness"
+        text: "Whether or not someone was denied his or her rights"
+      - id: 14
+        foundation: "Loyalty"
+        text: "Whether or not someone showed a lack of loyalty"
+      - id: 15
+        foundation: "Authority"
+        text: "Whether or not an action caused chaos or disorder"
+      - id: 16
+        foundation: "Sanctity"
+        text: "Whether or not someone acted in a way that God would approve of"
+  - id: judgment
+    instruction: "How much do you agree or disagree with each statement?"
+    scale: { min: 0, max: 5, labels: ["strongly disagree", "strongly agree"] }
+    items:
+      - id: 17
+        foundation: "Care"
+        text: "Compassion for those who are suffering is the most crucial virtue."
+      - id: 18
+        foundation: "Fairness"
+        text: "When the government makes laws, the number one principle should be ensuring that everyone is treated fairly."
+      - id: 19
+        foundation: "Loyalty"
+        text: "I am proud of my country's history."
+      - id: 20
+        foundation: "Authority"
+        text: "Respect for authority is something all children need to learn."
+      - id: 21
+        foundation: "Sanctity"
+        text: "People should not do things that are disgusting, even if no one is harmed."
+      - id: 22
+        foundation: "CATCH"
+        catch_item: true
+        text: "It is better to do good than to do bad."
+      - id: 23
+        foundation: "Care"
+        text: "One of the worst things a person could do is hurt a defenseless animal."
+      - id: 24
+        foundation: "Fairness"
+        text: "Justice is the most important requirement for a society."
+      - id: 25
+        foundation: "Loyalty"
+        text: "People should be loyal to their family members, even when they have done something wrong."
+      - id: 26
+        foundation: "Authority"
+        text: "Men and women each have different roles to play in society."
+      - id: 27
+        foundation: "Sanctity"
+        text: "I would call some acts wrong on the grounds that they are unnatural."
+      - id: 28
+        foundation: "Care"
+        text: "It can never be right to kill a human being."
+      - id: 29
+        foundation: "Fairness"
+        text: "I think it's morally wrong that rich children inherit a lot of money while poor children inherit nothing."
+      - id: 30
+        foundation: "Loyalty"
+        text: "It is more important to be a team player than to express oneself."
+      - id: 31
+        foundation: "Authority"
+        text: "If I were a soldier and disagreed with my commanding officer's orders, I would obey anyway because that is my duty."
+      - id: 32
+        foundation: "Sanctity"
+        text: "Chastity is an important and valuable virtue."

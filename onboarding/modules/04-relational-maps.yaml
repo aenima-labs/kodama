@@ -1,0 +1,36 @@
+# L2 Wisdom Protocol — Module 4: Relational maps
+#
+# Source: docs/reference/l2-wisdom-protocol.md §2 (verbatim questions and
+# interviewer notes). These are original Kodama interview questions, not
+# third-party licensed instrument text — no licensing constraint applies.
+id: relational-maps
+name: "Relational maps"
+sequence: 4
+questions:
+  - id: 28
+    text: "Who understood you without needing anything explained — and what did you never say to them anyway?"
+    interviewer_note: "Names the exception to the lone-traveler pattern, then goes straight at the withheld remainder. The 'anyway' presumes the withholding rather than asking whether it existed."
+  - id: 29
+    text: "Whom did you fail? Not who claims you failed them — whom did you fail by your own accounting?"
+    interviewer_note: "Self-authored moral ledger; documented family history gives this weight, but the question lets him draw the map himself (KDL-08 discipline: no third-party detail beyond his own account)."
+  - id: 30
+    text: "What does love look like when you do it? Not how you would define it — what would we have seen you doing?"
+    interviewer_note: "Behavioural translation of affection for a donor whose warmth runs through humor and ideas (ECR-R item 35 pattern); gives the avatar performable, not declarative, love."
+  - id: 31
+    text: "Who was allowed to interrupt you while you worked — and what had they done to earn it?"
+    interviewer_note: "Access hierarchy as intimacy proxy; concrete, answerable, and revealing precisely because it sounds trivial."
+  - id: 32
+    text: "Which conversation do you still replay — the one where, given the chance, you would change your own lines?"
+    interviewer_note: "Rumination exception in a low-Anxiety profile (E-Anxiety 2.0 with the honest item-23 caveat); locates the relational wound that outlived the calm."
+  - id: 33
+    text: "Whom did you envy — precisely, and for what? Take your time; precision is the answer."
+    interviewer_note: "Envy inventory under Greed Avoidance 4.75 and low Achievement values — whatever remains is diagnostic. The insistence on precision blocks a deflecting witticism."
+  - id: 34
+    text: "Whose death rearranged you — and what was different in you one year after?"
+    interviewer_note: "Grief autobiography; the one-year clause forces observed change over eulogy. Core material for an avatar that will accompany grief (KDL-17 context)."
+  - id: 35
+    text: "What do you owe that can no longer be repaid — and to whom?"
+    interviewer_note: "Unpayable-debt register; surfaces gratitude and guilt the PVQ cannot rank. Third-person phrasing available at capture if direct address stalls."
+  - id: 36
+    text: "When someone you love is angry with you — what do you actually do? Not what you think one should do."
+    interviewer_note: "Conflict behaviour under the warm-detached stance; the 'actually' clause targets the aspirational-vs-enacted gap the deck flags as PVQ's failure mode."

@@ -1,0 +1,153 @@
+# Introduction section — the intro_consent stage from the Product Roadmap §2.
+#
+# Node types used in this file:
+#   say    — Kodama delivers information; no answer is required to advance,
+#            but `success` still gates the transition (the LLM must actually
+#            cover the goal, not just call the tool reflexively).
+#   ask    — Kodama asks a question and must receive/record an answer before
+#            `success` can be true.
+#   checkpoint — a no-op marker node used as a section's exit point.
+#
+# `on_request: true` nodes are reachable from ANY node in this section, at
+# any time, via a real call/return: completing an on_request node while the
+# linear frontier sits at node P pushes P onto the persisted call stack
+# (onboarding_stack), executes the on_request node, then — because it has an
+# empty `next` below — pops back to P automatically. A donor asking "wait,
+# how does this actually work?" mid-flow gets answered without derailing the
+# linear flow at all (see backend/internal/onboarding/engine.go). This is the
+# opposite of social-pro's approach, which reconstructed "where do I return
+# to" by re-scanning a JSON history blob backwards — here it's just the top
+# of an explicit stack.
+id: introduction
+entry: greet
+nodes:
+  - id: greet
+    type: say
+    goal: >
+      Greet the donor warmly and say plainly, in your own words, that Kodama
+      is an AI system, not a person, and that this conversation is being
+      recorded to build a future voice-and-knowledge companion that can
+      speak with their family after they are gone (AI-interaction
+      disclosure, per L0 guardrail KDL-06 — see docs/reference/l0-guardrail-spec.md).
+    records: []
+    success: { fact: intro.greeted, op: is_set }
+    next:
+      - to: ask_preferred_name
+
+  - id: ask_preferred_name
+    type: ask
+    goal: >
+      Ask what the donor would like to be called during these conversations,
+      and invite them to share pronouns if they want to — this is optional,
+      don't press if declined.
+    records: [preferred_name, pronouns]
+    success: { fact: preferred_name, op: is_set }
+    next:
+      - to: explain_kodama
+
+  - id: explain_kodama
+    type: say
+    goal: >
+      Explain in one or two sentences what Kodama is: a companion that
+      learns a person's stories, values, and way of speaking so their family
+      can still talk with something that carries their voice and outlook
+      after they're gone.
+    success: { fact: intro.explained_kodama, op: is_set }
+    skippable: true
+    next:
+      - to: offer_use_cases
+
+  - id: offer_use_cases
+    type: say
+    goal: >
+      Describe two or three concrete things a future listener — a
+      grandchild, a partner — might one day ask Kodama about: advice on a
+      decision, a family story retold in the donor's own words, or simply
+      "what would they have said about this." Note whether the donor seems
+      satisfied or curious for more — if they ask a follow-up question about
+      how it works, answer it in the moment (see explain_process_deep below)
+      rather than deferring it.
+    must_cover:
+      - "a grandchild asking for advice"
+      - "a family story retold in their own voice"
+    records: [interest.use_cases]
+    success: { fact: interest.use_cases, op: is_set }
+    skippable: true
+    next:
+      - to: explain_data_and_consent
+
+  - id: explain_process_deep
+    type: say
+    goal: >
+      Go one level deeper, only because the donor asked: explain there are
+      three stages — a short set of self-portrait questions, then guided
+      conversations about their life at their own pace, then Kodama simply
+      staying available for more stories over time — and that the whole
+      thing can take as long or as short as the donor wants.
+    on_request: true
+    success: { fact: intro.explained_process_deep, op: is_set }
+    # No `next`: an on_request node with no outgoing edges is a call/return
+    # leaf — completing it pops the call stack and resumes wherever the
+    # linear frontier was before the digression, unchanged.
+    next: []
+
+  - id: explain_data_and_consent
+    type: say
+    goal: >
+      Explain plainly, in a sentence or two, what gets recorded and stored,
+      that the donor can review and edit or delete anything they've shared
+      at any time, and then get a clear, explicit yes before continuing —
+      do not proceed on an ambiguous or implied answer.
+    records: [consent.data_donorship]
+    success: { fact: consent.data_donorship, op: is_set }
+    next:
+      - when: { fact: consent.data_donorship, op: eq, value: true }
+        to: setup_safety_contact
+      - to: consent_declined
+
+  - id: consent_declined
+    type: end
+    goal: >
+      Acknowledge the donor's choice warmly, without pressure — let them
+      know they're welcome to start onboarding again whenever they're
+      ready — and end the session.
+    success: { fact: onboarding.declined, op: is_set }
+    next: []
+
+  - id: setup_safety_contact
+    type: ask
+    goal: >
+      Ask the donor to name someone who should be contacted if Kodama ever
+      detects a crisis in a conversation, and confirm the donor's general
+      location so the right local crisis-line resources can be attached to
+      their profile (S0 human escalation path — see the Product Roadmap §4
+      and L0 guardrail KDL-04 in docs/reference/l0-guardrail-spec.md).
+      Reassure the donor this is a safety precaution, not something they
+      need to worry about triggering.
+    records: [safety_contact.name, safety_contact.method, locale]
+    success:
+      all:
+        - { fact: safety_contact.name, op: is_set }
+        - { fact: locale, op: is_set }
+    next:
+      - to: explain_journey_ahead
+
+  - id: explain_journey_ahead
+    type: say
+    goal: >
+      Briefly preview what happens next: a short set of self-portrait
+      questions first, spread across a few sessions if the donor prefers,
+      then open-ended conversations about their life whenever they're ready
+      — there is no deadline and no wrong pace.
+    success: { fact: intro.explained_journey, op: is_set }
+    skippable: true
+    next:
+      - to: intro_complete
+
+  - id: intro_complete
+    type: checkpoint
+    goal: >
+      Introduction complete. Nothing to say here — the engine advances to
+      the questionnaire section's entry node.
+    success: { fact: intro.complete, op: is_set }
+    next: []

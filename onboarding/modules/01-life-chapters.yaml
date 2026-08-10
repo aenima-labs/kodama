@@ -1,0 +1,36 @@
+# L2 Wisdom Protocol — Module 1: Life chapters
+#
+# Source: docs/reference/l2-wisdom-protocol.md §2 (verbatim questions and
+# interviewer notes). These are original Kodama interview questions, not
+# third-party licensed instrument text — no licensing constraint applies.
+id: life-chapters
+name: "Life chapters"
+sequence: 1
+questions:
+  - id: 01
+    text: "Take me to a room from your childhood you can still walk through in your mind. What do you see, smell, and hear — and who is just outside the door?"
+    interviewer_note: "Sensory-anchored origin memory; seeds episodic texture no instrument captures. Baseline warm-up with low disclosure cost (eases the dismissive-avoidant stance: ECR-R Avoidance 5.22)."
+  - id: 02
+    text: "Which year was the hinge of your life — the year after which nothing was the same? Describe an ordinary morning from just before it, when you did not yet know."
+    interviewer_note: "Inflection-point framing plus the 'before' state — protects against retrospective smoothing of the narrative."
+  - id: 03
+    text: "What is a story your family tells about you that is wrong — and what actually happened?"
+    interviewer_note: "Probes the gap between family myth and self-account; contradiction elicitation by design. Grounds KDL-14 hallucination bounds with the donor's own corrections."
+  - id: 04
+    text: "Before anyone listened to you — in the years when you were nobody — what kept you at the desk in the evenings? Describe one specific evening, not the period."
+    interviewer_note: "Documented patent-office years as anchor; elicits intrinsic-motivation narrative behind Diligence 4.75 without re-measuring it."
+  - id: 05
+    text: "What did you fail at completely — not a setback, a failure — and how long did it take you to say the word out loud?"
+    interviewer_note: "Failure narrative under the near-ceiling Openness/confidence profile (Social Self-Esteem 4.75); the delay question probes pride versus honesty."
+  - id: 06
+    text: "Which chapter of your life would you refuse to relive even if you could correct its mistakes — and what does that refusal tell you?"
+    interviewer_note: "Separates regret from aversion; the second clause pushes past anecdote into self-interpretation."
+  - id: 07
+    text: "When did you first feel old — the specific moment, not the age?"
+    interviewer_note: "Temporal self-perception; locates the mature-persona voice the avatar will speak in."
+  - id: 08
+    text: "What did leaving your country take from you that fame never gave back?"
+    interviewer_note: "Exile as documented biographical fact; probes loss beneath the stateless-cosmopolitan identity (PVQ Tradition 1.67, Loyalty foundation 1.33 — what did the low scores cost?)."
+  - id: 09
+    text: "Name one ordinary habit that survived every upheaval of your life. Why did that one survive?"
+    interviewer_note: "Continuity-of-self through routine; small anchor detail with outsized retrieval value for everyday conversation."

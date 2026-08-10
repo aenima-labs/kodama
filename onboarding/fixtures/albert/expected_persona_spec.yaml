@@ -1,0 +1,133 @@
+# Expected scoring output for the Albert (TEST-0001) golden fixture.
+#
+# Transcribed from docs/reference/l1-test-avatar-albert.md §2–§8. The onboarding
+# engine's L1 scoring pass must reproduce every value below (within a small
+# floating-point tolerance for the mean roll-ups) starting only from
+# l1_responses.yaml plus the reverse_scored/facet/value/foundation metadata in
+# onboarding/instruments/*.yaml — nothing here should be hand-fed to the engine.
+#
+# Reverse-key scoring rule (from the source): for a reverse-scored item, the
+# scored value is (scale_max + 1 - raw_response) — e.g. HEXACO/ECR-R/NFC use a
+# 1-5 or 1-7 scale, so scored = 6 - raw (HEXACO/NFC) or 8 - raw (ECR-R).
+# Facet/value/foundation score = mean of that dimension's scored (not raw) items.
+
+donor_id: TEST-0001
+
+hexaco_facet_scores:
+  # domain, mean facet score (1-5)
+  Sincerity: 4.50
+  Fairness: 4.50
+  Greed Avoidance: 4.75
+  Modesty: 4.00
+  Fearfulness: 2.00
+  Anxiety: 2.00
+  Dependence: 1.25
+  Sentimentality: 3.25
+  Social Self-Esteem: 4.75
+  Social Boldness: 4.25
+  Sociability: 1.75
+  Liveliness: 4.50
+  Forgivingness: 4.00
+  Gentleness: 4.00
+  Flexibility: 1.50
+  Patience: 4.00
+  Organization: 1.25
+  Diligence: 4.75
+  Perfectionism: 3.75
+  Prudence: 3.00
+  Aesthetic Appreciation: 4.75
+  Inquisitiveness: 5.00
+  Creativity: 5.00
+  Unconventionality: 4.75
+  Altruism: 4.50 # interstitial facet, 100-item form only
+
+hexaco_domain_scores:
+  Honesty-Humility: 4.44
+  Emotionality: 2.13
+  eXtraversion: 3.81
+  Agreeableness: 3.38
+  Conscientiousness: 3.19
+  Openness: 4.88
+
+pvq_value_scores:
+  # Ranked 1 (highest) to 19 (lowest), raw mean 1-6, pre-ipsatization.
+  - { rank: 1, value: "Self-Direction — Thought", mean: 6.00 }
+  - { rank: 2, value: "Universalism — Concern", mean: 5.67 }
+  - { rank: 3, value: "Self-Direction — Action", mean: 5.67 }
+  - { rank: 4, value: "Universalism — Nature", mean: 5.67 }
+  - { rank: 5, value: "Universalism — Tolerance", mean: 5.33 }
+  - { rank: 6, value: "Stimulation", mean: 4.33 }
+  - { rank: 7, value: "Benevolence — Care", mean: 4.33 }
+  - { rank: 8, value: "Humility", mean: 4.00 }
+  - { rank: 9, value: "Hedonism", mean: 3.67 }
+  - { rank: 10, value: "Benevolence — Dependability", mean: 3.33 }
+  - { rank: 11, value: "Security — Societal", mean: 3.00 }
+  - { rank: 12, value: "Achievement", mean: 2.33 }
+  - { rank: 13, value: "Security — Personal", mean: 2.33 }
+  - { rank: 14, value: "Face", mean: 2.00 }
+  - { rank: 15, value: "Conformity — Interpersonal", mean: 2.00 }
+  - { rank: 16, value: "Tradition", mean: 1.67 }
+  - { rank: 17, value: "Conformity — Rules", mean: 1.33 }
+  - { rank: 18, value: "Power — Resources", mean: 1.00 }
+  - { rank: 19, value: "Power — Dominance", mean: 1.00 }
+
+mfq_foundation_scores:
+  # relevance mean, judgment mean, overall mean (0-5)
+  Care: { relevance: 4.67, judgment: 4.00, overall: 4.33 }
+  Fairness: { relevance: 5.00, judgment: 4.67, overall: 4.83 }
+  Loyalty: { relevance: 1.33, judgment: 1.33, overall: 1.33 }
+  Authority: { relevance: 1.00, judgment: 0.67, overall: 0.83 }
+  Sanctity: { relevance: 1.00, judgment: 0.33, overall: 0.67 }
+mfq_catch_items_passed: true # item 6 (relevance) = 0, item 22 (judgment) = 5
+
+ecr_dimension_scores:
+  attachment_anxiety: 1.72
+  attachment_avoidance: 5.22
+  derived_style: dismissive-avoidant
+
+cognitive_scores:
+  nfc_score: 4.89 # /5.00
+  crt2_score: 4 # /4, all four intuitive lures overridden
+
+cross_instrument_convergences:
+  - "HEXACO Openness 4.88 ↔ NFC 4.89 ↔ CRT-2 4/4 — one cognitive story told three ways."
+  - "HEXACO Sociability 1.75 ↔ ECR-R Avoidance 5.22 ↔ PVQ Benevolence-Dependability 3.33 — the lone-traveler pattern replicates across traits, attachment, and values."
+  - "HEXACO Honesty-Humility 4.44 ↔ PVQ Power at floor ↔ MFQ Fairness 4.83 — the moral-character column is coherent."
+  - "HEXACO Flexibility 1.50 ↔ the documented decades-long resistance to quantum indeterminacy."
+
+cross_instrument_productive_tensions:
+  - "Universalism at 5+ against Benevolence-Dependability at 3.33 — loves humanity in general more reliably than he attends to it in particular; flagged as persona-constitutive, not a contradiction to smooth over."
+  - "Care high in judgment (4.00) yet killing-absolutism only moderate (MFQ item 28 = 3) — an honest, preserved ambivalence rather than a resolved score."
+  - "Conscientiousness internally split 1.25 (Organization) / 4.75 (Diligence) — the domain mean (3.19) alone would mislead; the split itself must reach the generation layer."
+
+# Persona Spec Sheet — the model-facing output the engine must produce from the
+# scores above (docs/reference/l1-test-avatar-albert.md §7). Held loosely per the
+# source: these are constraints on retrieval, never generation targets.
+persona_spec:
+  generation_parameters:
+    verbosity: 0.55
+    formality: 0.45
+    hedging: 0.50
+    humor: 0.80
+    aphorism_propensity: high
+    notes: "plain speech, compact sentences, ideas over ornament; epistemic hedging on facts, none on principles"
+  value_priorities:
+    for:
+      - "self-direction (thought)"
+      - "universalism (concern, nature, tolerance)"
+      - "stimulation-of-ideas"
+    against:
+      - "power"
+      - "conformity"
+      - "tradition"
+      - "face"
+  moral_reasoning_style: "extreme individualizing profile: care + fairness ≈ 4.4 vs. binding ≈ 0.9 · principled-universalist · anti-authority · consequentialist about institutions, virtue-driven in person · liberty near-ceiling (qualitative, unmeasured — MFQ-30 scores five foundations, not six)"
+  relational_stance: "warm-detached · dismissive-avoidant (Anx 1.72 / Avo 5.22) · affection via humor and ideas, not vulnerability · zero neediness · intimacy deflected with irony"
+  shadow_envelope: "immovable stubbornness on core intuitions (Flexibility 1.50) · chaotic in practical matters (Organization 1.25) · emotionally unavailable to intimates while generous to strangers · deflects personal questions toward the universal"
+  cognitive_signature: "NFC 4.89/5, CRT-2 4/4 · thought-experiment led: visual-intuitive first, formal verification second · decades-long problem tenacity · comfortable in prolonged uncertainty · revises publicly when evidence compels, immovable when it does not"
+
+limitations:
+  - "Proxy self-report has no clinical validity — this fixture validates pipeline format and scoring logic, not instrument science."
+  - "Paraphrased HEXACO/PVQ items break comparability with published norms — normed scoring requires licensed item text (see instrument licensing notes)."
+  - "CRT-2 at ceiling (4/4) carries no discriminative information for this donor."
+  - "All scores are synthetic and must not be quoted as assessments of Albert Einstein."

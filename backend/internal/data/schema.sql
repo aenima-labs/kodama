@@ -142,6 +142,96 @@ CREATE TABLE IF NOT EXISTS wiki_log (
 CREATE INDEX IF NOT EXISTS idx_wiki_log_presence
     ON wiki_log (presence_id, occurred_at DESC);
 
+-- ---- Onboarding graph state --------------------------------------------------
+-- See backend/internal/onboarding (the graph engine) and kodama/onboarding/
+-- (the versioned YAML definitions it loads). graph_version is pinned per
+-- presence at onboarding start and never auto-advanced, so a later edit to
+-- the graph definitions can never invalidate an in-flight donor journey —
+-- see docs/11-worklog.md workstream W-001 for why this matters.
+CREATE TABLE IF NOT EXISTS onboarding_state (
+    presence_id   TEXT    NOT NULL PRIMARY KEY REFERENCES presences(id),
+    graph_version INTEGER NOT NULL,
+    section       TEXT    NOT NULL,
+    updated_at    INTEGER NOT NULL DEFAULT (unixepoch('now'))
+);
+
+-- Append-only log of recorded facts (donor answers to `ask`/`say` nodes'
+-- `records`, plus engine-derived facts like instrument.<id>.complete).
+-- "Current value" for a key is its most recently recorded row — see
+-- idx_onboarding_facts_latest, which makes that lookup a simple indexed scan
+-- rather than a full-table MAX(recorded_at) aggregation.
+CREATE TABLE IF NOT EXISTS onboarding_facts (
+    id           INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    presence_id  TEXT    NOT NULL REFERENCES presences(id),
+    session_id   TEXT    NOT NULL DEFAULT '',
+    key          TEXT    NOT NULL,
+    value        TEXT    NOT NULL DEFAULT '',
+    source       TEXT    NOT NULL DEFAULT '', -- 'voice' | 'form' | 'engine'
+    recorded_at  INTEGER NOT NULL DEFAULT (unixepoch('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_onboarding_facts_latest
+    ON onboarding_facts (presence_id, key, recorded_at DESC);
+
+-- The explicit call stack for a presence's current section, one row per
+-- stack frame (depth 0 = the linear frontier at the bottom, depth N = the
+-- top / currently active node). This is what lets an on_request digression
+-- ("wait, how does this work?") return to exactly where it interrupted
+-- without reconstructing anything from history — contrast with social-pro's
+-- OnboardingService::fixHistory(), which re-scans a JSON history blob
+-- backwards to guess where a goto/end pair should return to (see the
+-- worklog for the full comparison). Replaced wholesale on every engine
+-- transition (see onboarding.StackStore.SetStack) rather than mutated
+-- row-by-row, so a read is always a consistent snapshot.
+CREATE TABLE IF NOT EXISTS onboarding_stack (
+    presence_id TEXT    NOT NULL REFERENCES presences(id),
+    depth       INTEGER NOT NULL,
+    node_id     TEXT    NOT NULL,
+    PRIMARY KEY (presence_id, depth)
+);
+
+-- One row per node visit — entered_at/exited_at give per-node and (via
+-- section) per-stage time-on-task directly, and outcome + the ordered rows
+-- for a presence give the full traversal path. This is what answers "where
+-- is this donor," "how long did stage X take," and "how were nodes
+-- traversed" as first-class rows, per the roadmap's ask for onboarding
+-- metrics — no ETL reconstruction from turn logs required.
+CREATE TABLE IF NOT EXISTS onboarding_node_visits (
+    id          INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    presence_id TEXT    NOT NULL REFERENCES presences(id),
+    session_id  TEXT    NOT NULL DEFAULT '',
+    section     TEXT    NOT NULL DEFAULT '',
+    node_id     TEXT    NOT NULL DEFAULT '',
+    entered_at  INTEGER NOT NULL DEFAULT (unixepoch('now')),
+    exited_at   INTEGER,
+    outcome     TEXT    -- 'completed' | 'skipped' | 'abandoned'; NULL while open
+);
+CREATE INDEX IF NOT EXISTS idx_onboarding_visits_presence
+    ON onboarding_node_visits (presence_id, entered_at ASC);
+-- Used by VisitStore.ExitNode to find "the currently open visit for this
+-- node" without a visit-id handle (see the interface doc in
+-- internal/onboarding/store.go for why that's the deliberate contract).
+CREATE INDEX IF NOT EXISTS idx_onboarding_visits_open
+    ON onboarding_node_visits (presence_id, node_id) WHERE exited_at IS NULL;
+
+-- L1 questionnaire item responses. Unique on (presence_id, instrument_id,
+-- item_id) — unlike onboarding_facts, this is upserted, not append-only:
+-- only the current answer to a scored item feeds L1 scoring, whether it
+-- came from voice mid-conversation or from the (future) mobile form UI, so
+-- source is metadata about the latest answer, not a history of every
+-- answer. item_id is TEXT to also cover module question ids (see
+-- backend/internal/onboarding's bank: "instrument" | "module" convention on
+-- form nodes) uniformly, even though today's ids are small integers.
+CREATE TABLE IF NOT EXISTS questionnaire_responses (
+    presence_id   TEXT    NOT NULL REFERENCES presences(id),
+    instrument_id TEXT    NOT NULL,
+    item_id       TEXT    NOT NULL,
+    response      TEXT    NOT NULL DEFAULT '',
+    source        TEXT    NOT NULL DEFAULT '', -- 'voice' | 'form'
+    session_id    TEXT    NOT NULL DEFAULT '',
+    recorded_at   INTEGER NOT NULL DEFAULT (unixepoch('now')),
+    PRIMARY KEY (presence_id, instrument_id, item_id)
+);
+
 -- ---- Media -----------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS media (
     id          TEXT    NOT NULL PRIMARY KEY,
