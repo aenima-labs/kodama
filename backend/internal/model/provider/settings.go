@@ -1,101 +1,319 @@
 package provider
 
 import (
+	"encoding/json"
 	"strconv"
 
 	"github.com/aenimalabs/kodama/internal/config"
 )
 
-// ModelSettings carries optional per-session overrides for the STT, LLM
-// (reasoning), and TTS stages, plus the VAD tuning knobs that affect how
-// aggressively a turn is cut off. Every field is optional — an empty/zero
-// value means "use the deployment default from config.yaml". This struct is
-// the wire shape for the "model_settings" field of POST /v1/sessions and the
-// sessions.start NATS payload.
-type ModelSettings struct {
-	STTProvider string `json:"stt_provider,omitempty" mapstructure:"stt_provider"`
-	STTModel    string `json:"stt_model,omitempty" mapstructure:"stt_model"`
-	STTLanguage string `json:"stt_language,omitempty" mapstructure:"stt_language"`
-
-	LLMProvider    string  `json:"llm_provider,omitempty" mapstructure:"llm_provider"`
-	LLMModel       string  `json:"llm_model,omitempty" mapstructure:"llm_model"`
-	LLMTemperature float64 `json:"llm_temperature,omitempty" mapstructure:"llm_temperature"`
-
-	TTSProvider string `json:"tts_provider,omitempty" mapstructure:"tts_provider"`
-	TTSModel    string `json:"tts_model,omitempty" mapstructure:"tts_model"`
-	TTSVoice    string `json:"tts_voice,omitempty" mapstructure:"tts_voice"`
-
-	// VADEndSilenceFrames/VADSpeechThreshold tune how quickly a turn is
-	// considered "done" (20ms per frame). See internal/livekit.VADConfig.
-	VADEndSilenceFrames int     `json:"vad_end_silence_frames,omitempty" mapstructure:"vad_end_silence_frames"`
-	VADSpeechThreshold  float64 `json:"vad_speech_threshold,omitempty" mapstructure:"vad_speech_threshold"`
+// STTSettings carries optional per-profile overrides for the speech-to-text
+// stage. Every field is optional — an empty value means "use the deployment
+// default from config.yaml".
+type STTSettings struct {
+	Provider string `json:"provider,omitempty"`
+	Model    string `json:"model,omitempty"`
+	Language string `json:"language,omitempty"`
 }
 
-// IsZero reports whether every field is at its zero value (no overrides requested).
-func (s ModelSettings) IsZero() bool {
-	return s == ModelSettings{}
+// TTSSettings carries optional per-profile overrides for the text-to-speech
+// stage.
+type TTSSettings struct {
+	Provider string `json:"provider,omitempty"`
+	Model    string `json:"model,omitempty"`
+	Voice    string `json:"voice,omitempty"`
 }
 
-// LLMKey returns a stable cache key covering only the fields that select
-// which LLM/runner set to build (provider, model, temperature). Two sessions
-// with the same key can safely share a built runner set.
-func (s ModelSettings) LLMKey() string {
-	return s.LLMProvider + "|" + s.LLMModel + "|" + fmtFloat(s.LLMTemperature)
+// VADSettings tunes how aggressively a turn is cut off (20ms per frame). See
+// internal/livekit.VADConfig.
+type VADSettings struct {
+	EndSilenceFrames int     `json:"end_silence_frames,omitempty"`
+	SpeechThreshold  float64 `json:"speech_threshold,omitempty"`
 }
 
-// mergeConfig returns a shallow copy of cfg with any non-empty override
-// fields from o applied on top of the deployment defaults. Model/voice
-// overrides are written into whichever underlying config field the currently
-// selected provider actually reads (see BuildSTT/BuildTTS/BuildLLM), so an
-// override is a no-op unless the matching provider is also selected (either
-// via the override or the existing config default).
-func mergeConfig(cfg *config.Config, o ModelSettings) *config.Config {
-	merged := *cfg // struct copy: Models/Whisper/Piper/Ollama/VAD are plain value structs
+// LLMSettings carries optional overrides for one independently-selectable
+// LLM slot. ProfileSettings has two of these — Realtime (the LiveKit voice
+// agent) and Thinker (the background wiki-maintenance "slow thinker",
+// see harness.RunnerForMaintainer) — because they have very different
+// latency/quality tradeoffs: realtime favors a fast local/small model,
+// the thinker can afford a large model with high reasoning effort.
+//
+// ThinkingMode/ThinkingEffort/ThinkingBudget only apply to providers that
+// support a "thinking"/reasoning-effort control (currently Anthropic — see
+// internal/model/anthropic.ThinkingMode). Anthropic's two thinking modes are
+// mutually exclusive and the correct one is a property of the selected
+// model (see options.go's ModelChoice.ThinkingMode catalog metadata); the
+// UI should only render the knob matching the selected model's capability.
+type LLMSettings struct {
+	Provider    string  `json:"provider,omitempty"`
+	Model       string  `json:"model,omitempty"`
+	Temperature float64 `json:"temperature,omitempty"`
+	// MaxTokens is the max output tokens for this slot. Anthropic requires
+	// this on every request; OpenAI/Ollama treat it as optional and it is
+	// only sent when non-zero.
+	MaxTokens int     `json:"max_tokens,omitempty"`
+	TopP      float64 `json:"top_p,omitempty"`
 
-	if o.STTProvider != "" {
-		merged.Models.STTProvider = o.STTProvider
+	// ThinkingMode selects the reasoning-effort configuration shape: ""
+	// (off/unset — provider default), "adaptive", or "extended". See
+	// internal/model/anthropic.ThinkingMode for exactly what each sends.
+	ThinkingMode string `json:"thinking_mode,omitempty"`
+	// ThinkingEffort is used when ThinkingMode == "adaptive": one of "low",
+	// "medium", "high", "xhigh", "max".
+	ThinkingEffort string `json:"thinking_effort,omitempty"`
+	// ThinkingBudget is used when ThinkingMode == "extended": the token
+	// budget for internal reasoning (must stay below MaxTokens).
+	ThinkingBudget int `json:"thinking_budget,omitempty"`
+}
+
+// IsZero reports whether every field is at its zero value.
+func (s LLMSettings) IsZero() bool { return s == LLMSettings{} }
+
+// Key returns a stable cache key covering every field that changes what LLM
+// client GenerateContent actually builds. Two slots with the same key can
+// safely share a built runner/client.
+func (s LLMSettings) Key() string {
+	return s.Provider + "|" + s.Model + "|" + fmtFloat(s.Temperature) + "|" +
+		strconv.Itoa(s.MaxTokens) + "|" + fmtFloat(s.TopP) + "|" +
+		s.ThinkingMode + "|" + s.ThinkingEffort + "|" + strconv.Itoa(s.ThinkingBudget)
+}
+
+// ProfileSettings is the full per-profile model configuration: four
+// independently-selectable slots (STT, Realtime reasoning, TTS, and the
+// background Thinker), plus VAD tuning. This is both the document persisted
+// per-presence (see data.PresenceStore.GetSettings/SetSettings) and the wire
+// shape of the "model_settings" field on POST /v1/sessions and the
+// sessions.start NATS payload. Every field is optional — a zero value at any
+// level means "use the deployment default from config.yaml".
+type ProfileSettings struct {
+	STT      STTSettings `json:"stt"`
+	Realtime LLMSettings `json:"realtime"`
+	TTS      TTSSettings `json:"tts"`
+	Thinker  LLMSettings `json:"thinker"`
+	VAD      VADSettings `json:"vad"`
+}
+
+// IsZero reports whether every field is at its zero value (no overrides
+// requested — use every deployment default).
+func (s ProfileSettings) IsZero() bool { return s == ProfileSettings{} }
+
+// legacyProfileSettings is the flat, single-LLM-slot wire shape used before
+// the STT/Realtime/TTS/Thinker split. Kept so an older client build (or a
+// stored settings blob from before this change) still decodes correctly —
+// its one "llm_*" slot maps onto the new Realtime slot, and Thinker is left
+// at the deployment default.
+type legacyProfileSettings struct {
+	STTProvider string `json:"stt_provider"`
+	STTModel    string `json:"stt_model"`
+	STTLanguage string `json:"stt_language"`
+
+	LLMProvider    string  `json:"llm_provider"`
+	LLMModel       string  `json:"llm_model"`
+	LLMTemperature float64 `json:"llm_temperature"`
+
+	TTSProvider string `json:"tts_provider"`
+	TTSModel    string `json:"tts_model"`
+	TTSVoice    string `json:"tts_voice"`
+
+	VADEndSilenceFrames int     `json:"vad_end_silence_frames"`
+	VADSpeechThreshold  float64 `json:"vad_speech_threshold"`
+}
+
+// UnmarshalJSON accepts both the current nested shape (stt/realtime/tts/
+// thinker/vad objects) and the legacy flat shape (stt_provider, llm_model,
+// etc. at the top level), filling in whichever fields the nested decode left
+// zero. A payload can also mix both shapes; nested fields always win.
+func (s *ProfileSettings) UnmarshalJSON(data []byte) error {
+	type alias ProfileSettings
+	var nested alias
+	if err := json.Unmarshal(data, &nested); err != nil {
+		return err
 	}
-	if o.STTModel != "" {
-		merged.Whisper.Model = o.STTModel
-		merged.Models.OpenAISTTModel = o.STTModel
-	}
-	if o.STTLanguage != "" {
-		merged.Whisper.Language = o.STTLanguage
+	*s = ProfileSettings(nested)
+
+	var legacy legacyProfileSettings
+	if err := json.Unmarshal(data, &legacy); err != nil {
+		// Not fatal: the nested decode already succeeded, and the legacy
+		// fields are purely a best-effort compatibility fallback.
+		return nil
 	}
 
-	if o.LLMProvider != "" {
-		merged.Models.LLMProvider = o.LLMProvider
+	if s.STT.Provider == "" {
+		s.STT.Provider = legacy.STTProvider
 	}
-	if o.LLMModel != "" {
-		merged.Ollama.Model = o.LLMModel
-		merged.Models.OpenAIModel = o.LLMModel
+	if s.STT.Model == "" {
+		s.STT.Model = legacy.STTModel
 	}
+	if s.STT.Language == "" {
+		s.STT.Language = legacy.STTLanguage
+	}
+	if s.Realtime.Provider == "" {
+		s.Realtime.Provider = legacy.LLMProvider
+	}
+	if s.Realtime.Model == "" {
+		s.Realtime.Model = legacy.LLMModel
+	}
+	if s.Realtime.Temperature == 0 {
+		s.Realtime.Temperature = legacy.LLMTemperature
+	}
+	if s.TTS.Provider == "" {
+		s.TTS.Provider = legacy.TTSProvider
+	}
+	if s.TTS.Model == "" {
+		s.TTS.Model = legacy.TTSModel
+	}
+	if s.TTS.Voice == "" {
+		s.TTS.Voice = legacy.TTSVoice
+	}
+	if s.VAD.EndSilenceFrames == 0 {
+		s.VAD.EndSilenceFrames = legacy.VADEndSilenceFrames
+	}
+	if s.VAD.SpeechThreshold == 0 {
+		s.VAD.SpeechThreshold = legacy.VADSpeechThreshold
+	}
+	return nil
+}
 
-	if o.TTSProvider != "" {
-		merged.Models.TTSProvider = o.TTSProvider
+// Overlay returns a copy of s with any non-zero fields in override applied
+// on top, field by field within each slot. Used by POST /v1/sessions to
+// layer a debug-only per-request override on top of a profile's persisted
+// settings — the persisted document remains the source of truth for every
+// field the request leaves unset, which is what lets the listener app
+// inherit a profile's settings without sending any model_settings at all.
+func (s ProfileSettings) Overlay(override ProfileSettings) ProfileSettings {
+	return ProfileSettings{
+		STT:      overlaySTT(s.STT, override.STT),
+		Realtime: overlayLLM(s.Realtime, override.Realtime),
+		TTS:      overlayTTS(s.TTS, override.TTS),
+		Thinker:  overlayLLM(s.Thinker, override.Thinker),
+		VAD:      overlayVAD(s.VAD, override.VAD),
 	}
-	if o.TTSModel != "" {
-		merged.Models.OpenAITTSModel = o.TTSModel
-		merged.Models.ElevenLabsModelID = o.TTSModel
-	}
-	if o.TTSVoice != "" {
-		merged.Piper.Voice = o.TTSVoice
-		merged.Models.OpenAITTSVoice = o.TTSVoice
-		merged.Models.ElevenLabsVoiceID = o.TTSVoice
-	}
+}
 
-	if o.VADEndSilenceFrames > 0 {
-		merged.VAD.EndSilenceFrames = o.VADEndSilenceFrames
+func overlaySTT(base, o STTSettings) STTSettings {
+	if o.Provider != "" {
+		base.Provider = o.Provider
 	}
-	if o.VADSpeechThreshold > 0 {
-		merged.VAD.SpeechThreshold = o.VADSpeechThreshold
+	if o.Model != "" {
+		base.Model = o.Model
 	}
+	if o.Language != "" {
+		base.Language = o.Language
+	}
+	return base
+}
 
+func overlayTTS(base, o TTSSettings) TTSSettings {
+	if o.Provider != "" {
+		base.Provider = o.Provider
+	}
+	if o.Model != "" {
+		base.Model = o.Model
+	}
+	if o.Voice != "" {
+		base.Voice = o.Voice
+	}
+	return base
+}
+
+func overlayLLM(base, o LLMSettings) LLMSettings {
+	if o.Provider != "" {
+		base.Provider = o.Provider
+	}
+	if o.Model != "" {
+		base.Model = o.Model
+	}
+	if o.Temperature != 0 {
+		base.Temperature = o.Temperature
+	}
+	if o.MaxTokens != 0 {
+		base.MaxTokens = o.MaxTokens
+	}
+	if o.TopP != 0 {
+		base.TopP = o.TopP
+	}
+	if o.ThinkingMode != "" {
+		base.ThinkingMode = o.ThinkingMode
+	}
+	if o.ThinkingEffort != "" {
+		base.ThinkingEffort = o.ThinkingEffort
+	}
+	if o.ThinkingBudget != 0 {
+		base.ThinkingBudget = o.ThinkingBudget
+	}
+	return base
+}
+
+func overlayVAD(base, o VADSettings) VADSettings {
+	if o.EndSilenceFrames != 0 {
+		base.EndSilenceFrames = o.EndSilenceFrames
+	}
+	if o.SpeechThreshold != 0 {
+		base.SpeechThreshold = o.SpeechThreshold
+	}
+	return base
+}
+
+// mergeSTT returns a shallow copy of cfg with any non-empty STT override
+// fields from o applied on top of the deployment defaults, written into
+// whichever underlying config field the currently selected provider (either
+// the override or the existing default) actually reads — see BuildSTT.
+func mergeSTT(cfg *config.Config, o STTSettings) *config.Config {
+	merged := *cfg
+	if o.Provider != "" {
+		merged.Models.STTProvider = o.Provider
+	}
+	if o.Model != "" {
+		merged.Whisper.Model = o.Model
+		merged.Models.OpenAISTTModel = o.Model
+	}
+	if o.Language != "" {
+		merged.Whisper.Language = o.Language
+	}
+	return &merged
+}
+
+// mergeTTS returns a shallow copy of cfg with any non-empty TTS override
+// fields from o applied on top of the deployment defaults. See BuildTTS.
+func mergeTTS(cfg *config.Config, o TTSSettings) *config.Config {
+	merged := *cfg
+	if o.Provider != "" {
+		merged.Models.TTSProvider = o.Provider
+	}
+	if o.Model != "" {
+		merged.Models.OpenAITTSModel = o.Model
+		merged.Models.ElevenLabsModelID = o.Model
+	}
+	if o.Voice != "" {
+		merged.Piper.Voice = o.Voice
+		merged.Models.OpenAITTSVoice = o.Voice
+		merged.Models.ElevenLabsVoiceID = o.Voice
+	}
+	return &merged
+}
+
+// mergeLLM returns a shallow copy of cfg with any non-empty LLM override
+// fields from o applied on top of the deployment defaults. Only
+// provider/model selection is written into cfg (Ollama.Model,
+// Models.OpenAIModel, Models.AnthropicModel); the numeric reasoning knobs
+// (MaxTokens/TopP/ThinkingMode/...) are not part of deployment config and
+// are read directly from o by BuildLLM, mirroring how Temperature already
+// bypasses cfg entirely (see BuildLLM's SetTemperature calls). See BuildLLM.
+func mergeLLM(cfg *config.Config, o LLMSettings) *config.Config {
+	merged := *cfg
+	if o.Provider != "" {
+		merged.Models.LLMProvider = o.Provider
+	}
+	if o.Model != "" {
+		merged.Ollama.Model = o.Model
+		merged.Models.OpenAIModel = o.Model
+		merged.Models.AnthropicModel = o.Model
+	}
 	return &merged
 }
 
 // fmtFloat formats a float deterministically for use in a cache key —
-// precision beyond 3 decimals is not meaningful for a temperature knob.
+// precision beyond 3 decimals is not meaningful for a temperature/top_p knob.
 func fmtFloat(f float64) string {
 	return strconv.FormatFloat(f, 'f', 3, 64)
 }

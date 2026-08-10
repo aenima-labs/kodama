@@ -1,0 +1,24 @@
+# L2 Wisdom Protocol — Module 5: Letters never sent
+#
+# Source: docs/reference/l2-wisdom-protocol.md §2 (verbatim questions and
+# interviewer notes). These are original Kodama interview questions, not
+# third-party licensed instrument text — no licensing constraint applies.
+id: letters-never-sent
+name: "Letters never sent"
+sequence: 5
+questions:
+  - id: 37
+    text: "Dictate the letter to the person you hurt most and never made it right with. Take the whole silence you need before you begin."
+    interviewer_note: "Apex disclosure item; placed after the relational map has opened the ground. Interviewer does not name a recipient — the choice of addressee is half the data."
+  - id: 38
+    text: "A letter to yourself on the morning of your greatest triumph. It may contain only one warning. Which one?"
+    interviewer_note: "Self-addressed wisdom under constraint; the single-warning limit forces prioritization the way open reflection never does."
+  - id: 39
+    text: "A letter to be opened by a descendant in one hundred years, one page long. What must survive you by a century?"
+    interviewer_note: "Century-scale legacy compression; directly harvests the transmission payload Kodama exists to carry."
+  - id: 40
+    text: "The letter that answers the question a child in your family never dared ask you aloud."
+    interviewer_note: "Donor names both the unasked question and its answer — double elicitation; reaches the family's silence, not just his own."
+  - id: 41
+    text: "A letter to the collaborator or adversary where the road forked — saying the thing that was true then and unsayable then."
+    interviewer_note: "Professional intimacy and rivalry in full voice (Bohr, Hilbert, Marić — donor's choice); the 'true then, unsayable then' frame licenses candor without rewriting history."

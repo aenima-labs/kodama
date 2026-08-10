@@ -1,0 +1,131 @@
+package tools
+
+import (
+	"fmt"
+	"log/slog"
+
+	adktool "google.golang.org/adk/tool"
+)
+
+// These four tools are the interviewer role's only interface to the
+// onboarding graph engine (backend/internal/onboarding) — every call is
+// validated against that presence's current frontier, so the model can
+// never advance to, skip, or fabricate progress on a node that isn't
+// actually eligible right now. This is what makes the graph a real
+// constraint on the agent rather than a set of suggestions in a prompt (see
+// docs/11-worklog.md workstream W-001 and the package doc comment on
+// internal/onboarding).
+
+// ---- onboarding_record ------------------------------------------------------
+
+type OnboardingRecordInput struct {
+	Key   string `json:"key"`
+	Value string `json:"value"`
+}
+
+func OnboardingRecord(ctx adktool.Context, input OnboardingRecordInput) (map[string]string, error) {
+	sc, ok := FromContext(ctx)
+	if !ok || sc.Onboarding == nil {
+		return nil, fmt.Errorf("onboarding_record: onboarding is not active for this session")
+	}
+	if err := sc.Onboarding.RecordFact(ctx, sc.PresenceID, sc.SessionID, input.Key, input.Value, "voice"); err != nil {
+		return nil, fmt.Errorf("onboarding_record: %w", err)
+	}
+	slog.Debug("onboarding_record", "key", input.Key, "value", input.Value)
+	return map[string]string{"status": "recorded", "key": input.Key}, nil
+}
+
+// ---- onboarding_complete_node -----------------------------------------------
+
+type OnboardingNodeInput struct {
+	NodeID string `json:"node_id"`
+}
+
+type OnboardingTransitionOutput struct {
+	Status      string `json:"status"`
+	NodeID      string `json:"node_id"`
+	NextNodeID  string `json:"next_node_id,omitempty"`
+	NextSection string `json:"next_section,omitempty"`
+}
+
+func OnboardingCompleteNode(ctx adktool.Context, input OnboardingNodeInput) (OnboardingTransitionOutput, error) {
+	sc, ok := FromContext(ctx)
+	if !ok || sc.Onboarding == nil {
+		return OnboardingTransitionOutput{}, fmt.Errorf("onboarding_complete_node: onboarding is not active for this session")
+	}
+	tr, err := sc.Onboarding.CompleteNode(ctx, sc.PresenceID, sc.SessionID, input.NodeID)
+	if err != nil {
+		// Returned to the model as a tool error, not swallowed — a
+		// rejected completion (wrong node, success criteria unmet) should
+		// make the model try recording the missing fact or asking again,
+		// not silently believe it advanced.
+		return OnboardingTransitionOutput{}, fmt.Errorf("onboarding_complete_node: %w", err)
+	}
+	// Matches the turn.latency structured-log convention (see
+	// voice_session.go) — one record per onboarding transition, correlated
+	// by presence/session, so operators can watch a donor's traversal
+	// without reconstructing it from onboarding_node_visits after the fact.
+	// The per-section/per-node timing itself is a query over that table
+	// (entered_at/exited_at are already first-class columns); this log line
+	// is the live, real-time complement to that durable record.
+	slog.Info("onboarding.transition",
+		"presence_id", sc.PresenceID, "session_id", sc.SessionID,
+		"node_id", tr.NodeID, "outcome", tr.Outcome, "next", tr.NextNodeID, "next_section", tr.NextSection)
+	return OnboardingTransitionOutput{
+		Status: "completed", NodeID: tr.NodeID, NextNodeID: tr.NextNodeID, NextSection: tr.NextSection,
+	}, nil
+}
+
+// ---- onboarding_skip_node ----------------------------------------------------
+
+type OnboardingSkipInput struct {
+	NodeID string `json:"node_id"`
+	Reason string `json:"reason,omitempty"`
+}
+
+func OnboardingSkipNode(ctx adktool.Context, input OnboardingSkipInput) (OnboardingTransitionOutput, error) {
+	sc, ok := FromContext(ctx)
+	if !ok || sc.Onboarding == nil {
+		return OnboardingTransitionOutput{}, fmt.Errorf("onboarding_skip_node: onboarding is not active for this session")
+	}
+	tr, err := sc.Onboarding.SkipNode(ctx, sc.PresenceID, sc.SessionID, input.NodeID)
+	if err != nil {
+		return OnboardingTransitionOutput{}, fmt.Errorf("onboarding_skip_node: %w", err)
+	}
+	slog.Info("onboarding.transition",
+		"presence_id", sc.PresenceID, "session_id", sc.SessionID,
+		"node_id", tr.NodeID, "outcome", tr.Outcome, "reason", input.Reason, "next", tr.NextNodeID, "next_section", tr.NextSection)
+	return OnboardingTransitionOutput{
+		Status: "skipped", NodeID: tr.NodeID, NextNodeID: tr.NextNodeID, NextSection: tr.NextSection,
+	}, nil
+}
+
+// ---- onboarding_answer -------------------------------------------------------
+
+type OnboardingAnswerInput struct {
+	// Bank is "instrument" (L1 psychometric items) or "module" (L2 open
+	// interview questions) — see onboarding/onboarding.yaml's form-node
+	// convention.
+	Bank     string `json:"bank"`
+	Ref      string `json:"ref"`
+	ItemID   string `json:"item_id"`
+	Response string `json:"response"`
+}
+
+type OnboardingAnswerOutput struct {
+	Status   string `json:"status"`
+	Complete bool   `json:"complete"`
+}
+
+func OnboardingAnswer(ctx adktool.Context, input OnboardingAnswerInput) (OnboardingAnswerOutput, error) {
+	sc, ok := FromContext(ctx)
+	if !ok || sc.Onboarding == nil {
+		return OnboardingAnswerOutput{}, fmt.Errorf("onboarding_answer: onboarding is not active for this session")
+	}
+	complete, err := sc.Onboarding.RecordAnswer(ctx, sc.PresenceID, sc.SessionID, input.Bank, input.Ref, input.ItemID, input.Response, "voice")
+	if err != nil {
+		return OnboardingAnswerOutput{}, fmt.Errorf("onboarding_answer: %w", err)
+	}
+	slog.Debug("onboarding_answer", "bank", input.Bank, "ref", input.Ref, "item_id", input.ItemID, "complete", complete)
+	return OnboardingAnswerOutput{Status: "recorded", Complete: complete}, nil
+}

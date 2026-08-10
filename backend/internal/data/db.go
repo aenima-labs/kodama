@@ -68,7 +68,10 @@ func OpenSQLite(path string) (*DB, error) {
 // first; a fresh database already has the column via schema.sql, so this
 // is a no-op for it.
 func migrateAddColumns(db *sql.DB) error {
-	return addColumnIfMissing(db, "sessions", "maintained_at", "INTEGER")
+	if err := addColumnIfMissing(db, "sessions", "maintained_at", "INTEGER"); err != nil {
+		return err
+	}
+	return addColumnIfMissing(db, "presences", "settings", "TEXT NOT NULL DEFAULT ''")
 }
 
 func addColumnIfMissing(db *sql.DB, table, column, sqlType string) error {

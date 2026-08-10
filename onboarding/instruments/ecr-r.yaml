@@ -1,0 +1,159 @@
+# Experiences in Close Relationships—Revised (ECR-R), close-others adaptation —
+# relational-stance instrument. Items 1–18 score Attachment Anxiety, 19–36 score
+# Attachment Avoidance.
+#
+# Source: docs/reference/l1-instrument-overview.md §2.4; item text reproduced
+# verbatim from Fraley, Waller & Brennan (2000), with "partner" generalized to
+# "people close to me" per the close-others adaptation (see
+# docs/reference/l1-test-avatar-albert.md §5 method note).
+id: ecr-r
+name: "ECR-R (close-others adaptation)"
+dimension: relational
+provenance: "Fraley, Waller & Brennan (2000)."
+scale: { min: 1, max: 7, labels: ["strongly disagree", "strongly agree"] }
+text_source: literature
+items:
+  - id: 1
+    dimension: anxiety
+    reverse_scored: false
+    text: "I'm afraid that I will lose the love of people close to me."
+  - id: 2
+    dimension: anxiety
+    reverse_scored: false
+    text: "I often worry that people close to me will not want to stay with me."
+  - id: 3
+    dimension: anxiety
+    reverse_scored: false
+    text: "I often worry that people close to me don't really love me."
+  - id: 4
+    dimension: anxiety
+    reverse_scored: false
+    text: "I worry that people close to me won't care about me as much as I care about them."
+  - id: 5
+    dimension: anxiety
+    reverse_scored: false
+    text: "I often wish that close others' feelings for me were as strong as my feelings for them."
+  - id: 6
+    dimension: anxiety
+    reverse_scored: false
+    text: "I worry a lot about my close relationships."
+  - id: 7
+    dimension: anxiety
+    reverse_scored: false
+    text: "When people close to me are out of sight, I worry that they might become interested in someone else."
+  - id: 8
+    dimension: anxiety
+    reverse_scored: false
+    text: "When I show my feelings for people close to me, I'm afraid they will not feel the same about me."
+  - id: 9
+    dimension: anxiety
+    reverse_scored: true
+    text: "I rarely worry about people close to me leaving me."
+  - id: 10
+    dimension: anxiety
+    reverse_scored: false
+    text: "People close to me make me doubt myself."
+  - id: 11
+    dimension: anxiety
+    reverse_scored: true
+    text: "I do not often worry about being abandoned."
+  - id: 12
+    dimension: anxiety
+    reverse_scored: false
+    text: "I find that people close to me don't want to get as close as I would like."
+  - id: 13
+    dimension: anxiety
+    reverse_scored: false
+    text: "Sometimes people close to me change their feelings about me for no apparent reason."
+  - id: 14
+    dimension: anxiety
+    reverse_scored: false
+    text: "My desire to be very close sometimes scares people away."
+  - id: 15
+    dimension: anxiety
+    reverse_scored: false
+    text: "I'm afraid that once someone close gets to know me, he or she won't like who I really am."
+  - id: 16
+    dimension: anxiety
+    reverse_scored: false
+    text: "It makes me mad that I don't get the affection and support I need from people close to me."
+  - id: 17
+    dimension: anxiety
+    reverse_scored: false
+    text: "I worry that I won't measure up to other people."
+  - id: 18
+    dimension: anxiety
+    reverse_scored: false
+    text: "People close to me only seem to notice me when I'm angry."
+  - id: 19
+    dimension: avoidance
+    reverse_scored: false
+    text: "I prefer not to show people close to me how I feel deep down."
+  - id: 20
+    dimension: avoidance
+    reverse_scored: true
+    text: "I feel comfortable sharing my private thoughts and feelings with people close to me."
+  - id: 21
+    dimension: avoidance
+    reverse_scored: false
+    text: "I find it difficult to allow myself to depend on people close to me."
+  - id: 22
+    dimension: avoidance
+    reverse_scored: true
+    text: "I am very comfortable being close to people."
+  - id: 23
+    dimension: avoidance
+    reverse_scored: false
+    text: "I don't feel comfortable opening up to people close to me."
+  - id: 24
+    dimension: avoidance
+    reverse_scored: false
+    text: "I prefer not to be too close to people."
+  - id: 25
+    dimension: avoidance
+    reverse_scored: false
+    text: "I get uncomfortable when someone wants to be very close to me."
+  - id: 26
+    dimension: avoidance
+    reverse_scored: true
+    text: "I find it relatively easy to get close to people."
+  - id: 27
+    dimension: avoidance
+    reverse_scored: true
+    text: "It's not difficult for me to get close to people."
+  - id: 28
+    dimension: avoidance
+    reverse_scored: true
+    text: "I usually discuss my problems and concerns with people close to me."
+  - id: 29
+    dimension: avoidance
+    reverse_scored: true
+    text: "It helps to turn to people close to me in times of need."
+  - id: 30
+    dimension: avoidance
+    reverse_scored: true
+    text: "I tell people close to me just about everything."
+  - id: 31
+    dimension: avoidance
+    reverse_scored: true
+    text: "I talk things over with people close to me."
+  - id: 32
+    dimension: avoidance
+    reverse_scored: false
+    text: "I am nervous when people get too close to me."
+  - id: 33
+    dimension: avoidance
+    reverse_scored: true
+    text: "I feel comfortable depending on people close to me."
+  - id: 34
+    dimension: avoidance
+    reverse_scored: true
+    text: "I find it easy to depend on people close to me."
+  - id: 35
+    dimension: avoidance
+    reverse_scored: true
+    text: "It's easy for me to be affectionate with people close to me."
+  - id: 36
+    dimension: avoidance
+    reverse_scored: true
+    text: "People close to me really understand me and my needs."

@@ -104,7 +104,7 @@ class _DebugDrawerContent extends StatelessWidget {
               title: const Text('Model settings'),
               subtitle: Text(
                 modelSettingsAvailable
-                    ? 'STT / reasoning / TTS overrides'
+                    ? 'Profile-wide STT / reasoning / TTS / thinker settings'
                     : 'Connect once to see what the backend supports',
               ),
               trailing: modelSettingsAvailable ? const Icon(Icons.chevron_right) : null,
@@ -118,6 +118,11 @@ class _DebugDrawerContent extends StatelessWidget {
                             optionsService: ModelOptionsService(
                               baseUrl: modelOptionsBaseUrl!,
                               bearerToken: modelOptionsBearerToken,
+                            ),
+                            settingsService: ProfileSettingsService(
+                              baseUrl: modelOptionsBaseUrl!,
+                              bearerToken: modelOptionsBearerToken,
+                              presenceSlug: presenceSlug,
                             ),
                           ),
                         ),

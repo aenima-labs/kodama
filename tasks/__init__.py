@@ -15,15 +15,19 @@ Run from the repo root:
     uv run inv backend.test           # alias: Go tests only (use test.go instead)
     uv run inv listener.run --device=macos   # listener app
     uv run inv donor.run    --device=macos   # donor app
+    uv run inv brand.marks                   # regenerate donor/listener icons & marks
     uv run inv wiki.bootstrap --donor=donor-elias
     uv run inv wiki.maintain --session=<uuid>
     uv run inv llm.pull --model=gemma3:4b
     uv run inv llm.bench
+    uv run inv onboarding.validate           # validate the donor onboarding graph
+    uv run inv onboarding.graph              # render it as a mermaid diagram
 """
 
 from invoke import Collection
 
 from tasks import backend as backend_mod
+from tasks import brand as brand_mod
 from tasks import corpus as corpus_mod
 from tasks import deploy as deploy_mod
 from tasks import dev as dev_mod
@@ -31,6 +35,7 @@ from tasks import donor as donor_mod
 from tasks import infra as infra_mod
 from tasks import listener as listener_mod
 from tasks import llm as llm_mod
+from tasks import onboarding as onboarding_mod
 from tasks import queue as queue_mod
 from tasks import test as test_mod
 from tasks import wiki as wiki_mod
@@ -38,12 +43,14 @@ from tasks import wiki as wiki_mod
 ns = Collection()
 ns.add_collection(Collection.from_module(dev_mod), name="dev")
 ns.add_collection(Collection.from_module(backend_mod), name="backend")
+ns.add_collection(Collection.from_module(brand_mod), name="brand")
 ns.add_collection(Collection.from_module(listener_mod), name="listener")
 ns.add_collection(Collection.from_module(donor_mod), name="donor")
 ns.add_collection(Collection.from_module(infra_mod), name="infra")
 ns.add_collection(Collection.from_module(corpus_mod), name="corpus")
 ns.add_collection(Collection.from_module(llm_mod), name="llm")
 ns.add_collection(Collection.from_module(wiki_mod), name="wiki")
+ns.add_collection(Collection.from_module(onboarding_mod), name="onboarding")
 ns.add_collection(Collection.from_module(queue_mod), name="queue")
 ns.add_collection(Collection.from_module(test_mod), name="test")
 ns.add_collection(Collection.from_module(deploy_mod), name="deploy")

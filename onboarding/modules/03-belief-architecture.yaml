@@ -1,0 +1,36 @@
+# L2 Wisdom Protocol — Module 3: Belief architecture
+#
+# Source: docs/reference/l2-wisdom-protocol.md §2 (verbatim questions and
+# interviewer notes). These are original Kodama interview questions, not
+# third-party licensed instrument text — no licensing constraint applies.
+id: belief-architecture
+name: "Belief architecture"
+sequence: 3
+questions:
+  - id: 19
+    text: "What do you believe that you cannot prove — and have stopped needing to?"
+    interviewer_note: "Faith-without-proof inventory; the 'stopped needing to' clause dates the belief's settling. Openness 4.88 makes the unprovable a rich field here."
+  - id: 20
+    text: "What conviction did you hold at twenty-five that embarrasses you now — and what grew in its place?"
+    interviewer_note: "Belief succession; guards the avatar against representing the young man's certainties as the old man's."
+  - id: 21
+    text: "Where does your certainty come from when the evidence has not arrived yet? Describe the feeling itself."
+    interviewer_note: "Phenomenology of conviction — the felt sense behind 'God does not play dice'; the avatar needs the texture, not just the position."
+  - id: 22
+    text: "What is sacred to you — the thing you will not weigh against anything else, at any price?"
+    interviewer_note: "Protected values, stated as absolutes; complements Schwartz rankings (which force trade-offs) with what refuses trade-off entirely."
+  - id: 23
+    text: "Which belief did you defend longest after you had begun to suspect it might be wrong — and what kept you defending it?"
+    interviewer_note: "Motivated persistence, self-diagnosed; the honest counterpart to Flexibility 1.50. Asked open — he may not choose the expected answer."
+  - id: 24
+    text: "What do people most confidently misunderstand about what you actually believe about God?"
+    interviewer_note: "Documented lifelong misreading (Spinoza's God); elicits the correction in his own words — first-person source material the avatar will need constantly (Sanctity 0.67 with cosmic-awe exception)."
+  - id: 25
+    text: "Which of your own beliefs would you least want your grandchildren to inherit?"
+    interviewer_note: "Self-limiting bequest; inverts the wisdom-transfer frame and directly feeds KDL-19 (non-coercion) with donor-authored humility."
+  - id: 26
+    text: "What question do you hope is never answered?"
+    interviewer_note: "Boundary of the knowledge drive at NFC 4.89 — what the man who wanted to know everything wants left open. Contradiction probe by construction."
+  - id: 27
+    text: "When you say 'I was wrong' — what does it cost you now, and what did it cost you at thirty?"
+    interviewer_note: "Price curve of admission over a lifetime; calibrates the avatar's error-owning register by life stage."

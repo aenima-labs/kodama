@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/internal/onboarding"
 	adktool "google.golang.org/adk/tool"
 )
 
@@ -23,11 +24,20 @@ type sessionContextKey struct{}
 type SessionContext struct {
 	PresenceID string
 	ListenerID string
+	// SessionID identifies the current voice session — needed by the
+	// onboarding tools (see onboarding.go) to attribute recorded facts and
+	// responses to the session that produced them.
+	SessionID string
 	Embedder   interface {
 		EmbedText(ctx context.Context, text string) ([]float32, error)
 	}
 	Conversations data.ConversationStore
 	WikiPages     data.WikiPageStore
+
+	// Onboarding is nil for sessions/roles that don't drive the onboarding
+	// graph (only the donor/interviewer role does today). Tool handlers and
+	// context contributions must check for nil before use.
+	Onboarding *onboarding.Engine
 }
 
 // WithSessionContext attaches a SessionContext to a context.

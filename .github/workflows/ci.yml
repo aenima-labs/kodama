@@ -38,6 +38,7 @@ jobs:
           filters: |
             backend:
               - 'backend/**'
+              - 'onboarding/**'
               - '.github/workflows/ci.yml'
             flutter:
               - 'apps/**'
@@ -81,6 +82,10 @@ jobs:
       - name: Go unit tests (race detector, short flag)
         working-directory: backend
         run: go test -tags sqlite_fts5 -short -race -timeout 120s -count=1 ./...
+
+      - name: Onboarding graph validate
+        working-directory: backend
+        run: go run ./cmd/onboarding-tool validate --root=../onboarding
 
   # ---- Flutter ---------------------------------------------------------------
 
