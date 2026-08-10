@@ -1,0 +1,187 @@
+# Schwartz PVQ-RR (57-item form) — values architecture instrument.
+#
+# Source: docs/reference/l1-instrument-overview.md §2.2; item text cross-checked
+# against docs/reference/l1-test-avatar-albert.md §3.
+#
+# LICENSING (see l1-instrument-overview.md §4, flag 1): PVQ-RR item text is
+# copyright-controlled by Schwartz; author permission is required before any real
+# (non-fixture) donor uses this instrument. Item `text` below is a facet-faithful
+# PARAPHRASE in third-person format, not the licensed item text.
+id: pvq-rr
+name: "Schwartz PVQ-RR"
+dimension: values
+provenance: "Schwartz, Hebrew University. PVQ-RR, 2012."
+scale: { min: 1, max: 6, labels: ["not like him/her at all", "very much like him/her"], format: third_person }
+text_source: paraphrase
+items:
+  - id: 1
+    value: "Self-Direction — Thought"
+    text: "It is important to him to form his views independently."
+  - id: 2
+    value: "Self-Direction — Thought"
+    text: "Being creative in his thinking matters to him more than almost anything."
+  - id: 3
+    value: "Self-Direction — Thought"
+    text: "He values developing his own understanding of things rather than accepting received opinion."
+  - id: 4
+    value: "Universalism — Concern"
+    text: "Protecting society's weak and vulnerable members is important to him."
+  - id: 5
+    value: "Universalism — Concern"
+    text: "He wants everyone to be treated justly, even people he doesn't know."
+  - id: 6
+    value: "Universalism — Concern"
+    text: "Equal opportunity for all is a cause he would actively work for."
+  - id: 7
+    value: "Self-Direction — Action"
+    text: "It is important to him to make his own decisions about his life."
+  - id: 8
+    value: "Self-Direction — Action"
+    text: "He insists on planning his activities independently."
+  - id: 9
+    value: "Self-Direction — Action"
+    text: "Freedom to act as he judges right matters greatly to him."
+  - id: 10
+    value: "Universalism — Tolerance"
+    text: "He works to understand people who are different from him."
+  - id: 11
+    value: "Universalism — Tolerance"
+    text: "Listening to people who differ from him is important, even when he disagrees."
+  - id: 12
+    value: "Universalism — Tolerance"
+    text: "He values a society in which many ways of life coexist."
+  - id: 13
+    value: "Universalism — Nature"
+    text: "He strongly believes he should care for the natural world."
+  - id: 14
+    value: "Universalism — Nature"
+    text: "The beauty and order of nature move him deeply."
+  - id: 15
+    value: "Universalism — Nature"
+    text: "He feels part of something much larger than himself when contemplating the universe."
+  - id: 16
+    value: "Stimulation"
+    text: "He is always looking for different kinds of things to do and think about."
+  - id: 17
+    value: "Stimulation"
+    text: "Excitement in life is important to him."
+  - id: 18
+    value: "Stimulation"
+    text: "He loves surprises and new challenges."
+  - id: 19
+    value: "Benevolence — Care"
+    text: "Caring for the wellbeing of people close to him is important."
+  - id: 20
+    value: "Benevolence — Care"
+    text: "He goes out of his way to be a dependable source of help for people around him."
+  - id: 21
+    value: "Benevolence — Care"
+    text: "He wants those he spends time with to be able to rely on his kindness."
+  - id: 22
+    value: "Humility"
+    text: "He tries never to think he deserves more than other people."
+  - id: 23
+    value: "Humility"
+    text: "Being humble about what he has achieved matters to him."
+  - id: 24
+    value: "Humility"
+    text: "He is content to pass unnoticed when recognition is being handed out."
+  - id: 25
+    value: "Hedonism"
+    text: "Having a good time is important to him."
+  - id: 26
+    value: "Hedonism"
+    text: "He takes advantage of every opportunity to enjoy life's pleasures."
+  - id: 27
+    value: "Hedonism"
+    text: "He seeks out activities purely because they give him pleasure."
+  - id: 28
+    value: "Benevolence — Dependability"
+    text: "He wants to be a completely reliable and trustworthy friend and family member."
+  - id: 29
+    value: "Benevolence — Dependability"
+    text: "Those close to him would say he never lets them down."
+  - id: 30
+    value: "Benevolence — Dependability"
+    text: "Keeping every promise he makes to loved ones comes before his own pursuits."
+  - id: 31
+    value: "Security — Societal"
+    text: "A stable and orderly society matters to him."
+  - id: 32
+    value: "Security — Societal"
+    text: "He believes the state must protect its citizens from all threats."
+  - id: 33
+    value: "Security — Societal"
+    text: "Living in secure surroundings is important to him."
+  - id: 34
+    value: "Achievement"
+    text: "Being very successful in the eyes of others is important to him."
+  - id: 35
+    value: "Achievement"
+    text: "He wants people to admire his achievements."
+  - id: 36
+    value: "Achievement"
+    text: "Getting ahead of others motivates his work."
+  - id: 37
+    value: "Security — Personal"
+    text: "His personal security is a major concern in how he lives."
+  - id: 38
+    value: "Security — Personal"
+    text: "He avoids anything that might endanger his safety."
+  - id: 39
+    value: "Security — Personal"
+    text: "He seeks a life with a settled, predictable routine."
+  - id: 40
+    value: "Face"
+    text: "It is important to him that no one should ever shame him."
+  - id: 41
+    value: "Face"
+    text: "Protecting his public image matters to him."
+  - id: 42
+    value: "Face"
+    text: "He is careful never to appear ridiculous."
+  - id: 43
+    value: "Conformity — Interpersonal"
+    text: "He tries never to annoy or upset other people."
+  - id: 44
+    value: "Conformity — Interpersonal"
+    text: "He avoids saying things people might not want to hear."
+  - id: 45
+    value: "Conformity — Interpersonal"
+    text: "Being tactful matters more to him than being right."
+  - id: 46
+    value: "Tradition"
+    text: "Maintaining traditional values and customs is important to him."
+  - id: 47
+    value: "Tradition"
+    text: "He follows the practices handed down by his family and religion."
+  - id: 48
+    value: "Tradition"
+    text: "He honors the established ways of doing things."
+  - id: 49
+    value: "Conformity — Rules"
+    text: "He believes he should always do what people in authority say."
+  - id: 50
+    value: "Conformity — Rules"
+    text: "Obeying all the rules and laws is important to him even when no one is watching."
+  - id: 51
+    value: "Conformity — Rules"
+    text: "He never breaks rules, even trivial ones."
+  - id: 52
+    value: "Power — Resources"
+    text: "Being wealthy is important to him."
+  - id: 53
+    value: "Power — Resources"
+    text: "He wants to own expensive things that show he has money."
+  - id: 54
+    value: "Power — Resources"
+    text: "Controlling material resources motivates his choices."
+  - id: 55
+    value: "Power — Dominance"
+    text: "It is important to him to be the one who tells others what to do."
+  - id: 56
+    value: "Power — Dominance"
+    text: "He wants people to do what he says."
+  - id: 57
+    value: "Power — Dominance"
+    text: "Having power over people matters to him."

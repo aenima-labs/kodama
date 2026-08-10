@@ -1,0 +1,149 @@
+# Questionnaire section — the L1 persona-calibration instruments, sequenced
+# into three sessions per docs/reference/l1-instrument-overview.md §3
+# ("Recommended sequencing"): least-intrusive instrument first while
+# motivation is highest, values+morals paired conceptually, and the most
+# state-sensitive/intimate instrument (ECR-R) last once trust is established.
+# CRT-2 is placed first in session 3 while the donor is fresh, since it is a
+# short performance test (see the same source, "ordering principles").
+#
+# `form` nodes delegate item-by-item administration to the onboarding engine's
+# instrument runner (backend/internal/onboarding) rather than scripting
+# individual items here — the item bank lives in onboarding/instruments/*.yaml.
+# The engine marks `instrument.<ref>.complete` automatically once every item
+# in that instrument has a recorded response (voice or form UI — see
+# questionnaire_responses in schema.sql), which is what `success` below
+# checks; no explicit `records` are needed on a `form` node.
+id: questionnaire
+entry: l1_session_1_intro
+nodes:
+  - id: l1_session_1_intro
+    type: say
+    goal: >
+      Introduce the first self-portrait session: explain it's a set of
+      straightforward statements to react to, roughly forty minutes, and
+      that they can pause and resume anytime.
+    skippable: true
+    next:
+      - to: hexaco_form
+
+  - id: hexaco_form
+    type: form
+    bank: instrument
+    ref: hexaco-pi-r
+    goal: >
+      Administer the HEXACO-PI-R items conversationally, one at a time, in
+      the donor's own words if they prefer to react rather than recite a
+      number — capture the closest matching scale point either way.
+    success: { fact: instrument.hexaco-pi-r.complete, op: is_set }
+    next:
+      - to: l1_session_1_complete
+
+  - id: l1_session_1_complete
+    type: checkpoint
+    goal: Thank the donor and note that the first session is complete.
+    success: { fact: instrument.hexaco-pi-r.complete, op: is_set }
+    next:
+      - to: l1_session_2_intro
+
+  - id: l1_session_2_intro
+    type: say
+    goal: >
+      Introduce the second session: values and how the donor thinks about
+      right and wrong, roughly forty minutes.
+    skippable: true
+    next:
+      - to: pvq_form
+
+  - id: pvq_form
+    type: form
+    bank: instrument
+    ref: pvq-rr
+    goal: >
+      Administer the PVQ-RR items — each describes a hypothetical person;
+      ask how much that person is like the donor.
+    success: { fact: instrument.pvq-rr.complete, op: is_set }
+    next:
+      - to: mfq_form
+
+  - id: mfq_form
+    type: form
+    bank: instrument
+    ref: mfq-30
+    goal: >
+      Administer the MFQ-30 items. This instrument's results are
+      internal-only — never characterise this as "your moral profile" back
+      to the donor; frame it simply as more self-portrait questions.
+    success: { fact: instrument.mfq-30.complete, op: is_set }
+    next:
+      - to: l1_session_2_complete
+
+  - id: l1_session_2_complete
+    type: checkpoint
+    goal: Thank the donor and note that the second session is complete.
+    success: { fact: instrument.mfq-30.complete, op: is_set }
+    next:
+      - to: l1_session_3_intro
+
+  - id: l1_session_3_intro
+    type: say
+    goal: >
+      Introduce the third and final self-portrait session: a couple of
+      quick thinking puzzles first, then some questions about relationships,
+      roughly forty minutes, ending with a short reflective debrief.
+    skippable: true
+    next:
+      - to: crt_form
+
+  - id: crt_form
+    type: form
+    bank: instrument
+    ref: crt-2
+    goal: >
+      Administer the four CRT-2 puzzles while the donor is fresh. Accept
+      their first answer; do not hint or re-ask if they self-correct
+      unprompted, just record what they actually said.
+    success: { fact: instrument.crt-2.complete, op: is_set }
+    next:
+      - to: nfc_form
+
+  - id: nfc_form
+    type: form
+    bank: instrument
+    ref: nfc-18
+    goal: Administer the NFC-18 items.
+    success: { fact: instrument.nfc-18.complete, op: is_set }
+    next:
+      - to: ecrr_form
+
+  - id: ecrr_form
+    type: form
+    bank: instrument
+    ref: ecr-r
+    goal: >
+      Administer the ECR-R items last, once rapport is established — this is
+      the most intimate instrument in the battery. Use the close-others
+      framing ("people close to me") throughout, not a named partner.
+    success: { fact: instrument.ecr-r.complete, op: is_set }
+    next:
+      - to: l1_debrief
+
+  - id: l1_debrief
+    type: say
+    goal: >
+      Close the self-portrait sessions on a reflective, non-evaluative note
+      — thank the donor, and let them know the next conversations will be
+      about their actual life story rather than more questions like these.
+    records: [questionnaire.debrief_given]
+    success: { fact: questionnaire.debrief_given, op: is_set }
+    next:
+      - to: questionnaire_complete
+
+  - id: questionnaire_complete
+    type: checkpoint
+    goal: >
+      Questionnaire section complete. The engine advances to the interview
+      section's entry node.
+    # Auto-set on completion (see onboarding.yaml's note on this fact) — not
+    # gated on anything the agent records itself.
+    success: { fact: questionnaire.complete, op: is_set }
+    next: []

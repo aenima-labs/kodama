@@ -15,6 +15,7 @@ import (
 	"github.com/aenimalabs/kodama/internal/harness"
 	kodamalivekit "github.com/aenimalabs/kodama/internal/livekit"
 	"github.com/aenimalabs/kodama/internal/model/provider"
+	"github.com/aenimalabs/kodama/internal/onboarding"
 	"github.com/aenimalabs/kodama/internal/wiki"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
@@ -31,12 +32,32 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, js
 
 	wikiRoot := config.WikiRoot()
 
+	// The onboarding graph definitions (kodama/onboarding/) are loaded from
+	// the filesystem, not go:embed — see onboarding.DefaultRoot's doc
+	// comment for why. A definition failing to load or validate is a
+	// deploy-blocking config error, same severity as a bad STT/TTS/LLM
+	// provider config below, so it fails worker startup rather than
+	// degrading silently into "onboarding just never runs."
+	onboardingRoot := onboarding.DefaultRoot()
+	onboardingDef, err := onboarding.Load(onboardingRoot)
+	if err != nil {
+		return fmt.Errorf("agent: load onboarding definitions from %q: %w", onboardingRoot, err)
+	}
+	if err := onboarding.Validate(onboardingDef); err != nil {
+		return fmt.Errorf("agent: onboarding definitions failed validation: %w", err)
+	}
+	onboardingEngine := onboarding.NewEngine(onboardingDef,
+		data.NewOnboardingStateRepo(db), data.NewOnboardingStackRepo(db),
+		data.NewOnboardingFactRepo(db), data.NewOnboardingVisitRepo(db), data.NewOnboardingResponseRepo(db))
+
 	slog.Info("agent worker starting",
 		"livekit", cfg.LK.URL,
 		"stt_provider", cfg.Models.STTProvider,
 		"tts_provider", cfg.Models.TTSProvider,
 		"llm_provider", cfg.Models.LLMProvider,
 		"wiki_root", wikiRoot,
+		"onboarding_root", onboardingRoot,
+		"onboarding_version", onboardingDef.Version,
 	)
 
 	sessionHandler, err := harness.NewSessionHandler(ctx, harness.Deps{
@@ -48,6 +69,7 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, js
 		WikiLog:       wikiLogRepo,
 		Presences:     presenceRepo,
 		Embedder:      embedder,
+		Onboarding:    onboardingEngine,
 	})
 	if err != nil {
 		return err

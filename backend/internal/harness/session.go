@@ -14,6 +14,7 @@ import (
 	"github.com/aenimalabs/kodama/internal/harness/tools"
 	ollamamodel "github.com/aenimalabs/kodama/internal/model/ollama"
 	"github.com/aenimalabs/kodama/internal/model/provider"
+	"github.com/aenimalabs/kodama/internal/onboarding"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 
@@ -42,6 +43,11 @@ type Deps struct {
 	WikiLog       data.WikiLogStore
 	Presences     data.PresenceStore
 	Embedder      *ollamamodel.Embedder
+	// Onboarding is nil in deployments/tests that haven't wired the
+	// donor onboarding graph — SessionHandler and VoiceSession degrade
+	// gracefully (no onboarding tools, no onboarding context contribution)
+	// when it is nil, matching how Embedder already degrades.
+	Onboarding *onboarding.Engine
 }
 
 // runnerSet holds one built adk-go runner per Kodama role, all sharing the
@@ -76,6 +82,7 @@ type SessionHandler struct {
 	wikiLog       data.WikiLogStore
 	presences     data.PresenceStore
 	embedder      *ollamamodel.Embedder
+	onboarding    *onboarding.Engine
 }
 
 // sessionStartMsg is the NATS payload for a sessions.start message.
@@ -181,6 +188,57 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 		return nil, fmt.Errorf("building abstain tool: %w", err)
 	}
 
+	// --- Onboarding tools (interviewer/donor role only) ---
+	// See harness/tools/onboarding.go and the ONBOARDING STATE block
+	// injected by context_contributions.go — the model is told which node
+	// it may currently complete/skip/answer; these tools re-validate that
+	// against the live frontier server-side rather than trusting the
+	// prompt, so a confused or adversarial model call is rejected, not
+	// silently accepted.
+	onboardingRecordTool, err := functiontool.New(
+		functiontool.Config{
+			Name:        "onboarding_record",
+			Description: "Record a fact learned from the donor during onboarding (e.g. their preferred name, or consent). Use only fact keys mentioned in the ONBOARDING STATE briefing.",
+		},
+		tools.OnboardingRecord,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("building onboarding_record tool: %w", err)
+	}
+
+	onboardingCompleteTool, err := functiontool.New(
+		functiontool.Config{
+			Name:        "onboarding_complete_node",
+			Description: "Mark the current onboarding step complete once its goal has genuinely been covered in conversation. Only the step named in the ONBOARDING STATE briefing (or an on-request step you just answered) may be completed.",
+		},
+		tools.OnboardingCompleteNode,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("building onboarding_complete_node tool: %w", err)
+	}
+
+	onboardingSkipTool, err := functiontool.New(
+		functiontool.Config{
+			Name:        "onboarding_skip_node",
+			Description: "Skip the current onboarding step if the donor doesn't want to engage with it. Only allowed for steps marked skippable in the ONBOARDING STATE briefing.",
+		},
+		tools.OnboardingSkipNode,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("building onboarding_skip_node tool: %w", err)
+	}
+
+	onboardingAnswerTool, err := functiontool.New(
+		functiontool.Config{
+			Name:        "onboarding_answer",
+			Description: "Record the donor's answer to one questionnaire item or interview question during a form-type onboarding step. bank is \"instrument\" or \"module\"; ref and item_id come from the current step.",
+		},
+		tools.OnboardingAnswer,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("building onboarding_answer tool: %w", err)
+	}
+
 	// --- Interviewer role (donor) ---
 	// Kodama acts as a warm interviewer collecting the donor's story.
 	// Turns are automatically persisted to conversations — no write tools needed.
@@ -198,6 +256,7 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 		friendPrompt:      strings.TrimSpace(friendPromptFS),
 		interviewerTools: []adktool.Tool{
 			wikiSearchTool, wikiReadTool, wikiListTool,
+			onboardingRecordTool, onboardingCompleteTool, onboardingSkipTool, onboardingAnswerTool,
 		},
 		// --- Friend role (listener) ---
 		// Kodama acts as a warm friend who knew the person well.
@@ -212,6 +271,7 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 		wikiLog:       deps.WikiLog,
 		presences:     deps.Presences,
 		embedder:      deps.Embedder,
+		onboarding:    deps.Onboarding,
 	}
 
 	defaultRunners, err := h.buildRunnerSet(llm)
@@ -296,13 +356,15 @@ func (h *SessionHandler) RunnersForSettings(o provider.LLMSettings) (interviewer
 }
 
 // BuildSessionContext creates a SessionContext for a given session, for injection into tool calls.
-func (h *SessionHandler) BuildSessionContext(presenceID, listenerID string) tools.SessionContext {
+func (h *SessionHandler) BuildSessionContext(presenceID, listenerID, sessionID string) tools.SessionContext {
 	return tools.SessionContext{
 		PresenceID:    presenceID,
 		ListenerID:    listenerID,
+		SessionID:     sessionID,
 		Embedder:      h.embedder,
 		Conversations: h.conversations,
 		WikiPages:     h.wikiPages,
+		Onboarding:    h.onboarding,
 	}
 }
 

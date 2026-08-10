@@ -13,7 +13,7 @@ uv run inv brand.preview    # render side-by-side previews at launcher sizes
 from pathlib import Path
 
 from invoke import task
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from tasks._utils import header, info, success
 

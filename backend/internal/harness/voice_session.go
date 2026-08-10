@@ -175,12 +175,22 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 	// Build the session-start continuity brief once, before speaking. This
 	// is a handful of fast local DB/file reads (no LLM call), so it adds
 	// negligible latency ahead of the opening greeting.
-	sc := vs.deps.Handler.BuildSessionContext(vs.presenceID, vs.listenerID)
+	sc := vs.deps.Handler.BuildSessionContext(vs.presenceID, vs.listenerID, vs.sessionID)
 	donorName, err := vs.deps.Handler.PresenceDisplayName(ctx, vs.presenceID)
 	if err != nil {
 		slog.Warn("failed to resolve donor display name for brief", "err", err)
 	}
-	vs.brief = BuildSessionBrief(ctx, sc, vs.role, donorName)
+	if vs.role == "donor" && sc.Onboarding != nil {
+		if err := sc.Onboarding.Start(ctx, vs.presenceID, vs.sessionID); err != nil {
+			slog.Warn("failed to start/resume onboarding engine", "err", err)
+		}
+	}
+	// Context assembler: merges the session brief with the donor onboarding
+	// graph's current frontier (see context_contributions.go) — two
+	// contributions under one budget, rather than each hand-rolling its own
+	// injection point. The listener role gets an identical result to the
+	// old direct BuildSessionBrief call, since sc.Onboarding is nil there.
+	vs.brief = buildSessionStartContext(ctx, sc, vs.role, donorName)
 
 	// Speak first: synthesise an opening greeting before waiting for audio.
 	if err := vs.speakFirst(ctx, prov); err != nil {
@@ -313,7 +323,7 @@ func (vs *VoiceSession) runSyntheticTurn(ctx context.Context, prov *provenance.S
 	defer vs.publishAgentState("listening")
 	vs.publishAgentState("thinking")
 
-	sc := vs.deps.Handler.BuildSessionContext(vs.presenceID, vs.listenerID)
+	sc := vs.deps.Handler.BuildSessionContext(vs.presenceID, vs.listenerID, vs.sessionID)
 	runCtx, cancelRun := context.WithTimeout(ctx, runnerTimeout)
 	agentCtx := tools.WithSessionContext(runCtx, sc)
 	userContent := genai.NewContentFromText(syntheticInput, genai.RoleUser)
@@ -533,7 +543,7 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 	})
 
 	// 3. Inject session context so tools can access presence/listener/embedder
-	sc := vs.deps.Handler.BuildSessionContext(vs.presenceID, vs.listenerID)
+	sc := vs.deps.Handler.BuildSessionContext(vs.presenceID, vs.listenerID, vs.sessionID)
 
 	// 4. Agent — 60 s timeout; pick runner based on role
 	llmStart := time.Now()
@@ -545,7 +555,19 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 	// abandon a reply that's about to be moot anyway.
 	runCtx, checkInterrupted := vs.withSpeechCancel(runCtx)
 	agentCtx := tools.WithSessionContext(runCtx, sc)
-	userContent := genai.NewContentFromText(turnText, genai.RoleUser)
+	// Re-inject the onboarding frontier on every donor turn (unlike the
+	// session brief, which is only sent once at speak-first and then
+	// persists in the adk session's own history — onboarding state can
+	// change mid-session as the donor completes steps, so it can't rely on
+	// that same persistence). This prefixes the model's input, never the
+	// persisted transcript: turnText (saved above) is untouched.
+	promptText := turnText
+	if vs.role == "donor" {
+		if onbCtx := buildTurnOnboardingContext(ctx, sc); onbCtx != "" {
+			promptText = onbCtx + "\n\n" + turnText
+		}
+	}
+	userContent := genai.NewContentFromText(promptText, genai.RoleUser)
 	// Provenance enforcement only applies to the listener/friend role, which has
 	// wiki + cite tools. The donor/interviewer role has no tools and must speak freely.
 	enforceProvenance := vs.role != "donor"
@@ -696,6 +718,15 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 
 	// Publish metrics to the Flutter app so they appear in the activity log.
 	vs.publishMetrics(sttMs, llmTTFTMs, llmTotalMs, ttsMs, sendMs, totalMs)
+
+	// Let the donor app render live onboarding progress (a future status
+	// screen's data source) without polling a separate endpoint — this is
+	// the same "push it over the data channel we already have" pattern
+	// agent.metrics/agent.state use. Cheap: Frontier is a couple of indexed
+	// SQLite reads, no LLM call, same cost class as BuildSessionBrief.
+	if vs.role == "donor" && sc.Onboarding != nil {
+		vs.publishOnboardingProgress(ctx, sc)
+	}
 
 	return nil
 }
@@ -907,7 +938,7 @@ Reply with exactly one word: "respond" if the speech is directed at you or is a 
 
 Transcription: `
 
-	sc := vs.deps.Handler.BuildSessionContext(vs.presenceID, vs.listenerID)
+	sc := vs.deps.Handler.BuildSessionContext(vs.presenceID, vs.listenerID, vs.sessionID)
 	classifyCtx, cancel := context.WithTimeout(ctx, 8*time.Second) // fast timeout
 	agentCtx := tools.WithSessionContext(classifyCtx, sc)
 	defer cancel()
@@ -964,7 +995,7 @@ Reply with exactly one word: "complete" if the speaker's turn is finished, or "c
 
 Transcript so far: `
 
-	sc := vs.deps.Handler.BuildSessionContext(vs.presenceID, vs.listenerID)
+	sc := vs.deps.Handler.BuildSessionContext(vs.presenceID, vs.listenerID, vs.sessionID)
 	classifyCtx, cancel := context.WithTimeout(ctx, 8*time.Second) // fast timeout
 	agentCtx := tools.WithSessionContext(classifyCtx, sc)
 	defer cancel()
@@ -1022,6 +1053,33 @@ func (vs *VoiceSession) publishMetrics(sttMs, llmTTFTMs, llmTotalMs, ttsMs, send
 		"tts_ms":       ttsMs,
 		"send_ms":      sendMs,
 		"total_ms":     totalMs,
+	})
+}
+
+// publishOnboardingProgress emits an "onboarding.progress" data-channel
+// message with the donor's current section/node, for a future status
+// screen to render live without a separate polling endpoint. A Frontier
+// lookup failure degrades to a warning log, never to breaking the turn —
+// progress display is informational, not load-bearing.
+func (vs *VoiceSession) publishOnboardingProgress(ctx context.Context, sc tools.SessionContext) {
+	fr, _, ok, err := sc.Onboarding.Frontier(ctx, vs.presenceID)
+	if err != nil {
+		slog.Warn("onboarding progress: frontier lookup failed", "err", err)
+		return
+	}
+	if !ok {
+		vs.publishJSON(map[string]any{
+			"type":     "onboarding.progress",
+			"complete": true,
+		})
+		return
+	}
+	vs.publishJSON(map[string]any{
+		"type":     "onboarding.progress",
+		"complete": false,
+		"section":  fr.Section,
+		"node_id":  fr.Top.ID,
+		"goal":     fr.Top.Goal,
 	})
 }
 

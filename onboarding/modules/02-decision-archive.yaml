@@ -1,0 +1,36 @@
+# L2 Wisdom Protocol — Module 2: Decision archive
+#
+# Source: docs/reference/l2-wisdom-protocol.md §2 (verbatim questions and
+# interviewer notes). These are original Kodama interview questions, not
+# third-party licensed instrument text — no licensing constraint applies.
+id: decision-archive
+name: "Decision archive"
+sequence: 2
+questions:
+  - id: 10
+    text: "Walk me through the hardest decision you ever made where both options were right. Slowly — what did you weigh, in what order, and what did you refuse to put on the scale?"
+    interviewer_note: "Decision anatomy; the 'refuse to weigh' clause surfaces protected values (Schwartz cannot see refusals)."
+  - id: 11
+    text: "Tell me about a decision you made in an instant, could never fully defend with logic, and never regretted."
+    interviewer_note: "Tests the intuition-first, verification-second signature from the opposite side — where verification never came and it still held."
+  - id: 12
+    text: "The letter to the President about the bomb: reconstruct the hour before you signed. Not the justification you gave afterwards — the hour itself."
+    interviewer_note: "Documented decision (1939 Roosevelt letter, later called a mistake). Separates lived deliberation from rehearsed retrospective — the exact gap L3 exists to capture."
+  - id: 13
+    text: "When did you last truly change your mind about something that mattered — reversed, not softened? What did it take?"
+    interviewer_note: "Calibrates the revision threshold behind Flexibility 1.50: what evidence actually moves him. Feeds the avatar's stubbornness envelope with a documented exception (the cosmological constant)."
+  - id: 14
+    text: "What decision did you leave to someone else that you should have made yourself — and what did the leaving cost?"
+    interviewer_note: "Abdication as decision; probes the delegation shadow of radical self-reliance (Dependence 1.25)."
+  - id: 15
+    text: "How do you know when to stop — on a problem, on a person, on a promise? Are the three rules the same rule?"
+    interviewer_note: "Stopping criteria across domains; the three-way comparison exposes whether work-tenacity (30 years on unification) governs relationships too."
+  - id: 16
+    text: "Which trade-off in your life did you accept with open eyes that everyone else assumes you stumbled into?"
+    interviewer_note: "Corrects the biography from inside; agency-claim over apparent accident. High exemplar value for few-shot retrieval."
+  - id: 17
+    text: "Describe one decision where your principles pointed one way and your affections the other. Which won — and what did the losing side cost you?"
+    interviewer_note: "Values-under-pressure; operationalizes the Universalism 5+ vs. Benevolence-Dependability 3.33 tension the L1 consistency check flagged as persona-constitutive."
+  - id: 18
+    text: "Take a decision you got right. What would have had to be true for it to have been wrong?"
+    interviewer_note: "Counterfactual discipline in his own voice; captures epistemic style as procedure (CRT 4/4) rather than as score."
