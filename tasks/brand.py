@@ -41,7 +41,7 @@ K_ERODE_SUPERSAMPLE = 4
 K_ERODE_KERNEL = 27
 AE_TO_K_RATIO = 0.24  # Æ subscript height, relative to the K's cap height
 AE_WEIGHT = 500
-AE_GAP_FRACTION = 0.08  # gap between the K stem and Æ, relative to K width
+AE_GAP_FRACTION = 0.03  # gap between the K stem and Æ, relative to K width
 DONOR_WEIGHT = 500
 DONOR_WIDTH_RATIO = 1.0  # DONOR's tracked width, relative to the K's own width
 DONOR_GAP_FRACTION = 0.20  # gap between the K baseline and DONOR, relative to K cap height
@@ -186,11 +186,14 @@ def render_mark(
     k_x = (size - k_img.width) / 2
     k_y = (size - k_img.height) / 2
 
-    # Æ subscript: to the K's lower-right, resting on the K's baseline
-    # (the bottom of the K's own ink bbox, since it has no descender).
+    # Æ subscript: to the K's lower-right, dropped below the baseline like
+    # a proper subscript — its own vertical center sits on the K's
+    # baseline (the bottom of the K's own ink bbox, since it has no
+    # descender), rather than resting on top of it.
     ae_gap = k_img.width * AE_GAP_FRACTION
     ae_x = k_x + k_img.width + ae_gap
-    ae_y = k_y + k_img.height - ae_img.height
+    k_baseline = k_y + k_img.height
+    ae_y = k_baseline - ae_img.height / 2
 
     donor_img = None
     donor_x = donor_y = 0.0
