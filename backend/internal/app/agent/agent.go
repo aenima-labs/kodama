@@ -158,6 +158,9 @@ type sessionPayload struct {
 	PresenceSlug string `json:"presence_slug"`
 	ListenerID   string `json:"listener_id"`
 	Role         string `json:"role"`
+	// TextMode, when true, runs a text-only session (eval): no speak-first,
+	// idle nudge, or TTS — user turns arrive on the user.text data channel.
+	TextMode bool `json:"text_mode"`
 	// ModelSettings is the profile's fully-resolved settings — the API
 	// server has already merged the presence's persisted document with any
 	// per-request debug override (see api.go's POST /v1/sessions handler
@@ -231,7 +234,8 @@ func startVoiceSession(
 	// in flight" so a slow STT/LLM/TTS turn doesn't cause the VAD to silently
 	// drop the next utterance while the previous one is still being processed.
 	audioCh := make(chan []byte, 16)
-	cb, as := kodamalivekit.NewAgentCallback(audioCh, sessionVadCfg)
+	textCh := make(chan string, 8)
+	cb, as := kodamalivekit.NewAgentCallback(audioCh, textCh, sessionVadCfg)
 	origOnDisconnected := cb.OnDisconnected
 	cb.OnDisconnected = func() {
 		if origOnDisconnected != nil {
@@ -268,6 +272,7 @@ func startVoiceSession(
 		harness.VoiceSessionDeps{
 			Room:              room,
 			AudioCh:           audioCh,
+			TextCh:            textCh,
 			STT:               sttClient,
 			TTS:               ttsClient,
 			Handler:           handler,
@@ -277,6 +282,17 @@ func startVoiceSession(
 			AudioMute:         audioMute,
 		},
 	)
+	vs.SetTextMode(payload.TextMode)
+
+	// Re-publish session.ready when the eval/listener joins — the initial
+	// ready is often sent before any remote participant is in the room.
+	origOnParticipantConnected := cb.OnParticipantConnected
+	cb.OnParticipantConnected = func(rp *lksdk.RemoteParticipant) {
+		if origOnParticipantConnected != nil {
+			origOnParticipantConnected(rp)
+		}
+		vs.NotifyParticipantJoined(rp.Identity())
+	}
 
 	reg.register(payload.PresenceID, payload.SessionID, &liveSession{
 		vs:      vs,

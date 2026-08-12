@@ -79,8 +79,11 @@ services:
       KODAMA_HTTP__PORT: "8080"
       KODAMA_LOG__FORMAT: text
       KODAMA_LOG__LEVEL: debug
+      # Onboarding graphs live at repo-root/onboarding/ (not go:embed).
+      KODAMA_ONBOARDING_ROOT: /onboarding
     volumes:
       - ../config:/config:ro
+      - ../onboarding:/onboarding:ro
       - kodama_wikis:/wikis
       - kodama_data:/data         # SQLite DB file
       - kodama_nats:/data/nats  # JetStream file store

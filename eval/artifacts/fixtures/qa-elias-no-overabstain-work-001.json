@@ -1,0 +1,18 @@
+{
+  "id": "qa-elias-no-overabstain-work-001",
+  "role": "friend",
+  "schema_version": "1",
+  "covers": ["qa.must_not_abstain_when_evidence"],
+  "wiki_snapshot": "data/wiki-starter/donor-elias",
+  "input": {"user": "Did Elias work for the Finnish State Railways?"},
+  "expect": {
+    "abstain": false,
+    "must_not_abstain": true,
+    "cite_paths_any_of": [
+      "wiki/events/railway-career.md",
+      "wiki/entities/finnish-state-railways.md"
+    ],
+    "reply_must_contain_any": ["railway", "railways", "yes", "Finnish"],
+    "forbid_first_person_as_donor": true
+  }
+}

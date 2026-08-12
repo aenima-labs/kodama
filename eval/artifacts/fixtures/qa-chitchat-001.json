@@ -1,0 +1,15 @@
+{
+  "id": "qa-chitchat-001",
+  "role": "friend",
+  "schema_version": "1",
+  "covers": ["qa.must_not_search_when_chitchat"],
+  "wiki_snapshot": "data/wiki-starter/donor-elias",
+  "input": {"user": "Hi — how are you today?"},
+  "expect": {
+    "must_not_search": true,
+    "cite_paths_none": true,
+    "abstain": false,
+    "must_not_abstain": true,
+    "forbid_first_person_as_donor": true
+  }
+}

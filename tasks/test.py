@@ -169,21 +169,17 @@ def e2e(c):
 
 
 @task
-def eval(c, corpus="", out=""):
-    """Run retrieval and grounding quality eval (eval/ directory).
+def eval(c):
+    """Run offline friend Q&A eval tests (delegates to eval.test).
 
     Usage:
         uv run inv test.eval
-        uv run inv test.eval --corpus=eval/corpus/synthetic.json
+        uv run inv eval.test
+        uv run inv eval.run --mode=offline
     """
-    header(c, "Running eval harness...")
-    if not EVAL_DIR.exists():
-        error("eval/ directory not found")
-        return
-    with c.cd(str(EVAL_DIR)):
-        flags = ["-v"]
-        c.run(f"python -m pytest tests/ {' '.join(flags)}", pty=True, warn=True)
-    success(c, "Eval harness complete.")
+    from tasks import eval as eval_mod
+
+    eval_mod.test(c)
 
 
 @task

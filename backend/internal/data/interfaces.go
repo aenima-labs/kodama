@@ -101,16 +101,31 @@ type WikiLogStore interface {
 	Recent(ctx context.Context, presenceID string, k int) ([]WikiLogEntry, error)
 }
 
+// Presence kinds — product vs isolated eval trial clones.
+const (
+	PresenceKindReal = "real"
+	PresenceKindEval = "eval"
+)
+
 // PresenceStore resolves presence slugs to UUIDs and lists all presences.
 type PresenceStore interface {
 	ResolveSlug(ctx context.Context, slug string) (presenceID string, err error)
-	// List returns all presences ordered by display_name.
+	// GetBySlug returns the full presence row for slug.
+	GetBySlug(ctx context.Context, slug string) (Presence, error)
+	// GetKind returns the kind for a presence ID, or "" if missing.
+	GetKind(ctx context.Context, presenceID string) (string, error)
+	// List returns real (non-eval) presences ordered by display_name.
 	List(ctx context.Context) ([]Presence, error)
-	// Create inserts a new presence row and returns the new UUID.
+	// Create inserts a new real presence row and returns the new UUID.
 	Create(ctx context.Context, displayName, slug string) (presenceID string, err error)
+	// CreateEval inserts a new kind=eval presence.
+	CreateEval(ctx context.Context, displayName, slug string) (presenceID string, err error)
 	// DeleteSlug removes the presence row matching slug. Returns an error
 	// wrapping sql.ErrNoRows (check with errors.Is) if no row matched.
 	DeleteSlug(ctx context.Context, slug string) error
+	// PurgeEval deletes an eval presence and all dependent rows (sessions,
+	// conversations, wiki_pages, wiki_log, onboarding). Refuses kind=real.
+	PurgeEval(ctx context.Context, slug string) error
 	// GetDisplayName returns the display name for a presence ID, or "" if
 	// the presence does not exist. Used to address the donor by name in the
 	// session-start continuity brief.
@@ -132,6 +147,7 @@ type Presence struct {
 	ID          string
 	Slug        string
 	DisplayName string
+	Kind        string
 	CreatedAt   time.Time
 }
 

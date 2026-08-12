@@ -30,6 +30,18 @@ func TestValidator(t *testing.T) {
 				func(s *provenance.State) error { return s.RecordToken("  ") },
 			},
 		},
+		"first_person_chitchat_without_cite_is_allowed": {
+			actions: []func(*provenance.State) error{
+				func(s *provenance.State) error {
+					return s.RecordToken("I'm just a program, but thanks for asking!")
+				},
+			},
+		},
+		"greeting_without_cite_is_allowed": {
+			actions: []func(*provenance.State) error{
+				func(s *provenance.State) error { return s.RecordToken("Hi there!") },
+			},
+		},
 		"reset_clears_citation": {
 			actions: []func(*provenance.State) error{
 				func(s *provenance.State) error { s.RecordCite("ev-001"); return nil },

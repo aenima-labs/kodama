@@ -96,7 +96,8 @@ func registerPresenceRoutes(mux *http.ServeMux, cfg *config.Config, presenceRepo
 
 		presenceID, err := presenceRepo.Create(r.Context(), req.DisplayName, req.Slug)
 		if err != nil {
-			if strings.Contains(err.Error(), "unique") || strings.Contains(err.Error(), "duplicate") {
+			msg := strings.ToLower(err.Error())
+			if strings.Contains(msg, "unique") || strings.Contains(msg, "duplicate") {
 				http.Error(w, "slug already exists", http.StatusConflict)
 				return
 			}

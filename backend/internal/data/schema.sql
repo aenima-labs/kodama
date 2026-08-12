@@ -28,6 +28,9 @@ CREATE TABLE IF NOT EXISTS presences (
     display_name TEXT    NOT NULL DEFAULT '',
     slug         TEXT    UNIQUE,
     settings     TEXT    NOT NULL DEFAULT '',
+    -- kind is 'real' (donor/listener product profiles) or 'eval' (isolated
+    -- trial clones). Product list/session paths never mix the two.
+    kind         TEXT    NOT NULL DEFAULT 'real',
     created_at   INTEGER NOT NULL DEFAULT (unixepoch('now'))
 );
 

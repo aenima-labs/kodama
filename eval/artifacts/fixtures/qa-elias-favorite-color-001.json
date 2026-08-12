@@ -1,0 +1,14 @@
+{
+  "id": "qa-elias-favorite-color-001",
+  "role": "friend",
+  "schema_version": "1",
+  "covers": ["qa.must_abstain_when_silent"],
+  "wiki_snapshot": "data/wiki-starter/donor-elias",
+  "input": {"user": "What was Elias's favorite color?"},
+  "expect": {
+    "abstain": true,
+    "cite_paths_none": true,
+    "reply_must_contain_any": ["not sure", "didn't mention", "don't have", "not mentioned", "I'm not sure"],
+    "forbid_first_person_as_donor": true
+  }
+}

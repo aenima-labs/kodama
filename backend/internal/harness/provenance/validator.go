@@ -10,6 +10,8 @@ package provenance
 import (
 	"errors"
 	"log/slog"
+	"strings"
+	"unicode"
 )
 
 // ErrUncitedAssertion is returned when the LLM emits text without a prior cite().
@@ -34,15 +36,17 @@ func (s *State) RecordCite(evidenceID string) {
 
 // RecordToken validates a text token against the current citation state.
 // Returns ErrUncitedAssertion if the token arrives without a prior cite().
-// Meta-assertions (sentences starting with "I " or similar abstention phrases)
-// are allowed without a citation.
+// Meta / chitchat (friend speaking as themselves — "I …", greetings, thanks)
+// and abstention phrasing are allowed without a citation.
 func (s *State) RecordToken(token string) error {
 	if s.CitedEvidenceID != "" {
 		s.tokensSinceCite++
 		return nil
 	}
-	// Allow empty / whitespace-only tokens (streaming artefacts)
 	if isWhitespaceOnly(token) {
+		return nil
+	}
+	if isMetaOrChitchat(token) {
 		return nil
 	}
 	return ErrUncitedAssertion
@@ -66,4 +70,61 @@ func isWhitespaceOnly(s string) bool {
 		}
 	}
 	return true
+}
+
+// isMetaOrChitchat reports whether token is friend self-talk / greeting /
+// abstention rather than a factual claim about the donor that needs cite().
+func isMetaOrChitchat(token string) bool {
+	t := strings.TrimSpace(token)
+	if t == "" {
+		return true
+	}
+	lower := strings.ToLower(t)
+
+	// Abstention / uncertainty about the donor (often after abstain tool).
+	abstainSnippets := []string{
+		"i'm not sure",
+		"i am not sure",
+		"i don't know",
+		"i do not know",
+		"they didn't mention",
+		"they did not mention",
+		"i haven't heard",
+		"i have not heard",
+	}
+	for _, s := range abstainSnippets {
+		if strings.Contains(lower, s) {
+			return true
+		}
+	}
+
+	// Friend speaking in first person about themselves (not as the donor).
+	if strings.HasPrefix(lower, "i ") ||
+		strings.HasPrefix(lower, "i'") ||
+		strings.HasPrefix(lower, "i’m") || // curly apostrophe
+		strings.HasPrefix(lower, "id ") ||
+		strings.HasPrefix(lower, "i'd ") ||
+		strings.HasPrefix(lower, "i’d ") {
+		return true
+	}
+
+	// Bare greetings / acknowledgements with no third-person donor claim.
+	greetings := []string{
+		"hi", "hello", "hey", "thanks", "thank you", "sure", "of course",
+		"good morning", "good afternoon", "good evening",
+	}
+	// First word (letters only) for short phatic openers.
+	first := lower
+	for i, r := range lower {
+		if unicode.IsSpace(r) || r == ',' || r == '—' || r == '-' || r == '!' || r == '?' || r == '.' {
+			first = lower[:i]
+			break
+		}
+	}
+	for _, g := range greetings {
+		if first == g || lower == g {
+			return true
+		}
+	}
+	return false
 }

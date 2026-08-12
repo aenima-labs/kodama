@@ -2,9 +2,11 @@
 package livekit
 
 import (
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"math"
+	"strings"
 	"sync"
 	"time"
 
@@ -480,8 +482,11 @@ func rmsInt16(samples []int16) float64 {
 // The AudioSession's SetMuted method should be called by VoiceSession to suppress
 // capture while TTS audio is playing (prevents echo triggering the VAD).
 //
+// textCh, if non-nil, receives decoded user.text data-channel messages for
+// text-mode / eval sessions.
+//
 // The legacy PTT data-channel topic is kept as a no-op for client backward compat.
-func NewAgentCallback(audioCh chan<- []byte, cfg VADConfig) (*lksdk.RoomCallback, *AudioSession) {
+func NewAgentCallback(audioCh chan<- []byte, textCh chan<- string, cfg VADConfig) (*lksdk.RoomCallback, *AudioSession) {
 	cb := lksdk.NewRoomCallback()
 	as := newAudioSession(audioCh, cfg)
 
@@ -508,8 +513,6 @@ func NewAgentCallback(audioCh chan<- []byte, cfg VADConfig) (*lksdk.RoomCallback
 		}
 	}
 
-	// PTT signals are now no-ops (VAD replaces PTT), but we keep the handler so
-	// older clients that still send ptt messages don't log noisy warnings.
 	cb.OnDataPacket = func(packet lksdk.DataPacket, params lksdk.DataReceiveParams) {
 		udp, ok := packet.(*lksdk.UserDataPacket)
 		if !ok {
@@ -518,6 +521,29 @@ func NewAgentCallback(audioCh chan<- []byte, cfg VADConfig) (*lksdk.RoomCallback
 		switch udp.Topic {
 		case "ptt":
 			// PTT replaced by VAD — silently ignore.
+		case "user.text":
+			if textCh == nil {
+				return
+			}
+			text := strings.TrimSpace(string(udp.Payload))
+			// Also accept {"type":"user.text","text":"..."} JSON envelopes.
+			if len(udp.Payload) > 0 && udp.Payload[0] == '{' {
+				var envelope struct {
+					Type string `json:"type"`
+					Text string `json:"text"`
+				}
+				if err := json.Unmarshal(udp.Payload, &envelope); err == nil && envelope.Text != "" {
+					text = strings.TrimSpace(envelope.Text)
+				}
+			}
+			if text == "" {
+				return
+			}
+			select {
+			case textCh <- text:
+			default:
+				slog.Warn("livekit: textCh full, dropping user.text", "len", len(text))
+			}
 		default:
 			// Unknown topics ignored.
 		}
