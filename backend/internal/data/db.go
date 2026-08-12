@@ -71,6 +71,12 @@ func migrateAddColumns(db *sql.DB) error {
 	if err := addColumnIfMissing(db, "sessions", "maintained_at", "INTEGER"); err != nil {
 		return err
 	}
+	// Must run after the column above is guaranteed to exist — see the
+	// comment next to sessions' definition in schema.sql for why this
+	// index isn't created there.
+	if _, err := db.Exec(`CREATE INDEX IF NOT EXISTS idx_sessions_maintained ON sessions (maintained_at)`); err != nil {
+		return fmt.Errorf("create idx_sessions_maintained: %w", err)
+	}
 	return addColumnIfMissing(db, "presences", "settings", "TEXT NOT NULL DEFAULT ''")
 }
 
