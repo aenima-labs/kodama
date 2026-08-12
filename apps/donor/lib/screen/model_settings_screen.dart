@@ -3,13 +3,13 @@ import 'package:flutter/material.dart';
 
 import '../service/model_settings_service.dart';
 
-/// Debug-only screen for picking a profile's STT / Realtime reasoning / TTS /
+/// Screen for picking a profile's STT / Realtime reasoning / TTS /
 /// Background thinker providers, models, and voices, plus the VAD
 /// end-silence tuning knob and per-model reasoning-effort controls.
 ///
-/// Pushed from `donor_screen.dart` behind a `kDebugMode` check, alongside the
-/// existing backend/profile selector — it is not part of the shipped donor
-/// experience. Settings are read from and saved to the backend via
+/// Pushed from the debug drawer in `donor_screen.dart`, alongside the
+/// backend/profile selector, in every build mode including release.
+/// Settings are read from and saved to the backend via
 /// [ProfileSettingsService] — the backend is the source of truth for a
 /// profile's settings (see `PresenceStore.GetSettings`/`SetSettings`), not
 /// device-local storage, so the listener app automatically inherits whatever

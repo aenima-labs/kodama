@@ -6,11 +6,14 @@ import '../../service/backend_profile_service.dart';
 import '../../service/model_settings_service.dart';
 import '../model_settings_screen.dart';
 import 'activity_log_screen.dart';
+import 'presence_gallery_screen.dart';
 
 /// Opens the single consolidated debug surface: backend + profile selection,
-/// per-session model settings, and the activity/transcript log. Everything
-/// here is compiled out of release builds — see the `kDebugMode` check at
-/// the call site in `donor_screen.dart`.
+/// per-session model settings, and the activity/transcript log.
+///
+/// Reachable in every build mode, including release/TestFlight — testers need
+/// the backend selector to point a shipped build at GCP dev or prod, since the
+/// build itself only bakes in bearer tokens and defaults to local discovery.
 ///
 /// Replaces the five separate AppBar icons the debug build used to show.
 Future<void> openDebugDrawer(
@@ -128,6 +131,20 @@ class _DebugDrawerContent extends StatelessWidget {
                         ),
                       );
                     },
+            ),
+            ListTile(
+              leading: Icon(Icons.auto_awesome, color: colors.accent),
+              title: const Text('Presence visual'),
+              subtitle: const Text('Compare the session animations side by side'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () {
+                Navigator.of(context).pop();
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const PresenceGalleryScreen(),
+                  ),
+                );
+              },
             ),
             ListTile(
               leading: Icon(Icons.terminal, color: colors.accent),
