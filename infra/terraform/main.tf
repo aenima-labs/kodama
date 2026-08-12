@@ -566,13 +566,17 @@ resource "google_cloud_run_v2_service" "kodama" {
   # pipeline deadlock: `terraform apply` runs before the fixed image is even
   # built, so its drift-only "fix" kept re-deploying the still-broken image
   # and failing before CI's own (already-fixed) image ever got a chance to
-  # go out. Ignoring both label sets and the image keeps Terraform out of
-  # CI's way entirely for routine deploys.
+  # go out. There's also a top-level `scaling` block (manual_instance_count/
+  # min_instance_count) that shows up as live-state-only drift the same
+  # way — never declared here, always populated by the API on read — which
+  # forced the exact same kind of spurious revision. Ignoring all of it
+  # keeps Terraform out of CI's way entirely for routine deploys.
   lifecycle {
     ignore_changes = [
       client,
       client_version,
       labels,
+      scaling,
       template[0].containers[0].image,
       template[0].labels,
     ]
