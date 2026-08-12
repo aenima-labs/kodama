@@ -35,6 +35,15 @@ RUN apk add --no-cache opus ca-certificates sqlite-libs
 # Config files (base.yaml, gcp.yaml, etc.) are read from /config at runtime.
 COPY config/ /config/
 
+# Onboarding graph/instrument/module YAML (see onboarding.DefaultRoot's doc
+# comment in backend/internal/onboarding/definition.go — it deliberately
+# reads from disk, not go:embed, since onboarding/ lives one level above the
+# Go module). Missing this made every deploy since the onboarding graph
+# landed fail its Cloud Run startup probe: agent.Run treats a failed
+# onboarding.Load as fatal and the whole process exits before ever binding
+# the HTTP port.
+COPY onboarding/ /onboarding/
+
 COPY --from=builder      /bin/kodama          /kodama
 COPY --from=litestream   /usr/local/bin/litestream /usr/local/bin/litestream
 COPY backend/litestream.yml /etc/litestream.yml
