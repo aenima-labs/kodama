@@ -46,8 +46,13 @@ CREATE TABLE IF NOT EXISTS sessions (
     maintained_at INTEGER,
     created_at    INTEGER NOT NULL DEFAULT (unixepoch('now'))
 );
-CREATE INDEX IF NOT EXISTS idx_sessions_maintained
-    ON sessions (maintained_at);
+-- idx_sessions_maintained is created in Go (migrateAddColumns in db.go),
+-- not here: on a database that predates the maintained_at column, this
+-- CREATE TABLE IF NOT EXISTS is a no-op that leaves the column missing,
+-- and an index statement referencing it right here would abort schema
+-- application with "no such column" before the ALTER TABLE that adds it
+-- ever runs. Creating the index only after the column is guaranteed to
+-- exist sequences that correctly for both fresh and pre-existing databases.
 
 -- ---- Conversations ---------------------------------------------------------
 CREATE TABLE IF NOT EXISTS conversations (
