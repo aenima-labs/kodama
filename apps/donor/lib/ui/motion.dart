@@ -14,11 +14,6 @@ abstract final class KMotion {
   /// undraw (locking / ending a session).
   static const draw = Duration(milliseconds: 1600);
 
-  /// One ripple's expand-and-fade cycle — the "echo" the tree sends out
-  /// (see the kodama etymology: 木霊, the echo a spirit sends through the
-  /// forest).
-  static const ripple = Duration(milliseconds: 2400);
-
   /// Short settle/snap transition used whenever the bonsai's mood changes
   /// (canopy folding, ring easing to a new shape).
   static const settle = Duration(milliseconds: 600);
@@ -35,15 +30,8 @@ abstract final class KMotion {
   /// wordmark once a hold completes, just before unlocking.
   static const wordmark = Duration(milliseconds: 900);
 
-  /// One full revolution of the whirlwind's calm ambient spin — used for
-  /// the low-energy session moods (waking, listening, heard-but-silent,
-  /// speaking). Slower than [thinkRotation], which drives the agitated
-  /// thinking/deciding spin.
-  static const whirlCalm = Duration(milliseconds: 9000);
-
   static const breathCurve = Curves.easeInOutSine;
   static const drawCurve = Curves.easeOutCubic;
-  static const rippleCurve = Curves.easeOut;
   static const settleCurve = Curves.easeInOutCubic;
   static const orbitCurve = Curves.linear;
   static const wordmarkCurve = Curves.easeInOutCubic;

@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
-import '../generated/config.dart';
 import 'identity.dart';
 
 class SessionResponse {
@@ -24,20 +23,25 @@ class SessionResponse {
 }
 
 class ApiService {
-  static const String _baseUrl = KodamaConfig.apiUrl;
-
   /// Creates a new session and returns LiveKit join credentials.
+  ///
+  /// [baseUrl] and [bearerToken] come from the selected backend profile rather
+  /// than straight from the build-time `KodamaConfig`, so the in-app backend
+  /// selector can retarget a shipped build (see `backend_profile_service.dart`).
+  ///
   /// Role is determined server-side by the bearer token — no mode field on the wire.
   static Future<SessionResponse> createSession({
+    required String baseUrl,
+    required String bearerToken,
     String presenceSlug = 'donor-elias',
   }) async {
     final identity = await getListenerIdentity();
 
     final resp = await http.post(
-      Uri.parse('$_baseUrl/v1/sessions'),
+      Uri.parse('$baseUrl/v1/sessions'),
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': 'Bearer ${KodamaConfig.bearerToken}',
+        'Authorization': 'Bearer $bearerToken',
       },
       body: jsonEncode({
         'presence_slug': presenceSlug,

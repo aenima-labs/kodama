@@ -7,7 +7,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:livekit_client/livekit_client.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import '../service/activity_log.dart';
 import '../service/api_service.dart';
+import '../service/backend_profile_service.dart';
+import 'backend_selector_screen.dart';
+import 'debug/debug_drawer.dart';
 
 // ---- State ----------------------------------------------------------------
 
@@ -31,11 +35,22 @@ class SessionState {
   final String? errorMessage;
   final String presenceSlug;
 
+  /// Most recent activity-log lines (capped), newest last. Surfaced through the
+  /// debug drawer, which is the only diagnostic channel on a release build.
+  final List<LogLine> activityLog;
+
+  /// The backend to create sessions against (null until the store has finished
+  /// its initial async load, at which point it is always set — see
+  /// [SessionNotifier.restoreSession]).
+  final BackendProfile? selectedBackend;
+
   const SessionState({
     this.agentState = AgentState.idle,
     this.revealCards = const [],
     this.errorMessage,
     this.presenceSlug = 'donor-elias',
+    this.activityLog = const [],
+    this.selectedBackend,
   });
 
   SessionState copyWith({
@@ -43,12 +58,16 @@ class SessionState {
     List<RevealCard>? revealCards,
     String? errorMessage,
     String? presenceSlug,
+    List<LogLine>? activityLog,
+    BackendProfile? selectedBackend,
   }) =>
       SessionState(
         agentState: agentState ?? this.agentState,
         revealCards: revealCards ?? this.revealCards,
         errorMessage: errorMessage,
         presenceSlug: presenceSlug ?? this.presenceSlug,
+        activityLog: activityLog ?? this.activityLog,
+        selectedBackend: selectedBackend ?? this.selectedBackend,
       );
 }
 
@@ -58,14 +77,59 @@ class SessionNotifier extends Notifier<SessionState> {
   Room? _room;
   EventsListener<RoomEvent>? _roomListener;
 
+  final _backendStore = const BackendProfileStore();
+
+  static const _maxLogLines = 200;
+
   @override
   SessionState build() => const SessionState();
+
+  /// Restores persisted choices on startup: the selected backend (defaults to
+  /// the one baked in at build time) and the last presence profile used with
+  /// it. Called once from the screen's `initState`, in every build mode, so
+  /// both choices survive restarts on release/TestFlight builds too.
+  Future<void> restoreSession() async {
+    final backend = await _backendStore.selected();
+    final slug = await _backendStore.lastProfileSlug(backend.id);
+    state = state.copyWith(selectedBackend: backend, presenceSlug: slug);
+  }
+
+  /// Switch which backend [connect] targets, persist the choice so it survives
+  /// app restarts, and restore that backend's own last-used presence profile
+  /// (profiles are fetched per-backend, so each backend remembers its own).
+  Future<void> setBackend(BackendProfile backend) async {
+    await _backendStore.setSelectedId(backend.id);
+    final slug = await _backendStore.lastProfileSlug(backend.id);
+    state = state.copyWith(selectedBackend: backend, presenceSlug: slug);
+    _log('Backend set to ${backend.name} (${backend.baseUrl}).');
+  }
+
+  /// Switch which donor presence profile to join, persisting the choice
+  /// against the current backend.
+  Future<void> setPresenceSlug(String slug) async {
+    final backendId = state.selectedBackend?.id ?? buildDefaultBackendId;
+    await _backendStore.setLastProfileSlug(backendId, slug);
+    state = state.copyWith(presenceSlug: slug);
+    _log('Presence profile set to $slug.');
+  }
+
+  /// Append a timestamped line to the activity log, mirror it to the dev
+  /// console, and preserve the current error.
+  void _log(String message) {
+    debugPrint('[listener] $message');
+    final next = [...state.activityLog, LogLine(DateTime.now(), message)];
+    if (next.length > _maxLogLines) {
+      next.removeRange(0, next.length - _maxLogLines);
+    }
+    state = state.copyWith(activityLog: next, errorMessage: state.errorMessage);
+  }
 
   Future<void> connect() async {
     state = state.copyWith(agentState: AgentState.connecting);
     try {
       final micStatus = await Permission.microphone.request();
       if (!micStatus.isGranted) {
+        _log('Microphone permission denied.');
         state = state.copyWith(
           agentState: AgentState.error,
           errorMessage: 'Microphone permission denied',
@@ -73,8 +137,18 @@ class SessionNotifier extends Notifier<SessionState> {
         return;
       }
 
-      final session =
-          await ApiService.createSession(presenceSlug: state.presenceSlug);
+      // restoreSession() normally populates this before the first connect, but
+      // fall back to the store so a very fast tap can't slip through with no
+      // backend resolved.
+      final backend = state.selectedBackend ?? await _backendStore.selected();
+      _log('Creating session on ${backend.name} (${backend.baseUrl}) '
+          'as ${state.presenceSlug}…');
+      final session = await ApiService.createSession(
+        baseUrl: backend.baseUrl,
+        bearerToken: backend.effectiveBearerToken,
+        presenceSlug: state.presenceSlug,
+      );
+      _log('Session created: ${session.sessionId}');
 
       _room = Room();
       _roomListener = _room!.createListener();
@@ -83,11 +157,14 @@ class SessionNotifier extends Notifier<SessionState> {
         _handleDataMessage(event.data);
       });
 
+      _log('Connecting to LiveKit at ${session.livekitUrl}…');
       await _room!.connect(session.livekitUrl, session.livekitToken);
       await _room!.localParticipant?.setMicrophoneEnabled(true);
+      _log('Connected — microphone published.');
 
       state = state.copyWith(agentState: AgentState.listening);
     } catch (e) {
+      _log('Connection error: $e');
       state = state.copyWith(
         agentState: AgentState.error,
         errorMessage: e.toString(),
@@ -114,10 +191,17 @@ class SessionNotifier extends Notifier<SessionState> {
   }
 
   Future<void> disconnect() async {
+    _log('Ending session…');
     await _room?.localParticipant?.setMicrophoneEnabled(false);
     await _room?.disconnect();
     _room = null;
-    state = const SessionState();
+    // Keep the activity log, presence slug, and backend selection so the next
+    // connect reuses them and the user can still read what happened.
+    state = SessionState(
+      presenceSlug: state.presenceSlug,
+      activityLog: state.activityLog,
+      selectedBackend: state.selectedBackend,
+    );
   }
 
   void _handleDataMessage(List<int> data) {
@@ -129,6 +213,7 @@ class SessionNotifier extends Notifier<SessionState> {
       switch (type) {
         case 'agent.state':
           final s = json['state'] as String? ?? 'listening';
+          _log('Agent state → $s');
           state = state.copyWith(agentState: _parseAgentState(s));
         case 'reveal.transcript_clip':
           final card = RevealCard(
@@ -136,6 +221,7 @@ class SessionNotifier extends Notifier<SessionState> {
             caption: json['caption'] as String? ?? '',
             sourceLabel: json['source_label'] as String? ?? '',
           );
+          _log('Reveal card: ${card.caption}');
           state = state.copyWith(revealCards: [...state.revealCards, card]);
       }
     } catch (_) {
@@ -169,6 +255,38 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
   bool _isMicHeld = false;
 
   @override
+  void initState() {
+    super.initState();
+    // Restore the persisted backend selection and last-used presence profile.
+    Future.microtask(() => ref.read(sessionProvider.notifier).restoreSession());
+  }
+
+  Future<void> _openBackendSelector(BuildContext context) async {
+    final notifier = ref.read(sessionProvider.notifier);
+    final selection = await Navigator.of(context).push<BackendSelection>(
+      MaterialPageRoute(builder: (_) => const BackendSelectorScreen()),
+    );
+    if (selection != null) {
+      await notifier.setBackend(selection.backend);
+      await notifier.setPresenceSlug(selection.profile.slug);
+    } else {
+      // The user may have switched backend but backed out of the profile list
+      // — re-sync so the new selection takes effect.
+      await notifier.restoreSession();
+    }
+  }
+
+  Future<void> _openDebugDrawer(BuildContext context, SessionState sess) {
+    return openDebugDrawer(
+      context,
+      backend: sess.selectedBackend,
+      presenceSlug: sess.presenceSlug,
+      onOpenBackendSelector: () => _openBackendSelector(context),
+      activityLog: sess.activityLog,
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
     final sess = ref.watch(sessionProvider);
     final notifier = ref.read(sessionProvider.notifier);
@@ -192,6 +310,11 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
               tooltip: 'End session',
               onPressed: () => notifier.disconnect(),
             ),
+          IconButton(
+            icon: Icon(Icons.bug_report, size: 18, color: colors.textTertiary),
+            tooltip: 'Debug',
+            onPressed: () => _openDebugDrawer(context, sess),
+          ),
         ],
       ),
       body: Padding(

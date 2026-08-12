@@ -16,11 +16,16 @@ class HoldToTrigger extends StatefulWidget {
     required this.builder,
     required this.onComplete,
     this.duration = KMotion.draw,
+    this.onDoubleTap,
   });
 
   final Widget Function(BuildContext context, double progress) builder;
   final VoidCallback onComplete;
   final Duration duration;
+
+  /// Recognised alongside the hold rather than by a nested detector, which
+  /// would lose the gesture arena to the hold's own tap recognizer.
+  final VoidCallback? onDoubleTap;
 
   @override
   State<HoldToTrigger> createState() => _HoldToTriggerState();
@@ -71,6 +76,7 @@ class _HoldToTriggerState extends State<HoldToTrigger>
       onTapDown: (_) => _start(),
       onTapUp: (_) => _cancel(),
       onTapCancel: _cancel,
+      onDoubleTap: widget.onDoubleTap,
       child: AnimatedBuilder(
         animation: _controller,
         builder: (context, _) => widget.builder(context, _controller.value),

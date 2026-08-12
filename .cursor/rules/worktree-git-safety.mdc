@@ -1,0 +1,42 @@
+---
+description: Git safety rules when multiple agents work in parallel worktrees sharing one .git
+alwaysApply: true
+---
+
+# Worktree Git Safety — Shared `.git`, Parallel Agents
+
+Multiple agents may be working simultaneously in sibling worktrees (e.g. `kodama`,
+`kodama-ios-ci`) that all share a **single `.git` common dir**. Branches, the stash
+stack, `index.lock`, and submodules are global across all of them, even though each
+worktree's files look independent.
+
+## Orient before acting
+
+- Run `git worktree list` and `git status` before any branch operation. Never assume
+  you are the only worktree touching this repo.
+
+## Never do these
+
+- `git checkout <branch>` / `git switch <branch>` on a branch you haven't confirmed is
+  free. If it's checked out elsewhere, git will refuse — branch fresh instead:
+  `git checkout -b feat/x origin/main`.
+- `git stash` / `git stash pop` — the stash stack is shared across every worktree.
+  Popping can silently apply (and drop) another agent's stashed work. Commit to a
+  scratch branch instead if you need to shelve changes.
+- `rm .git/index.lock` — another process may genuinely hold it. Wait and retry instead
+  of deleting it.
+- `git add -A` / `git add .` — stage only the explicit paths you edited. Other agents
+  may have unstaged edits sitting in the same working tree's shared index state.
+- `git reset --hard`, `git clean -fd`, `git branch -D`, `git worktree remove`, or any
+  force-push, without explicit user confirmation first.
+- Moving the `backend/internal/adk-upstream` submodule's ref while another agent might
+  be doing the same — [.githooks/pre-push](../../.githooks/pre-push) auto-pushes it,
+  so concurrent moves can race.
+- Merging or checking out `main` from a worktree other than the one designated for it.
+
+## Merge-conflict hot spots
+
+- [docs/11-worklog.md](../../docs/11-worklog.md): claim a unique `W-NNN` workstream id
+  before writing; never renumber or overwrite someone else's entry.
+- `uv.lock` and `pubspec.lock`: expect churn from parallel dependency changes; re-run
+  the relevant lock command rather than hand-editing after a conflict.
