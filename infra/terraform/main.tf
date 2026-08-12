@@ -555,9 +555,27 @@ resource "google_cloud_run_v2_service" "kodama" {
   }
 
   # Terraform owns the service shell (scaling, env, volumes, SA).
-  # CI owns the image via deploy-cloudrun; this prevents fights between the two.
+  # CI owns the image + revision labels via deploy-cloudrun's --update-labels
+  # (commit-sha, managed-by) and the provider stamps its own
+  # (goog-terraform-provisioned, secret-refresh); none of those are declared
+  # here, so without ignoring them Terraform fights CI over the label set on
+  # every single apply — each side's write on top of the other's forces a
+  # brand-new revision even when nothing about the deployed code changed.
+  # That's normally harmless churn, but it turned a real startup-probe
+  # regression (see backend/Dockerfile's onboarding/ COPY) into a deploy
+  # pipeline deadlock: `terraform apply` runs before the fixed image is even
+  # built, so its drift-only "fix" kept re-deploying the still-broken image
+  # and failing before CI's own (already-fixed) image ever got a chance to
+  # go out. Ignoring both label sets and the image keeps Terraform out of
+  # CI's way entirely for routine deploys.
   lifecycle {
-    ignore_changes = [template[0].containers[0].image]
+    ignore_changes = [
+      client,
+      client_version,
+      labels,
+      template[0].containers[0].image,
+      template[0].labels,
+    ]
   }
 
   depends_on = [
