@@ -356,6 +356,16 @@ resource "google_project_iam_member" "ga_storage_admin" {
   member  = "serviceAccount:${google_service_account.github_actions.email}"
 }
 
+# Lets deploy.yml's on-failure diagnostic step (`gcloud logging read`) pull
+# Cloud Run container logs straight into the Actions log, instead of every
+# startup-probe failure needing an interactively-authenticated local gcloud
+# session just to see why.
+resource "google_project_iam_member" "ga_logs_viewer" {
+  project = var.project_id
+  role    = "roles/logging.viewer"
+  member  = "serviceAccount:${google_service_account.github_actions.email}"
+}
+
 # Grant GitHub Actions SA access to the Terraform remote state bucket.
 # NOTE: this is a bootstrap dependency — if the state bucket doesn't exist
 # yet, run 'uv run inv deploy.bootstrap' first which grants this via gcloud.
