@@ -7,6 +7,11 @@ uv run inv dev.reset       # wipe data volumes, restart with a clean state
 uv run inv dev.logs        # tail logs for all (or one) service
 uv run inv dev.shell       # exec a shell into a container
 uv run inv dev.beacon      # run the host mDNS beacon in the foreground (its own terminal)
+uv run inv dev.status      # show who owns the dev stack right now
+
+The stack (compose project, host ports, volumes) is machine-global — see
+tasks/_devstack.py and the shared-dev-stack rule. `dev.up`/`down`/`reset` guard
+against clobbering another worktree's running stack; pass --force to override.
 """
 
 import os
@@ -16,6 +21,7 @@ from pathlib import Path
 
 from invoke import task
 
+from tasks import _devstack
 from tasks._utils import check_prerequisites, error, header, info, success
 
 COMPOSE_FILE = Path(__file__).parent.parent / "infra" / "docker-compose.yml"
@@ -61,6 +67,23 @@ def _stop_discoveryd() -> None:
     DISCOVERYD_PID_FILE.unlink(missing_ok=True)
 
 
+def _containers_running(c) -> bool:
+    result = c.run(f"{COMPOSE} ps -q", hide=True, warn=True)
+    return bool(result and result.stdout.strip())
+
+
+def _guard_stack_ownership(c, force: bool, action: str) -> None:
+    """Abort unless this worktree owns the stack, containers are actually
+    down already, or the caller passed --force.
+    """
+    owner = _devstack.is_owned_by_other(_containers_running(c))
+    if owner and not force:
+        error(
+            f"Dev stack is owned by another {_devstack.describe(owner)}.\n"
+            f"Run 'uv run inv dev.status' to check, or pass --force to {action} anyway."
+        )
+
+
 @task
 def setup(c):
     """Bootstrap a fresh clone: install git hooks and initialise submodules.
@@ -75,45 +98,103 @@ def setup(c):
     success(c, "Repo ready. Run 'uv run inv dev.up' to start the stack.")
 
 
-@task
-def up(c):
+@task(
+    help={"force": "Take over the stack even if another worktree currently owns it"},
+)
+def up(c, force=False):
     """Start the local development stack (livekit, audio, kodama) plus the
     host mDNS discovery beacon.
 
     The backend uses embedded SQLite — no separate database service needed.
     NATS JetStream is embedded inside the kodama container.
     Ollama is expected to already be running on the host (see llm.pull).
+
+    Refuses to take over a stack another worktree already owns — pass
+    --force to override (see tasks/_devstack.py).
     """
     check_prerequisites(["docker", "go"])
+    _guard_stack_ownership(c, force, "start")
+
+    other_beacon = _devstack.other_beacon_alive()
+    if other_beacon and not force:
+        error(
+            f"Host mDNS beacon is already running from another {_devstack.describe(other_beacon)}.\n"
+            "Pass --force to start a second one anyway (not recommended)."
+        )
+
     header(c, "Starting docker services...")
     c.run(f"{COMPOSE} up -d --build --remove-orphans", pty=True)
+    _devstack.acquire()
 
     header(c, "Starting mDNS discovery beacon on the host...")
     _start_discoveryd()
+    pid = int(DISCOVERYD_PID_FILE.read_text().strip()) if DISCOVERYD_PID_FILE.exists() else None
+    _devstack.update_beacon_pid(pid)
     info(c, "  discoveryd running detached (logs: .dev-discoveryd.log).")
     info(c, "  It has to run on the host, not in Docker — see dev.beacon's docstring.")
 
     success(c, "Dev stack ready. Run 'uv run inv dev.logs' to tail logs.")
 
 
-@task
-def down(c):
-    """Stop the local development stack and the host mDNS beacon."""
+@task(
+    help={"force": "Stop the stack even if another worktree currently owns it"},
+)
+def down(c, force=False):
+    """Stop the local development stack and the host mDNS beacon.
+
+    Refuses to stop a stack another worktree owns — pass --force to override.
+    """
     check_prerequisites(["docker"])
+    _guard_stack_ownership(c, force, "stop")
     header(c, "Stopping docker services...")
     c.run(f"{COMPOSE} down", pty=True)
     _stop_discoveryd()
+    _devstack.release()
     success(c, "Done.")
 
 
-@task
-def reset(c):
-    """Wipe data volumes (SQLite DB + NATS) and restart with a clean state."""
+@task(
+    help={"force": "Wipe shared volumes even though a dev-stack lock is recorded"},
+)
+def reset(c, force=False):
+    """Wipe data volumes (SQLite DB + NATS) and restart with a clean state.
+
+    This destroys volumes shared by every worktree on this machine, so it
+    requires --force whenever any dev-stack lock is recorded at all — even
+    one owned by this worktree — since other worktrees may depend on that
+    data surviving.
+    """
     check_prerequisites(["docker"])
+    owner = _devstack.read_owner()
+    if owner and not force:
+        error(
+            f"A dev-stack lock is recorded ({_devstack.describe(owner)}).\n"
+            "dev.reset destroys shared volumes used by every worktree — pass --force to proceed."
+        )
     header(c, "Stopping services and removing data volumes...")
     c.run(f"{COMPOSE} down -v", pty=True)
-    up(c)
+    _stop_discoveryd()
+    _devstack.release()
+    up(c, force=force)
     success(c, "Dev stack reset.")
+
+
+@task
+def status(c):
+    """Show docker compose service status plus who owns the dev stack."""
+    check_prerequisites(["docker"])
+    header(c, "Docker services:")
+    c.run(f"{COMPOSE} ps", pty=True)
+
+    header(c, "Dev-stack lock:")
+    owner = _devstack.read_owner()
+    if owner is None:
+        info(c, "  No lock recorded — stack is free (or was never started via dev.up).")
+        return
+    mine = _devstack.is_own_lock(owner)
+    info(c, f"  Owner: {_devstack.describe(owner)}{' (this worktree)' if mine else ''}")
+    beacon_alive = _devstack.is_pid_alive(owner.get("beacon_pid"))
+    info(c, f"  Beacon pid {owner.get('beacon_pid')}: {'alive' if beacon_alive else 'not running'}")
 
 
 @task(

@@ -92,20 +92,26 @@ jobs:
           channel: stable
           cache: true
 
-      # Donor bakes a gcpProdBearerToken into config.dart and switches
-      # backend at runtime via its debug backend selector — no --host needed.
-      - name: Generate donor app config (prod GCP token)
+      # Both apps bake GCP dev/prod bearer tokens into config.dart and switch
+      # backend at runtime via the in-app backend selector, which is available
+      # in release builds too. An unset dev secret just leaves that token empty,
+      # which makes the "GCP — dev" entry fall back to the default token.
+      - name: Generate donor app config (GCP tokens)
         if: matrix.app == 'donor'
         env:
+          KODAMA__AUTH__GCP_DEV_DONOR_TOKEN: ${{ secrets.KODAMA_GCP_DEV_DONOR_TOKEN }}
           KODAMA__AUTH__GCP_PROD_DONOR_TOKEN: ${{ secrets.KODAMA_GCP_PROD_DONOR_TOKEN }}
         run: uv run inv donor.config-gen
 
-      # Listener bakes a single apiUrl/bearerToken pair, so --host must point
-      # at the production Cloud Run domain for a TestFlight build to work.
-      - name: Generate listener app config (prod backend)
+      # --host still points the listener's *default* backend at the production
+      # Cloud Run domain, so a fresh TestFlight install works without touching
+      # the selector.
+      - name: Generate listener app config (prod default + GCP tokens)
         if: matrix.app == 'listener'
         env:
           KODAMA__AUTH__LISTENER_TOKEN: ${{ secrets.KODAMA_GCP_PROD_LISTENER_TOKEN }}
+          KODAMA__AUTH__GCP_DEV_LISTENER_TOKEN: ${{ secrets.KODAMA_GCP_DEV_LISTENER_TOKEN }}
+          KODAMA__AUTH__GCP_PROD_LISTENER_TOKEN: ${{ secrets.KODAMA_GCP_PROD_LISTENER_TOKEN }}
         run: uv run inv listener.config-gen --host=api.kodama.house
 
       - name: Flutter pub get

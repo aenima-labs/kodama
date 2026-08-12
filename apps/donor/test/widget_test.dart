@@ -6,7 +6,8 @@ import 'package:kodama_donor/main.dart';
 import 'package:kodama_donor/screen/donor_screen.dart';
 import 'package:kodama_donor/screen/lock_screen.dart';
 import 'package:kodama_donor/ui/hold_gesture.dart';
-import 'package:kodama_donor/ui/whirlwind/whirlwind.dart';
+import 'package:kodama_donor/ui/presence/presence_mood.dart';
+import 'package:kodama_donor/ui/presence/presence_visual.dart';
 
 void main() {
   testWidgets('App smoke test — idle state shows the wordless lock screen',
@@ -79,20 +80,53 @@ void main() {
     });
   });
 
-  group('Whirlwind', () {
-    for (final mood in SessionMood.values) {
-      testWidgets('renders without error for mood $mood',
-          (WidgetTester tester) async {
-        await tester.pumpWidget(
-          MaterialApp(
-            home: Scaffold(
-              body: Center(child: Whirlwind(mood: mood, amplitude: 0.4)),
+  group('PresenceVisual', () {
+    for (final style in PresenceStyle.values) {
+      for (final mood in SessionMood.values) {
+        testWidgets('${style.name} renders without error for mood ${mood.name}',
+            (WidgetTester tester) async {
+          await tester.pumpWidget(
+            MaterialApp(
+              home: Scaffold(
+                body: PresenceVisual(
+                  style: style,
+                  mood: mood,
+                  amplitude: 0.4,
+                  errorTint: mood == SessionMood.error,
+                ),
+              ),
             ),
-          ),
-        );
-        await tester.pump(const Duration(milliseconds: 100));
-        expect(tester.takeException(), isNull);
-      });
+          );
+          await tester.pump(const Duration(milliseconds: 100));
+          await tester.pump(const Duration(milliseconds: 100));
+          expect(tester.takeException(), isNull);
+        });
+      }
     }
+
+    testWidgets('cross-fades to the new mood without throwing',
+        (WidgetTester tester) async {
+      Widget build(SessionMood mood) => MaterialApp(
+            home: Scaffold(
+              body: PresenceVisual(style: PresenceStyle.glyphRain, mood: mood),
+            ),
+          );
+
+      await tester.pumpWidget(build(SessionMood.listening));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pumpWidget(build(SessionMood.speaking));
+      // Straddles the settle duration so the fade runs to completion.
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('PresenceStyle', () {
+    test('resolves persisted names and falls back on unknown ones', () {
+      expect(PresenceStyle.fromName('sumiInk'), PresenceStyle.sumiInk);
+      expect(PresenceStyle.fromName('bonsai'), PresenceStyle.fallback);
+      expect(PresenceStyle.fromName(null), PresenceStyle.fallback);
+    });
   });
 }
