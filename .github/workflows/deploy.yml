@@ -164,6 +164,29 @@ jobs:
             KODAMA_AUTH__DONOR_TOKEN=kodama-donor-token-dev:latest
             KODAMA_AUTH__LISTENER_TOKEN=kodama-listener-token:latest
 
+      - name: Dump container logs on deploy failure
+        # deploy-cloudrun's own error only says "failed the configured
+        # startup probe checks" with a console link — pull the actual
+        # container stdout/stderr for the newest revision here so a failure
+        # is diagnosable straight from the Actions log, not just locally
+        # with an interactively-authenticated gcloud.
+        if: failure()
+        run: |
+          REVISION=$(gcloud run revisions list \
+            --service=${{ env.SERVICE_NAME }}-dev \
+            --region=${{ env.REGION }} \
+            --sort-by=~metadata.creationTimestamp \
+            --limit=1 \
+            --format='value(metadata.name)')
+          echo "Newest revision: $REVISION"
+          gcloud logging read \
+            "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"${{ env.SERVICE_NAME }}-dev\" AND resource.labels.revision_name=\"$REVISION\"" \
+            --project=${{ env.PROJECT_ID }} \
+            --freshness=15m \
+            --limit=200 \
+            --order=asc \
+            --format='value(timestamp, severity, textPayload, jsonPayload.message)'
+
       - name: Smoke test dev
         run: |
           URL=$(gcloud run services describe ${{ env.SERVICE_NAME }}-dev \
