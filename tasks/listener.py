@@ -57,9 +57,13 @@ def test(c):
 def config_gen(c, host=""):
     """Generate mobile-listener/lib/generated/config.dart from the resolved config.
 
-    Pass --host to target a specific backend (e.g. a production domain or LAN IP).
-    When --host is a domain name (contains a dot), https/wss URLs are used automatically.
-    Without --host, defaults to localhost with plain http/ws.
+    Pass --host to set the *default* backend (e.g. a production domain or LAN
+    IP). When --host is a domain name (contains a dot), https/wss URLs are used
+    automatically. Without --host, defaults to localhost with plain http/ws.
+
+    The default is only a starting point: the app's debug backend selector can
+    switch to GCP dev/prod or a custom URL at runtime, using the
+    gcpDevBearerToken/gcpProdBearerToken baked in here.
 
     Usage:
         uv run inv listener.config-gen                         # localhost (dev)
@@ -82,31 +86,51 @@ def config_gen(c, host=""):
         api_url = f"http://localhost:{port}"
         lk_url = cfg.get("livekit", {}).get("url", "ws://localhost:7880")
 
+    auth = cfg.get("auth", {})
     _write_config(
         app_dir=MOBILE,
         lk_url=lk_url,
         api_url=api_url,
-        bearer_token=cfg.get("auth", {}).get("listener_token", "dev-listener-token"),
+        bearer_token=auth.get("listener_token", "dev-listener-token"),
         dev_listener_id=cfg.get("dev_listener_id", ""),
+        gcp_dev_bearer_token=auth.get("gcp_dev_listener_token", ""),
+        gcp_prod_bearer_token=auth.get("gcp_prod_listener_token", ""),
     )
     info(c, f"  Written {MOBILE / 'lib' / 'generated' / 'config.dart'} (apiUrl={api_url})")
 
 
 # ---------------------------------------------------------------------------
 
-def _write_config(app_dir: Path, lk_url: str, api_url: str, bearer_token: str, dev_listener_id: str):
+def _write_config(
+    app_dir: Path,
+    lk_url: str,
+    api_url: str,
+    bearer_token: str,
+    dev_listener_id: str,
+    gcp_dev_bearer_token: str = "",
+    gcp_prod_bearer_token: str = "",
+):
     gen_dir = app_dir / "lib" / "generated"
     gen_dir.mkdir(parents=True, exist_ok=True)
     dart_file = gen_dir / "config.dart"
+
+    # NOTE: config.dart is gitignored (never commit — it may carry real GCP
+    # bearer tokens read from the local, gitignored config/secrets.yaml).
     dart_file.write_text(f"""\
-// GENERATED — do not edit by hand.
+// GENERATED — do not edit by hand. Never commit — may contain real secrets.
 // Re-generate with: uv run inv listener.config-gen
-// Pass --host=api.kodama.house for a production build.
+// Pass --host=api.kodama.house to make production the default backend.
+// apiUrl/bearerToken are only the *default* backend — the in-app backend
+// selector can switch to GCP dev/prod or a custom URL at runtime.
+// gcpDevBearerToken/gcpProdBearerToken come from config/secrets.yaml
+// (auth.gcp_dev_listener_token / auth.gcp_prod_listener_token), gitignored.
 
 class KodamaConfig {{
-  static const String livekitUrl    = '{lk_url}';
-  static const String apiUrl        = '{api_url}';
-  static const String bearerToken   = '{bearer_token}';
-  static const String devListenerId = '{dev_listener_id}';
+  static const String livekitUrl         = '{lk_url}';
+  static const String apiUrl             = '{api_url}';
+  static const String bearerToken        = '{bearer_token}';
+  static const String devListenerId      = '{dev_listener_id}';
+  static const String gcpDevBearerToken  = '{gcp_dev_bearer_token}';
+  static const String gcpProdBearerToken = '{gcp_prod_bearer_token}';
 }}
 """)

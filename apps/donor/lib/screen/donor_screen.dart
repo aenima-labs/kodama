@@ -12,9 +12,11 @@ import '../service/activity_log.dart';
 import '../service/wiki_service.dart';
 import '../service/presence_service.dart';
 import '../service/backend_profile_service.dart';
+import '../service/presence_style_service.dart';
 import '../ui/hold_gesture.dart';
 import '../ui/motion.dart';
-import '../ui/whirlwind/whirlwind.dart';
+import '../ui/presence/presence_mood.dart';
+import '../ui/presence/presence_visual.dart';
 
 import 'package:aenima_brand/aenima_brand.dart';
 import 'package:audioplayers/audioplayers.dart';
@@ -68,10 +70,10 @@ class DonorSessionState {
   /// The currently selected presence profile slug.
   final String activePresenceSlug;
 
-  /// The debug-selected backend to connect to (null until the debug store has
-  /// finished its initial async load, at which point it is always set — see
-  /// [DonorNotifier.restoreSession]). Debug builds only; production builds
-  /// always fall through to mDNS discovery regardless of this value's kind.
+  /// The backend to connect to (null until the store has finished its initial
+  /// async load, at which point it is always set — see
+  /// [DonorNotifier.restoreSession]). A `local` backend falls through to mDNS
+  /// discovery; a `fixed` one is used directly.
   final BackendProfile? selectedBackend;
 
   const DonorSessionState({
@@ -141,17 +143,14 @@ class DonorNotifier extends Notifier<DonorSessionState> {
   @override
   DonorSessionState build() => const DonorSessionState();
 
-  /// Restores persisted session choices on startup: the debug-selected
-  /// backend (defaults to "Local network"; debug builds only — see
-  /// [connect]) and the last presence profile used with that backend
-  /// (defaults to `'donor-elias'` if none was ever saved). Called once from
-  /// the screen's `initState`, in both debug and release builds, so the
-  /// profile choice survives restarts even where the backend selector is
-  /// unreachable.
+  /// Restores persisted session choices on startup: the selected backend
+  /// (defaults to "Local network") and the last presence profile used with
+  /// that backend (defaults to `'donor-elias'` if none was ever saved).
+  /// Called once from the screen's `initState`, in every build mode, so both
+  /// choices survive restarts on release/TestFlight builds too.
   Future<void> restoreSession() async {
-    final backend = kDebugMode ? await _backendStore.selected() : null;
-    final backendId = backend?.id ?? localBackendId;
-    final slug = await _backendStore.lastProfileSlug(backendId);
+    final backend = await _backendStore.selected();
+    final slug = await _backendStore.lastProfileSlug(backend.id);
     state = state.copyWith(
       selectedBackend: backend,
       activePresenceSlug: slug,
@@ -200,7 +199,7 @@ class DonorNotifier extends Notifier<DonorSessionState> {
       }
       _log('Microphone permission granted.');
 
-      // A debug-selected fixed backend (e.g. a GCP Cloud Run URL) skips
+      // A selected fixed backend (e.g. a GCP Cloud Run URL) skips
       // mDNS/manual-host discovery entirely — see backend_selector_screen.dart.
       final fixedBackend = state.selectedBackend?.kind == BackendKind.fixed
           ? state.selectedBackend
@@ -210,7 +209,7 @@ class DonorNotifier extends Notifier<DonorSessionState> {
       String bearerToken = KodamaConfig.bearerToken;
 
       if (fixedBackend != null) {
-        _log('Using debug-selected backend: ${fixedBackend.name} (${fixedBackend.baseUrl})');
+        _log('Using selected backend: ${fixedBackend.name} (${fixedBackend.baseUrl})');
         bearerToken = fixedBackend.effectiveBearerToken;
         // livekitUrl is unknown ahead of time for hosted backends — the
         // session response below carries the authoritative LiveKit URL
@@ -346,10 +345,10 @@ class DonorNotifier extends Notifier<DonorSessionState> {
     state = state.copyWith(activePresenceSlug: slug);
   }
 
-  /// Debug-only: switch which backend `connect()` targets, persist the
-  /// choice so it survives app restarts, and restore that backend's own
-  /// last-used presence profile (profiles are fetched per-backend, so each
-  /// backend remembers its own).
+  /// Switch which backend `connect()` targets, persist the choice so it
+  /// survives app restarts, and restore that backend's own last-used presence
+  /// profile (profiles are fetched per-backend, so each backend remembers its
+  /// own).
   Future<void> setBackend(BackendProfile backend) async {
     await _backendStore.setSelectedId(backend.id);
     // A newly-selected backend invalidates any previously-discovered
@@ -367,9 +366,8 @@ class DonorNotifier extends Notifier<DonorSessionState> {
     await _room?.disconnect();
     _room = null;
     await _player.stop();
-    // Keep the activity log, presence slug, and debug backend selection so
-    // the next unlock can reconnect quickly and the user can still read what
-    // happened.
+    // Keep the activity log, presence slug, and backend selection so the next
+    // unlock can reconnect quickly and the user can still read what happened.
     state = DonorSessionState(
       activityLog: state.activityLog,
       transcript: state.transcript,
@@ -575,9 +573,9 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
   @override
   void initState() {
     super.initState();
-    // Restore the persisted backend selection (debug builds only — see
-    // connect()) and the last-used presence profile (all builds).
+    // Restore the persisted backend selection and last-used presence profile.
     Future.microtask(() => ref.read(donorProvider.notifier).restoreSession());
+    Future.microtask(() => ref.read(presenceStyleProvider.notifier).restore());
   }
 
   Future<void> _openBackendSelector(BuildContext context) async {
@@ -669,15 +667,14 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
       ));
     }
 
-    if (kDebugMode) {
-      buttons.add(IconButton(
-        icon: Icon(Icons.circle, size: 10, color: iconColor.withValues(alpha: 0.6)),
-        tooltip: 'Debug',
-        onPressed: () => _openDebugDrawer(context, sess),
-      ));
-    }
+    // Always present, release builds included — it is the only way to reach
+    // the backend selector, and a shipped build starts on "Local network".
+    buttons.add(IconButton(
+      icon: Icon(Icons.circle, size: 10, color: iconColor.withValues(alpha: 0.6)),
+      tooltip: 'Debug',
+      onPressed: () => _openDebugDrawer(context, sess),
+    ));
 
-    if (buttons.isEmpty) return const SizedBox.shrink();
     return Row(mainAxisSize: MainAxisSize.min, children: buttons);
   }
 
@@ -694,6 +691,7 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
     }
 
     final mood = _moodFor(sess.donorState);
+    final presenceStyle = ref.watch(presenceStyleProvider);
     final showManualHost = sess.donorState == DonorState.error &&
         (sess.errorMessage?.contains('Could not find') ?? false);
 
@@ -702,7 +700,10 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
       body: SafeArea(
         child: Stack(
           children: [
-            Center(
+            // Full bleed: the falling styles use the whole screen, so the
+            // hold-to-end gesture covers it rather than a centered object.
+            // The corner icons sit above this layer and keep their taps.
+            SizedBox.expand(
               child: HoldToTrigger(
                 duration: KMotion.draw,
                 onComplete: () {
@@ -712,16 +713,18 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
                     notifier.disconnect();
                   }
                 },
-                builder: (context, progress) => Opacity(
-                  opacity: 1 - progress * 0.7,
-                  child: Transform.scale(
-                    scale: 1 - progress * 0.15,
-                    child: Whirlwind(
-                      mood: mood,
-                      amplitude: sess.amplitude,
-                      errorTint: sess.donorState == DonorState.error,
-                    ),
-                  ),
+                // Debug-only: a stray double-tap must not change what a real
+                // donor is looking at mid-conversation. Release builds pick
+                // the style from the gallery instead.
+                onDoubleTap: kDebugMode
+                    ? () => ref.read(presenceStyleProvider.notifier).cycle()
+                    : null,
+                builder: (context, progress) => PresenceVisual(
+                  style: presenceStyle,
+                  mood: mood,
+                  amplitude: sess.amplitude,
+                  errorTint: sess.donorState == DonorState.error,
+                  holdProgress: progress,
                 ),
               ),
             ),

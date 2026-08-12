@@ -22,6 +22,8 @@ Run from the repo root:
     uv run inv llm.bench
     uv run inv onboarding.validate           # validate the donor onboarding graph
     uv run inv onboarding.graph              # render it as a mermaid diagram
+    uv run inv worktree.add --name=hotfix    # new sibling worktree, bootstrapped
+    uv run inv worktree.list                 # list worktrees + dev-stack owner
 """
 
 from invoke import Collection
@@ -39,6 +41,7 @@ from tasks import onboarding as onboarding_mod
 from tasks import queue as queue_mod
 from tasks import test as test_mod
 from tasks import wiki as wiki_mod
+from tasks import worktree as worktree_mod
 
 ns = Collection()
 ns.add_collection(Collection.from_module(dev_mod), name="dev")
@@ -54,3 +57,4 @@ ns.add_collection(Collection.from_module(onboarding_mod), name="onboarding")
 ns.add_collection(Collection.from_module(queue_mod), name="queue")
 ns.add_collection(Collection.from_module(test_mod), name="test")
 ns.add_collection(Collection.from_module(deploy_mod), name="deploy")
+ns.add_collection(Collection.from_module(worktree_mod), name="worktree")

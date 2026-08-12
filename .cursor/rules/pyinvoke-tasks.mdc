@@ -27,6 +27,7 @@ uv run inv <namespace>.<task> [--option=value]
 | `infra` | `tasks/infra.py` | Low-level docker compose controls |
 | `corpus` | `tasks/corpus.py` | Seed / wipe donor corpus |
 | `llm` | `tasks/llm.py` | Ollama model management |
+| `worktree` | `tasks/worktree.py` | Create/list/remove sibling git worktrees for parallel agents |
 
 The collection is assembled in `tasks/__init__.py`.
 

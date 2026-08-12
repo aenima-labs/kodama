@@ -1,0 +1,29 @@
+---
+description: Dev docker stack etiquette when multiple agents/worktrees share one machine
+alwaysApply: true
+---
+
+# Shared Dev Stack — One Machine, One Stack
+
+[infra/docker-compose.yml](../../infra/docker-compose.yml) pins `name: kodama` with
+fixed host ports (7880, 7881, 8080, 9001) and named volumes (`kodama_data`,
+`kodama_wikis`, `kodama_nats`). Every worktree on this machine resolves to the **same**
+compose project, containers, and data — there is only one dev stack, no matter how
+many agents or worktrees are active.
+
+## Before touching the stack
+
+- Run `uv run inv dev.status` first to see who currently owns it.
+- Prefer read-only inspection — `uv run inv infra.ps`, `uv run inv dev.logs` — over
+  starting/stopping/resetting when you just need to check state.
+
+## Never do these
+
+- `uv run inv dev.down` or `uv run inv dev.reset` against a stack you do not own.
+  `dev.reset` runs `compose down -v`, which destroys the shared SQLite DB, NATS
+  JetStream store, and wiki volumes for every worktree, not just yours. Use `--force`
+  only with explicit user confirmation.
+- Starting a second host mDNS beacon (`dev.beacon` / the one `dev.up` starts
+  automatically) — only one can own `_kodama._tcp` advertisement per machine.
+- Assuming `dev.up` is idempotent-safe to run blindly — if another agent's worktree
+  owns the stack, hand off or ask before taking it over.

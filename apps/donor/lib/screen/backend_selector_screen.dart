@@ -20,13 +20,14 @@ class BackendSelection {
   const BackendSelection({required this.backend, required this.profile});
 }
 
-/// Debug-only pre-flight screen: pick which backend to talk to (local
-/// network, a hosted GCP URL, or a custom one), then select or create a
-/// presence profile on it. Pops with a [BackendSelection] once both steps
-/// are done, or `null` if the user backs out.
+/// Pre-flight screen: pick which backend to talk to (local network, a hosted
+/// GCP URL, or a custom one), then select or create a presence profile on it.
+/// Pops with a [BackendSelection] once both steps are done, or `null` if the
+/// user backs out.
 ///
-/// This is only ever pushed from behind a `kDebugMode` check in
-/// `donor_screen.dart` — it is not part of the shipped donor experience.
+/// Pushed from the debug drawer in `donor_screen.dart`, which is available in
+/// release builds too — a TestFlight build starts on "Local network" and needs
+/// this screen to reach GCP dev/prod.
 class BackendSelectorScreen extends StatefulWidget {
   const BackendSelectorScreen({super.key});
 
