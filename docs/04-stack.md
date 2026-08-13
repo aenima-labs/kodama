@@ -1,6 +1,6 @@
 # Kodama — Prototype Stack
 
-> **Last updated:** 2026-06-18
+> **Last updated:** 2026-08-13
 
 Concrete tool choices for the local prototype. Every choice is made replaceable behind an interface.
 
@@ -12,9 +12,9 @@ Concrete tool choices for the local prototype. Every choice is made replaceable 
 |------|--------|-----------|
 | Mobile app | Flutter (stable) + `livekit_client` + `riverpod` | — |
 | Realtime transport | LiveKit OSS `livekit-server --dev` | `SttClient` / `TtsClient` seams |
-| Backend language | Go 1.26 | — |
+| Backend language | Go 1.26.5 | — |
 | Backend binary | Single `cmd/kodama` binary (API + agent + pipeline + discovery + embedded NATS) | — |
-| Agent harness | `google/adk-go` (forked at `backend/internal/adk-upstream/`) | `runner.Runner` |
+| Agent harness | `google/adk-go` v2.2.0 (`google.golang.org/adk/v2`) | `runner.Runner` |
 | LLM | Ollama on Mac host (`gemma3:4b` default) | `LlmClient` |
 | STT | audio sidecar — `faster-whisper` (base.en) | `SttClient` |
 | TTS | audio sidecar — Piper (default) or Higgs Audio v2 (`TTS_ENGINE=higgs`) | `TtsClient` |

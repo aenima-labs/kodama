@@ -2,13 +2,14 @@
 
 > **Status:** Active
 > **Owner:** Anton Chernov
-> **Last updated:** 2026-08-05
-> **Version:** 1.0
+> **Last updated:** 2026-08-13
+> **Version:** 1.1
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 1.1     | 2026-08-13 | Anton  | Recorded W-002 (Harness on ADK v2 / Phase 4.5) as the next harness workstream after the mechanical `adk-go` v2.2.0 bump: compaction, isolation scopes, then workflow graphs. |
 | 1.0     | 2026-08-05 | Anton  | Initial version. Starts tracking the donor onboarding graph + context assembler workstream against the [Product Roadmap](../../../../Library/CloudStorage/GoogleDrive-anton@chernov.io/My%20Drive/projects/aenima/02%20-%20Concept/2026-07-21_Kodama_Product_Roadmap_v1.md), records the roadmap re-sequencing decision, and lists the deferred app/web/QR/auth work so it isn't lost between sessions. |
 
 ---
@@ -26,7 +27,8 @@
 | 1 | Working basics | Largely done (voice loop works); remaining gaps tracked in `06-mvp-scope.md` §"Known open items" |
 | 2 | L3 output schema and retrieval | Substantially implemented (markdown + SQLite FTS5/embedding BLOB, hybrid RRF) per roadmap §2; chunking/recency-importance tags/exemplar extraction not started |
 | 3 | App functional baseline | Partially done; no formal baseline doc written yet |
-| 4 | Guardrail and onboarding foundations | **In progress, re-sequenced &mdash; see below.** Context assembler landing now; guardrail monitor deferred |
+| 4 | Guardrail and onboarding foundations | **In progress, re-sequenced &mdash; see below.** Context assembler landing now; guardrail monitor deferred until after Phase 4.5 |
+| 4.5 | Harness on ADK v2 | **Next** &mdash; see W-002. Blocked on the v2.2.0 bump (landed); not started |
 | 5 | Donor onboarding | **In progress &mdash; see "Active workstreams" below** |
 | 6 | Depth and the slow thinker | Not started (L2 modules exist as reference content only, see below) |
 | 7 | Listener experience | Not started |
@@ -51,6 +53,22 @@
   - `kodama/backend/internal/data/schema.sql` &mdash; new `onboarding_*` and `questionnaire_responses` tables.
 - **Explicitly deferred out of this workstream** (see "Deferred / designed-not-built" below): mobile questionnaire UI, Flutter web target, QR/deep-link handoff, device-pairing auth, the L2 modules as an actual guided voice flow (only the question bank + reference content lands now), and the guardrail monitor.
 
+### W-002 &mdash; Harness on ADK v2 (compaction, isolation, workflow graphs)
+
+- **Roadmap phases:** New Phase 4.5. Unblocks longer Phase 5/6 sessions and a graph-shaped Phase 6 maintainer. Sequenced before picking the Phase 4 guardrail monitor back up.
+- **Status:** Not started; the mechanical `google.golang.org/adk/v2` v2.2.0 bump has landed (no local fork).
+- **What, in this order:**
+  1. Replace drop-oldest history trim (`backend/internal/harness/history_trim.go`) with adk-go v2 framework compaction/summarization so long L1/L2 sessions keep a usable summary instead of a hole.
+  2. Set interviewer/friend `LlmAgent` modes and `IsolationScope` so donor-interview history cannot leak into a listener prompt via adk session replay; maintainer as `Task`/`SingleTurn`.
+  3. Rewriting onboarding / maintainer as an adk-go workflow graph. Maintainer pipeline first (`backend/internal/app/pipeline/pipeline.go`). Onboarding YAML engine only after W-001 has shipped — keep YAML as the content source, switch the runtime to `workflowagent`.
+- **Why next:** the v2 bump is mechanical; these three are why v2 exists for Kodama, and they should land before more Phase 5/6 conversation length and before the guardrail monitor becomes another graph/thinker.
+- **Key files (today, to be changed when this workstream starts):**
+  - `backend/internal/harness/history_trim.go` &mdash; drop-oldest `BeforeModelCallback`.
+  - `backend/internal/harness/session.go` &mdash; interviewer / friend / maintainer `llmagent.New` + runners.
+  - `backend/internal/app/pipeline/pipeline.go` &mdash; post-session maintainer.
+  - `kodama/onboarding/` + `backend/internal/onboarding/` &mdash; custom graph to wrap, not dual-write until W-001 ships.
+- **Explicitly deferred from the v2.2.0 bump itself:** native OpenAI provider, HITL tool confirmation.
+
 ---
 
 ## Deferred / designed-not-built
@@ -64,8 +82,12 @@ Design intent for each of these is captured in the onboarding-graph plan; none a
 | Routing + deep links (`go_router`, `app_links`) | Flutter web target | No router exists today &mdash; only imperative `Navigator.push`. |
 | QR handoff + device-pairing auth | Routing + deep links | Retires the static `auth.donor_token`/`listener_token` in `config/base.yaml`; new `accounts`/`devices`/`device_tokens` tables; `POST /v1/handoff` mints a short-lived signed token. |
 | L2 interview flow as a guided voice conversation | W-001 | The 50-question bank lands as reference/data now; sequencing them as an actual guided flow (relational/letters/projection last, per the Wisdom Protocol's own rapport ordering) is Phase 6. |
-| Guardrail monitor v1 (L0) | Context assembler (W-001) | Severity state + decay, sync safety hook, S0 escalation path, flag-event log. Roadmap Phase 4, second half. |
+| Guardrail monitor v1 (L0) | Context assembler (W-001) + Phase 4.5 | Severity state + decay, sync safety hook, S0 escalation path, flag-event log. Roadmap Phase 4, second half; sequenced after W-002. |
 | Readiness signal gating listener conversations | L2 interview flow | Roadmap Phase 6. |
+| Framework compaction instead of drop-oldest history trim | adk-go v2.2.0 bump (landed) | W-002 item 1; `history_trim.go` is the current backstop. |
+| Interviewer/friend agent modes + isolation scopes | adk-go v2.2.0 bump (landed) | W-002 item 2. |
+| Maintainer pipeline as an ADK workflow graph | adk-go v2.2.0 bump (landed) | W-002 item 3a; feeds Phase 6 slow thinker. |
+| Onboarding engine as an ADK workflow graph | W-001 shipped | W-002 item 3b; keep YAML as content source. |
 
 ---
 

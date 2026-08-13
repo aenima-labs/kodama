@@ -1,6 +1,6 @@
 # Kodama &mdash; References and Prior Art
 
-> **Last updated:** 2026-04-28
+> **Last updated:** 2026-08-13
 
 This document lists the prior art we lean on for the prototype, what we adopt, and what we deliberately do not adopt.
 
@@ -12,12 +12,12 @@ This document lists the prior art we lean on for the prototype, what we adopt, a
 
 - **Link:** <https://github.com/google/adk-go>
 - **What it is:** An open-source, code-first Go toolkit for building AI agents. Ships `agent`, `model`, `tool`, `session`, `memory`, `runner` packages. Optimised for Gemini but model-agnostic. Apache-2.0.
-- **What we adopt:** Vendored as a subtree at `backend/internal/adk/`. We use `agent`, `model` (with an Ollama-compatible OpenAI HTTP adapter), `tool` (for `retrieve_evidence` and `cite`), `runner`, and `session`.
+- **What we adopt:** Direct module dependency `google.golang.org/adk/v2` (currently v2.2.0). We use `agent`, `model` (with Ollama-compatible OpenAI and Anthropic adapters), `tool` (for wiki/onboarding/`cite`/`abstain`), `runner`, and `session`.
 - **What we add on top:** Kodama-specific harness layers in `backend/internal/harness/`:
   - `provenance/` — streaming validator that rejects uncited tokens
   - `dualagent/` — Fast Talker / Slow Thinker split
   - `lanes/` — per-session serial turn queue
-- **Contribution policy:** If we improve adk-go (e.g. streaming tool-call grammar gate), we open a PR upstream rather than diverge.
+- **Contribution policy:** If we improve adk-go (e.g. streaming tool-call grammar gate), we open a PR upstream rather than fork.
 
 ### pi.dev
 

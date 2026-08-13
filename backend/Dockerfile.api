@@ -1,7 +1,6 @@
-FROM golang:1.26-alpine AS builder
+FROM golang:1.26.5-alpine AS builder
 WORKDIR /src
 COPY go.mod go.sum ./
-COPY internal/adk-upstream ./internal/adk-upstream
 RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -o /bin/api ./cmd/api

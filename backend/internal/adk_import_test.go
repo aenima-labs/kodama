@@ -1,15 +1,15 @@
-// Package adk_import_test verifies that the local adk-go fork compiles
-// and the expected packages are importable.
+// Package adk_import_test verifies that adk-go v2 packages compile
+// and are importable.
 package adkimport_test
 
 import (
 	"testing"
 
-	_ "google.golang.org/adk/agent"
-	_ "google.golang.org/adk/model"
-	_ "google.golang.org/adk/runner"
-	_ "google.golang.org/adk/session"
-	_ "google.golang.org/adk/tool"
+	_ "google.golang.org/adk/v2/agent"
+	_ "google.golang.org/adk/v2/model"
+	_ "google.golang.org/adk/v2/runner"
+	_ "google.golang.org/adk/v2/session"
+	_ "google.golang.org/adk/v2/tool"
 )
 
 func TestADKImports(t *testing.T) {

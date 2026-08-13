@@ -16,7 +16,7 @@ import (
 
 	"google.golang.org/genai"
 
-	adkmodel "google.golang.org/adk/model"
+	adkmodel "google.golang.org/adk/v2/model"
 )
 
 // Model wraps an OpenAI-compatible /v1/chat/completions endpoint as an adk-go model.LLM.

@@ -4,7 +4,7 @@ uv run inv backend.build        # go build ./... (produces a single 'kodama' bin
 uv run inv backend.test         # go test -race ./...
 uv run inv backend.lint         # golangci-lint run
 uv run inv backend.proto        # buf generate
-uv run inv backend.adk-update   # advance adk-go submodule to latest upstream
+uv run inv backend.adk-update   # bump google.golang.org/adk/v2 to the latest tagged release
 uv run inv backend.run          # run the kodama binary on the host (dev mode)
 """
 
@@ -15,8 +15,6 @@ from invoke import task
 from tasks._utils import check_prerequisites, header, info, success
 
 BACKEND = Path(__file__).parent.parent / "backend"
-ADK_UPSTREAM_URL = "https://github.com/google/adk-go"
-ADK_SUBMODULE = BACKEND / "internal" / "adk-upstream"
 
 
 @task
@@ -89,23 +87,20 @@ def proto(c):
 
 @task
 def adk_update(c):
-    """Fetch latest google/adk-go and advance the submodule pointer.
+    """Bump google.golang.org/adk/v2 to the latest tagged release.
 
-    Merges upstream/main into the kodama branch using --ff-only, then stages
-    the new pointer. Review the diff and commit manually.
+    Runs `go get` + `go mod tidy` in backend/. Review the diff and commit
+    manually — this is a major-version-sensitive dependency (see docs/08-risks.md
+    R-006).
 
     Usage:
         uv run inv backend.adk-update
     """
-    check_prerequisites(["git"])
-    header(c, "Fetching upstream google/adk-go...")
-    with c.cd(str(ADK_SUBMODULE)):
-        c.run(f"git remote add upstream {ADK_UPSTREAM_URL} 2>/dev/null || true")
-        c.run("git fetch upstream main")
-        c.run("git checkout kodama")
-        c.run("git merge upstream/main --ff-only")
-    header(c, "Staging new submodule pointer in parent repo...")
-    c.run(f"git add {ADK_SUBMODULE}")
-    info(c, "  Review with: git diff --cached")
-    info(c, "  Then commit: git commit -m 'chore: advance adk-go to upstream main'")
-    success(c, "Submodule updated. Commit the pointer change when satisfied.")
+    check_prerequisites(["go"])
+    header(c, "Bumping google.golang.org/adk/v2...")
+    with c.cd(str(BACKEND)):
+        c.run("go get google.golang.org/adk/v2@latest", pty=True)
+        c.run("go mod tidy", pty=True)
+    info(c, "  Review with: git diff backend/go.mod backend/go.sum")
+    info(c, "  Then commit after reading the ADK release notes.")
+    success(c, "go.mod updated. Commit when satisfied.")

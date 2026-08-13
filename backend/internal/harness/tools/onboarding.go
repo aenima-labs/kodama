@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"log/slog"
 
-	adktool "google.golang.org/adk/tool"
+	adkagent "google.golang.org/adk/v2/agent"
 )
 
 // These four tools are the interviewer role's only interface to the
@@ -23,7 +23,7 @@ type OnboardingRecordInput struct {
 	Value string `json:"value"`
 }
 
-func OnboardingRecord(ctx adktool.Context, input OnboardingRecordInput) (map[string]string, error) {
+func OnboardingRecord(ctx adkagent.Context, input OnboardingRecordInput) (map[string]string, error) {
 	sc, ok := FromContext(ctx)
 	if !ok || sc.Onboarding == nil {
 		return nil, fmt.Errorf("onboarding_record: onboarding is not active for this session")
@@ -48,7 +48,7 @@ type OnboardingTransitionOutput struct {
 	NextSection string `json:"next_section,omitempty"`
 }
 
-func OnboardingCompleteNode(ctx adktool.Context, input OnboardingNodeInput) (OnboardingTransitionOutput, error) {
+func OnboardingCompleteNode(ctx adkagent.Context, input OnboardingNodeInput) (OnboardingTransitionOutput, error) {
 	sc, ok := FromContext(ctx)
 	if !ok || sc.Onboarding == nil {
 		return OnboardingTransitionOutput{}, fmt.Errorf("onboarding_complete_node: onboarding is not active for this session")
@@ -83,7 +83,7 @@ type OnboardingSkipInput struct {
 	Reason string `json:"reason,omitempty"`
 }
 
-func OnboardingSkipNode(ctx adktool.Context, input OnboardingSkipInput) (OnboardingTransitionOutput, error) {
+func OnboardingSkipNode(ctx adkagent.Context, input OnboardingSkipInput) (OnboardingTransitionOutput, error) {
 	sc, ok := FromContext(ctx)
 	if !ok || sc.Onboarding == nil {
 		return OnboardingTransitionOutput{}, fmt.Errorf("onboarding_skip_node: onboarding is not active for this session")
@@ -117,7 +117,7 @@ type OnboardingAnswerOutput struct {
 	Complete bool   `json:"complete"`
 }
 
-func OnboardingAnswer(ctx adktool.Context, input OnboardingAnswerInput) (OnboardingAnswerOutput, error) {
+func OnboardingAnswer(ctx adkagent.Context, input OnboardingAnswerInput) (OnboardingAnswerOutput, error) {
 	sc, ok := FromContext(ctx)
 	if !ok || sc.Onboarding == nil {
 		return OnboardingAnswerOutput{}, fmt.Errorf("onboarding_answer: onboarding is not active for this session")

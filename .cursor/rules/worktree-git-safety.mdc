@@ -29,9 +29,6 @@ worktree's files look independent.
   may have unstaged edits sitting in the same working tree's shared index state.
 - `git reset --hard`, `git clean -fd`, `git branch -D`, `git worktree remove`, or any
   force-push, without explicit user confirmation first.
-- Moving the `backend/internal/adk-upstream` submodule's ref while another agent might
-  be doing the same — [.githooks/pre-push](../../.githooks/pre-push) auto-pushes it,
-  so concurrent moves can race.
 - Merging or checking out `main` from a worktree other than the one designated for it.
 
 ## Merge-conflict hot spots
