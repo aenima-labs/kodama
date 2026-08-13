@@ -144,8 +144,9 @@ class DonorNotifier extends Notifier<DonorSessionState> {
   DonorSessionState build() => const DonorSessionState();
 
   /// Restores persisted session choices on startup: the selected backend
-  /// (defaults to "Local network") and the last presence profile used with
-  /// that backend (defaults to `'donor-elias'` if none was ever saved).
+  /// (defaults to [KodamaConfig.defaultBackendId]) and the last presence
+  /// profile used with that backend (defaults to `'donor-elias'` if none
+  /// was ever saved).
   /// Called once from the screen's `initState`, in every build mode, so both
   /// choices survive restarts on release/TestFlight builds too.
   Future<void> restoreSession() async {
@@ -251,7 +252,14 @@ class DonorNotifier extends Notifier<DonorSessionState> {
       // are resolved entirely server-side from the profile's persisted
       // settings — see model_settings_screen.dart and
       // provider.ProfileSettings on the backend — so nothing is sent here.
-      _log('Creating session…');
+      _log('Creating session on ${fixedBackend?.id ?? localBackendId} '
+          '(token length ${bearerToken.length})…');
+      if (bearerToken.isEmpty) {
+        throw Exception(
+          'No bearer token configured for this backend. '
+          'GCP profiles need their token baked in at build time.',
+        );
+      }
       final session = await ApiService.createSession(
         baseUrl: endpoints.apiUrl,
         bearerToken: bearerToken,
@@ -616,7 +624,8 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
       builder: (_) => WikiHubScreen(
         wikiService: WikiService(
           baseUrl: sess.apiUrl!,
-          bearerToken: KodamaConfig.bearerToken,
+          bearerToken: sess.selectedBackend?.effectiveBearerToken ??
+              KodamaConfig.bearerToken,
           presenceSlug: sess.activePresenceSlug,
         ),
       ),
@@ -626,7 +635,11 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
   Future<void> _openProfileSelector(BuildContext context, DonorSessionState sess) async {
     if (sess.apiUrl == null) return;
     final notifier = ref.read(donorProvider.notifier);
-    final svc = PresenceService(baseUrl: sess.apiUrl!, bearerToken: KodamaConfig.bearerToken);
+    final svc = PresenceService(
+      baseUrl: sess.apiUrl!,
+      bearerToken: sess.selectedBackend?.effectiveBearerToken ??
+          KodamaConfig.bearerToken,
+    );
     final profile = await Navigator.of(context).push<PresenceProfile>(
       MaterialPageRoute(builder: (_) => ProfileSelectorScreen(service: svc)),
     );

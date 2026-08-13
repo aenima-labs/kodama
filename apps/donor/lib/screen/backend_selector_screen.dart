@@ -26,8 +26,8 @@ class BackendSelection {
 /// user backs out.
 ///
 /// Pushed from the debug drawer in `donor_screen.dart`, which is available in
-/// release builds too — a TestFlight build starts on "Local network" and needs
-/// this screen to reach GCP dev/prod.
+/// release builds too — a TestFlight build starts on GCP-dev (see
+/// `KodamaConfig.defaultBackendId`) and this screen is how testers switch.
 class BackendSelectorScreen extends StatefulWidget {
   const BackendSelectorScreen({super.key});
 

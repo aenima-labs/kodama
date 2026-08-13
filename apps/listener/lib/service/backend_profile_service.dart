@@ -26,10 +26,17 @@ class BackendProfile {
     this.builtin = false,
   });
 
-  /// The bearer token to use for requests against this backend, falling back
-  /// to the build-time default when none was configured for this profile.
-  String get effectiveBearerToken =>
-      bearerToken.isNotEmpty ? bearerToken : KodamaConfig.bearerToken;
+  /// The bearer token to use for requests against this backend.
+  ///
+  /// The build-default and custom profiles fall back to
+  /// [KodamaConfig.bearerToken]. GCP builtin entries must use their own
+  /// baked token — inheriting the default (a different environment's
+  /// credential) is what made hosted backends 401.
+  String get effectiveBearerToken {
+    if (bearerToken.isNotEmpty) return bearerToken;
+    if (builtin && id != buildDefaultBackendId) return '';
+    return KodamaConfig.bearerToken;
+  }
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -50,7 +57,7 @@ class BackendProfile {
 
 /// Id of the backend baked in at build time, which is always present and is
 /// what a fresh install starts on. For a TestFlight build this is the
-/// production Cloud Run domain (see `release-ios.yml`), so the app works
+/// GCP-dev Cloud Run domain (see `release-ios.yml`), so the app works
 /// without anyone opening the selector.
 const buildDefaultBackendId = 'build-default';
 

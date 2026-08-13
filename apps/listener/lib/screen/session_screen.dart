@@ -142,7 +142,14 @@ class SessionNotifier extends Notifier<SessionState> {
       // backend resolved.
       final backend = state.selectedBackend ?? await _backendStore.selected();
       _log('Creating session on ${backend.name} (${backend.baseUrl}) '
-          'as ${state.presenceSlug}…');
+          'as ${state.presenceSlug} '
+          '(token length ${backend.effectiveBearerToken.length})…');
+      if (backend.effectiveBearerToken.isEmpty) {
+        throw Exception(
+          'No bearer token configured for ${backend.name}. '
+          'GCP profiles need their token baked in at build time.',
+        );
+      }
       final session = await ApiService.createSession(
         baseUrl: backend.baseUrl,
         bearerToken: backend.effectiveBearerToken,

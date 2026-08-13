@@ -67,7 +67,7 @@ def config_gen(c, host=""):
 
     Usage:
         uv run inv listener.config-gen                         # localhost (dev)
-        uv run inv listener.config-gen --host=api.kodama.house  # production domain
+        uv run inv listener.config-gen --host=dev.api.kodama.house  # GCP-dev (TestFlight)
         uv run inv listener.config-gen --host=192.168.1.5       # LAN IP
     """
     from tasks._config import load_config
@@ -91,10 +91,10 @@ def config_gen(c, host=""):
         app_dir=MOBILE,
         lk_url=lk_url,
         api_url=api_url,
-        bearer_token=auth.get("listener_token", "dev-listener-token"),
-        dev_listener_id=cfg.get("dev_listener_id", ""),
-        gcp_dev_bearer_token=auth.get("gcp_dev_listener_token", ""),
-        gcp_prod_bearer_token=auth.get("gcp_prod_listener_token", ""),
+        bearer_token=auth.get("listener_token", "dev-listener-token") or "dev-listener-token",
+        dev_listener_id=cfg.get("dev_listener_id", "") or "",
+        gcp_dev_bearer_token=auth.get("gcp_dev_listener_token", "") or "",
+        gcp_prod_bearer_token=auth.get("gcp_prod_listener_token", "") or "",
     )
     info(c, f"  Written {MOBILE / 'lib' / 'generated' / 'config.dart'} (apiUrl={api_url})")
 
@@ -119,7 +119,7 @@ def _write_config(
     dart_file.write_text(f"""\
 // GENERATED — do not edit by hand. Never commit — may contain real secrets.
 // Re-generate with: uv run inv listener.config-gen
-// Pass --host=api.kodama.house to make production the default backend.
+// Pass --host=dev.api.kodama.house to make GCP-dev the default backend.
 // apiUrl/bearerToken are only the *default* backend — the in-app backend
 // selector can switch to GCP dev/prod or a custom URL at runtime.
 // gcpDevBearerToken/gcpProdBearerToken come from config/secrets.yaml
