@@ -280,13 +280,41 @@ class ProviderOption {
   final List<ModelChoice> voices;
   final bool available;
 
+  /// The model ID this provider resolves to when a profile's settings leave
+  /// the model field unset (the deployment config value, or the same
+  /// hardcoded fallback the backend's client constructor would apply).
+  /// Empty when the provider has no fixed fallback (e.g. local Ollama).
+  /// Used to render "Default (<label>)" instead of a bare "Default".
+  final String defaultModel;
+
+  /// The voice ID this provider resolves to when a profile's settings leave
+  /// the voice field unset. See [defaultModel].
+  final String defaultVoice;
+
   const ProviderOption({
     required this.id,
     required this.label,
     this.models = const [],
     this.voices = const [],
     this.available = true,
+    this.defaultModel = '',
+    this.defaultVoice = '',
   });
+
+  /// Looks up [defaultModel]'s label in [models], falling back to the bare
+  /// ID if the default isn't itself one of the curated choices.
+  String? get defaultModelLabel => _labelFor(models, defaultModel);
+
+  /// Looks up [defaultVoice]'s label in [voices]. See [defaultModelLabel].
+  String? get defaultVoiceLabel => _labelFor(voices, defaultVoice);
+
+  static String? _labelFor(List<ModelChoice> choices, String id) {
+    if (id.isEmpty) return null;
+    for (final c in choices) {
+      if (c.id == id) return c.label;
+    }
+    return id;
+  }
 
   factory ProviderOption.fromJson(Map<String, dynamic> j) => ProviderOption(
         id: j['id'] as String,
@@ -298,6 +326,8 @@ class ProviderOption {
             .map((e) => ModelChoice.fromJson(e as Map<String, dynamic>))
             .toList(),
         available: j['available'] as bool? ?? true,
+        defaultModel: j['default_model'] as String? ?? '',
+        defaultVoice: j['default_voice'] as String? ?? '',
       );
 }
 

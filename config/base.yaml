@@ -84,7 +84,7 @@ models:
   openai_tts_model: "tts-1"
   openai_tts_voice: "onyx"
   elevenlabs_api_key: ""
-  elevenlabs_voice_id: "cgSgspJ2msm6clMCkdW9"  # Adam — clear, neutral
+  elevenlabs_voice_id: "cgSgspJ2msm6clMCkdW9"  # Jessica — playful, bright, warm
   elevenlabs_model_id: "eleven_turbo_v2_5"
   gemini_api_key: ""
   anthropic_base_url: ""      # empty = https://api.anthropic.com

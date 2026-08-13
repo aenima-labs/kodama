@@ -127,8 +127,10 @@ class _ModelSettingsScreenState extends State<ModelSettingsScreen> {
       children: [
         Text(
           'These settings apply to this profile — the backend stores them, '
-          'so the listener app inherits them automatically too. Leave a '
-          'field on "Default" to use the backend\'s deployment config.',
+          'so the listener app inherits them automatically too. Changes take '
+          'effect on the next session; they never affect a call in progress. '
+          'Leave a field on "Default" to use the backend\'s deployment '
+          'config — the dropdown shows what that resolves to.',
           style: context.aText.bodySmall?.copyWith(color: colors.textTertiary),
         ),
         const SizedBox(height: 20),
@@ -259,8 +261,9 @@ class _LlmSlotSection extends StatelessWidget {
         settings.provider.isNotEmpty ? settings.provider : stage.defaultProvider;
     final provider = _findById(stage.providers, effectiveProviderId, (p) => p.id);
     if (provider == null || provider.models.isEmpty) return null;
-    final effectiveModelId =
-        settings.model.isNotEmpty ? settings.model : provider.models.first.id;
+    final effectiveModelId = settings.model.isNotEmpty
+        ? settings.model
+        : (provider.defaultModel.isNotEmpty ? provider.defaultModel : provider.models.first.id);
     return _findById(provider.models, effectiveModelId, (m) => m.id);
   }
 
@@ -518,6 +521,9 @@ class _StageSection extends StatelessWidget {
           ? stage.providers.first
           : const ProviderOption(id: '', label: 'None'),
     );
+    final defaultProviderLabel = _labelForProvider(stage.providers, stage.defaultProvider);
+    final modelDefaultLabel = provider.defaultModelLabel;
+    final voiceDefaultLabel = provider.defaultVoiceLabel;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -532,9 +538,18 @@ class _StageSection extends StatelessWidget {
         const SizedBox(height: 8),
         _Dropdown<String>(
           label: 'Provider',
-          value: effectiveProviderId,
+          // Bound to the raw (possibly-empty) selection, not the resolved
+          // effective provider — otherwise "Default" is never shown as
+          // selected once a deployment default exists, making it look like
+          // the user explicitly chose that provider.
+          value: selectedProvider,
           items: [
-            const DropdownMenuItem(value: '', child: Text('Default')),
+            DropdownMenuItem(
+              value: '',
+              child: Text(
+                defaultProviderLabel != null ? 'Default ($defaultProviderLabel)' : 'Default',
+              ),
+            ),
             ...stage.providers.map((p) => DropdownMenuItem(
                   value: p.id,
                   enabled: p.available,
@@ -548,10 +563,14 @@ class _StageSection extends StatelessWidget {
         if (provider.models.isNotEmpty) ...[
           const SizedBox(height: 8),
           _Dropdown<String>(
+            key: ValueKey('model-${provider.id}'),
             label: modelLabel,
             value: selectedModel,
             items: [
-              const DropdownMenuItem(value: '', child: Text('Default')),
+              DropdownMenuItem(
+                value: '',
+                child: Text(modelDefaultLabel != null ? 'Default ($modelDefaultLabel)' : 'Default'),
+              ),
               ...provider.models.map(
                 (m) => DropdownMenuItem(value: m.id, child: Text(m.label)),
               ),
@@ -562,10 +581,14 @@ class _StageSection extends StatelessWidget {
         if (onVoiceChanged != null && provider.voices.isNotEmpty) ...[
           const SizedBox(height: 8),
           _Dropdown<String>(
+            key: ValueKey('voice-${provider.id}'),
             label: 'Voice',
             value: selectedVoice ?? '',
             items: [
-              const DropdownMenuItem(value: '', child: Text('Default')),
+              DropdownMenuItem(
+                value: '',
+                child: Text(voiceDefaultLabel != null ? 'Default ($voiceDefaultLabel)' : 'Default'),
+              ),
               ...provider.voices.map(
                 (v) => DropdownMenuItem(value: v.id, child: Text(v.label)),
               ),
@@ -576,6 +599,13 @@ class _StageSection extends StatelessWidget {
       ],
     );
   }
+
+  static String? _labelForProvider(List<ProviderOption> providers, String id) {
+    for (final p in providers) {
+      if (p.id == id) return p.label;
+    }
+    return null;
+  }
 }
 
 class _Dropdown<T> extends StatelessWidget {
@@ -585,6 +615,7 @@ class _Dropdown<T> extends StatelessWidget {
   final ValueChanged<T?> onChanged;
 
   const _Dropdown({
+    super.key,
     required this.label,
     required this.value,
     required this.items,

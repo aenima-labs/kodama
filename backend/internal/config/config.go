@@ -73,7 +73,7 @@ type ModelsConfig struct {
 	// ElevenLabsAPIKey is the API key for ElevenLabs.
 	ElevenLabsAPIKey string `mapstructure:"elevenlabs_api_key"`
 	// ElevenLabsVoiceID is the voice ID used for ElevenLabs synthesis.
-	// Default: "cgSgspJ2msm6clMCkdW9" (Adam, a clear and neutral voice).
+	// Default: "cgSgspJ2msm6clMCkdW9" (Jessica, a playful/bright voice).
 	ElevenLabsVoiceID string `mapstructure:"elevenlabs_voice_id"`
 	// ElevenLabsModelID is the ElevenLabs model. Default: "eleven_turbo_v2_5".
 	ElevenLabsModelID string `mapstructure:"elevenlabs_model_id"`
