@@ -95,27 +95,34 @@ jobs:
           channel: stable
           cache: true
 
-      # Both apps bake GCP dev/prod bearer tokens into config.dart and switch
-      # backend at runtime via the in-app backend selector, which is available
-      # in release builds too. An unset dev secret just leaves that token empty,
-      # which makes the "GCP — dev" entry fall back to the default token.
-      - name: Generate donor app config (GCP tokens)
+      # Both apps bake GCP bearer tokens into config.dart and switch backend
+      # at runtime via the in-app selector (available in release too).
+      # TestFlight defaults to GCP-dev — that is the live hosted backend;
+      # prod is not deployed. An empty gcpDevBearerToken used to silently
+      # fall back to the local-dev token and 401 against Cloud Run, so the
+      # next step fails the job if the generated token is empty.
+      - name: Generate donor app config (GCP-dev default + tokens)
         if: matrix.app == 'donor'
         env:
           KODAMA__AUTH__GCP_DEV_DONOR_TOKEN: ${{ secrets.KODAMA_GCP_DEV_DONOR_TOKEN }}
           KODAMA__AUTH__GCP_PROD_DONOR_TOKEN: ${{ secrets.KODAMA_GCP_PROD_DONOR_TOKEN }}
-        run: uv run inv donor.config-gen
+        run: uv run inv donor.config-gen --default-backend=gcp-dev
 
-      # --host still points the listener's *default* backend at the production
-      # Cloud Run domain, so a fresh TestFlight install works without touching
-      # the selector.
-      - name: Generate listener app config (prod default + GCP tokens)
+      - name: Generate listener app config (GCP-dev default + tokens)
         if: matrix.app == 'listener'
         env:
-          KODAMA__AUTH__LISTENER_TOKEN: ${{ secrets.KODAMA_GCP_PROD_LISTENER_TOKEN }}
+          KODAMA__AUTH__LISTENER_TOKEN: ${{ secrets.KODAMA_GCP_DEV_LISTENER_TOKEN }}
           KODAMA__AUTH__GCP_DEV_LISTENER_TOKEN: ${{ secrets.KODAMA_GCP_DEV_LISTENER_TOKEN }}
           KODAMA__AUTH__GCP_PROD_LISTENER_TOKEN: ${{ secrets.KODAMA_GCP_PROD_LISTENER_TOKEN }}
-        run: uv run inv listener.config-gen --host=api.kodama.house
+        run: uv run inv listener.config-gen --host=dev.api.kodama.house
+
+      - name: Refuse empty GCP-dev bearer token
+        run: |
+          cfg="apps/${{ matrix.app }}/lib/generated/config.dart"
+          if grep -Eq "gcpDevBearerToken[[:space:]]*=[[:space:]]*'';" "$cfg"; then
+            echo "::error::$cfg has an empty gcpDevBearerToken; set KODAMA_GCP_DEV_*_TOKEN and re-run."
+            exit 1
+          fi
 
       - name: Flutter pub get
         working-directory: apps/${{ matrix.app }}

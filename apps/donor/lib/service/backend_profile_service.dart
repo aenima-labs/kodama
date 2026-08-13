@@ -36,10 +36,17 @@ class BackendProfile {
     this.builtin = false,
   });
 
-  /// The bearer token to use for requests against this backend, falling back
-  /// to the build-time default when none was configured for this profile.
-  String get effectiveBearerToken =>
-      bearerToken.isNotEmpty ? bearerToken : KodamaConfig.bearerToken;
+  /// The bearer token to use for requests against this backend.
+  ///
+  /// Local-network profiles fall back to the build-time default
+  /// ([KodamaConfig.bearerToken], typically `dev-donor-token`). Hosted
+  /// (fixed) backends must use their own baked token — substituting the
+  /// local-dev credential is what made TestFlight 401 against GCP-dev.
+  String get effectiveBearerToken {
+    if (bearerToken.isNotEmpty) return bearerToken;
+    if (kind == BackendKind.fixed) return '';
+    return KodamaConfig.bearerToken;
+  }
 
   BackendProfile copyWith({
     String? name,
@@ -167,10 +174,15 @@ class BackendProfileStore {
     );
   }
 
-  /// The id of the currently-selected backend, defaulting to "local".
+  /// The id of the currently-selected backend. Fresh installs use
+  /// [KodamaConfig.defaultBackendId] (local for `donor.run`, gcp-dev for
+  /// TestFlight); a persisted choice always wins.
   Future<String> selectedId() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_selectedIdKey) ?? localBackendId;
+    final fallback = KodamaConfig.defaultBackendId.isNotEmpty
+        ? KodamaConfig.defaultBackendId
+        : localBackendId;
+    return prefs.getString(_selectedIdKey) ?? fallback;
   }
 
   /// The currently-selected backend profile (falls back to "Local network"
