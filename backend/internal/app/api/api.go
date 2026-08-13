@@ -28,7 +28,7 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 	registerWikiRoutes(mux, cfg, presenceRepo, mediaStore)
 
 	// Presences list + create routes (M4).
-	registerPresenceRoutes(mux, cfg, presenceRepo)
+	registerPresenceRoutes(mux, cfg, presenceRepo, nc)
 
 	// /health and /ready are for external checks (CI smoke tests, the
 	// mobile app's reachability check, `inv deploy.check`). /healthz and

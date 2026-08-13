@@ -127,6 +127,41 @@ func TestVAD_SpeechThenSilenceProducesUtterance(t *testing.T) {
 	}
 }
 
+// TestVAD_UpdateVADAppliesOnNextFrame verifies a mid-utterance EndSilenceFrames
+// overlay takes effect on the next 20ms frame without resetting the speech buffer.
+func TestVAD_UpdateVADAppliesOnNextFrame(t *testing.T) {
+	t.Parallel()
+	ch := make(chan []byte, 10)
+	a := newTestAudioSession(t, ch)
+	a.cfg.EndSilenceFrames = 20
+
+	for i := 0; i < 3; i++ {
+		a.processFrame(loudFrame())
+	}
+	for i := 0; i < 10; i++ {
+		a.processFrame(loudFrame())
+	}
+	for i := 0; i < 4; i++ {
+		a.processFrame(silentFrame())
+	}
+	select {
+	case <-ch:
+		t.Fatal("expected no flush before UpdateVAD with EndSilenceFrames=20")
+	default:
+	}
+
+	defaults := DefaultVADConfig()
+	defaults.EndSilenceFrames = 20
+	a.UpdateVAD(5, 0, defaults)
+
+	a.processFrame(silentFrame())
+	select {
+	case <-ch:
+	default:
+		t.Fatal("expected flush on next frame after UpdateVAD lowered EndSilenceFrames to 5")
+	}
+}
+
 // TestVAD_MuteSuppressesCapture verifies that SetMuted(true) discards all
 // in-progress speech and drops subsequent frames.
 func TestVAD_MuteSuppressesCapture(t *testing.T) {

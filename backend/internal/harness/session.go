@@ -77,6 +77,14 @@ type SessionHandler struct {
 	// cache avoids doing it on every single turn.
 	runnerCache sync.Map // string -> runnerSet
 
+	// sessionSvc is shared by every runner set so a mid-session LLM hot-swap
+	// (new runner, same AppName/UserID/SessionID) still finds the in-memory
+	// conversation history from speak-first and prior turns. ADK looks up
+	// sessions on this service, not on the runner or the LLM. Interviewer
+	// and friend runners use different AppNames (kodama-donor / kodama-listener)
+	// so they do not collide.
+	sessionSvc adksession.Service
+
 	conversations data.ConversationStore
 	wikiPages     data.WikiPageStore
 	wikiLog       data.WikiLogStore
@@ -272,6 +280,7 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 		presences:     deps.Presences,
 		embedder:      deps.Embedder,
 		onboarding:    deps.Onboarding,
+		sessionSvc:    adksession.InMemoryService(),
 	}
 
 	defaultRunners, err := h.buildRunnerSet(llm)
@@ -288,20 +297,25 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 // across every runner set — only the LLM differs.
 func (h *SessionHandler) buildRunnerSet(llm adkmodel.LLM) (runnerSet, error) {
 	interviewerAgent, err := llmagent.New(llmagent.Config{
-		Name:        "kodama-interviewer",
-		Description: "Kodama donor interviewer — collects the donor's life story",
-		Model:       llm,
-		Instruction: h.interviewerPrompt,
-		Tools:       h.interviewerTools,
+		Name:                 "kodama-interviewer",
+		Description:          "Kodama donor interviewer — collects the donor's life story",
+		Model:                llm,
+		Instruction:          h.interviewerPrompt,
+		Tools:                h.interviewerTools,
+		BeforeModelCallbacks: []llmagent.BeforeModelCallback{trimHistoryBeforeModelCallback("interviewer")},
 	})
 	if err != nil {
 		return runnerSet{}, fmt.Errorf("building interviewer agent: %w", err)
 	}
 
+	if h.sessionSvc == nil {
+		h.sessionSvc = adksession.InMemoryService()
+	}
+
 	interviewerRunner, err := adkrunner.New(adkrunner.Config{
 		AppName:           "kodama-donor",
 		Agent:             interviewerAgent,
-		SessionService:    adksession.InMemoryService(),
+		SessionService:    h.sessionSvc,
 		AutoCreateSession: true,
 	})
 	if err != nil {
@@ -309,11 +323,12 @@ func (h *SessionHandler) buildRunnerSet(llm adkmodel.LLM) (runnerSet, error) {
 	}
 
 	friendAgent, err := llmagent.New(llmagent.Config{
-		Name:        "kodama-friend",
-		Description: "Kodama grounded friend — speaks about the donor in third person",
-		Model:       llm,
-		Instruction: h.friendPrompt,
-		Tools:       h.friendTools,
+		Name:                 "kodama-friend",
+		Description:          "Kodama grounded friend — speaks about the donor in third person",
+		Model:                llm,
+		Instruction:          h.friendPrompt,
+		Tools:                h.friendTools,
+		BeforeModelCallbacks: []llmagent.BeforeModelCallback{trimHistoryBeforeModelCallback("friend")},
 	})
 	if err != nil {
 		return runnerSet{}, fmt.Errorf("building friend agent: %w", err)
@@ -322,7 +337,7 @@ func (h *SessionHandler) buildRunnerSet(llm adkmodel.LLM) (runnerSet, error) {
 	friendRunner, err := adkrunner.New(adkrunner.Config{
 		AppName:           "kodama-listener",
 		Agent:             friendAgent,
-		SessionService:    adksession.InMemoryService(),
+		SessionService:    h.sessionSvc,
 		AutoCreateSession: true,
 	})
 	if err != nil {

@@ -95,8 +95,9 @@ func (p *Predicate) collectFacts(out map[string]bool) {
 
 // isSimpleIsSet reports whether p is exactly `{fact: X, op: is_set}` with no
 // composition — the shape the engine auto-satisfies for checkpoint/end
-// nodes reached structurally, rather than requiring the agent to have
-// recorded the fact itself. See engine.go's completeTop.
+// nodes reached structurally, and for say nodes with no declared records,
+// rather than requiring the agent to have recorded the fact itself. See
+// engine.go's satisfiesStructurally.
 func (p *Predicate) isSimpleIsSet() (fact string, ok bool) {
 	if p == nil {
 		return "", false
@@ -105,4 +106,16 @@ func (p *Predicate) isSimpleIsSet() (fact string, ok bool) {
 		return p.Fact, true
 	}
 	return "", false
+}
+
+// SimpleSuccessFact reports the fact key of n's success predicate, if that
+// predicate is exactly the simple `{fact: X, op: is_set}` shape (see
+// isSimpleIsSet) — exported for harness/context_contributions.go, which
+// needs to tell the model which fact key completes a node whose `records`
+// list is empty (e.g. introduction's `greet`, whose success fact is set by
+// the engine's checkpoint auto-satisfy rather than an explicit record, but
+// which the ONBOARDING STATE block should still name so the model knows
+// what it's implicitly satisfying by covering the goal).
+func (n Node) SimpleSuccessFact() (fact string, ok bool) {
+	return n.Success.isSimpleIsSet()
 }

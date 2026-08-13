@@ -82,7 +82,9 @@ type fakeResponseStore struct {
 func newFakeResponseStore() *fakeResponseStore {
 	return &fakeResponseStore{responses: map[string]map[string]string{}}
 }
-func (f *fakeResponseStore) key(presenceID, instrumentID string) string { return presenceID + "/" + instrumentID }
+func (f *fakeResponseStore) key(presenceID, instrumentID string) string {
+	return presenceID + "/" + instrumentID
+}
 func (f *fakeResponseStore) RecordResponse(_ context.Context, presenceID, instrumentID, itemID, response, _, _ string) error {
 	k := f.key(presenceID, instrumentID)
 	if f.responses[k] == nil {
@@ -105,7 +107,7 @@ func engineTestDefinition() *Definition {
 		ID:    "sec1",
 		Entry: "start",
 		Nodes: []Node{
-			{ID: "start", Type: "say", Success: &Predicate{Fact: "greeted", Op: "is_set"}, Next: []Edge{{To: "mid"}}},
+			{ID: "start", Type: "say", Records: []string{"greeted"}, Success: &Predicate{Fact: "greeted", Op: "is_set"}, Next: []Edge{{To: "mid"}}},
 			{ID: "mid", Type: "form", Bank: "instrument", Ref: "quiz",
 				Success: &Predicate{Fact: "instrument.quiz.complete", Op: "is_set"}, Next: []Edge{{To: "end1"}}},
 			{ID: "end1", Type: "checkpoint", Success: &Predicate{Fact: "sec1.complete", Op: "is_set"}},
@@ -151,6 +153,50 @@ func TestEngine_FrontierGating_RejectsNodeNotInFrontier(t *testing.T) {
 	}
 	if _, err := eng.CompleteNode(ctx, "p1", "s1", "mid"); err == nil {
 		t.Fatalf("expected an error completing a node that isn't the frontier top")
+	}
+}
+
+func TestEngine_SayEmptyRecords_CompletesStructurally(t *testing.T) {
+	def := engineTestDefinition()
+	sec1 := def.Sections["sec1"]
+	for i := range sec1.Nodes {
+		if sec1.Nodes[i].ID == "start" {
+			sec1.Nodes[i].Records = nil
+		}
+	}
+	eng := NewEngine(def, newFakeStateStore(), newFakeStackStore(), newFakeFactStore(), newFakeVisitStore(), newFakeResponseStore())
+	ctx := context.Background()
+	if err := eng.Start(ctx, "p1", "s1"); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	tr, err := eng.CompleteNode(ctx, "p1", "s1", "start")
+	if err != nil {
+		t.Fatalf("say node with empty records should complete without a prior onboarding_record: %v", err)
+	}
+	if tr.NextNodeID != "mid" {
+		t.Fatalf("expected next=mid, got %+v", tr)
+	}
+	facts, err := eng.facts.GetFacts(ctx, "p1")
+	if err != nil {
+		t.Fatalf("get facts: %v", err)
+	}
+	if facts["greeted"] != "true" {
+		t.Fatalf("expected engine to record greeted, got %v", facts)
+	}
+}
+
+func TestEngine_SayWithRecords_RequiresFact(t *testing.T) {
+	def := engineTestDefinition()
+	sec1 := def.Sections["sec1"]
+	for i := range sec1.Nodes {
+		if sec1.Nodes[i].ID == "start" {
+			sec1.Nodes[i].Records = []string{"greeted"}
+		}
+	}
+	eng := NewEngine(def, newFakeStateStore(), newFakeStackStore(), newFakeFactStore(), newFakeVisitStore(), newFakeResponseStore())
+	ctx := context.Background()
+	if err := eng.Start(ctx, "p1", "s1"); err != nil {
+		t.Fatalf("start: %v", err)
 	}
 	if _, err := eng.CompleteNode(ctx, "p1", "s1", "start"); err == nil {
 		t.Fatalf("expected an error: success criteria (greeted) not yet recorded")
@@ -266,6 +312,43 @@ func TestEngine_RecordAnswer_AutoCompletesInstrument(t *testing.T) {
 	}
 	if tr.NextNodeID != "end1" {
 		t.Fatalf("expected next=end1, got %+v", tr)
+	}
+}
+
+// TestEngine_SayNodeWithEmptyRecordsAutoSatisfies covers the introduction
+// graph's `greet` shape: a `say` node whose success is a simple {fact,
+// is_set} predicate but whose `records` list is empty, because there's
+// nothing distinct for the agent to explicitly record beyond having
+// covered the goal — see settleNode's comment on why this can't require an
+// onboarding_record call the way an `ask`/`form` node, or a `say` node that
+// does declare records (like this fixture's own "start" node above), does.
+func TestEngine_SayNodeWithEmptyRecordsAutoSatisfies(t *testing.T) {
+	def := &Definition{
+		Version:    1,
+		SectionIDs: []string{"sec"},
+		Sections: map[string]*SectionGraph{
+			"sec": {
+				ID:    "sec",
+				Entry: "greet",
+				Nodes: []Node{
+					{ID: "greet", Type: "say", Success: &Predicate{Fact: "intro.greeted", Op: "is_set"}},
+				},
+			},
+		},
+		Instruments: map[string]*Instrument{},
+		Modules:     map[string]*Module{},
+		Facts:       map[string]Fact{"intro.greeted": {Key: "intro.greeted", Type: "bool"}},
+	}
+	eng := NewEngine(def, newFakeStateStore(), newFakeStackStore(), newFakeFactStore(), newFakeVisitStore(), newFakeResponseStore())
+	ctx := context.Background()
+	presenceID, sessionID := "p1", "s1"
+	must(t, eng.Start(ctx, presenceID, sessionID))
+
+	// No RecordFact("intro.greeted", ...) call — completing the node with
+	// nothing recorded must still succeed, since it has no records to
+	// record and its success predicate is the simple is_set shape.
+	if _, err := eng.CompleteNode(ctx, presenceID, sessionID, "greet"); err != nil {
+		t.Fatalf("complete greet (say, empty records, auto-satisfy): %v", err)
 	}
 }
 
@@ -444,4 +527,3 @@ func must(t *testing.T, err error) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
-
