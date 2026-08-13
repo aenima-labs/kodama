@@ -1,6 +1,6 @@
 # Kodama &mdash; WebRTC Data Channel Messages (prototype subset)
 
-> **Last updated:** 2026-04-28
+> **Last updated:** 2026-08-13
 
 Messages are JSON objects over the LiveKit data channel. Full catalog in v1 archive; only what's implemented in the prototype is listed here.
 
@@ -26,7 +26,7 @@ Show a short transcript excerpt card on the reveal surface.
 
 ### `onboarding.progress`
 
-Emitted after every donor-role turn once onboarding is active for that presence (see the onboarding graph, `backend/internal/onboarding`). Informational — a future donor-app status screen's live data source; the durable record is `onboarding_node_visits` (queried via `SectionDurations` for per-stage timing), not this message.
+Emitted after every donor-role turn once onboarding is active for that presence (see the onboarding graph, `backend/internal/onboarding`). Informational — the live data source for the donor-app status screen (Product Roadmap Phase 5). Until that screen exists, the donor app logs section/node (or "complete") in the debug activity view. The durable record is `onboarding_node_visits` (queried via `SectionDurations` for per-stage timing), not this message.
 
 ```json
 { "type": "onboarding.progress", "complete": false, "section": "introduction", "node_id": "ask_preferred_name", "goal": "Ask what the donor would like to be called..." }

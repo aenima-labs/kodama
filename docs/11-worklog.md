@@ -3,12 +3,13 @@
 > **Status:** Active
 > **Owner:** Anton Chernov
 > **Last updated:** 2026-08-13
-> **Version:** 1.1
+> **Version:** 1.2
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 1.2     | 2026-08-13 | Anton  | Recorded live `onboarding.progress` (harness data-channel + donor activity-log consumer) against Phase 5; the dedicated status screen remains deferred. Product Roadmap bumped to v1.5 to match. |
 | 1.1     | 2026-08-13 | Anton  | Recorded W-002 (Harness on ADK v2 / Phase 4.5) as the next harness workstream after the mechanical `adk-go` v2.2.0 bump: compaction, isolation scopes, then workflow graphs. |
 | 1.0     | 2026-08-05 | Anton  | Initial version. Starts tracking the donor onboarding graph + context assembler workstream against the [Product Roadmap](../../../../Library/CloudStorage/GoogleDrive-anton@chernov.io/My%20Drive/projects/aenima/02%20-%20Concept/2026-07-21_Kodama_Product_Roadmap_v1.md), records the roadmap re-sequencing decision, and lists the deferred app/web/QR/auth work so it isn't lost between sessions. |
 
@@ -51,6 +52,8 @@
   - `kodama/backend/internal/onboarding/` &mdash; loader, validator, frontier engine.
   - `kodama/backend/internal/harness/context/` &mdash; the `Contribution`/`Assembler` interface; [brief.go](../backend/internal/harness/brief.go) migrates onto it.
   - `kodama/backend/internal/data/schema.sql` &mdash; new `onboarding_*` and `questionnaire_responses` tables.
+  - `kodama/apps/donor/lib/screen/donor_screen.dart` &mdash; handles `onboarding.progress` data-channel messages (activity-log line today; status screen later).
+- **Landed on the live-progress path (2026-08-13):** the harness already emits `onboarding.progress` after every donor-role turn (`publishOnboardingProgress` in `voice_session.go`); the donor app now logs section/node (or "complete") in the debug activity view instead of treating the type as unhandled. The dedicated status screen that will consume the same messages as the reviewable task list is still deferred (see below) and is recorded on the Product Roadmap v1.5 as Phase 5 app work.
 - **Explicitly deferred out of this workstream** (see "Deferred / designed-not-built" below): mobile questionnaire UI, Flutter web target, QR/deep-link handoff, device-pairing auth, the L2 modules as an actual guided voice flow (only the question bank + reference content lands now), and the guardrail monitor.
 
 ### W-002 &mdash; Harness on ADK v2 (compaction, isolation, workflow graphs)
@@ -77,7 +80,7 @@ Design intent for each of these is captured in the onboarding-graph plan; none a
 
 | Item | Depends on | Notes |
 |------|------------|-------|
-| Mobile questionnaire UI + status screen | W-001 engine + schema | Reuses `packages/aenima_brand`; voice stays live alongside the form via the same `onboarding_answer` tool. |
+| Mobile questionnaire UI + status screen | W-001 engine + schema; live `onboarding.progress` feed (landed) | Reuses `packages/aenima_brand`; voice stays live alongside the form via the same `onboarding_answer` tool. Status screen consumes `onboarding.progress` (today only the activity log does). Product Roadmap Phase 5. |
 | Flutter web target for the donor app | &mdash; | `flutter create --platforms web .`; gate mDNS discovery (`nsd` has no web impl) behind `kIsWeb`. |
 | Routing + deep links (`go_router`, `app_links`) | Flutter web target | No router exists today &mdash; only imperative `Navigator.push`. |
 | QR handoff + device-pairing auth | Routing + deep links | Retires the static `auth.donor_token`/`listener_token` in `config/base.yaml`; new `accounts`/`devices`/`device_tokens` tables; `POST /v1/handoff` mints a short-lived signed token. |

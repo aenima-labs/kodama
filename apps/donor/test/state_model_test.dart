@@ -191,6 +191,36 @@ void main() {
       expect(decoded['message'], contains('Transcription failed'));
     });
 
+    test('onboarding.progress in-progress message has correct shape', () {
+      final msg = jsonEncode({
+        'type': 'onboarding.progress',
+        'complete': false,
+        'section': 'introduction',
+        'node_id': 'ask_preferred_name',
+        'goal': 'Ask what the donor would like to be called...',
+      });
+      final decoded = jsonDecode(msg) as Map<String, dynamic>;
+      expect(decoded['type'], 'onboarding.progress');
+      expect(decoded['complete'], isFalse);
+      expect(decoded['section'], 'introduction');
+      expect(decoded['node_id'], 'ask_preferred_name');
+      expect(
+        formatOnboardingProgressLog(decoded),
+        'Onboarding — introduction / ask_preferred_name',
+      );
+    });
+
+    test('onboarding.progress complete message has correct shape', () {
+      final msg = jsonEncode({
+        'type': 'onboarding.progress',
+        'complete': true,
+      });
+      final decoded = jsonDecode(msg) as Map<String, dynamic>;
+      expect(decoded['type'], 'onboarding.progress');
+      expect(decoded['complete'], isTrue);
+      expect(formatOnboardingProgressLog(decoded), 'Onboarding — complete');
+    });
+
     test('reveal.transcript_clip message has correct shape', () {
       final msg = jsonEncode({
         'type': 'reveal.transcript_clip',
