@@ -127,8 +127,8 @@ class _ModelSettingsScreenState extends State<ModelSettingsScreen> {
       children: [
         Text(
           'These settings apply to this profile — the backend stores them, '
-          'so the listener app inherits them automatically too. Changes take '
-          'effect on the next session; they never affect a call in progress. '
+          'so the listener app inherits them automatically too. Changes apply '
+          'to the next reply in a live call (and to any later session). '
           'Leave a field on "Default" to use the backend\'s deployment '
           'config — the dropdown shows what that resolves to.',
           style: context.aText.bodySmall?.copyWith(color: colors.textTertiary),

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -17,10 +18,12 @@ import (
 	adkrunner "google.golang.org/adk/runner"
 
 	"github.com/aenimalabs/kodama/internal/audio"
+	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/internal/harness/provenance"
 	"github.com/aenimalabs/kodama/internal/harness/tools"
 	"github.com/aenimalabs/kodama/internal/model"
+	"github.com/aenimalabs/kodama/internal/model/provider"
 	"github.com/aenimalabs/kodama/internal/queue"
 	"github.com/nats-io/nats.go/jetstream"
 
@@ -113,6 +116,12 @@ type VoiceSession struct {
 	listenerID string
 	role       string // "donor" or "listener"
 
+	// mu guards STT/TTS/runner pointers so a mid-session settings hot-swap
+	// can replace them between turns without racing an in-flight Synthesize
+	// or Run. Callers snapshot via stt()/tts()/runnerForRole() and invoke
+	// the returned client without holding the lock.
+	mu sync.Mutex
+
 	// brief is the session-start continuity briefing (see BuildSessionBrief),
 	// built once in Run before speakFirst and reused for the lifetime of the
 	// session. It is never spoken aloud — only fed into the synthetic
@@ -133,15 +142,80 @@ type VoiceSession struct {
 	// the zero Time means there is no pending turn. Used to enforce
 	// maxPendingTurnWait.
 	pendingSince time.Time
+
+	// onboardingSpokenNodeID is the onboarding frontier node the agent
+	// already spoke on during this live session. Used so subsequent
+	// ONBOARDING STATE injections say "already delivered" instead of
+	// re-stating the goal (which made the AI-disclosure repeat every turn).
+	onboardingSpokenNodeID string
 }
 
-// runnerForRole returns the runner resolved for this session's model
-// settings that matches role: "donor" → interviewer, anything else → friend.
+// runnerForRole returns a snapshot of the runner resolved for this session's
+// model settings that matches role: "donor" → interviewer, anything else → friend.
 func (vs *VoiceSession) runnerForRole(role string) *adkrunner.Runner {
+	vs.mu.Lock()
+	defer vs.mu.Unlock()
 	if role == "donor" {
 		return vs.deps.InterviewerRunner
 	}
 	return vs.deps.FriendRunner
+}
+
+func (vs *VoiceSession) stt() model.BatchSttClient {
+	vs.mu.Lock()
+	defer vs.mu.Unlock()
+	return vs.deps.STT
+}
+
+func (vs *VoiceSession) tts() model.BatchTtsClient {
+	vs.mu.Lock()
+	defer vs.mu.Unlock()
+	return vs.deps.TTS
+}
+
+func (vs *VoiceSession) friendRunner() *adkrunner.Runner {
+	vs.mu.Lock()
+	defer vs.mu.Unlock()
+	return vs.deps.FriendRunner
+}
+
+// ApplySettings rebuilds STT/TTS clients and realtime runners from settings
+// and swaps them in for the next turn. An in-flight Synthesize/Transcribe/Run
+// keeps the pointer it already snapshotted. Build failures return an error
+// and leave the existing clients in place — the LiveKit room is never cancelled.
+func (vs *VoiceSession) ApplySettings(cfg *config.Config, settings provider.ProfileSettings) error {
+	sttClient, err := provider.BuildSTT(cfg, settings.STT)
+	if err != nil {
+		return fmt.Errorf("apply settings: build STT: %w", err)
+	}
+	ttsClient, err := provider.BuildTTS(cfg, settings.TTS)
+	if err != nil {
+		return fmt.Errorf("apply settings: build TTS: %w", err)
+	}
+	var interviewer, friend *adkrunner.Runner
+	if vs.deps.Handler != nil {
+		interviewer, friend, err = vs.deps.Handler.RunnersForSettings(settings.Realtime)
+		if err != nil {
+			return fmt.Errorf("apply settings: runners: %w", err)
+		}
+	}
+	vs.swapClients(sttClient, ttsClient, interviewer, friend)
+	return nil
+}
+
+// swapClients replaces the session's STT/TTS/runner pointers. Nil runners are
+// left unchanged so tests can swap TTS/STT in isolation.
+func (vs *VoiceSession) swapClients(stt model.BatchSttClient, tts model.BatchTtsClient, interviewer, friend *adkrunner.Runner) {
+	vs.mu.Lock()
+	defer vs.mu.Unlock()
+	vs.deps.STT = stt
+	vs.deps.TTS = tts
+	if interviewer != nil {
+		vs.deps.InterviewerRunner = interviewer
+	}
+	if friend != nil {
+		vs.deps.FriendRunner = friend
+	}
 }
 
 // NewVoiceSession creates a VoiceSession.
@@ -381,13 +455,28 @@ func (vs *VoiceSession) runSyntheticTurn(ctx context.Context, prov *provenance.S
 	}
 	vs.publishTranscript("agent", replyText)
 
+	if label == "session_start" {
+		_, mode := turnRoleAndMode(vs.role)
+		vs.saveAndPublishEmbed(ctx, data.Turn{
+			SessionID:   vs.sessionID,
+			PresenceID:  vs.presenceID,
+			ListenerID:  vs.listenerID,
+			Mode:        mode,
+			Role:        "agent",
+			ContentText: replyText,
+		})
+		if vs.role == "donor" {
+			noteOnboardingSpeech(ctx, sc, &vs.onboardingSpokenNodeID)
+		}
+	}
+
 	vs.publishAgentState("speaking")
 	if vs.deps.AudioMute != nil {
 		vs.deps.AudioMute(true)
 	}
 
 	ttsCtx, cancelTTS := context.WithTimeout(ctx, piperTimeout)
-	audioOut, err := vs.deps.TTS.Synthesize(ttsCtx, speechText)
+	audioOut, err := vs.tts().Synthesize(ttsCtx, speechText)
 	cancelTTS()
 	if err != nil {
 		slog.Warn("synthetic turn TTS failed", "label", label, "err", err)
@@ -445,7 +534,7 @@ func (vs *VoiceSession) processTurn(ctx context.Context, audioFrame []byte, prov
 	// 1. STT — 15 s timeout
 	sttStart := time.Now()
 	sttCtx, cancelSTT := context.WithTimeout(ctx, whisperTimeout)
-	text, err := vs.deps.STT.Transcribe(sttCtx, audioFrame, "audio.wav")
+	text, err := vs.stt().Transcribe(sttCtx, audioFrame, "audio.wav")
 	cancelSTT()
 	sttMs := time.Since(sttStart).Milliseconds()
 	if err != nil {
@@ -586,7 +675,7 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 	// persisted transcript: turnText (saved above) is untouched.
 	promptText := turnText
 	if vs.role == "donor" {
-		if onbCtx := buildTurnOnboardingContext(ctx, sc, vs.role); onbCtx != "" {
+		if onbCtx := buildTurnOnboardingContext(ctx, sc, vs.role, vs.onboardingSpokenNodeID); onbCtx != "" {
 			promptText = onbCtx + "\n\n" + turnText
 		}
 	}
@@ -669,6 +758,9 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 		Role:        "agent",
 		ContentText: replyText,
 	})
+	if vs.role == "donor" {
+		noteOnboardingSpeech(ctx, sc, &vs.onboardingSpokenNodeID)
+	}
 
 	// 6. TTS — 15 s timeout; mute VAD capture while agent speaks.
 	// Strip markdown formatting before synthesis so TTS does not pronounce
@@ -686,7 +778,7 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 
 	ttsStart := time.Now()
 	ttsCtx, cancelTTS := context.WithTimeout(ctx, piperTimeout)
-	audioOut, err := vs.deps.TTS.Synthesize(ttsCtx, speechText)
+	audioOut, err := vs.tts().Synthesize(ttsCtx, speechText)
 	cancelTTS()
 	ttsMs := time.Since(ttsStart).Milliseconds()
 	if err != nil {
@@ -970,7 +1062,7 @@ Transcription: `
 	userContent := genai.NewContentFromText(input, genai.RoleUser)
 
 	var replyBuf bytes.Buffer
-	for event, err := range vs.deps.FriendRunner.Run(agentCtx,
+	for event, err := range vs.friendRunner().Run(agentCtx,
 		"classifier", vs.sessionID+"-classify",
 		userContent, adkagent.RunConfig{},
 	) {

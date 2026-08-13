@@ -105,13 +105,31 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, js
 		vadCfg = kodamalivekit.DefaultVADConfig()
 	}
 
+	reg := newSessionRegistry()
+
 	sub, err := nc.Subscribe("sessions.start", func(msg *nats.Msg) {
-		go startVoiceSession(ctx, msg.Data, sessionHandler, cfg, lkCfg, js, vadCfg)
+		go startVoiceSession(ctx, msg.Data, sessionHandler, cfg, lkCfg, js, vadCfg, reg)
 	})
 	if err != nil {
 		return err
 	}
 	defer sub.Unsubscribe()
+
+	settingsSub, err := nc.Subscribe("sessions.settings", func(msg *nats.Msg) {
+		var payload settingsPayload
+		if err := json.Unmarshal(msg.Data, &payload); err != nil {
+			slog.Error("invalid sessions.settings payload", "err", err)
+			return
+		}
+		if payload.PresenceID == "" {
+			return
+		}
+		reg.apply(cfg, payload.PresenceID, payload.ModelSettings)
+	})
+	if err != nil {
+		return err
+	}
+	defer settingsSub.Unsubscribe()
 
 	indexer := wiki.NewIndexer(wikiRoot, wikiRepo, presenceRepo, js)
 
@@ -126,6 +144,11 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, js
 	})
 
 	return g.Wait()
+}
+
+type settingsPayload struct {
+	PresenceID    string                   `json:"presence_id"`
+	ModelSettings provider.ProfileSettings `json:"model_settings"`
 }
 
 type sessionPayload struct {
@@ -151,6 +174,7 @@ func startVoiceSession(
 	lkCfg kodamalivekit.RoomConfig,
 	js jetstream.JetStream,
 	vadCfg kodamalivekit.VADConfig,
+	reg *sessionRegistry,
 ) {
 	var payload sessionPayload
 	if err := json.Unmarshal(rawMsg, &payload); err != nil {
@@ -253,6 +277,13 @@ func startVoiceSession(
 			AudioMute:         audioMute,
 		},
 	)
+
+	reg.register(payload.PresenceID, payload.SessionID, &liveSession{
+		vs:      vs,
+		audio:   as,
+		vadBase: vadCfg,
+	})
+	defer reg.unregister(payload.PresenceID, payload.SessionID)
 
 	if err := vs.Run(sessionCtx); err != nil {
 		slog.Error("voice session error", "session_id", payload.SessionID, "err", err)

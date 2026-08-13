@@ -102,8 +102,9 @@ func (b briefContribution) Render(ctx context.Context, budget int) (string, erro
 // unconditionally (see tools.SessionContext.Onboarding's doc comment); the
 // role check here is the real gate, not the nil check.
 type onboardingContribution struct {
-	sc   tools.SessionContext
-	role string
+	sc              tools.SessionContext
+	role            string
+	deliveredNodeID string // frontier node the agent already spoke on this session; "" if none
 }
 
 func (o onboardingContribution) Name() string  { return "onboarding_state" }
@@ -131,38 +132,44 @@ func (o onboardingContribution) Render(ctx context.Context, budget int) (string,
 	// merely helpful (must_cover, on_request digressions) comes last. If
 	// budget is tight enough to force a cut, it should cost detail, never
 	// the model's ability to call the right tool with the right id.
+	already := o.deliveredNodeID != "" && o.deliveredNodeID == fr.Top.ID
 	var b strings.Builder
 	b.WriteString("ONBOARDING STATE (never read this aloud, never say \"onboarding\" or \"section\" out loud — use this only to decide what to bring up next):\n")
 	fmt.Fprintf(&b, "- node_id: %s\n", fr.Top.ID)
-	b.WriteString(onboardingAdvanceInstruction(fr.Top))
-	fmt.Fprintf(&b, "- Current step goal: %s\n", strings.TrimSpace(fr.Top.Goal))
-	if len(fr.Top.MustCover) > 0 {
-		fmt.Fprintf(&b, "  Should naturally touch on: %s\n", strings.Join(fr.Top.MustCover, "; "))
-	}
-	if fr.Top.Skippable {
-		fmt.Fprintf(&b, "  This step may be skipped (onboarding_skip_node, node_id %q) if the donor isn't interested.\n", fr.Top.ID)
-	}
-	if len(fr.OnRequest) > 0 {
-		var items []string
-		for _, n := range fr.OnRequest {
-			items = append(items, n.ID+": "+tools.TruncateExcerpt(strings.TrimSpace(n.Goal), 80))
+	if already {
+		b.WriteString(onboardingAlreadyCoveredInstruction(fr.Top))
+	} else {
+		b.WriteString(onboardingAdvanceInstruction(fr.Top))
+		fmt.Fprintf(&b, "- Current step goal: %s\n", strings.TrimSpace(fr.Top.Goal))
+		if len(fr.Top.MustCover) > 0 {
+			fmt.Fprintf(&b, "  Should naturally touch on: %s\n", strings.Join(fr.Top.MustCover, "; "))
 		}
-		fmt.Fprintf(&b, "- If the donor asks, you may also cover (node_id in parens): %s\n", strings.Join(items, "; "))
+		if fr.Top.Skippable {
+			fmt.Fprintf(&b, "  This step may be skipped (onboarding_skip_node, node_id %q) if the donor isn't interested.\n", fr.Top.ID)
+		}
+		if len(fr.OnRequest) > 0 {
+			var items []string
+			for _, n := range fr.OnRequest {
+				items = append(items, n.ID+": "+tools.TruncateExcerpt(strings.TrimSpace(n.Goal), 80))
+			}
+			fmt.Fprintf(&b, "- If the donor asks, you may also cover (node_id in parens): %s\n", strings.Join(items, "; "))
+		}
 	}
 
 	return tools.TruncateExcerpt(b.String(), budget), nil
 }
 
 // onboardingAdvanceInstruction renders the tool call this node is
-// completed/answered with, tailored to how the node is actually satisfied:
-// a form node is answered item-by-item via onboarding_answer against its
-// instrument/module bank; a node with declared `records` needs those facts
-// recorded via onboarding_record before onboarding_complete_node; a node
-// whose success is the engine's own simple is_set shape (e.g.
-// introduction's `greet`, whose `records` list is empty) is satisfied by
-// the engine automatically once the goal is covered and
-// onboarding_complete_node is called — still worth naming so the model
-// isn't left guessing why no onboarding_record call is expected.
+// completed/answered with, for a step the agent has not yet spoken this
+// session. Tailored to how the node is actually satisfied: a form node is
+// answered item-by-item via onboarding_answer against its instrument/module
+// bank; a node with declared `records` needs those facts recorded via
+// onboarding_record before onboarding_complete_node; a node whose success
+// is the engine's own simple is_set shape (e.g. introduction's `greet`,
+// whose `records` list is empty) is satisfied by the engine automatically
+// once the goal is covered and onboarding_complete_node is called — still
+// worth naming so the model isn't left guessing why no onboarding_record
+// call is expected.
 func onboardingAdvanceInstruction(n onboarding.Node) string {
 	switch {
 	case n.Type == "form":
@@ -174,6 +181,21 @@ func onboardingAdvanceInstruction(n onboarding.Node) string {
 			return fmt.Sprintf("- Call onboarding_complete_node (node_id %q) once the goal is genuinely covered — this records %s for you.\n", n.ID, fact)
 		}
 		return fmt.Sprintf("- Call onboarding_complete_node (node_id %q) once the goal is genuinely covered.\n", n.ID)
+	}
+}
+
+// onboardingAlreadyCoveredInstruction is the per-turn injection once the
+// agent has already spoken while this node was the frontier. It must not
+// re-state the goal as something to pursue — that is what made the
+// AI-disclosure repeat every turn.
+func onboardingAlreadyCoveredInstruction(n onboarding.Node) string {
+	switch {
+	case n.Type == "form":
+		return fmt.Sprintf("- You already started this step this session. Do not re-introduce it. Listen for the donor's answer; record items via onboarding_answer (bank=%q, ref=%q). Do not ask the same question again unless they did not answer.\n", n.Bank, n.Ref)
+	case len(n.Records) > 0:
+		return fmt.Sprintf("- You already asked this this session. Do not repeat the question unless the donor did not answer. Call onboarding_record for each of: %s — then onboarding_complete_node (node_id %q).\n", strings.Join(n.Records, ", "), n.ID)
+	default:
+		return fmt.Sprintf("- You already delivered this step this session. Do not re-state it (especially any AI-disclosure or explanation you already gave). Call onboarding_complete_node (node_id %q) now and respond only to what the donor just said.\n", n.ID)
 	}
 }
 
@@ -194,9 +216,12 @@ func buildSessionStartContext(ctx context.Context, sc tools.SessionContext, role
 // for re-injection on every donor turn in respondToTurn (the brief itself
 // is not re-sent per turn — it already persists in the adk session's
 // history from speakFirst, see voice_session.go's comment on vs.brief).
-func buildTurnOnboardingContext(ctx context.Context, sc tools.SessionContext, role string) string {
+// deliveredNodeID is the frontier node the agent already spoke on this
+// live session (empty if none); when it matches the current frontier the
+// block tells the model not to re-deliver that step.
+func buildTurnOnboardingContext(ctx context.Context, sc tools.SessionContext, role, deliveredNodeID string) string {
 	asm := promptctx.Assembler{Budget: perTurnOnboardingBudget}
-	text, errs := asm.Assemble(ctx, onboardingContribution{sc: sc, role: role})
+	text, errs := asm.Assemble(ctx, onboardingContribution{sc: sc, role: role, deliveredNodeID: deliveredNodeID})
 	logContributionErrors(errs)
 	return text
 }
