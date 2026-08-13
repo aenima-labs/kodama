@@ -154,6 +154,50 @@ func TestEngine_FrontierGating_RejectsNodeNotInFrontier(t *testing.T) {
 	if _, err := eng.CompleteNode(ctx, "p1", "s1", "mid"); err == nil {
 		t.Fatalf("expected an error completing a node that isn't the frontier top")
 	}
+}
+
+func TestEngine_SayEmptyRecords_CompletesStructurally(t *testing.T) {
+	def := engineTestDefinition()
+	sec1 := def.Sections["sec1"]
+	for i := range sec1.Nodes {
+		if sec1.Nodes[i].ID == "start" {
+			sec1.Nodes[i].Records = nil
+		}
+	}
+	eng := NewEngine(def, newFakeStateStore(), newFakeStackStore(), newFakeFactStore(), newFakeVisitStore(), newFakeResponseStore())
+	ctx := context.Background()
+	if err := eng.Start(ctx, "p1", "s1"); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	tr, err := eng.CompleteNode(ctx, "p1", "s1", "start")
+	if err != nil {
+		t.Fatalf("say node with empty records should complete without a prior onboarding_record: %v", err)
+	}
+	if tr.NextNodeID != "mid" {
+		t.Fatalf("expected next=mid, got %+v", tr)
+	}
+	facts, err := eng.facts.GetFacts(ctx, "p1")
+	if err != nil {
+		t.Fatalf("get facts: %v", err)
+	}
+	if facts["greeted"] != "true" {
+		t.Fatalf("expected engine to record greeted, got %v", facts)
+	}
+}
+
+func TestEngine_SayWithRecords_RequiresFact(t *testing.T) {
+	def := engineTestDefinition()
+	sec1 := def.Sections["sec1"]
+	for i := range sec1.Nodes {
+		if sec1.Nodes[i].ID == "start" {
+			sec1.Nodes[i].Records = []string{"greeted"}
+		}
+	}
+	eng := NewEngine(def, newFakeStateStore(), newFakeStackStore(), newFakeFactStore(), newFakeVisitStore(), newFakeResponseStore())
+	ctx := context.Background()
+	if err := eng.Start(ctx, "p1", "s1"); err != nil {
+		t.Fatalf("start: %v", err)
+	}
 	if _, err := eng.CompleteNode(ctx, "p1", "s1", "start"); err == nil {
 		t.Fatalf("expected an error: success criteria (greeted) not yet recorded")
 	}

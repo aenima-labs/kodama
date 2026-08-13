@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/aenimalabs/kodama/internal/audio"
-	lksdk "github.com/livekit/server-sdk-go/v2"
 	"github.com/livekit/protocol/auth"
+	lksdk "github.com/livekit/server-sdk-go/v2"
 	"github.com/pion/webrtc/v4"
 )
 
@@ -193,6 +193,27 @@ func newAudioSession(audioCh chan<- []byte, cfg VADConfig) *AudioSession {
 		audioCh: audioCh,
 		cfg:     cfg,
 		decoder: dec,
+	}
+}
+
+// UpdateVAD overlays the two per-profile VAD knobs onto this session without
+// resetting in-progress speech. endSilenceFrames/speechThreshold of 0 mean
+// "use defaults". Safe to call concurrently with processFrame.
+func (a *AudioSession) UpdateVAD(endSilenceFrames int, speechThreshold float64, defaults VADConfig) {
+	if a == nil {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if endSilenceFrames > 0 {
+		a.cfg.EndSilenceFrames = endSilenceFrames
+	} else {
+		a.cfg.EndSilenceFrames = defaults.EndSilenceFrames
+	}
+	if speechThreshold > 0 {
+		a.cfg.SpeechThreshold = speechThreshold
+	} else {
+		a.cfg.SpeechThreshold = defaults.SpeechThreshold
 	}
 }
 

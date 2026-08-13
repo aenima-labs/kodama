@@ -261,6 +261,9 @@ func (e *Engine) settleNode(ctx context.Context, presenceID, sessionID, nodeID s
 	if err != nil {
 		return Transition{}, fmt.Errorf("onboarding: get facts: %w", err)
 	}
+	if facts == nil {
+		facts = Facts{}
+	}
 
 	if outcome == OutcomeCompleted {
 		if !node.Success.Eval(facts) {
@@ -268,24 +271,17 @@ func (e *Engine) settleNode(ctx context.Context, presenceID, sessionID, nodeID s
 			// no declared `records`, auto-satisfy a simple {fact, is_set}
 			// success by recording that fact now, rather than requiring the
 			// agent to have recorded it via a separate onboarding_record
-			// call first — see the package doc comment in definition.go and
-			// the fact-schema notes in onboarding.yaml for which facts this
-			// applies to.
+			// call first — see CompletesStructurally.
 			//
-			// The say-node case (added alongside checkpoint/end) covers
-			// introduction.yaml's `greet` node and others like it: a `say`
-			// node whose only job is to deliver information (here, the
-			// AI-disclosure greeting) has an empty `records` list — there
-			// is nothing for the agent to explicitly record — yet its
-			// success predicate is still the same simple is_set shape,
-			// satisfied structurally by the model actually having covered
-			// the goal and called onboarding_complete_node, the same way a
-			// checkpoint is satisfied by being reached. Without this, the
-			// interviewer's very first onboarding step could never
+			// The say-node case covers introduction.yaml's `greet` node
+			// and others like it: a `say` node whose only job is to
+			// deliver information has an empty `records` list, yet its
+			// success predicate is still the simple is_set shape. Without
+			// this, the interviewer's first onboarding step could never
 			// complete: the model has no fact to call onboarding_record
 			// with, but completeNode was previously rejected because the
 			// success predicate had not been separately satisfied.
-			if satisfiesStructurally(node, facts) {
+			if satisfiesStructurally(node) {
 				if factKey, ok := node.Success.isSimpleIsSet(); ok {
 					if err := e.RecordFact(ctx, presenceID, sessionID, factKey, "true", "engine"); err != nil {
 						return Transition{}, err
@@ -371,6 +367,14 @@ func (e *Engine) settleNode(ctx context.Context, presenceID, sessionID, nodeID s
 	return tr, nil
 }
 
+// CompletesStructurally reports whether n can be completed without the
+// agent having separately recorded a fact via onboarding_record. Used by
+// the voice harness to auto-advance delivered say-steps when the model
+// speaks but forgets the tool call.
+func (n Node) CompletesStructurally() bool {
+	return satisfiesStructurally(n)
+}
+
 // satisfiesStructurally reports whether n's success predicate is eligible
 // for the engine's structural auto-satisfy (see settleNode) rather than
 // requiring the agent to have separately recorded a fact: true for
@@ -378,10 +382,10 @@ func (e *Engine) settleNode(ctx context.Context, presenceID, sessionID, nodeID s
 // for say nodes with no declared `records` (nothing for the agent to
 // record — see settleNode's comment on introduction.yaml's `greet`), and
 // only when the success predicate is the simple `{fact, is_set}` shape. A
-// node with a compound predicate, or a non-say node with declared
+// node with a compound predicate, or a say/ask node with declared
 // `records`, still requires those facts to have actually been recorded and
 // is not silently waved through.
-func satisfiesStructurally(n Node, facts Facts) bool {
+func satisfiesStructurally(n Node) bool {
 	if _, ok := n.Success.isSimpleIsSet(); !ok {
 		return false
 	}

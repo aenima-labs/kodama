@@ -95,8 +95,9 @@ func (p *Predicate) collectFacts(out map[string]bool) {
 
 // isSimpleIsSet reports whether p is exactly `{fact: X, op: is_set}` with no
 // composition — the shape the engine auto-satisfies for checkpoint/end
-// nodes reached structurally, rather than requiring the agent to have
-// recorded the fact itself. See engine.go's completeTop.
+// nodes reached structurally, and for say nodes with no declared records,
+// rather than requiring the agent to have recorded the fact itself. See
+// engine.go's satisfiesStructurally.
 func (p *Predicate) isSimpleIsSet() (fact string, ok bool) {
 	if p == nil {
 		return "", false
