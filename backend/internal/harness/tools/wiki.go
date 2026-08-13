@@ -10,7 +10,7 @@ import (
 
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/internal/onboarding"
-	adktool "google.golang.org/adk/tool"
+	adkagent "google.golang.org/adk/v2/agent"
 )
 
 // Ensure context package is used (needed for WithSessionContext/FromContext)
@@ -28,7 +28,7 @@ type SessionContext struct {
 	// onboarding tools (see onboarding.go) to attribute recorded facts and
 	// responses to the session that produced them.
 	SessionID string
-	Embedder   interface {
+	Embedder  interface {
 		EmbedText(ctx context.Context, text string) ([]float32, error)
 	}
 	Conversations data.ConversationStore
@@ -69,7 +69,7 @@ type WikiSearchResult struct {
 	Score   float64 `json:"score"`
 }
 
-func WikiSearch(ctx adktool.Context, input WikiSearchInput) (WikiSearchOutput, error) {
+func WikiSearch(ctx adkagent.Context, input WikiSearchInput) (WikiSearchOutput, error) {
 	sc, ok := FromContext(ctx)
 	if !ok {
 		return WikiSearchOutput{}, fmt.Errorf("wiki_search: no session context")
@@ -118,7 +118,7 @@ type WikiReadOutput struct {
 	Content string `json:"content"`
 }
 
-func WikiRead(ctx adktool.Context, input WikiReadInput) (WikiReadOutput, error) {
+func WikiRead(ctx adkagent.Context, input WikiReadInput) (WikiReadOutput, error) {
 	sc, ok := FromContext(ctx)
 	if !ok {
 		return WikiReadOutput{}, fmt.Errorf("wiki_read: no session context")
@@ -144,7 +144,7 @@ type WikiListOutput struct {
 	Paths []string `json:"paths"`
 }
 
-func WikiList(ctx adktool.Context, input WikiListInput) (WikiListOutput, error) {
+func WikiList(ctx adkagent.Context, input WikiListInput) (WikiListOutput, error) {
 	sc, ok := FromContext(ctx)
 	if !ok {
 		return WikiListOutput{}, fmt.Errorf("wiki_list: no session context")
@@ -173,7 +173,7 @@ type RecalledTurn struct {
 	When    string `json:"when"`
 }
 
-func RecallListener(ctx adktool.Context, input RecallListenerInput) (RecallListenerOutput, error) {
+func RecallListener(ctx adkagent.Context, input RecallListenerInput) (RecallListenerOutput, error) {
 	sc, ok := FromContext(ctx)
 	if !ok {
 		return RecallListenerOutput{}, fmt.Errorf("recall_listener: no session context")
@@ -230,7 +230,7 @@ type RecentTurnsOutput struct {
 	Turns []RecalledTurn `json:"turns"`
 }
 
-func RecentTurns(ctx adktool.Context, input RecentTurnsInput) (RecentTurnsOutput, error) {
+func RecentTurns(ctx adkagent.Context, input RecentTurnsInput) (RecentTurnsOutput, error) {
 	sc, ok := FromContext(ctx)
 	if !ok {
 		return RecentTurnsOutput{}, fmt.Errorf("recent_turns: no session context")

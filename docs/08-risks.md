@@ -1,6 +1,6 @@
 # Kodama &mdash; Risk Register
 
-> **Last updated:** 2026-07-24
+> **Last updated:** 2026-08-13
 
 ---
 
@@ -80,7 +80,7 @@ Or implement a one-shot `uv run inv corpus.embed` task that embeds all chunks vi
 
 | ID | Risk | Notes |
 |----|------|-------|
-| R-006 | adk-go upstream API changes breaking our fork | Weekly `diff` against upstream; maintain a minimal local-changes list in `FORK.md` |
+| R-006 | adk-go major-version API changes | Pin `google.golang.org/adk/v2` in `go.mod`; read the release notes before bumping; open PRs upstream rather than re-forking |
 | R-007 | Gemma 4 multilingual quality gap vs. Qwen for non-English donors | Deferred to multilingual eval sprint (OD-001) |
 | R-008 | PKG extraction quality (extractor agent on small models) | Extractor not built yet; deferred to post-prototype |
 | R-009 | ParadeDB / pg_search compatibility with Cloud SQL | Cloud SQL supports custom extensions via `cloudsql.enable_pg_search`; validate before cloud sprint |

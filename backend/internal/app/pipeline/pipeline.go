@@ -13,9 +13,9 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
-	adkagent "google.golang.org/adk/agent"
-	adktool "google.golang.org/adk/tool"
-	"google.golang.org/adk/tool/functiontool"
+	adkagent "google.golang.org/adk/v2/agent"
+	adktool "google.golang.org/adk/v2/tool"
+	"google.golang.org/adk/v2/tool/functiontool"
 	"google.golang.org/genai"
 
 	"github.com/aenimalabs/kodama/internal/config"
@@ -502,7 +502,7 @@ func buildMaintainerTools(
 	wikiWriteTool, err := functiontool.New(functiontool.Config{
 		Name:        "wiki_write",
 		Description: "Create or overwrite a wiki page. Use for new pages or complete rewrites. Prefix path with 'wiki/' (e.g. wiki/listeners/some-uuid.md).",
-	}, func(ctx adktool.Context, args struct {
+	}, func(ctx adkagent.Context, args struct {
 		Path    string `json:"path"`
 		Content string `json:"content"`
 	}) (map[string]string, error) {
@@ -522,7 +522,7 @@ func buildMaintainerTools(
 	wikiAppendTool, err := functiontool.New(functiontool.Config{
 		Name:        "wiki_append",
 		Description: "Append content to an existing wiki page. Creates the file if it does not exist.",
-	}, func(ctx adktool.Context, args struct {
+	}, func(ctx adkagent.Context, args struct {
 		Path    string `json:"path"`
 		Content string `json:"content"`
 	}) (map[string]string, error) {
@@ -543,7 +543,7 @@ func buildMaintainerTools(
 	logAppendTool, err := functiontool.New(functiontool.Config{
 		Name:        "log_append",
 		Description: "Append an entry to the wiki maintenance log. Always call after writing or updating a page.",
-	}, func(ctx adktool.Context, args struct {
+	}, func(ctx adkagent.Context, args struct {
 		Op      string `json:"op"`
 		Path    string `json:"path"`
 		Summary string `json:"summary"`

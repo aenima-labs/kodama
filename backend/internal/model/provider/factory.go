@@ -22,7 +22,7 @@ import (
 	"github.com/aenimalabs/kodama/internal/model/piper"
 	"github.com/aenimalabs/kodama/internal/model/whisper"
 
-	adkmodel "google.golang.org/adk/model"
+	adkmodel "google.golang.org/adk/v2/model"
 )
 
 // BuildSTT returns a BatchSttClient for the configured stt_provider, with any

@@ -1,4 +1,4 @@
-FROM golang:1.26-alpine AS builder
+FROM golang:1.26.5-alpine AS builder
 
 # opus-dev + gcc + musl-dev are required for CGO (pion/opus + go-sqlite3).
 # sqlite-dev provides the headers needed by go-sqlite3.
@@ -7,7 +7,6 @@ RUN apk add --no-cache opus-dev gcc musl-dev sqlite-dev
 WORKDIR /src
 # Build context is the repo root (kodama/); backend/ contains Go source.
 COPY backend/go.mod backend/go.sum ./
-COPY backend/internal/adk-upstream ./internal/adk-upstream
 RUN go mod download
 
 COPY backend/ .

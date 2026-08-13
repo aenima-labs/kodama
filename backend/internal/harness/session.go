@@ -18,13 +18,13 @@ import (
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 
-	adkmodel "google.golang.org/adk/model"
-
-	"google.golang.org/adk/agent/llmagent"
-	adkrunner "google.golang.org/adk/runner"
-	adksession "google.golang.org/adk/session"
-	adktool "google.golang.org/adk/tool"
-	"google.golang.org/adk/tool/functiontool"
+	adkagent "google.golang.org/adk/v2/agent"
+	"google.golang.org/adk/v2/agent/llmagent"
+	adkmodel "google.golang.org/adk/v2/model"
+	adkrunner "google.golang.org/adk/v2/runner"
+	adksession "google.golang.org/adk/v2/session"
+	adktool "google.golang.org/adk/v2/tool"
+	"google.golang.org/adk/v2/tool/functiontool"
 )
 
 //go:embed prompts/interviewer.md
@@ -173,7 +173,7 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 			Name:        "cite",
 			Description: "Record that you are grounding your next statement in a specific wiki page. Call before speaking any factual claim about the person's life.",
 		},
-		func(_ adktool.Context, args tools.CiteInput) (map[string]string, error) {
+		func(_ adkagent.Context, args tools.CiteInput) (map[string]string, error) {
 			slog.Debug("cite() called", "path", args.Path)
 			return map[string]string{"status": "cited", "path": args.Path}, nil
 		},
@@ -187,7 +187,7 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 			Name:        "abstain",
 			Description: "Emit an in-character abstention when the wiki has no relevant information about a claim.",
 		},
-		func(_ adktool.Context, args tools.AbstractionInput) (map[string]string, error) {
+		func(_ adkagent.Context, args tools.AbstractionInput) (map[string]string, error) {
 			slog.Debug("abstain() called", "reason", args.Reason)
 			return map[string]string{"status": "abstained", "reason": args.Reason}, nil
 		},

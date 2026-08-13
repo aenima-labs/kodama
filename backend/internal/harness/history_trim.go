@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"log/slog"
 
-	adkagent "google.golang.org/adk/agent"
-	adkmodel "google.golang.org/adk/model"
+	adkagent "google.golang.org/adk/v2/agent"
+	adkmodel "google.golang.org/adk/v2/model"
 	"google.golang.org/genai"
 )
 
@@ -14,9 +14,9 @@ import (
 // instruction + full conversation history + the current turn's injected
 // context and user text). It exists because nothing else in this codebase
 // bounds input size: adk-go's in-memory session history (see
-// internal/adk-upstream/session/inmemory.go's AppendEvent) grows without
+// google.golang.org/adk/v2/session InMemoryService AppendEvent) grows without
 // eviction and is replayed in full on every turn (see
-// internal/adk-upstream/internal/llminternal/contents_processor.go's
+// google.golang.org/adk/v2 internal/llminternal contents_processor
 // buildContentsDefault), and no provider config models an input context
 // window — only output MaxTokens (see model/provider/settings.go).
 //
@@ -59,8 +59,8 @@ const realtimeOutputReserveChars = 2000
 // session replays). Summarizing dropped history into something the model
 // can still make use of is a deliberately deferred follow-up (see the
 // plan's "out of scope" note).
-func trimHistoryBeforeModelCallback(label string) func(ctx adkagent.CallbackContext, req *adkmodel.LLMRequest) (*adkmodel.LLMResponse, error) {
-	return func(_ adkagent.CallbackContext, req *adkmodel.LLMRequest) (*adkmodel.LLMResponse, error) {
+func trimHistoryBeforeModelCallback(label string) func(ctx adkagent.Context, req *adkmodel.LLMRequest) (*adkmodel.LLMResponse, error) {
+	return func(_ adkagent.Context, req *adkmodel.LLMRequest) (*adkmodel.LLMResponse, error) {
 		if req == nil || len(req.Contents) == 0 {
 			return nil, nil
 		}
