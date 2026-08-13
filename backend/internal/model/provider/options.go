@@ -85,6 +85,18 @@ func probeLocalSidecars(ctx context.Context, cfg *config.Config) (sttAvailable, 
 	return results[cfg.Whisper.BaseURL], results[cfg.Ollama.BaseURL], results[cfg.Piper.BaseURL]
 }
 
+// firstNonEmpty returns configured if it is non-empty, otherwise fallback.
+// Used to compute ProviderOption.DefaultModel/DefaultVoice: the deployment
+// config value wins when set, otherwise the same hardcoded fallback the
+// provider's client constructor would apply (see factory.go and each
+// model package's New function).
+func firstNonEmpty(configured, fallback string) string {
+	if configured != "" {
+		return configured
+	}
+	return fallback
+}
+
 // fallbackDefault returns provider if it is available among providers,
 // otherwise the first available provider, otherwise provider unchanged
 // (nothing usable to fall back to).
@@ -145,6 +157,18 @@ type ProviderOption struct {
 	// configured server-side (e.g. no openai_api_key in secrets.yaml) — the
 	// app should still list it (so users know it exists) but disable it.
 	Available bool `json:"available"`
+	// DefaultModel is the model ID this provider resolves to when a
+	// profile's settings leave the model field unset — the deployment
+	// config value if set, otherwise the same hardcoded fallback the
+	// provider's client constructor applies (see factory.go). Clients
+	// should look this ID up in Models to render "Default (<label>)"
+	// instead of a bare "Default", so the deployment's actual choice isn't
+	// hidden behind an opaque sentinel. Empty when the provider has no
+	// fixed fallback (e.g. local Ollama, which requires an explicit model).
+	DefaultModel string `json:"default_model,omitempty"`
+	// DefaultVoice is the voice ID this provider resolves to when a
+	// profile's settings leave the voice field unset. See DefaultModel.
+	DefaultVoice string `json:"default_voice,omitempty"`
 }
 
 // StageOptions is the set of selectable providers for one pipeline stage.
@@ -236,9 +260,10 @@ func Options(ctx context.Context, cfg *config.Config) ModelOptions {
 
 	sttProviders := []ProviderOption{
 		{
-			ID:        "local",
-			Label:     "Whisper (local)",
-			Available: sttLocalAvailable,
+			ID:           "local",
+			Label:        "Whisper (local)",
+			Available:    sttLocalAvailable,
+			DefaultModel: firstNonEmpty(cfg.Whisper.Model, "base.en"),
 			Models: []ModelChoice{
 				{ID: "base.en", Label: "base.en — fast, English only"},
 				{ID: "small", Label: "small — balanced"},
@@ -247,9 +272,10 @@ func Options(ctx context.Context, cfg *config.Config) ModelOptions {
 			},
 		},
 		{
-			ID:        "openai",
-			Label:     "OpenAI Whisper API",
-			Available: hasOpenAI,
+			ID:           "openai",
+			Label:        "OpenAI Whisper API",
+			Available:    hasOpenAI,
+			DefaultModel: firstNonEmpty(cfg.Models.OpenAISTTModel, "whisper-1"),
 			Models: []ModelChoice{
 				{ID: "whisper-1", Label: "whisper-1"},
 			},
@@ -258,9 +284,10 @@ func Options(ctx context.Context, cfg *config.Config) ModelOptions {
 
 	llmProviders := []ProviderOption{
 		{
-			ID:        "local",
-			Label:     "Ollama (local)",
-			Available: llmLocalAvailable,
+			ID:           "local",
+			Label:        "Ollama (local)",
+			Available:    llmLocalAvailable,
+			DefaultModel: cfg.Ollama.Model, // no hardcoded fallback — Ollama requires an explicit model
 			Models: []ModelChoice{
 				{ID: "gemma3:4b", Label: "Gemma 3 4B"},
 				{ID: "llama3.1", Label: "Llama 3.1"},
@@ -269,9 +296,10 @@ func Options(ctx context.Context, cfg *config.Config) ModelOptions {
 			},
 		},
 		{
-			ID:        "openai",
-			Label:     "OpenAI",
-			Available: hasOpenAI,
+			ID:           "openai",
+			Label:        "OpenAI",
+			Available:    hasOpenAI,
+			DefaultModel: firstNonEmpty(cfg.Models.OpenAIModel, "gpt-4o-mini"),
 			Models: []ModelChoice{
 				{ID: "gpt-4o-mini", Label: "GPT-4o mini"},
 				{ID: "gpt-4o", Label: "GPT-4o"},
@@ -279,18 +307,20 @@ func Options(ctx context.Context, cfg *config.Config) ModelOptions {
 			},
 		},
 		{
-			ID:        "anthropic",
-			Label:     "Anthropic",
-			Available: hasAnthropic,
-			Models:    anthropicModels(),
+			ID:           "anthropic",
+			Label:        "Anthropic",
+			Available:    hasAnthropic,
+			DefaultModel: firstNonEmpty(cfg.Models.AnthropicModel, "claude-sonnet-5"),
+			Models:       anthropicModels(),
 		},
 	}
 
 	ttsProviders := []ProviderOption{
 		{
-			ID:        "local",
-			Label:     "Piper (local)",
-			Available: ttsLocalAvailable,
+			ID:           "local",
+			Label:        "Piper (local)",
+			Available:    ttsLocalAvailable,
+			DefaultVoice: firstNonEmpty(cfg.Piper.Voice, "en_US-lessac-medium"),
 			Voices: []ModelChoice{
 				{ID: "en_US-lessac-medium", Label: "Lessac (US English, medium)"},
 				{ID: "en_US-amy-medium", Label: "Amy (US English, medium)"},
@@ -298,9 +328,11 @@ func Options(ctx context.Context, cfg *config.Config) ModelOptions {
 			},
 		},
 		{
-			ID:        "openai",
-			Label:     "OpenAI TTS",
-			Available: hasOpenAI,
+			ID:           "openai",
+			Label:        "OpenAI TTS",
+			Available:    hasOpenAI,
+			DefaultModel: firstNonEmpty(cfg.Models.OpenAITTSModel, "tts-1"),
+			DefaultVoice: firstNonEmpty(cfg.Models.OpenAITTSVoice, "onyx"),
 			Models: []ModelChoice{
 				{ID: "tts-1", Label: "tts-1 — standard"},
 				{ID: "tts-1-hd", Label: "tts-1-hd — higher quality"},
@@ -315,15 +347,24 @@ func Options(ctx context.Context, cfg *config.Config) ModelOptions {
 			},
 		},
 		{
-			ID:        "elevenlabs",
-			Label:     "ElevenLabs",
-			Available: hasElevenLabs,
+			ID:           "elevenlabs",
+			Label:        "ElevenLabs",
+			Available:    hasElevenLabs,
+			DefaultModel: firstNonEmpty(cfg.Models.ElevenLabsModelID, "eleven_turbo_v2_5"),
+			DefaultVoice: firstNonEmpty(cfg.Models.ElevenLabsVoiceID, "cgSgspJ2msm6clMCkdW9"),
 			Models: []ModelChoice{
 				{ID: "eleven_turbo_v2_5", Label: "Turbo v2.5 — fastest"},
 				{ID: "eleven_multilingual_v2", Label: "Multilingual v2 — highest quality"},
 			},
 			Voices: []ModelChoice{
-				{ID: "cgSgspJ2msm6clMCkdW9", Label: "Adam — clear, neutral"},
+				{ID: "cgSgspJ2msm6clMCkdW9", Label: "Jessica — playful, bright, warm"},
+				{ID: "JBFqnCBsd6RMkjVDRZzb", Label: "George — warm, British"},
+				{ID: "EXAVITQu4vr4xnSDxMaL", Label: "Sarah — soft, professional"},
+				{ID: "IKne3meq5aSn9XLyUdCD", Label: "Charlie — casual, Australian"},
+				{ID: "pFZP5JQG7iQjIQuC4Bku", Label: "Lily — warm, British"},
+				{ID: "nPczCjzI2devNBz1zQrb", Label: "Brian — deep, American"},
+				{ID: "Xb7hH8FL6mEvJUXMsH7e", Label: "Alice — clear, British"},
+				{ID: "onwK4e9ZLuTAKqWW03F9", Label: "Daniel — authoritative, British"},
 			},
 		},
 	}

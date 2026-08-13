@@ -31,7 +31,7 @@ type TTSClient struct {
 }
 
 // New creates an ElevenLabs TTS client.
-// voiceID defaults to "cgSgspJ2msm6clMCkdW9" (Adam).
+// voiceID defaults to "cgSgspJ2msm6clMCkdW9" (Jessica).
 // modelID defaults to "eleven_turbo_v2_5".
 func New(apiKey, voiceID, modelID string) *TTSClient {
 	if voiceID == "" {
