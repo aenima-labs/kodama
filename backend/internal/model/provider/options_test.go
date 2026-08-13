@@ -139,6 +139,86 @@ func TestOptions_DefaultUnchangedWhenNoProviderAvailable(t *testing.T) {
 	}
 }
 
+func TestOptions_ElevenLabsVoiceCatalog(t *testing.T) {
+	cfg := baseConfig()
+	cfg.Models.ElevenLabsAPIKey = "test-key"
+
+	opts := Options(context.Background(), cfg)
+	el := findProvider(t, opts.TTS.Providers, "elevenlabs")
+
+	if len(el.Voices) < 2 {
+		t.Fatalf("expected multiple ElevenLabs voices, got %d", len(el.Voices))
+	}
+
+	var jessica *ModelChoice
+	for i := range el.Voices {
+		if el.Voices[i].ID == "cgSgspJ2msm6clMCkdW9" {
+			jessica = &el.Voices[i]
+		}
+	}
+	if jessica == nil {
+		t.Fatalf("expected the deployment-default voice ID to be present in the catalog")
+	}
+	if jessica.Label == "" || jessica.Label == "Adam — clear, neutral" {
+		t.Errorf("voice cgSgspJ2msm6clMCkdW9 label = %q, want it correctly labeled Jessica, not Adam", jessica.Label)
+	}
+}
+
+func TestOptions_DefaultModelAndVoice(t *testing.T) {
+	cfg := baseConfig()
+	cfg.Models.OpenAIAPIKey = "test-key"
+	cfg.Models.ElevenLabsAPIKey = "test-key"
+	cfg.Models.OpenAITTSModel = "tts-1-hd"
+	cfg.Models.OpenAITTSVoice = "nova"
+	cfg.Models.ElevenLabsModelID = "eleven_multilingual_v2"
+	cfg.Models.ElevenLabsVoiceID = "JBFqnCBsd6RMkjVDRZzb"
+
+	opts := Options(context.Background(), cfg)
+
+	openaiTTS := findProvider(t, opts.TTS.Providers, "openai")
+	if openaiTTS.DefaultModel != "tts-1-hd" {
+		t.Errorf("OpenAI TTS DefaultModel = %q, want configured %q", openaiTTS.DefaultModel, "tts-1-hd")
+	}
+	if openaiTTS.DefaultVoice != "nova" {
+		t.Errorf("OpenAI TTS DefaultVoice = %q, want configured %q", openaiTTS.DefaultVoice, "nova")
+	}
+
+	elevenlabs := findProvider(t, opts.TTS.Providers, "elevenlabs")
+	if elevenlabs.DefaultModel != "eleven_multilingual_v2" {
+		t.Errorf("ElevenLabs DefaultModel = %q, want configured %q", elevenlabs.DefaultModel, "eleven_multilingual_v2")
+	}
+	if elevenlabs.DefaultVoice != "JBFqnCBsd6RMkjVDRZzb" {
+		t.Errorf("ElevenLabs DefaultVoice = %q, want configured %q", elevenlabs.DefaultVoice, "JBFqnCBsd6RMkjVDRZzb")
+	}
+}
+
+func TestOptions_DefaultModelAndVoice_FallsBackWhenUnconfigured(t *testing.T) {
+	cfg := baseConfig()
+	cfg.Models.OpenAIAPIKey = "test-key"
+	cfg.Models.ElevenLabsAPIKey = "test-key"
+	// No OpenAITTSModel/Voice or ElevenLabs overrides configured — Options
+	// should report the same hardcoded fallback the client constructors
+	// apply (see openai.NewTTS and elevenlabs.New), not an empty string.
+
+	opts := Options(context.Background(), cfg)
+
+	openaiTTS := findProvider(t, opts.TTS.Providers, "openai")
+	if openaiTTS.DefaultModel != "tts-1" {
+		t.Errorf("OpenAI TTS DefaultModel = %q, want hardcoded fallback %q", openaiTTS.DefaultModel, "tts-1")
+	}
+	if openaiTTS.DefaultVoice != "onyx" {
+		t.Errorf("OpenAI TTS DefaultVoice = %q, want hardcoded fallback %q", openaiTTS.DefaultVoice, "onyx")
+	}
+
+	elevenlabs := findProvider(t, opts.TTS.Providers, "elevenlabs")
+	if elevenlabs.DefaultModel != "eleven_turbo_v2_5" {
+		t.Errorf("ElevenLabs DefaultModel = %q, want hardcoded fallback %q", elevenlabs.DefaultModel, "eleven_turbo_v2_5")
+	}
+	if elevenlabs.DefaultVoice != "cgSgspJ2msm6clMCkdW9" {
+		t.Errorf("ElevenLabs DefaultVoice = %q, want hardcoded fallback %q", elevenlabs.DefaultVoice, "cgSgspJ2msm6clMCkdW9")
+	}
+}
+
 func TestFallbackDefault(t *testing.T) {
 	providers := []ProviderOption{
 		{ID: "local", Available: false},
