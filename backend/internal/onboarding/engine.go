@@ -32,13 +32,13 @@ func NewEngine(def *Definition, state StateStore, stack StackStore, facts FactSt
 // Transition describes one completed engine call, suitable for the
 // onboarding.transition structured log (see the metrics workstream).
 type Transition struct {
-	PresenceID string
-	SessionID  string
-	Section    string
-	NodeID     string
-	Outcome    VisitOutcome
-	Advanced   bool   // true if the linear frontier moved (vs. a digression call/return)
-	NextNodeID string // "" if the section (or whole graph) just completed
+	PresenceID  string
+	SessionID   string
+	Section     string
+	NodeID      string
+	Outcome     VisitOutcome
+	Advanced    bool   // true if the linear frontier moved (vs. a digression call/return)
+	NextNodeID  string // "" if the section (or whole graph) just completed
 	NextSection string // "" unless a section boundary was crossed
 }
 
@@ -261,15 +261,27 @@ func (e *Engine) settleNode(ctx context.Context, presenceID, sessionID, nodeID s
 	if err != nil {
 		return Transition{}, fmt.Errorf("onboarding: get facts: %w", err)
 	}
+	if facts == nil {
+		facts = Facts{}
+	}
 
 	if outcome == OutcomeCompleted {
 		if !node.Success.Eval(facts) {
-			// Checkpoint/end nodes reached structurally auto-satisfy a
-			// simple {fact, is_set} success by recording that fact now,
-			// rather than requiring the agent to have recorded it — see
-			// the package doc comment in definition.go and the fact-schema
-			// notes in onboarding.yaml for which facts this applies to.
-			if (node.Type == "checkpoint" || node.Type == "end") && satisfyCheckpoint(node, facts) {
+			// Checkpoint/end nodes reached structurally, and say nodes with
+			// no declared `records`, auto-satisfy a simple {fact, is_set}
+			// success by recording that fact now, rather than requiring the
+			// agent to have recorded it via a separate onboarding_record
+			// call first — see CompletesStructurally.
+			//
+			// The say-node case covers introduction.yaml's `greet` node
+			// and others like it: a `say` node whose only job is to
+			// deliver information has an empty `records` list, yet its
+			// success predicate is still the simple is_set shape. Without
+			// this, the interviewer's first onboarding step could never
+			// complete: the model has no fact to call onboarding_record
+			// with, but completeNode was previously rejected because the
+			// success predicate had not been separately satisfied.
+			if satisfiesStructurally(node) {
 				if factKey, ok := node.Success.isSimpleIsSet(); ok {
 					if err := e.RecordFact(ctx, presenceID, sessionID, factKey, "true", "engine"); err != nil {
 						return Transition{}, err
@@ -355,15 +367,35 @@ func (e *Engine) settleNode(ctx context.Context, presenceID, sessionID, nodeID s
 	return tr, nil
 }
 
-// satisfyCheckpoint reports whether a checkpoint/end node's success
-// predicate is eligible for the engine's structural auto-satisfy (see
-// settleNode) — true only for the simple `{fact, is_set}` shape, so a
-// checkpoint with a compound predicate (e.g. requiring two independently
-// agent-recorded facts) still requires the agent to have actually recorded
-// them, and is not silently waved through.
-func satisfyCheckpoint(n Node, facts Facts) bool {
-	_, ok := n.Success.isSimpleIsSet()
-	return ok
+// CompletesStructurally reports whether n can be completed without the
+// agent having separately recorded a fact via onboarding_record. Used by
+// the voice harness to auto-advance delivered say-steps when the model
+// speaks but forgets the tool call.
+func (n Node) CompletesStructurally() bool {
+	return satisfiesStructurally(n)
+}
+
+// satisfiesStructurally reports whether n's success predicate is eligible
+// for the engine's structural auto-satisfy (see settleNode) rather than
+// requiring the agent to have separately recorded a fact: true for
+// checkpoint/end nodes (reached only by advancing through the graph) and
+// for say nodes with no declared `records` (nothing for the agent to
+// record — see settleNode's comment on introduction.yaml's `greet`), and
+// only when the success predicate is the simple `{fact, is_set}` shape. A
+// node with a compound predicate, or a say/ask node with declared
+// `records`, still requires those facts to have actually been recorded and
+// is not silently waved through.
+func satisfiesStructurally(n Node) bool {
+	if _, ok := n.Success.isSimpleIsSet(); !ok {
+		return false
+	}
+	if n.Type == "checkpoint" || n.Type == "end" {
+		return true
+	}
+	if n.Type == "say" && len(n.Records) == 0 {
+		return true
+	}
+	return false
 }
 
 // ItemIDString is a small helper for tool handlers that receive item ids as

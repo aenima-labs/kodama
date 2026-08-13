@@ -67,13 +67,8 @@ func TestOnboardingEngine_SQLite_FrontierGatingAndCallReturn(t *testing.T) {
 		t.Fatalf("expected on_request=[explain_process_deep], got %+v", fr.OnRequest)
 	}
 
-	// Real graph enforcement: greet requires intro.greeted before completion.
-	if _, err := eng.CompleteNode(ctx, presenceID, sessionID, "greet"); err == nil {
-		t.Fatalf("expected completing greet without recording intro.greeted to fail")
-	}
-	if err := eng.RecordFact(ctx, presenceID, sessionID, "intro.greeted", "true", "voice"); err != nil {
-		t.Fatalf("record fact: %v", err)
-	}
+	// greet is a say node with no records: CompleteNode structurally
+	// satisfies intro.greeted rather than requiring a prior onboarding_record.
 	tr, err := eng.CompleteNode(ctx, presenceID, sessionID, "greet")
 	if err != nil {
 		t.Fatalf("complete greet: %v", err)

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/internal/harness"
 	"github.com/aenimalabs/kodama/internal/model/provider"
+	"github.com/nats-io/nats.go"
 )
 
 // hasValidDonorToken reports whether r carries the configured donor bearer token.
@@ -27,12 +29,13 @@ func hasValidDonorToken(r *http.Request, cfg *config.Config) bool {
 
 // registerPresenceRoutes wires presence (profile) management routes onto the mux.
 // Routes:
-//   GET    /v1/presences                   — list all presence profiles
-//   POST   /v1/presences                   — create a new presence profile
-//   DELETE /v1/presences/{slug}            — delete a presence profile
-//   GET    /v1/presences/{slug}/settings   — read a profile's model settings
-//   PUT    /v1/presences/{slug}/settings   — write a profile's model settings
-func registerPresenceRoutes(mux *http.ServeMux, cfg *config.Config, presenceRepo data.PresenceStore) {
+//
+//	GET    /v1/presences                   — list all presence profiles
+//	POST   /v1/presences                   — create a new presence profile
+//	DELETE /v1/presences/{slug}            — delete a presence profile
+//	GET    /v1/presences/{slug}/settings   — read a profile's model settings
+//	PUT    /v1/presences/{slug}/settings   — write a profile's model settings
+func registerPresenceRoutes(mux *http.ServeMux, cfg *config.Config, presenceRepo data.PresenceStore, nc *nats.Conn) {
 	mux.HandleFunc("GET /v1/presences", func(w http.ResponseWriter, r *http.Request) {
 		list, err := presenceRepo.List(r.Context())
 		if err != nil {
@@ -182,6 +185,21 @@ func registerPresenceRoutes(mux *http.ServeMux, cfg *config.Config, presenceRepo
 		if err := presenceRepo.SetSettings(r.Context(), presenceID, string(raw)); err != nil {
 			http.Error(w, "set settings: "+err.Error(), http.StatusInternalServerError)
 			return
+		}
+
+		// Fan out to any live voice sessions for this profile so the next
+		// turn picks up the new STT/TTS/LLM/VAD clients without dropping
+		// the LiveKit room. Core NATS (not JetStream): if no agent is
+		// running there is no live session to update. Log-and-continue on
+		// publish failure, matching sessions.start.
+		if nc != nil {
+			payload, _ := json.Marshal(map[string]any{
+				"presence_id":    presenceID,
+				"model_settings": settings,
+			})
+			if err := nc.Publish("sessions.settings", payload); err != nil {
+				slog.Warn("failed to publish sessions.settings", "presence_id", presenceID, "err", err)
+			}
 		}
 
 		w.Header().Set("Content-Type", "application/json")
