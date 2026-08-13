@@ -106,3 +106,15 @@ func (p *Predicate) isSimpleIsSet() (fact string, ok bool) {
 	}
 	return "", false
 }
+
+// SimpleSuccessFact reports the fact key of n's success predicate, if that
+// predicate is exactly the simple `{fact: X, op: is_set}` shape (see
+// isSimpleIsSet) — exported for harness/context_contributions.go, which
+// needs to tell the model which fact key completes a node whose `records`
+// list is empty (e.g. introduction's `greet`, whose success fact is set by
+// the engine's checkpoint auto-satisfy rather than an explicit record, but
+// which the ONBOARDING STATE block should still name so the model knows
+// what it's implicitly satisfying by covering the goal).
+func (n Node) SimpleSuccessFact() (fact string, ok bool) {
+	return n.Success.isSimpleIsSet()
+}

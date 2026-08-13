@@ -189,8 +189,17 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 	// graph's current frontier (see context_contributions.go) — two
 	// contributions under one budget, rather than each hand-rolling its own
 	// injection point. The listener role gets an identical result to the
-	// old direct BuildSessionBrief call, since sc.Onboarding is nil there.
+	// old direct BuildSessionBrief call, since onboardingContribution.Render
+	// degrades to "" for any role other than "donor".
 	vs.brief = buildSessionStartContext(ctx, sc, vs.role, donorName)
+	// Logged unconditionally (not just on a failure path) because "the
+	// reasoning context wasn't used" is otherwise only diagnosable by
+	// reproducing the session — this one line answers it directly from
+	// agent-worker logs: whether onboarding was actually injected for this
+	// session/role, and the total size of what was sent.
+	slog.Info("session context assembled",
+		"session", vs.sessionID, "role", vs.role,
+		"chars", len(vs.brief), "onboarding_injected", strings.Contains(vs.brief, "ONBOARDING STATE"))
 
 	// Speak first: synthesise an opening greeting before waiting for audio.
 	if err := vs.speakFirst(ctx, prov); err != nil {
@@ -301,10 +310,24 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 // (vs.sessionID), so the brief + greeting persist in the adk runner's
 // in-memory history for the rest of the live session, not just this turn.
 func (vs *VoiceSession) speakFirst(ctx context.Context, prov *provenance.State) error {
-	prompt := vs.brief +
-		"\nUsing the briefing above (never read it aloud or mention it), greet the person warmly and briefly — one or two sentences. " +
-		"If the briefing shows you have spoken before, acknowledge that naturally instead of starting cold. " +
-		"Do not wait; just begin."
+	var opening string
+	if strings.Contains(vs.brief, "ONBOARDING STATE") {
+		// An onboarding step is active for this donor — the opening turn
+		// *is* that step (e.g. the AI-disclosure greeting in
+		// introduction.yaml's `greet` node), not a separate generic hello
+		// followed by the step. Without this, speakFirst's own instruction
+		// competed with the onboarding block for what the model opens
+		// with, and "greet warmly and briefly" reliably won — producing a
+		// pleasant but content-free greeting that never advanced onboarding.
+		opening = "\nUsing the briefing above (never read it aloud or mention it), open the conversation by pursuing the current onboarding step's goal — that step's opening IS your greeting, not something to do after a separate hello. " +
+			"If the briefing shows you have spoken with this person before, weave that in naturally rather than starting cold. " +
+			"Do not wait; just begin."
+	} else {
+		opening = "\nUsing the briefing above (never read it aloud or mention it), greet the person warmly and briefly — one or two sentences. " +
+			"If the briefing shows you have spoken before, acknowledge that naturally instead of starting cold. " +
+			"Do not wait; just begin."
+	}
+	prompt := vs.brief + opening
 	return vs.runSyntheticTurn(ctx, prov, "session_start", vs.sessionID, prompt)
 }
 
@@ -563,7 +586,7 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 	// persisted transcript: turnText (saved above) is untouched.
 	promptText := turnText
 	if vs.role == "donor" {
-		if onbCtx := buildTurnOnboardingContext(ctx, sc); onbCtx != "" {
+		if onbCtx := buildTurnOnboardingContext(ctx, sc, vs.role); onbCtx != "" {
 			promptText = onbCtx + "\n\n" + turnText
 		}
 	}
