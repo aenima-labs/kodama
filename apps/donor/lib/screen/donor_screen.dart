@@ -458,6 +458,11 @@ class DonorNotifier extends Notifier<DonorSessionState> {
             'Latency — STT: ${stt}ms | LLM(TTFT): ${llmTtft}ms | '
             'LLM(total): ${llmTotal}ms | TTS: ${tts}ms | Total: ${total}ms',
           );
+        case 'onboarding.progress':
+          // Informational until the deferred status screen consumes this
+          // live (docs/api/datachannel.md). Log it so the activity view
+          // doesn't treat a known type as unhandled.
+          _log(formatOnboardingProgressLog(json));
         default:
           _log('Unhandled data message type: $type');
       }
@@ -549,6 +554,22 @@ class DonorNotifier extends Notifier<DonorSessionState> {
         'speaking' => DonorState.speaking,
         _ => DonorState.listening,
       };
+}
+
+/// Formats an `onboarding.progress` data-channel payload for the activity
+/// log. Extracted so the wire shape can be unit-tested without a LiveKit
+/// connection (see `test/state_model_test.dart`).
+String formatOnboardingProgressLog(Map<String, dynamic> json) {
+  final complete = json['complete'] == true;
+  if (complete) return 'Onboarding — complete';
+  final section = json['section'] as String? ?? '';
+  final nodeId = json['node_id'] as String? ?? '';
+  if (section.isEmpty && nodeId.isEmpty) {
+    return 'Onboarding — in progress';
+  }
+  if (nodeId.isEmpty) return 'Onboarding — $section';
+  if (section.isEmpty) return 'Onboarding — $nodeId';
+  return 'Onboarding — $section / $nodeId';
 }
 
 final donorProvider =
