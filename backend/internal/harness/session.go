@@ -288,11 +288,12 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 // across every runner set — only the LLM differs.
 func (h *SessionHandler) buildRunnerSet(llm adkmodel.LLM) (runnerSet, error) {
 	interviewerAgent, err := llmagent.New(llmagent.Config{
-		Name:        "kodama-interviewer",
-		Description: "Kodama donor interviewer — collects the donor's life story",
-		Model:       llm,
-		Instruction: h.interviewerPrompt,
-		Tools:       h.interviewerTools,
+		Name:                 "kodama-interviewer",
+		Description:          "Kodama donor interviewer — collects the donor's life story",
+		Model:                llm,
+		Instruction:          h.interviewerPrompt,
+		Tools:                h.interviewerTools,
+		BeforeModelCallbacks: []llmagent.BeforeModelCallback{trimHistoryBeforeModelCallback("interviewer")},
 	})
 	if err != nil {
 		return runnerSet{}, fmt.Errorf("building interviewer agent: %w", err)
@@ -309,11 +310,12 @@ func (h *SessionHandler) buildRunnerSet(llm adkmodel.LLM) (runnerSet, error) {
 	}
 
 	friendAgent, err := llmagent.New(llmagent.Config{
-		Name:        "kodama-friend",
-		Description: "Kodama grounded friend — speaks about the donor in third person",
-		Model:       llm,
-		Instruction: h.friendPrompt,
-		Tools:       h.friendTools,
+		Name:                 "kodama-friend",
+		Description:          "Kodama grounded friend — speaks about the donor in third person",
+		Model:                llm,
+		Instruction:          h.friendPrompt,
+		Tools:                h.friendTools,
+		BeforeModelCallbacks: []llmagent.BeforeModelCallback{trimHistoryBeforeModelCallback("friend")},
 	})
 	if err != nil {
 		return runnerSet{}, fmt.Errorf("building friend agent: %w", err)
