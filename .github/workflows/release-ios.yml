@@ -89,6 +89,9 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
+          # 3.47.0 (Dart 3.13) fails to compile livekit_client 2.6.4:
+          # VideoPublishOptions is not promotable after await.
+          flutter-version: "3.44.9"
           channel: stable
           cache: true
 
