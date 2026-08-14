@@ -294,3 +294,47 @@ func TestEmbeddingRoundTrip(t *testing.T) {
 		t.Fatalf("expected page %q, got %q", id, hits[0].ID)
 	}
 }
+
+func TestPresenceRepo_EvalKindIsolation(t *testing.T) {
+	db := openTestDB(t)
+	repo := data.NewPresenceRepo(db)
+	ctx := context.Background()
+
+	realID, err := repo.Create(ctx, "Real", "donor-real")
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	evalID, err := repo.CreateEval(ctx, "Eval", "eval-trial-1")
+	if err != nil {
+		t.Fatalf("CreateEval: %v", err)
+	}
+	if realID == "" || evalID == "" {
+		t.Fatal("empty ids")
+	}
+
+	list, err := repo.List(ctx)
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(list) != 1 || list[0].Slug != "donor-real" {
+		t.Fatalf("List = %#v, want only donor-real", list)
+	}
+
+	got, err := repo.GetBySlug(ctx, "eval-trial-1")
+	if err != nil {
+		t.Fatalf("GetBySlug: %v", err)
+	}
+	if got.Kind != data.PresenceKindEval {
+		t.Fatalf("kind = %q", got.Kind)
+	}
+
+	if err := repo.PurgeEval(ctx, "donor-real"); err == nil {
+		t.Fatal("expected PurgeEval to refuse real presence")
+	}
+	if err := repo.PurgeEval(ctx, "eval-trial-1"); err != nil {
+		t.Fatalf("PurgeEval: %v", err)
+	}
+	if _, err := repo.GetBySlug(ctx, "eval-trial-1"); err == nil {
+		t.Fatal("expected purged slug to be gone")
+	}
+}

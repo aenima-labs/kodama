@@ -95,6 +95,7 @@ models:
 auth:
   donor_token: "dev-donor-token"
   listener_token: "dev-listener-token"
+  eval_token: "dev-eval-token"
 
 # Shared listener identity for local dev (injected into both app config.dart files
 # so donor-app turns and listener-app recall_listener share the same identity).

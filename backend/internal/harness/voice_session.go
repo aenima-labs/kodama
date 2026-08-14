@@ -88,6 +88,10 @@ type VoiceSessionDeps struct {
 	// this purely to stop sending/tell the client to stop playing the
 	// now-superseded TTS reply — see withBargeInCancel and publishTtsStop.
 	BargeInCh <-chan struct{}
+
+	// TextCh, if set, receives user text turns from the LiveKit data channel
+	// (topic user.text). Used by eval / text-mode sessions to bypass STT.
+	TextCh <-chan string
 }
 
 // ttsPlaybackMargin is added on top of the computed WAV playback duration
@@ -115,6 +119,8 @@ type VoiceSession struct {
 	presenceID string
 	listenerID string
 	role       string // "donor" or "listener"
+	// textMode disables speak-first, idle nudge, and TTS for eval / text ingress.
+	textMode bool
 
 	// mu guards STT/TTS/runner pointers so a mid-session settings hot-swap
 	// can replace them between turns without racing an in-flight Synthesize
@@ -229,6 +235,9 @@ func NewVoiceSession(sessionID, presenceID, listenerID, role string, deps VoiceS
 	}
 }
 
+// SetTextMode enables text-only session behaviour (no speak-first / idle nudge / TTS).
+func (vs *VoiceSession) SetTextMode(on bool) { vs.textMode = on }
+
 // Run blocks until the session ends or ctx is cancelled.
 // For listener sessions it also publishes a wiki.maintain.session message on exit.
 //
@@ -275,16 +284,23 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 		"session", vs.sessionID, "role", vs.role,
 		"chars", len(vs.brief), "onboarding_injected", strings.Contains(vs.brief, "ONBOARDING STATE"))
 
-	// Speak first: synthesise an opening greeting before waiting for audio.
-	if err := vs.speakFirst(ctx, prov); err != nil {
-		slog.Warn("speak-first failed, continuing silently", "err", err)
+	// Text-mode (eval) sessions skip speak-first / idle nudge so the grader
+	// drives the conversation exclusively via user.text packets.
+	if !vs.textMode {
+		if err := vs.speakFirst(ctx, prov); err != nil {
+			slog.Warn("speak-first failed, continuing silently", "err", err)
+		}
 	}
+	vs.publishSessionReady()
 
 	const idleNudgeInterval = 45 * time.Second
 	const maxNudges = 2
 	nudgeCount := 0
 	idleTimer := time.NewTimer(idleNudgeInterval)
 	defer idleTimer.Stop()
+	if vs.textMode {
+		idleTimer.Stop()
+	}
 
 	// pendingTurnTicker is the watchdog for processTurn's end-of-turn
 	// accumulation (see pendingText/pendingSince, maxPendingTurnWait):
@@ -320,14 +336,6 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 			vs.publishAgentState("listening")
 
 		case <-vs.deps.BargeInCh:
-			// AudioSession already unmuted itself the moment it detected this
-			// (see AudioSession.checkBargeIn) — the user's continued speech
-			// is already flowing through the normal VAD path. This case only
-			// exists to catch a barge-in landing during the *trailing*
-			// playback tail, after respondToTurn/runSyntheticTurn have
-			// already returned (so nothing there is still watching
-			// BargeInCh) — tell the client to stop playing the now-superseded
-			// reply.
 			slog.Info("barge-in detected during trailing TTS playback — stopping", "session", vs.sessionID)
 			vs.publishTtsStop()
 			if !idleTimer.Stop() {
@@ -336,12 +344,15 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 				default:
 				}
 			}
-			idleTimer.Reset(idleNudgeInterval)
+			if !vs.textMode {
+				idleTimer.Reset(idleNudgeInterval)
+			}
 			nudgeCount = 0
 
 		case <-idleTimer.C:
-			// Only nudge on the donor (interview) side — on the listener side
-			// ambient silence is expected while the listener listens.
+			if vs.textMode {
+				continue
+			}
 			if vs.role == "donor" && nudgeCount < maxNudges {
 				nudgeCount++
 				slog.Info("idle nudge", "session", vs.sessionID, "nudge", nudgeCount)
@@ -351,12 +362,30 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 			}
 			idleTimer.Reset(idleNudgeInterval)
 
+		case text, ok := <-vs.deps.TextCh:
+			if !ok {
+				vs.maybePublishMaintainJob(context.Background())
+				return nil
+			}
+			text = strings.TrimSpace(text)
+			if text == "" {
+				continue
+			}
+			vs.publishAgentState("thinking")
+			if err := vs.respondToTurn(ctx, prov, time.Now(), text, 0); err != nil {
+				slog.Error("text turn processing error", "session", vs.sessionID, "err", err)
+			}
+			vs.publishAgentState("listening")
+
 		case audioFrame, ok := <-vs.deps.AudioCh:
 			if !ok {
 				vs.maybePublishMaintainJob(context.Background())
 				return nil
 			}
-			// Reset idle timer on any user audio.
+			if vs.textMode {
+				// Ignore mic audio during text-mode eval sessions.
+				continue
+			}
 			if !idleTimer.Stop() {
 				select {
 				case <-idleTimer.C:
@@ -637,13 +666,8 @@ func (vs *VoiceSession) processTurn(ctx context.Context, audioFrame []byte, prov
 // watchdog path, where turnText was already fully transcribed earlier).
 func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.State, turnStart time.Time, turnText string, sttMs int64) error {
 	prov.Reset()
+	turnID := fmt.Sprintf("%s-%d", vs.sessionID[:8], turnStart.UnixNano())
 
-	// 2. Log the human's utterance (embedding=NULL, queued asynchronously).
-	// Donor sessions are labeled role="donor"/mode="donation" so the maintainer
-	// writes an accurate raw transcript and the listener-recall tools don't
-	// mistake donor interview turns for listener turns. This logs the full,
-	// possibly multi-chunk turn text — not just the chunk that triggered
-	// completion — so the persisted transcript reads as one natural turn.
 	humanRole, mode := turnRoleAndMode(vs.role)
 	vs.saveAndPublishEmbed(ctx, data.Turn{
 		SessionID:   vs.sessionID,
@@ -653,120 +677,105 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 		Role:        humanRole,
 		ContentText: turnText,
 	})
+	vs.publishTranscript("user", turnText)
+	vs.publishTurnStarted(turnID, turnText)
 
-	// 3. Inject session context so tools can access presence/listener/embedder
 	sc := vs.deps.Handler.BuildSessionContext(vs.presenceID, vs.listenerID, vs.sessionID)
 
-	// 4. Agent — 60 s timeout; pick runner based on role
-	llmStart := time.Now()
-	runCtx, cancelRun := context.WithTimeout(ctx, runnerTimeout)
-	// Guard the generation call against being superseded by the user
-	// starting to talk again while Kodama is still "thinking" — the mic is
-	// normally live at this point (muting only starts once we commit to
-	// speaking, below), so a genuine new utterance is the right signal to
-	// abandon a reply that's about to be moot anyway.
-	runCtx, checkInterrupted := vs.withSpeechCancel(runCtx)
-	agentCtx := tools.WithSessionContext(runCtx, sc)
-	// Re-inject the onboarding frontier on every donor turn (unlike the
-	// session brief, which is only sent once at speak-first and then
-	// persists in the adk session's own history — onboarding state can
-	// change mid-session as the donor completes steps, so it can't rely on
-	// that same persistence). This prefixes the model's input, never the
-	// persisted transcript: turnText (saved above) is untouched.
 	promptText := turnText
 	if vs.role == "donor" {
 		if onbCtx := buildTurnOnboardingContext(ctx, sc, vs.role, vs.onboardingSpokenNodeID); onbCtx != "" {
 			promptText = onbCtx + "\n\n" + turnText
 		}
 	}
-	userContent := genai.NewContentFromText(promptText, genai.RoleUser)
-	// Provenance enforcement only applies to the listener/friend role, which has
-	// wiki + cite tools. The donor/interviewer role has no tools and must speak freely.
+
+	var checkInterrupted func() bool
+	runCtx := ctx
+	if !vs.textMode {
+		var cancelRun context.CancelFunc
+		runCtx, cancelRun = context.WithTimeout(ctx, runnerTimeout)
+		defer cancelRun()
+		runCtx, checkInterrupted = vs.withSpeechCancel(runCtx)
+	} else {
+		var cancelRun context.CancelFunc
+		runCtx, cancelRun = context.WithTimeout(ctx, runnerTimeout)
+		defer cancelRun()
+		checkInterrupted = func() bool { return false }
+	}
+
 	enforceProvenance := vs.role != "donor"
-	var replyBuf bytes.Buffer
-	var llmTTFTMs int64 // time to first text token
-
-	for event, err := range vs.runnerForRole(vs.role).Run(agentCtx,
-		"recipient", vs.sessionID,
-		userContent, adkagent.RunConfig{},
-	) {
-		if err != nil {
-			slog.Error("runner event error", "err", err)
-			continue
-		}
-		if event == nil || event.Content == nil {
-			continue
-		}
-		for _, part := range event.Content.Parts {
-			if part == nil {
-				continue
-			}
-			if part.FunctionCall != nil {
-				switch part.FunctionCall.Name {
-				case "cite":
-					if path, _ := part.FunctionCall.Args["path"].(string); path != "" {
-						prov.RecordCite(path)
-					}
-				case "show_on_screen":
-					vs.sendRevealCard(part.FunctionCall.Args)
-				}
-			}
-			if part.Text != "" {
-				if llmTTFTMs == 0 {
-					llmTTFTMs = time.Since(llmStart).Milliseconds()
-				}
-				if enforceProvenance {
-					if err := prov.RecordToken(part.Text); err != nil {
-						slog.Warn("provenance violation", "token", part.Text[:min(len(part.Text), 40)])
-						continue
-					}
-				}
-				replyBuf.WriteString(part.Text)
-			}
-		}
+	out, err := RunTextTurn(runCtx, TextTurnParams{
+		Runner:            vs.runnerForRole(vs.role),
+		SessionContext:    sc,
+		UserText:          promptText,
+		ADKUserKey:        "recipient",
+		ADKSessionKey:     vs.sessionID,
+		EnforceProvenance: enforceProvenance,
+		OnReveal:          vs.sendRevealCard,
+		OnTool:            vs.publishToolCalled,
+	})
+	if err != nil {
+		vs.publishTurnFailed(turnID, err.Error())
+		return err
 	}
-	cancelRun()
-	llmTotalMs := time.Since(llmStart).Milliseconds()
-
-	if checkInterrupted() {
+	if checkInterrupted != nil && checkInterrupted() {
 		slog.Info("reply generation interrupted — user started speaking",
-			"session", vs.sessionID, "llm_total_ms", llmTotalMs)
+			"session", vs.sessionID, "llm_total_ms", out.LLMTotalMs)
+		return nil
+	}
+	if out.Reply == "" && len(out.ToolCalls) == 0 && !out.Abstained {
+		// Text-mode graders wait on turn.completed; always emit it even when
+		// provenance stripped every token (otherwise eval hangs until timeout).
+		if vs.textMode {
+			vs.publishTurnCompleted(turnID, out)
+		}
 		return nil
 	}
 
-	replyText := replyBuf.String()
-	if replyText == "" {
-		return nil
+	for _, p := range out.CitePaths {
+		prov.RecordCite(p)
 	}
 
 	slog.Info("agent reply",
 		"session", vs.sessionID,
 		"cited", prov.HasCitation(),
-		"llm_ttft_ms", llmTTFTMs,
-		"llm_total_ms", llmTotalMs,
-		"reply", replyText[:min(len(replyText), 80)],
+		"llm_ttft_ms", out.LLTTTFTMs,
+		"llm_total_ms", out.LLMTotalMs,
+		"reply", out.Reply[:min(len(out.Reply), 80)],
 	)
-	vs.publishTranscript("agent", replyText)
+	if out.Reply != "" {
+		vs.publishTranscript("agent", out.Reply)
+	}
+	vs.publishTurnCompleted(turnID, out)
 
-	// 5. Log agent reply (same mode as the human turn above, so a session's
-	// turns are consistently tagged for the transcript writer / recall tools).
 	vs.saveAndPublishEmbed(ctx, data.Turn{
 		SessionID:   vs.sessionID,
 		PresenceID:  vs.presenceID,
 		ListenerID:  vs.listenerID,
 		Mode:        mode,
 		Role:        "agent",
-		ContentText: replyText,
+		ContentText: out.Reply,
 	})
 	if vs.role == "donor" {
 		noteOnboardingSpeech(ctx, sc, &vs.onboardingSpokenNodeID)
 	}
 
-	// 6. TTS — 15 s timeout; mute VAD capture while agent speaks.
-	// Strip markdown formatting before synthesis so TTS does not pronounce
-	// "asterisk asterisk bold text" or "#heading". The LLM sometimes emits
-	// markdown despite being told to speak plainly.
-	speechText := sanitizeForSpeech(replyText)
+	if vs.textMode {
+		totalMs := time.Since(turnStart).Milliseconds()
+		slog.Info("turn.latency",
+			"session", vs.sessionID,
+			"stt_ms", sttMs,
+			"llm_ttft_ms", out.LLTTTFTMs,
+			"llm_total_ms", out.LLMTotalMs,
+			"tts_ms", 0,
+			"send_ms", 0,
+			"total_ms", totalMs,
+			"text_mode", true,
+		)
+		return nil
+	}
+
+	speechText := sanitizeForSpeech(out.Reply)
 	if speechText == "" {
 		return nil
 	}
@@ -790,18 +799,6 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 		return nil
 	}
 
-	// 7. Send synthesised WAV to Flutter via data channel (topic="tts.audio").
-	// Raw WAV blobs are 400–700 KB; a single large data packet is silently dropped
-	// by the WebRTC SCTP stack or the LiveKit SFU relay.  We chunk the audio into
-	// ≤15 KB messages, each prefixed with [4-byte offset BE][4-byte total BE] so
-	// the client can reassemble before playback.
-	// TODO(phase2): Replace with outbound RTP track once audio codec package is in place.
-	//
-	// bargeCtx guards the send loop itself against a barge-in stopping any
-	// remaining chunks mid-flight (see withBargeInCancel/sendTtsAudio). A
-	// barge-in landing just *after* the last chunk is already sent — while
-	// the client is still playing it back — is instead caught by Run()'s own
-	// BargeInCh case, since respondToTurn will have already returned by then.
 	bargeCtx, checkBargedIn := vs.withBargeInCancel(ctx)
 	sendStart := time.Now()
 	interrupted := vs.sendTtsAudio(bargeCtx, audioOut)
@@ -811,40 +808,25 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 		slog.Info("reply interrupted by barge-in mid-send — stopping",
 			"session", vs.sessionID, "send_ms", sendMs)
 		vs.publishTtsStop()
-		// AudioSession already unmuted itself as part of detecting the
-		// barge-in (see AudioSession.checkBargeIn) — nothing further to do.
 		return nil
 	}
 
 	vs.unmuteAfterPlayback(audioOut)
 
 	totalMs := time.Since(turnStart).Milliseconds()
-
-	// Emit a structured latency record for post-analysis (docs/09-latency.md).
 	slog.Info("turn.latency",
 		"session", vs.sessionID,
 		"stt_ms", sttMs,
-		"llm_ttft_ms", llmTTFTMs,
-		"llm_total_ms", llmTotalMs,
+		"llm_ttft_ms", out.LLTTTFTMs,
+		"llm_total_ms", out.LLMTotalMs,
 		"tts_ms", ttsMs,
 		"send_ms", sendMs,
 		"total_ms", totalMs,
 	)
-
-	// Publish metrics to the Flutter app so they appear in the activity log.
-	vs.publishMetrics(sttMs, llmTTFTMs, llmTotalMs, ttsMs, sendMs, totalMs)
-
-	// Let the donor app render live onboarding progress (a future status
-	// screen's data source) without polling a separate endpoint — this is
-	// the same "push it over the data channel we already have" pattern
-	// agent.metrics/agent.state use. Cheap: Frontier is a couple of indexed
-	// SQLite reads, no LLM call, same cost class as BuildSessionBrief.
-	if vs.role == "donor" && sc.Onboarding != nil {
-		vs.publishOnboardingProgress(ctx, sc)
-	}
-
+	vs.publishMetrics(sttMs, out.LLTTTFTMs, out.LLMTotalMs, ttsMs, sendMs, totalMs)
 	return nil
 }
+
 
 // unmuteAfterPlayback re-enables VAD capture, but not immediately — it holds
 // the mute for the estimated client-side playback duration of audioOut (plus
@@ -952,6 +934,9 @@ func (vs *VoiceSession) saveAndPublishEmbed(ctx context.Context, t data.Turn) {
 // and additionally runs the LLM wiki-page maintainer — for donor sessions this
 // is exactly how their interview turns become the person's wiki content.
 func (vs *VoiceSession) maybePublishMaintainJob(ctx context.Context) {
+	if vs.textMode {
+		return
+	}
 	if vs.deps.JS == nil {
 		return
 	}

@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/livekit/protocol/auth"
 	"github.com/nats-io/nats.go"
+	"github.com/nats-io/nats.go/jetstream"
 )
 
 // Run starts the HTTP API server. It blocks until ctx is cancelled.
@@ -29,6 +30,16 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 
 	// Presences list + create routes (M4).
 	registerPresenceRoutes(mux, cfg, presenceRepo, nc)
+
+	// Eval trials (clone/purge). JetStream may be nil when API runs without
+	// an embed publisher — indexer still writes wiki_pages rows.
+	var js jetstream.JetStream
+	if nc != nil {
+		if j, err := jetstream.New(nc); err == nil {
+			js = j
+		}
+	}
+	registerEvalRoutes(mux, cfg, db, presenceRepo, js)
 
 	// /health and /ready are for external checks (CI smoke tests, the
 	// mobile app's reachability check, `inv deploy.check`). /healthz and
@@ -54,14 +65,19 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 		json.NewEncoder(w).Encode(provider.Options(r.Context(), cfg))
 	})
 
-	roleFromToken := func(token string) (string, bool) {
+	roleFromToken := func(token string) (role string, isEval bool, ok bool) {
 		switch token {
 		case cfg.Auth.DonorToken:
-			return "donor", true
+			return "donor", false, true
 		case cfg.Auth.ListenerToken:
-			return "listener", true
+			return "listener", false, true
+		case cfg.Auth.EvalToken:
+			if cfg.Auth.EvalToken == "" {
+				return "", false, false
+			}
+			return "listener", true, true
 		default:
-			return "", false
+			return "", false, false
 		}
 	}
 
@@ -73,7 +89,7 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 			return
 		}
 		bearerToken := authHeader[len(prefix):]
-		role, ok := roleFromToken(bearerToken)
+		role, isEval, ok := roleFromToken(bearerToken)
 		if !ok {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
@@ -83,6 +99,8 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 			PresenceID   string `json:"presence_id"`
 			PresenceSlug string `json:"presence_slug"`
 			Identity     string `json:"identity"`
+			// TextMode runs a text-ingress session (eval). Forced true for eval token.
+			TextMode bool `json:"text_mode"`
 			// ModelSettings is a debug-only per-request override, layered on
 			// top of the presence's persisted settings below (see
 			// provider.ProfileSettings.Overlay). Clients — including the
@@ -104,9 +122,25 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 			return
 		}
 
-		presenceID, err := presenceRepo.ResolveSlug(r.Context(), slug)
+		presence, err := presenceRepo.GetBySlug(r.Context(), slug)
 		if err != nil {
 			http.Error(w, fmt.Sprintf("unknown presence slug: %s", slug), http.StatusNotFound)
+			return
+		}
+		presenceID := presence.ID
+		kind := presence.Kind
+		if kind == "" {
+			kind = data.PresenceKindReal
+		}
+
+		if isEval {
+			if kind != data.PresenceKindEval {
+				http.Error(w, "eval sessions require kind=eval presence", http.StatusForbidden)
+				return
+			}
+			req.TextMode = true
+		} else if kind == data.PresenceKindEval {
+			http.Error(w, "donor/listener cannot open sessions on eval presences", http.StatusForbidden)
 			return
 		}
 
@@ -127,7 +161,11 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 
 		listenerID := req.Identity
 		if listenerID == "" {
-			listenerID = "anonymous-" + uuid.NewString()[:8]
+			if isEval {
+				listenerID = "eval-" + uuid.NewString()[:8]
+			} else {
+				listenerID = "anonymous-" + uuid.NewString()[:8]
+			}
 		}
 
 		sessionID := uuid.NewString()
@@ -147,6 +185,8 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 			"listener_id", listenerID,
 			"presence_id", presenceID,
 			"slug", slug,
+			"text_mode", req.TextMode,
+			"kind", kind,
 		)
 
 		_, _ = db.Exec(r.Context(),
@@ -163,6 +203,7 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 			"presence_slug":  slug,
 			"listener_id":    listenerID,
 			"role":           role,
+			"text_mode":      req.TextMode,
 			"model_settings": resolvedSettings,
 		})
 		if err := nc.Publish("sessions.start", startPayload); err != nil {
@@ -170,10 +211,12 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 		}
 
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]string{
+		json.NewEncoder(w).Encode(map[string]any{
 			"session_id":    sessionID,
 			"livekit_token": token,
 			"livekit_url":   cfg.LK.ClientURL(),
+			"text_mode":     req.TextMode,
+			"identity":      listenerID,
 		})
 	})
 

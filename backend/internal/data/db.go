@@ -77,7 +77,10 @@ func migrateAddColumns(db *sql.DB) error {
 	if _, err := db.Exec(`CREATE INDEX IF NOT EXISTS idx_sessions_maintained ON sessions (maintained_at)`); err != nil {
 		return fmt.Errorf("create idx_sessions_maintained: %w", err)
 	}
-	return addColumnIfMissing(db, "presences", "settings", "TEXT NOT NULL DEFAULT ''")
+	if err := addColumnIfMissing(db, "presences", "settings", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	return addColumnIfMissing(db, "presences", "kind", "TEXT NOT NULL DEFAULT 'real'")
 }
 
 func addColumnIfMissing(db *sql.DB, table, column, sqlType string) error {

@@ -107,6 +107,13 @@ func (idx *Indexer) Run(ctx context.Context) error {
 	}
 }
 
+// SweepPresence indexes all wiki markdown under {wikiRoot}/{slug}/wiki for
+// the given presence. Used by eval trial creation to sync a freshly cloned tree.
+func (idx *Indexer) SweepPresence(ctx context.Context, presenceID, slug string) error {
+	wikiDir := filepath.Join(idx.wikiRoot, slug, "wiki")
+	return idx.sweepDir(ctx, presenceID, slug, wikiDir)
+}
+
 // fullSweep indexes all wiki pages for all known donors.
 func (idx *Indexer) fullSweep(ctx context.Context) error {
 	entries, err := os.ReadDir(idx.wikiRoot)

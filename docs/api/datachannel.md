@@ -59,3 +59,39 @@ Client signals session close.
 ```json
 { "type": "session.end", "session_id": "<uuid>" }
 ```
+
+### `user.text` (topic: `user.text`)
+
+Text-mode / eval ingress. Bypasses STT. Payload may be plain UTF-8 or a JSON envelope:
+
+```json
+{ "type": "user.text", "text": "What is Elias's favorite color?" }
+```
+
+---
+
+## Server → Client (eval / text mode)
+
+### Topic `kodama.session`
+
+Session lifecycle and turn outcomes for graders. Events:
+
+| `type` | Meaning |
+|--------|---------|
+| `session.ready` | Agent joined; ready for turns |
+| `turn.started` | User text accepted; agentic loop running |
+| `tool.called` | Tool invocation during the turn |
+| `turn.completed` | Final answer + outcome fields |
+| `turn.failed` | Turn error |
+
+```json
+{
+  "type": "turn.completed",
+  "text": "...",
+  "cited": true,
+  "abstained": false,
+  "searched": true,
+  "read": true,
+  "tool_calls": [{"name": "search_wiki", "args": "..."}]
+}
+```

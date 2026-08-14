@@ -20,9 +20,11 @@ import (
 	kodamalivekit "github.com/aenimalabs/kodama/internal/livekit"
 	ollamamodel "github.com/aenimalabs/kodama/internal/model/ollama"
 	"github.com/aenimalabs/kodama/internal/model/piper"
+	"github.com/aenimalabs/kodama/internal/model/provider"
 	"github.com/aenimalabs/kodama/internal/model/whisper"
 	"github.com/aenimalabs/kodama/internal/queue"
 	"github.com/aenimalabs/kodama/internal/wiki"
+	lksdk "github.com/livekit/server-sdk-go/v2"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 )
@@ -151,17 +153,19 @@ func run(ctx context.Context) error {
 }
 
 type sessionPayload struct {
-	SessionID    string `json:"session_id"`
-	Room         string `json:"room"`
-	PresenceID   string `json:"presence_id"`
-	PresenceSlug string `json:"presence_slug"`
-	ListenerID   string `json:"listener_id"`
-	Role         string `json:"role"` // "donor" or "listener"
+	SessionID     string                   `json:"session_id"`
+	Room          string                   `json:"room"`
+	PresenceID    string                   `json:"presence_id"`
+	PresenceSlug  string                   `json:"presence_slug"`
+	ListenerID    string                   `json:"listener_id"`
+	Role          string                   `json:"role"` // "donor" or "listener"
+	TextMode      bool                     `json:"text_mode"`
+	ModelSettings provider.ProfileSettings `json:"model_settings"`
 }
 
 func startVoiceSession(
 	ctx context.Context,
-	data []byte,
+	raw []byte,
 	handler *harness.SessionHandler,
 	whisperClient *whisper.Client,
 	piperClient *piper.Client,
@@ -170,7 +174,7 @@ func startVoiceSession(
 	vadCfg kodamalivekit.VADConfig,
 ) {
 	var payload sessionPayload
-	if err := json.Unmarshal(data, &payload); err != nil {
+	if err := json.Unmarshal(raw, &payload); err != nil {
 		slog.Error("invalid session payload", "err", err)
 		return
 	}
@@ -178,10 +182,18 @@ func startVoiceSession(
 		"session_id", payload.SessionID,
 		"room", payload.Room,
 		"listener_id", payload.ListenerID,
+		"text_mode", payload.TextMode,
 	)
 
+	interviewerRunner, friendRunner, err := handler.RunnersForSettings(payload.ModelSettings.Realtime)
+	if err != nil {
+		slog.Error("failed to resolve runners for session", "session_id", payload.SessionID, "err", err)
+		return
+	}
+
 	audioCh := make(chan []byte, 8)
-	cb, as := kodamalivekit.NewAgentCallback(audioCh, vadCfg)
+	textCh := make(chan string, 8)
+	cb, as := kodamalivekit.NewAgentCallback(audioCh, textCh, vadCfg)
 
 	// speechStartCh carries a (coalesced, capacity-1) signal every time the
 	// VAD detects the user has resumed speaking — used by the harness to
@@ -229,18 +241,30 @@ func startVoiceSession(
 
 	vs := harness.NewVoiceSession(payload.SessionID, payload.PresenceID, payload.ListenerID, role,
 		harness.VoiceSessionDeps{
-			Room:          room,
-			AudioCh:       audioCh,
-			STT:           whisperClient,
-			TTS:           piperClient,
-			Handler:       handler,
-			JS:            js,
-			AudioMute:     audioMute,
-			AudioMuteFor:  audioMuteFor,
-			SpeechStartCh: speechStartCh,
-			BargeInCh:     bargeInCh,
+			Room:              room,
+			AudioCh:           audioCh,
+			TextCh:            textCh,
+			STT:               whisperClient,
+			TTS:               piperClient,
+			Handler:           handler,
+			InterviewerRunner: interviewerRunner,
+			FriendRunner:      friendRunner,
+			JS:                js,
+			AudioMute:         audioMute,
+			AudioMuteFor:      audioMuteFor,
+			SpeechStartCh:     speechStartCh,
+			BargeInCh:         bargeInCh,
 		},
 	)
+	vs.SetTextMode(payload.TextMode)
+
+	origOnParticipantConnected := cb.OnParticipantConnected
+	cb.OnParticipantConnected = func(rp *lksdk.RemoteParticipant) {
+		if origOnParticipantConnected != nil {
+			origOnParticipantConnected(rp)
+		}
+		vs.NotifyParticipantJoined(rp.Identity())
+	}
 
 	if err := vs.Run(ctx); err != nil {
 		slog.Error("voice session error", "session_id", payload.SessionID, "err", err)

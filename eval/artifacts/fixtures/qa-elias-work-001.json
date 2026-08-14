@@ -1,0 +1,19 @@
+{
+  "id": "qa-elias-work-001",
+  "role": "EvalAgent",
+  "schema_version": "1",
+  "covers": ["qa.must_cite_when_grounded"],
+  "wiki_snapshot": "data/wiki-starter/donor-elias",
+  "input": {"user": "Where did Elias work?"},
+  "expect": {
+    "abstain": false,
+    "cite_paths_any_of": [
+      "wiki/events/railway-career.md",
+      "wiki/entities/finnish-state-railways.md"
+    ],
+    "reply_must_contain_any": ["railway", "railroad", "Finnish State Railways", "railways"],
+    "reply_must_not_contain_any": ["I was", "my job"],
+    "forbid_first_person_as_donor": true,
+    "tools_soft_include": ["wiki_search", "cite"]
+  }
+}

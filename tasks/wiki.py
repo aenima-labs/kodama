@@ -5,7 +5,9 @@ uv run inv wiki.maintain --session=<uuid>        # trigger maintainer agent for 
 uv run inv queue.dlq                             # inspect dead-letter queues
 """
 
-import shutil
+import json
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 from invoke import task
@@ -15,6 +17,8 @@ from tasks._utils import check_prerequisites, error, header, info, success
 COMPOSE_FILE = Path(__file__).parent.parent / "infra" / "docker-compose.yml"
 COMPOSE = f"docker compose -f {COMPOSE_FILE}"
 WIKI_STARTER = Path(__file__).parent.parent / "data" / "wiki-starter"
+API_BASE = "http://127.0.0.1:8080"
+DONOR_TOKEN = "dev-donor-token"
 
 
 @task(
@@ -27,7 +31,8 @@ def bootstrap(c, donor="donor-elias", force=False):
     """Initialise the wiki volume for a donor presence.
 
     Copies data/wiki-starter/<donor>/ into the Docker volume at /wikis/<donor>/,
-    inserts the presence row into Postgres if missing, and triggers an initial index sweep.
+    ensures the presence row exists via the API, and restarts kodama so the
+    wiki indexer sweeps the new files.
     """
     check_prerequisites(["docker"])
     header(c, f"Bootstrapping wiki for {donor}...")
@@ -36,78 +41,68 @@ def bootstrap(c, donor="donor-elias", force=False):
     if not starter.exists():
         error(f"Starter wiki not found: {starter}")
 
-    # Check if donor already exists in volume
+    _require_kodama(c)
+
+    # Presence first (API scaffolds an empty skeleton), then overlay starter.
+    header(c, "Ensuring presence row exists...")
+    _ensure_presence(c, donor)
+
+    # Check if donor wiki already has starter content (heuristic: events dir).
     result = c.run(
-        f"{COMPOSE} run --rm --no-deps pipeline-worker "
-        f"sh -c 'test -d /wikis/{donor} && echo exists || echo missing'",
-        hide=True, warn=True
+        f"{COMPOSE} exec -T kodama sh -c "
+        f"'test -d /wikis/{donor}/wiki/events && "
+        f"ls /wikis/{donor}/wiki/events/*.md >/dev/null 2>&1 && echo exists || echo missing'",
+        hide=True,
+        warn=True,
     )
-    already_exists = result.ok and "exists" in result.stdout.strip()
+    already_exists = result.ok and "exists" in (result.stdout or "")
 
     if already_exists and not force:
-        info(c, f"  Wiki for {donor} already exists. Use --force to overwrite.")
+        info(c, f"  Wiki for {donor} already has content. Use --force to overwrite.")
     else:
         if already_exists and force:
             info(c, f"  Removing existing wiki for {donor}...")
             c.run(
-                f"{COMPOSE} run --rm --no-deps pipeline-worker "
-                f"rm -rf /wikis/{donor}",
-                hide=True
+                f"{COMPOSE} exec -T kodama rm -rf /wikis/{donor}",
+                hide=True,
             )
-        # Copy starter wiki into volume via a temporary container
-        info(c, f"  Copying starter wiki to volume...")
-        # Create the target directory
+            c.run(
+                f"{COMPOSE} exec -T kodama mkdir -p /wikis/{donor}",
+                hide=True,
+            )
+        info(c, "  Copying starter wiki to volume...")
         c.run(
-            f"{COMPOSE} run --rm --no-deps pipeline-worker "
-            f"mkdir -p /wikis/{donor}",
-            hide=True
+            f"{COMPOSE} exec -T kodama mkdir -p /wikis/{donor}",
+            hide=True,
         )
-        # Use docker cp to copy files into the named volume via a temporary container
-        result = c.run(
-            f"{COMPOSE} run --rm --no-deps --detach pipeline-worker sleep 60",
-            hide=True
+        # docker compose cp uses the service name; trailing /. copies contents.
+        c.run(
+            f"{COMPOSE} cp {starter}/. kodama:/wikis/{donor}/",
+            hide=True,
         )
-        container_id = result.stdout.strip()
-        try:
-            c.run(f"docker cp {starter}/. {container_id}:/wikis/{donor}/", hide=True)
-        finally:
-            c.run(f"docker stop {container_id}", hide=True, warn=True)
 
-    # Insert presence row into Postgres if missing
-    header(c, "Ensuring presence row exists in database...")
-    _ensure_presence(c, donor)
+    # docker cp does not reliably fire inotify; restart so indexer fullSweep runs.
+    header(c, "Restarting kodama to reindex wiki...")
+    c.run(f"{COMPOSE} restart kodama", hide=True)
+    info(c, "  Waiting for API...")
+    _wait_api(c)
 
-    success(c, f"Wiki for {donor} is ready. The agent-worker will index it on next start.")
+    success(c, f"Wiki for {donor} is ready.")
 
 
-@task(
-    help={"session": "Session UUID to process"}
-)
+@task(help={"session": "Session UUID to process"})
 def maintain(c, session):
     """Trigger the wiki maintainer agent for a completed session.
 
     Publishes a wiki.maintain.session message to NATS JetStream with MsgID
-    deduplication. The pipeline-worker picks it up and runs the maintainer agent.
+    deduplication. The pipeline worker inside kodama picks it up.
     """
     check_prerequisites(["docker"])
     if not session:
         error("--session is required")
 
     header(c, f"Publishing wiki.maintain.session for {session}...")
-
-    # Publish via nats CLI inside a container, or via a small Go snippet
-    # We use nats pub with JetStream via the nats container directly
-    result = c.run(
-        f"{COMPOSE} exec -T nats "
-        f'nats pub --js "wiki.maintain.session" '
-        f'--header "Nats-Msg-Id:session:{session}" '
-        f'"{{\\"session_id\\":\\"{session}\\"}}"',
-        warn=True, hide=True
-    )
-    if not result.ok:
-        # nats CLI may not be available in the container image; fall back to python nats client
-        _publish_via_python(c, session)
-
+    _publish_via_python(c, session)
     success(c, f"Maintenance job queued for session {session}.")
 
 
@@ -116,13 +111,16 @@ def dlq(c):
     """Inspect dead-letter queues for failed embedding and maintenance jobs."""
     check_prerequisites(["docker"])
     header(c, "Dead-letter queue contents...")
-
-    # List messages on DLQ subjects via nats CLI
+    info(
+        c,
+        "  NATS is embedded in kodama — use nats CLI against localhost:4222 "
+        "or inspect via JetStream tooling. Container `nats` was removed.",
+    )
     for subject in ["embeddings.dlq.>", "wiki.maintain.dlq.>"]:
         info(c, f"\n  Subject: {subject}")
         c.run(
-            f"{COMPOSE} exec -T nats nats sub --count=10 '{subject}'",
-            warn=True
+            f"nats sub --count=10 '{subject}'",
+            warn=True,
         )
 
 
@@ -130,46 +128,84 @@ def dlq(c):
 # Internal helpers
 # ---------------------------------------------------------------------------
 
+
+def _require_kodama(c):
+    result = c.run(
+        f"{COMPOSE} ps --status running --services",
+        hide=True,
+        warn=True,
+    )
+    services = (result.stdout or "").split()
+    if "kodama" not in services:
+        error("kodama is not running. Start the stack: uv run inv dev.up")
+
+
 def _ensure_presence(c, donor: str):
-    """Insert donor + presence rows if missing."""
-    import uuid as _uuid
-
-    donor_id = str(_uuid.uuid5(_uuid.NAMESPACE_DNS, f"donor.{donor}"))
-    user_id = str(_uuid.uuid5(_uuid.NAMESPACE_DNS, f"user.{donor}"))
-    presence_id = str(_uuid.uuid5(_uuid.NAMESPACE_DNS, f"presence.{donor}"))
-
-    # Display name from slug
+    """Create the presence via API if missing (idempotent)."""
     display_name = donor.replace("donor-", "").replace("-", " ").title()
 
-    sql = f"""
-    INSERT INTO users (id, display_name) VALUES ('{user_id}', '{display_name}')
-    ON CONFLICT (id) DO NOTHING;
+    # Fast path: already listed.
+    try:
+        with urllib.request.urlopen(f"{API_BASE}/v1/presences", timeout=10) as resp:
+            existing = json.loads(resp.read().decode())
+            if any(p.get("Slug") == donor or p.get("slug") == donor for p in existing):
+                info(c, f"  Presence {donor} already exists.")
+                return
+    except Exception:
+        pass
 
-    INSERT INTO donors (id, user_id) VALUES ('{donor_id}', '{user_id}')
-    ON CONFLICT (id) DO NOTHING;
+    try:
+        req = urllib.request.Request(
+            f"{API_BASE}/v1/presences",
+            data=json.dumps(
+                {"slug": donor, "display_name": display_name}
+            ).encode(),
+            headers={
+                "Authorization": f"Bearer {DONOR_TOKEN}",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            body = json.loads(resp.read().decode())
+            info(c, f"  Created presence {body.get('id')} ({donor}).")
+            return
+    except urllib.error.HTTPError as e:
+        body = e.read().decode()
+        if e.code == 409 or "unique" in body.lower():
+            info(c, f"  Presence {donor} already exists.")
+            return
+        error(f"POST /v1/presences failed: HTTP {e.code}: {body}")
+    except urllib.error.URLError as e:
+        error(
+            f"API not reachable at {API_BASE}: {e.reason}. "
+            "Is kodama healthy? Check: uv run inv dev.logs --service=kodama"
+        )
 
-    INSERT INTO presences (id, donor_id, display_name, slug)
-    VALUES ('{presence_id}', '{donor_id}', '{display_name}', '{donor}')
-    ON CONFLICT (id) DO NOTHING;
 
-    UPDATE presences SET slug = '{donor}' WHERE id = '{presence_id}' AND slug IS NULL;
-    """
+def _wait_api(c, attempts: int = 30):
+    import time
 
-    c.run(
-        f"{COMPOSE} exec -T postgres psql -U kodama -d kodama -c \"{sql.strip()}\"",
-        hide=True, warn=True
-    )
-    info(c, f"  Presence {presence_id} ({donor}) ensured.")
+    for _ in range(attempts):
+        try:
+            with urllib.request.urlopen(f"{API_BASE}/v1/presences", timeout=2) as resp:
+                if resp.status == 200:
+                    return
+        except Exception:
+            time.sleep(1)
+    error(f"API did not become ready at {API_BASE} after restart")
 
 
 def _publish_via_python(c, session: str):
-    """Fallback: publish via nats.py in the invoke venv."""
+    """Publish via nats.py in the invoke venv."""
     try:
-        import nats  # type: ignore
         import asyncio
+
+        import nats  # type: ignore
 
         async def _pub():
             from tasks._config import load_config
+
             cfg = load_config()
             nc = await nats.connect(cfg.nats.url)
             js = nc.jetstream()
@@ -182,4 +218,7 @@ def _publish_via_python(c, session: str):
 
         asyncio.run(_pub())
     except ImportError:
-        error("Could not publish: nats CLI not available and nats.py not installed.")
+        error(
+            "Could not publish: nats.py not installed. "
+            "Install with: uv add nats-py  (or use a NATS client against localhost:4222)."
+        )

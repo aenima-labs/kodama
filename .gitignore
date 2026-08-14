@@ -47,3 +47,4 @@ apps/*/devtools_options.yaml
 eval/__pycache__/
 eval/.venv/
 eval/results/
+eval/.env

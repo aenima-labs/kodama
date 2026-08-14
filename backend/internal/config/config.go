@@ -99,6 +99,9 @@ type ModelsConfig struct {
 type AuthConfig struct {
 	DonorToken    string `mapstructure:"donor_token"`
 	ListenerToken string `mapstructure:"listener_token"`
+	// EvalToken authenticates the Python eval runner for /v1/eval/trials and
+	// text-mode sessions against kind=eval presences.
+	EvalToken string `mapstructure:"eval_token"`
 }
 
 type HTTPConfig struct {
