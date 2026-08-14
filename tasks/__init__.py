@@ -34,6 +34,7 @@ from tasks import corpus as corpus_mod
 from tasks import deploy as deploy_mod
 from tasks import dev as dev_mod
 from tasks import donor as donor_mod
+from tasks import eval as eval_mod
 from tasks import infra as infra_mod
 from tasks import listener as listener_mod
 from tasks import llm as llm_mod
@@ -58,3 +59,4 @@ ns.add_collection(Collection.from_module(queue_mod), name="queue")
 ns.add_collection(Collection.from_module(test_mod), name="test")
 ns.add_collection(Collection.from_module(deploy_mod), name="deploy")
 ns.add_collection(Collection.from_module(worktree_mod), name="worktree")
+ns.add_collection(Collection.from_module(eval_mod), name="eval")

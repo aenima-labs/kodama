@@ -589,9 +589,44 @@ func (r *PresenceRepo) ResolveSlug(ctx context.Context, slug string) (string, er
 	return id, nil
 }
 
+func (r *PresenceRepo) GetBySlug(ctx context.Context, slug string) (Presence, error) {
+	var p Presence
+	var createdAt int64
+	err := r.d.QueryRow(ctx,
+		`SELECT id, COALESCE(slug,''), display_name, COALESCE(kind,'real'), created_at
+		 FROM presences WHERE slug = ?`, slug,
+	).Scan(&p.ID, &p.Slug, &p.DisplayName, &p.Kind, &createdAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Presence{}, fmt.Errorf("presence slug not found: %s", slug)
+	}
+	if err != nil {
+		return Presence{}, fmt.Errorf("get by slug: %w", err)
+	}
+	p.CreatedAt = unixToTime(createdAt)
+	return p, nil
+}
+
+func (r *PresenceRepo) GetKind(ctx context.Context, presenceID string) (string, error) {
+	var kind string
+	err := r.d.QueryRow(ctx,
+		`SELECT COALESCE(kind,'real') FROM presences WHERE id = ?`, presenceID,
+	).Scan(&kind)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("get kind: %w", err)
+	}
+	return kind, nil
+}
+
 func (r *PresenceRepo) List(ctx context.Context) ([]Presence, error) {
 	rows, err := r.d.Query(ctx,
-		`SELECT id, COALESCE(slug,''), display_name, created_at FROM presences ORDER BY display_name`,
+		`SELECT id, COALESCE(slug,''), display_name, COALESCE(kind,'real'), created_at
+		 FROM presences
+		 WHERE COALESCE(kind,'real') = ?
+		 ORDER BY display_name`,
+		PresenceKindReal,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("list presences: %w", err)
@@ -601,7 +636,7 @@ func (r *PresenceRepo) List(ctx context.Context) ([]Presence, error) {
 	for rows.Next() {
 		var p Presence
 		var createdAt int64
-		if err := rows.Scan(&p.ID, &p.Slug, &p.DisplayName, &createdAt); err != nil {
+		if err := rows.Scan(&p.ID, &p.Slug, &p.DisplayName, &p.Kind, &createdAt); err != nil {
 			return nil, err
 		}
 		p.CreatedAt = unixToTime(createdAt)
@@ -610,8 +645,7 @@ func (r *PresenceRepo) List(ctx context.Context) ([]Presence, error) {
 	return out, rows.Err()
 }
 
-func (r *PresenceRepo) Create(ctx context.Context, displayName, slug string) (string, error) {
-	// Ensure the sentinel system user+donor exist (idempotent).
+func (r *PresenceRepo) createWithKind(ctx context.Context, displayName, slug, kind string) (string, error) {
 	const systemUserID = "00000000-0000-0000-0000-000000000001"
 	_, err := r.d.Exec(ctx,
 		`INSERT INTO users (id, display_name) VALUES (?, 'system') ON CONFLICT (id) DO NOTHING`,
@@ -630,13 +664,21 @@ func (r *PresenceRepo) Create(ctx context.Context, displayName, slug string) (st
 
 	id := uuid.NewString()
 	_, err = r.d.Exec(ctx, `
-		INSERT INTO presences (id, donor_id, display_name, slug) VALUES (?, ?, ?, ?)`,
-		id, systemUserID, displayName, slug,
+		INSERT INTO presences (id, donor_id, display_name, slug, kind) VALUES (?, ?, ?, ?, ?)`,
+		id, systemUserID, displayName, slug, kind,
 	)
 	if err != nil {
 		return "", fmt.Errorf("create presence: %w", err)
 	}
 	return id, nil
+}
+
+func (r *PresenceRepo) Create(ctx context.Context, displayName, slug string) (string, error) {
+	return r.createWithKind(ctx, displayName, slug, PresenceKindReal)
+}
+
+func (r *PresenceRepo) CreateEval(ctx context.Context, displayName, slug string) (string, error) {
+	return r.createWithKind(ctx, displayName, slug, PresenceKindEval)
 }
 
 // GetDisplayName returns the display name for a presence ID, or "" if not found.
@@ -703,6 +745,43 @@ func (r *PresenceRepo) DeleteSlug(ctx context.Context, slug string) error {
 		return fmt.Errorf("presence slug not found: %s: %w", slug, sql.ErrNoRows)
 	}
 	return nil
+}
+
+// PurgeEval deletes an eval presence and cascading dependent rows.
+func (r *PresenceRepo) PurgeEval(ctx context.Context, slug string) error {
+	p, err := r.GetBySlug(ctx, slug)
+	if err != nil {
+		return err
+	}
+	if p.Kind != PresenceKindEval {
+		return fmt.Errorf("refuse to purge non-eval presence %q (kind=%s)", slug, p.Kind)
+	}
+	id := p.ID
+	// Order: children first, then presence.
+	stmts := []string{
+		`DELETE FROM conversations WHERE presence_id = ?`,
+		`DELETE FROM wiki_pages WHERE presence_id = ?`,
+		`DELETE FROM wiki_log WHERE presence_id = ?`,
+		`DELETE FROM media WHERE presence_id = ?`,
+		`DELETE FROM sessions WHERE presence_id = ?`,
+	}
+	// Onboarding tables may or may not exist depending on schema age — ignore missing.
+	optional := []string{
+		`DELETE FROM questionnaire_responses WHERE presence_id = ?`,
+		`DELETE FROM onboarding_node_visits WHERE presence_id = ?`,
+		`DELETE FROM onboarding_facts WHERE presence_id = ?`,
+		`DELETE FROM onboarding_stack WHERE presence_id = ?`,
+		`DELETE FROM onboarding_state WHERE presence_id = ?`,
+	}
+	for _, q := range stmts {
+		if _, err := r.d.Exec(ctx, q, id); err != nil {
+			return fmt.Errorf("purge eval %s: %w", slug, err)
+		}
+	}
+	for _, q := range optional {
+		_, _ = r.d.Exec(ctx, q, id)
+	}
+	return r.DeleteSlug(ctx, slug)
 }
 
 // ---- FilesystemMediaStore ---------------------------------------------------

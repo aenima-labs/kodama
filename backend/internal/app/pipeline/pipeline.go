@@ -293,7 +293,9 @@ func sessionsNeedingMaintenance(ctx context.Context, db *data.DB, settle time.Du
 		SELECT s.id
 		FROM sessions s
 		JOIN conversations c ON c.session_id = s.id
+		JOIN presences p ON p.id = s.presence_id
 		WHERE s.maintained_at IS NULL
+		  AND COALESCE(p.kind, 'real') != 'eval'
 		GROUP BY s.id
 		HAVING MAX(c.created_at) <= unixepoch('now') - ?`,
 		int64(settle/time.Second),
