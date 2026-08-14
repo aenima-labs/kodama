@@ -1,6 +1,6 @@
 {
   "id": "qa-elias-cottage-001",
-  "role": "friend",
+  "role": "EvalAgent",
   "schema_version": "1",
   "covers": ["qa.must_cite_when_grounded"],
   "wiki_snapshot": "data/wiki-starter/donor-elias",

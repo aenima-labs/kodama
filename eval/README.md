@@ -1,6 +1,13 @@
 # Kodama eval (`eval/`)
 
-Friend Q&A pack that grades the **Go agent** over LiveKit (text ingress + session events). Python is grader + room driver only — no second agentic loop for the LiveKit path.
+Q&A pack that grades the **Go agent** over LiveKit (text ingress + session events). Python is grader + room driver only — no second agentic loop.
+
+## Surfaces
+
+| Surface | Command | What runs |
+|---------|---------|-----------|
+| Pack | `uv run inv eval.run` | Clone `kind=eval` presence → join room → `user.text` → grade `turn.completed` |
+| Tests | `uv run inv eval.test` | Deterministic `heuristics/qa` unit tests (no LiveKit / Go) |
 
 ## Local e2e checklist (LiveKit / Go)
 
@@ -16,20 +23,10 @@ Run from the **repo root** unless noted.
    export KODAMA_EVAL_TOKEN=dev-eval-token   # matches config/base.yaml
    ```
    Or copy `eval/.env.example` → `eval/.env`.
-6. **Run pack**: `uv run inv eval.run --mode=livekit`
+6. **Run pack**: `uv run inv eval.run`
 7. **Report**: `eval/results/<run_id>/summary.md` (also `gears.cli transcripts`)
 
 Optional: `--preserve` / `EVAL_PRESERVE=1` to keep `kind=eval` trial presences after the run.
-
-## Modes
-
-| Mode | What runs |
-|------|-----------|
-| `livekit` | Clone `kind=eval` presence → join room → `user.text` → grade `turn.completed` |
-| `offline` | Scripted PydanticAI (grader/harness CI smoke only) |
-| `live` | PydanticAI against cloud LLM (legacy stand-in; not production Go) |
-
-Offline smoke (no stack): `uv run inv eval.test` or `cd eval && uv run python -m gears.cli run --mode=offline`
 
 ## Layout
 

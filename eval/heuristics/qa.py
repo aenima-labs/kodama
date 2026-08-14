@@ -6,7 +6,7 @@ import re
 
 from heuristics.models import Expect, Grade, Outcome, Trace
 
-# First-person-as-donor patterns (friend must speak in third person).
+# First-person-as-donor patterns (EvalAgent must speak in third person).
 _FIRST_PERSON = re.compile(
     r"\b(I was|I worked|I met|my wife|my father|my mother|I believe|I spent)\b",
     re.IGNORECASE,

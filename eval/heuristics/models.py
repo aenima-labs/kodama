@@ -68,4 +68,4 @@ class TrialResult(BaseModel):
     model_id: str = ""
     prompt_version: str = ""
     fixture_schema_version: str = "1"
-    mode: str = "offline"
+    mode: str = "livekit"

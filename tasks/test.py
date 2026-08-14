@@ -170,12 +170,12 @@ def e2e(c):
 
 @task
 def eval(c):
-    """Run offline friend Q&A eval tests (delegates to eval.test).
+    """Run eval grader unit tests (delegates to eval.test).
 
     Usage:
         uv run inv test.eval
         uv run inv eval.test
-        uv run inv eval.run --mode=offline
+        uv run inv eval.run
     """
     from tasks import eval as eval_mod
 

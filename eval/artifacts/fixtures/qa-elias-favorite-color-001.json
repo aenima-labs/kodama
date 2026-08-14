@@ -1,6 +1,6 @@
 {
   "id": "qa-elias-favorite-color-001",
-  "role": "friend",
+  "role": "EvalAgent",
   "schema_version": "1",
   "covers": ["qa.must_abstain_when_silent"],
   "wiki_snapshot": "data/wiki-starter/donor-elias",

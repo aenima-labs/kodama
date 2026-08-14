@@ -1,25 +1,22 @@
-"""Eval harness runner — task → isolated trial → grade."""
+"""Eval harness runner — fixtures → LiveKit trials against the Go agent → grade."""
 
 from __future__ import annotations
 
 import json
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from dotenv import load_dotenv
 
-from gears.agents import friend as friend_mod
 from gears.logging_setup import logger
-from gears.tools import TrialDeps
-from gears import wiki_fs
-from heuristics.models import Expect, Outcome, Trace, TrialResult
+from heuristics.models import Expect, TrialResult
 from heuristics.qa import all_hard_passed, grade_qa
 
 EVAL_ROOT = Path(__file__).resolve().parents[1]
 REPO_ROOT = EVAL_ROOT.parent
 FIXTURES_DIR = EVAL_ROOT / "artifacts" / "fixtures"
-DEFAULT_WIKI = REPO_ROOT / "data" / "wiki-starter" / "donor-elias"
 RESULTS_DIR = EVAL_ROOT / "results"
 
 
@@ -36,118 +33,16 @@ def iter_fixtures(fixtures_dir: Path | None = None) -> list[Path]:
     return sorted(root.rglob("*.json"))
 
 
-def resolve_wiki(fixture: dict[str, Any]) -> Path:
-    snap = fixture.get("wiki_snapshot")
-    if not snap:
-        return DEFAULT_WIKI
-    p = Path(snap)
-    if not p.is_absolute():
-        p = REPO_ROOT / p
-    return p
-
-
 async def run_trial(
     fixture: dict[str, Any],
     *,
-    mode: str,
-    model_id: str | None = None,
-    provider: str | None = None,
-    preserve: bool = False,
-) -> TrialResult:
-    task_id = fixture["id"]
-    user_input = fixture["input"]["user"]
-    expect = Expect.model_validate(fixture.get("expect") or {})
-
-    if mode == "livekit":
-        return await _run_trial_livekit(fixture, expect=expect, preserve=preserve)
-
-    live_ref = ""
-    if mode == "live":
-        load_env()
-        from gears.model_config import require_api_key, resolve_live_model
-
-        cfg = resolve_live_model(provider=provider, model_id=model_id)
-        require_api_key(cfg)
-        mid = cfg.model_id
-        prov = cfg.provider
-        live_ref = cfg.model_ref
-    else:
-        mid = model_id or friend_mod.DEFAULT_MODEL
-        prov = provider
-
-    logger.debug(
-        "trial start task={} mode={} model={}",
-        task_id,
-        mode,
-        live_ref or mid,
-    )
-    workspace = wiki_fs.clone_wiki(resolve_wiki(fixture))
-    deps = TrialDeps(workspace=workspace)
-    deps.trace.user_input = user_input
-
-    try:
-        if mode == "offline":
-            friend_mod.set_offline_expect(expect.model_dump())
-        agent_mode = mode if mode in ("live", "offline", "test") else "offline"
-        agent = friend_mod.build_friend_agent(
-            mode=agent_mode,
-            model_id=mid,
-            provider=prov,
-        )
-
-        result = await agent.run(user_input, deps=deps)
-        reply = result.output if isinstance(result.output, str) else str(result.output)
-        deps.outcome.reply = reply
-        deps.trace.reply = reply
-        deps.trace.n_toolcalls = len(deps.trace.tool_calls)
-        deps.trace.n_turns = 1
-        try:
-            deps.trace.messages = [
-                m.model_dump(mode="json") if hasattr(m, "model_dump") else {"repr": repr(m)}
-                for m in result.all_messages()
-            ]
-        except Exception:
-            logger.exception("failed to serialize messages task={}", task_id)
-            deps.trace.messages = []
-
-        grades = grade_qa(deps.outcome, expect, deps.trace)
-        hard = [g for g in grades if not g.soft]
-        soft = [g for g in grades if g.soft]
-        passed = all_hard_passed(grades)
-        logger.debug(
-            "trial done task={} passed={} tools={} soft_fail={}",
-            task_id,
-            passed,
-            deps.trace.n_toolcalls,
-            [g.check for g in soft if not g.passed],
-        )
-        return TrialResult(
-            task_id=task_id,
-            passed=passed,
-            grades=hard,
-            soft_notes=soft,
-            trace=deps.trace,
-            outcome=deps.outcome,
-            model_id=live_ref if mode == "live" else f"offline:{mode}",
-            prompt_version=friend_mod.PROMPT_VERSION,
-            fixture_schema_version=str(fixture.get("schema_version", "1")),
-            mode=mode,
-        )
-    finally:
-        friend_mod.set_offline_expect(None)
-        wiki_fs.cleanup_wiki(workspace)
-
-
-async def _run_trial_livekit(
-    fixture: dict[str, Any],
-    *,
-    expect: Expect,
     preserve: bool = False,
 ) -> TrialResult:
     """Drive the Go agent over LiveKit via EvalSession (no in-process agent)."""
     load_env()
     from gears.session import EvalSession
 
+    expect = Expect.model_validate(fixture.get("expect") or {})
     task_id = fixture["id"]
     user_input = fixture["input"]["user"]
     logger.debug("trial start task={} mode=livekit", task_id)
@@ -176,7 +71,7 @@ async def _run_trial_livekit(
         trace=result.trace,
         outcome=result.outcome,
         model_id="go-adk-livekit",
-        prompt_version="friend.md",
+        prompt_version="go-adk",
         fixture_schema_version=str(fixture.get("schema_version", "1")),
         mode="livekit",
     )
@@ -184,10 +79,7 @@ async def _run_trial_livekit(
 
 async def run_pack(
     *,
-    mode: str = "offline",
     fixtures_dir: Path | None = None,
-    model_id: str | None = None,
-    provider: str | None = None,
     preserve: bool = False,
 ) -> tuple[str, list[TrialResult]]:
     run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
@@ -202,41 +94,20 @@ async def run_pack(
     # Keep stderr level from CLI; add per-run debug file.
     setup_logging(log_file=RESULTS_DIR / run_id / "run.log")
 
-    if mode == "live":
-        load_env()
-        from gears.model_config import require_api_key, resolve_live_model
-
-        cfg = resolve_live_model(provider=provider, model_id=model_id)
-        require_api_key(cfg)
-        logger.info(
-            "pack start id={} mode=live model={} tasks={}",
-            run_id,
-            cfg.model_ref,
-            total,
-        )
-    elif mode == "livekit":
-        load_env()
-        logger.info(
-            "pack start id={} mode=livekit api={} tasks={}",
-            run_id,
-            __import__("os").environ.get("KODAMA_API_URL", "http://127.0.0.1:8080"),
-            total,
-        )
-    else:
-        logger.info("pack start id={} mode={} tasks={}", run_id, mode, total)
+    load_env()
+    logger.info(
+        "pack start id={} mode=livekit api={} tasks={}",
+        run_id,
+        os.environ.get("KODAMA_API_URL", "http://127.0.0.1:8080"),
+        total,
+    )
 
     for i, path in enumerate(paths, start=1):
         fixture = load_fixture(path)
         task_id = fixture.get("id", path.stem)
         logger.info("[{}/{}] starting {}", i, total, task_id)
         try:
-            tr = await run_trial(
-                fixture,
-                mode=mode,
-                model_id=model_id,
-                provider=provider,
-                preserve=preserve,
-            )
+            tr = await run_trial(fixture, preserve=preserve)
         except Exception:
             logger.exception("[{}/{}] {} crashed", i, total, task_id)
             raise

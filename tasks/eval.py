@@ -4,12 +4,13 @@ All Python tooling runs from the eval project root:
 
     cd eval && uv sync
     cd eval && uv run pytest
-    cd eval && uv run python -m gears.cli run --mode=offline
+    cd eval && uv run python -m gears.cli run
 
 Repo-root invoke (optional convenience):
 
     uv run inv eval.setup
     uv run inv eval.test
+    uv run inv eval.run
 """
 
 import os
@@ -49,13 +50,13 @@ def setup(c):
     env = EVAL / ".env"
     example = EVAL / ".env.example"
     if not env.exists() and example.exists():
-        info(c, "Copy eval/.env.example → eval/.env; set EVAL_PROVIDER + API key for live runs.")
+        info(c, "Copy eval/.env.example → eval/.env; set KODAMA_API_URL + KODAMA_EVAL_TOKEN.")
     success(c, "eval/.venv ready (uv).")
 
 
 @task
 def test(c):
-    """Run offline pytest via `uv run` in eval/."""
+    """Run grader unit tests via `uv run` in eval/."""
     if not (EVAL / ".venv").exists():
         error("eval/.venv missing — run: uv run inv eval.setup  (or: cd eval && uv sync)")
     header(c, "uv run pytest in eval/...")
@@ -65,25 +66,16 @@ def test(c):
 
 @task(
     help={
-        "mode": "offline (default), live (PydanticAI), or livekit (Go agent over LiveKit)",
-        "provider": "Live provider: anthropic|openai|ollama (default: EVAL_PROVIDER)",
-        "model": "Model id or provider:model (default: EVAL_MODEL)",
-        "preserve": "Keep eval trial presence after livekit run",
+        "preserve": "Keep eval trial presence after LiveKit run",
     }
 )
-def run(c, mode="offline", provider="", model="", preserve=False):
-    """Run the friend Q&A fixture pack via `uv run` in eval/."""
+def run(c, preserve=False):
+    """Run the Q&A fixture pack against the Go agent over LiveKit."""
     if not (EVAL / ".venv").exists():
         error("eval/.venv missing — run: uv run inv eval.setup  (or: cd eval && uv sync)")
-    header(c, f"uv run pack mode={mode}...")
-    flags = f"--mode={mode}"
-    if provider:
-        flags += f" --provider={provider}"
-    if model:
-        flags += f" --model={model}"
-    if preserve:
-        flags += " --preserve"
-    _uv(c, f"run python -m gears.cli run {flags}")
+    header(c, "uv run pack mode=livekit...")
+    flags = "--preserve" if preserve else ""
+    _uv(c, f"run python -m gears.cli run {flags}".rstrip())
     success(c, "Eval run complete.")
 
 

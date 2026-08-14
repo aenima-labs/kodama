@@ -9,7 +9,6 @@ from pathlib import Path
 
 from gears import runner
 from gears.logging_setup import logger, setup_logging
-from gears.model_config import PROVIDERS
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -21,29 +20,12 @@ def main(argv: list[str] | None = None) -> None:
     )
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    run_p = sub.add_parser("run", help="Run fixture pack")
-    run_p.add_argument(
-        "--mode",
-        choices=("offline", "live", "livekit"),
-        default="offline",
-        help="offline=PydanticAI scripted; live=cloud LLM stand-in; livekit=Go agent over LiveKit",
-    )
-    run_p.add_argument(
-        "--provider",
-        choices=sorted(PROVIDERS),
-        default=None,
-        help="Live provider (default: EVAL_PROVIDER or anthropic)",
-    )
-    run_p.add_argument(
-        "--model",
-        default=None,
-        help="Model id or provider:model (default: EVAL_MODEL)",
-    )
+    run_p = sub.add_parser("run", help="Run fixture pack against Go agent over LiveKit")
     run_p.add_argument("--fixtures", type=Path, default=None)
     run_p.add_argument(
         "--preserve",
         action="store_true",
-        help="Keep kind=eval trial presence after livekit runs (EVAL_PRESERVE=1)",
+        help="Keep kind=eval trial presence after runs (EVAL_PRESERVE=1)",
     )
 
     sub.add_parser("transcripts", help="Print failing transcripts from latest run")
@@ -56,10 +38,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.cmd == "run":
         run_id, results = asyncio.run(
             runner.run_pack(
-                mode=args.mode,
                 fixtures_dir=args.fixtures,
-                model_id=args.model,
-                provider=args.provider,
                 preserve=getattr(args, "preserve", False),
             )
         )
