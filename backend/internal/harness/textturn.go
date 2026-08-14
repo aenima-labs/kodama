@@ -9,8 +9,8 @@ import (
 
 	"google.golang.org/genai"
 
-	adkagent "google.golang.org/adk/agent"
-	adkrunner "google.golang.org/adk/runner"
+	adkagent "google.golang.org/adk/v2/agent"
+	adkrunner "google.golang.org/adk/v2/runner"
 
 	"github.com/aenimalabs/kodama/internal/harness/provenance"
 	"github.com/aenimalabs/kodama/internal/harness/tools"
