@@ -1,6 +1,6 @@
 # Kodama &mdash; WebRTC Data Channel Messages (prototype subset)
 
-> **Last updated:** 2026-08-13
+> **Last updated:** 2026-08-24
 
 Messages are JSON objects over the LiveKit data channel. Full catalog in v1 archive; only what's implemented in the prototype is listed here.
 
@@ -26,10 +26,16 @@ Show a short transcript excerpt card on the reveal surface.
 
 ### `onboarding.progress`
 
-Emitted after every donor-role turn once onboarding is active for that presence (see the onboarding graph, `backend/internal/onboarding`). Informational — the live data source for the donor-app status screen (Product Roadmap Phase 5). Until that screen exists, the donor app logs section/node (or "complete") in the debug activity view. The durable record is `onboarding_node_visits` (queried via `SectionDurations` for per-stage timing), not this message.
+Emitted after every donor-role turn once onboarding is active for that presence (see the onboarding graph, `backend/internal/onboarding`). Informational — the live overlay for the donor-app self-portrait status screen. The durable record is `onboarding_node_visits` (queried via `SectionDurations` for per-stage timing), not this message. When the frontier is a form, the payload also carries `answered` / `total` / `ref` so the in-session chip does not need to poll REST.
 
 ```json
 { "type": "onboarding.progress", "complete": false, "section": "introduction", "node_id": "ask_preferred_name", "goal": "Ask what the donor would like to be called..." }
+```
+
+Form sitting (same type):
+
+```json
+{ "type": "onboarding.progress", "complete": false, "section": "questionnaire", "node_id": "hexaco_form", "goal": "Work through the statements at the donor's pace.", "ref": "hexaco-pi-r", "answered": 12, "total": 100 }
 ```
 
 Once a presence has finished every section, subsequent messages carry only `complete: true`.
@@ -48,9 +54,25 @@ Agent processing state indicator for the mic-button animation.
 | `thinking` | Processing utterance |
 | `speaking` | Streaming TTS audio |
 
+### `kodama.session` (eval only)
+
+Topic `kodama.session` carries eval-harness events (`session.ready`, `turn.started`, `tool.called`, `turn.completed`, `turn.failed`). Voice clients ignore this topic.
+
 ---
 
 ## Client → Server
+
+### `session.pause` / `session.resume`
+
+Topic `session`. The client sends these when the OS takes the audio session (incoming call, backgrounding) so the agent freezes VAD, idle nudges, and pending turns, then thaws on return without starting a new session.
+
+```json
+{ "type": "session.pause" }
+```
+
+```json
+{ "type": "session.resume" }
+```
 
 ### `session.end`
 

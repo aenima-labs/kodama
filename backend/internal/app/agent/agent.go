@@ -221,9 +221,11 @@ func startVoiceSession(
 	}
 
 	// A session's room holds exactly one remote participant (the donor/listener
-	// client). Once that participant leaves — or the agent itself gets
-	// disconnected from the room for any reason — there is no one left to talk
-	// to, so cancel this session's context to stop the Run loop.
+	// client). Once that participant leaves, a short grace period lets them
+	// reconnect (phone call, ICE blip) without wiping in-memory conversation
+	// history. If they do not return, cancel this session's context so the
+	// Run loop stops. The agent disconnecting from the room still cancels
+	// immediately — there is no one left to talk to.
 	// Without this, sessionCtx would stay open on the worker's top-level ctx
 	// (which only ends at process shutdown), leaking a goroutine per session
 	// that keeps firing idle nudges into an empty, abandoned room forever.
@@ -235,7 +237,8 @@ func startVoiceSession(
 	// drop the next utterance while the previous one is still being processed.
 	audioCh := make(chan []byte, 16)
 	textCh := make(chan string, 8)
-	cb, as := kodamalivekit.NewAgentCallback(audioCh, textCh, sessionVadCfg)
+	controlCh := make(chan bool, 4)
+	cb, as := kodamalivekit.NewAgentCallback(audioCh, textCh, sessionVadCfg, controlCh)
 	origOnDisconnected := cb.OnDisconnected
 	cb.OnDisconnected = func() {
 		if origOnDisconnected != nil {
@@ -243,12 +246,27 @@ func startVoiceSession(
 		}
 		cancel()
 	}
+
+	grace := newParticipantGrace(cancel, participantDisconnectGrace)
+	defer grace.stop()
+
+	sendControl := func(pause bool) {
+		select {
+		case controlCh <- pause:
+		default:
+		}
+	}
+
 	origOnParticipantDisconnected := cb.OnParticipantDisconnected
 	cb.OnParticipantDisconnected = func(rp *lksdk.RemoteParticipant) {
 		if origOnParticipantDisconnected != nil {
 			origOnParticipantDisconnected(rp)
 		}
-		cancel()
+		// Don't tear down immediately: a phone call often drops the LiveKit
+		// participant for a few seconds. Freeze the session and wait for
+		// reconnect (or the grace period).
+		sendControl(true)
+		grace.onDisconnected()
 	}
 
 	room, err := kodamalivekit.JoinRoom(lkCfg, payload.Room, "agent-"+payload.SessionID[:8], cb)
@@ -280,6 +298,8 @@ func startVoiceSession(
 			FriendRunner:      friendRunner,
 			JS:                js,
 			AudioMute:         audioMute,
+			PresenceSlug:      payload.PresenceSlug,
+			ControlCh:         controlCh,
 		},
 	)
 	vs.SetTextMode(payload.TextMode)
@@ -291,6 +311,10 @@ func startVoiceSession(
 		if origOnParticipantConnected != nil {
 			origOnParticipantConnected(rp)
 		}
+		// Abort the teardown timer. Do not auto-resume: the client may still
+		// be interrupted (e.g. still on the call while LiveKit reconnects)
+		// and will send session.resume when the OS returns the audio session.
+		grace.onConnected()
 		vs.NotifyParticipantJoined(rp.Identity())
 	}
 

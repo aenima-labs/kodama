@@ -8,11 +8,13 @@ import 'profile_selector_screen.dart';
 import 'backend_selector_screen.dart';
 import 'debug/debug_drawer.dart';
 import 'lock_screen.dart';
+import 'onboarding/onboarding_status_screen.dart';
 import '../service/activity_log.dart';
 import '../service/wiki_service.dart';
 import '../service/presence_service.dart';
 import '../service/backend_profile_service.dart';
 import '../service/presence_style_service.dart';
+import '../service/onboarding_service.dart';
 import '../ui/hold_gesture.dart';
 import '../ui/motion.dart';
 import '../ui/presence/presence_mood.dart';
@@ -21,7 +23,7 @@ import '../ui/presence/presence_visual.dart';
 import 'package:aenima_brand/aenima_brand.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide ConnectionState;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:livekit_client/livekit_client.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -41,6 +43,7 @@ enum DonorState {
   deciding,
   heardButSilent,
   speaking,
+  interrupted,
   error,
 }
 
@@ -70,6 +73,9 @@ class DonorSessionState {
   /// The currently selected presence profile slug.
   final String activePresenceSlug;
 
+  /// Latest onboarding.progress payload (null until the first message).
+  final OnboardingProgress? onboardingProgress;
+
   /// The backend to connect to (null until the store has finished its initial
   /// async load, at which point it is always set — see
   /// [DonorNotifier.restoreSession]). A `local` backend falls through to mDNS
@@ -86,6 +92,7 @@ class DonorSessionState {
     this.transcript = const [],
     this.apiUrl,
     this.activePresenceSlug = 'donor-elias',
+    this.onboardingProgress,
     this.selectedBackend,
   });
 
@@ -99,6 +106,7 @@ class DonorSessionState {
     List<TranscriptLine>? transcript,
     String? apiUrl,
     String? activePresenceSlug,
+    OnboardingProgress? onboardingProgress,
     BackendProfile? selectedBackend,
   }) =>
       DonorSessionState(
@@ -111,6 +119,7 @@ class DonorSessionState {
         transcript: transcript ?? this.transcript,
         apiUrl: apiUrl ?? this.apiUrl,
         activePresenceSlug: activePresenceSlug ?? this.activePresenceSlug,
+        onboardingProgress: onboardingProgress ?? this.onboardingProgress,
         selectedBackend: selectedBackend ?? this.selectedBackend,
       );
 }
@@ -120,8 +129,16 @@ class DonorSessionState {
 class DonorNotifier extends Notifier<DonorSessionState> {
   Room? _room;
   EventsListener<RoomEvent>? _roomListener;
-  final _player = AudioPlayer();
+  AudioPlayer _player = AudioPlayer();
   bool _audioContextSet = false;
+
+  /// Bumped on every pause/resume so an in-flight mute cannot overwrite a
+  /// resume that already started (the OS can bounce inactive→resumed quickly).
+  int _interruptGen = 0;
+
+  /// Set when LiveKit reports a hard disconnect so [onResumed] can reconnect
+  /// instead of unmuting a dead room.
+  bool _roomDropped = false;
 
   // TTS chunk-reassembly state.
   // The backend splits each WAV blob into ≤15 KB "tts.audio" messages, each
@@ -248,7 +265,7 @@ class DonorNotifier extends Notifier<DonorSessionState> {
       state = state.copyWith(donorState: DonorState.connecting);
       await _configureAudioSession();
 
-      // Model settings (STT/Reasoning/TTS/VAD, plus the background thinker)
+      // Model settings (STT/Reasoning/TTS/VAD, plus the memorizer)
       // are resolved entirely server-side from the profile's persisted
       // settings — see model_settings_screen.dart and
       // provider.ProfileSettings on the backend — so nothing is sent here.
@@ -280,6 +297,7 @@ class DonorNotifier extends Notifier<DonorSessionState> {
           fixedBackend != null ? session.livekitUrl : endpoints.livekitUrl;
       _log('Connecting to LiveKit at $livekitUrl…');
       await _room!.connect(livekitUrl, session.livekitToken);
+      _roomDropped = false;
       _log('Connected to LiveKit room.');
 
       // If the agent already joined before our listener attached, reflect it.
@@ -307,6 +325,7 @@ class DonorNotifier extends Notifier<DonorSessionState> {
   void _attachRoomListeners(EventsListener<RoomEvent> listener) {
     listener
       ..on<DataReceivedEvent>((event) {
+        if (event.topic == 'kodama.session') return;
         _log('Data received (topic=${event.topic ?? '-'}, ${event.data.length} bytes).');
         _handleDataMessage(event.data, event.topic);
       })
@@ -316,6 +335,7 @@ class DonorNotifier extends Notifier<DonorSessionState> {
       })
       ..on<ParticipantDisconnectedEvent>((event) {
         _log('Participant left: ${event.participant.identity}');
+        state = state.copyWith(agentJoined: false, errorMessage: state.errorMessage);
       })
       ..on<TrackSubscribedEvent>((event) {
         _log('Track subscribed from ${event.participant.identity} (${event.track.kind}).');
@@ -333,9 +353,16 @@ class DonorNotifier extends Notifier<DonorSessionState> {
       })
       ..on<RoomReconnectedEvent>((_) {
         _log('LiveKit reconnected.');
+        _roomDropped = false;
+        if (state.donorState == DonorState.interrupted) {
+          _publishSessionControl('session.pause');
+        } else {
+          _publishSessionControl('session.resume');
+        }
       })
       ..on<RoomDisconnectedEvent>((event) {
         _log('LiveKit disconnected (reason=${event.reason}).');
+        _roomDropped = true;
       });
   }
 
@@ -368,12 +395,7 @@ class DonorNotifier extends Notifier<DonorSessionState> {
 
   Future<void> disconnect() async {
     _log('Ending session…');
-    await _room?.localParticipant?.setMicrophoneEnabled(false);
-    await _roomListener?.dispose();
-    _roomListener = null;
-    await _room?.disconnect();
-    _room = null;
-    await _player.stop();
+    await _teardownRoom();
     // Keep the activity log, presence slug, and backend selection so the next
     // unlock can reconnect quickly and the user can still read what happened.
     state = DonorSessionState(
@@ -386,8 +408,106 @@ class DonorNotifier extends Notifier<DonorSessionState> {
     _log('Session ended. Backend stays discovered for a quick reconnect.');
   }
 
-  Future<void> _configureAudioSession() async {
-    if (_audioContextSet) return;
+  Future<void> _teardownRoom() async {
+    _interruptGen++;
+    _roomDropped = false;
+    try {
+      await _room?.localParticipant?.setMicrophoneEnabled(false);
+    } catch (_) {}
+    await _roomListener?.dispose();
+    _roomListener = null;
+    try {
+      await _room?.disconnect();
+    } catch (_) {}
+    _room = null;
+    await _stopTtsPlayback();
+  }
+
+  /// Pause a live session because the OS took the audio session (incoming
+  /// call, app switch, lock screen). No-op when idle/connecting/error or
+  /// already paused.
+  Future<void> onInterrupted() async {
+    switch (state.donorState) {
+      case DonorState.idle:
+      case DonorState.discovering:
+      case DonorState.connecting:
+      case DonorState.error:
+      case DonorState.interrupted:
+        return;
+      case DonorState.listening:
+      case DonorState.thinking:
+      case DonorState.deciding:
+      case DonorState.heardButSilent:
+      case DonorState.speaking:
+        break;
+    }
+    final gen = ++_interruptGen;
+    _log('Session interrupted — pausing mic and TTS.');
+    state = state.copyWith(donorState: DonorState.interrupted);
+    await _stopTtsPlayback();
+    try {
+      await _room?.localParticipant?.setMicrophoneEnabled(false);
+    } catch (e) {
+      _log('Failed to mute microphone: $e');
+    }
+    if (gen != _interruptGen) return;
+    await _publishSessionControl('session.pause');
+  }
+
+  /// Restore mic, audio session, and TTS after [onInterrupted]. Reconnects
+  /// the LiveKit session if the room or agent dropped during the call.
+  Future<void> onResumed() async {
+    if (state.donorState != DonorState.interrupted) return;
+    final gen = ++_interruptGen;
+    _log('Resuming after interruption.');
+    await _configureAudioSession(force: true);
+    await _recreatePlayer();
+    if (gen != _interruptGen) return;
+
+    final roomDead = _room == null ||
+        _roomDropped ||
+        _room!.connectionState != ConnectionState.connected ||
+        !state.agentJoined;
+    if (roomDead) {
+      _log('Room or agent gone — reconnecting session.');
+      await _teardownRoom();
+      if (gen != _interruptGen) return;
+      await connect();
+      return;
+    }
+
+    await _publishSessionControl('session.resume');
+    try {
+      await _room?.localParticipant?.setMicrophoneEnabled(true);
+    } catch (e) {
+      _log('Failed to unmute microphone: $e');
+    }
+    if (gen != _interruptGen) return;
+    state = state.copyWith(donorState: DonorState.listening);
+    _log('Ready — listening.');
+  }
+
+  Future<void> _publishSessionControl(String type) async {
+    try {
+      await _room?.localParticipant?.publishData(
+        utf8.encode(jsonEncode({'type': type})),
+        reliable: true,
+        topic: 'session',
+      );
+    } catch (e) {
+      _log('Failed to publish $type: $e');
+    }
+  }
+
+  Future<void> _recreatePlayer() async {
+    try {
+      await _player.dispose();
+    } catch (_) {}
+    _player = AudioPlayer();
+  }
+
+  Future<void> _configureAudioSession({bool force = false}) async {
+    if (_audioContextSet && !force) return;
     _audioContextSet = true;
     // PlayAndRecord lets the mic stay active while TTS audio plays through the
     // speaker. defaultToSpeaker routes audio to the loudspeaker, not earpiece.
@@ -414,6 +534,7 @@ class DonorNotifier extends Notifier<DonorSessionState> {
   void _handleDataMessage(List<int> data, String? topic) {
     try {
       if (topic == 'tts.audio') {
+        if (state.donorState == DonorState.interrupted) return;
         _handleTtsChunk(data);
         return;
       }
@@ -421,6 +542,9 @@ class DonorNotifier extends Notifier<DonorSessionState> {
       final jsonStr = utf8.decode(data);
       final json = jsonDecode(jsonStr) as Map<String, dynamic>;
       final type = json['type'] as String?;
+      if (shouldIgnoreDataMessage(topic: topic, type: type)) {
+        return;
+      }
 
       switch (type) {
         case 'transcript':
@@ -432,6 +556,10 @@ class DonorNotifier extends Notifier<DonorSessionState> {
           }
         case 'agent.state':
           final s = json['state'] as String? ?? 'listening';
+          if (state.donorState == DonorState.interrupted) {
+            _log('Agent state → $s (ignored while interrupted)');
+            return;
+          }
           _log('Agent state → $s');
           state = state.copyWith(
             donorState: _parseDonorState(s),
@@ -459,10 +587,9 @@ class DonorNotifier extends Notifier<DonorSessionState> {
             'LLM(total): ${llmTotal}ms | TTS: ${tts}ms | Total: ${total}ms',
           );
         case 'onboarding.progress':
-          // Informational until the deferred status screen consumes this
-          // live (docs/api/datachannel.md). Log it so the activity view
-          // doesn't treat a known type as unhandled.
+          final progress = OnboardingProgress.fromJson(json);
           _log(formatOnboardingProgressLog(json));
+          state = state.copyWith(onboardingProgress: progress);
         default:
           _log('Unhandled data message type: $type');
       }
@@ -533,16 +660,24 @@ class DonorNotifier extends Notifier<DonorSessionState> {
   }
 
   Future<void> _playTtsAudio(Uint8List wavBytes) async {
+    if (state.donorState == DonorState.interrupted) return;
+    // audioplayers BytesSource writes to a temp file with no extension, which
+    // causes iOS AVPlayer to fail ("Failed to set playerItem") because it
+    // cannot determine the audio format from the filename.  Write to a named
+    // .wav file and use DeviceFileSource so AVPlayer sees the correct type.
+    final tmpFile = File('${Directory.systemTemp.path}/tts_kodama.wav');
+    await tmpFile.writeAsBytes(wavBytes, flush: true);
     try {
-      // audioplayers BytesSource writes to a temp file with no extension, which
-      // causes iOS AVPlayer to fail ("Failed to set playerItem") because it
-      // cannot determine the audio format from the filename.  Write to a named
-      // .wav file and use DeviceFileSource so AVPlayer sees the correct type.
-      final tmpFile = File('${Directory.systemTemp.path}/tts_kodama.wav');
-      await tmpFile.writeAsBytes(wavBytes, flush: true);
       await _player.play(DeviceFileSource(tmpFile.path));
     } catch (e) {
-      _log('TTS playback error: $e');
+      _log('TTS playback error: $e — recreating player.');
+      await _configureAudioSession(force: true);
+      await _recreatePlayer();
+      try {
+        await _player.play(DeviceFileSource(tmpFile.path));
+      } catch (e2) {
+        _log('TTS playback error after recreate: $e2');
+      }
     }
   }
 
@@ -556,6 +691,20 @@ class DonorNotifier extends Notifier<DonorSessionState> {
       };
 }
 
+/// Eval-harness events on topic `kodama.session`. The voice client does not
+/// consume them; they must not log as "Unhandled data message type".
+bool shouldIgnoreDataMessage({String? topic, String? type}) {
+  if (topic == 'kodama.session') return true;
+  const ignored = {
+    'session.ready',
+    'turn.started',
+    'tool.called',
+    'turn.completed',
+    'turn.failed',
+  };
+  return type != null && ignored.contains(type);
+}
+
 /// Formats an `onboarding.progress` data-channel payload for the activity
 /// log. Extracted so the wire shape can be unit-tested without a LiveKit
 /// connection (see `test/state_model_test.dart`).
@@ -564,12 +713,20 @@ String formatOnboardingProgressLog(Map<String, dynamic> json) {
   if (complete) return 'Onboarding — complete';
   final section = json['section'] as String? ?? '';
   final nodeId = json['node_id'] as String? ?? '';
+  final ref = json['ref'] as String? ?? '';
+  final answered = json['answered'];
+  final total = json['total'];
   if (section.isEmpty && nodeId.isEmpty) {
     return 'Onboarding — in progress';
   }
-  if (nodeId.isEmpty) return 'Onboarding — $section';
-  if (section.isEmpty) return 'Onboarding — $nodeId';
-  return 'Onboarding — $section / $nodeId';
+  final loc = [
+    if (section.isNotEmpty) section,
+    if (nodeId.isNotEmpty) nodeId,
+  ].join(' / ');
+  final bits = <String>[if (loc.isNotEmpty) loc];
+  if (ref.isNotEmpty) bits.add(ref);
+  if (answered != null && total != null) bits.add('$answered/$total');
+  return 'Onboarding — ${bits.join(' · ')}';
 }
 
 final donorProvider =
@@ -588,6 +745,7 @@ SessionMood _moodFor(DonorState state) => switch (state) {
       DonorState.deciding => SessionMood.deciding,
       DonorState.heardButSilent => SessionMood.heardButSilent,
       DonorState.speaking => SessionMood.speaking,
+      DonorState.interrupted => SessionMood.interrupted,
       DonorState.error => SessionMood.error,
     };
 
@@ -599,12 +757,42 @@ class DonorScreen extends ConsumerStatefulWidget {
 }
 
 class _DonorScreenState extends ConsumerState<DonorScreen> {
+  AppLifecycleListener? _lifecycle;
+  Timer? _interruptDebounce;
+
+  static const _interruptDebounceDuration = Duration(milliseconds: 400);
+
   @override
   void initState() {
     super.initState();
     // Restore the persisted backend selection and last-used presence profile.
     Future.microtask(() => ref.read(donorProvider.notifier).restoreSession());
     Future.microtask(() => ref.read(presenceStyleProvider.notifier).restore());
+    _lifecycle = AppLifecycleListener(onStateChange: _onLifecycle);
+  }
+
+  void _onLifecycle(AppLifecycleState state) {
+    switch (state) {
+      case AppLifecycleState.inactive:
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.paused:
+        _interruptDebounce?.cancel();
+        _interruptDebounce = Timer(_interruptDebounceDuration, () {
+          ref.read(donorProvider.notifier).onInterrupted();
+        });
+      case AppLifecycleState.resumed:
+        _interruptDebounce?.cancel();
+        ref.read(donorProvider.notifier).onResumed();
+      default:
+        break;
+    }
+  }
+
+  @override
+  void dispose() {
+    _interruptDebounce?.cancel();
+    _lifecycle?.dispose();
+    super.dispose();
   }
 
   Future<void> _openBackendSelector(BuildContext context) async {
@@ -653,6 +841,30 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
     ));
   }
 
+  /// Opens the self-portrait task list. Pushed as a route on top of the
+  /// current screen so a live LiveKit session (owned by [DonorNotifier])
+  /// stays connected underneath.
+  Future<void> _openOnboarding(BuildContext context, DonorSessionState sess) async {
+    if (sess.apiUrl == null) return;
+    final service = OnboardingService(
+      baseUrl: sess.apiUrl!,
+      bearerToken: sess.selectedBackend?.effectiveBearerToken ??
+          KodamaConfig.bearerToken,
+      presenceSlug: sess.activePresenceSlug,
+    );
+    await Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => Consumer(
+        builder: (context, ref, _) {
+          final live = ref.watch(donorProvider).onboardingProgress;
+          return OnboardingStatusScreen(
+            service: service,
+            liveProgress: live,
+          );
+        },
+      ),
+    ));
+  }
+
   Future<void> _openProfileSelector(BuildContext context, DonorSessionState sess) async {
     if (sess.apiUrl == null) return;
     final notifier = ref.read(donorProvider.notifier);
@@ -687,6 +899,14 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
     // rather than the Aenima theme's, on both call sites.
     final iconColor = KodamaColors.mark.withValues(alpha: 0.5);
     final buttons = <Widget>[];
+
+    if (sess.apiUrl != null) {
+      buttons.add(IconButton(
+        icon: Icon(Icons.portrait, color: iconColor),
+        tooltip: 'Self-portrait',
+        onPressed: () => _openOnboarding(context, sess),
+      ));
+    }
 
     if (showLockOnly && sess.apiUrl != null) {
       buttons.add(IconButton(
@@ -762,6 +982,14 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
                 ),
               ),
             ),
+            if (sess.donorState == DonorState.interrupted)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: ColoredBox(
+                    color: KodamaColors.background.withValues(alpha: 0.72),
+                  ),
+                ),
+              ),
             if (showManualHost)
               Positioned(
                 bottom: 24,

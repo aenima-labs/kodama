@@ -27,6 +27,10 @@ enum SessionMood {
   /// The agent is speaking.
   speaking,
 
+  /// The OS took the audio session (incoming call, backgrounding). Still,
+  /// dimmed — the session is alive but not listening.
+  interrupted,
+
   /// Something went wrong.
   error,
 }

@@ -15,6 +15,7 @@ void main() {
         AgentState.deciding,
         AgentState.heardButSilent,
         AgentState.speaking,
+        AgentState.interrupted,
         AgentState.error,
       };
       expect(AgentState.values.toSet(), equals(expected));
@@ -70,6 +71,9 @@ void main() {
 
       final speaking = thinking.copyWith(agentState: AgentState.speaking);
       expect(speaking.agentState, AgentState.speaking);
+
+      final interrupted = speaking.copyWith(agentState: AgentState.interrupted);
+      expect(interrupted.agentState, AgentState.interrupted);
     });
 
     test('copyWith errorMessage is set and cleared', () {
@@ -154,6 +158,17 @@ void main() {
       final end_ = jsonDecode('{"type":"ptt","state":"end"}')
           as Map<String, dynamic>;
       expect(end_['state'], 'end');
+    });
+  });
+
+  group('shouldIgnoreDataMessage', () {
+    test('ignores turn.completed and kodama.session', () {
+      expect(
+        shouldIgnoreDataMessage(topic: 'kodama.session', type: 'turn.completed'),
+        isTrue,
+      );
+      expect(shouldIgnoreDataMessage(type: 'turn.completed'), isTrue);
+      expect(shouldIgnoreDataMessage(type: 'agent.state'), isFalse);
     });
   });
 }

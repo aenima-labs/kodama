@@ -485,8 +485,12 @@ func rmsInt16(samples []int16) float64 {
 // textCh, if non-nil, receives decoded user.text data-channel messages for
 // text-mode / eval sessions.
 //
+// controlCh, if non-nil, receives true on session.pause and false on
+// session.resume so VoiceSession can freeze idle nudges and drop audio
+// frames for the duration of a phone call / app background.
+//
 // The legacy PTT data-channel topic is kept as a no-op for client backward compat.
-func NewAgentCallback(audioCh chan<- []byte, textCh chan<- string, cfg VADConfig) (*lksdk.RoomCallback, *AudioSession) {
+func NewAgentCallback(audioCh chan<- []byte, textCh chan<- string, cfg VADConfig, controlCh chan<- bool) (*lksdk.RoomCallback, *AudioSession) {
 	cb := lksdk.NewRoomCallback()
 	as := newAudioSession(audioCh, cfg)
 
@@ -516,6 +520,17 @@ func NewAgentCallback(audioCh chan<- []byte, textCh chan<- string, cfg VADConfig
 	cb.OnDataPacket = func(packet lksdk.DataPacket, params lksdk.DataReceiveParams) {
 		udp, ok := packet.(*lksdk.UserDataPacket)
 		if !ok {
+			return
+		}
+		switch ParseSessionControl(udp.Topic, udp.Payload) {
+		case SessionControlPause:
+			if as != nil {
+				as.SetMuted(true)
+			}
+			sendSessionControl(controlCh, true)
+			return
+		case SessionControlResume:
+			sendSessionControl(controlCh, false)
 			return
 		}
 		switch udp.Topic {
