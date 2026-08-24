@@ -1,126 +1,145 @@
-# Kodama &mdash; Prototype Scope
+# Kodama — Current scope
 
-> **Last updated:** 2026-04-28
+> **Last updated:** 2026-08-17
 
-## Definition of "done" for the prototype
-
-The prototype is complete when all of the following are true:
-
-1. `uv run inv dev.up` starts all services and prints health-OK for each.
-2. `uv run inv corpus.seed` loads both synthetic donors without error.
-3. `uv run inv mobile.run` opens the Flutter app on macOS.
-4. Holding the mic button and asking "Where did Elias work?" results in a spoken answer that cites the railroad evidence chunk &mdash; with zero confabulated facts.
-5. Asking "What did Elias think about spaceflight?" returns an in-character abstention (corpus is silent).
-6. A transcript clip card appears on screen for the cited chunk.
-7. P50 end-to-end TTFA on a warm cache is under 2 s on an M-series Mac.
+This document is the working definition of done for the voice loop and the donor corpus as they exist today — not the April 2026 prototype checklist. Roadmap phasing and workstreams live in [docs/11-worklog.md](11-worklog.md) and the Drive Product Roadmap. Cognition architecture lives in [docs/12-cognition.md](12-cognition.md).
 
 ---
 
-## Surface 1 &mdash; Interactive Retrieval
+## What actually works
 
-### IN
+A local `uv run inv dev.up` brings up three compose services (`livekit`, `audio`, `kodama`). The single Go binary serves REST, joins LiveKit rooms, runs the pipeline (embed + memorizer ingest), and beacons mDNS. GCP dev runs the same binary on Cloud Run (SQLite + Litestream, wiki on GCS FUSE, LiveKit Cloud, cloud STT/LLM/TTS). Donor TestFlight builds can talk to `api.kodama.house`.
+
+Holding the mic in either Flutter app starts a real voice loop: inbound Opus RTP → energy VAD (with barge-in) → STT → addressed/end-of-turn gates → adk-go runner → TTS over the `tts.audio` data channel. The listener/friend persona grounds claims with `wiki_search` / `wiki_read` / `cite` / `abstain` (token-level provenance). The donor/interviewer persona is driven by the onboarding graph (`kodama/onboarding/`) injected each turn by the context assembler.
+
+Per-presence model settings (STT / Realtime / TTS / Memorizer) are stored on the backend and edited from the donor app.
+
+---
+
+## Donors and wikis
+
+There are not "2 fictional donors, 2 languages."
+
+| Presence | Where | How it exists |
+|----------|-------|----------------|
+| **Elias Karvonen** (`donor-elias`) | Repo starter template | `data/wiki-starter/donor-elias/` — the only hand-authored wiki in git. `uv run inv wiki.bootstrap --donor=donor-elias` copies it into the local wiki volume. English; Finnish mentioned in `SCHEMA.md`. |
+| **Arnold** | GCP-dev runtime only | Not in the repo. Created through `POST /v1/presences`, which scaffolds an empty wiki from `harness.DefaultSchemaMD`. Lives in the Cloud Run SQLite replica and the GCS wiki volume. |
+| **Marta (ES)** | Retired | Lived only in `eval/corpus/synthetic.json`, which is no longer a donor seed (`corpus.seed` is a deprecated no-op). The file remains as eval-harness input, not as a presence. |
+
+New local presences are created the same way as Arnold: donor-app "new profile" → `POST /v1/presences` → empty wiki scaffold. They are not well-connected to the Elias starter; bootstrapping Elias and creating a presence are two different paths.
+
+The L3 wiki schema (`SCHEMA.md`: `entities/` `events/` `themes/` `voice/` `listeners/` `synthesis/`, YAML frontmatter, cite-or-abstain) **is** the memorizer ingest prompt. It is **not** enforced: `open-questions.md` is never written, listener pages are never populated, frontmatter is never validated. That gap is W-004.
+
+---
+
+## Surface 1 — Interactive retrieval (voice loop)
+
+### Working
 
 | Feature | Notes |
 |---------|-------|
-| Voice in / voice out | Mic → whisper → Ollama → Piper |
-| `retrieve_evidence` (dense + BM25 + RRF) | pgvector + pg_search |
-| `cite` + provenance binding | No uncited assertions |
-| `abstain` | When corpus is silent |
-| Transcript clip reveal card | Via LiveKit data channel |
-| Session transcript persisted | Postgres `sessions.transcript` |
+| Voice in / voice out | Mic → LiveKit Opus RTP → VAD → STT → LLM → TTS data channel |
+| Barge-in | Energy-based; cancels in-flight TTS and tells the client to stop playback |
+| `wiki_search` / `wiki_read` / `wiki_list` | Hybrid FTS5 + embedding-BLOB cosine, RRF in `WikiPages.Search` |
+| `cite` + `abstain` | Listener/friend only; token-level provenance in `respondToTurn` |
+| Session transcript persisted | SQLite `conversations` |
+| Session-start brief | Deterministic read of `wiki/synthesis/current.md` + recent turns |
+| Onboarding graph (donor) | YAML graph + Go engine; per-turn `onboardingContribution` injects the next unanswered item on form nodes |
+| `sessions.start` publish | API publishes; agent-worker subscribes |
+| Embed worker | JetStream consumers fill conversation and wiki-page embedding BLOBs |
 
-### OUT
+### Not in this surface (deferred, not prototype blockers)
 
 | Feature | Reason |
 |---------|--------|
-| NFC unlock | No hardware + no auth infra |
+| NFC unlock / real auth | Static bearer tokens only |
 | Presence / recipient access control | Auth deferred |
 | Rate limiting / dependency detection | Policy layer deferred |
 | Fade / lifecycle state | Deferred |
 | Voice cloning | Needs consent infra |
 | Photo reveal card | Multi-modal corpus not seeded |
-| Barge-in | Audio format OD-002 unresolved |
-| Slow Thinker prefetcher (dual-agent semantic-cache prefetch, see `01-references.md`) | Fast Talker sufficient for prototype |
-| Donor onboarding UI | Replaced by corpus.seed script |
-
-> Note: "Slow Thinker" above refers specifically to the deferred Fast-Talker/
-> Slow-Thinker *latency prefetch cache* pattern. It is unrelated to the wiki
-> **maintainer**, which is implemented and — since the identity/continuity
-> work in `03-architecture.md` — runs continuously in the background
-> (`internal/app/pipeline.runMaintenanceScanner`), not just at session end.
+| Transcript clip reveal card | Designed; not the current UI path |
+| `recall` backthought | W-003; replaces the never-built VoiceAgentRAG dual-agent prefetch |
+| Outbound TTS as an RTP track | Data channel `tts.audio` works; RTP is the remaining audio-path item |
 
 ---
 
-## Surface 2 &mdash; Corpus (seed script only)
+## Surface 2 — Corpus and donation
 
-### IN
+### Working
 
 | Feature | Notes |
 |---------|-------|
-| `uv run inv corpus.seed` | Loads `eval/corpus/synthetic.json` |
-| 2 fictional donors, 2 languages | Elias (EN), Marta (ES) |
-| Evidence chunks in pgvector | Zero-vector placeholder; real embeddings from `pipeline-worker` |
+| `uv run inv wiki.bootstrap --donor=donor-elias` | Copies the Elias starter into the wiki volume |
+| `POST /v1/presences` | Creates a presence and scaffolds `SCHEMA.md` + empty wiki dirs |
+| Donor onboarding graph | Introduction → questionnaire (L1 instruments) → interview (L2 modules) as YAML + engine. Voice and form share `RecordAnswer`. |
+| L1 self-portrait form | Donor-app status screen + one-item form over `/v1/presences/{slug}/onboarding*`. No live session required. |
+| Persona Spec (mechanical) | `wiki/voice/persona-spec.md` written when an instrument completes; `GET .../onboarding/persona-spec` |
+| Memorizer ingest | Folds a settled session into the wiki (NATS + scanner). One LLM turn, `SCHEMA.md` as prompt. |
 
-### OUT
+### Not working / deferred
 
 | Feature | Reason |
 |---------|--------|
-| AI-led interview | Deferred |
-| Questionnaire flows | Deferred |
-| Media upload | Deferred |
-| Consent management | Deferred |
-| Processing pipeline (automatic) | Manual seed only for prototype |
+| `uv run inv corpus.seed` | Deprecated no-op. Do not use. |
+| Marta / multilingual seed | Retired with the evidence-chunk corpus |
+| AI-led L2 interview as a guided flow | Question bank is data; sequencing is Phase 6 |
+| Media upload / consent management | Deferred |
+| SCHEMA.md enforcement | Prompted, not validated (W-004) |
 
 ---
 
-## How to run the first smoke test
+## How to run a local smoke test
 
 ```bash
 # 1. Start Ollama on the Mac host (GPU inference)
 ollama serve &
 uv run inv llm.pull --model=gemma3:4b
+uv run inv llm.pull --model=nomic-embed-text
 
 # 2. Copy and fill in secrets
 cp config/secrets.example.yaml config/secrets.yaml
 # Edit config/secrets.yaml:
 #   livekit.api_secret: devsecret   (dev mode default)
-#   storage.secret_key: minioadmin  (MinIO default)
 
-# 3. Start the backend stack
+# 3. Start the backend stack (livekit + audio + kodama)
 uv run inv dev.up
 
-# 4. Seed the synthetic donor corpus
-uv run inv corpus.seed
+# 4. Bootstrap the Elias starter wiki
+uv run inv wiki.bootstrap --donor=donor-elias
 
 # 5. Verify backend health
 curl http://localhost:8080/health  # → {"status":"ok"}
 
-# 6. Launch the Flutter app on macOS
-uv run inv mobile.run --device=macos
-
-# 7. In the Flutter app:
-#    a. Tap the play button — the app calls POST /v1/sessions
-#    b. The agent worker joins the LiveKit room
-#    c. Hold the mic button and say: "Where did Elias work?"
-#    d. Release. The app sends the WAV to the agent worker.
-#    e. The agent: transcribes → retrieves railroad chunk → cites → replies via Piper
-#    f. Hear the reply. A transcript clip card should appear on screen.
-#    g. Hold mic again and say: "What did Elias think about space travel?"
-#    h. Hear the agent abstain (corpus is silent).
+# 6. Launch the apps
+uv run inv listener.run --device=macos
+uv run inv donor.run --device=macos
 ```
 
-## Acceptance measurements (to be filled in after smoke test)
+In the **listener** app: start a session against Elias, hold the mic, ask where Elias worked. Expect a spoken answer grounded in the railroad wiki page, with `cite` (no confabulated facts). Asking what Elias thought about spaceflight should abstain.
+
+In the **donor** app: start a session; Kodama should greet from the onboarding graph (introduction) rather than restarting from a blank interviewer prompt.
+
+GCP-dev smoke test is the same loop against TestFlight + `api.kodama.house`, using whatever presences exist there (today: Arnold, created at runtime — not Elias unless someone bootstrapped him on that volume).
+
+---
+
+## Acceptance measurements
 
 | Metric | Target | Measured |
 |--------|--------|---------|
-| P50 TTFA (warm cache, gemma3:4b, M-series Mac) | &lt;2 s | TBD |
-| Citation accuracy on synthetic corpus | 100% | TBD |
-| Abstention on out-of-corpus questions | 100% | TBD |
-| Corpus seed success | Both donors loaded | TBD |
+| P50 TTFA (warm cache, gemma3:4b, M-series Mac) | ~1.5–2.5 s | TBD — see `docs/09-latency.md` |
+| Citation accuracy on Elias starter wiki | 100% of factual claims cited | TBD |
+| Abstention on out-of-wiki questions | 100% | TBD |
+| Elias bootstrap | Starter copied, presence resolvable | TBD |
 
-## Known open items before the smoke test can pass
+---
 
-1. **Mic recording** — `_MicButton.onHoldEnd` in `mobile/lib/screen/session_screen.dart` has a TODO for WAV encoding via the `record` package. Implement this to send real audio.
-2. **Audio loop** — `readAudioTrack` in `voice_session.go` has a TODO for RTP sample reading (OD-002). For the prototype, audio arrives via the data channel; the Flutter app sends WAV bytes on topic `"audio"`.
-3. **Embedding** — `corpus.seed` loads zero-vector embeddings. Dense ANN search will return empty results until real embeddings are computed (run `pipeline-worker` against the corpus, or embed locally via Ollama `/api/embed`).
-4. **agent-worker session routing** — `cmd/api` creates sessions but does not yet publish to `sessions.start` NATS subject. Add `nc.Publish("sessions.start", payload)` to the API handler after the LiveKit token is issued.
+## Known gaps (honest, current)
+
+1. **Outbound TTS is a data channel, not an RTP track** — `voice_session.go` still has a TODO to replace `tts.audio` chunking with an outbound WebRTC audio track. Inbound RTP is done. This is the surviving audio-path item; barge-in already cancels the data-channel send.
+2. **Donors are not one connected set** — local Elias (git starter) and GCP-dev Arnold (runtime presence) do not share a bootstrap path, and creating a new profile does not load Elias's life. Closing that is product work, not a missing publish.
+3. **Wiki schema is prompted, not enforced** — memorizer ingest reads `SCHEMA.md` as its system prompt but does not lint, does not write `open-questions.md`, does not populate listener pages. W-004.
+4. **No backthought runtime** — the fast path's assembled context is only the session brief + onboarding state. `recall` / `topics` / `guardrail` are design (see `12-cognition.md`), not code. W-003.
+5. **History trim is drop-oldest** — `history_trim.go` is a 24k-char ceiling, not summarization. W-002.
+6. **Local wipe** — `corpus.wipe` is a deprecated no-op. Use `uv run inv dev.reset` to wipe SQLite + NATS volumes.

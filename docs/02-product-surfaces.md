@@ -1,59 +1,73 @@
-# Kodama &mdash; Product Surfaces (prototype scope)
+# Kodama — Product Surfaces (current)
 
-> **Last updated:** 2026-04-28
+> **Last updated:** 2026-08-17
 
-For the prototype only two surfaces are active. Everything else is deferred.
+Two surfaces are active. Donation is no longer "seed-file only": the donor app creates presences and runs the onboarding graph over voice. The listener app talks to a presence's wiki. See [`docs/06-mvp-scope.md`](06-mvp-scope.md) for the honest working/not-working split.
 
 ---
 
-## Surface 1 &mdash; Interactive Retrieval (primary, fully in)
+## Surface 1 — Interactive retrieval (listener)
 
-A user has a voice conversation with a seeded presence. The agent grounds every assertion in cited evidence from the corpus.
+A listener has a voice conversation with a presence. The friend persona grounds every assertion in cited wiki pages.
 
-### Prototype flow
+### Flow
 
-1. User opens the Flutter app on their Mac.
-2. User holds the mic button and speaks.
-3. The agent transcribes (whisper.cpp), retrieves relevant evidence chunks (pgvector + pg_search), generates a grounded response (Ollama), and speaks it back (Piper).
-4. A reveal card (transcript excerpt) appears on screen for cited evidence.
-5. Repeat.
+1. Open `apps/listener/` (macOS or device). Debug mode can switch local mDNS vs hosted `api.kodama.house`.
+2. Start a session (`POST /v1/sessions`). The agent worker joins the LiveKit room.
+3. Speak. The agent transcribes, searches the wiki (`wiki_search` / `wiki_read`), generates a grounded response, and speaks it back.
+4. Repeat. Barge-in cancels in-flight TTS.
 
-### In scope for prototype
+### In
 
 | Feature | Status |
 |---------|--------|
-| Voice in &rarr; voice out loop | In |
-| `retrieve_evidence` tool (dense + BM25 + RRF) | In |
-| `cite` tool + provenance binding (no uncited assertions) | In |
-| `abstain` tool (corpus is silent) | In |
-| Transcript clip reveal card on screen | In |
-| Session transcript persisted to Postgres | In |
+| Voice in → voice out loop | Working (inbound RTP; outbound TTS data channel) |
+| `wiki_search` / `wiki_read` / `wiki_list` | Working (FTS5 + embedding BLOB, RRF) |
+| `cite` + provenance binding | Working (listener/friend only) |
+| `abstain` | Working |
+| Session transcript persisted | Working (SQLite `conversations`) |
+| Barge-in | Working |
 
-### Out of scope for prototype
+### Out
 
 | Feature | Why |
 |---------|-----|
 | NFC tap unlock | No hardware; requires auth infrastructure |
-| Presence / recipient access control | No auth for prototype |
+| Presence / recipient access control | Static bearer tokens only |
 | Rate limiting / dependency detection | Policy layer deferred |
-| Fade / lifecycle state | No lifecycle for prototype |
-| Voice cloning | Needs consent infra + ElevenLabs |
-| Photo reveal card | Needs multi-modal corpus (not yet seeded) |
-| Barge-in (user interrupts agent) | Audio format negotiation needs spike |
-| Slow Thinker prefetcher (dual-agent semantic-cache prefetch, see `01-references.md`) | Fast Talker alone is sufficient for prototype |
-
-> Note: distinct from the wiki **maintainer**, which is implemented and runs
-> continuously in the background (session-end trigger + a periodic scanner,
-> see `03-architecture.md`), not just the deferred latency-prefetch pattern above.
+| Fade / lifecycle state | No lifecycle yet |
+| Voice cloning | Needs consent infra |
+| Photo reveal card | Needs multi-modal corpus |
+| Transcript clip reveal card | Designed; not the current UI |
+| `recall` backthought | W-003; see [`docs/12-cognition.md`](12-cognition.md) |
 
 ---
 
-## Surface 2 &mdash; Data Donation (minimal, seed-file only)
+## Surface 2 — Data donation (donor app + wiki)
 
-For the prototype, donation = running `uv run inv corpus.seed`. There is no donor-facing UI.
+Donation is a live voice conversation with the interviewer persona, driven by the onboarding graph (`kodama/onboarding/`), plus a self-portrait form path and presence creation.
 
-The corpus seed script (`tasks/corpus.py`) reads `eval/corpus/synthetic.json` and inserts:
-- 2 fictional donors with 4&ndash;5 evidence chunks each
-- Two languages (English + Spanish) to validate multilingual paths
+The Elias starter wiki (`data/wiki-starter/donor-elias/`) is a hand-authored fixture for local demos. New profiles (including Arnold on GCP dev) are empty scaffolds from `POST /v1/presences`. Marta is retired; `corpus.seed` is a no-op.
 
-The full donation surface (AI-led interview, questionnaire, media upload, consent management) is designed in detail in [`docs/archive/v1-product-surfaces.md`](archive/v1-product-surfaces.md) and will be built in a later sprint.
+### In
+
+| Feature | Status |
+|---------|--------|
+| Donor Flutter app | Working (TestFlight + local) |
+| Presence create / list / delete / settings | Working (`/v1/presences`) |
+| Onboarding graph over voice | Working (engine + per-turn context injection of the next unanswered item) |
+| L1 self-portrait form + status screen | Working (`/v1/presences/{slug}/onboarding*`; LiveKit stays up under the form) |
+| Persona Spec page | Working (`wiki/voice/persona-spec.md` after instruments complete) |
+| Elias wiki bootstrap | Working (`uv run inv wiki.bootstrap --donor=donor-elias`) |
+| Memorizer ingest | Working (one LLM turn per settled session) |
+
+### Out
+
+| Feature | Why |
+|---------|-----|
+| Guided L2 interview sequencing | Question bank is data; flow is Phase 6 |
+| Media upload / consent management | Deferred |
+| Wiki review / voice-driven edit requests | Partial (`wiki_screen.dart`); not the full Phase 6 screen |
+| SCHEMA.md enforcement | Prompted, not validated (W-004) |
+
+The longer donation-surface design remains in [`docs/archive/v1-product-surfaces.md`](archive/v1-product-surfaces.md) as historical context.

@@ -126,6 +126,11 @@ func OnboardingAnswer(ctx adkagent.Context, input OnboardingAnswerInput) (Onboar
 	if err != nil {
 		return OnboardingAnswerOutput{}, fmt.Errorf("onboarding_answer: %w", err)
 	}
+	if complete && sc.PresenceSlug != "" && sc.WikiRoot != "" {
+		if err := sc.Onboarding.RefreshPersonaSpec(ctx, sc.PresenceID, sc.WikiRoot, sc.PresenceSlug); err != nil {
+			slog.Warn("persona spec refresh failed", "presence_id", sc.PresenceID, "err", err)
+		}
+	}
 	slog.Debug("onboarding_answer", "bank", input.Bank, "ref", input.Ref, "item_id", input.ItemID, "complete", complete)
 	return OnboardingAnswerOutput{Status: "recorded", Complete: complete}, nil
 }

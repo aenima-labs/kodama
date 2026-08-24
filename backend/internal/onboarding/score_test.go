@@ -3,6 +3,8 @@ package onboarding
 import (
 	"math"
 	"os"
+	"strconv"
+	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
@@ -42,6 +44,7 @@ type albertExpectedSpec struct {
 	EcrDimensionScores  struct {
 		AttachmentAnxiety   float64 `yaml:"attachment_anxiety"`
 		AttachmentAvoidance float64 `yaml:"attachment_avoidance"`
+		DerivedStyle        string  `yaml:"derived_style"`
 	} `yaml:"ecr_dimension_scores"`
 	CognitiveScores struct {
 		NfcScore  float64 `yaml:"nfc_score"`
@@ -184,4 +187,93 @@ func TestAlbertFixtureScoring(t *testing.T) {
 			t.Errorf("crt2: got %d want %d", crt, expected.CognitiveScores.Crt2Score)
 		}
 	})
+
+	t.Run("scoreL1", func(t *testing.T) {
+		raw := map[string]map[string]string{
+			"hexaco-pi-r": stringifyInts(fixture.Responses.HexacoPiR),
+			"pvq-rr":      stringifyInts(fixture.Responses.PvqRr),
+			"mfq-30":      mergeIntMaps(fixture.Responses.Mfq30.Relevance, fixture.Responses.Mfq30.Judgment),
+			"ecr-r":       stringifyInts(fixture.Responses.EcrR),
+			"nfc-18":      stringifyInts(fixture.Responses.Nfc18),
+			"crt-2":       stringifyCRT(fixture.Responses.Crt2),
+		}
+		scores, err := ScoreL1(def, raw)
+		if err != nil {
+			t.Fatalf("ScoreL1: %v", err)
+		}
+		if scores.CompletedCount() != 6 {
+			t.Fatalf("expected 6 complete instruments, got %d (%v)", scores.CompletedCount(), scores.Completion)
+		}
+		for facet, want := range expected.HexacoFacetScores {
+			if got := scores.HEXACOFacets[facet]; !almostEqual(got, want) {
+				t.Errorf("facet %q: got %.2f want %.2f", facet, got, want)
+			}
+		}
+		for domain, want := range expected.HexacoDomainScores {
+			if got := scores.HEXACODomains[domain]; !almostEqual(got, want) {
+				t.Errorf("domain %q: got %.2f want %.2f", domain, got, want)
+			}
+		}
+		if len(scores.PVQ) != 19 {
+			t.Fatalf("expected 19 pvq ranks, got %d", len(scores.PVQ))
+		}
+		if scores.PVQ[0].Value != "Self-Direction — Thought" || !almostEqual(scores.PVQ[0].Mean, 6.00) {
+			t.Errorf("pvq rank 1: got %+v", scores.PVQ[0])
+		}
+		for foundation, want := range expected.MfqFoundationScores {
+			got := scores.MFQ[foundation]
+			if !almostEqual(got.Overall, want.Overall) {
+				t.Errorf("mfq %q: got %+v want %+v", foundation, got, want)
+			}
+		}
+		if scores.MFQCatchOK == nil || *scores.MFQCatchOK != expected.MfqCatchItemsPassed {
+			t.Errorf("catch items: got %v want %v", scores.MFQCatchOK, expected.MfqCatchItemsPassed)
+		}
+		if scores.ECRAnxiety == nil || !almostEqual(*scores.ECRAnxiety, expected.EcrDimensionScores.AttachmentAnxiety) {
+			t.Errorf("anxiety: got %v want %.2f", scores.ECRAnxiety, expected.EcrDimensionScores.AttachmentAnxiety)
+		}
+		if scores.ECRAvoidance == nil || !almostEqual(*scores.ECRAvoidance, expected.EcrDimensionScores.AttachmentAvoidance) {
+			t.Errorf("avoidance: got %v want %.2f", scores.ECRAvoidance, expected.EcrDimensionScores.AttachmentAvoidance)
+		}
+		if scores.ECRStyle != expected.EcrDimensionScores.DerivedStyle {
+			t.Errorf("ecr style: got %q want %q", scores.ECRStyle, expected.EcrDimensionScores.DerivedStyle)
+		}
+		if scores.NFC == nil || !almostEqual(*scores.NFC, expected.CognitiveScores.NfcScore) {
+			t.Errorf("nfc: got %v want %.2f", scores.NFC, expected.CognitiveScores.NfcScore)
+		}
+		if scores.CRT == nil || *scores.CRT != expected.CognitiveScores.Crt2Score {
+			t.Errorf("crt2: got %v want %d", scores.CRT, expected.CognitiveScores.Crt2Score)
+		}
+		md := RenderPersonaSpecMD(scores)
+		if !strings.Contains(md, "dismissive-avoidant") || !strings.Contains(md, "Persona Spec") {
+			t.Errorf("persona spec markdown missing expected fields, got:\n%s", md)
+		}
+	})
+}
+
+func stringifyInts(in map[string]int) map[string]string {
+	out := map[string]string{}
+	for k, v := range in {
+		out[k] = strconv.Itoa(v)
+	}
+	return out
+}
+
+func mergeIntMaps(a, b map[string]int) map[string]string {
+	out := stringifyInts(a)
+	for k, v := range stringifyInts(b) {
+		out[k] = v
+	}
+	return out
+}
+
+func stringifyCRT(in map[string]struct {
+	Answer         string `yaml:"answer"`
+	Classification string `yaml:"classification"`
+}) map[string]string {
+	out := map[string]string{}
+	for k, v := range in {
+		out[k] = v.Answer
+	}
+	return out
 }

@@ -203,6 +203,42 @@ func (i *Instrument) ItemCount() int {
 	return len(i.AllItems())
 }
 
+// IsOpen reports whether this instrument stores free-text answers (CRT-2)
+// rather than a bounded Likert scale.
+func (i *Instrument) IsOpen() bool {
+	return i.ResponseType == "open"
+}
+
+// ItemLookup is one instrument item plus the scale (and optional part
+// instruction) that applies to it. Parts inherit their own scale; bare
+// Items inherit the instrument-level Scale.
+type ItemLookup struct {
+	Item        InstrumentItem
+	Scale       *Scale
+	PartID      string
+	Instruction string
+}
+
+// LookupItem finds the item with the given string id (matching
+// questionnaire_responses.item_id / ItemIDString). ok=false if no such item.
+func (i *Instrument) LookupItem(id string) (ItemLookup, bool) {
+	for _, item := range i.Items {
+		if fmt.Sprint(item.ID) == id {
+			return ItemLookup{Item: item, Scale: i.Scale}, true
+		}
+	}
+	for _, part := range i.Parts {
+		part := part
+		scale := part.Scale
+		for _, item := range part.Items {
+			if fmt.Sprint(item.ID) == id {
+				return ItemLookup{Item: item, Scale: &scale, PartID: part.ID, Instruction: part.Instruction}, true
+			}
+		}
+	}
+	return ItemLookup{}, false
+}
+
 // ModuleQuestion is one open interview question in an L2 module.
 type ModuleQuestion struct {
 	ID              int    `yaml:"id"`
@@ -222,6 +258,16 @@ type Module struct {
 // engine to decide when module.<id>.complete should be set.
 func (m *Module) QuestionCount() int {
 	return len(m.Questions)
+}
+
+// LookupQuestion finds the module question with the given string id.
+func (m *Module) LookupQuestion(id string) (ModuleQuestion, bool) {
+	for _, q := range m.Questions {
+		if fmt.Sprint(q.ID) == id {
+			return q, true
+		}
+	}
+	return ModuleQuestion{}, false
 }
 
 // Definition is the fully loaded, immutable onboarding graph: the manifest

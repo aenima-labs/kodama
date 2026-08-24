@@ -96,6 +96,14 @@ func (f *fakeResponseStore) RecordResponse(_ context.Context, presenceID, instru
 func (f *fakeResponseStore) CountResponses(_ context.Context, presenceID, instrumentID string) (int, error) {
 	return len(f.responses[f.key(presenceID, instrumentID)]), nil
 }
+func (f *fakeResponseStore) GetResponses(_ context.Context, presenceID, instrumentID string) (map[string]string, error) {
+	src := f.responses[f.key(presenceID, instrumentID)]
+	out := map[string]string{}
+	for k, v := range src {
+		out[k] = v
+	}
+	return out, nil
+}
 
 // ---- test fixture: a tiny two-section definition ---------------------------
 // sec1: start (say, records greeted) -> mid (form/instrument, 2 items) -> end1 (checkpoint)
@@ -304,14 +312,9 @@ func TestEngine_RecordAnswer_AutoCompletesInstrument(t *testing.T) {
 		t.Fatalf("expected complete after 2 of 2 items")
 	}
 
-	// "mid"'s success predicate (instrument.quiz.complete) should now be
-	// satisfiable, letting the frontier actually advance.
-	tr, err := eng.CompleteNode(ctx, presenceID, sessionID, "mid")
-	if err != nil {
-		t.Fatalf("complete mid: %v", err)
-	}
-	if tr.NextNodeID != "end1" {
-		t.Fatalf("expected next=end1, got %+v", tr)
+	fr, _, ok, err := eng.Frontier(ctx, presenceID)
+	if err != nil || !ok || fr.Top.ID != "end1" {
+		t.Fatalf("expected auto-advance to end1 (form complete, section-terminal checkpoint left in place), got %+v ok=%v err=%v", fr, ok, err)
 	}
 }
 
@@ -367,13 +370,9 @@ func TestEngine_CheckpointAutoSatisfiesSimpleSuccess(t *testing.T) {
 	if _, err := eng.RecordAnswer(ctx, presenceID, sessionID, "instrument", "quiz", "2", "b", "voice"); err != nil {
 		t.Fatalf("record answer 2: %v", err)
 	}
-	if _, err := eng.CompleteNode(ctx, presenceID, sessionID, "mid"); err != nil {
-		t.Fatalf("complete mid: %v", err)
-	}
 
-	// end1 is a checkpoint whose success fact (sec1.complete) was never
-	// explicitly recorded — the engine must auto-satisfy it, per the
-	// package's checkpoint-auto-set rule, and cross into sec2.
+	// Form auto-completed onto end1; the section-terminal checkpoint still
+	// needs an explicit CompleteNode (same as the voice path).
 	tr, err := eng.CompleteNode(ctx, presenceID, sessionID, "end1")
 	if err != nil {
 		t.Fatalf("complete end1 (checkpoint auto-satisfy): %v", err)
@@ -402,9 +401,6 @@ func TestEngine_GraphCompletion_EmptiesFrontier(t *testing.T) {
 	}
 	if _, err := eng.RecordAnswer(ctx, presenceID, sessionID, "instrument", "quiz", "2", "b", "voice"); err != nil {
 		t.Fatalf("record answer 2: %v", err)
-	}
-	if _, err := eng.CompleteNode(ctx, presenceID, sessionID, "mid"); err != nil {
-		t.Fatalf("complete mid: %v", err)
 	}
 	if _, err := eng.CompleteNode(ctx, presenceID, sessionID, "end1"); err != nil { // -> sec2/entry2
 		t.Fatalf("complete end1: %v", err)
@@ -518,6 +514,93 @@ func TestEngine_DerivedReadinessSignal(t *testing.T) {
 	facts, _ = eng.facts.GetFacts(ctx, "p1")
 	if facts["interview.readiness_signal"] != "true" {
 		t.Fatalf("expected readiness signal once both questionnaire.complete and interview.l2_complete are true")
+	}
+}
+
+func TestEngine_RecordAnswer_ValidatesItemAndScale(t *testing.T) {
+	def := engineTestDefinition()
+	def.Instruments["quiz"].Scale = &Scale{Min: 1, Max: 5}
+	eng := NewEngine(def, newFakeStateStore(), newFakeStackStore(), newFakeFactStore(), newFakeVisitStore(), newFakeResponseStore())
+	ctx := context.Background()
+	must(t, eng.Start(ctx, "p1", "s1"))
+
+	if _, err := eng.RecordAnswer(ctx, "p1", "s1", "instrument", "quiz", "99", "1", "form"); err == nil {
+		t.Fatalf("expected error for unknown item id")
+	}
+	if _, err := eng.RecordAnswer(ctx, "p1", "s1", "instrument", "quiz", "1", "9", "form"); err == nil {
+		t.Fatalf("expected error for out-of-scale Likert")
+	}
+	if _, err := eng.RecordAnswer(ctx, "p1", "s1", "instrument", "quiz", "1", "not-a-number", "form"); err == nil {
+		t.Fatalf("expected error for non-integer Likert")
+	}
+	if _, err := eng.RecordAnswer(ctx, "p1", "s1", "instrument", "quiz", "1", "3", "form"); err != nil {
+		t.Fatalf("in-range Likert should be accepted: %v", err)
+	}
+}
+
+func TestEngine_StatusAndCurrentForm(t *testing.T) {
+	eng, _ := newTestEngine()
+	ctx := context.Background()
+	must(t, eng.Start(ctx, "p1", "s1"))
+
+	st, err := eng.Status(ctx, "p1")
+	if err != nil {
+		t.Fatalf("status: %v", err)
+	}
+	if st.Complete || st.NodeID != "start" || st.Section != "sec1" {
+		t.Fatalf("expected frontier at start, got %+v", st)
+	}
+	if _, ok, err := eng.CurrentForm(ctx, "p1"); err != nil || ok {
+		t.Fatalf("start is not a form: ok=%v err=%v", ok, err)
+	}
+
+	must(t, eng.RecordFact(ctx, "p1", "s1", "greeted", "true", "voice"))
+	if _, err := eng.CompleteNode(ctx, "p1", "s1", "start"); err != nil {
+		t.Fatalf("complete start: %v", err)
+	}
+
+	form, ok, err := eng.CurrentForm(ctx, "p1")
+	if err != nil || !ok {
+		t.Fatalf("expected current form after start: ok=%v err=%v", ok, err)
+	}
+	if form.Ref != "quiz" || form.Total != 2 || form.Answered != 0 {
+		t.Fatalf("unexpected form progress: %+v", form)
+	}
+
+	item, ok, err := eng.NextUnansweredItem(ctx, "p1", "instrument", "quiz")
+	if err != nil || !ok || item.ItemID != "1" {
+		t.Fatalf("expected first unanswered item 1, got %+v ok=%v err=%v", item, ok, err)
+	}
+
+	if _, err := eng.RecordAnswer(ctx, "p1", "s1", "instrument", "quiz", "1", "a", "form"); err != nil {
+		t.Fatalf("answer 1: %v", err)
+	}
+	item, ok, err = eng.NextUnansweredItem(ctx, "p1", "instrument", "quiz")
+	if err != nil || !ok || item.ItemID != "2" {
+		t.Fatalf("expected next unanswered item 2, got %+v ok=%v err=%v", item, ok, err)
+	}
+
+	st, err = eng.Status(ctx, "p1")
+	if err != nil {
+		t.Fatalf("status: %v", err)
+	}
+	foundForm := false
+	for _, task := range st.Tasks {
+		if task.ID == "mid" {
+			foundForm = true
+			if task.State != TaskActive {
+				t.Fatalf("expected mid active, got %s", task.State)
+			}
+			if task.Answered != 1 || task.Total != 2 {
+				t.Fatalf("expected 1/2 answered, got %d/%d", task.Answered, task.Total)
+			}
+		}
+		if task.ID == "start" && task.State != TaskDone {
+			t.Fatalf("expected start done, got %s", task.State)
+		}
+	}
+	if !foundForm {
+		t.Fatalf("status missing mid task: %+v", st.Tasks)
 	}
 }
 

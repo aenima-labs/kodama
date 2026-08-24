@@ -140,6 +140,11 @@ func (o onboardingContribution) Render(ctx context.Context, budget int) (string,
 		b.WriteString(onboardingAlreadyCoveredInstruction(fr.Top))
 	} else {
 		b.WriteString(onboardingAdvanceInstruction(fr.Top))
+	}
+	if line := o.formItemLine(ctx, fr.Top); line != "" {
+		b.WriteString(line)
+	}
+	if !already {
 		fmt.Fprintf(&b, "- Current step goal: %s\n", strings.TrimSpace(fr.Top.Goal))
 		if len(fr.Top.MustCover) > 0 {
 			fmt.Fprintf(&b, "  Should naturally touch on: %s\n", strings.Join(fr.Top.MustCover, "; "))
@@ -182,6 +187,31 @@ func onboardingAdvanceInstruction(n onboarding.Node) string {
 		}
 		return fmt.Sprintf("- Call onboarding_complete_node (node_id %q) once the goal is genuinely covered.\n", n.ID)
 	}
+}
+
+func (o onboardingContribution) formItemLine(ctx context.Context, n onboarding.Node) string {
+	if n.Type != "form" || o.sc.Onboarding == nil {
+		return ""
+	}
+	item, ok, err := o.sc.Onboarding.NextUnansweredItem(ctx, o.sc.PresenceID, n.Bank, n.Ref)
+	if err != nil || !ok {
+		return ""
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "- Next item (item_id %s): %s\n", item.ItemID, strings.TrimSpace(item.Text))
+	if item.Instruction != "" {
+		fmt.Fprintf(&b, "  Instruction: %s\n", strings.TrimSpace(item.Instruction))
+	}
+	if item.ResponseType == "open" {
+		b.WriteString("  Record the donor's answer as spoken (free text) via onboarding_answer.\n")
+	} else if item.Scale != nil {
+		labels := ""
+		if len(item.Scale.Labels) >= 2 {
+			labels = fmt.Sprintf(" (%s … %s)", item.Scale.Labels[0], item.Scale.Labels[len(item.Scale.Labels)-1])
+		}
+		fmt.Fprintf(&b, "  Map their reply to the nearest scale point %d–%d%s and pass that integer as response.\n", item.Scale.Min, item.Scale.Max, labels)
+	}
+	return b.String()
 }
 
 // onboardingAlreadyCoveredInstruction is the per-turn injection once the

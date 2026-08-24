@@ -86,4 +86,7 @@ type ResponseStore interface {
 	// response for this presence+instrument, used to detect completion
 	// against Instrument.ItemCount()/Module.QuestionCount().
 	CountResponses(ctx context.Context, presenceID, instrumentID string) (int, error)
+	// GetResponses returns the current answer per item_id for this
+	// presence+instrument. Missing items are simply absent from the map.
+	GetResponses(ctx context.Context, presenceID, instrumentID string) (map[string]string, error)
 }

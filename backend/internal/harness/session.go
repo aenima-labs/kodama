@@ -380,6 +380,7 @@ func (h *SessionHandler) BuildSessionContext(presenceID, listenerID, sessionID s
 		Conversations: h.conversations,
 		WikiPages:     h.wikiPages,
 		Onboarding:    h.onboarding,
+		WikiRoot:      config.WikiRoot(),
 	}
 }
 
