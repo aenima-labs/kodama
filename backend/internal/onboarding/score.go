@@ -1,6 +1,12 @@
 package onboarding
 
-import "fmt"
+import (
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+	"unicode"
+)
 
 // This file implements L1 persona-calibration scoring: turning raw item
 // responses into the facet/value/foundation/dimension roll-ups the Product
@@ -210,11 +216,8 @@ func ScoreNFC(inst *Instrument, responses map[string]int) (float64, error) {
 }
 
 // ScoreCRT counts how many of the 4 CRT-2 items were answered correctly.
-// classification is taken as recorded (the donor/interviewer classifies
-// correct/intuitive/other at capture time per docs/reference/
-// l1-test-avatar-albert.md §6) rather than re-derived by fuzzy string
-// matching against CorrectAnswer, since a spoken, transcribed answer is not
-// reliably comparable to CorrectAnswer's canonical text.
+// Prefer ScoreCRTAnswers, which classifies stored free-text; this helper
+// remains for callers that already have classifications.
 func ScoreCRT(classifications map[string]string) int {
 	correct := 0
 	for _, c := range classifications {
@@ -223,4 +226,109 @@ func ScoreCRT(classifications map[string]string) int {
 		}
 	}
 	return correct
+}
+
+// ClassifyCRT maps a free-text CRT-2 answer onto correct / intuitive / other
+// using a normalized substring match against the item's CorrectAnswer and
+// IntuitiveLure. Spoken STT will be imperfect; Likert stays exact.
+func ClassifyCRT(item InstrumentItem, answer string) string {
+	n := normalizeCRT(answer)
+	if n == "" {
+		return "other"
+	}
+	if correct := normalizeCRT(item.CorrectAnswer); correct != "" && (strings.Contains(n, correct) || strings.Contains(correct, n)) {
+		return "correct"
+	}
+	if lure := normalizeCRT(item.IntuitiveLure); lure != "" && (strings.Contains(n, lure) || strings.Contains(lure, n)) {
+		return "intuitive"
+	}
+	return "other"
+}
+
+func normalizeCRT(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	var b strings.Builder
+	for _, r := range s {
+		if unicode.IsLetter(r) || unicode.IsNumber(r) || r == ' ' {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte(' ')
+		}
+	}
+	return strings.Join(strings.Fields(b.String()), " ")
+}
+
+// ScoreCRTAnswers classifies each stored CRT-2 answer and returns the
+// correct-count (0–4).
+func ScoreCRTAnswers(inst *Instrument, responses map[string]string) int {
+	classifications := map[string]string{}
+	for _, item := range inst.AllItems() {
+		id := fmt.Sprint(item.ID)
+		classifications[id] = ClassifyCRT(item, responses[id])
+	}
+	return ScoreCRT(classifications)
+}
+
+// ECRDerivedStyle maps the two ECR-R dimension means onto the four
+// Bartholomew styles. The 1–7 scale midpoint of 4 is the split used by the
+// Albert fixture (Anx 1.72 / Avo 5.22 → dismissive-avoidant).
+func ECRDerivedStyle(anxiety, avoidance float64) string {
+	const mid = 4.0
+	highAnx := anxiety >= mid
+	highAvo := avoidance >= mid
+	switch {
+	case !highAnx && !highAvo:
+		return "secure"
+	case highAnx && !highAvo:
+		return "anxious-preoccupied"
+	case !highAnx && highAvo:
+		return "dismissive-avoidant"
+	default:
+		return "fearful-avoidant"
+	}
+}
+
+// PVQValueScore is one ranked Schwartz value.
+type PVQValueScore struct {
+	Rank int     `json:"rank" yaml:"rank"`
+	Value string  `json:"value" yaml:"value"`
+	Mean float64 `json:"mean" yaml:"mean"`
+}
+
+// RankPVQValues sorts per-value means descending (name ascending on ties)
+// and assigns 1-based ranks.
+func RankPVQValues(means map[string]float64) []PVQValueScore {
+	type pair struct {
+		name string
+		mean float64
+	}
+	pairs := make([]pair, 0, len(means))
+	for name, mean := range means {
+		pairs = append(pairs, pair{name, mean})
+	}
+	sort.Slice(pairs, func(i, j int) bool {
+		if pairs[i].mean != pairs[j].mean {
+			return pairs[i].mean > pairs[j].mean
+		}
+		return pairs[i].name < pairs[j].name
+	})
+	out := make([]PVQValueScore, len(pairs))
+	for i, p := range pairs {
+		out[i] = PVQValueScore{Rank: i + 1, Value: p.name, Mean: p.mean}
+	}
+	return out
+}
+
+// parseIntResponses converts stored Likert strings to ints. Missing or
+// non-integer values are omitted (Score* functions then error on missing).
+func parseIntResponses(raw map[string]string) map[string]int {
+	out := map[string]int{}
+	for k, v := range raw {
+		n, err := strconv.Atoi(strings.TrimSpace(v))
+		if err != nil {
+			continue
+		}
+		out[k] = n
+	}
+	return out
 }

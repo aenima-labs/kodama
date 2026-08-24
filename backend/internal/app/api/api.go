@@ -12,6 +12,7 @@ import (
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/internal/model/provider"
+	"github.com/aenimalabs/kodama/internal/onboarding"
 	"github.com/google/uuid"
 	"github.com/livekit/protocol/auth"
 	"github.com/nats-io/nats.go"
@@ -30,6 +31,20 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 
 	// Presences list + create routes (M4).
 	registerPresenceRoutes(mux, cfg, presenceRepo, nc)
+
+	onboardingRoot := onboarding.DefaultRoot()
+	onboardingDef, err := onboarding.Load(onboardingRoot)
+	if err != nil {
+		return fmt.Errorf("api: load onboarding definitions from %q: %w", onboardingRoot, err)
+	}
+	if err := onboarding.Validate(onboardingDef); err != nil {
+		return fmt.Errorf("api: onboarding definitions failed validation: %w", err)
+	}
+	onboardingEngine := onboarding.NewEngine(onboardingDef,
+		data.NewOnboardingStateRepo(db), data.NewOnboardingStackRepo(db),
+		data.NewOnboardingFactRepo(db), data.NewOnboardingVisitRepo(db), data.NewOnboardingResponseRepo(db))
+	registerOnboardingRoutes(mux, cfg, presenceRepo, onboardingEngine, config.WikiRoot())
+	slog.Info("onboarding api ready", "root", onboardingRoot, "version", onboardingDef.Version)
 
 	// Eval trials (clone/purge). JetStream may be nil when API runs without
 	// an embed publisher — indexer still writes wiki_pages rows.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -28,6 +29,11 @@ type Engine struct {
 func NewEngine(def *Definition, state StateStore, stack StackStore, facts FactStore, visits VisitStore, responses ResponseStore) *Engine {
 	return &Engine{def: def, state: state, stack: stack, facts: facts, visits: visits, responses: responses}
 }
+
+// Definition returns the immutable graph this engine is driving. Callers
+// (REST handlers, the voice contribution) read instrument/module content
+// from it; they must not mutate it.
+func (e *Engine) Definition() *Definition { return e.def }
 
 // Transition describes one completed engine call, suitable for the
 // onboarding.transition structured log (see the metrics workstream).
@@ -159,26 +165,20 @@ func (e *Engine) RecordFact(ctx context.Context, presenceID, sessionID, key, val
 // module.<ref>.complete fact. This is the one place completion is inferred
 // rather than agent-declared, since "every item answered" is objectively
 // computable and should not depend on the LLM remembering to say so.
+//
+// When the completed bank/ref is the current frontier form node, the engine
+// also CompleteNode's it (and any immediately-following structural
+// checkpoint/end nodes) so a form-only donor is not stuck waiting for the
+// interviewer to notice. Answering an instrument that is not the current
+// form is still allowed — responses are presence-scoped, not frontier-
+// scoped — but does not move the graph.
 func (e *Engine) RecordAnswer(ctx context.Context, presenceID, sessionID, bank, ref, itemID, response, source string) (complete bool, err error) {
-	var total int
-	switch bank {
-	case "instrument":
-		inst, ok := e.def.Instruments[ref]
-		if !ok {
-			return false, fmt.Errorf("onboarding: unknown instrument %q", ref)
-		}
-		total = inst.ItemCount()
-	case "module":
-		mod, ok := e.def.Modules[ref]
-		if !ok {
-			return false, fmt.Errorf("onboarding: unknown module %q", ref)
-		}
-		total = mod.QuestionCount()
-	default:
-		return false, fmt.Errorf("onboarding: unknown bank %q (want instrument|module)", bank)
+	normalized, total, err := e.validateAnswer(bank, ref, itemID, response)
+	if err != nil {
+		return false, err
 	}
 
-	if err := e.responses.RecordResponse(ctx, presenceID, ref, itemID, response, source, sessionID); err != nil {
+	if err := e.responses.RecordResponse(ctx, presenceID, ref, itemID, normalized, source, sessionID); err != nil {
 		return false, fmt.Errorf("onboarding: record response: %w", err)
 	}
 	count, err := e.responses.CountResponses(ctx, presenceID, ref)
@@ -192,7 +192,101 @@ func (e *Engine) RecordAnswer(ctx context.Context, presenceID, sessionID, bank, 
 	if err := e.RecordFact(ctx, presenceID, sessionID, completeFact, "true", "engine"); err != nil {
 		return false, err
 	}
+	if err := e.advanceCompletedForm(ctx, presenceID, sessionID, bank, ref); err != nil {
+		return true, err
+	}
 	return true, nil
+}
+
+// validateAnswer checks bank/ref/item_id against the definition and
+// normalizes Likert responses to a canonical integer string. Open items
+// (CRT-2, L2 module questions) keep their trimmed text.
+func (e *Engine) validateAnswer(bank, ref, itemID, response string) (normalized string, total int, err error) {
+	switch bank {
+	case "instrument":
+		inst, ok := e.def.Instruments[ref]
+		if !ok {
+			return "", 0, fmt.Errorf("onboarding: unknown instrument %q", ref)
+		}
+		look, ok := inst.LookupItem(itemID)
+		if !ok {
+			return "", 0, fmt.Errorf("onboarding: instrument %q has no item %q", ref, itemID)
+		}
+		normalized, err = normalizeItemResponse(inst, look, response)
+		if err != nil {
+			return "", 0, err
+		}
+		return normalized, inst.ItemCount(), nil
+	case "module":
+		mod, ok := e.def.Modules[ref]
+		if !ok {
+			return "", 0, fmt.Errorf("onboarding: unknown module %q", ref)
+		}
+		if _, ok := mod.LookupQuestion(itemID); !ok {
+			return "", 0, fmt.Errorf("onboarding: module %q has no question %q", ref, itemID)
+		}
+		normalized = strings.TrimSpace(response)
+		if normalized == "" {
+			return "", 0, fmt.Errorf("onboarding: empty response for module %q item %q", ref, itemID)
+		}
+		return normalized, mod.QuestionCount(), nil
+	default:
+		return "", 0, fmt.Errorf("onboarding: unknown bank %q (want instrument|module)", bank)
+	}
+}
+
+func normalizeItemResponse(inst *Instrument, look ItemLookup, response string) (string, error) {
+	trimmed := strings.TrimSpace(response)
+	if trimmed == "" {
+		return "", fmt.Errorf("onboarding: empty response for instrument %q item %d", inst.ID, look.Item.ID)
+	}
+	if inst.IsOpen() || look.Scale == nil {
+		return trimmed, nil
+	}
+	n, err := strconv.Atoi(trimmed)
+	if err != nil {
+		return "", fmt.Errorf("onboarding: instrument %q item %d: response %q is not an integer on scale [%d, %d]", inst.ID, look.Item.ID, trimmed, look.Scale.Min, look.Scale.Max)
+	}
+	if n < look.Scale.Min || n > look.Scale.Max {
+		return "", fmt.Errorf("onboarding: instrument %q item %d: response %d is outside scale [%d, %d]", inst.ID, look.Item.ID, n, look.Scale.Min, look.Scale.Max)
+	}
+	return strconv.Itoa(n), nil
+}
+
+// advanceCompletedForm CompleteNode's the current frontier if it is the
+// form that just finished, then walks through any immediately-following
+// structural checkpoint/end nodes so a form-only path is not stranded on
+// a thank-you checkpoint that only the voice agent would otherwise close.
+func (e *Engine) advanceCompletedForm(ctx context.Context, presenceID, sessionID, bank, ref string) error {
+	fr, _, ok, err := e.Frontier(ctx, presenceID)
+	if err != nil || !ok {
+		return err
+	}
+	if fr.Top.Type != "form" || fr.Top.Bank != bank || fr.Top.Ref != ref {
+		return nil
+	}
+	if _, err := e.CompleteNode(ctx, presenceID, sessionID, fr.Top.ID); err != nil {
+		return fmt.Errorf("onboarding: auto-complete form %q: %w", fr.Top.ID, err)
+	}
+	for {
+		fr, _, ok, err := e.Frontier(ctx, presenceID)
+		if err != nil || !ok {
+			return err
+		}
+		// Only cascade intra-section structural checkpoints (e.g.
+		// l1_session_1_complete → l1_session_2_intro). A section-terminal
+		// checkpoint (no outgoing edges) would jump the donor into the next
+		// section's entry and then auto-complete that too — too far.
+		if (fr.Top.Type != "checkpoint" && fr.Top.Type != "end") || len(fr.Top.Next) == 0 {
+			return nil
+		}
+		if !satisfiesStructurally(fr.Top) {
+			return nil
+		}
+		if _, err := e.CompleteNode(ctx, presenceID, sessionID, fr.Top.ID); err != nil {
+			return fmt.Errorf("onboarding: auto-complete structural node %q: %w", fr.Top.ID, err)
+		}
+	}
 }
 
 // recomputeDerivedFacts sets facts that are computed from other facts

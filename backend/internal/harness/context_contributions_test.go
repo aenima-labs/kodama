@@ -66,6 +66,9 @@ func (memResponseStore) RecordResponse(context.Context, string, string, string, 
 	return nil
 }
 func (memResponseStore) CountResponses(context.Context, string, string) (int, error) { return 0, nil }
+func (memResponseStore) GetResponses(context.Context, string, string) (map[string]string, error) {
+	return map[string]string{}, nil
+}
 
 func newMemEngine(def *onboarding.Definition) *onboarding.Engine {
 	return onboarding.NewEngine(def,
@@ -201,6 +204,13 @@ func TestOnboardingContribution_FormNodeIncludesBankAndRef(t *testing.T) {
 		Facts: map[string]onboarding.Fact{
 			"instrument.hexaco-pi-r.complete": {Key: "instrument.hexaco-pi-r.complete", Type: "bool"},
 		},
+		Instruments: map[string]*onboarding.Instrument{
+			"hexaco-pi-r": {
+				ID:    "hexaco-pi-r",
+				Scale: &onboarding.Scale{Min: 1, Max: 5, Labels: []string{"strongly disagree", "strongly agree"}},
+				Items: []onboarding.InstrumentItem{{ID: 1, Text: "I wouldn't flatter someone important just to get ahead."}},
+			},
+		},
 	}
 	eng := newMemEngine(def)
 	sc := tools.SessionContext{PresenceID: "p1", Onboarding: eng}
@@ -217,6 +227,9 @@ func TestOnboardingContribution_FormNodeIncludesBankAndRef(t *testing.T) {
 	}
 	if strings.Contains(text, "onboarding_record") {
 		t.Fatalf("form nodes should not instruct onboarding_record (they're answered via onboarding_answer), got: %q", text)
+	}
+	if !strings.Contains(text, "item_id 1") || !strings.Contains(text, "I wouldn't flatter") {
+		t.Fatalf("expected next unanswered item injected, got: %q", text)
 	}
 }
 

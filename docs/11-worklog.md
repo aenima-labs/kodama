@@ -1,14 +1,16 @@
-# Kodama &mdash; Worklog
+# Kodama — Worklog
 
 > **Status:** Active
 > **Owner:** Anton Chernov
-> **Last updated:** 2026-08-13
-> **Version:** 1.2
+> **Last updated:** 2026-08-17
+> **Version:** 1.4
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 1.4     | 2026-08-17 | Anton  | W-005: L1 questionnaire REST + donor status/form UI + Persona Spec write. Phase 5 form path is working; L2 interview remains Phase 6. |
+| 1.3     | 2026-08-13 | Anton  | Doc truth-up + cognition architecture (`docs/12-cognition.md`). Fast-Talker/Slow-Thinker replaced by fast path / backthoughts / memorizer. `ProfileSettings.Thinker` renamed to `Memorizer` (old JSON key still accepted). Added W-003 (backthought runtime, Phase 4.6) and W-004 (memorizer passes + SCHEMA.md enforcement). Product Roadmap bumped to v1.6. |
 | 1.2     | 2026-08-13 | Anton  | Recorded live `onboarding.progress` (harness data-channel + donor activity-log consumer) against Phase 5; the dedicated status screen remains deferred. Product Roadmap bumped to v1.5 to match. |
 | 1.1     | 2026-08-13 | Anton  | Recorded W-002 (Harness on ADK v2 / Phase 4.5) as the next harness workstream after the mechanical `adk-go` v2.2.0 bump: compaction, isolation scopes, then workflow graphs. |
 | 1.0     | 2026-08-05 | Anton  | Initial version. Starts tracking the donor onboarding graph + context assembler workstream against the [Product Roadmap](../../../../Library/CloudStorage/GoogleDrive-anton@chernov.io/My%20Drive/projects/aenima/02%20-%20Concept/2026-07-21_Kodama_Product_Roadmap_v1.md), records the roadmap re-sequencing decision, and lists the deferred app/web/QR/auth work so it isn't lost between sessions. |
@@ -17,7 +19,7 @@
 
 ## Purpose
 
-`docs/06-mvp-scope.md` tracks the prototype's definition of done; `docs/05-open-decisions.md` tracks unresolved architectural questions. Neither tracks **progress against the Product Roadmap's phased plan** over time. This document does that: one section per active workstream, each tagged with the roadmap phase it belongs to, its current status, and the files that carry it. Update it as work lands — this is a living log, not a spec.
+`docs/06-mvp-scope.md` tracks the honest working/not-working split; `docs/05-open-decisions.md` tracks unresolved architectural questions; `docs/12-cognition.md` is the cognition architecture. This document tracks **progress against the Product Roadmap's phased plan** over time: one section per active workstream, tagged with the roadmap phase, status, and files. Update it as work lands — this is a living log, not a spec.
 
 ---
 
@@ -25,72 +27,134 @@
 
 | Phase | Name | Status |
 |-------|------|--------|
-| 1 | Working basics | Largely done (voice loop works); remaining gaps tracked in `06-mvp-scope.md` §"Known open items" |
-| 2 | L3 output schema and retrieval | Substantially implemented (markdown + SQLite FTS5/embedding BLOB, hybrid RRF) per roadmap §2; chunking/recency-importance tags/exemplar extraction not started |
+| 1 | Working basics | Largely done (voice loop works: inbound RTP + barge-in, `sessions.start`, embed worker). Remaining gaps in `06-mvp-scope.md` §"Known gaps" — outbound TTS is still a data channel. |
+| 2 | L3 output schema and retrieval | Substantially implemented (markdown + SQLite FTS5/embedding BLOB, hybrid RRF). Chunking / recency-importance tags / exemplar extraction not started. SCHEMA.md is prompted, not enforced (W-004). |
 | 3 | App functional baseline | Partially done; no formal baseline doc written yet |
-| 4 | Guardrail and onboarding foundations | **In progress, re-sequenced &mdash; see below.** Context assembler landing now; guardrail monitor deferred until after Phase 4.5 |
-| 4.5 | Harness on ADK v2 | **Next** &mdash; see W-002. Blocked on the v2.2.0 bump (landed); not started |
-| 5 | Donor onboarding | **In progress &mdash; see "Active workstreams" below** |
-| 6 | Depth and the slow thinker | Not started (L2 modules exist as reference content only, see below) |
-| 7 | Listener experience | Not started |
+| 4 | Guardrail and onboarding foundations | **In progress, re-sequenced.** Context assembler landed (W-001). Guardrail backthought deferred until after 4.5 and 4.6. |
+| 4.5 | Harness on ADK v2 | **Next harness work** — see W-002. Mechanical v2.2.0 bump has landed; compaction / isolation / workflow graphs not started. |
+| 4.6 | Backthought runtime | **Not started** — see W-003. Sequenced after W-002 item 3. |
+| 5 | Donor onboarding | **In progress** — W-001 graph/engine + W-005 L1 form/REST/Persona Spec landed; L2 interview is Phase 6. |
+| 6 | Depth and the memorizer | Not started (L2 modules exist as reference content only). Ingest pass exists; remaining passes are W-004. |
+| 7 | Listener experience | Not started (`topics` backthought depends on W-003 + Phase 2 tags) |
 | 8 | Production hardening | Not started |
+
+---
+
+## Terminology (recorded 2026-08-13)
+
+| Old | New | Code |
+|-----|-----|------|
+| Fast Talker | Fast path (realtime reasoning slot) | `VoiceSession.processTurn` |
+| Slow Thinker (wiki job) | Memorizer | `memorizerIngest`, `ProfileSettings.Memorizer` |
+| Slow Thinker prefetcher | `recall` backthought | Not built (W-003) |
+| Listener thought preparation | `topics` backthought | Not built (Phase 7) |
+| Guardrail monitor / background thinker | `guardrail` backthought | Not built (Phase 4, after W-003) |
+| `provider.ProfileSettings.Thinker` | `Memorizer` | JSON key `memorizer`; `thinker` still accepted on read |
+
+**Not renamed** (live NATS / SQLite / config identities): `wiki.maintain.session`, `KODAMA_WIKI_MAINTAIN`, durable consumer `maintainer`, `sessions.maintained_at`, `pipeline.maintain_interval_ms` / `maintain_settle_ms`. Deferred until a dedicated stream/column migration; no functional gain.
+
+Architecture: [`docs/12-cognition.md`](12-cognition.md). Roadmap: Drive file internally **v1.6**.
 
 ---
 
 ## Active workstreams
 
-### W-001 &mdash; Donor onboarding graph + harness context assembler
+### W-001 — Donor onboarding graph + harness context assembler
 
 - **Roadmap phases:** Pulls the context-assembler half of Phase 4 forward (ahead of the guardrail monitor) and starts Phase 5 (donor onboarding state machine).
-- **Status:** In progress.
+- **Status:** Engine and assembler landed. Remaining W-001 deferrals are Flutter web / QR / auth and the L2 guided interview (Phase 6). Mobile questionnaire UI moved to W-005 and shipped.
 - **What:** A declarative, statically-validated onboarding graph (`kodama/onboarding/`) driving the donor's `introduction` → `questionnaire` (L1) → `interview` (L2) journey, executed by a new engine (`backend/internal/onboarding/`) and injected into the agent's prompt each turn by a new harness context assembler (`backend/internal/harness/context/`). Traversal (node visits, time per stage, facts recorded) is persisted as first-class SQLite rows, not reconstructed from logs.
-- **Re-sequencing decision (recorded here per the roadmap's own change-control convention, since the roadmap doc itself is Drive-hosted and change-controlled separately):** the roadmap's Phase 4 bundles the context assembler together with the guardrail monitor v1, because the monitor's warnings are meant to be the first real consumer of the assembler. We deliberately split that: onboarding needs the assembler as much as the monitor does (to inject "you are at stage X, ask about Y" per turn), and onboarding was already next in line as Phase 5. Building the assembler now, generic from day one, and feeding it from *two* contributions (the existing session brief, migrated in place, plus the new onboarding-state contribution) de-risks the interface before the monitor becomes its third consumer, rather than co-designing the interface and the monitor's severity-state machine at the same time. The guardrail monitor itself (severity decay, sync safety hook, S0 escalation, flag-event log) remains fully deferred to when Phase 4 is picked back up.
+- **Re-sequencing decision (recorded here per the roadmap's own change-control convention, since the roadmap doc itself is Drive-hosted and change-controlled separately):** the roadmap's Phase 4 bundles the context assembler together with the guardrail monitor v1, because the monitor's warnings are meant to be the first real consumer of the assembler. We deliberately split that: onboarding needs the assembler as much as the monitor does (to inject "you are at stage X, ask about Y" per turn), and onboarding was already next in line as Phase 5. Building the assembler now, generic from day one, and feeding it from *two* contributions (the existing session brief, migrated in place, plus the new onboarding-state contribution) de-risks the interface before the monitor becomes its third consumer, rather than co-designing the interface and the monitor's severity-state machine at the same time. The guardrail monitor itself (severity decay, sync safety hook, S0 escalation, flag-event log) remains fully deferred to when Phase 4 is picked back up — and now additionally depends on W-003, because it is a backthought, not an inline contribution.
 - **Why now:** unblocks a real donor-facing conversation flow (the current interviewer prompt has no notion of stages, consent, or a safety contact) and is a prerequisite for the L1/L2 voice flows in Phase 5/6.
 - **Source content landed:** the L0 guardrail spec, L1 instrument overview, L2 Wisdom Protocol (50 questions), and the "Albert" L1 fixture were previously Google-Docs-only. Exported to [docs/reference/](reference/) on 2026-08-05 so they're versioned and diffable; see that folder's per-file headers for source doc ids and the L0-link fix applied to the roadmap itself.
 - **Key files:**
-  - `kodama/onboarding/` &mdash; YAML graph + instrument + module definitions (data, not code).
-  - `kodama/backend/internal/onboarding/` &mdash; loader, validator, frontier engine.
-  - `kodama/backend/internal/harness/context/` &mdash; the `Contribution`/`Assembler` interface; [brief.go](../backend/internal/harness/brief.go) migrates onto it.
-  - `kodama/backend/internal/data/schema.sql` &mdash; new `onboarding_*` and `questionnaire_responses` tables.
-  - `kodama/apps/donor/lib/screen/donor_screen.dart` &mdash; handles `onboarding.progress` data-channel messages (activity-log line today; status screen later).
-- **Landed on the live-progress path (2026-08-13):** the harness already emits `onboarding.progress` after every donor-role turn (`publishOnboardingProgress` in `voice_session.go`); the donor app now logs section/node (or "complete") in the debug activity view instead of treating the type as unhandled. The dedicated status screen that will consume the same messages as the reviewable task list is still deferred (see below) and is recorded on the Product Roadmap v1.5 as Phase 5 app work.
-- **Explicitly deferred out of this workstream** (see "Deferred / designed-not-built" below): mobile questionnaire UI, Flutter web target, QR/deep-link handoff, device-pairing auth, the L2 modules as an actual guided voice flow (only the question bank + reference content lands now), and the guardrail monitor.
+  - `kodama/onboarding/` — YAML graph + instrument + module definitions (data, not code).
+  - `kodama/backend/internal/onboarding/` — loader, validator, frontier engine.
+  - `kodama/backend/internal/harness/context/` — the `Contribution`/`Assembler` interface; [brief.go](../backend/internal/harness/brief.go) migrates onto it.
+  - `kodama/backend/internal/data/schema.sql` — new `onboarding_*` and `questionnaire_responses` tables.
+  - `kodama/apps/donor/lib/screen/donor_screen.dart` — stores `onboarding.progress` on session state; self-portrait status/form is W-005.
+- **Landed on the live-progress path (2026-08-13):** the harness emits `onboarding.progress` after every donor-role turn (`publishOnboardingProgress` in `voice_session.go`); W-005 consumes it on the status screen and still logs section/node in the debug activity view.
+- **Explicitly deferred out of this workstream** (see "Deferred / designed-not-built" below): Flutter web target, QR/deep-link handoff, device-pairing auth, the L2 modules as an actual guided voice flow (only the question bank + reference content lands now), and the guardrail monitor.
 
-### W-002 &mdash; Harness on ADK v2 (compaction, isolation, workflow graphs)
+### W-002 — Harness on ADK v2 (compaction, isolation, workflow graphs)
 
-- **Roadmap phases:** New Phase 4.5. Unblocks longer Phase 5/6 sessions and a graph-shaped Phase 6 maintainer. Sequenced before picking the Phase 4 guardrail monitor back up.
+- **Roadmap phases:** Phase 4.5. Unblocks longer Phase 5/6 sessions and a graph-shaped memorizer. Sequenced before picking the Phase 4 guardrail monitor back up, and before W-003 because item 3 decides whether a backthought is an ADK workflow graph.
 - **Status:** Not started; the mechanical `google.golang.org/adk/v2` v2.2.0 bump has landed (no local fork).
 - **What, in this order:**
   1. Replace drop-oldest history trim (`backend/internal/harness/history_trim.go`) with adk-go v2 framework compaction/summarization so long L1/L2 sessions keep a usable summary instead of a hole.
-  2. Set interviewer/friend `LlmAgent` modes and `IsolationScope` so donor-interview history cannot leak into a listener prompt via adk session replay; maintainer as `Task`/`SingleTurn`.
-  3. Rewriting onboarding / maintainer as an adk-go workflow graph. Maintainer pipeline first (`backend/internal/app/pipeline/pipeline.go`). Onboarding YAML engine only after W-001 has shipped — keep YAML as the content source, switch the runtime to `workflowagent`.
-- **Why next:** the v2 bump is mechanical; these three are why v2 exists for Kodama, and they should land before more Phase 5/6 conversation length and before the guardrail monitor becomes another graph/thinker.
+  2. Set interviewer/friend `LlmAgent` modes and `IsolationScope` so donor-interview history cannot leak into a listener prompt via adk session replay; memorizer as `Task`/`SingleTurn`.
+  3. Rewriting onboarding / memorizer as an adk-go workflow graph. Memorizer ingest first (`backend/internal/app/pipeline/pipeline.go`). Onboarding YAML engine only after W-001 has shipped — keep YAML as the content source, switch the runtime to `workflowagent`.
+- **Why next:** the v2 bump is mechanical; these three are why v2 exists for Kodama, and they should land before more Phase 5/6 conversation length and before the guardrail monitor becomes another graph/backthought.
 - **Key files (today, to be changed when this workstream starts):**
-  - `backend/internal/harness/history_trim.go` &mdash; drop-oldest `BeforeModelCallback`.
-  - `backend/internal/harness/session.go` &mdash; interviewer / friend / maintainer `llmagent.New` + runners.
-  - `backend/internal/app/pipeline/pipeline.go` &mdash; post-session maintainer.
-  - `kodama/onboarding/` + `backend/internal/onboarding/` &mdash; custom graph to wrap, not dual-write until W-001 ships.
+  - `backend/internal/harness/history_trim.go` — drop-oldest `BeforeModelCallback`.
+  - `backend/internal/harness/session.go` — interviewer / friend / memorizer `llmagent.New` + runners.
+  - `backend/internal/app/pipeline/pipeline.go` — memorizer ingest.
+  - `kodama/onboarding/` + `backend/internal/onboarding/` — custom graph to wrap, not dual-write until W-001 ships.
 - **Explicitly deferred from the v2.2.0 bump itself:** native OpenAI provider, HITL tool confirmation.
+
+### W-003 — Backthought runtime and the thought blackboard
+
+- **Roadmap phases:** New Phase 4.6. The runtime the guardrail monitor (Phase 4) and `topics` (Phase 7) will consume. First and only consumer in this workstream: `recall`.
+- **Status:** Not started. Sequenced after W-002 because W-002 item 3 decides whether a backthought is an ADK workflow graph.
+- **What:**
+  1. `thoughts` table keyed `(conversation_id, kind)` with `generation`, `based_on_turn_seq`, `expires_at`, `priority`, `body`, `status`.
+  2. `claimThoughtJob` — generalize `claimSessionForMemorizer`'s atomic-claim pattern.
+  3. `Backthought` interface (Kind, Trigger, Scope, Priority, Reserved, Freshness).
+  4. `thoughtContribution` read adapter into the existing `promptctx.Assembler`. Render is a cheap snapshot read; a missing or stale thought returns `""`.
+  5. Read-side staleness gate: drop when `current_seq - based_on_turn_seq > max_turn_lag` (OD-008).
+  6. Per-presence serialization of memorizer passes (today `MaxAckPending: 1` on `KODAMA_WIKI_MAINTAIN` serializes globally).
+  7. First consumer: `recall` — ranked wiki excerpts for the live turn, written asynchronously, never awaited by the fast path.
+- **Why this shape:** `Contribution.Render` must stay non-blocking (its own doc comment). Backthoughts are LLM-driven and take seconds, so they cannot be Contributions. They write a snapshot; the fast path only ever reads one. Full rules: [`docs/12-cognition.md`](12-cognition.md).
+- **Explicitly excluded:** the guardrail monitor (Phase 4, after this), `topics` (Phase 7), remaining memorizer passes (W-004).
+- **Open decisions:** OD-008 (`max_turn_lag` per kind), OD-009 (budget split once a third contribution exists).
+
+### W-004 — Memorizer: rename, passes, schema enforcement
+
+- **Roadmap phases:** Rename half lands with the 2026-08-13 doc sweep. Pass split and schema enforcement follow W-003 and feed Phase 6.
+- **Status:** Rename **landed** (this version). Pass split / enforcement **not started**.
+- **Landed:**
+  - `provider.ProfileSettings.Thinker` → `Memorizer`, JSON key `memorizer`, old `thinker` key accepted on read (Go + donor app).
+  - Go identifiers: `maintainSession` → `memorizerIngest`, `runMaintainerConsumer` → `runMemorizerConsumer`, `runMaintenanceScanner` → `runMemorizerScanner`, `buildMaintainerTools` → `buildMemorizerTools`, `RunnerForMaintainer` → `RunnerForMemorizer`, `claimSessionForMaintenance` → `claimSessionForMemorizer`.
+  - Docs: `12-cognition.md`; truth-up of `00`/`02`/`03`/`04`/`05`/`06`/`08`/`10`; Drive roadmap v1.6.
+- **Still to do (after W-003):**
+  1. Split `ingest` from unimplemented `lint` (and later `synthesize` / `exemplars`).
+  2. Enforce `SCHEMA.md` rather than only prompting it: create and maintain `wiki/open-questions.md`, validate page frontmatter (`status` / `sources` / `refs`), populate `wiki/listeners/<uuid>.md`.
+- **Not in this workstream:** renaming `wiki.maintain.session` / `KODAMA_WIKI_MAINTAIN` / `sessions.maintained_at` / `pipeline.maintain_*` (see Terminology).
+
+### W-005 — L1 questionnaire (form path + Persona Spec)
+
+- **Roadmap phases:** Finishes Phase 5's L1 sitting: donor can complete HEXACO → PVQ+MFQ → CRT+NFC+ECR on a form without a voice session, and the interviewer can administer the actual next item when a session is up.
+- **Status:** Landed (2026-08-17).
+- **What:** Donor-token REST over the existing onboarding engine; status screen + one-item Likert/open form in the donor app; voice contribution injects one unanswered item; `ScoreL1` writes mechanical scores to `wiki/voice/persona-spec.md` (Albert golden for ranks / ECR style / CRT classifier). Voice and form both `RecordAnswer` the same SQLite row.
+- **Out of scope (already deferred elsewhere):** L2 guided interview (Phase 6), S0 contacts, Flutter web / QR / auth, licensed HEXACO/PVQ item-text swap, qualitative Albert prose generation.
+- **Key files:**
+  - `backend/internal/onboarding/` — `GetResponses`, Likert/item validation, auto-`CompleteNode`, `Status` / `CurrentForm`, `ScoreL1`, persona-spec wiki write.
+  - `backend/internal/app/api/onboarding_api.go` — `GET/POST /v1/presences/{slug}/onboarding*`.
+  - `backend/internal/harness/context_contributions.go` + `prompts/interviewer.md` — next-item injection.
+  - `apps/donor/lib/service/onboarding_service.dart` + `screen/onboarding/` — status + form UI.
+  - `docs/api/openapi.yaml`, `docs/api/datachannel.md`.
 
 ---
 
 ## Deferred / designed-not-built
 
-Design intent for each of these is captured in the onboarding-graph plan; none are implemented yet. Listed here so they aren't lost between sessions:
+Design intent for each of these is captured in the onboarding-graph plan or in `docs/12-cognition.md`; none of the rows below are implemented yet. Listed here so they aren't lost between sessions:
 
 | Item | Depends on | Notes |
 |------|------------|-------|
-| Mobile questionnaire UI + status screen | W-001 engine + schema; live `onboarding.progress` feed (landed) | Reuses `packages/aenima_brand`; voice stays live alongside the form via the same `onboarding_answer` tool. Status screen consumes `onboarding.progress` (today only the activity log does). Product Roadmap Phase 5. |
-| Flutter web target for the donor app | &mdash; | `flutter create --platforms web .`; gate mDNS discovery (`nsd` has no web impl) behind `kIsWeb`. |
-| Routing + deep links (`go_router`, `app_links`) | Flutter web target | No router exists today &mdash; only imperative `Navigator.push`. |
+| Flutter web target for the donor app | — | `flutter create --platforms web .`; gate mDNS discovery (`nsd` has no web impl) behind `kIsWeb`. |
+| Routing + deep links (`go_router`, `app_links`) | Flutter web target | No router exists today — only imperative `Navigator.push`. |
 | QR handoff + device-pairing auth | Routing + deep links | Retires the static `auth.donor_token`/`listener_token` in `config/base.yaml`; new `accounts`/`devices`/`device_tokens` tables; `POST /v1/handoff` mints a short-lived signed token. |
 | L2 interview flow as a guided voice conversation | W-001 | The 50-question bank lands as reference/data now; sequencing them as an actual guided flow (relational/letters/projection last, per the Wisdom Protocol's own rapport ordering) is Phase 6. |
-| Guardrail monitor v1 (L0) | Context assembler (W-001) + Phase 4.5 | Severity state + decay, sync safety hook, S0 escalation path, flag-event log. Roadmap Phase 4, second half; sequenced after W-002. |
+| Guardrail monitor v1 (L0) | W-001 assembler + W-002 + **W-003** | Severity state + decay, sync safety hook, S0 escalation path, flag-event log. The first backthought with a control interface. Roadmap Phase 4, after 4.6. |
+| `topics` backthought (listener thought preparation) | W-003 + Phase 2 recency/importance tags | Roadmap Phase 7. Writes thought records; fast path never waits. |
 | Readiness signal gating listener conversations | L2 interview flow | Roadmap Phase 6. |
 | Framework compaction instead of drop-oldest history trim | adk-go v2.2.0 bump (landed) | W-002 item 1; `history_trim.go` is the current backstop. |
 | Interviewer/friend agent modes + isolation scopes | adk-go v2.2.0 bump (landed) | W-002 item 2. |
-| Maintainer pipeline as an ADK workflow graph | adk-go v2.2.0 bump (landed) | W-002 item 3a; feeds Phase 6 slow thinker. |
+| Memorizer ingest as an ADK workflow graph | adk-go v2.2.0 bump (landed) | W-002 item 3a; feeds W-004 / Phase 6. |
 | Onboarding engine as an ADK workflow graph | W-001 shipped | W-002 item 3b; keep YAML as content source. |
+| NATS/column rename (`wiki.maintain.*`, `maintained_at`, `maintain_*` config) | none (no functional gain) | Stream + column migration against live GCP-dev data. Leave until a dedicated ops window. |
+| Connecting local Elias starter and GCP-dev runtime presences (Arnold) | product | Two bootstrap paths today (`wiki.bootstrap` vs `POST /v1/presences`). See `06-mvp-scope.md`. |
 
 ---
 

@@ -253,7 +253,7 @@ func (vs *VoiceSession) sessionContext() tools.SessionContext {
 	if vs.deps.Handler == nil {
 		return tools.SessionContext{PresenceID: vs.presenceID, ListenerID: vs.listenerID, SessionID: vs.sessionID, PresenceSlug: vs.deps.PresenceSlug}
 	}
-	sc := vs.sessionContext()
+	sc := vs.deps.Handler.BuildSessionContext(vs.presenceID, vs.listenerID, vs.sessionID)
 	sc.PresenceSlug = vs.deps.PresenceSlug
 	return sc
 }

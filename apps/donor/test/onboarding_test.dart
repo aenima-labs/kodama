@@ -1,0 +1,183 @@
+import 'dart:convert';
+
+import 'package:aenima_brand/aenima_brand.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+import 'package:kodama_donor/screen/onboarding/onboarding_status_screen.dart';
+import 'package:kodama_donor/screen/onboarding/questionnaire_form_screen.dart';
+import 'package:kodama_donor/service/onboarding_service.dart';
+
+const _statusFixture = {
+  'complete': false,
+  'section': 'questionnaire',
+  'node_id': 'hexaco_form',
+  'goal': 'Work through the statements at the donor\'s pace.',
+  'graph_version': 1,
+  'tasks': [
+    {
+      'id': 'ask_preferred_name',
+      'section': 'introduction',
+      'type': 'ask',
+      'goal': 'Ask what the donor would like to be called.',
+      'state': 'done',
+    },
+    {
+      'id': 'hexaco_intro',
+      'section': 'questionnaire',
+      'type': 'say',
+      'goal': 'Introduce the first sitting.',
+      'state': 'done',
+      'skippable': true,
+    },
+    {
+      'id': 'hexaco_form',
+      'section': 'questionnaire',
+      'type': 'form',
+      'state': 'active',
+      'bank': 'instrument',
+      'ref': 'hexaco-pi-r',
+      'answered': 12,
+      'total': 100,
+    },
+    {
+      'id': 'pvq_form',
+      'section': 'questionnaire',
+      'type': 'form',
+      'state': 'locked',
+      'bank': 'instrument',
+      'ref': 'pvq-rr',
+      'answered': 0,
+      'total': 57,
+    },
+    {
+      'id': 'mfq_form',
+      'section': 'questionnaire',
+      'type': 'form',
+      'state': 'locked',
+      'bank': 'instrument',
+      'ref': 'mfq-30',
+      'answered': 0,
+      'total': 32,
+    },
+  ],
+  'form': {
+    'bank': 'instrument',
+    'ref': 'hexaco-pi-r',
+    'node_id': 'hexaco_form',
+    'answered': 12,
+    'total': 100,
+  },
+};
+
+const _formFixture = {
+  'bank': 'instrument',
+  'ref': 'hexaco-pi-r',
+  'name': 'Session 1',
+  'items': [
+    {'id': '1', 'text': 'I enjoy being around other people.'},
+  ],
+  'scale': {
+    'min': 1,
+    'max': 5,
+    'labels': ['strongly disagree', 'strongly agree'],
+  },
+  'answered': 0,
+  'total': 1,
+};
+
+OnboardingService _service(http.Client client) => OnboardingService(
+      baseUrl: 'http://test',
+      bearerToken: 'tok',
+      presenceSlug: 'donor-elias',
+      httpClient: client,
+    );
+
+Widget _wrap(Widget child) => MaterialApp(
+      theme: AenimaTheme.dark,
+      home: child,
+    );
+
+void main() {
+  group('OnboardingStatus.fromJson', () {
+    test('parses the reviewable task list fixture', () {
+      final status = OnboardingStatus.fromJson(_statusFixture);
+      expect(status.complete, isFalse);
+      expect(status.section, 'questionnaire');
+      expect(status.nodeId, 'hexaco_form');
+      expect(status.tasks, hasLength(5));
+      final hexaco = status.tasks.firstWhere((t) => t.ref == 'hexaco-pi-r');
+      expect(hexaco.state, 'active');
+      expect(hexaco.answered, 12);
+      expect(hexaco.total, 100);
+      expect(status.form?.ref, 'hexaco-pi-r');
+      final mfq = status.tasks.firstWhere((t) => t.ref == 'mfq-30');
+      expect(mfq.goal, isEmpty);
+    });
+  });
+
+  group('OnboardingStatusScreen', () {
+    testWidgets('renders sessions from the status fixture', (tester) async {
+      final client = MockClient((request) async {
+        expect(request.headers['Authorization'], 'Bearer tok');
+        expect(request.url.path, '/v1/presences/donor-elias/onboarding');
+        return http.Response(jsonEncode(_statusFixture), 200);
+      });
+
+      await tester.pumpWidget(_wrap(
+        OnboardingStatusScreen(service: _service(client)),
+      ));
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.text('Self-portrait'), findsOneWidget);
+      expect(find.text('Self-portrait sessions'), findsOneWidget);
+      expect(find.text('Session 1 · traits'), findsOneWidget);
+      expect(find.text('12 of 100'), findsOneWidget);
+      expect(find.text('Session 2 · more questions'), findsOneWidget);
+      expect(find.text('personality test'), findsNothing);
+      expect(find.textContaining('moral'), findsNothing);
+    });
+  });
+
+  group('QuestionnaireFormScreen', () {
+    testWidgets('Likert tap POSTs bank/ref/item_id/response', (tester) async {
+      Map<String, dynamic>? posted;
+      final client = MockClient((request) async {
+        if (request.method == 'GET' &&
+            request.url.path.endsWith('/onboarding/form')) {
+          return http.Response(jsonEncode(_formFixture), 200);
+        }
+        if (request.method == 'POST' &&
+            request.url.path.endsWith('/onboarding/answer')) {
+          posted = jsonDecode(request.body) as Map<String, dynamic>;
+          return http.Response(
+            jsonEncode({'recorded': true, 'complete': true}),
+            200,
+          );
+        }
+        return http.Response('unexpected ${request.method} ${request.url}', 404);
+      });
+
+      await tester.pumpWidget(_wrap(
+        QuestionnaireFormScreen(service: _service(client)),
+      ));
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.text('I enjoy being around other people.'), findsOneWidget);
+      await tester.tap(find.text('3'));
+      await tester.pump();
+      await tester.pump();
+
+      expect(posted, {
+        'bank': 'instrument',
+        'ref': 'hexaco-pi-r',
+        'item_id': '1',
+        'response': '3',
+      });
+    });
+  });
+}

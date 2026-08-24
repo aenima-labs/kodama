@@ -93,22 +93,102 @@ components:
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
 
-    # ---- Questionnaire ----
-    Question:
+    # ---- Onboarding (L1 self-portrait) ----
+    OnboardingTask:
       type: object
       properties:
-        question_id: { type: string }
-        text:        { type: string }
-        answered:    { type: boolean }
+        id: { type: string }
+        section: { type: string }
+        type: { type: string, enum: [say, ask, form, checkpoint] }
+        goal: { type: string }
+        state:
+          type: string
+          enum: [locked, pending, active, skippable, done]
+        skippable: { type: boolean }
+        on_request: { type: boolean }
+        bank: { type: string }
+        ref: { type: string }
+        answered: { type: integer }
+        total: { type: integer }
 
-    Questionnaire:
+    OnboardingFormProgress:
       type: object
       properties:
-        questionnaire_id: { type: string }
-        title:            { type: string }
-        questions:
+        bank: { type: string }
+        ref: { type: string }
+        node_id: { type: string }
+        answered: { type: integer }
+        total: { type: integer }
+        needs_skip: { type: string }
+
+    OnboardingStatus:
+      type: object
+      properties:
+        complete: { type: boolean }
+        section: { type: string }
+        node_id: { type: string }
+        goal: { type: string }
+        graph_version: { type: integer }
+        tasks:
           type: array
-          items: { $ref: "#/components/schemas/Question" }
+          items: { $ref: "#/components/schemas/OnboardingTask" }
+        form: { $ref: "#/components/schemas/OnboardingFormProgress" }
+
+    OnboardingFormScale:
+      type: object
+      properties:
+        min: { type: integer }
+        max: { type: integer }
+        labels:
+          type: array
+          items: { type: string }
+        format: { type: string }
+
+    OnboardingFormItem:
+      type: object
+      description: Client-facing item. Facet/foundation/reverse_scored/catch_item stay off the wire.
+      properties:
+        id: { type: string }
+        text: { type: string }
+        response: { type: string }
+
+    OnboardingFormPart:
+      type: object
+      properties:
+        id: { type: string }
+        instruction: { type: string }
+        scale: { $ref: "#/components/schemas/OnboardingFormScale" }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/OnboardingFormItem" }
+
+    OnboardingForm:
+      type: object
+      properties:
+        bank: { type: string }
+        ref: { type: string }
+        name: { type: string }
+        response_type: { type: string }
+        scale: { $ref: "#/components/schemas/OnboardingFormScale" }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/OnboardingFormItem" }
+        parts:
+          type: array
+          items: { $ref: "#/components/schemas/OnboardingFormPart" }
+        answered: { type: integer }
+        total: { type: integer }
+        needs_skip: { type: string }
+        node_id: { type: string }
+
+    OnboardingAnswerBody:
+      type: object
+      required: [ref, item_id, response]
+      properties:
+        bank: { type: string, default: instrument }
+        ref: { type: string }
+        item_id: { type: string }
+        response: { type: string }
 
     # ---- Coverage ----
     TopicCoverage:
@@ -303,16 +383,69 @@ paths:
                 properties:
                   job_id: { $ref: "#/components/schemas/UUID" }
 
-  /donation/questionnaires/{presence_id}:
+  /presences/{slug}/onboarding:
     get:
-      summary: List questionnaires for a presence
+      summary: Self-portrait task list and frontier
+      description: |
+        Reviewable onboarding status for a presence. Works with no live
+        voice session. Donor bearer token required (`auth.donor_token`).
+        Client-facing copy is a self-portrait, never a personality test;
+        MFQ items are ordinary statements (foundation names stay internal).
       security:
         - BearerAuth: []
       parameters:
         - in: path
-          name: presence_id
+          name: slug
           required: true
-          schema: { type: string, format: uuid }
+          schema: { type: string }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OnboardingStatus" }
+
+  /presences/{slug}/onboarding/form:
+    get:
+      summary: Current (or specified) instrument for the form UI
+      description: |
+        Returns instruction, scale, and items without scoring metadata.
+        `?ref=` selects an instrument; omit it for the frontier form (or
+        the form immediately after a skippable session intro).
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: slug
+          required: true
+          schema: { type: string }
+        - in: query
+          name: ref
+          schema: { type: string }
+          description: Instrument id (e.g. hexaco-pi-r)
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OnboardingForm" }
+
+  /presences/{slug}/onboarding/answer:
+    post:
+      summary: Record one self-portrait answer
+      description: |
+        Upserts `questionnaire_responses` via the shared onboarding engine
+        (`source=form`). Voice `onboarding_answer` writes the same row.
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: slug
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OnboardingAnswerBody" }
       responses:
         "200":
           content:
@@ -320,32 +453,30 @@ paths:
               schema:
                 type: object
                 properties:
-                  questionnaires:
-                    type: array
-                    items: { $ref: "#/components/schemas/Questionnaire" }
+                  recorded: { type: boolean }
+                  complete: { type: boolean }
+                  next_item_id: { type: string }
+                  status: { $ref: "#/components/schemas/OnboardingStatus" }
 
-  /donation/questionnaires/{presence_id}/answer:
+  /presences/{slug}/onboarding/skip:
     post:
-      summary: Submit one questionnaire answer
+      summary: Skip a skippable intro node
       security:
         - BearerAuth: []
       parameters:
         - in: path
-          name: presence_id
+          name: slug
           required: true
-          schema: { type: string, format: uuid }
+          schema: { type: string }
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [questionnaire_id, question_id]
+              required: [node_id]
               properties:
-                questionnaire_id: { type: string }
-                question_id:      { type: string }
-                answer_text:      { type: string }
-                voice_memo_id:    { $ref: "#/components/schemas/UUID" }
+                node_id: { type: string }
       responses:
         "200":
           content:
@@ -353,7 +484,33 @@ paths:
               schema:
                 type: object
                 properties:
-                  ok: { type: boolean }
+                  skipped: { type: boolean }
+                  node_id: { type: string }
+                  next_node_id: { type: string }
+                  status: { $ref: "#/components/schemas/OnboardingStatus" }
+
+  /presences/{slug}/onboarding/persona-spec:
+    get:
+      summary: Latest mechanical L1 scores
+      description: |
+        404 until at least one instrument is complete. Scores are also
+        written to `wiki/voice/persona-spec.md` when an instrument finishes.
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: slug
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        "404":
+          description: No completed instruments yet
 
   # ----------------------------------------------------------------
   # CONSENT

@@ -28,6 +28,11 @@ type SessionContext struct {
 	// onboarding tools (see onboarding.go) to attribute recorded facts and
 	// responses to the session that produced them.
 	SessionID string
+	// PresenceSlug is the donor profile slug (wiki folder name). Empty in
+	// tests that don't wire a real wiki.
+	PresenceSlug string
+	// WikiRoot is the wiki volume root used to persist persona-spec.md.
+	WikiRoot string
 	Embedder  interface {
 		EmbedText(ctx context.Context, text string) ([]float32, error)
 	}

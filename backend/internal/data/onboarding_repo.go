@@ -258,3 +258,24 @@ func (r *OnboardingResponseRepo) CountResponses(ctx context.Context, presenceID,
 	}
 	return count, nil
 }
+
+func (r *OnboardingResponseRepo) GetResponses(ctx context.Context, presenceID, instrumentID string) (map[string]string, error) {
+	rows, err := r.d.Query(ctx,
+		`SELECT item_id, response FROM questionnaire_responses WHERE presence_id = ? AND instrument_id = ?`,
+		presenceID, instrumentID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("get questionnaire responses: %w", err)
+	}
+	defer rows.Close()
+
+	out := map[string]string{}
+	for rows.Next() {
+		var itemID, response string
+		if err := rows.Scan(&itemID, &response); err != nil {
+			return nil, fmt.Errorf("scan questionnaire response: %w", err)
+		}
+		out[itemID] = response
+	}
+	return out, rows.Err()
+}
