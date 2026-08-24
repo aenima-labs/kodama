@@ -132,6 +132,17 @@ class PresenceDrive {
           mutation: 0.55,
           warmth: 1.0,
         );
+      // Interrupted is a held breath: almost as still as dormant, but a
+      // little more present so the formation is still there under the scrim.
+      case SessionMood.interrupted:
+        return const PresenceDrive(
+          presence: 0.22,
+          energy: 0.04,
+          flow: 0.0,
+          turbulence: 0.02,
+          mutation: 0.03,
+          warmth: 0.05,
+        );
       case SessionMood.error:
         return const PresenceDrive(
           presence: 0.95,

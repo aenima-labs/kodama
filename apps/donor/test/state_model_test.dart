@@ -18,6 +18,7 @@ void main() {
         DonorState.deciding,
         DonorState.heardButSilent,
         DonorState.speaking,
+        DonorState.interrupted,
         DonorState.error,
       };
       expect(DonorState.values.toSet(), equals(expected));
@@ -32,6 +33,7 @@ void main() {
       expect(s.agentJoined, isFalse);
       expect(s.audioPacketsReceived, 0);
       expect(s.activityLog, isEmpty);
+      expect(s.onboardingProgress, isNull);
     });
 
     test('copyWith preserves unchanged fields', () {
@@ -65,6 +67,12 @@ void main() {
       const original = DonorSessionState(audioPacketsReceived: 2);
       final updated = original.copyWith(audioPacketsReceived: 3);
       expect(updated.audioPacketsReceived, 3);
+    });
+
+    test('copyWith preserves interrupted', () {
+      const original = DonorSessionState(donorState: DonorState.interrupted);
+      final updated = original.copyWith(audioPacketsReceived: 1);
+      expect(updated.donorState, DonorState.interrupted);
     });
 
     test('activityLog is preserved across copyWith', () {
@@ -221,6 +229,27 @@ void main() {
       expect(formatOnboardingProgressLog(decoded), 'Onboarding — complete');
     });
 
+    test('onboarding.progress form chip includes answered/total/ref', () {
+      final msg = jsonEncode({
+        'type': 'onboarding.progress',
+        'complete': false,
+        'section': 'questionnaire',
+        'node_id': 'hexaco_form',
+        'goal': 'Work through the statements.',
+        'ref': 'hexaco-pi-r',
+        'answered': 12,
+        'total': 100,
+      });
+      final decoded = jsonDecode(msg) as Map<String, dynamic>;
+      expect(decoded['answered'], 12);
+      expect(decoded['total'], 100);
+      expect(decoded['ref'], 'hexaco-pi-r');
+      expect(
+        formatOnboardingProgressLog(decoded),
+        'Onboarding — questionnaire / hexaco_form · hexaco-pi-r · 12/100',
+      );
+    });
+
     test('reveal.transcript_clip message has correct shape', () {
       final msg = jsonEncode({
         'type': 'reveal.transcript_clip',
@@ -232,6 +261,37 @@ void main() {
       expect(decoded['type'], 'reveal.transcript_clip');
       expect(decoded['path'], isA<String>());
       expect(decoded['caption'], isA<String>());
+    });
+  });
+
+  group('shouldIgnoreDataMessage', () {
+    test('ignores kodama.session topic regardless of type', () {
+      expect(
+        shouldIgnoreDataMessage(topic: 'kodama.session', type: 'turn.completed'),
+        isTrue,
+      );
+      expect(
+        shouldIgnoreDataMessage(topic: 'kodama.session', type: 'transcript'),
+        isTrue,
+      );
+    });
+
+    test('ignores eval event types on any topic', () {
+      for (final type in [
+        'session.ready',
+        'turn.started',
+        'tool.called',
+        'turn.completed',
+        'turn.failed',
+      ]) {
+        expect(shouldIgnoreDataMessage(type: type), isTrue, reason: type);
+      }
+    });
+
+    test('does not ignore voice-client message types', () {
+      expect(shouldIgnoreDataMessage(type: 'transcript'), isFalse);
+      expect(shouldIgnoreDataMessage(type: 'agent.state'), isFalse);
+      expect(shouldIgnoreDataMessage(type: 'session.pause'), isFalse);
     });
   });
 }

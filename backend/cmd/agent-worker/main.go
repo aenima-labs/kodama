@@ -193,7 +193,7 @@ func startVoiceSession(
 
 	audioCh := make(chan []byte, 8)
 	textCh := make(chan string, 8)
-	cb, as := kodamalivekit.NewAgentCallback(audioCh, textCh, vadCfg)
+	cb, as := kodamalivekit.NewAgentCallback(audioCh, textCh, vadCfg, nil)
 
 	// speechStartCh carries a (coalesced, capacity-1) signal every time the
 	// VAD detects the user has resumed speaking — used by the harness to
@@ -254,6 +254,7 @@ func startVoiceSession(
 			AudioMuteFor:      audioMuteFor,
 			SpeechStartCh:     speechStartCh,
 			BargeInCh:         bargeInCh,
+			PresenceSlug:      payload.PresenceSlug,
 		},
 	)
 	vs.SetTextMode(payload.TextMode)

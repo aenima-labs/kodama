@@ -66,6 +66,10 @@ type VoiceSessionDeps struct {
 	JS        jetstream.JetStream
 	AudioMute func(bool) // called with true while agent is speaking, false when done
 
+	// PresenceSlug is the donor profile slug, used to write
+	// wiki/voice/persona-spec.md when an L1 instrument completes via voice.
+	PresenceSlug string
+
 	// AudioMuteFor, if set, mutes capture immediately and auto-unmutes after
 	// the given duration (see AudioSession.MuteFor). Used instead of
 	// AudioMute(false) so the VAD stays muted for the client's actual TTS
@@ -92,6 +96,11 @@ type VoiceSessionDeps struct {
 	// TextCh, if set, receives user text turns from the LiveKit data channel
 	// (topic user.text). Used by eval / text-mode sessions to bypass STT.
 	TextCh <-chan string
+
+	// ControlCh, if set, receives true on session.pause and false on
+	// session.resume (incoming call / app background). A nil channel is
+	// ignored by the Run select (never fires).
+	ControlCh <-chan bool
 }
 
 // ttsPlaybackMargin is added on top of the computed WAV playback duration
@@ -154,6 +163,11 @@ type VoiceSession struct {
 	// ONBOARDING STATE injections say "already delivered" instead of
 	// re-stating the goal (which made the AI-disclosure repeat every turn).
 	onboardingSpokenNodeID string
+
+	// paused is set while the client has sent session.pause (phone call /
+	// background). Run drops audio frames, skips idle nudges, and does not
+	// force pending turns until session.resume.
+	paused atomic.Bool
 }
 
 // runnerForRole returns a snapshot of the runner resolved for this session's
@@ -235,8 +249,48 @@ func NewVoiceSession(sessionID, presenceID, listenerID, role string, deps VoiceS
 	}
 }
 
+func (vs *VoiceSession) sessionContext() tools.SessionContext {
+	if vs.deps.Handler == nil {
+		return tools.SessionContext{PresenceID: vs.presenceID, ListenerID: vs.listenerID, SessionID: vs.sessionID, PresenceSlug: vs.deps.PresenceSlug}
+	}
+	sc := vs.sessionContext()
+	sc.PresenceSlug = vs.deps.PresenceSlug
+	return sc
+}
+
 // SetTextMode enables text-only session behaviour (no speak-first / idle nudge / TTS).
 func (vs *VoiceSession) SetTextMode(on bool) { vs.textMode = on }
+
+// SetPaused freezes (true) or thaws (false) the Run loop: mute VAD, drop
+// incoming audio, skip idle nudges. Safe to call from LiveKit callbacks.
+func (vs *VoiceSession) SetPaused(pause bool) {
+	if vs == nil {
+		return
+	}
+	was := vs.paused.Swap(pause)
+	if was == pause {
+		return
+	}
+	if pause {
+		slog.Info("session paused", "session", vs.sessionID)
+		if vs.deps.AudioMute != nil {
+			vs.deps.AudioMute(true)
+		}
+		return
+	}
+	slog.Info("session resumed", "session", vs.sessionID)
+	if vs.deps.AudioMute != nil {
+		vs.deps.AudioMute(false)
+	}
+}
+
+// IsPaused reports whether [SetPaused](true) is currently in effect.
+func (vs *VoiceSession) IsPaused() bool {
+	if vs == nil {
+		return false
+	}
+	return vs.paused.Load()
+}
 
 // Run blocks until the session ends or ctx is cancelled.
 // For listener sessions it also publishes a wiki.maintain.session message on exit.
@@ -258,7 +312,7 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 	// Build the session-start continuity brief once, before speaking. This
 	// is a handful of fast local DB/file reads (no LLM call), so it adds
 	// negligible latency ahead of the opening greeting.
-	sc := vs.deps.Handler.BuildSessionContext(vs.presenceID, vs.listenerID, vs.sessionID)
+	sc := vs.sessionContext()
 	donorName, err := vs.deps.Handler.PresenceDisplayName(ctx, vs.presenceID)
 	if err != nil {
 		slog.Warn("failed to resolve donor display name for brief", "err", err)
@@ -320,7 +374,31 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 			vs.maybePublishMaintainJob(context.Background())
 			return nil
 
+		case pause, ok := <-vs.deps.ControlCh:
+			if !ok {
+				continue
+			}
+			vs.SetPaused(pause)
+			if pause {
+				if !idleTimer.Stop() {
+					select {
+					case <-idleTimer.C:
+					default:
+					}
+				}
+			} else if !vs.textMode {
+				idleTimer.Reset(idleNudgeInterval)
+				nudgeCount = 0
+				vs.publishAgentState("listening")
+			} else {
+				nudgeCount = 0
+				vs.publishAgentState("listening")
+			}
+
 		case <-pendingTicker.C:
+			if vs.IsPaused() {
+				continue
+			}
 			if vs.pendingSince.IsZero() || time.Since(vs.pendingSince) <= maxPendingTurnWait {
 				continue
 			}
@@ -353,6 +431,10 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 			if vs.textMode {
 				continue
 			}
+			if vs.IsPaused() {
+				idleTimer.Reset(idleNudgeInterval)
+				continue
+			}
 			if vs.role == "donor" && nudgeCount < maxNudges {
 				nudgeCount++
 				slog.Info("idle nudge", "session", vs.sessionID, "nudge", nudgeCount)
@@ -366,6 +448,9 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 			if !ok {
 				vs.maybePublishMaintainJob(context.Background())
 				return nil
+			}
+			if vs.IsPaused() {
+				continue
 			}
 			text = strings.TrimSpace(text)
 			if text == "" {
@@ -384,6 +469,9 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 			}
 			if vs.textMode {
 				// Ignore mic audio during text-mode eval sessions.
+				continue
+			}
+			if vs.IsPaused() {
 				continue
 			}
 			if !idleTimer.Stop() {
@@ -449,7 +537,7 @@ func (vs *VoiceSession) runSyntheticTurn(ctx context.Context, prov *provenance.S
 	defer vs.publishAgentState("listening")
 	vs.publishAgentState("thinking")
 
-	sc := vs.deps.Handler.BuildSessionContext(vs.presenceID, vs.listenerID, vs.sessionID)
+	sc := vs.sessionContext()
 	runCtx, cancelRun := context.WithTimeout(ctx, runnerTimeout)
 	agentCtx := tools.WithSessionContext(runCtx, sc)
 	userContent := genai.NewContentFromText(syntheticInput, genai.RoleUser)
@@ -680,7 +768,7 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 	vs.publishTranscript("user", turnText)
 	vs.publishTurnStarted(turnID, turnText)
 
-	sc := vs.deps.Handler.BuildSessionContext(vs.presenceID, vs.listenerID, vs.sessionID)
+	sc := vs.sessionContext()
 
 	promptText := turnText
 	if vs.role == "donor" {
@@ -826,7 +914,6 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 	vs.publishMetrics(sttMs, out.LLTTTFTMs, out.LLMTotalMs, ttsMs, sendMs, totalMs)
 	return nil
 }
-
 
 // unmuteAfterPlayback re-enables VAD capture, but not immediately — it holds
 // the mute for the estimated client-side playback duration of audioOut (plus
@@ -1038,7 +1125,7 @@ Reply with exactly one word: "respond" if the speech is directed at you or is a 
 
 Transcription: `
 
-	sc := vs.deps.Handler.BuildSessionContext(vs.presenceID, vs.listenerID, vs.sessionID)
+	sc := vs.sessionContext()
 	classifyCtx, cancel := context.WithTimeout(ctx, 8*time.Second) // fast timeout
 	agentCtx := tools.WithSessionContext(classifyCtx, sc)
 	defer cancel()
@@ -1095,7 +1182,7 @@ Reply with exactly one word: "complete" if the speaker's turn is finished, or "c
 
 Transcript so far: `
 
-	sc := vs.deps.Handler.BuildSessionContext(vs.presenceID, vs.listenerID, vs.sessionID)
+	sc := vs.sessionContext()
 	classifyCtx, cancel := context.WithTimeout(ctx, 8*time.Second) // fast timeout
 	agentCtx := tools.WithSessionContext(classifyCtx, sc)
 	defer cancel()
@@ -1174,13 +1261,19 @@ func (vs *VoiceSession) publishOnboardingProgress(ctx context.Context, sc tools.
 		})
 		return
 	}
-	vs.publishJSON(map[string]any{
+	payload := map[string]any{
 		"type":     "onboarding.progress",
 		"complete": false,
 		"section":  fr.Section,
 		"node_id":  fr.Top.ID,
 		"goal":     fr.Top.Goal,
-	})
+	}
+	if form, formOK, err := sc.Onboarding.CurrentForm(ctx, vs.presenceID); err == nil && formOK {
+		payload["answered"] = form.Answered
+		payload["total"] = form.Total
+		payload["ref"] = form.Ref
+	}
+	vs.publishJSON(payload)
 }
 
 // publishTranscript sends the plain-text content of a turn to the client so
