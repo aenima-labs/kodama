@@ -1,7 +1,7 @@
 # Elias Karvonen — Wiki Schema
 
 This document is the convention guide for the Elias Karvonen wiki. The
-maintainer agent reads this file at the start of every maintenance pass,
+memorizer reads this file at the start of every ingest pass,
 before touching any page. It defines how content is filed, so filing stays
 consistent across sessions instead of drifting session to session.
 
@@ -20,7 +20,7 @@ https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f.)
 
 - **`raw/`** — immutable. Session transcripts (`raw/transcripts/session-<id>.md`)
   and uploaded media. Never edit or delete a file here once written.
-- **`wiki/`** — the maintainer's output: markdown pages, cross-referenced,
+- **`wiki/`** — the memorizer's output: markdown pages, cross-referenced,
   kept current. This is what Kodama reads from at conversation time and what
   the session-start brief reads first.
 - **`SCHEMA.md`** (this file) — the convention layer, updated when a filing

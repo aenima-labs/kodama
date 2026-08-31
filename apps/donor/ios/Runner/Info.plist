@@ -40,9 +40,24 @@
 		<key>NSMicrophoneUsageDescription</key>
 		<string>Kodama needs microphone access to record your voice during donation sessions.</string>
 		<key>NSCameraUsageDescription</key>
-		<string>Kodama needs camera access so you can take a photo to attach to your story.</string>
+		<string>Kodama needs camera access to scan a browser sign-in code and to attach a photo to your story.</string>
 		<key>NSPhotoLibraryUsageDescription</key>
 		<string>Kodama needs photo library access so you can attach a photo to your story.</string>
+		<key>FlutterDeepLinkingEnabled</key>
+		<true/>
+		<key>CFBundleURLTypes</key>
+		<array>
+			<dict>
+				<key>CFBundleTypeRole</key>
+				<string>Editor</string>
+				<key>CFBundleURLName</key>
+				<string>app.kodama.donor</string>
+				<key>CFBundleURLSchemes</key>
+				<array>
+					<string>kodama-donor</string>
+				</array>
+			</dict>
+		</array>
 		<key>UIBackgroundModes</key>
 		<array>
 			<string>audio</string>

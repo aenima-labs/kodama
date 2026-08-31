@@ -28,7 +28,7 @@ func loudFrame() []int16 {
 // exceeds the default InterruptThreshold (1800) by design, since barge-in
 // must tolerate louder-than-normal-speech echo. Tests exercising barge-in
 // explicitly opt in via barge-in-enabled helpers below.
-func newTestAudioSession(t *testing.T, ch chan<- []byte) *AudioSession {
+func newTestAudioSession(t *testing.T, ch chan<- audio.Utterance) *AudioSession {
 	t.Helper()
 	cfg := DefaultVADConfig()
 	cfg.StartFrames = 3
@@ -56,7 +56,7 @@ func veryLoudFrame() []int16 {
 // newBargeInTestAudioSession is like newTestAudioSession but leaves barge-in
 // detection enabled (using DefaultVADConfig's thresholds) for tests that
 // specifically exercise checkBargeIn.
-func newBargeInTestAudioSession(t *testing.T, ch chan<- []byte) *AudioSession {
+func newBargeInTestAudioSession(t *testing.T, ch chan<- audio.Utterance) *AudioSession {
 	t.Helper()
 	cfg := DefaultVADConfig()
 	cfg.StartFrames = 3
@@ -72,7 +72,7 @@ func newBargeInTestAudioSession(t *testing.T, ch chan<- []byte) *AudioSession {
 // produces an utterance.
 func TestVAD_NoSpeechInSilence(t *testing.T) {
 	t.Parallel()
-	ch := make(chan []byte, 10)
+	ch := make(chan audio.Utterance, 10)
 	a := newTestAudioSession(t, ch)
 
 	for i := 0; i < 100; i++ {
@@ -90,7 +90,7 @@ func TestVAD_NoSpeechInSilence(t *testing.T) {
 // enough voiced frames trigger speech start, then silence triggers end-of-turn.
 func TestVAD_SpeechThenSilenceProducesUtterance(t *testing.T) {
 	t.Parallel()
-	ch := make(chan []byte, 10)
+	ch := make(chan audio.Utterance, 10)
 	a := newTestAudioSession(t, ch)
 
 	// Prime with silence (pre-roll accumulation).
@@ -114,7 +114,8 @@ func TestVAD_SpeechThenSilenceProducesUtterance(t *testing.T) {
 	}
 
 	select {
-	case wav := <-ch:
+	case utt := <-ch:
+		wav := utt.WAV
 		if len(wav) < 44 {
 			t.Errorf("expected WAV with header (≥44 bytes), got %d bytes", len(wav))
 		}
@@ -131,7 +132,7 @@ func TestVAD_SpeechThenSilenceProducesUtterance(t *testing.T) {
 // overlay takes effect on the next 20ms frame without resetting the speech buffer.
 func TestVAD_UpdateVADAppliesOnNextFrame(t *testing.T) {
 	t.Parallel()
-	ch := make(chan []byte, 10)
+	ch := make(chan audio.Utterance, 10)
 	a := newTestAudioSession(t, ch)
 	a.cfg.EndSilenceFrames = 20
 
@@ -166,7 +167,7 @@ func TestVAD_UpdateVADAppliesOnNextFrame(t *testing.T) {
 // in-progress speech and drops subsequent frames.
 func TestVAD_MuteSuppressesCapture(t *testing.T) {
 	t.Parallel()
-	ch := make(chan []byte, 10)
+	ch := make(chan audio.Utterance, 10)
 	a := newTestAudioSession(t, ch)
 
 	// Start speaking.
@@ -195,7 +196,7 @@ func TestVAD_MuteSuppressesCapture(t *testing.T) {
 // capture and a subsequent speech segment is detected.
 func TestVAD_UnmuteResumesCapture(t *testing.T) {
 	t.Parallel()
-	ch := make(chan []byte, 10)
+	ch := make(chan audio.Utterance, 10)
 	a := newTestAudioSession(t, ch)
 
 	a.SetMuted(true)
@@ -217,7 +218,8 @@ func TestVAD_UnmuteResumesCapture(t *testing.T) {
 	}
 
 	select {
-	case wav := <-ch:
+	case utt := <-ch:
+		wav := utt.WAV
 		if string(wav[:4]) != "RIFF" {
 			t.Errorf("expected RIFF header after unmute, got %q", string(wav[:4]))
 		}
@@ -230,7 +232,7 @@ func TestVAD_UnmuteResumesCapture(t *testing.T) {
 // StartFrames voiced frames do not trigger speech detection.
 func TestVAD_InsufficientVoicedFramesNoTrigger(t *testing.T) {
 	t.Parallel()
-	ch := make(chan []byte, 10)
+	ch := make(chan audio.Utterance, 10)
 	a := newTestAudioSession(t, ch)
 
 	// StartFrames=3; only 2 loud frames, then back to silence.
@@ -253,7 +255,7 @@ func TestVAD_InsufficientVoicedFramesNoTrigger(t *testing.T) {
 // noise keeps `voiced` true and EndSilenceFrames never fires).
 func TestVAD_MaxUtteranceForceFlushes(t *testing.T) {
 	t.Parallel()
-	ch := make(chan []byte, 10)
+	ch := make(chan audio.Utterance, 10)
 	a := newTestAudioSession(t, ch)
 	a.cfg.MaxUtteranceFrames = 10
 
@@ -267,7 +269,8 @@ func TestVAD_MaxUtteranceForceFlushes(t *testing.T) {
 	}
 
 	select {
-	case wav := <-ch:
+	case utt := <-ch:
+		wav := utt.WAV
 		if string(wav[:4]) != "RIFF" {
 			t.Errorf("expected RIFF header, got %q", string(wav[:4]))
 		}
@@ -286,7 +289,7 @@ func TestVAD_MaxUtteranceForceFlushes(t *testing.T) {
 // sustained utterance.
 func TestVAD_MaxUtteranceDisabledWhenZero(t *testing.T) {
 	t.Parallel()
-	ch := make(chan []byte, 10)
+	ch := make(chan audio.Utterance, 10)
 	a := newTestAudioSession(t, ch)
 	a.cfg.MaxUtteranceFrames = 0
 
@@ -310,7 +313,7 @@ func TestVAD_MaxUtteranceDisabledWhenZero(t *testing.T) {
 // timer), and (c) lets the ensuing speech be captured normally afterward.
 func TestVAD_BargeInUnmutesAndFiresCallback(t *testing.T) {
 	t.Parallel()
-	ch := make(chan []byte, 10)
+	ch := make(chan audio.Utterance, 10)
 	a := newBargeInTestAudioSession(t, ch)
 
 	bargeInFires := 0
@@ -354,7 +357,8 @@ func TestVAD_BargeInUnmutesAndFiresCallback(t *testing.T) {
 		a.processFrame(silentFrame())
 	}
 	select {
-	case wav := <-ch:
+	case utt := <-ch:
+		wav := utt.WAV
 		if string(wav[:4]) != "RIFF" {
 			t.Errorf("expected RIFF header, got %q", string(wav[:4]))
 		}
@@ -372,7 +376,7 @@ func TestVAD_BargeInUnmutesAndFiresCallback(t *testing.T) {
 // InterruptThreshold to make the intent unambiguous.
 func TestVAD_OrdinaryLoudEchoDoesNotBargeIn(t *testing.T) {
 	t.Parallel()
-	ch := make(chan []byte, 10)
+	ch := make(chan audio.Utterance, 10)
 	a := newBargeInTestAudioSession(t, ch)
 	a.cfg.InterruptThreshold = 3000 // well above loudFrame()'s RMS (2000)
 
@@ -397,7 +401,7 @@ func TestVAD_OrdinaryLoudEchoDoesNotBargeIn(t *testing.T) {
 // the original plain-mute-suppresses-everything behavior intact.
 func TestVAD_BargeInDisabledWhenThresholdZero(t *testing.T) {
 	t.Parallel()
-	ch := make(chan []byte, 10)
+	ch := make(chan audio.Utterance, 10)
 	a := newTestAudioSession(t, ch) // InterruptThreshold/InterruptStartFrames == 0
 
 	fired := false
@@ -458,5 +462,82 @@ func TestRMSInt16(t *testing.T) {
 				t.Errorf("rmsInt16() = %f, want in (%f, %f)", got, tc.wantGT, tc.wantLT)
 			}
 		})
+	}
+}
+
+func TestVAD_ManualSilenceDoesNotFlush(t *testing.T) {
+	t.Parallel()
+	ch := make(chan audio.Utterance, 10)
+	a := newTestAudioSession(t, ch)
+	a.SetManual(true)
+
+	for i := 0; i < 100; i++ {
+		a.processFrame(loudFrame())
+	}
+	select {
+	case <-ch:
+		t.Fatal("expected no utterance in manual mode before Arm")
+	default:
+	}
+}
+
+func TestVAD_ManualArmCollectsWithoutEnergy(t *testing.T) {
+	t.Parallel()
+	ch := make(chan audio.Utterance, 10)
+	a := newTestAudioSession(t, ch)
+	a.SetManual(true)
+	a.Arm()
+
+	// Silence would never trip energy VAD start, but manual capture should keep it.
+	for i := 0; i < 20; i++ {
+		a.processFrame(silentFrame())
+	}
+	a.Disarm()
+
+	select {
+	case utt := <-ch:
+		if utt.Reason != "ptt_end" {
+			t.Errorf("reason = %q, want ptt_end", utt.Reason)
+		}
+		if string(utt.WAV[:4]) != "RIFF" {
+			t.Errorf("expected RIFF header, got %q", string(utt.WAV[:4]))
+		}
+	default:
+		t.Fatal("expected flush on Disarm")
+	}
+}
+
+func TestVAD_PTTIgnoredInAutoMode(t *testing.T) {
+	t.Parallel()
+	ch := make(chan audio.Utterance, 10)
+	a := newTestAudioSession(t, ch)
+	a.Arm() // no-op while auto
+	for i := 0; i < 20; i++ {
+		a.processFrame(silentFrame())
+	}
+	a.Disarm()
+	select {
+	case <-ch:
+		t.Fatal("PTT arm/disarm must be ignored in auto mode")
+	default:
+	}
+}
+
+func TestVAD_ManualArmWhileMutedFiresBargeIn(t *testing.T) {
+	t.Parallel()
+	ch := make(chan audio.Utterance, 10)
+	a := newBargeInTestAudioSession(t, ch)
+	a.SetManual(true)
+
+	fired := 0
+	a.OnBargeIn = func() { fired++ }
+
+	a.SetMuted(true)
+	a.Arm()
+	if fired != 1 {
+		t.Fatalf("expected OnBargeIn once, got %d", fired)
+	}
+	if a.muted {
+		t.Fatal("expected unmuted after manual Arm while muted")
 	}
 }

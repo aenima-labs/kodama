@@ -3,7 +3,9 @@
 // Two durable streams:
 //
 //	KODAMA_EMBEDDINGS    — fast, parallel, dedup'd; drives embed workers
-//	KODAMA_WIKI_MAINTAIN — slow, serial, durable; drives the wiki maintainer
+//	KODAMA_WIKI_MAINTAIN — slow, serial, durable; drives memorizer ingest
+//	                       (subject wiki.maintain.session; durable consumer
+//	                       name "maintainer" is historical and not renamed)
 //
 // Both workers call EnsureStreams on startup; the call is idempotent.
 package queue
@@ -27,10 +29,10 @@ const (
 	EmbedWikiConsumer  = "embed-wiki-page"
 	EmbedDLQSubject    = "embeddings.dlq"
 
-	// Wiki maintainer stream
+	// Wiki maintain stream (NATS names kept; the Go caller is memorizer ingest)
 	MaintainStream    = "KODAMA_WIKI_MAINTAIN"
 	MaintainSubject   = "wiki.maintain.session"
-	MaintainConsumer  = "maintainer"
+	MaintainConsumer  = "maintainer" // historical durable name; do not rename
 	MaintainDLQSubject = "wiki.maintain.dlq"
 )
 
@@ -116,10 +118,10 @@ func ensureMaintainStream(ctx context.Context, js jetstream.JetStream) error {
 		AckPolicy:     jetstream.AckExplicitPolicy,
 		AckWait:       5 * time.Minute,
 		MaxDeliver:    3,
-		MaxAckPending: 1, // serial: one maintainer job at a time
+		MaxAckPending: 1, // serial: one memorizer ingest job at a time globally
 	})
 	if err != nil {
-		return fmt.Errorf("create maintainer consumer: %w", err)
+		return fmt.Errorf("create wiki.maintain consumer: %w", err)
 	}
 	return nil
 }

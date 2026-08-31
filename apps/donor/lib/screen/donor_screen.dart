@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
-import 'dart:io';
 
 import 'wiki/wiki_hub_screen.dart';
 import 'profile_selector_screen.dart';
@@ -13,9 +12,11 @@ import '../service/activity_log.dart';
 import '../service/wiki_service.dart';
 import '../service/presence_service.dart';
 import '../service/backend_profile_service.dart';
+import '../service/listen_mode_service.dart';
 import '../service/presence_style_service.dart';
 import '../service/onboarding_service.dart';
 import '../ui/hold_gesture.dart';
+import '../ui/listen_button.dart';
 import '../ui/motion.dart';
 import '../ui/presence/presence_mood.dart';
 import '../ui/presence/presence_visual.dart';
@@ -25,12 +26,14 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' hide ConnectionState;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:kodama_permissions/kodama_permissions.dart';
 import 'package:livekit_client/livekit_client.dart';
-import 'package:permission_handler/permission_handler.dart';
 
 import '../generated/config.dart';
 import '../service/api_service.dart';
 import '../service/backend_discovery.dart';
+import '../service/session_token_store.dart';
+import '../service/tts_playback.dart';
 
 // ---- State ----------------------------------------------------------------
 
@@ -50,6 +53,10 @@ enum DonorState {
 class DonorSessionState {
   final DonorState donorState;
   final String? errorMessage;
+
+  /// True when the current error requires the user to grant microphone
+  /// access in the OS Settings app (permanently denied or restricted).
+  final bool showOpenSettings;
 
   /// Whether the backend agent participant has joined the room.
   final bool agentJoined;
@@ -85,6 +92,7 @@ class DonorSessionState {
   const DonorSessionState({
     this.donorState = DonorState.idle,
     this.errorMessage,
+    this.showOpenSettings = false,
     this.agentJoined = false,
     this.audioPacketsReceived = 0,
     this.amplitude = 0,
@@ -99,6 +107,7 @@ class DonorSessionState {
   DonorSessionState copyWith({
     DonorState? donorState,
     String? errorMessage,
+    bool? showOpenSettings,
     bool? agentJoined,
     int? audioPacketsReceived,
     double? amplitude,
@@ -112,6 +121,7 @@ class DonorSessionState {
       DonorSessionState(
         donorState: donorState ?? this.donorState,
         errorMessage: errorMessage,
+        showOpenSettings: showOpenSettings ?? this.showOpenSettings,
         agentJoined: agentJoined ?? this.agentJoined,
         audioPacketsReceived: audioPacketsReceived ?? this.audioPacketsReceived,
         amplitude: amplitude ?? this.amplitude,
@@ -201,17 +211,19 @@ class DonorNotifier extends Notifier<DonorSessionState> {
     state = state.copyWith(
       donorState: DonorState.discovering,
       errorMessage: null,
+      showOpenSettings: false,
       agentJoined: false,
       audioPacketsReceived: 0,
     );
     try {
       _log('Unlock gesture completed — requesting microphone permission.');
-      final micStatus = await Permission.microphone.request();
+      final micStatus = await const MicrophonePermission().request();
       if (!micStatus.isGranted) {
-        _log('Microphone permission denied.');
+        _log('Microphone permission denied (${micStatus.name}).');
         state = state.copyWith(
           donorState: DonorState.error,
-          errorMessage: 'Microphone permission denied. Enable it in Settings.',
+          errorMessage: micStatus.userMessage,
+          showOpenSettings: micStatus.needsSettings,
         );
         return;
       }
@@ -224,11 +236,13 @@ class DonorNotifier extends Notifier<DonorSessionState> {
           : null;
 
       BackendEndpoints? endpoints;
-      String bearerToken = KodamaConfig.bearerToken;
+      String bearerToken = resolvedBearerToken(
+        state.selectedBackend,
+        ref.read(sessionTokenProvider),
+      );
 
       if (fixedBackend != null) {
         _log('Using selected backend: ${fixedBackend.name} (${fixedBackend.baseUrl})');
-        bearerToken = fixedBackend.effectiveBearerToken;
         // livekitUrl is unknown ahead of time for hosted backends — the
         // session response below carries the authoritative LiveKit URL
         // (e.g. LiveKit Cloud), so this is only a placeholder.
@@ -253,6 +267,7 @@ class DonorNotifier extends Notifier<DonorSessionState> {
           state = state.copyWith(
             donorState: DonorState.error,
             errorMessage: 'Could not find the Kodama server on this network.',
+            showOpenSettings: false,
           );
           return;
         }
@@ -318,6 +333,7 @@ class DonorNotifier extends Notifier<DonorSessionState> {
       state = state.copyWith(
         donorState: DonorState.error,
         errorMessage: e.toString(),
+        showOpenSettings: false,
       );
     }
   }
@@ -367,7 +383,11 @@ class DonorNotifier extends Notifier<DonorSessionState> {
   }
 
   void clearError() {
-    state = state.copyWith(donorState: DonorState.idle, errorMessage: null);
+    state = state.copyWith(
+      donorState: DonorState.idle,
+      errorMessage: null,
+      showOpenSettings: false,
+    );
   }
 
   /// Switch to a different donor presence profile (only allowed when idle),
@@ -496,6 +516,44 @@ class DonorNotifier extends Notifier<DonorSessionState> {
       );
     } catch (e) {
       _log('Failed to publish $type: $e');
+    }
+  }
+
+  Future<void> publishListenMode(ListenMode mode) async {
+    if (_room == null) return;
+    try {
+      await _room!.localParticipant?.publishData(
+        utf8.encode(jsonEncode({'type': 'listen.mode', 'mode': mode.wireMode})),
+        reliable: true,
+        topic: 'listen',
+      );
+      _log('Listen mode → ${mode.wireMode}.');
+    } catch (e) {
+      _log('Failed to publish listen.mode: $e');
+    }
+  }
+
+  Future<void> sendListenStart() async {
+    try {
+      await _room?.localParticipant?.publishData(
+        utf8.encode(jsonEncode({'type': 'listen', 'state': 'start'})),
+        reliable: true,
+        topic: 'listen',
+      );
+    } catch (e) {
+      _log('Failed to publish listen start: $e');
+    }
+  }
+
+  Future<void> sendListenEnd() async {
+    try {
+      await _room?.localParticipant?.publishData(
+        utf8.encode(jsonEncode({'type': 'listen', 'state': 'end'})),
+        reliable: true,
+        topic: 'listen',
+      );
+    } catch (e) {
+      _log('Failed to publish listen end: $e');
     }
   }
 
@@ -661,20 +719,14 @@ class DonorNotifier extends Notifier<DonorSessionState> {
 
   Future<void> _playTtsAudio(Uint8List wavBytes) async {
     if (state.donorState == DonorState.interrupted) return;
-    // audioplayers BytesSource writes to a temp file with no extension, which
-    // causes iOS AVPlayer to fail ("Failed to set playerItem") because it
-    // cannot determine the audio format from the filename.  Write to a named
-    // .wav file and use DeviceFileSource so AVPlayer sees the correct type.
-    final tmpFile = File('${Directory.systemTemp.path}/tts_kodama.wav');
-    await tmpFile.writeAsBytes(wavBytes, flush: true);
     try {
-      await _player.play(DeviceFileSource(tmpFile.path));
+      await playWav(_player, wavBytes);
     } catch (e) {
       _log('TTS playback error: $e — recreating player.');
       await _configureAudioSession(force: true);
       await _recreatePlayer();
       try {
-        await _player.play(DeviceFileSource(tmpFile.path));
+        await playWav(_player, wavBytes);
       } catch (e2) {
         _log('TTS playback error after recreate: $e2');
       }
@@ -757,6 +809,7 @@ class DonorScreen extends ConsumerStatefulWidget {
 }
 
 class _DonorScreenState extends ConsumerState<DonorScreen> {
+  bool _listenArmed = false;
   AppLifecycleListener? _lifecycle;
   Timer? _interruptDebounce;
 
@@ -768,6 +821,7 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
     // Restore the persisted backend selection and last-used presence profile.
     Future.microtask(() => ref.read(donorProvider.notifier).restoreSession());
     Future.microtask(() => ref.read(presenceStyleProvider.notifier).restore());
+    Future.microtask(() => ref.read(listenModeProvider.notifier).restore());
     _lifecycle = AppLifecycleListener(onStateChange: _onLifecycle);
   }
 
@@ -814,14 +868,12 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
     final fixedBaseUrl = sess.selectedBackend?.kind == BackendKind.fixed
         ? sess.selectedBackend!.baseUrl
         : null;
-    final bearerToken = sess.selectedBackend?.effectiveBearerToken ?? KodamaConfig.bearerToken;
     await openDebugDrawer(
       context,
       backend: sess.selectedBackend,
       presenceSlug: sess.activePresenceSlug,
       onOpenBackendSelector: () => _openBackendSelector(context),
       modelOptionsBaseUrl: sess.apiUrl ?? fixedBaseUrl,
-      modelOptionsBearerToken: bearerToken,
       activityLog: sess.activityLog,
       transcript: sess.transcript,
     );
@@ -833,8 +885,7 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
       builder: (_) => WikiHubScreen(
         wikiService: WikiService(
           baseUrl: sess.apiUrl!,
-          bearerToken: sess.selectedBackend?.effectiveBearerToken ??
-              KodamaConfig.bearerToken,
+          bearerToken: resolvedBearerToken(sess.selectedBackend, ref.read(sessionTokenProvider)),
           presenceSlug: sess.activePresenceSlug,
         ),
       ),
@@ -848,8 +899,7 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
     if (sess.apiUrl == null) return;
     final service = OnboardingService(
       baseUrl: sess.apiUrl!,
-      bearerToken: sess.selectedBackend?.effectiveBearerToken ??
-          KodamaConfig.bearerToken,
+      bearerToken: resolvedBearerToken(sess.selectedBackend, ref.read(sessionTokenProvider)),
       presenceSlug: sess.activePresenceSlug,
     );
     await Navigator.of(context).push(MaterialPageRoute(
@@ -870,8 +920,7 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
     final notifier = ref.read(donorProvider.notifier);
     final svc = PresenceService(
       baseUrl: sess.apiUrl!,
-      bearerToken: sess.selectedBackend?.effectiveBearerToken ??
-          KodamaConfig.bearerToken,
+      bearerToken: resolvedBearerToken(sess.selectedBackend, ref.read(sessionTokenProvider)),
     );
     final profile = await Navigator.of(context).push<PresenceProfile>(
       MaterialPageRoute(builder: (_) => ProfileSelectorScreen(service: svc)),
@@ -936,6 +985,22 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
   Widget build(BuildContext context) {
     final sess = ref.watch(donorProvider);
     final notifier = ref.read(donorProvider.notifier);
+    final listenMode = ref.watch(listenModeProvider);
+
+    ref.listen<ListenMode>(listenModeProvider, (prev, next) {
+      notifier.publishListenMode(next);
+      if (!next.isManual && _listenArmed) {
+        setState(() => _listenArmed = false);
+      }
+    });
+    ref.listen<DonorState>(donorProvider.select((s) => s.donorState), (prev, next) {
+      if (next == DonorState.listening && prev != DonorState.listening) {
+        notifier.publishListenMode(ref.read(listenModeProvider));
+      }
+      if (next == DonorState.idle || next == DonorState.error) {
+        _listenArmed = false;
+      }
+    });
 
     if (sess.donorState == DonorState.idle) {
       return LockScreen(
@@ -1003,11 +1068,65 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
                   ),
                 ),
               ),
+            if (sess.showOpenSettings)
+              Positioned(
+                bottom: 24,
+                left: 24,
+                right: 24,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      sess.errorMessage ??
+                          'Microphone access is needed to continue.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: KodamaColors.mark.withValues(alpha: 0.8),
+                      ),
+                    ),
+                    IconButton(
+                      icon: Icon(
+                        Icons.settings,
+                        color: KodamaColors.mark.withValues(alpha: 0.7),
+                      ),
+                      tooltip: 'Open Settings',
+                      onPressed: () =>
+                          const MicrophonePermission().openSettings(),
+                    ),
+                  ],
+                ),
+              ),
             Positioned(
               top: 8,
               right: 8,
               child: _cornerIcons(context, sess),
             ),
+            if (listenMode.isManual &&
+                sess.donorState != DonorState.idle &&
+                sess.donorState != DonorState.discovering &&
+                sess.donorState != DonorState.connecting &&
+                sess.donorState != DonorState.error)
+              Positioned(
+                bottom: 28,
+                left: 0,
+                right: 0,
+                child: Center(
+                  child: ListenButton(
+                    mode: listenMode,
+                    armed: _listenArmed,
+                    enabled: sess.donorState == DonorState.listening ||
+                        sess.donorState == DonorState.speaking,
+                    onStart: () {
+                      setState(() => _listenArmed = true);
+                      notifier.sendListenStart();
+                    },
+                    onEnd: () {
+                      setState(() => _listenArmed = false);
+                      notifier.sendListenEnd();
+                    },
+                  ),
+                ),
+              ),
           ],
         ),
       ),

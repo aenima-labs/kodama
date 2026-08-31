@@ -6,7 +6,7 @@ import (
 )
 
 func TestProfileSettings_UnmarshalJSON_NestedShape(t *testing.T) {
-	raw := `{"realtime":{"provider":"anthropic","model":"claude-sonnet-5","temperature":0.5},"thinker":{"provider":"anthropic","model":"claude-opus-5","thinking_mode":"adaptive","thinking_effort":"high"}}`
+	raw := `{"realtime":{"provider":"anthropic","model":"claude-sonnet-5","temperature":0.5},"memorizer":{"provider":"anthropic","model":"claude-opus-5","thinking_mode":"adaptive","thinking_effort":"high"}}`
 
 	var s ProfileSettings
 	if err := json.Unmarshal([]byte(raw), &s); err != nil {
@@ -15,13 +15,26 @@ func TestProfileSettings_UnmarshalJSON_NestedShape(t *testing.T) {
 	if s.Realtime.Provider != "anthropic" || s.Realtime.Model != "claude-sonnet-5" || s.Realtime.Temperature != 0.5 {
 		t.Fatalf("Realtime = %+v", s.Realtime)
 	}
-	if s.Thinker.Provider != "anthropic" || s.Thinker.ThinkingMode != "adaptive" || s.Thinker.ThinkingEffort != "high" {
-		t.Fatalf("Thinker = %+v", s.Thinker)
+	if s.Memorizer.Provider != "anthropic" || s.Memorizer.ThinkingMode != "adaptive" || s.Memorizer.ThinkingEffort != "high" {
+		t.Fatalf("Memorizer = %+v", s.Memorizer)
+	}
+}
+
+func TestProfileSettings_UnmarshalJSON_ThinkerAlias(t *testing.T) {
+	// Pre-rename wire shape: "thinker" is accepted as an alias for "memorizer".
+	raw := `{"thinker":{"provider":"anthropic","model":"claude-opus-5"}}`
+
+	var s ProfileSettings
+	if err := json.Unmarshal([]byte(raw), &s); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if s.Memorizer.Provider != "anthropic" || s.Memorizer.Model != "claude-opus-5" {
+		t.Fatalf("Memorizer = %+v, want thinker alias applied", s.Memorizer)
 	}
 }
 
 func TestProfileSettings_UnmarshalJSON_LegacyFlatShape(t *testing.T) {
-	// Pre-4-slot wire shape: flat top-level fields, no "thinker" concept.
+	// Pre-4-slot wire shape: flat top-level fields, no "memorizer" concept.
 	raw := `{"stt_provider":"openai","stt_model":"whisper-1","llm_provider":"openai","llm_model":"gpt-4o","llm_temperature":0.7,"tts_provider":"elevenlabs","tts_voice":"adam","vad_end_silence_frames":40}`
 
 	var s ProfileSettings
@@ -40,16 +53,16 @@ func TestProfileSettings_UnmarshalJSON_LegacyFlatShape(t *testing.T) {
 	if s.VAD.EndSilenceFrames != 40 {
 		t.Fatalf("VAD = %+v", s.VAD)
 	}
-	// Legacy shape has no thinker slot — must stay at the zero value.
-	if !s.Thinker.IsZero() {
-		t.Fatalf("Thinker = %+v, want zero value", s.Thinker)
+	// Legacy shape has no memorizer slot — must stay at the zero value.
+	if !s.Memorizer.IsZero() {
+		t.Fatalf("Memorizer = %+v, want zero value", s.Memorizer)
 	}
 }
 
 func TestProfileSettings_Overlay(t *testing.T) {
 	base := ProfileSettings{
-		Realtime: LLMSettings{Provider: "local", Model: "gemma3:4b", Temperature: 0.8},
-		Thinker:  LLMSettings{Provider: "anthropic", Model: "claude-opus-5"},
+		Realtime:  LLMSettings{Provider: "local", Model: "gemma3:4b", Temperature: 0.8},
+		Memorizer: LLMSettings{Provider: "anthropic", Model: "claude-opus-5"},
 	}
 	override := ProfileSettings{
 		Realtime: LLMSettings{Model: "llama3.1"}, // only override the model
@@ -66,7 +79,7 @@ func TestProfileSettings_Overlay(t *testing.T) {
 	if got.Realtime.Temperature != 0.8 {
 		t.Fatalf("Realtime.Temperature = %v, want unchanged 0.8", got.Realtime.Temperature)
 	}
-	if got.Thinker != base.Thinker {
-		t.Fatalf("Thinker = %+v, want unchanged %+v (override left it zero)", got.Thinker, base.Thinker)
+	if got.Memorizer != base.Memorizer {
+		t.Fatalf("Memorizer = %+v, want unchanged %+v (override left it zero)", got.Memorizer, base.Memorizer)
 	}
 }

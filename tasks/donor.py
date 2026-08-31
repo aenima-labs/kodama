@@ -105,7 +105,7 @@ _DEFAULT_BACKENDS = ("local", "gcp-dev", "gcp-prod")
 
 
 @task
-def config_gen(c, host="", default_backend="local"):
+def config_gen(c, host="", default_backend="local", web_hosted=False):
     """Generate apps/donor/lib/generated/config.dart from the resolved config.
 
     The host is no longer baked into the generated file — the app discovers
@@ -116,6 +116,9 @@ def config_gen(c, host="", default_backend="local"):
     Pass --default-backend=gcp-dev (TestFlight) so a fresh install starts on
     the hosted GCP-dev backend instead of "Local network". Local `donor.run`
     leaves this at `local`.
+
+    Pass --web-hosted to emit empty bearer tokens (the JS bundle of a hosted
+    Flutter web build must not contain GCP donor tokens; QR pairing is login).
     """
     if default_backend not in _DEFAULT_BACKENDS:
         raise ValueError(
@@ -127,19 +130,29 @@ def config_gen(c, host="", default_backend="local"):
     port = cfg.get("http", {}).get("port", 8080)
     lk_port = 7880
     auth = cfg.get("auth", {})
+    bearer = auth.get("donor_token", "dev-donor-token") or "dev-donor-token"
+    gcp_dev = auth.get("gcp_dev_donor_token", "") or ""
+    gcp_prod = auth.get("gcp_prod_donor_token", "") or ""
+    if web_hosted:
+        bearer = ""
+        gcp_dev = ""
+        gcp_prod = ""
+        if default_backend == "local":
+            default_backend = "gcp-dev"
     _write_config(
         app_dir=MOBILE,
         api_port=port,
         livekit_port=lk_port,
-        bearer_token=auth.get("donor_token", "dev-donor-token") or "dev-donor-token",
+        bearer_token=bearer,
         dev_listener_id=cfg.get("dev_listener_id", "") or "",
         manual_host_override=host,
-        gcp_dev_bearer_token=auth.get("gcp_dev_donor_token", "") or "",
-        gcp_prod_bearer_token=auth.get("gcp_prod_donor_token", "") or "",
+        gcp_dev_bearer_token=gcp_dev,
+        gcp_prod_bearer_token=gcp_prod,
         default_backend=default_backend,
     )
     host_note = f"manualHostOverride={host}" if host else "discovery via mDNS"
-    info(c, f"  Written {MOBILE / 'lib' / 'generated' / 'config.dart'} ({host_note}, defaultBackendId={default_backend})")
+    hosted_note = ", web-hosted (no baked tokens)" if web_hosted else ""
+    info(c, f"  Written {MOBILE / 'lib' / 'generated' / 'config.dart'} ({host_note}, defaultBackendId={default_backend}{hosted_note})")
 
 
 # ---------------------------------------------------------------------------

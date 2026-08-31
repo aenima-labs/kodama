@@ -1,6 +1,8 @@
 # Kodama &mdash; Risk Register
 
 > **Last updated:** 2026-08-13
+>
+> Prototype-blocking items that have shipped (mic/RTP inbound, embed worker, `sessions.start`) are closed below. Remaining gaps: [`docs/06-mvp-scope.md`](06-mvp-scope.md). Cognition / async detection: [`docs/12-cognition.md`](12-cognition.md).
 
 ---
 
@@ -8,13 +10,7 @@
 
 ### R-001 — Mic recording in Flutter on macOS
 
-**Risk:** The `record` package's macOS desktop support may require entitlements (microphone permission) that need Xcode-level configuration. The current `_MicButton.onHoldEnd` has a TODO for WAV encoding.
-
-**Likelihood:** Medium. macOS entitlements are well-documented but often forgotten the first time.
-
-**Impact:** Blocks end-to-end smoke test.
-
-**Mitigation:** Follow the `record` package README for macOS: add `NSMicrophoneUsageDescription` to `Info.plist`, enable the Microphone entitlement in the Runner target. Budget ~1 hour.
+**Status:** Closed. Inbound audio is a LiveKit Opus RTP track, not a WAV encoded by the `record` package. Microphone entitlements are in place for the donor/listener apps. Remaining audio-path item is outbound TTS as an RTP track (data channel `tts.audio` works).
 
 ---
 
@@ -47,32 +43,13 @@
 
 ### R-004 — Zero-vector embeddings in the corpus seed
 
-**Risk:** `uv run inv corpus.seed` inserts chunks with zero-vector embeddings. Dense ANN search (pgvector) will return random or empty results.
-
-**Likelihood:** Certain — this is a known gap.
-
-**Impact:** Tri-path retrieval falls back to BM25 only. Keyword queries work; semantic ("show me something hopeful") do not.
-
-**Mitigation:** After seeding, run the pipeline worker to compute real embeddings:
-```bash
-# Pull an embedding model
-ollama pull nomic-embed-text
-# Run the pipeline worker manually against the corpus
-# (pipeline-worker reads corpus seeds from the NATS queue)
-```
-Or implement a one-shot `uv run inv corpus.embed` task that embeds all chunks via `http://localhost:11434/api/embed`.
+**Status:** Closed. `corpus.seed` is a deprecated no-op; there is no evidence-chunk corpus. Wiki and conversation embeddings are `BLOB` columns filled asynchronously by the pipeline embed workers. A page with a NULL embedding is skipped by the dense half of hybrid RRF and still searchable via FTS5.
 
 ---
 
 ### R-005 — LiveKit audio format negotiation (OD-002)
 
-**Risk:** LiveKit on macOS Flutter uses Opus 48 kHz stereo. The agent worker's `readAudioTrack` has a TODO; audio arrives via data channel (WAV bytes) for the prototype. RTP track reading is not yet implemented.
-
-**Likelihood:** Certain for the current prototype.
-
-**Impact:** Voice audio must be sent as a data packet (`topic="audio"`), not as a native WebRTC audio track. This is a prototype limitation, not a production design.
-
-**Mitigation:** The prototype workaround (data channel WAV) is already implemented. For production, implement `readAudioTrack` using `pion/webrtc`'s `track.ReadRTP()` and a Go Opus decoder.
+**Status:** Closed for inbound (OD-002). `internal/livekit/room.go` reads Opus RTP, resamples to 16 kHz PCM, and runs energy VAD with barge-in. Outbound TTS remains a data channel (`tts.audio`); tracked as known-gap 1 in `docs/06-mvp-scope.md`.
 
 ---
 
@@ -83,21 +60,21 @@ Or implement a one-shot `uv run inv corpus.embed` task that embeds all chunks vi
 | R-006 | adk-go major-version API changes | Pin `google.golang.org/adk/v2` in `go.mod`; read the release notes before bumping; open PRs upstream rather than re-forking |
 | R-007 | Gemma 4 multilingual quality gap vs. Qwen for non-English donors | Deferred to multilingual eval sprint (OD-001) |
 | R-008 | PKG extraction quality (extractor agent on small models) | Extractor not built yet; deferred to post-prototype |
-| R-009 | ParadeDB / pg_search compatibility with Cloud SQL | Cloud SQL supports custom extensions via `cloudsql.enable_pg_search`; validate before cloud sprint |
+| R-009 | ~~ParadeDB / pg_search compatibility with Cloud SQL~~ | Closed — the stack is SQLite + FTS5 + embedding BLOB, Litestream to GCS. No Cloud SQL. |
 | R-010 | NATS JetStream message loss under pod restart | Use `JetStream.Publish` with ACK confirmation; add DLQ |
 
 ---
 
 ### R-011 — Asynchronous guardrail detection window (S0)
 
-**Risk:** The planned L0 guardrail monitor (`03-architecture.md` §9, Kodama Product Roadmap v1.2 §2) evaluates turn events off the hot path rather than as a synchronous per-turn gate, chosen specifically to avoid adding guardrail-check latency to every turn. This means an S0-triggering reply (crisis, child safety) could in principle already be generated — and spoken — before the monitor reacts, at minimum on the very first flagged turn of a conversation.
+**Risk:** The planned L0 guardrail backthought (`docs/12-cognition.md`, Product Roadmap §2) evaluates turn events off the hot path rather than as a synchronous per-turn gate, chosen specifically to avoid adding guardrail-check latency to every turn. This means an S0-triggering reply (crisis, child safety) could in principle already be generated — and spoken — before the monitor reacts, at minimum on the very first flagged turn of a conversation.
 
 **Likelihood:** Low per-conversation, but non-zero by design; this is the accepted tradeoff of moving off synchronous gates rather than a bug.
 
 **Impact:** A harmful reply reaches the listener/donor before the abrupt session close, escalation, and 24-hour override fire.
 
 **Mitigation:**
-1. Minimize monitor lag (event-to-flag latency) — tracked as its own metric per `03-architecture.md` §9 and the roadmap's observability section.
+1. Minimize monitor lag (event-to-flag latency) — tracked as its own metric per `docs/12-cognition.md` and the roadmap's observability section. `max_turn_lag` for `guardrail` is proposed as 0 (OD-008): a stale warning is omitted, not spoken as current.
 2. The hybrid synchronous safety hook: once a conversation's severity state crosses a configurable threshold, arm a lightweight synchronous check in the hot path for that conversation only, bounding the risk window to conversations that are already escalating rather than paying the cost on every turn everywhere.
 3. On S0 detection, interrupt in-flight TTS/streaming output immediately rather than waiting for the current utterance to finish.
 4. Track false-negative/near-miss incidents via the dedicated flag-event log for Ethics Council audit (see the L0 review notes, §1.5).

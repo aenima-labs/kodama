@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS donors (
 
 -- ---- Presences -------------------------------------------------------------
 -- settings is the raw JSON provider.ProfileSettings document (STT/Realtime/
--- TTS/Thinker model selection + VAD tuning) for this profile; '' means "use
+-- TTS/Memorizer model selection + VAD tuning) for this profile; '' means "use
 -- every deployment default". New columns added after the initial release are
 -- migrated in by migrateAddColumns in db.go, since SQLite has no
 -- `ADD COLUMN IF NOT EXISTS`.
@@ -35,12 +35,11 @@ CREATE TABLE IF NOT EXISTS presences (
 );
 
 -- ---- Sessions (written by api.go on POST /v1/sessions) --------------------
--- maintained_at is set once the wiki maintainer ("slow thinker") has folded
--- this session's turns into the wiki — either via the fast, session-end
--- NATS trigger or the periodic maintenance scanner (see pipeline.go). NULL
--- means "not yet maintained". New columns added after the initial release
--- are migrated in by migrateAddColumns in db.go, since SQLite has no
--- `ADD COLUMN IF NOT EXISTS`.
+-- maintained_at is set once memorizer ingest has folded this session's turns
+-- into the wiki — either via the fast, session-end NATS trigger or the
+-- periodic scanner (see pipeline.go). NULL means "not yet ingested". New
+-- columns added after the initial release are migrated in by migrateAddColumns
+-- in db.go, since SQLite has no `ADD COLUMN IF NOT EXISTS`.
 CREATE TABLE IF NOT EXISTS sessions (
     id            TEXT    NOT NULL PRIMARY KEY,
     presence_id   TEXT    NOT NULL REFERENCES presences(id),
@@ -250,3 +249,28 @@ CREATE TABLE IF NOT EXISTS media (
 );
 CREATE INDEX IF NOT EXISTS idx_media_presence
     ON media (presence_id, created_at DESC);
+
+-- ---- Device pairing (QR handoff from the donor web app) --------------------
+-- The phone (static donor_token) completes a short-lived handoff; the browser
+-- polls once for a device session token. Tokens are stored hashed.
+CREATE TABLE IF NOT EXISTS handoffs (
+    id           TEXT    NOT NULL PRIMARY KEY,
+    code         TEXT    NOT NULL UNIQUE,
+    status       TEXT    NOT NULL DEFAULT 'pending',
+    issued_token TEXT    NOT NULL DEFAULT '',
+    role         TEXT    NOT NULL DEFAULT 'donor',
+    expires_at   INTEGER NOT NULL,
+    consumed_at  INTEGER,
+    created_at   INTEGER NOT NULL DEFAULT (unixepoch('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_handoffs_code ON handoffs (code);
+
+CREATE TABLE IF NOT EXISTS device_tokens (
+    id         TEXT    NOT NULL PRIMARY KEY,
+    token_hash TEXT    NOT NULL UNIQUE,
+    role       TEXT    NOT NULL,
+    created_at INTEGER NOT NULL DEFAULT (unixepoch('now')),
+    last_used  INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_device_tokens_hash ON device_tokens (token_hash);
+

@@ -60,11 +60,11 @@ log:
   level: info
   format: json
 
-# The pipeline worker's background "slow thinker". The session-end trigger
-# (fast path) folds a session into the wiki as soon as it ends; this scanner
-# is a continuously-running backstop that catches any session it missed
-# (process restart, dropped NATS message, unclean disconnect), so the wiki
-# never depends on a single clean shutdown to stay current.
+# Memorizer ingest scanner. The session-end trigger (fast path) folds a
+# session into the wiki as soon as it ends; this scanner is a backstop that
+# catches any session it missed (process restart, dropped NATS message,
+# unclean disconnect). Config key names are historical; do not rename without
+# a migration. See docs/12-cognition.md.
 pipeline:
   maintain_interval_ms: 60000   # how often the scanner looks for unmaintained sessions
   maintain_settle_ms: 30000     # how long a session must be quiet before it's eligible

@@ -4,14 +4,16 @@ import 'dart:convert';
 import 'package:aenima_brand/aenima_brand.dart';
 import 'package:flutter/material.dart' hide ConnectionState;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:kodama_permissions/kodama_permissions.dart';
 import 'package:livekit_client/livekit_client.dart';
-import 'package:permission_handler/permission_handler.dart';
 
 import '../service/activity_log.dart';
 import '../service/api_service.dart';
 import '../service/backend_profile_service.dart';
+import '../service/listen_mode_service.dart';
 import 'backend_selector_screen.dart';
 import 'debug/debug_drawer.dart';
+import '../ui/listen_button.dart';
 
 // ---- State ----------------------------------------------------------------
 
@@ -33,6 +35,10 @@ class SessionState {
   final AgentState agentState;
   final List<RevealCard> revealCards;
   final String? errorMessage;
+
+  /// True when the current error requires the user to grant microphone
+  /// access in the OS Settings app (permanently denied or restricted).
+  final bool showOpenSettings;
   final String presenceSlug;
 
   /// Most recent activity-log lines (capped), newest last. Surfaced through the
@@ -48,6 +54,7 @@ class SessionState {
     this.agentState = AgentState.idle,
     this.revealCards = const [],
     this.errorMessage,
+    this.showOpenSettings = false,
     this.presenceSlug = 'donor-elias',
     this.activityLog = const [],
     this.selectedBackend,
@@ -57,6 +64,7 @@ class SessionState {
     AgentState? agentState,
     List<RevealCard>? revealCards,
     String? errorMessage,
+    bool? showOpenSettings,
     String? presenceSlug,
     List<LogLine>? activityLog,
     BackendProfile? selectedBackend,
@@ -65,6 +73,7 @@ class SessionState {
         agentState: agentState ?? this.agentState,
         revealCards: revealCards ?? this.revealCards,
         errorMessage: errorMessage,
+        showOpenSettings: showOpenSettings ?? this.showOpenSettings,
         presenceSlug: presenceSlug ?? this.presenceSlug,
         activityLog: activityLog ?? this.activityLog,
         selectedBackend: selectedBackend ?? this.selectedBackend,
@@ -134,14 +143,19 @@ class SessionNotifier extends Notifier<SessionState> {
   }
 
   Future<void> connect() async {
-    state = state.copyWith(agentState: AgentState.connecting);
+    state = state.copyWith(
+      agentState: AgentState.connecting,
+      errorMessage: null,
+      showOpenSettings: false,
+    );
     try {
-      final micStatus = await Permission.microphone.request();
+      final micStatus = await const MicrophonePermission().request();
       if (!micStatus.isGranted) {
-        _log('Microphone permission denied.');
+        _log('Microphone permission denied (${micStatus.name}).');
         state = state.copyWith(
           agentState: AgentState.error,
-          errorMessage: 'Microphone permission denied',
+          errorMessage: micStatus.userMessage,
+          showOpenSettings: micStatus.needsSettings,
         );
         return;
       }
@@ -185,26 +199,37 @@ class SessionNotifier extends Notifier<SessionState> {
       state = state.copyWith(
         agentState: AgentState.error,
         errorMessage: e.toString(),
+        showOpenSettings: false,
       );
     }
   }
 
-  /// Send PTT start signal — agent-worker begins buffering the mic track.
-  Future<void> sendPttStart() async {
-    await _room?.localParticipant?.publishData(
-      utf8.encode(jsonEncode({'type': 'ptt', 'state': 'start'})),
-      reliable: true,
-      topic: 'ptt',
-    );
+  Future<void> publishListenMode(ListenMode mode) async {
+    if (_room == null) return;
+    try {
+      await _room!.localParticipant?.publishData(
+        utf8.encode(jsonEncode({'type': 'listen.mode', 'mode': mode.wireMode})),
+        reliable: true,
+        topic: 'listen',
+      );
+      _log('Listen mode → ${mode.wireMode}.');
+    } catch (e) {
+      _log('Failed to publish listen.mode: $e');
+    }
   }
 
-  /// Send PTT end signal — agent-worker snapshots the buffer and sends it to Whisper.
-  Future<void> sendPttEnd() async {
-    await _room?.localParticipant?.publishData(
-      utf8.encode(jsonEncode({'type': 'ptt', 'state': 'end'})),
-      reliable: true,
-      topic: 'ptt',
-    );
+  Future<void> sendListenStart() async {
+    final payload = utf8.encode(jsonEncode({'type': 'listen', 'state': 'start'}));
+    final ptt = utf8.encode(jsonEncode({'type': 'ptt', 'state': 'start'}));
+    await _room?.localParticipant?.publishData(payload, reliable: true, topic: 'listen');
+    await _room?.localParticipant?.publishData(ptt, reliable: true, topic: 'ptt');
+  }
+
+  Future<void> sendListenEnd() async {
+    final payload = utf8.encode(jsonEncode({'type': 'listen', 'state': 'end'}));
+    final ptt = utf8.encode(jsonEncode({'type': 'ptt', 'state': 'end'}));
+    await _room?.localParticipant?.publishData(payload, reliable: true, topic: 'listen');
+    await _room?.localParticipant?.publishData(ptt, reliable: true, topic: 'ptt');
   }
 
   Future<void> disconnect() async {
@@ -406,7 +431,7 @@ class SessionScreen extends ConsumerStatefulWidget {
 }
 
 class _SessionScreenState extends ConsumerState<SessionScreen> {
-  bool _isMicHeld = false;
+  bool _listenArmed = false;
   AppLifecycleListener? _lifecycle;
   Timer? _interruptDebounce;
 
@@ -417,6 +442,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     super.initState();
     // Restore the persisted backend selection and last-used presence profile.
     Future.microtask(() => ref.read(sessionProvider.notifier).restoreSession());
+    Future.microtask(() => ref.read(listenModeProvider.notifier).restore());
     _lifecycle = AppLifecycleListener(onStateChange: _onLifecycle);
   }
 
@@ -474,6 +500,22 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     final sess = ref.watch(sessionProvider);
     final notifier = ref.read(sessionProvider.notifier);
     final colors = context.aColors;
+    final listenMode = ref.watch(listenModeProvider);
+
+    ref.listen<ListenMode>(listenModeProvider, (prev, next) {
+      notifier.publishListenMode(next);
+      if (!next.isManual && _listenArmed) {
+        setState(() => _listenArmed = false);
+      }
+    });
+    ref.listen<AgentState>(sessionProvider.select((s) => s.agentState), (prev, next) {
+      if (next == AgentState.listening && prev != AgentState.listening) {
+        notifier.publishListenMode(ref.read(listenModeProvider));
+      }
+      if (next == AgentState.idle || next == AgentState.error) {
+        _listenArmed = false;
+      }
+    });
 
     return Scaffold(
       backgroundColor: colors.background,
@@ -541,17 +583,34 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
               _ConnectButton(onTap: () => notifier.connect())
             else if (sess.agentState == AgentState.connecting)
               const _ConnectButton(onTap: null, loading: true)
-            else
-              _MicButton(
-                isHeld: _isMicHeld,
-                enabled: sess.agentState == AgentState.listening,
-                onHoldStart: () {
-                  setState(() => _isMicHeld = true);
-                  notifier.sendPttStart();
+            else if (sess.agentState == AgentState.error) ...[
+              _ConnectButton(
+                onTap: () => notifier.connect(),
+                semanticLabel: 'Retry connection',
+              ),
+              if (sess.showOpenSettings) ...[
+                const SizedBox(height: 16),
+                AButton.icon(
+                  icon: Icons.settings,
+                  label: 'Open Settings',
+                  variant: AButtonVariant.outlined,
+                  size: AButtonSize.medium,
+                  onPressed: () => const MicrophonePermission().openSettings(),
+                ),
+              ],
+            ] else if (listenMode.isManual)
+              ListenButton(
+                mode: listenMode,
+                armed: _listenArmed,
+                enabled: sess.agentState == AgentState.listening ||
+                    sess.agentState == AgentState.speaking,
+                onStart: () {
+                  setState(() => _listenArmed = true);
+                  notifier.sendListenStart();
                 },
-                onHoldEnd: () {
-                  setState(() => _isMicHeld = false);
-                  notifier.sendPttEnd();
+                onEnd: () {
+                  setState(() => _listenArmed = false);
+                  notifier.sendListenEnd();
                 },
               ),
 
@@ -643,7 +702,12 @@ class _RevealCardWidget extends StatelessWidget {
 class _ConnectButton extends StatelessWidget {
   final VoidCallback? onTap;
   final bool loading;
-  const _ConnectButton({required this.onTap, this.loading = false});
+  final String semanticLabel;
+  const _ConnectButton({
+    required this.onTap,
+    this.loading = false,
+    this.semanticLabel = 'Connect and begin session',
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -653,7 +717,7 @@ class _ConnectButton extends StatelessWidget {
     return APressable(
       onTap: onTap,
       loading: loading,
-      semanticLabel: 'Connect and begin session',
+      semanticLabel: semanticLabel,
       child: DecoratedBox(
         decoration: BoxDecoration(
           shape: BoxShape.circle,
@@ -664,52 +728,6 @@ class _ConnectButton extends StatelessWidget {
           width: 120,
           height: 120,
           child: Icon(Icons.play_arrow, size: 48, color: colors.textOnAccent),
-        ),
-      ),
-    );
-  }
-}
-
-class _MicButton extends StatelessWidget {
-  final bool isHeld;
-  final bool enabled;
-  final VoidCallback onHoldStart;
-  final VoidCallback onHoldEnd;
-
-  const _MicButton({
-    required this.isHeld,
-    required this.enabled,
-    required this.onHoldStart,
-    required this.onHoldEnd,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.aColors;
-    final effects = context.aEffects;
-
-    final activeColor = isHeld ? colors.accentMuted : colors.accent;
-    final disabledColor = colors.textTertiary;
-
-    return APressable(
-      enabled: enabled,
-      pressedScale: 1.0, // isHeld grow already provides feedback below.
-      onLongPressStart: (_) => onHoldStart(),
-      onLongPressEnd: (_) => onHoldEnd(),
-      semanticLabel: 'Hold to talk',
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        width: isHeld ? 140 : 120,
-        height: isHeld ? 140 : 120,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: enabled ? activeColor : disabledColor,
-          boxShadow: (enabled && !isHeld) ? effects.accentGlow : null,
-        ),
-        child: Icon(
-          isHeld ? Icons.mic : Icons.mic_none,
-          size: 48,
-          color: colors.textOnAccent,
         ),
       ),
     );

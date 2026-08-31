@@ -19,14 +19,6 @@ import (
 	"github.com/nats-io/nats.go"
 )
 
-// hasValidDonorToken reports whether r carries the configured donor bearer token.
-func hasValidDonorToken(r *http.Request, cfg *config.Config) bool {
-	auth := r.Header.Get("Authorization")
-	const prefix = "Bearer "
-	return len(auth) > len(prefix) && auth[:len(prefix)] == prefix &&
-		auth[len(prefix):] == cfg.Auth.DonorToken
-}
-
 // registerPresenceRoutes wires presence (profile) management routes onto the mux.
 // Routes:
 //
@@ -126,7 +118,7 @@ func registerPresenceRoutes(mux *http.ServeMux, cfg *config.Config, presenceRepo
 	// provider.ProfileSettings), read/written here rather than stored
 	// per-device, so any client acting on behalf of that profile (donor app
 	// editing, listener app inheriting via POST /v1/sessions) sees the same
-	// resolved STT/Realtime-reasoning/TTS/Thinker configuration.
+	// resolved STT/Realtime-reasoning/TTS/Memorizer configuration.
 	mux.HandleFunc("GET /v1/presences/{slug}/settings", func(w http.ResponseWriter, r *http.Request) {
 		slug := r.PathValue("slug")
 		presenceID, err := presenceRepo.ResolveSlug(r.Context(), slug)
@@ -223,7 +215,7 @@ func validateProfileSettings(s provider.ProfileSettings, options provider.ModelO
 	if err := validateStage("tts", s.TTS.Provider, s.TTS.Model, s.TTS.Voice, options.TTS); err != nil {
 		return err
 	}
-	if err := validateStage("thinker", s.Thinker.Provider, s.Thinker.Model, "", options.Thinker); err != nil {
+	if err := validateStage("memorizer", s.Memorizer.Provider, s.Memorizer.Model, "", options.Memorizer); err != nil {
 		return err
 	}
 	return nil
@@ -267,7 +259,7 @@ func containsChoice(choices []provider.ModelChoice, id string) bool {
 // scaffoldWiki creates the directory structure and starter files for a new
 // donor wiki, following the convention documented in
 // harness.DefaultSchemaMD (see backend/internal/harness/prompts/schema_default.md,
-// adapted from the Karpathy LLM-wiki pattern). The maintainer agent (see
+// adapted from the Karpathy LLM-wiki pattern). The memorizer (see
 // backend/internal/app/pipeline) owns everything under wiki/ from here on;
 // this just lays down the skeleton so a brand-new presence's first session
 // has somewhere to file into.
@@ -316,7 +308,7 @@ func scaffoldWiki(wikiRoot, slug, displayName string) error {
 		"updated: " + today + "\n" +
 		"---\n\n" +
 		"# " + displayName + " — Wiki Index\n\n" +
-		"*Auto-updated by the wiki maintainer agent after each session.*\n\n" +
+		"*Auto-updated by the wiki memorizer after each session.*\n\n" +
 		"## Synthesis\n\n" +
 		"| Page | Summary |\n" +
 		"|------|---------|\n" +
@@ -334,7 +326,7 @@ func scaffoldWiki(wikiRoot, slug, displayName string) error {
 
 	// The session-start continuity brief (see harness.BuildSessionBrief)
 	// reads this page first; seed it so the very first session already has
-	// somewhere to read from (and the maintainer somewhere to rewrite).
+	// somewhere to read from (and the memorizer somewhere to rewrite).
 	current := harness.DefaultCurrentBriefMD(displayName, today)
 	return os.WriteFile(filepath.Join(slugDir, "wiki", "synthesis", "current.md"), []byte(current), 0o644)
 }

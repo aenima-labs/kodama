@@ -3,6 +3,7 @@ package livekit
 import (
 	"testing"
 
+	"github.com/aenimalabs/kodama/internal/audio"
 	lksdk "github.com/livekit/server-sdk-go/v2"
 )
 
@@ -31,7 +32,7 @@ func TestParseSessionControl(t *testing.T) {
 }
 
 func TestNewAgentCallback_SessionPauseResume(t *testing.T) {
-	audioCh := make(chan []byte, 1)
+	audioCh := make(chan audio.Utterance, 1)
 	controlCh := make(chan bool, 2)
 	cb, _ := NewAgentCallback(audioCh, nil, DefaultVADConfig(), controlCh)
 	if cb.OnDataPacket == nil {

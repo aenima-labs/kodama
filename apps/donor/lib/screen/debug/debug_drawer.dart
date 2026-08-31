@@ -1,10 +1,12 @@
 import 'package:aenima_brand/aenima_brand.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../service/activity_log.dart';
 import '../../service/backend_profile_service.dart';
-import '../../service/model_settings_service.dart';
-import '../model_settings_screen.dart';
+import '../../service/listen_mode_service.dart';
 import 'activity_log_screen.dart';
 import 'presence_gallery_screen.dart';
 
@@ -22,7 +24,6 @@ Future<void> openDebugDrawer(
   required String presenceSlug,
   required Future<void> Function() onOpenBackendSelector,
   required String? modelOptionsBaseUrl,
-  required String modelOptionsBearerToken,
   required List<LogLine> activityLog,
   required List<TranscriptLine> transcript,
 }) {
@@ -35,20 +36,18 @@ Future<void> openDebugDrawer(
       presenceSlug: presenceSlug,
       onOpenBackendSelector: onOpenBackendSelector,
       modelOptionsBaseUrl: modelOptionsBaseUrl,
-      modelOptionsBearerToken: modelOptionsBearerToken,
       activityLog: activityLog,
       transcript: transcript,
     ),
   );
 }
 
-class _DebugDrawerContent extends StatelessWidget {
+class _DebugDrawerContent extends ConsumerWidget {
   const _DebugDrawerContent({
     required this.backend,
     required this.presenceSlug,
     required this.onOpenBackendSelector,
     required this.modelOptionsBaseUrl,
-    required this.modelOptionsBearerToken,
     required this.activityLog,
     required this.transcript,
   });
@@ -57,12 +56,11 @@ class _DebugDrawerContent extends StatelessWidget {
   final String presenceSlug;
   final Future<void> Function() onOpenBackendSelector;
   final String? modelOptionsBaseUrl;
-  final String modelOptionsBearerToken;
   final List<LogLine> activityLog;
   final List<TranscriptLine> transcript;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final colors = context.aColors;
     final backendName = backend?.name ?? 'Local network';
     final modelSettingsAvailable = modelOptionsBaseUrl != null;
@@ -87,6 +85,41 @@ class _DebugDrawerContent extends StatelessWidget {
               ),
             ),
             const Divider(height: 1),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+              child: Text(
+                'Listening',
+                style: context.aText.titleSmall?.copyWith(color: colors.textSecondary),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: SizedBox(
+                width: double.infinity,
+                child: SegmentedButton<ListenMode>(
+                  showSelectedIcon: false,
+                  segments: const [
+                    ButtonSegment(value: ListenMode.auto, label: Text('Auto')),
+                    ButtonSegment(value: ListenMode.hold, label: Text('Hold')),
+                    ButtonSegment(value: ListenMode.toggle, label: Text('Tap')),
+                  ],
+                  selected: {ref.watch(listenModeProvider)},
+                  onSelectionChanged: (s) =>
+                      ref.read(listenModeProvider.notifier).select(s.first),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Text(
+                switch (ref.watch(listenModeProvider)) {
+                  ListenMode.auto => 'Kodama starts and ends your turn from voice activity.',
+                  ListenMode.hold => 'Hold the mic button while you speak.',
+                  ListenMode.toggle => 'Tap the mic to start, tap again to send.',
+                },
+                style: context.aText.bodySmall?.copyWith(color: colors.textTertiary),
+              ),
+            ),
             ListTile(
               leading: Icon(backend?.kind == BackendKind.local ? Icons.wifi : Icons.cloud,
                   color: colors.accent),
@@ -107,7 +140,7 @@ class _DebugDrawerContent extends StatelessWidget {
               title: const Text('Model settings'),
               subtitle: Text(
                 modelSettingsAvailable
-                    ? 'Profile-wide STT / reasoning / TTS / thinker settings'
+                    ? 'Profile-wide STT / reasoning / TTS / memorizer settings'
                     : 'Connect once to see what the backend supports',
               ),
               trailing: modelSettingsAvailable ? const Icon(Icons.chevron_right) : null,
@@ -115,23 +148,20 @@ class _DebugDrawerContent extends StatelessWidget {
                   ? null
                   : () {
                       Navigator.of(context).pop();
-                      Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => ModelSettingsScreen(
-                            optionsService: ModelOptionsService(
-                              baseUrl: modelOptionsBaseUrl!,
-                              bearerToken: modelOptionsBearerToken,
-                            ),
-                            settingsService: ProfileSettingsService(
-                              baseUrl: modelOptionsBaseUrl!,
-                              bearerToken: modelOptionsBearerToken,
-                              presenceSlug: presenceSlug,
-                            ),
-                          ),
-                        ),
-                      );
+                      context.push('/settings');
                     },
             ),
+            if (!kIsWeb)
+              ListTile(
+                leading: Icon(Icons.qr_code_scanner, color: colors.accent),
+                title: const Text('Pair a browser'),
+                subtitle: const Text('Scan the code shown at donor.kodama.house'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () {
+                  Navigator.of(context).pop();
+                  context.push('/scan');
+                },
+              ),
             ListTile(
               leading: Icon(Icons.auto_awesome, color: colors.accent),
               title: const Text('Presence visual'),

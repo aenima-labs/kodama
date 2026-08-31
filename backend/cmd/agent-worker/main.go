@@ -14,6 +14,7 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
+	"github.com/aenimalabs/kodama/internal/audio"
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/internal/harness"
@@ -191,7 +192,7 @@ func startVoiceSession(
 		return
 	}
 
-	audioCh := make(chan []byte, 8)
+	audioCh := make(chan audio.Utterance, 8)
 	textCh := make(chan string, 8)
 	cb, as := kodamalivekit.NewAgentCallback(audioCh, textCh, vadCfg, nil)
 

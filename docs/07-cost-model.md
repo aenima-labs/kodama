@@ -12,7 +12,7 @@
 | whisper.cpp (base.en) | $0 | ARM64 CPU inference in docker |
 | Piper TTS | $0 | ARM64 CPU in docker |
 | LiveKit OSS | $0 | Self-hosted |
-| Postgres + NATS + MinIO | $0 | Local docker volumes |
+| SQLite + FTS5 + embedded NATS | $0 | Local docker volumes |
 | **Total per session** | **$0** | Bounded only by Mac hardware |
 
 **Latency targets (M-series Mac, warm cache):**
@@ -23,9 +23,9 @@
 
 ---
 
-## Cloud path (for reference — future sprint)
+## Cloud path (GCP dev already runs a cheaper variant)
 
-These numbers apply if the stack is moved to GCP (Vertex AI + Deepgram + ElevenLabs + Cloud SQL + GKE).
+These numbers were a 2026-04 sketch (Vertex + Deepgram + Cloud SQL + GKE). What actually runs on GCP dev is Cloud Run + SQLite/Litestream + LiveKit Cloud + OpenAI/ElevenLabs. Treat the table as order-of-magnitude only.
 
 ### Per-session unit costs
 
@@ -36,7 +36,7 @@ A session = 30-minute voice conversation, ~60 turns, ~200 tokens/turn average.
 | Deepgram STT (Nova-3) | per minute | $0.0059/min | $0.177 |
 | Vertex AI Gemini 2.5 Flash | per 1M tokens | $0.15/M in + $0.60/M out | ~$0.025 |
 | ElevenLabs TTS | per 1K chars | $0.18/1K chars | ~$0.090 |
-| pgvector retrieval | negligible at this scale | — | ~$0.001 |
+| SQLite hybrid retrieval | negligible at this scale | — | ~$0.001 |
 | LiveKit OSS (GKE egress) | ~50 MB/session | $0.08/GB | ~$0.004 |
 | **Total per 30-min session** | | | **~$0.30** |
 
@@ -64,4 +64,4 @@ The local stack beats cloud until the Mac hardware becomes the bottleneck (~4 co
 
 - Benchmark actual Ollama TTFT and whisper latency on the specific Mac model.
 - Measure Gemini Flash token counts on the synthetic corpus to calibrate the cloud path.
-- Evaluate Gemma 4 E4B as the cloud Slow Thinker model ($0 model cost, GPU at ~$0.0002/hour).
+- Evaluate a larger/slower cloud model for the memorizer slot ($0 model cost on Gemma, GPU at ~$0.0002/hour).

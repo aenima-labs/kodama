@@ -14,20 +14,6 @@ jobs:
     timeout-minutes: 30
 
     services:
-      postgres:
-        image: paradedb/paradedb:latest
-        env:
-          POSTGRES_USER: kodama
-          POSTGRES_PASSWORD: kodama
-          POSTGRES_DB: kodama
-        ports:
-          - 5433:5432
-        options: >-
-          --health-cmd "pg_isready -U kodama -d kodama"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-
       livekit:
         image: livekit/livekit-server:latest
         ports:
@@ -49,15 +35,6 @@ jobs:
       - name: Install opus library
         run: sudo apt-get update -q && sudo apt-get install -y libopus-dev
 
-      - name: Run DB migrations
-        env:
-          PGPASSWORD: kodama
-        run: |
-          for f in $(ls backend/db/schema/*.sql | sort); do
-            echo "Applying $f..."
-            psql -h localhost -p 5433 -U kodama -d kodama -f "$f"
-          done
-
       - name: Build kodama binary
         working-directory: backend
         run: go build -o /tmp/kodama ./cmd/kodama
@@ -72,7 +49,7 @@ jobs:
         working-directory: backend
         env:
           KODAMA_ENV: ci
-          KODAMA_DATABASE__URL: postgres://kodama:kodama@localhost:5433/kodama?sslmode=disable
+          KODAMA_DATABASE__PATH: /tmp/kodama-ci.db
           KODAMA_LIVEKIT__URL: ws://localhost:7880
           KODAMA_LIVEKIT__API_KEY: devkey
           KODAMA_LIVEKIT__API_SECRET: devsecret

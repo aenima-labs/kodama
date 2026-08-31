@@ -21,6 +21,7 @@ import (
 
 // Run starts the HTTP API server. It blocks until ctx is cancelled.
 func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) error {
+	bindRequestAuth(cfg, db)
 	presenceRepo := data.NewPresenceRepo(db)
 	mediaStore := data.NewFilesystemMediaStore(db, config.WikiRoot())
 
@@ -56,6 +57,8 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 	}
 	registerEvalRoutes(mux, cfg, db, presenceRepo, js)
 
+	registerHandoffRoutes(mux, cfg, db)
+
 	// /health and /ready are for external checks (CI smoke tests, the
 	// mobile app's reachability check, `inv deploy.check`). /healthz and
 	// /readyz are kept too, solely for Cloud Run's own internal
@@ -80,22 +83,6 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 		json.NewEncoder(w).Encode(provider.Options(r.Context(), cfg))
 	})
 
-	roleFromToken := func(token string) (role string, isEval bool, ok bool) {
-		switch token {
-		case cfg.Auth.DonorToken:
-			return "donor", false, true
-		case cfg.Auth.ListenerToken:
-			return "listener", false, true
-		case cfg.Auth.EvalToken:
-			if cfg.Auth.EvalToken == "" {
-				return "", false, false
-			}
-			return "listener", true, true
-		default:
-			return "", false, false
-		}
-	}
-
 	mux.HandleFunc("POST /v1/sessions", func(w http.ResponseWriter, r *http.Request) {
 		authHeader := r.Header.Get("Authorization")
 		const prefix = "Bearer "
@@ -104,7 +91,7 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 			return
 		}
 		bearerToken := authHeader[len(prefix):]
-		role, isEval, ok := roleFromToken(bearerToken)
+		role, isEval, ok := resolveRole(cfg, db, r.Context(), bearerToken)
 		if !ok {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
@@ -238,7 +225,7 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 	addr := fmt.Sprintf(":%d", cfg.HTTP.Port)
 	srv := &http.Server{
 		Addr:         addr,
-		Handler:      mux,
+		Handler:      withCORS(mux),
 		ReadTimeout:  cfg.HTTP.ReadTimeout(),
 		WriteTimeout: cfg.HTTP.WriteTimeout(),
 	}

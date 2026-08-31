@@ -2,7 +2,7 @@
 
 Monorepo for the Kodama prototype — a voice-first companion that knows a person's stories and speaks about them to the people who come after.
 
-**Prototype goal:** voice-in / voice-out conversation between the Flutter app on a Mac and a fully local dockerised backend, with one hand-seeded donor corpus. No cloud, no NFC, no auth.
+**Goal:** voice-in / voice-out conversation between the Flutter apps and a backend — locally via docker-compose, or hosted on Cloud Run (`api.kodama.house`). The only git-shipped donor wiki is Elias (`data/wiki-starter/donor-elias/`). NFC and real auth are still deferred.
 
 ## Quick start
 
@@ -13,7 +13,7 @@ Prerequisites: `docker`, `go` 1.22+, `flutter` stable, `uv`, `ollama`.
 uv run inv llm.pull --model=gemma3:4b
 ollama pull nomic-embed-text
 
-# 2. Copy the secrets template and fill in (only livekit + minio keys needed locally)
+# 2. Copy the secrets template and fill in (LiveKit key locally; MinIO is gone)
 cp config/secrets.example.yaml config/secrets.yaml
 
 # 3. Start the backend stack + run migrations
@@ -42,8 +42,8 @@ The **listener app** (`apps/listener/`) connects as a friend — Kodama recalls 
 | `listener.*` | Flutter listener app — run, analyze, test, config-gen |
 | `donor.*` | Flutter donor app — run, analyze, test, config-gen |
 | `infra.*` | Low-level docker compose controls |
-| `corpus.*` | `seed` (deprecated no-op) / `wipe` live tables |
-| `wiki.*` | Bootstrap donor wiki, trigger maintainer |
+| `corpus.*` | Deprecated. Use `wiki.bootstrap` / `dev.reset`. |
+| `wiki.*` | Bootstrap donor wiki, trigger memorizer ingest |
 | `llm.*` | Pull models, list, benchmark |
 
 Run `uv run inv --list` for a full list.

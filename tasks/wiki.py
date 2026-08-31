@@ -1,7 +1,7 @@
 """Wiki management tasks.
 
 uv run inv wiki.bootstrap --donor=donor-elias   # initialise wiki volume for a donor
-uv run inv wiki.maintain --session=<uuid>        # trigger maintainer agent for a session
+uv run inv wiki.maintain --session=<uuid>        # trigger memorizer ingest for a session
 uv run inv queue.dlq                             # inspect dead-letter queues
 """
 
@@ -92,7 +92,7 @@ def bootstrap(c, donor="donor-elias", force=False):
 
 @task(help={"session": "Session UUID to process"})
 def maintain(c, session):
-    """Trigger the wiki maintainer agent for a completed session.
+    """Trigger memorizer ingest for a completed session.
 
     Publishes a wiki.maintain.session message to NATS JetStream with MsgID
     deduplication. The pipeline worker inside kodama picks it up.
