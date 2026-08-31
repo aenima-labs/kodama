@@ -96,9 +96,9 @@ func BuildTTS(cfg *config.Config, overrides TTSSettings) (model.BatchTtsClient, 
 // any per-slot overrides (provider, model, temperature, and — for Anthropic —
 // max tokens/top_p/thinking) layered on top of the deployment defaults.
 // Called once per independently-selectable LLM slot (realtime reasoning and
-// the background thinker each call this separately with their own
+// the background memorizer each call this separately with their own
 // overrides — see harness.SessionHandler.RunnersForSettings and
-// harness.RunnerForMaintainer).
+// harness.RunnerForMemorizer).
 func BuildLLM(cfg *config.Config, overrides LLMSettings) (adkmodel.LLM, error) {
 	cfg = mergeLLM(cfg, overrides)
 	p := cfg.Models.LLMProvider

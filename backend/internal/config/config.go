@@ -173,7 +173,7 @@ type LogConfig struct {
 	Format string `mapstructure:"format"`
 }
 
-// PipelineConfig tunes the pipeline worker's background "slow thinker".
+// PipelineConfig tunes the pipeline worker's memorizer ingest scanner.
 // The session-end NATS trigger (see voice_session.maybePublishMaintainJob)
 // remains the fast path; this scanner is the continuously-running backstop
 // that folds a session into the wiki even if that trigger is missed

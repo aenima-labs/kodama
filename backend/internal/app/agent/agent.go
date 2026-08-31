@@ -10,6 +10,7 @@ import (
 	lksdk "github.com/livekit/server-sdk-go/v2"
 	"golang.org/x/sync/errgroup"
 
+	"github.com/aenimalabs/kodama/internal/audio"
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/internal/harness"
@@ -235,7 +236,7 @@ func startVoiceSession(
 	// Buffer sized generously above the expected steady-state of "one utterance
 	// in flight" so a slow STT/LLM/TTS turn doesn't cause the VAD to silently
 	// drop the next utterance while the previous one is still being processed.
-	audioCh := make(chan []byte, 16)
+	audioCh := make(chan audio.Utterance, 16)
 	textCh := make(chan string, 8)
 	controlCh := make(chan bool, 4)
 	cb, as := kodamalivekit.NewAgentCallback(audioCh, textCh, sessionVadCfg, controlCh)

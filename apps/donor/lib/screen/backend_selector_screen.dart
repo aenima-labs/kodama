@@ -1,12 +1,15 @@
 import 'dart:async';
 
 import 'package:aenima_brand/aenima_brand.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
 import '../service/backend_discovery.dart';
 import '../service/backend_profile_service.dart';
 import '../service/presence_service.dart';
+import '../service/session_token_store.dart';
 import 'profile_selector_screen.dart';
 
 const _healthCheckTimeout = Duration(seconds: 3);
@@ -28,14 +31,14 @@ class BackendSelection {
 /// Pushed from the debug drawer in `donor_screen.dart`, which is available in
 /// release builds too — a TestFlight build starts on GCP-dev (see
 /// `KodamaConfig.defaultBackendId`) and this screen is how testers switch.
-class BackendSelectorScreen extends StatefulWidget {
+class BackendSelectorScreen extends ConsumerStatefulWidget {
   const BackendSelectorScreen({super.key});
 
   @override
-  State<BackendSelectorScreen> createState() => _BackendSelectorScreenState();
+  ConsumerState<BackendSelectorScreen> createState() => _BackendSelectorScreenState();
 }
 
-class _BackendSelectorScreenState extends State<BackendSelectorScreen> {
+class _BackendSelectorScreenState extends ConsumerState<BackendSelectorScreen> {
   final _store = const BackendProfileStore();
   List<BackendProfile> _profiles = [];
   // Keyed by BackendProfile.id. Populated by _load()'s pre-flight probe pass;
@@ -65,10 +68,13 @@ class _BackendSelectorScreenState extends State<BackendSelectorScreen> {
   Future<void> _load() async {
     setState(() => _loading = true);
     final profiles = await _store.list();
-    final availability = await _probeAvailability(profiles);
+    final visible = kIsWeb
+        ? profiles.where((p) => p.kind != BackendKind.local).toList()
+        : profiles;
+    final availability = await _probeAvailability(visible);
     if (!mounted) return;
     setState(() {
-      _profiles = profiles;
+      _profiles = visible;
       _availability = availability;
       _loading = false;
     });
@@ -147,7 +153,7 @@ class _BackendSelectorScreenState extends State<BackendSelectorScreen> {
 
       final svc = PresenceService(
         baseUrl: profile.baseUrl,
-        bearerToken: profile.effectiveBearerToken,
+        bearerToken: resolvedBearerToken(profile, ref.read(sessionTokenProvider)),
       );
       final selectedProfile = await Navigator.of(context).push<PresenceProfile>(
         MaterialPageRoute(builder: (_) => ProfileSelectorScreen(service: svc)),

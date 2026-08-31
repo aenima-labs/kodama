@@ -132,7 +132,7 @@ const (
 // While the agent is speaking (SetMuted(true)), audio capture is suppressed to
 // prevent TTS echo from triggering the VAD.
 type AudioSession struct {
-	audioCh chan<- []byte
+	audioCh chan<- audio.Utterance
 	mu      sync.Mutex
 	cfg     VADConfig
 	decoder *audio.Decoder
@@ -183,9 +183,16 @@ type AudioSession struct {
 	//
 	// Called while a.mu is held — same constraints as OnSpeechStart.
 	OnBargeIn func()
+
+	// manual, when true, disables energy VAD start/end and energy barge-in.
+	// Frames are discarded until Arm() and flushed only on Disarm() (or the
+	// max-utterance safety valve). Set by listen.mode data-channel messages.
+	manual bool
+	// armed is true between Arm() and Disarm() while manual. Guarded by mu.
+	armed bool
 }
 
-func newAudioSession(audioCh chan<- []byte, cfg VADConfig) *AudioSession {
+func newAudioSession(audioCh chan<- audio.Utterance, cfg VADConfig) *AudioSession {
 	dec, err := audio.NewDecoder()
 	if err != nil {
 		slog.Warn("audio: failed to create Opus decoder, VAD disabled", "err", err)
@@ -314,11 +321,109 @@ func (a *AudioSession) checkBargeIn(pcm16k []int16) {
 	}
 }
 
+// SetManual switches between energy VAD (false) and button-gated capture
+// (true). In-progress speech is discarded. Safe to call with a == nil.
+func (a *AudioSession) SetManual(manual bool) {
+	if a == nil {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.manual = manual
+	a.armed = false
+	a.state = vadIdle
+	a.voiced = 0
+	a.silent = 0
+	a.speech = nil
+	a.preroll = a.preroll[:0]
+	if manual {
+		slog.Info("audio: listen mode manual — VAD gated until Arm")
+	} else {
+		slog.Info("audio: listen mode auto — energy VAD")
+	}
+}
+
+// Arm begins collecting audio immediately, skipping energy start detection.
+// If capture is muted for TTS, this is an explicit barge-in: unmute and fire
+// OnBargeIn. No-op unless the session is in manual mode. Safe with a == nil.
+func (a *AudioSession) Arm() {
+	if a == nil {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !a.manual {
+		return
+	}
+	if a.muted {
+		a.bargeInFired = true
+		a.interruptVoiced = 0
+		a.muted = false
+		a.muteGen++
+		slog.Info("audio: manual barge-in — unmuting on Arm")
+		if a.OnBargeIn != nil {
+			a.OnBargeIn()
+		}
+	}
+	a.armed = true
+	a.speech = nil
+	a.preroll = a.preroll[:0]
+	a.voiced = 0
+	a.silent = 0
+	a.state = vadSpeaking
+	a.speechStartedAt = time.Now()
+	slog.Info("audio: listen armed — collecting")
+	if a.OnSpeechStart != nil {
+		a.OnSpeechStart()
+	}
+}
+
+// Disarm stops collecting and flushes whatever has been captured as an
+// explicit end of turn. No-op unless manual and currently armed.
+func (a *AudioSession) Disarm() {
+	if a == nil {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !a.manual || !a.armed {
+		return
+	}
+	a.armed = false
+	if a.state == vadSpeaking && len(a.speech) > 0 {
+		a.flushUtterance(0, "ptt_end")
+		return
+	}
+	a.state = vadIdle
+	a.speech = nil
+	a.voiced = 0
+	a.silent = 0
+	slog.Info("audio: listen disarmed with no speech — dropping")
+}
+
 // processFrame runs one 16 kHz 20ms PCM frame through the VAD state machine.
 // Must be called with the lock NOT held.
 func (a *AudioSession) processFrame(pcm16k []int16) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+
+	if a.manual {
+		if !a.armed {
+			return
+		}
+		a.state = vadSpeaking
+		a.speech = append(a.speech, pcm16k...)
+		if a.cfg.MaxUtteranceFrames > 0 {
+			speechFrames := len(a.speech) / audio.FrameSamples16k
+			if speechFrames >= a.cfg.MaxUtteranceFrames {
+				slog.Warn("vad: max utterance length reached in manual mode, force-flushing",
+					"frames", speechFrames)
+				a.armed = false
+				a.flushUtterance(0, "max_length")
+			}
+		}
+		return
+	}
 
 	if a.muted {
 		a.checkBargeIn(pcm16k)
@@ -424,7 +529,7 @@ func (a *AudioSession) flushUtterance(trailAllowance int, reason string) {
 	)
 
 	select {
-	case a.audioCh <- wav:
+	case a.audioCh <- audio.Utterance{WAV: wav, Reason: reason}:
 		slog.Debug("vad: utterance dispatched to STT")
 	default:
 		slog.Warn("vad: audioCh full, dropping utterance")
@@ -489,8 +594,10 @@ func rmsInt16(samples []int16) float64 {
 // session.resume so VoiceSession can freeze idle nudges and drop audio
 // frames for the duration of a phone call / app background.
 //
-// The legacy PTT data-channel topic is kept as a no-op for client backward compat.
-func NewAgentCallback(audioCh chan<- []byte, textCh chan<- string, cfg VADConfig, controlCh chan<- bool) (*lksdk.RoomCallback, *AudioSession) {
+// Topics "listen" and "ptt" gate button-driven capture when the client has
+// switched listen.mode to manual. In auto mode, start/end are ignored so
+// older clients that still send dead PTT while using VAD keep working.
+func NewAgentCallback(audioCh chan<- audio.Utterance, textCh chan<- string, cfg VADConfig, controlCh chan<- bool) (*lksdk.RoomCallback, *AudioSession) {
 	cb := lksdk.NewRoomCallback()
 	as := newAudioSession(audioCh, cfg)
 
@@ -533,9 +640,11 @@ func NewAgentCallback(audioCh chan<- []byte, textCh chan<- string, cfg VADConfig
 			sendSessionControl(controlCh, false)
 			return
 		}
+		if ctrl := ParseListenControl(udp.Topic, udp.Payload); ctrl != ListenControlNone {
+			applyListenControl(as, ctrl)
+			return
+		}
 		switch udp.Topic {
-		case "ptt":
-			// PTT replaced by VAD — silently ignore.
 		case "user.text":
 			if textCh == nil {
 				return

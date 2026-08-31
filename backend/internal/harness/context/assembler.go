@@ -4,9 +4,8 @@
 // brief.go) and the donor onboarding graph's per-turn state (see
 // backend/internal/onboarding) are two instances of one interface, rather
 // than each hand-rolling its own injection point — and so future
-// contributions (the guardrail monitor's warnings, listener thought
-// preparation; see the Product Roadmap §2 "background thinkers" framework)
-// slot in without a bespoke design each time.
+// contributions (the guardrail backthought's warnings, listener topics;
+// see docs/12-cognition.md) slot in without a bespoke design each time.
 //
 // Named promptctx, not context, specifically so it never shadows the
 // standard library's context package in call sites that need both.

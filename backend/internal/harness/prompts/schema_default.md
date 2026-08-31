@@ -1,7 +1,7 @@
 # {{DONOR_NAME}} — Wiki Schema
 
-This file is the convention guide the maintainer agent reads at the start of
-every maintenance pass, before touching any page. It defines how content is
+This file is the convention guide the memorizer reads at the start of
+every ingest pass, before touching any page. It defines how content is
 filed, so filing stays consistent across hundreds of sessions instead of
 drifting session to session. Keep it short enough to read every time; expand
 it only when a filing mistake repeats — that's the whole point of a schema
@@ -10,7 +10,7 @@ that co-evolves with the wiki instead of being fixed once.
 (Adapted from the Karpathy LLM-wiki pattern —
 https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f — to a
 single-person voice companion: one immutable transcript archive, one
-maintainer-owned wiki, one schema.)
+memorizer-owned wiki, one schema.)
 
 ## The three layers
 

@@ -26,7 +26,7 @@ const briefPageChars = 900
 // conversation stores so it adds no latency before the opening greeting and
 // is fully predictable. It follows the wiki/synthesis/current.md convention
 // documented in SCHEMA.md (see prompts/schema_default.md) — that page is the
-// maintainer's own running summary, kept short and current on every ingest,
+// memorizer's own running summary, kept short and current on every ingest,
 // which this reads first before falling back to life-overview.md.
 //
 // The returned string is meant to be prepended to a synthetic prompt (see

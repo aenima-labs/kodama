@@ -71,7 +71,7 @@ func TestPresenceRepo_SettingsRoundTrip(t *testing.T) {
 		t.Fatalf("GetSettings (initial) = %q, want empty string", initial)
 	}
 
-	const settingsJSON = `{"realtime":{"provider":"anthropic","model":"claude-sonnet-5"},"thinker":{"provider":"anthropic","model":"claude-opus-5","thinking_mode":"adaptive","thinking_effort":"high"}}`
+	const settingsJSON = `{"realtime":{"provider":"anthropic","model":"claude-sonnet-5"},"memorizer":{"provider":"anthropic","model":"claude-opus-5","thinking_mode":"adaptive","thinking_effort":"high"}}`
 	if err := repo.SetSettings(ctx, id, settingsJSON); err != nil {
 		t.Fatalf("SetSettings: %v", err)
 	}

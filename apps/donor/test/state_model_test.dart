@@ -30,6 +30,7 @@ void main() {
       const s = DonorSessionState();
       expect(s.donorState, DonorState.idle);
       expect(s.errorMessage, isNull);
+      expect(s.showOpenSettings, isFalse);
       expect(s.agentJoined, isFalse);
       expect(s.audioPacketsReceived, 0);
       expect(s.activityLog, isEmpty);
@@ -61,6 +62,19 @@ void main() {
         errorMessage: null,
       );
       expect(cleared.errorMessage, isNull);
+    });
+
+    test('copyWith showOpenSettings can set and clear', () {
+      const original = DonorSessionState();
+      expect(original.showOpenSettings, isFalse);
+      final flagged = original.copyWith(
+        donorState: DonorState.error,
+        showOpenSettings: true,
+      );
+      expect(flagged.showOpenSettings, isTrue);
+      expect(flagged.copyWith(audioPacketsReceived: 1).showOpenSettings, isTrue);
+      final cleared = flagged.copyWith(showOpenSettings: false);
+      expect(cleared.showOpenSettings, isFalse);
     });
 
     test('copyWith audioPacketsReceived increments correctly', () {

@@ -1,63 +1,64 @@
-# Kodama &mdash; Prototype Overview
+# Kodama — Overview
 
-> **Status:** Active prototype
-> **Last updated:** 2026-04-28
-> **Version:** 2.0 (local-first pivot)
+> **Status:** Active
+> **Last updated:** 2026-08-13
 
 ---
 
-## What this prototype does
+## What this is
 
-Kodama is a voice-first companion that knows a person's stories and speaks about them to the people who come after. This prototype validates the core interaction loop on a single machine before any cloud infrastructure is introduced.
+Kodama is a voice-first companion that knows a person's stories and speaks about them to the people who come after. The `kodama` repo is a working voice loop with two Flutter apps, a Go harness on `adk-go` v2, a markdown wiki indexed in SQLite, and a Cloud Run deployment used by TestFlight builds.
 
-**Success criterion:** a user holds the mic button on a Flutter app running on a Mac, asks a question whose answer is in the seed corpus, and hears a grounded cited reply within roughly one second. No cloud calls, no NFC, no auth.
+**Local success criterion:** a listener on macOS asks a question whose answer is in the Elias starter wiki and hears a grounded, cited reply. A donor on macOS is greeted from the onboarding graph, not a blank interviewer.
 
-## Why local-first
+**Hosted success criterion:** the same loop against `api.kodama.house` with whatever presences exist on GCP dev (today created at runtime — e.g. Arnold — not the Elias git fixture unless someone bootstrapped him there).
 
-1. **Fastest path to a real conversation.** Cloud deployment adds 2&ndash;4 weeks of infra work before the first voice loop runs. The product question ("does this feel meaningful?") is answerable locally.
-2. **Model experimentation is cheaper.** Gemma 4 and Qwen 2.5 run on Apple Silicon with Metal acceleration via Ollama. Swapping models is a config change.
-3. **The interfaces are identical.** Every SttClient, LlmClient, TtsClient, and data-store call goes through the same pluggable Go interfaces. Swapping a local service for a cloud endpoint later is an implementation swap, not a design change.
+Cognition design (fast path, backthoughts, memorizer): [`docs/12-cognition.md`](12-cognition.md). Honest working/not-working split: [`docs/06-mvp-scope.md`](06-mvp-scope.md).
+
+---
+
+## Why local-first still matters
+
+1. **Fastest path to a real conversation.** The product question ("does this feel meaningful?") is answerable on a laptop.
+2. **Model experimentation is cheaper.** Gemma and Qwen run on Apple Silicon via Ollama. Swapping models is a config change; cloud providers are the same `LlmClient` interface.
+3. **The interfaces are identical.** Every `SttClient`, `LlmClient`, `TtsClient`, and data-store call goes through pluggable Go interfaces. GCP dev already swaps several of them.
+
+Local-first is not "no cloud." GCP dev and TestFlight exist. Local is the inner loop; hosted is the outer one.
+
+---
 
 ## System diagram
 
 ```mermaid
 flowchart LR
-    Mac[Flutter on macOS]
-    subgraph Docker [docker-compose stack]
+    Donor[Flutter donor]
+    Listener[Flutter listener]
+    subgraph Docker [docker-compose: 3 services]
         LK[LiveKit SFU]
-        API[cmd/api :8080]
-        AW[cmd/agent-worker]
-        PW[cmd/pipeline-worker]
-        PG[Postgres 16\npgvector + pg_search]
-        NATS[NATS JetStream]
-        MinIO[MinIO]
-        Whisper[whisper.cpp HTTP]
-        Piper[Piper HTTP]
+        Kodama[cmd/kodama\nAPI + agent + pipeline\nembedded NATS + SQLite]
+        Audio[audio sidecar\nWhisper + Piper]
     end
-    Ollama["Ollama on Mac host\ngemma3:4b"]
+    Ollama["Ollama on Mac host"]
 
-    Mac -->|"WebRTC audio + data channel"| LK
-    Mac -->|"REST"| API
-    LK <--> AW
-    AW --> PG
-    AW --> Whisper
-    AW --> Ollama
-    AW --> Piper
-    AW --> NATS
-    API --> PG
-    API --> NATS
-    NATS --> PW
-    PW --> PG
-    PW --> MinIO
+    Donor -->|"WebRTC audio"| LK
+    Listener -->|"WebRTC audio"| LK
+    Donor -->|"REST"| Kodama
+    Listener -->|"REST"| Kodama
+    LK <--> Kodama
+    Kodama --> Audio
+    Kodama --> Ollama
 ```
 
-**Ollama runs on the Mac host directly** (not in docker) so it has access to the Apple-Silicon GPU via Metal. Docker containers reach it at `http://host.docker.internal:11434`.
+**Ollama runs on the Mac host** (not in docker) so it has Metal. Containers reach it at `http://host.docker.internal:11434`. Cloud Run does not use Ollama; see [`docs/10-gcp-setup.md`](10-gcp-setup.md).
+
+---
 
 ## Quick start
 
 ```bash
 # 1. Pull the LLM (runs on Mac GPU)
 uv run inv llm.pull --model=gemma3:4b
+uv run inv llm.pull --model=nomic-embed-text
 
 # 2. Copy secrets template
 cp config/secrets.example.yaml config/secrets.yaml
@@ -65,13 +66,26 @@ cp config/secrets.example.yaml config/secrets.yaml
 # 3. Start everything
 uv run inv dev.up
 
-# 4. Seed corpus
-uv run inv corpus.seed
+# 4. Bootstrap the Elias starter wiki
+uv run inv wiki.bootstrap --donor=donor-elias
 
-# 5. Launch app
-uv run inv mobile.run
+# 5. Launch apps
+uv run inv listener.run --device=macos
+uv run inv donor.run --device=macos
 ```
 
-## V1 cloud architecture
+Do not run `corpus.seed` — it is a deprecated no-op. Do not run `mobile.run` — use `donor.run` / `listener.run`.
 
-The previous architecture (GCP / GKE / Cloud SQL / Vertex AI) is preserved in [`docs/archive/`](archive/) as a historical record and a target for a later cloud deployment sprint.
+---
+
+## Docs map
+
+| Doc | What it is |
+|-----|------------|
+| [03-architecture.md](03-architecture.md) | Running architecture |
+| [04-stack.md](04-stack.md) | Concrete tool choices |
+| [06-mvp-scope.md](06-mvp-scope.md) | What works, what doesn't, smoke test |
+| [12-cognition.md](12-cognition.md) | Fast path / backthoughts / memorizer |
+| [11-worklog.md](11-worklog.md) | Active workstreams against the roadmap |
+| [10-gcp-setup.md](10-gcp-setup.md) | Cloud Run + Litestream |
+| [archive/](archive/) | Historical v1 cloud architecture |

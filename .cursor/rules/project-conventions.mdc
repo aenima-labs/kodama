@@ -9,15 +9,16 @@ alwaysApply: true
 
 - This project uses **pyinvoke** managed by **uv**. Always run tasks with `uv run inv <namespace>.<task>`.
 - **No Makefile** anywhere in the repo. If you need a new automation, write an invoke task.
-- Tasks are grouped by namespace: `dev.*`, `backend.*`, `mobile.*`, `infra.*`, `corpus.*`, `llm.*`.
+- Tasks are grouped by namespace: `dev.*`, `backend.*`, `donor.*`, `listener.*`, `infra.*`, `wiki.*`, `llm.*`.
 - Run from the **repo root**, not from subdirectories.
 
 ```bash
 # Correct
 uv run inv dev.up
 uv run inv backend.test
-uv run inv mobile.run
-uv run inv corpus.seed
+uv run inv donor.run --device=macos
+uv run inv listener.run --device=macos
+uv run inv wiki.bootstrap --donor=donor-elias
 uv run inv llm.pull --model=gemma3:4b
 
 # Wrong — never run tools directly
@@ -27,6 +28,8 @@ flutter run
 make build
 ```
 
+`corpus.seed` / `corpus.wipe` / `mobile.run` are retired. Use `wiki.bootstrap`, `dev.reset`, and `donor.run` / `listener.run`.
+
 ## Infrastructure changes
 
 - All docker service changes go through `infra.*` or `dev.*` tasks.
@@ -34,9 +37,8 @@ make build
 
 ## Scope
 
-This is a **local-first prototype**. Out of scope until explicitly added:
-- Cloud deployment (GCP / GKE / Terraform / Helm)
+Local-first inner loop, hosted Cloud Run outer loop (`api.kodama.house`). Out of scope until explicitly added:
 - NFC authentication
-- Presence / access control
+- Real per-user auth / presence access control
 - Voice cloning
 - Firebase / Identity Platform

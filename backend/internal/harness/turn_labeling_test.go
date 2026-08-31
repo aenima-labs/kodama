@@ -9,7 +9,7 @@ import (
 // TestTurnRoleAndMode verifies that donor sessions are labeled distinctly
 // from listener sessions, since maybePublishMaintainJob and
 // pipeline.writeTranscript both key off this to produce accurate raw
-// transcripts for every session (see backend/db/schema and docs/09-latency.md
+// transcripts for every session (see internal/data/schema.sql and docs/09-latency.md
 // discussion of the donor-transcript bug this guards against).
 func TestTurnRoleAndMode(t *testing.T) {
 	t.Parallel()

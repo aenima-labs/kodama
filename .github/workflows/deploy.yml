@@ -203,6 +203,130 @@ jobs:
           fi
           echo "Health check passed."
 
+  # ---- Donor Flutter web static site ---------------------------------------
+  donor-web-dev:
+    name: Donor web (dev)
+    needs: terraform
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'dev')
+
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Authenticate to GCP via Workload Identity Federation
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v9.0.0
+        with:
+          enable-cache: true
+          cache-suffix: donor-web
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.44.9"
+          channel: stable
+          cache: true
+
+      - name: Generate donor config without baked tokens
+        run: uv run inv donor.config-gen --web-hosted --default-backend=gcp-dev
+
+      - name: Flutter pub get
+        working-directory: apps/donor
+        run: flutter pub get
+
+      - name: Build donor web
+        working-directory: apps/donor
+        run: flutter build web --release --base-href=/
+
+      - name: Upload to GCS
+        run: |
+          BUCKET="gs://${{ env.PROJECT_ID }}-donor-web-dev"
+          gcloud storage rsync --recursive --delete-unmatched-destination-objects \
+            apps/donor/build/web "$BUCKET"
+          gcloud storage objects update "$BUCKET/.well-known/apple-app-site-association" \
+            --content-type=application/json || true
+          gcloud storage objects update "$BUCKET/.well-known/assetlinks.json" \
+            --content-type=application/json || true
+
+  donor-web-prod:
+    name: Donor web (prod)
+    needs: terraform
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'prod'
+    environment: prod
+
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Authenticate to GCP via Workload Identity Federation
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v9.0.0
+        with:
+          enable-cache: true
+          cache-suffix: donor-web-prod
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.44.9"
+          channel: stable
+          cache: true
+
+      - name: Generate donor config without baked tokens
+        run: uv run inv donor.config-gen --web-hosted --default-backend=gcp-prod
+
+      - name: Flutter pub get
+        working-directory: apps/donor
+        run: flutter pub get
+
+      - name: Build donor web
+        working-directory: apps/donor
+        run: flutter build web --release --base-href=/
+
+      - name: Upload to GCS
+        run: |
+          BUCKET="gs://${{ env.PROJECT_ID }}-donor-web-prod"
+          gcloud storage rsync --recursive --delete-unmatched-destination-objects \
+            apps/donor/build/web "$BUCKET"
+          gcloud storage objects update "$BUCKET/.well-known/apple-app-site-association" \
+            --content-type=application/json || true
+          gcloud storage objects update "$BUCKET/.well-known/assetlinks.json" \
+            --content-type=application/json || true
+
   # ---- Deploy to prod (manual only) ----------------------------------------
   deploy-prod:
     name: Deploy to prod (manual only)

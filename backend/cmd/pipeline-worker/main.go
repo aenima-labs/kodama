@@ -112,9 +112,9 @@ func run(ctx context.Context) error {
 			})
 	})
 
-	// Wiki maintainer consumer (serial)
+	// Wiki memorizer consumer (serial)
 	g.Go(func() error {
-		return runMaintainerConsumer(ctx, js, cfg, wikiRoot,
+		return runMemorizerConsumer(ctx, js, cfg, wikiRoot,
 			convRepo, wikiRepo, wikiLogRepo, presenceRepo, embedder)
 	})
 
@@ -213,7 +213,7 @@ func embedWikiPage(ctx context.Context, id string, repo *data.WikiPageRepo, emb 
 
 // ---- Maintainer consumer ----------------------------------------------------
 
-func runMaintainerConsumer(
+func runMemorizerConsumer(
 	ctx context.Context,
 	js jetstream.JetStream,
 	cfg *config.Config,
@@ -226,13 +226,13 @@ func runMaintainerConsumer(
 ) error {
 	cons, err := js.Consumer(ctx, queue.MaintainStream, queue.MaintainConsumer)
 	if err != nil {
-		return fmt.Errorf("get maintainer consumer: %w", err)
+		return fmt.Errorf("get memorizer consumer: %w", err)
 	}
-	slog.Info("maintainer consumer running")
+	slog.Info("memorizer consumer running")
 
 	msgCtx, err := cons.Messages()
 	if err != nil {
-		return fmt.Errorf("messages iter maintainer: %w", err)
+		return fmt.Errorf("messages iter memorizer: %w", err)
 	}
 	defer msgCtx.Stop()
 
@@ -248,7 +248,7 @@ func runMaintainerConsumer(
 			if ctx.Err() != nil {
 				return nil
 			}
-			slog.Warn("maintainer: next message error", "err", err)
+			slog.Warn("memorizer: next message error", "err", err)
 			time.Sleep(time.Second)
 			continue
 		}
@@ -257,18 +257,18 @@ func runMaintainerConsumer(
 			SessionID string `json:"session_id"`
 		}
 		if err := json.Unmarshal(msg.Data(), &payload); err != nil || payload.SessionID == "" {
-			slog.Warn("maintainer: invalid payload")
+			slog.Warn("memorizer: invalid payload")
 			_ = msg.Ack()
 			continue
 		}
 
 		maintainCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
-		err = maintainSession(maintainCtx, payload.SessionID, cfg, wikiRoot,
+		err = memorizerIngest(maintainCtx, payload.SessionID, cfg, wikiRoot,
 			convRepo, wikiRepo, wikiLogRepo, presenceRepo, embedder, js)
 		cancel()
 
 		if err != nil {
-			slog.Error("maintainer: session error", "session_id", payload.SessionID, "err", err)
+			slog.Error("memorizer: session error", "session_id", payload.SessionID, "err", err)
 			_ = msg.Nak()
 			continue
 		}
@@ -276,7 +276,7 @@ func runMaintainerConsumer(
 	}
 }
 
-func maintainSession(
+func memorizerIngest(
 	ctx context.Context,
 	sessionID string,
 	cfg *config.Config,
@@ -288,7 +288,7 @@ func maintainSession(
 	embedder *ollamamodel.Embedder,
 	js jetstream.JetStream,
 ) error {
-	slog.Info("maintainer: starting session maintenance", "session_id", sessionID)
+	slog.Info("memorizer: starting session maintenance", "session_id", sessionID)
 
 	// Fetch all turns for the session
 	turns, err := convRepo.BySession(ctx, sessionID)
@@ -296,7 +296,7 @@ func maintainSession(
 		return fmt.Errorf("fetch session turns: %w", err)
 	}
 	if len(turns) == 0 {
-		slog.Info("maintainer: no turns found, skipping", "session_id", sessionID)
+		slog.Info("memorizer: no turns found, skipping", "session_id", sessionID)
 		return nil
 	}
 
@@ -306,23 +306,23 @@ func maintainSession(
 	var slug string
 	_ = presenceRepo.DB().QueryRow(ctx, `SELECT COALESCE(slug,'') FROM presences WHERE id = ?`, presenceID).Scan(&slug)
 	if slug == "" {
-		slog.Warn("maintainer: no slug for presence, skipping", "presence_id", presenceID)
+		slog.Warn("memorizer: no slug for presence, skipping", "presence_id", presenceID)
 		return nil
 	}
 
-	// The maintainer ("slow thinker") uses its own independently-selected
-	// LLM slot (see provider.ProfileSettings.Thinker) rather than the
+	// The memorizer uses its own independently-selected
+	// LLM slot (see provider.ProfileSettings.Memorizer) rather than the
 	// realtime voice reasoning slot. Falls back to the deployment default
 	// (zero LLMSettings) if the profile has no saved settings.
-	var thinkerSettings provider.LLMSettings
+	var memorizerSettings provider.LLMSettings
 	if rawSettings, serr := presenceRepo.GetSettings(ctx, presenceID); serr != nil {
-		slog.Warn("maintainer: failed to load presence settings, using deployment default", "presence_id", presenceID, "err", serr)
+		slog.Warn("memorizer: failed to load presence settings, using deployment default", "presence_id", presenceID, "err", serr)
 	} else if rawSettings != "" {
 		var profile provider.ProfileSettings
 		if uerr := json.Unmarshal([]byte(rawSettings), &profile); uerr != nil {
-			slog.Warn("maintainer: failed to parse presence settings, using deployment default", "presence_id", presenceID, "err", uerr)
+			slog.Warn("memorizer: failed to parse presence settings, using deployment default", "presence_id", presenceID, "err", uerr)
 		} else {
-			thinkerSettings = profile.Thinker
+			memorizerSettings = profile.Memorizer
 		}
 	}
 
@@ -334,16 +334,16 @@ func maintainSession(
 		return fmt.Errorf("write transcript: %w", err)
 	}
 
-	// Load SCHEMA.md as the maintainer's system prompt
+	// Load SCHEMA.md as the memorizer's system prompt
 	schemaPath := filepath.Join(donorWikiRoot, "SCHEMA.md")
 	schemaBytes, err := os.ReadFile(schemaPath)
 	if err != nil {
-		slog.Warn("maintainer: SCHEMA.md not found, using generic prompt", "err", err)
+		slog.Warn("memorizer: SCHEMA.md not found, using generic prompt", "err", err)
 		schemaBytes = []byte("Maintain the wiki by updating relevant pages based on the session transcript.")
 	}
 	systemPrompt := string(schemaBytes) + "\n\n## Your task\n\nYou have just received a session transcript. Read it, then update the appropriate wiki pages."
 
-	// Build maintainer tool set
+	// Build memorizer tool set
 	sc := tools.SessionContext{
 		PresenceID:    presenceID,
 		Embedder:      embedder,
@@ -351,15 +351,15 @@ func maintainSession(
 		WikiPages:     wikiRepo,
 	}
 
-	toolset, err := buildMaintainerTools(ctx, sc, donorWikiRoot, presenceID, sessionID, wikiRepo, wikiLogRepo, js)
+	toolset, err := buildMemorizerTools(ctx, sc, donorWikiRoot, presenceID, sessionID, wikiRepo, wikiLogRepo, js)
 	if err != nil {
-		return fmt.Errorf("build maintainer tools: %w", err)
+		return fmt.Errorf("build memorizer tools: %w", err)
 	}
 
-	// Build and run the maintainer agent
-	runner, err := harness.RunnerForMaintainer(ctx, cfg, thinkerSettings, toolset, systemPrompt)
+	// Build and run the memorizer agent
+	runner, err := harness.RunnerForMemorizer(ctx, cfg, memorizerSettings, toolset, systemPrompt)
 	if err != nil {
-		return fmt.Errorf("build maintainer runner: %w", err)
+		return fmt.Errorf("build memorizer runner: %w", err)
 	}
 
 	// Format the transcript as the prompt
@@ -368,17 +368,17 @@ func maintainSession(
 
 	agentCtx := tools.WithSessionContext(ctx, sc)
 
-	for _, runErr := range runner.Run(agentCtx, "maintainer", sessionID, userContent, adkagent.RunConfig{}) {
+	for _, runErr := range runner.Run(agentCtx, "memorizer", sessionID, userContent, adkagent.RunConfig{}) {
 		if runErr != nil {
-			slog.Warn("maintainer: runner event error", "err", runErr)
+			slog.Warn("memorizer: runner event error", "err", runErr)
 		}
 	}
 
-	slog.Info("maintainer: session maintenance complete", "session_id", sessionID, "slug", slug)
+	slog.Info("memorizer: session maintenance complete", "session_id", sessionID, "slug", slug)
 	return nil
 }
 
-func buildMaintainerTools(
+func buildMemorizerTools(
 	ctx context.Context,
 	sc tools.SessionContext,
 	donorWikiRoot, presenceID, sessionID string,
@@ -423,8 +423,8 @@ func buildMaintainerTools(
 		if err := atomicWrite(absPath, []byte(args.Content)); err != nil {
 			return nil, err
 		}
-		_ = wikiLogRepo.Append(ctx, presenceID, sessionID, "update", args.Path, "maintainer wrote")
-		_ = appendLogMD(donorWikiRoot, "update", args.Path, "maintainer wrote")
+		_ = wikiLogRepo.Append(ctx, presenceID, sessionID, "update", args.Path, "memorizer wrote")
+		_ = appendLogMD(donorWikiRoot, "update", args.Path, "memorizer wrote")
 		_, _ = wikiRepo.Upsert(ctx, presenceID, args.Path, tools.ExtractTitle(args.Content, args.Path), args.Content, time.Now())
 		return map[string]string{"status": "ok", "path": args.Path}, nil
 	})
@@ -443,8 +443,8 @@ func buildMaintainerTools(
 		if err := appendFile(absPath, []byte(args.Content)); err != nil {
 			return nil, err
 		}
-		_ = wikiLogRepo.Append(ctx, presenceID, sessionID, "append", args.Path, "maintainer appended")
-		_ = appendLogMD(donorWikiRoot, "append", args.Path, "maintainer appended")
+		_ = wikiLogRepo.Append(ctx, presenceID, sessionID, "append", args.Path, "memorizer appended")
+		_ = appendLogMD(donorWikiRoot, "append", args.Path, "memorizer appended")
 		contentBytes, _ := os.ReadFile(absPath)
 		_, _ = wikiRepo.Upsert(ctx, presenceID, args.Path, tools.ExtractTitle(string(contentBytes), args.Path), string(contentBytes), time.Now())
 		return map[string]string{"status": "ok", "path": args.Path}, nil

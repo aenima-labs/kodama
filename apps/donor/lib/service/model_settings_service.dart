@@ -86,8 +86,8 @@ class VadSettings {
 
 /// One independently-selectable LLM slot's settings. `ProfileSettings` has
 /// two of these — [ProfileSettings.realtime] (the LiveKit voice agent) and
-/// [ProfileSettings.thinker] (the background wiki-maintenance "slow
-/// thinker") — because they have very different latency/quality tradeoffs.
+/// [ProfileSettings.memorizer] (the background wiki-ingest pass) — because
+/// they have very different latency/quality tradeoffs.
 /// Mirrors `provider.LLMSettings` on the backend.
 class LlmSettings {
   final String provider;
@@ -176,7 +176,7 @@ class LlmSettings {
 }
 
 /// The full per-profile model configuration: four independently-selectable
-/// slots (STT, Realtime reasoning, TTS, and the background Thinker), plus
+/// slots (STT, Realtime reasoning, TTS, and the background Memorizer), plus
 /// VAD tuning. Mirrors `provider.ProfileSettings` on the backend — this is
 /// the document owned and persisted by the backend per presence (see
 /// `PresenceStore.GetSettings`/`SetSettings`), not a device-local setting;
@@ -186,32 +186,32 @@ class ProfileSettings {
   final SttSettings stt;
   final LlmSettings realtime;
   final TtsSettings tts;
-  final LlmSettings thinker;
+  final LlmSettings memorizer;
   final VadSettings vad;
 
   const ProfileSettings({
     this.stt = const SttSettings(),
     this.realtime = const LlmSettings(),
     this.tts = const TtsSettings(),
-    this.thinker = const LlmSettings(),
+    this.memorizer = const LlmSettings(),
     this.vad = const VadSettings(),
   });
 
   bool get isEmpty =>
-      stt.isEmpty && realtime.isEmpty && tts.isEmpty && thinker.isEmpty;
+      stt.isEmpty && realtime.isEmpty && tts.isEmpty && memorizer.isEmpty;
 
   ProfileSettings copyWith({
     SttSettings? stt,
     LlmSettings? realtime,
     TtsSettings? tts,
-    LlmSettings? thinker,
+    LlmSettings? memorizer,
     VadSettings? vad,
   }) =>
       ProfileSettings(
         stt: stt ?? this.stt,
         realtime: realtime ?? this.realtime,
         tts: tts ?? this.tts,
-        thinker: thinker ?? this.thinker,
+        memorizer: memorizer ?? this.memorizer,
         vad: vad ?? this.vad,
       );
 
@@ -219,7 +219,7 @@ class ProfileSettings {
         'stt': stt.toJson(),
         'realtime': realtime.toJson(),
         'tts': tts.toJson(),
-        'thinker': thinker.toJson(),
+        'memorizer': memorizer.toJson(),
         'vad': vad.toJson(),
       };
 
@@ -227,7 +227,10 @@ class ProfileSettings {
         stt: SttSettings.fromJson(j['stt'] as Map<String, dynamic>?),
         realtime: LlmSettings.fromJson(j['realtime'] as Map<String, dynamic>?),
         tts: TtsSettings.fromJson(j['tts'] as Map<String, dynamic>?),
-        thinker: LlmSettings.fromJson(j['thinker'] as Map<String, dynamic>?),
+        memorizer: LlmSettings.fromJson(
+          (j['memorizer'] as Map<String, dynamic>?) ??
+              (j['thinker'] as Map<String, dynamic>?),
+        ),
         vad: VadSettings.fromJson(j['vad'] as Map<String, dynamic>?),
       );
 }
@@ -352,12 +355,12 @@ class ModelOptions {
   final StageOptions llm;
   final StageOptions tts;
 
-  /// The background "slow thinker" catalog (see
-  /// `provider.ProfileSettings.thinker`). Currently offers the same
+  /// The background memorizer catalog (see
+  /// `provider.ProfileSettings.memorizer`). Currently offers the same
   /// providers/models as [llm], but is kept separate since a slot being
   /// independently selectable doesn't mean the two catalogs must be
   /// identical forever.
-  final StageOptions thinker;
+  final StageOptions memorizer;
   final int vadEndSilenceFramesDefault;
   final double vadSpeechThresholdDefault;
 
@@ -365,7 +368,7 @@ class ModelOptions {
     this.stt = const StageOptions(),
     this.llm = const StageOptions(),
     this.tts = const StageOptions(),
-    this.thinker = const StageOptions(),
+    this.memorizer = const StageOptions(),
     this.vadEndSilenceFramesDefault = 0,
     this.vadSpeechThresholdDefault = 0,
   });
@@ -374,7 +377,11 @@ class ModelOptions {
         stt: StageOptions.fromJson(j['stt'] as Map<String, dynamic>? ?? {}),
         llm: StageOptions.fromJson(j['llm'] as Map<String, dynamic>? ?? {}),
         tts: StageOptions.fromJson(j['tts'] as Map<String, dynamic>? ?? {}),
-        thinker: StageOptions.fromJson(j['thinker'] as Map<String, dynamic>? ?? {}),
+        memorizer: StageOptions.fromJson(
+          j['memorizer'] as Map<String, dynamic>? ??
+              j['thinker'] as Map<String, dynamic>? ??
+              {},
+        ),
         vadEndSilenceFramesDefault:
             (j['vad']?['end_silence_frames_default'] as num?)?.toInt() ?? 0,
         vadSpeechThresholdDefault:

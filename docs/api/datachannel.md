@@ -82,6 +82,46 @@ Client signals session close.
 { "type": "session.end", "session_id": "<uuid>" }
 ```
 
+### `listen.mode` / `listen` (topic: `listen`)
+
+Device-local listen switch. **Auto** (the default) keeps server-side energy VAD. **Hold** and **tap** both wire as `manual`: the backend discards frames until the client arms capture, then flushes on end. The microphone track stays published for the whole session so arming has no LiveKit unmute delay.
+
+Published on connect and whenever the setting changes mid-session:
+
+```json
+{ "type": "listen.mode", "mode": "auto" }
+```
+
+```json
+{ "type": "listen.mode", "mode": "manual" }
+```
+
+While `mode` is `manual`, the session-screen mic button starts and ends an utterance:
+
+```json
+{ "type": "listen", "state": "start" }
+```
+
+```json
+{ "type": "listen", "state": "end" }
+```
+
+`start` arms capture immediately (and barges in if TTS is playing). `end` flushes the buffered audio as an explicit end of turn (`ptt_end`) and returns to gated. Accidental taps still have to clear `MinUtteranceFrames` before STT.
+
+PTT start/end are ignored unless the session is already in manual mode, so older listener builds that still send dead PTT while speaking via VAD keep working.
+
+### `ptt` (topic: `ptt`, alias)
+
+Same gate as `listen` start/end. The listener app still publishes this alongside `listen` so one client path covers both topics.
+
+```json
+{ "type": "ptt", "state": "start" }
+```
+
+```json
+{ "type": "ptt", "state": "end" }
+```
+
 ### `user.text` (topic: `user.text`)
 
 Text-mode / eval ingress. Bypasses STT. Payload may be plain UTF-8 or a JSON envelope:

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:kodama_donor/main.dart';
 import 'package:kodama_donor/screen/donor_screen.dart';
@@ -10,6 +11,10 @@ import 'package:kodama_donor/ui/presence/presence_mood.dart';
 import 'package:kodama_donor/ui/presence/presence_visual.dart';
 
 void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
   testWidgets('App smoke test — idle state shows the wordless lock screen',
       (WidgetTester tester) async {
     // KodamaDonorApp itself doesn't include ProviderScope (that's in main());

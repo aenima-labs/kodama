@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import '../service/model_settings_service.dart';
 
 /// Screen for picking a profile's STT / Realtime reasoning / TTS /
-/// Background thinker providers, models, and voices, plus the VAD
+/// Memorizer providers, models, and voices, plus the VAD
 /// end-silence tuning knob and per-model reasoning-effort controls.
 ///
 /// Pushed from the debug drawer in `donor_screen.dart`, alongside the
@@ -146,12 +146,6 @@ class _ModelSettingsScreenState extends State<ModelSettingsScreen> {
           onModelChanged: (v) => _update((s) => s.copyWith(stt: s.stt.copyWith(model: v))),
           modelLabel: 'Model',
         ),
-        const SizedBox(height: 8),
-        _TextSettingRow(
-          label: 'Language (e.g. en, es, fr)',
-          value: _settings.stt.language,
-          onChanged: (v) => _update((s) => s.copyWith(stt: s.stt.copyWith(language: v))),
-        ),
         const Divider(height: 32),
         _LlmSlotSection(
           title: 'Realtime reasoning (LiveKit voice)',
@@ -163,15 +157,15 @@ class _ModelSettingsScreenState extends State<ModelSettingsScreen> {
         ),
         const Divider(height: 32),
         _LlmSlotSection(
-          title: 'Background thinker (slow)',
+          title: 'Memorizer (wiki ingest)',
           subtitle:
-              'The wiki maintainer that folds a finished session into the '
-              'profile\'s wiki. Runs in the background, so a larger model '
-              'with higher reasoning effort is worth the extra latency.',
+              'Folds a finished session into the profile\'s wiki. Runs in '
+              'the background, so a larger model with higher reasoning '
+              'effort is worth the extra latency.',
           icon: Icons.auto_awesome,
-          stage: options.thinker,
-          settings: _settings.thinker,
-          onChanged: (fn) => _update((s) => s.copyWith(thinker: fn(s.thinker))),
+          stage: options.memorizer,
+          settings: _settings.memorizer,
+          onChanged: (fn) => _update((s) => s.copyWith(memorizer: fn(s.memorizer))),
         ),
         const Divider(height: 32),
         _StageSection(
@@ -238,7 +232,7 @@ class _ErrorView extends StatelessWidget {
 /// and a capability-aware thinking control (effort dropdown for adaptive
 /// models, a budget slider for extended-only models, hidden entirely for
 /// models with no thinking support). Used for both the Realtime and
-/// Thinker slots — see [ModelSettingsScreen._buildForm].
+/// Memorizer slots — see [ModelSettingsScreen._buildForm].
 class _LlmSlotSection extends StatelessWidget {
   final String title;
   final String subtitle;
@@ -633,47 +627,6 @@ class _Dropdown<T> extends StatelessWidget {
       ),
       items: items,
       onChanged: onChanged,
-    );
-  }
-}
-
-class _TextSettingRow extends StatefulWidget {
-  final String label;
-  final String value;
-  final ValueChanged<String> onChanged;
-
-  const _TextSettingRow({required this.label, required this.value, required this.onChanged});
-
-  @override
-  State<_TextSettingRow> createState() => _TextSettingRowState();
-}
-
-class _TextSettingRowState extends State<_TextSettingRow> {
-  late final TextEditingController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = TextEditingController(text: widget.value);
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return TextField(
-      controller: _controller,
-      decoration: InputDecoration(
-        labelText: widget.label,
-        hintText: 'Default',
-        isDense: true,
-        border: const OutlineInputBorder(),
-      ),
-      onChanged: widget.onChanged,
     );
   }
 }

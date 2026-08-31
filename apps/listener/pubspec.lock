@@ -391,6 +391,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "4.11.0"
+  kodama_permissions:
+    dependency: "direct main"
+    description:
+      path: "../../packages/kodama_permissions"
+      relative: true
+    source: path
+    version: "0.1.0"
   leak_tracker:
     dependency: transitive
     description:
@@ -584,7 +591,7 @@ packages:
     source: hosted
     version: "2.3.0"
   permission_handler:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: permission_handler
       sha256: bc917da36261b00137bbc8896bf1482169cd76f866282368948f032c8c1caae1

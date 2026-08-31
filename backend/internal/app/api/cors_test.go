@@ -1,0 +1,53 @@
+package api
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+func TestAllowCORSOrigin(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		origin string
+		want   bool
+	}{
+		{"", false},
+		{"http://localhost:1234", true},
+		{"http://127.0.0.1:8080", true},
+		{"https://donor.kodama.house", true},
+		{"https://dev.donor.kodama.house", true},
+		{"http://donor.kodama.house", false},
+		{"https://evil.example", false},
+	}
+	for _, tc := range cases {
+		if got := allowCORSOrigin(tc.origin); got != tc.want {
+			t.Errorf("allowCORSOrigin(%q) = %v, want %v", tc.origin, got, tc.want)
+		}
+	}
+}
+
+func TestCORSPreflight(t *testing.T) {
+	t.Parallel()
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	srv := httptest.NewServer(withCORS(mux))
+	t.Cleanup(srv.Close)
+
+	req, _ := http.NewRequest(http.MethodOptions, srv.URL+"/health", nil)
+	req.Header.Set("Origin", "http://localhost:5555")
+	req.Header.Set("Access-Control-Request-Method", "GET")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		t.Errorf("status = %d, want 204", resp.StatusCode)
+	}
+	if got := resp.Header.Get("Access-Control-Allow-Origin"); got != "http://localhost:5555" {
+		t.Errorf("Allow-Origin = %q", got)
+	}
+}

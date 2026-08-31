@@ -33,10 +33,10 @@ type VADSettings struct {
 
 // LLMSettings carries optional overrides for one independently-selectable
 // LLM slot. ProfileSettings has two of these — Realtime (the LiveKit voice
-// agent) and Thinker (the background wiki-maintenance "slow thinker",
-// see harness.RunnerForMaintainer) — because they have very different
+// agent) and Memorizer (the background wiki-ingest pass; see
+// harness.RunnerForMemorizer) — because they have very different
 // latency/quality tradeoffs: realtime favors a fast local/small model,
-// the thinker can afford a large model with high reasoning effort.
+// the memorizer can afford a large model with high reasoning effort.
 //
 // ThinkingMode/ThinkingEffort/ThinkingBudget only apply to providers that
 // support a "thinking"/reasoning-effort control (currently Anthropic — see
@@ -80,17 +80,17 @@ func (s LLMSettings) Key() string {
 
 // ProfileSettings is the full per-profile model configuration: four
 // independently-selectable slots (STT, Realtime reasoning, TTS, and the
-// background Thinker), plus VAD tuning. This is both the document persisted
+// background Memorizer), plus VAD tuning. This is both the document persisted
 // per-presence (see data.PresenceStore.GetSettings/SetSettings) and the wire
 // shape of the "model_settings" field on POST /v1/sessions and the
 // sessions.start NATS payload. Every field is optional — a zero value at any
 // level means "use the deployment default from config.yaml".
 type ProfileSettings struct {
-	STT      STTSettings `json:"stt"`
-	Realtime LLMSettings `json:"realtime"`
-	TTS      TTSSettings `json:"tts"`
-	Thinker  LLMSettings `json:"thinker"`
-	VAD      VADSettings `json:"vad"`
+	STT       STTSettings `json:"stt"`
+	Realtime  LLMSettings `json:"realtime"`
+	TTS       TTSSettings `json:"tts"`
+	Memorizer LLMSettings `json:"memorizer"`
+	VAD       VADSettings `json:"vad"`
 }
 
 // IsZero reports whether every field is at its zero value (no overrides
@@ -98,9 +98,9 @@ type ProfileSettings struct {
 func (s ProfileSettings) IsZero() bool { return s == ProfileSettings{} }
 
 // legacyProfileSettings is the flat, single-LLM-slot wire shape used before
-// the STT/Realtime/TTS/Thinker split. Kept so an older client build (or a
+// the STT/Realtime/TTS/Memorizer split. Kept so an older client build (or a
 // stored settings blob from before this change) still decodes correctly —
-// its one "llm_*" slot maps onto the new Realtime slot, and Thinker is left
+// its one "llm_*" slot maps onto the new Realtime slot, and Memorizer is left
 // at the deployment default.
 type legacyProfileSettings struct {
 	STTProvider string `json:"stt_provider"`
@@ -120,9 +120,11 @@ type legacyProfileSettings struct {
 }
 
 // UnmarshalJSON accepts both the current nested shape (stt/realtime/tts/
-// thinker/vad objects) and the legacy flat shape (stt_provider, llm_model,
+// memorizer/vad objects) and the legacy flat shape (stt_provider, llm_model,
 // etc. at the top level), filling in whichever fields the nested decode left
 // zero. A payload can also mix both shapes; nested fields always win.
+// The pre-rename "thinker" key is accepted as an alias for "memorizer" so
+// GCP-dev presence settings written before this change keep working.
 func (s *ProfileSettings) UnmarshalJSON(data []byte) error {
 	type alias ProfileSettings
 	var nested alias
@@ -130,6 +132,15 @@ func (s *ProfileSettings) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	*s = ProfileSettings(nested)
+
+	if s.Memorizer.IsZero() {
+		var compat struct {
+			Thinker LLMSettings `json:"thinker"`
+		}
+		if err := json.Unmarshal(data, &compat); err == nil && !compat.Thinker.IsZero() {
+			s.Memorizer = compat.Thinker
+		}
+	}
 
 	var legacy legacyProfileSettings
 	if err := json.Unmarshal(data, &legacy); err != nil {
@@ -182,11 +193,11 @@ func (s *ProfileSettings) UnmarshalJSON(data []byte) error {
 // inherit a profile's settings without sending any model_settings at all.
 func (s ProfileSettings) Overlay(override ProfileSettings) ProfileSettings {
 	return ProfileSettings{
-		STT:      overlaySTT(s.STT, override.STT),
-		Realtime: overlayLLM(s.Realtime, override.Realtime),
-		TTS:      overlayTTS(s.TTS, override.TTS),
-		Thinker:  overlayLLM(s.Thinker, override.Thinker),
-		VAD:      overlayVAD(s.VAD, override.VAD),
+		STT:       overlaySTT(s.STT, override.STT),
+		Realtime:  overlayLLM(s.Realtime, override.Realtime),
+		TTS:       overlayTTS(s.TTS, override.TTS),
+		Memorizer: overlayLLM(s.Memorizer, override.Memorizer),
+		VAD:       overlayVAD(s.VAD, override.VAD),
 	}
 }
 

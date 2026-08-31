@@ -1,8 +1,10 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../generated/config.dart';
+import 'web_runtime.dart';
 
 /// How a [BackendProfile] resolves its API/LiveKit endpoints.
 enum BackendKind {
@@ -84,25 +86,49 @@ class BackendProfile {
       );
 }
 
-/// Well-known backend ids. The "local" entry is always present and cannot be
-/// removed; it defers to mDNS/manual-host discovery exactly as before.
-const localBackendId = 'local';
+/// Device-token from QR login wins; otherwise the profile's baked token.
+String resolvedBearerToken(BackendProfile? profile, String? deviceToken) {
+  if (deviceToken != null && deviceToken.isNotEmpty) return deviceToken;
+  return profile?.effectiveBearerToken ?? KodamaConfig.bearerToken;
+}
 
-/// Built-in backend catalog, seeded on first run and always merged back in so
-/// updates to these presets (e.g. a domain change) reach existing installs.
-///
-/// The GCP entries ship with their bearer tokens already baked in via
-/// [KodamaConfig] (generated from the gitignored `config/secrets.yaml` at
-/// build time by `uv run inv donor.config-gen`) — bearer tokens are never
-/// entered or edited in the app itself, only ever supplied at build time.
-List<BackendProfile> _builtinProfiles() => const [
+/// Well-known backend ids. The "local" entry is always present on native
+/// and cannot be removed; it defers to mDNS/manual-host discovery exactly
+/// as before. Web has no mDNS, so loopback Chrome gets a fixed localhost
+/// profile instead, and hosted web gets GCP URLs with no baked tokens.
+const localBackendId = 'local';
+const localhostBackendId = 'localhost';
+
+List<BackendProfile> _builtinProfiles() {
+  if (kIsWeb && isWebHosted) {
+    return const [
       BackendProfile(
-        id: localBackendId,
-        name: 'Local network',
-        kind: BackendKind.local,
+        id: 'gcp-dev',
+        name: 'GCP — dev',
+        kind: BackendKind.fixed,
+        baseUrl: 'https://dev.api.kodama.house',
         builtin: true,
       ),
       BackendProfile(
+        id: 'gcp-prod',
+        name: 'GCP — prod',
+        kind: BackendKind.fixed,
+        baseUrl: 'https://api.kodama.house',
+        builtin: true,
+      ),
+    ];
+  }
+  if (kIsWeb) {
+    return [
+      BackendProfile(
+        id: localhostBackendId,
+        name: 'Local API',
+        kind: BackendKind.fixed,
+        baseUrl: 'http://localhost:${KodamaConfig.apiPort}',
+        bearerToken: KodamaConfig.bearerToken,
+        builtin: true,
+      ),
+      const BackendProfile(
         id: 'gcp-dev',
         name: 'GCP — dev',
         kind: BackendKind.fixed,
@@ -110,7 +136,7 @@ List<BackendProfile> _builtinProfiles() => const [
         bearerToken: KodamaConfig.gcpDevBearerToken,
         builtin: true,
       ),
-      BackendProfile(
+      const BackendProfile(
         id: 'gcp-prod',
         name: 'GCP — prod',
         kind: BackendKind.fixed,
@@ -119,6 +145,32 @@ List<BackendProfile> _builtinProfiles() => const [
         builtin: true,
       ),
     ];
+  }
+  return const [
+    BackendProfile(
+      id: localBackendId,
+      name: 'Local network',
+      kind: BackendKind.local,
+      builtin: true,
+    ),
+    BackendProfile(
+      id: 'gcp-dev',
+      name: 'GCP — dev',
+      kind: BackendKind.fixed,
+      baseUrl: 'https://dev.api.kodama.house',
+      bearerToken: KodamaConfig.gcpDevBearerToken,
+      builtin: true,
+    ),
+    BackendProfile(
+      id: 'gcp-prod',
+      name: 'GCP — prod',
+      kind: BackendKind.fixed,
+      baseUrl: 'https://api.kodama.house',
+      bearerToken: KodamaConfig.gcpProdBearerToken,
+      builtin: true,
+    ),
+  ];
+}
 
 const _profilesKey = 'kodama_backend_profiles';
 const _selectedIdKey = 'kodama_backend_selected_id';
@@ -176,7 +228,8 @@ class BackendProfileStore {
 
   /// The id of the currently-selected backend. Fresh installs use
   /// [KodamaConfig.defaultBackendId] (local for `donor.run`, gcp-dev for
-  /// TestFlight); a persisted choice always wins.
+  /// TestFlight); a persisted choice always wins. On web the local-network
+  /// id does not exist, so we fall through to the first builtin.
   Future<String> selectedId() async {
     final prefs = await SharedPreferences.getInstance();
     final fallback = KodamaConfig.defaultBackendId.isNotEmpty

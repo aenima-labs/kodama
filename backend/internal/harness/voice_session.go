@@ -52,7 +52,7 @@ const (
 // VoiceSessionDeps holds the external services for the voice session.
 type VoiceSessionDeps struct {
 	Room    *lksdk.Room
-	AudioCh <-chan []byte        // receives WAV frames from the LiveKit data channel / RTP track
+	AudioCh <-chan audio.Utterance // receives VAD/PTT-flushed WAV frames from the LiveKit RTP track
 	STT     model.BatchSttClient // speech-to-text (local whisper or cloud), already resolved for this session's model settings
 	TTS     model.BatchTtsClient // text-to-speech (local piper or cloud), already resolved for this session's model settings
 	Handler *SessionHandler
@@ -642,7 +642,7 @@ func (vs *VoiceSession) runSyntheticTurn(ctx context.Context, prov *provenance.S
 // turn. Once judged complete (or forced by the wait cap), the *entire*
 // accumulated pendingText is what gets persisted and sent to the agent, not
 // just the last chunk.
-func (vs *VoiceSession) processTurn(ctx context.Context, audioFrame []byte, prov *provenance.State) error {
+func (vs *VoiceSession) processTurn(ctx context.Context, utt audio.Utterance, prov *provenance.State) error {
 	turnStart := time.Now()
 	// Always return to listening state when the turn finishes, even on error.
 	defer vs.publishAgentState("listening")
@@ -651,7 +651,7 @@ func (vs *VoiceSession) processTurn(ctx context.Context, audioFrame []byte, prov
 	// 1. STT — 15 s timeout
 	sttStart := time.Now()
 	sttCtx, cancelSTT := context.WithTimeout(ctx, whisperTimeout)
-	text, err := vs.stt().Transcribe(sttCtx, audioFrame, "audio.wav")
+	text, err := vs.stt().Transcribe(sttCtx, utt.WAV, "audio.wav")
 	cancelSTT()
 	sttMs := time.Since(sttStart).Milliseconds()
 	if err != nil {
@@ -709,7 +709,8 @@ func (vs *VoiceSession) processTurn(ctx context.Context, audioFrame []byte, prov
 
 	vs.publishAgentState("deciding")
 	waitedTooLong := time.Since(vs.pendingSince) > maxPendingTurnWait
-	if !waitedTooLong {
+	// A PTT/tap close is an explicit end of turn — skip the pause classifier.
+	if !utt.ExplicitEnd() && !waitedTooLong {
 		eotCtx, checkSuperseded := vs.withSpeechCancel(ctx)
 		complete := vs.isTurnComplete(eotCtx, turnText)
 		if checkSuperseded() {

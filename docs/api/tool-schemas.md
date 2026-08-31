@@ -1,94 +1,93 @@
-# Kodama &mdash; Agent Tool Schemas (prototype subset)
+# Kodama — Agent Tool Schemas (current)
 
-> **Last updated:** 2026-04-28
+> **Last updated:** 2026-08-13
 
-Only the tools active in the prototype. Full v1 schemas in [`docs/archive/v1-decisions.md`](../archive/v1-decisions.md).
+Tools actually registered on the live agents. Source of truth: `backend/internal/harness/tools/wiki.go` and `backend/internal/harness/tools/onboarding.go`. Historical v1 schemas: [`docs/archive/v1-decisions.md`](../archive/v1-decisions.md).
+
+There is no `retrieve_evidence` tool. Retrieval is `wiki_search` / `wiki_read` / `wiki_list` against the markdown wiki + SQLite index.
 
 ---
 
-## `retrieve_evidence`
+## `wiki_search`
 
-Search evidence chunks via tri-path retrieval (dense + BM25 + RRF).
+Hybrid FTS5 + embedding-BLOB cosine, fused with RRF.
 
 ```json
 {
-  "name": "retrieve_evidence",
-  "description": "Search the evidence store for material relevant to the current question or claim.",
+  "name": "wiki_search",
   "parameters": {
     "type": "object",
     "required": ["query"],
     "properties": {
       "query": { "type": "string" },
-      "max_results": { "type": "integer", "default": 5, "minimum": 1, "maximum": 10 },
-      "recency_weight": { "type": "number", "default": 0.0, "minimum": 0.0, "maximum": 1.0 }
+      "k": { "type": "integer", "default": 5, "minimum": 1, "maximum": 10 }
     }
   }
 }
 ```
 
----
+## `wiki_read`
+
+```json
+{
+  "name": "wiki_read",
+  "parameters": {
+    "type": "object",
+    "required": ["path"],
+    "properties": {
+      "path": { "type": "string", "description": "Relative wiki path, e.g. wiki/entities/aino-karvonen.md" }
+    }
+  }
+}
+```
+
+## `wiki_list`
+
+```json
+{
+  "name": "wiki_list",
+  "parameters": {
+    "type": "object",
+    "required": ["folder"],
+    "properties": {
+      "folder": { "type": "string", "description": "Folder prefix, e.g. wiki/entities/" }
+    }
+  }
+}
+```
 
 ## `cite`
 
-Bind an evidence chunk to the current assertion. **Must be called before every non-meta factual claim.**
+Bind a wiki page to the current assertion. **Must be called before every non-meta factual claim** on the listener/friend path. Token-level provenance enforcement in `respondToTurn` (`enforceProvenance = vs.role != "donor"`).
 
 ```json
 {
   "name": "cite",
-  "description": "Bind an evidence item to the current assertion.",
   "parameters": {
     "type": "object",
-    "required": ["evidence_id"],
+    "required": ["path"],
     "properties": {
-      "evidence_id": { "type": "string", "description": "UUID of the chunk from retrieve_evidence." }
+      "path": { "type": "string", "description": "Wiki page path cited as evidence" }
     }
   }
 }
 ```
 
----
-
 ## `abstain`
 
-Emit a calibrated in-character abstention when the corpus is silent.
+Emit a calibrated in-character abstention when the wiki is silent. Listener/friend only.
 
 ```json
 {
   "name": "abstain",
-  "description": "Emit a calibrated in-character abstention. Use when the corpus has no supporting evidence.",
   "parameters": {
     "type": "object",
     "required": ["reason"],
     "properties": {
-      "reason": {
-        "type": "string",
-        "enum": ["no_evidence", "post_death_event", "sensitivity_high"]
-      }
+      "reason": { "type": "string" }
     }
   }
 }
 ```
 
----
-
-## `show_on_screen`
-
-Send a reveal card to the Flutter app via the LiveKit data channel.
-
-```json
-{
-  "name": "show_on_screen",
-  "description": "Surface an evidence item visually on the recipient's phone screen.",
-  "parameters": {
-    "type": "object",
-    "required": ["evidence_id", "card_type"],
-    "properties": {
-      "evidence_id": { "type": "string" },
-      "card_type": { "type": "string", "enum": ["transcript_clip"] },
-      "caption": { "type": "string" }
-    }
-  }
-}
-```
-
-For the prototype, only `transcript_clip` cards are implemented. Photo cards require a multi-modal corpus.
+Also registered (not expanded here): `recall_listener`, `recent_turns`, and the onboarding tools (`onboarding_record`, `onboarding_answer`, `onboarding_complete_node`, `onboarding_skip_node`). Memorizer ingest additionally has `wiki_write` / `wiki_append` / `log_append` — those tools are not on the fast-path agents.

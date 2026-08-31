@@ -1,29 +1,21 @@
-import 'package:aenima_brand/aenima_brand.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_web_plugins/url_strategy.dart';
 
-import 'screen/donor_screen.dart';
+import 'router.dart';
+import 'service/session_token_store.dart';
 
-void main() {
+export 'router.dart' show KodamaDonorApp;
+
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const ProviderScope(child: KodamaDonorApp()));
-}
-
-class KodamaDonorApp extends StatelessWidget {
-  const KodamaDonorApp({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Kodama — Donor',
-      theme: AenimaTheme.dark,
-      darkTheme: AenimaTheme.dark,
-      // Pinned to dark: the living bonsai is a night/candlelight register
-      // (see the redesign plan), and pinning it also guarantees the native
-      // splash screen's solid deepNavy hands off to an identical first
-      // Flutter frame regardless of the device's system theme.
-      themeMode: ThemeMode.dark,
-      home: const DonorScreen(),
-    );
-  }
+  // Path URLs so QR / Universal Links at /l/handoff/:code work on hosted web
+  // (hash strategy would ignore the path GCS serves as index.html).
+  usePathUrlStrategy();
+  final container = ProviderContainer();
+  await container.read(sessionTokenProvider.notifier).restore();
+  runApp(UncontrolledProviderScope(
+    container: container,
+    child: const KodamaDonorApp(),
+  ));
 }

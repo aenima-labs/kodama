@@ -59,17 +59,17 @@ func TestSessionsNeedingMaintenance_ExcludesRecentAndAlreadyMaintained(t *testin
 	seedSessionWithTurn(t, db, "settled-unmaintained", time.Minute)
 	seedSessionWithTurn(t, db, "too-recent", 5*time.Second)
 	seedSessionWithTurn(t, db, "already-maintained", time.Minute)
-	if claimed, err := claimSessionForMaintenance(ctx, db, "already-maintained"); err != nil || !claimed {
-		t.Fatalf("claimSessionForMaintenance() = (%v, %v), want (true, nil)", claimed, err)
+	if claimed, err := claimSessionForMemorizer(ctx, db, "already-maintained"); err != nil || !claimed {
+		t.Fatalf("claimSessionForMemorizer() = (%v, %v), want (true, nil)", claimed, err)
 	}
 
-	ids, err := sessionsNeedingMaintenance(ctx, db, settle)
+	ids, err := sessionsNeedingMemorizer(ctx, db, settle)
 	if err != nil {
-		t.Fatalf("sessionsNeedingMaintenance() error = %v", err)
+		t.Fatalf("sessionsNeedingMemorizer() error = %v", err)
 	}
 
 	if len(ids) != 1 || ids[0] != "settled-unmaintained" {
-		t.Errorf("sessionsNeedingMaintenance() = %v, want [settled-unmaintained]", ids)
+		t.Errorf("sessionsNeedingMemorizer() = %v, want [settled-unmaintained]", ids)
 	}
 }
 
@@ -78,11 +78,11 @@ func TestClaimSessionForMaintenance_OnlyOneClaimWins(t *testing.T) {
 	ctx := context.Background()
 	seedSessionWithTurn(t, db, "race", time.Minute)
 
-	first, err := claimSessionForMaintenance(ctx, db, "race")
+	first, err := claimSessionForMemorizer(ctx, db, "race")
 	if err != nil || !first {
 		t.Fatalf("first claim = (%v, %v), want (true, nil)", first, err)
 	}
-	second, err := claimSessionForMaintenance(ctx, db, "race")
+	second, err := claimSessionForMemorizer(ctx, db, "race")
 	if err != nil || second {
 		t.Fatalf("second claim = (%v, %v), want (false, nil)", second, err)
 	}
@@ -93,12 +93,12 @@ func TestReleaseSessionClaim_AllowsReclaim(t *testing.T) {
 	ctx := context.Background()
 	seedSessionWithTurn(t, db, "retry", time.Minute)
 
-	if claimed, err := claimSessionForMaintenance(ctx, db, "retry"); err != nil || !claimed {
+	if claimed, err := claimSessionForMemorizer(ctx, db, "retry"); err != nil || !claimed {
 		t.Fatalf("initial claim = (%v, %v), want (true, nil)", claimed, err)
 	}
 	releaseSessionClaim(ctx, db, "retry")
 
-	claimed, err := claimSessionForMaintenance(ctx, db, "retry")
+	claimed, err := claimSessionForMemorizer(ctx, db, "retry")
 	if err != nil || !claimed {
 		t.Errorf("claim after release = (%v, %v), want (true, nil)", claimed, err)
 	}

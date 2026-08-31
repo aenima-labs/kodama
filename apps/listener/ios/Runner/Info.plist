@@ -35,7 +35,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>Kodama does not use your camera. This permission is required by the real-time audio SDK the app is built on but is never requested.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Kodama needs local network access to connect to the session during development.</string>
+	<string>Kodama needs local network access to connect to the session server on your Wi-Fi.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Kodama needs microphone access so you can talk during a listening session.</string>
 	<key>UIApplicationSceneManifest</key>

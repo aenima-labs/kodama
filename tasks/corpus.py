@@ -1,57 +1,36 @@
 """Donor corpus management tasks.
 
-uv run inv corpus.seed   # [deprecated] redirects to wiki.bootstrap
-uv run inv corpus.wipe   # truncate all live tables (conversations, wiki_pages, etc.)
+The evidence-chunk corpus is gone. Use:
+
+    uv run inv wiki.bootstrap --donor=donor-elias
+    uv run inv dev.reset          # wipe local SQLite + NATS volumes
 """
 
 from invoke import task
 
-from tasks._utils import error, header, info, success
+from tasks._utils import info
 
 
 @task
 def seed(c):
-    """[DEPRECATED] The legacy evidence_chunks corpus seed is no longer used.
+    """[DEPRECATED] No-op. The stack is wiki-based.
 
-    The current retrieval stack is wiki-based. Use `wiki.bootstrap` instead:
+    Use:
 
         uv run inv wiki.bootstrap --donor=donor-elias
-
-    This task is kept to avoid breaking existing scripts but does nothing.
     """
     info(c, "corpus.seed is a no-op — the stack is now wiki-based.")
-    info(c, "To initialise the donor wiki run:")
+    info(c, "To initialise the Elias starter wiki run:")
     info(c, "  uv run inv wiki.bootstrap --donor=donor-elias")
+    info(c, "eval/corpus/synthetic.json is eval-harness input only, not a donor seed.")
 
 
 @task
 def wipe(c):
-    """Truncate all live tables (conversations, wiki_pages, sessions, presences, donors, users)."""
-    _check_db_available(c)
-    import psycopg
-    from tasks._config import load_config
-    cfg = load_config()
-    header(c, "Wiping corpus tables...")
-    with psycopg.connect(cfg.database.url) as conn:
-        with conn.cursor() as cur:
-            cur.execute("""
-                TRUNCATE conversations, wiki_pages, wiki_log, sessions, media,
-                         presences, donors, users
-                CASCADE
-            """)
-        conn.commit()
-    success(c, "Corpus wiped.")
+    """[DEPRECATED] Use `uv run inv dev.reset` to wipe local SQLite + NATS volumes.
 
-
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-def _check_db_available(c):
-    from tasks._config import load_config
-    try:
-        import psycopg
-        cfg = load_config()
-        psycopg.connect(cfg.database.url).close()
-    except Exception as e:
-        error(f"Cannot connect to database: {e}\nRun: uv run inv dev.up")
+    This used to TRUNCATE Postgres tables. There is no Postgres.
+    """
+    info(c, "corpus.wipe is a no-op — there is no Postgres to truncate.")
+    info(c, "To wipe local state (SQLite DB + NATS store) run:")
+    info(c, "  uv run inv dev.reset")

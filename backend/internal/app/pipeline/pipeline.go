@@ -62,17 +62,17 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, _ *nats.Conn, js 
 	})
 
 	g.Go(func() error {
-		return runMaintainerConsumer(ctx, js, cfg, wikiRoot,
+		return runMemorizerConsumer(ctx, js, cfg, wikiRoot,
 			convRepo, wikiRepo, wikiLogRepo, presenceRepo, embedder)
 	})
 
-	// The continuously-running "slow thinker": independent of the session-end
+	// The continuously-running memorizer ingest: independent of the session-end
 	// NATS trigger above, this scanner periodically looks for any session
 	// that has gone quiet but was never maintained (missed trigger, dropped
 	// message, process restart) and folds it into the wiki. See
-	// runMaintenanceScanner for details.
+	// runMemorizerScanner for details.
 	g.Go(func() error {
-		return runMaintenanceScanner(ctx, cfg, wikiRoot,
+		return runMemorizerScanner(ctx, cfg, wikiRoot,
 			convRepo, wikiRepo, wikiLogRepo, presenceRepo, embedder, js)
 	})
 
@@ -171,7 +171,7 @@ func embedWikiPage(ctx context.Context, id string, repo *data.WikiPageRepo, emb 
 
 // ---- Maintainer consumer ----------------------------------------------------
 
-func runMaintainerConsumer(
+func runMemorizerConsumer(
 	ctx context.Context,
 	js jetstream.JetStream,
 	cfg *config.Config,
@@ -184,13 +184,13 @@ func runMaintainerConsumer(
 ) error {
 	cons, err := js.Consumer(ctx, queue.MaintainStream, queue.MaintainConsumer)
 	if err != nil {
-		return fmt.Errorf("get maintainer consumer: %w", err)
+		return fmt.Errorf("get memorizer consumer: %w", err)
 	}
-	slog.Info("maintainer consumer running")
+	slog.Info("memorizer consumer running")
 
 	msgCtx, err := cons.Messages()
 	if err != nil {
-		return fmt.Errorf("messages iter maintainer: %w", err)
+		return fmt.Errorf("messages iter memorizer: %w", err)
 	}
 	defer msgCtx.Stop()
 
@@ -206,7 +206,7 @@ func runMaintainerConsumer(
 			if ctx.Err() != nil {
 				return nil
 			}
-			slog.Warn("maintainer: next message error", "err", err)
+			slog.Warn("memorizer: next message error", "err", err)
 			time.Sleep(time.Second)
 			continue
 		}
@@ -215,18 +215,18 @@ func runMaintainerConsumer(
 			SessionID string `json:"session_id"`
 		}
 		if err := json.Unmarshal(msg.Data(), &payload); err != nil || payload.SessionID == "" {
-			slog.Warn("maintainer: invalid payload")
+			slog.Warn("memorizer: invalid payload")
 			_ = msg.Ack()
 			continue
 		}
 
 		maintainCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
-		err = maintainSession(maintainCtx, payload.SessionID, cfg, wikiRoot,
+		err = memorizerIngest(maintainCtx, payload.SessionID, cfg, wikiRoot,
 			convRepo, wikiRepo, wikiLogRepo, presenceRepo, embedder, js)
 		cancel()
 
 		if err != nil {
-			slog.Error("maintainer: session error", "session_id", payload.SessionID, "err", err)
+			slog.Error("memorizer: session error", "session_id", payload.SessionID, "err", err)
 			_ = msg.Nak()
 			continue
 		}
@@ -234,18 +234,18 @@ func runMaintainerConsumer(
 	}
 }
 
-// ---- Continuous maintenance scanner ("slow thinker") -----------------------
+// ---- Continuous maintenance scanner (memorizer ingest) -----------------------
 
-// runMaintenanceScanner is the continuously-running background process the
+// runMemorizerScanner is the continuously-running background process the
 // wiki depends on for staying current: on a fixed interval it looks for any
 // session whose turns have gone quiet (settled) but that was never
 // maintained — e.g. the process crashed before the session-end NATS message
 // was published, the message was dropped, or the client disconnected
-// uncleanly. It runs the exact same maintainSession path as the fast,
-// event-triggered route in runMaintainerConsumer, so the wiki converges
+// uncleanly. It runs the exact same memorizerIngest path as the fast,
+// event-triggered route in runMemorizerConsumer, so the wiki converges
 // eventually even without a clean session-end signal, not just when one
 // arrives.
-func runMaintenanceScanner(
+func runMemorizerScanner(
 	ctx context.Context,
 	cfg *config.Config,
 	wikiRoot string,
@@ -268,14 +268,14 @@ func runMaintenanceScanner(
 		case <-ctx.Done():
 			return nil
 		case <-ticker.C:
-			ids, err := sessionsNeedingMaintenance(ctx, convRepo.DB(), settle)
+			ids, err := sessionsNeedingMemorizer(ctx, convRepo.DB(), settle)
 			if err != nil {
 				slog.Warn("maintenance scanner: list error", "err", err)
 				continue
 			}
 			for _, id := range ids {
 				scanCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
-				if err := maintainSession(scanCtx, id, cfg, wikiRoot,
+				if err := memorizerIngest(scanCtx, id, cfg, wikiRoot,
 					convRepo, wikiRepo, wikiLogRepo, presenceRepo, embedder, js); err != nil {
 					slog.Warn("maintenance scanner: session error", "session_id", id, "err", err)
 				}
@@ -285,10 +285,10 @@ func runMaintenanceScanner(
 	}
 }
 
-// sessionsNeedingMaintenance returns session IDs that have conversation
+// sessionsNeedingMemorizer returns session IDs that have conversation
 // turns, are not yet maintained, and whose most recent turn is older than
 // settle — so an in-progress conversation is never grabbed mid-session.
-func sessionsNeedingMaintenance(ctx context.Context, db *data.DB, settle time.Duration) ([]string, error) {
+func sessionsNeedingMemorizer(ctx context.Context, db *data.DB, settle time.Duration) ([]string, error) {
 	rows, err := db.Query(ctx, `
 		SELECT s.id
 		FROM sessions s
@@ -316,12 +316,12 @@ func sessionsNeedingMaintenance(ctx context.Context, db *data.DB, settle time.Du
 	return ids, rows.Err()
 }
 
-// claimSessionForMaintenance atomically marks a session maintained,
+// claimSessionForMemorizer atomically marks a session maintained,
 // returning true only if this call performed the claim — i.e. no other
 // caller (the event-triggered consumer or a previous scan tick) had already
 // maintained it. A caller that fails after claiming must call
 // releaseSessionClaim so the session is retried on the next pass.
-func claimSessionForMaintenance(ctx context.Context, db *data.DB, sessionID string) (bool, error) {
+func claimSessionForMemorizer(ctx context.Context, db *data.DB, sessionID string) (bool, error) {
 	res, err := db.Exec(ctx,
 		`UPDATE sessions SET maintained_at = unixepoch('now') WHERE id = ? AND maintained_at IS NULL`,
 		sessionID,
@@ -345,14 +345,14 @@ func releaseSessionClaim(ctx context.Context, db *data.DB, sessionID string) {
 	}
 }
 
-// maintainSession is the "slow thinker" itself: it folds one session's
+// memorizerIngest is the memorizer ingest itself: it folds one session's
 // turns into the wiki. It is called from two places — the fast, event-
-// triggered path (runMaintainerConsumer, on session end) and the
-// continuously-running backstop (runMaintenanceScanner, on a timer) — so it
+// triggered path (runMemorizerConsumer, on session end) and the
+// continuously-running backstop (runMemorizerScanner, on a timer) — so it
 // claims the session via sessions.maintained_at before doing any work,
 // guaranteeing a session is only ever maintained once regardless of which
 // path (or how many concurrent ticks) reach it first.
-func maintainSession(
+func memorizerIngest(
 	ctx context.Context,
 	sessionID string,
 	cfg *config.Config,
@@ -364,23 +364,23 @@ func maintainSession(
 	embedder *ollamamodel.Embedder,
 	js jetstream.JetStream,
 ) (err error) {
-	slog.Info("maintainer: starting session maintenance", "session_id", sessionID)
+	slog.Info("memorizer: starting session maintenance", "session_id", sessionID)
 
 	turns, ferr := convRepo.BySession(ctx, sessionID)
 	if ferr != nil {
 		return fmt.Errorf("fetch session turns: %w", ferr)
 	}
 	if len(turns) == 0 {
-		slog.Info("maintainer: no turns found, skipping", "session_id", sessionID)
+		slog.Info("memorizer: no turns found, skipping", "session_id", sessionID)
 		return nil
 	}
 
-	claimed, cerr := claimSessionForMaintenance(ctx, convRepo.DB(), sessionID)
+	claimed, cerr := claimSessionForMemorizer(ctx, convRepo.DB(), sessionID)
 	if cerr != nil {
 		return fmt.Errorf("claim session: %w", cerr)
 	}
 	if !claimed {
-		slog.Info("maintainer: session already maintained, skipping", "session_id", sessionID)
+		slog.Info("memorizer: session already maintained, skipping", "session_id", sessionID)
 		return nil
 	}
 	// If anything below fails, release the claim so a later delivery/scan
@@ -398,24 +398,24 @@ func maintainSession(
 		`SELECT COALESCE(slug,''), COALESCE(display_name,'') FROM presences WHERE id = ?`, presenceID,
 	).Scan(&slug, &displayName)
 	if slug == "" {
-		slog.Warn("maintainer: no slug for presence, skipping", "presence_id", presenceID)
+		slog.Warn("memorizer: no slug for presence, skipping", "presence_id", presenceID)
 		return nil
 	}
 
-	// The maintainer ("slow thinker") uses its own independently-selected
-	// LLM slot — see provider.ProfileSettings.Thinker — rather than the
+	// The memorizer uses its own independently-selected
+	// LLM slot — see provider.ProfileSettings.Memorizer — rather than the
 	// realtime voice reasoning slot, since it can afford a larger/slower
 	// model with higher reasoning effort. Falls back to the deployment
 	// default (zero LLMSettings) if the profile has no saved settings.
-	var thinkerSettings provider.LLMSettings
+	var memorizerSettings provider.LLMSettings
 	if rawSettings, serr := presenceRepo.GetSettings(ctx, presenceID); serr != nil {
-		slog.Warn("maintainer: failed to load presence settings, using deployment default", "presence_id", presenceID, "err", serr)
+		slog.Warn("memorizer: failed to load presence settings, using deployment default", "presence_id", presenceID, "err", serr)
 	} else if rawSettings != "" {
 		var profile provider.ProfileSettings
 		if uerr := json.Unmarshal([]byte(rawSettings), &profile); uerr != nil {
-			slog.Warn("maintainer: failed to parse presence settings, using deployment default", "presence_id", presenceID, "err", uerr)
+			slog.Warn("memorizer: failed to parse presence settings, using deployment default", "presence_id", presenceID, "err", uerr)
 		} else {
-			thinkerSettings = profile.Thinker
+			memorizerSettings = profile.Memorizer
 		}
 	}
 
@@ -429,7 +429,7 @@ func maintainSession(
 	schemaPath := filepath.Join(donorWikiRoot, "SCHEMA.md")
 	schemaBytes, readErr := os.ReadFile(schemaPath)
 	if readErr != nil {
-		slog.Warn("maintainer: SCHEMA.md not found, using default schema", "err", readErr)
+		slog.Warn("memorizer: SCHEMA.md not found, using default schema", "err", readErr)
 		name := displayName
 		if name == "" {
 			name = slug
@@ -445,31 +445,31 @@ func maintainSession(
 		WikiPages:     wikiRepo,
 	}
 
-	toolset, err := buildMaintainerTools(ctx, sc, donorWikiRoot, presenceID, sessionID, wikiRepo, wikiLogRepo, js)
+	toolset, err := buildMemorizerTools(ctx, sc, donorWikiRoot, presenceID, sessionID, wikiRepo, wikiLogRepo, js)
 	if err != nil {
-		return fmt.Errorf("build maintainer tools: %w", err)
+		return fmt.Errorf("build memorizer tools: %w", err)
 	}
 
-	runner, err := harness.RunnerForMaintainer(ctx, cfg, thinkerSettings, toolset, systemPrompt)
+	runner, err := harness.RunnerForMemorizer(ctx, cfg, memorizerSettings, toolset, systemPrompt)
 	if err != nil {
-		return fmt.Errorf("build maintainer runner: %w", err)
+		return fmt.Errorf("build memorizer runner: %w", err)
 	}
 
 	prompt := formatTranscriptPrompt(sessionID, turns)
 	userContent := genai.NewContentFromText(prompt, genai.RoleUser)
 	agentCtx := tools.WithSessionContext(ctx, sc)
 
-	for _, runErr := range runner.Run(agentCtx, "maintainer", sessionID, userContent, adkagent.RunConfig{}) {
+	for _, runErr := range runner.Run(agentCtx, "memorizer", sessionID, userContent, adkagent.RunConfig{}) {
 		if runErr != nil {
-			slog.Warn("maintainer: runner event error", "err", runErr)
+			slog.Warn("memorizer: runner event error", "err", runErr)
 		}
 	}
 
-	slog.Info("maintainer: session maintenance complete", "session_id", sessionID, "slug", slug)
+	slog.Info("memorizer: session maintenance complete", "session_id", sessionID, "slug", slug)
 	return nil
 }
 
-func buildMaintainerTools(
+func buildMemorizerTools(
 	ctx context.Context,
 	sc tools.SessionContext,
 	donorWikiRoot, presenceID, sessionID string,
@@ -512,8 +512,8 @@ func buildMaintainerTools(
 		if err := atomicWrite(absPath, []byte(args.Content)); err != nil {
 			return nil, err
 		}
-		_ = wikiLogRepo.Append(ctx, presenceID, sessionID, "update", args.Path, "maintainer wrote")
-		_ = appendLogMD(donorWikiRoot, "update", args.Path, "maintainer wrote")
+		_ = wikiLogRepo.Append(ctx, presenceID, sessionID, "update", args.Path, "memorizer wrote")
+		_ = appendLogMD(donorWikiRoot, "update", args.Path, "memorizer wrote")
 		_, _ = wikiRepo.Upsert(ctx, presenceID, args.Path, tools.ExtractTitle(args.Content, args.Path), args.Content, time.Now())
 		return map[string]string{"status": "ok", "path": args.Path}, nil
 	})
@@ -532,8 +532,8 @@ func buildMaintainerTools(
 		if err := appendFileBytes(absPath, []byte(args.Content)); err != nil {
 			return nil, err
 		}
-		_ = wikiLogRepo.Append(ctx, presenceID, sessionID, "append", args.Path, "maintainer appended")
-		_ = appendLogMD(donorWikiRoot, "append", args.Path, "maintainer appended")
+		_ = wikiLogRepo.Append(ctx, presenceID, sessionID, "append", args.Path, "memorizer appended")
+		_ = appendLogMD(donorWikiRoot, "append", args.Path, "memorizer appended")
 		contentBytes, _ := os.ReadFile(absPath)
 		_, _ = wikiRepo.Upsert(ctx, presenceID, args.Path, tools.ExtractTitle(string(contentBytes), args.Path), string(contentBytes), time.Now())
 		return map[string]string{"status": "ok", "path": args.Path}, nil

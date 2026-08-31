@@ -186,14 +186,14 @@ type ModelOptions struct {
 	// provider.ProfileSettings.Realtime).
 	LLM StageOptions `json:"llm"`
 	TTS StageOptions `json:"tts"`
-	// Thinker is the background wiki-maintainer's catalog (see
-	// provider.ProfileSettings.Thinker and harness.RunnerForMaintainer). It
+	// Memorizer is the background wiki-ingest catalog (see
+	// provider.ProfileSettings.Memorizer and harness.RunnerForMemorizer). It
 	// currently offers the same providers/models as LLM — a slot being
 	// independently *selectable* doesn't mean the two catalogs must differ —
 	// but is a separate field so the UI can present it as its own section
-	// and so the two catalogs can diverge later (e.g. the thinker offering
+	// and so the two catalogs can diverge later (e.g. the memorizer offering
 	// larger/slower models not worth the latency for realtime voice).
-	Thinker StageOptions `json:"thinker"`
+	Memorizer StageOptions `json:"memorizer"`
 	VAD     struct {
 		EndSilenceFramesDefault int     `json:"end_silence_frames_default"`
 		SpeechThresholdDefault  float64 `json:"speech_threshold_default"`
@@ -382,10 +382,10 @@ func Options(ctx context.Context, cfg *config.Config) ModelOptions {
 			Default:   fallbackDefault(ttsDefault, ttsProviders),
 			Providers: ttsProviders,
 		},
-		// The thinker slot shares the LLM catalog — see the ModelOptions.Thinker
+		// The memorizer slot shares the LLM catalog — see the ModelOptions.Memorizer
 		// doc comment for why this is a separate field rather than clients
 		// reusing LLM for both.
-		Thinker: StageOptions{
+		Memorizer: StageOptions{
 			Default:   fallbackDefault(llmDefault, llmProviders),
 			Providers: llmProviders,
 		},

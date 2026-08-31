@@ -49,6 +49,7 @@ void main() {
       expect(s.agentState, AgentState.idle);
       expect(s.revealCards, isEmpty);
       expect(s.errorMessage, isNull);
+      expect(s.showOpenSettings, isFalse);
     });
 
     test('copyWith preserves unchanged fields', () {
@@ -89,6 +90,19 @@ void main() {
         errorMessage: null,
       );
       expect(cleared.errorMessage, isNull);
+    });
+
+    test('copyWith showOpenSettings can set and clear', () {
+      const original = SessionState();
+      expect(original.showOpenSettings, isFalse);
+      final flagged = original.copyWith(
+        agentState: AgentState.error,
+        showOpenSettings: true,
+      );
+      expect(flagged.showOpenSettings, isTrue);
+      expect(flagged.copyWith(presenceSlug: 'other').showOpenSettings, isTrue);
+      final cleared = flagged.copyWith(showOpenSettings: false);
+      expect(cleared.showOpenSettings, isFalse);
     });
 
     test('revealCards list accumulates correctly', () {
@@ -156,6 +170,26 @@ void main() {
       expect(start['state'], 'start');
 
       final end_ = jsonDecode('{"type":"ptt","state":"end"}')
+          as Map<String, dynamic>;
+      expect(end_['state'], 'end');
+    });
+
+    test('listen.mode and listen gate shapes are correct', () {
+      final auto = jsonDecode('{"type":"listen.mode","mode":"auto"}')
+          as Map<String, dynamic>;
+      expect(auto['type'], 'listen.mode');
+      expect(auto['mode'], 'auto');
+
+      final manual = jsonDecode('{"type":"listen.mode","mode":"manual"}')
+          as Map<String, dynamic>;
+      expect(manual['mode'], 'manual');
+
+      final start = jsonDecode('{"type":"listen","state":"start"}')
+          as Map<String, dynamic>;
+      expect(start['type'], 'listen');
+      expect(start['state'], 'start');
+
+      final end_ = jsonDecode('{"type":"listen","state":"end"}')
           as Map<String, dynamic>;
       expect(end_['state'], 'end');
     });
