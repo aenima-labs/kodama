@@ -763,6 +763,7 @@ func (r *PresenceRepo) PurgeEval(ctx context.Context, slug string) error {
 		`DELETE FROM wiki_pages WHERE presence_id = ?`,
 		`DELETE FROM wiki_log WHERE presence_id = ?`,
 		`DELETE FROM media WHERE presence_id = ?`,
+		`DELETE FROM session_turns WHERE session_id IN (SELECT id FROM sessions WHERE presence_id = ?)`,
 		`DELETE FROM sessions WHERE presence_id = ?`,
 	}
 	// Onboarding tables may or may not exist depending on schema age — ignore missing.

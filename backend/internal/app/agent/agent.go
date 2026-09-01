@@ -25,6 +25,7 @@ import (
 // Run starts the voice agent worker. It blocks until ctx is cancelled.
 func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, js jetstream.JetStream) error {
 	convRepo := data.NewConversationRepo(db)
+	sessionRepo := data.NewSessionRepo(db)
 	wikiRepo := data.NewWikiPageRepo(db)
 	wikiLogRepo := data.NewWikiLogRepo(db)
 	presenceRepo := data.NewPresenceRepo(db)
@@ -66,6 +67,7 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, js
 		NATS:          nc,
 		JS:            js,
 		Conversations: convRepo,
+		Sessions:      sessionRepo,
 		WikiPages:     wikiRepo,
 		WikiLog:       wikiLogRepo,
 		Presences:     presenceRepo,
@@ -301,6 +303,7 @@ func startVoiceSession(
 			AudioMute:         audioMute,
 			PresenceSlug:      payload.PresenceSlug,
 			ControlCh:         controlCh,
+			Sessions:          handler.Sessions(),
 		},
 	)
 	vs.SetTextMode(payload.TextMode)

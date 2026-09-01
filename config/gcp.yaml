@@ -8,6 +8,9 @@ database:
   # Cloud Run ephemeral disk; Litestream replicates to GCS for durability.
   path: /data/kodama.db
 
+discovery:
+  enabled: false   # no LAN Bonjour on Cloud Run
+
 log:
   level: info
   format: json   # structured JSON for Cloud Logging
