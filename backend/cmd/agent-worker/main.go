@@ -65,6 +65,7 @@ func run(ctx context.Context) error {
 	defer db.Close()
 
 	convRepo := data.NewConversationRepo(db)
+	sessionRepo := data.NewSessionRepo(db)
 	wikiRepo := data.NewWikiPageRepo(db)
 	wikiLogRepo := data.NewWikiLogRepo(db)
 	presenceRepo := data.NewPresenceRepo(db)
@@ -101,6 +102,7 @@ func run(ctx context.Context) error {
 		NATS:          nc,
 		JS:            js,
 		Conversations: convRepo,
+		Sessions:      sessionRepo,
 		WikiPages:     wikiRepo,
 		WikiLog:       wikiLogRepo,
 		Embedder:      embedder,
@@ -256,6 +258,7 @@ func startVoiceSession(
 			SpeechStartCh:     speechStartCh,
 			BargeInCh:         bargeInCh,
 			PresenceSlug:      payload.PresenceSlug,
+			Sessions:          handler.Sessions(),
 		},
 	)
 	vs.SetTextMode(payload.TextMode)

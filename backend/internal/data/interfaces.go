@@ -14,9 +14,9 @@ type Turn struct {
 	ID          string
 	SessionID   string
 	PresenceID  string
-	ListenerID  string    // empty in donation mode
-	Mode        string    // "donation" | "interaction"
-	Role        string    // "listener" | "donor" | "agent" | "system"
+	ListenerID  string // empty in donation mode
+	Mode        string // "donation" | "interaction"
+	Role        string // "listener" | "donor" | "agent" | "system"
 	ContentText string
 	Embedding   []float32 // nil until asynchronously populated
 	CreatedAt   time.Time
@@ -101,6 +101,60 @@ type WikiLogStore interface {
 	Recent(ctx context.Context, presenceID string, k int) ([]WikiLogEntry, error)
 }
 
+// ---- SessionStore ------------------------------------------------------------
+
+// SessionCreate is the header written at POST /v1/sessions.
+type SessionCreate struct {
+	ID            string
+	PresenceID    string
+	LivekitRoom   string
+	ListenerID    string
+	Role          string
+	TextMode      bool
+	ModelSettings string // raw JSON snapshot of resolved provider.ProfileSettings
+}
+
+// SessionTurnRecord is one persisted turn outcome. Outcome is the JSON
+// document of harness.TurnOutcome plus an optional "error" field.
+type SessionTurnRecord struct {
+	TurnID    string
+	UserText  string
+	Outcome   string
+	CreatedAt time.Time
+}
+
+// Session is the durable session document: join metadata plus ordered turns.
+type Session struct {
+	ID            string
+	PresenceID    string
+	PresenceSlug  string
+	Kind          string
+	LivekitRoom   string
+	ListenerID    string
+	Role          string
+	TextMode      bool
+	ModelSettings string
+	CreatedAt     time.Time
+	EndedAt       *time.Time
+	Turns         []SessionTurnRecord
+}
+
+// SessionStore persists session headers and per-turn TurnOutcome documents.
+type SessionStore interface {
+	// Create inserts a session header. ID must be set by the caller.
+	Create(ctx context.Context, s SessionCreate) error
+	// Get returns the session header and ordered turns.
+	// Returns an error wrapping sql.ErrNoRows if the id is unknown.
+	Get(ctx context.Context, sessionID string) (Session, error)
+	// AppendTurn inserts one completed or failed turn. Empty turnID is an error.
+	AppendTurn(ctx context.Context, sessionID, turnID, userText, outcomeJSON string) error
+	// Close sets ended_at. Returns an error wrapping sql.ErrNoRows if unknown.
+	Close(ctx context.Context, sessionID string) error
+	// ListByPresence returns session headers for a presence (no turn bodies),
+	// oldest-first.
+	ListByPresence(ctx context.Context, presenceID string) ([]Session, error)
+}
+
 // Presence kinds — product vs isolated eval trial clones.
 const (
 	PresenceKindReal = "real"
@@ -124,7 +178,8 @@ type PresenceStore interface {
 	// wrapping sql.ErrNoRows (check with errors.Is) if no row matched.
 	DeleteSlug(ctx context.Context, slug string) error
 	// PurgeEval deletes an eval presence and all dependent rows (sessions,
-	// conversations, wiki_pages, wiki_log, onboarding). Refuses kind=real.
+	// session_turns, conversations, wiki_pages, wiki_log, onboarding).
+	// Refuses kind=real.
 	PurgeEval(ctx context.Context, slug string) error
 	// GetDisplayName returns the display name for a presence ID, or "" if
 	// the presence does not exist. Used to address the donor by name in the

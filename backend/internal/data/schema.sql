@@ -41,12 +41,16 @@ CREATE TABLE IF NOT EXISTS presences (
 -- columns added after the initial release are migrated in by migrateAddColumns
 -- in db.go, since SQLite has no `ADD COLUMN IF NOT EXISTS`.
 CREATE TABLE IF NOT EXISTS sessions (
-    id            TEXT    NOT NULL PRIMARY KEY,
-    presence_id   TEXT    NOT NULL REFERENCES presences(id),
-    livekit_room  TEXT    NOT NULL DEFAULT '',
-    listener_id   TEXT    NOT NULL DEFAULT '',
-    maintained_at INTEGER,
-    created_at    INTEGER NOT NULL DEFAULT (unixepoch('now'))
+    id              TEXT    NOT NULL PRIMARY KEY,
+    presence_id     TEXT    NOT NULL REFERENCES presences(id),
+    livekit_room    TEXT    NOT NULL DEFAULT '',
+    listener_id     TEXT    NOT NULL DEFAULT '',
+    role            TEXT    NOT NULL DEFAULT '',
+    text_mode       INTEGER NOT NULL DEFAULT 0,
+    model_settings  TEXT    NOT NULL DEFAULT '',
+    ended_at        INTEGER,
+    maintained_at   INTEGER,
+    created_at      INTEGER NOT NULL DEFAULT (unixepoch('now'))
 );
 -- idx_sessions_maintained is created in Go (migrateAddColumns in db.go),
 -- not here: on a database that predates the maintained_at column, this
@@ -55,6 +59,19 @@ CREATE TABLE IF NOT EXISTS sessions (
 -- application with "no such column" before the ALTER TABLE that adds it
 -- ever runs. Creating the index only after the column is guaranteed to
 -- exist sequences that correctly for both fresh and pre-existing databases.
+
+-- ---- Session turns (durable TurnOutcome for GET /v1/sessions/{id}) --------
+-- outcome is JSON: harness.TurnOutcome fields plus optional "error".
+CREATE TABLE IF NOT EXISTS session_turns (
+    turn_id     TEXT    NOT NULL,
+    session_id  TEXT    NOT NULL REFERENCES sessions(id),
+    user_text   TEXT    NOT NULL DEFAULT '',
+    outcome     TEXT    NOT NULL,
+    created_at  INTEGER NOT NULL DEFAULT (unixepoch('now')),
+    PRIMARY KEY (session_id, turn_id)
+);
+CREATE INDEX IF NOT EXISTS idx_session_turns_session
+    ON session_turns (session_id, created_at ASC);
 
 -- ---- Conversations ---------------------------------------------------------
 CREATE TABLE IF NOT EXISTS conversations (

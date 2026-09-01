@@ -80,7 +80,19 @@ func migrateAddColumns(db *sql.DB) error {
 	if err := addColumnIfMissing(db, "presences", "settings", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		return err
 	}
-	return addColumnIfMissing(db, "presences", "kind", "TEXT NOT NULL DEFAULT 'real'")
+	if err := addColumnIfMissing(db, "presences", "kind", "TEXT NOT NULL DEFAULT 'real'"); err != nil {
+		return err
+	}
+	if err := addColumnIfMissing(db, "sessions", "role", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	if err := addColumnIfMissing(db, "sessions", "text_mode", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+		return err
+	}
+	if err := addColumnIfMissing(db, "sessions", "model_settings", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	return addColumnIfMissing(db, "sessions", "ended_at", "INTEGER")
 }
 
 func addColumnIfMissing(db *sql.DB, table, column, sqlType string) error {
