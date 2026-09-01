@@ -106,9 +106,9 @@ func run(ctx context.Context) error {
 		return pipeline.Run(gCtx, cfg, db, nc, js)
 	})
 
-	// mDNS/Bonjour is for LAN discovery only and is meaningless in a cloud
-	// environment — only run it outside of gcp.
-	if cfg.Env != "gcp" {
+	// In-process beacon is for host `go run` only. Docker Compose sets
+	// discovery.enabled=false; LAN ads come from host discoveryd.
+	if cfg.Discovery.Enabled {
 		g.Go(func() error {
 			slog.Info("starting discovery beacon")
 			return discovery.Run(gCtx, cfg)

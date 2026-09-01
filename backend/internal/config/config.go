@@ -37,9 +37,18 @@ type Config struct {
 	Models   ModelsConfig   `mapstructure:"models"`
 	Pipeline PipelineConfig `mapstructure:"pipeline"`
 
-	Auth          AuthConfig `mapstructure:"auth"`
-	DevListenerID string     `mapstructure:"dev_listener_id"`
-	VAD           VADConfig  `mapstructure:"vad"`
+	Auth          AuthConfig      `mapstructure:"auth"`
+	Discovery     DiscoveryConfig `mapstructure:"discovery"`
+	DevListenerID string          `mapstructure:"dev_listener_id"`
+	VAD           VADConfig       `mapstructure:"vad"`
+}
+
+// DiscoveryConfig controls the in-process mDNS/Bonjour beacon.
+// Local Docker must leave this off: multicast from the Linux VM never
+// reaches the Mac LAN, and Register failing must not take down the API.
+// `uv run inv dev.up` runs cmd/discoveryd on the host instead.
+type DiscoveryConfig struct {
+	Enabled bool `mapstructure:"enabled"`
 }
 
 // ModelsConfig selects providers and holds API credentials for cloud model services.
