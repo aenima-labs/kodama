@@ -53,8 +53,8 @@ const (
 type VoiceSessionDeps struct {
 	Room    *lksdk.Room
 	AudioCh <-chan audio.Utterance // receives VAD/PTT-flushed WAV frames from the LiveKit RTP track
-	STT     model.BatchSttClient // speech-to-text (local whisper or cloud), already resolved for this session's model settings
-	TTS     model.BatchTtsClient // text-to-speech (local piper or cloud), already resolved for this session's model settings
+	STT     model.BatchSttClient   // speech-to-text (local whisper or cloud), already resolved for this session's model settings
+	TTS     model.BatchTtsClient   // text-to-speech (local piper or cloud), already resolved for this session's model settings
 	Handler *SessionHandler
 
 	// InterviewerRunner/FriendRunner are the adk-go runners already resolved
@@ -101,6 +101,10 @@ type VoiceSessionDeps struct {
 	// session.resume (incoming call / app background). A nil channel is
 	// ignored by the Run select (never fires).
 	ControlCh <-chan bool
+
+	// Sessions persists TurnOutcome for GET /v1/sessions/{id}. Nil in unit
+	// tests that do not exercise the durable session document.
+	Sessions data.SessionStore
 }
 
 // ttsPlaybackMargin is added on top of the computed WAV playback duration
@@ -306,6 +310,7 @@ func (vs *VoiceSession) IsPaused() bool {
 // The nudge is a lightweight LLM call that produces a brief conversational
 // prompt. It does NOT apply on the listener side (only donor interviews).
 func (vs *VoiceSession) Run(ctx context.Context) error {
+	defer vs.closeSession()
 	vs.publishAgentState("listening")
 	prov := &provenance.State{}
 
@@ -804,6 +809,10 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 		OnTool:            vs.publishToolCalled,
 	})
 	if err != nil {
+		if perr := vs.persistTurn(ctx, turnID, turnText, TurnOutcome{}, err.Error()); perr != nil {
+			slog.Error("persist turn.failed", "session", vs.sessionID, "turn_id", turnID, "err", perr)
+			return perr
+		}
 		vs.publishTurnFailed(turnID, err.Error())
 		return err
 	}
@@ -811,6 +820,11 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 		slog.Info("reply generation interrupted — user started speaking",
 			"session", vs.sessionID, "llm_total_ms", out.LLMTotalMs)
 		return nil
+	}
+	if perr := vs.persistTurn(ctx, turnID, turnText, out, ""); perr != nil {
+		slog.Error("persist turn.completed", "session", vs.sessionID, "turn_id", turnID, "err", perr)
+		vs.publishTurnFailed(turnID, perr.Error())
+		return perr
 	}
 	if out.Reply == "" && len(out.ToolCalls) == 0 && !out.Abstained {
 		// Text-mode graders wait on turn.completed; always emit it even when

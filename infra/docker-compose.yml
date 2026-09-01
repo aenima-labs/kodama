@@ -4,7 +4,8 @@
 # 3 services:
 #   livekit    — WebRTC SFU
 #   audio      — merged STT (Whisper) + TTS (Piper or Higgs) sidecar
-#   kodama     — single Go binary (API + workers + mDNS beacon + embedded NATS + embedded SQLite)
+#   kodama     — Go binary (API + workers + embedded NATS + SQLite).
+#                In-container mDNS is off; `uv run inv dev.up` runs discoveryd on the host.
 #
 # SQLite DB is stored in the kodama_data volume (auto-initialised on first start).
 # Ollama runs on the Mac host for GPU access; containers reach it via host.docker.internal:11434.
@@ -77,6 +78,9 @@ services:
       KODAMA_WHISPER__BASE_URL: http://audio:9001
       KODAMA_PIPER__BASE_URL: http://audio:9001
       KODAMA_HTTP__PORT: "8080"
+      # Beacon belongs on the host NIC (discoveryd). zeroconf inside the
+      # Desktop VM cannot see LAN IPs and must not crash this process.
+      KODAMA_DISCOVERY__ENABLED: "false"
       KODAMA_LOG__FORMAT: text
       KODAMA_LOG__LEVEL: debug
       # Onboarding graphs live at repo-root/onboarding/ (not go:embed).

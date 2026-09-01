@@ -5,6 +5,12 @@
 
 env: local
 
+# LAN Bonjour beacon (_kodama._tcp). Must run on the host NIC, never as a
+# liveness dependency of the API. Docker Compose disables this and inv
+# dev.up starts backend/cmd/discoveryd on the Mac instead.
+discovery:
+  enabled: true
+
 http:
   port: 8080
   read_timeout_s: 10
