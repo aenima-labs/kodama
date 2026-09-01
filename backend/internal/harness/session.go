@@ -39,6 +39,7 @@ type Deps struct {
 	NATS          *nats.Conn
 	JS            jetstream.JetStream
 	Conversations data.ConversationStore
+	Sessions      data.SessionStore
 	WikiPages     data.WikiPageStore
 	WikiLog       data.WikiLogStore
 	Presences     data.PresenceStore
@@ -86,6 +87,7 @@ type SessionHandler struct {
 	sessionSvc adksession.Service
 
 	conversations data.ConversationStore
+	sessions      data.SessionStore
 	wikiPages     data.WikiPageStore
 	wikiLog       data.WikiLogStore
 	presences     data.PresenceStore
@@ -275,6 +277,7 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 			citeTool, abstainTool,
 		},
 		conversations: deps.Conversations,
+		sessions:      deps.Sessions,
 		wikiPages:     deps.WikiPages,
 		wikiLog:       deps.WikiLog,
 		presences:     deps.Presences,
@@ -393,6 +396,11 @@ func (h *SessionHandler) PresenceDisplayName(ctx context.Context, presenceID str
 		return "", nil
 	}
 	return h.presences.GetDisplayName(ctx, presenceID)
+}
+
+// Sessions returns the durable session store, or nil if none was wired.
+func (h *SessionHandler) Sessions() data.SessionStore {
+	return h.sessions
 }
 
 // RunnerForRole returns the appropriate default (deployment-config) adk

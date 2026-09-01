@@ -37,6 +37,14 @@ type TurnOutcome struct {
 	LLMTotalMs    int64            `json:"llm_total_ms,omitempty"`
 }
 
+// SessionTurn is one turn in GET /v1/sessions/{id}: identity plus TurnOutcome.
+type SessionTurn struct {
+	TurnID string `json:"turn_id"`
+	User   string `json:"user"`
+	TurnOutcome
+	Error string `json:"error"`
+}
+
 // TextTurnParams configures one RunTextTurn invocation.
 type TextTurnParams struct {
 	Runner            *adkrunner.Runner
