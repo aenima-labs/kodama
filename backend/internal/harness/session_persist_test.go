@@ -95,10 +95,59 @@ func TestPersistTurn_FailedTurnAndEmptySlices(t *testing.T) {
 	if blob["reply"] != "" {
 		t.Fatalf("reply = %v, want empty", blob["reply"])
 	}
-	for _, key := range []string{"cite_paths", "search_queries", "read_paths", "tool_calls"} {
+	for _, key := range []string{"cite_paths", "search_queries", "read_paths", "tool_calls", "events"} {
 		if blob[key] == nil {
 			t.Fatalf("%s marshaled as null", key)
 		}
+	}
+	if blob["raw_reply"] != "" {
+		t.Fatalf("raw_reply = %v, want empty", blob["raw_reply"])
+	}
+}
+
+func TestPersistTurn_WritesEventsAndRawReply(t *testing.T) {
+	t.Parallel()
+	store := &stubSessionStore{}
+	vs := NewVoiceSession("sess-1", "p1", "l1", "listener", VoiceSessionDeps{Sessions: store})
+	accepted := false
+	out := TurnOutcome{
+		Reply:    "",
+		RawReply: "I'm just a program",
+		Events: []LoopEvent{{
+			Type:       "llm.text",
+			TMs:        12,
+			Text:       "I'm just a program",
+			Accepted:   &accepted,
+			DropReason: "uncited_assertion",
+		}},
+	}
+	if err := vs.persistTurn(context.Background(), "turn-1", "Hi", out, ""); err != nil {
+		t.Fatalf("persistTurn: %v", err)
+	}
+	var blob map[string]any
+	if err := json.Unmarshal([]byte(store.appended[0].outcome), &blob); err != nil {
+		t.Fatalf("outcome JSON: %v", err)
+	}
+	if blob["raw_reply"] != "I'm just a program" {
+		t.Fatalf("raw_reply = %v", blob["raw_reply"])
+	}
+	if blob["reply"] != "" {
+		t.Fatalf("reply = %v", blob["reply"])
+	}
+	events, ok := blob["events"].([]any)
+	if !ok || len(events) != 1 {
+		t.Fatalf("events = %v", blob["events"])
+	}
+	ev, _ := events[0].(map[string]any)
+	if ev["type"] != "llm.text" || ev["accepted"] != false || ev["drop_reason"] != "uncited_assertion" {
+		t.Fatalf("event = %v", ev)
+	}
+	var round SessionTurn
+	if err := json.Unmarshal([]byte(store.appended[0].outcome), &round); err != nil {
+		t.Fatalf("round-trip: %v", err)
+	}
+	if round.RawReply != out.RawReply || len(round.Events) != 1 || round.Events[0].Text != "I'm just a program" {
+		t.Fatalf("round-trip turn = %+v", round)
 	}
 }
 

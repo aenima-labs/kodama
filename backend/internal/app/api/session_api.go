@@ -251,6 +251,7 @@ func sessionDocumentFrom(sess data.Session) (sessionDocument, error) {
 		if err := json.Unmarshal([]byte(rec.Outcome), &turn); err != nil {
 			return sessionDocument{}, fmt.Errorf("decode turn %s: %w", rec.TurnID, err)
 		}
+		turn.TurnOutcome = harness.NormalizeTurnOutcome(turn.TurnOutcome)
 		turn.TurnID = rec.TurnID
 		turn.User = rec.UserText
 		turns = append(turns, turn)

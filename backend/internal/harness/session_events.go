@@ -87,19 +87,19 @@ func (vs *VoiceSession) publishToolCalled(name string, args map[string]any) {
 
 func (vs *VoiceSession) publishTurnCompleted(turnID string, out TurnOutcome) {
 	vs.publishSessionEvent(map[string]any{
-		"type":            EventTurnCompleted,
-		"session_id":      vs.sessionID,
-		"turn_id":         turnID,
-		"reply":           out.Reply,
-		"cite_paths":      out.CitePaths,
-		"abstained":       out.Abstained,
-		"abstain_reason":  out.AbstainReason,
-		"searched":        out.Searched,
-		"search_queries":  out.SearchQueries,
-		"read_paths":      out.ReadPaths,
-		"tool_calls":      out.ToolCalls,
-		"llm_ttft_ms":     out.LLTTTFTMs,
-		"llm_total_ms":    out.LLMTotalMs,
+		"type":           EventTurnCompleted,
+		"session_id":     vs.sessionID,
+		"turn_id":        turnID,
+		"reply":          out.Reply,
+		"cite_paths":     out.CitePaths,
+		"abstained":      out.Abstained,
+		"abstain_reason": out.AbstainReason,
+		"searched":       out.Searched,
+		"search_queries": out.SearchQueries,
+		"read_paths":     out.ReadPaths,
+		"tool_calls":     out.ToolCalls,
+		"llm_ttft_ms":    out.LLTTTFTMs,
+		"llm_total_ms":   out.LLMTotalMs,
 	})
 }
 

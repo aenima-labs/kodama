@@ -228,10 +228,20 @@ func TestGetSession_TurnsContract(t *testing.T) {
 		t.Fatalf("turns len = %d", len(doc.Turns))
 	}
 	first := doc.Turns[0]
-	for _, key := range []string{"turn_id", "user", "reply", "cite_paths", "abstained", "search_queries", "read_paths", "tool_calls"} {
+	for _, key := range []string{"turn_id", "user", "reply", "raw_reply", "cite_paths", "abstained", "search_queries", "read_paths", "tool_calls", "events"} {
 		if _, ok := first[key]; !ok {
 			t.Fatalf("missing field %q in turn: %v", key, first)
 		}
+	}
+	if first["raw_reply"] != "" {
+		t.Fatalf("raw_reply = %v, want empty", first["raw_reply"])
+	}
+	events, ok := first["events"].([]any)
+	if !ok {
+		t.Fatalf("events = %v, want []", first["events"])
+	}
+	if events == nil {
+		t.Fatal("events is null")
 	}
 	if first["turn_id"] != "turn-empty" || first["user"] != "Where did Elias work?" {
 		t.Fatalf("turn 0 identity = %v", first)
@@ -247,6 +257,62 @@ func TestGetSession_TurnsContract(t *testing.T) {
 	}
 	if doc.Turns[1]["error"] != "runner boom" {
 		t.Fatalf("turn 1 error = %v", doc.Turns[1]["error"])
+	}
+}
+
+func TestGetSession_EventsRoundTrip(t *testing.T) {
+	t.Parallel()
+	srv, _, sessions, presences := sessionAPIFixture(t)
+	ctx := context.Background()
+	evalID, err := presences.CreateEval(ctx, "Eval", "eval-events")
+	if err != nil {
+		t.Fatalf("CreateEval: %v", err)
+	}
+	if err := sessions.Create(ctx, data.SessionCreate{
+		ID: "sess-events", PresenceID: evalID, LivekitRoom: "session-events",
+		ListenerID: "eval-1", Role: "listener", TextMode: true,
+	}); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	blob := `{"reply":"","raw_reply":"Elias spent summers at the cottage.","cite_paths":[],"abstained":false,"searched":true,"search_queries":["Elias summers"],"read_paths":["wiki/events/summer-cottage.md"],"tool_calls":[{"name":"cite","args":{}}],"events":[{"type":"tool.call","t_ms":10,"name":"cite","call_id":"c2","args":{}},{"type":"llm.text","t_ms":20,"text":"Elias spent summers at the cottage.","accepted":false,"drop_reason":"uncited_assertion"}],"error":""}`
+	if err := sessions.AppendTurn(ctx, "sess-events", "turn-1", "Where did Elias spend summers?", blob); err != nil {
+		t.Fatalf("AppendTurn: %v", err)
+	}
+
+	resp := getSession(t, srv, "dev-eval-token", "sess-events")
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(resp.Body)
+		t.Fatalf("status = %d body = %s", resp.StatusCode, body)
+	}
+	var doc struct {
+		Turns []map[string]any `json:"turns"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&doc); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(doc.Turns) != 1 {
+		t.Fatalf("turns len = %d", len(doc.Turns))
+	}
+	turn := doc.Turns[0]
+	if turn["raw_reply"] != "Elias spent summers at the cottage." {
+		t.Fatalf("raw_reply = %v", turn["raw_reply"])
+	}
+	if turn["reply"] != "" {
+		t.Fatalf("reply = %v", turn["reply"])
+	}
+	events, ok := turn["events"].([]any)
+	if !ok || len(events) != 2 {
+		t.Fatalf("events = %v", turn["events"])
+	}
+	cite, _ := events[0].(map[string]any)
+	args, _ := cite["args"].(map[string]any)
+	if cite["type"] != "tool.call" || cite["name"] != "cite" || args == nil {
+		t.Fatalf("cite event = %v", cite)
+	}
+	text, _ := events[1].(map[string]any)
+	if text["accepted"] != false || text["drop_reason"] != "uncited_assertion" {
+		t.Fatalf("text event = %v", text)
 	}
 }
 
