@@ -1,6 +1,6 @@
 # Kodama — Open Decisions
 
-> **Last updated:** 2026-08-13
+> **Last updated:** 2026-08-31
 
 Architectural decisions still open. Closed items stay here so the history is searchable.
 
@@ -63,6 +63,6 @@ Architectural decisions still open. Closed items stay here so the history is sea
 ## OD-009 — Context-budget split among competing contributions
 
 - **Status:** Open
-- **Context:** The assembler already has two-pass `Reserved` / `Priority` budgeting (`turnAssemblerBudget = 3200`, onboarding floor 1200, brief floor 600, unused `guardrailReservedBudget = 400`). Once `recall`, `topics`, and `guardrail` are real contributions, the floors will not all fit. The roadmap already flagged this as needing a concrete allocation policy, not just a priority ordering.
-- **How to close:** Decide alongside the first backthought that is not onboarding/brief (W-003 `recall`). Guardrail warnings still outrank richness; operational floors (onboarding node_id, guardrail directive) outrank optional wiki excerpts.
+- **Context:** The assembler now has named slots (`control`, `brief`, later `now` / `episodic` / `semantic` / `implied` / `topics`) and two-pass `Reserved` / `Priority` budgeting (`turnAssemblerBudget = 3200`, onboarding floor 1200, brief floor 600, unused `guardrailReservedBudget = 400`). Once `recall.*`, `topics`, and `guardrail` are real contributions, the floors will not all fit. Allocation is a slot table, not just priority order. See [`docs/12-cognition.md`](12-cognition.md) §8.
+- **How to close:** Decide alongside the first backthought that is not onboarding/brief (W-003 `recall.semantic`). Guardrail warnings still outrank richness; operational floors (onboarding node_id, guardrail directive) outrank optional wiki excerpts. Guardrail at high severity shrinks retrieval slots rather than competing as an equal peer.
 - **Impact if delayed:** The first extra contribution will silently starve another via the existing reservation pass, the same failure mode that forced the onboarding floor in the first place.

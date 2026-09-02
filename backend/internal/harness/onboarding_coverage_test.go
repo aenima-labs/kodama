@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	promptctx "github.com/aenimalabs/kodama/internal/harness/context"
 	"github.com/aenimalabs/kodama/internal/harness/tools"
 	"github.com/aenimalabs/kodama/internal/onboarding"
 )
@@ -68,8 +69,8 @@ func startedIntroContext(t *testing.T) (tools.SessionContext, *onboarding.Engine
 
 func TestOnboardingContribution_FirstRenderPursuesGoal(t *testing.T) {
 	sc, _ := startedIntroContext(t)
-	c := onboardingContribution{sc: sc, role: "donor"}
-	text, err := c.Render(context.Background(), 2000)
+	c := onboardingContribution{sc: sc}
+	text, err := c.Render(context.Background(), promptctx.Request{Role: "donor"}, 2000)
 	if err != nil {
 		t.Fatalf("render: %v", err)
 	}
@@ -89,8 +90,8 @@ func TestOnboardingContribution_FirstRenderPursuesGoal(t *testing.T) {
 
 func TestOnboardingContribution_AlreadyCoveredDoesNotRestateGoal(t *testing.T) {
 	sc, _ := startedIntroContext(t)
-	c := onboardingContribution{sc: sc, role: "donor", deliveredNodeID: "greet"}
-	text, err := c.Render(context.Background(), 2000)
+	c := onboardingContribution{sc: sc}
+	text, err := c.Render(context.Background(), promptctx.Request{Role: "donor", DeliveredNodeID: "greet"}, 2000)
 	if err != nil {
 		t.Fatalf("render: %v", err)
 	}
@@ -110,8 +111,8 @@ func TestOnboardingContribution_AlreadyCoveredDoesNotRestateGoal(t *testing.T) {
 
 func TestOnboardingContribution_ListenerRoleRendersNothing(t *testing.T) {
 	sc, _ := startedIntroContext(t)
-	c := onboardingContribution{sc: sc, role: "listener"}
-	text, err := c.Render(context.Background(), 2000)
+	c := onboardingContribution{sc: sc}
+	text, err := c.Render(context.Background(), promptctx.Request{Role: "listener"}, 2000)
 	if err != nil {
 		t.Fatalf("render: %v", err)
 	}
@@ -126,8 +127,8 @@ func TestOnboardingContribution_AskAlreadyCoveredDoesNotReask(t *testing.T) {
 	if _, err := eng.CompleteNode(ctx, "p1", "s1", "greet"); err != nil {
 		t.Fatalf("complete greet: %v", err)
 	}
-	c := onboardingContribution{sc: sc, role: "donor", deliveredNodeID: "ask_preferred_name"}
-	text, err := c.Render(ctx, 2000)
+	c := onboardingContribution{sc: sc}
+	text, err := c.Render(ctx, promptctx.Request{Role: "donor", DeliveredNodeID: "ask_preferred_name"}, 2000)
 	if err != nil {
 		t.Fatalf("render: %v", err)
 	}
@@ -184,13 +185,13 @@ func TestNoteOnboardingSpeech_NilEngineNoPanic(t *testing.T) {
 	}
 }
 
-func TestBuildTurnOnboardingContext_PassesDeliveredNodeID(t *testing.T) {
+func TestBuildWorkingMemory_PassesDeliveredNodeID(t *testing.T) {
 	sc, _ := startedIntroContext(t)
-	first := buildTurnOnboardingContext(context.Background(), sc, "donor", "")
+	first := buildWorkingMemory(context.Background(), sc, promptctx.Request{Role: "donor"})
 	if !strings.Contains(first, "Current step goal:") {
 		t.Fatalf("empty deliveredNodeID should pursue the goal, got %q", first)
 	}
-	already := buildTurnOnboardingContext(context.Background(), sc, "donor", "greet")
+	already := buildWorkingMemory(context.Background(), sc, promptctx.Request{Role: "donor", DeliveredNodeID: "greet"})
 	if !strings.Contains(already, "already delivered") {
 		t.Fatalf("matching deliveredNodeID should use already-covered variant, got %q", already)
 	}

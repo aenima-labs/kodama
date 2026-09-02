@@ -300,12 +300,15 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 // across every runner set — only the LLM differs.
 func (h *SessionHandler) buildRunnerSet(llm adkmodel.LLM) (runnerSet, error) {
 	interviewerAgent, err := llmagent.New(llmagent.Config{
-		Name:                 "kodama-interviewer",
-		Description:          "Kodama donor interviewer — collects the donor's life story",
-		Model:                llm,
-		Instruction:          h.interviewerPrompt,
-		Tools:                h.interviewerTools,
-		BeforeModelCallbacks: []llmagent.BeforeModelCallback{trimHistoryBeforeModelCallback("interviewer")},
+		Name:        "kodama-interviewer",
+		Description: "Kodama donor interviewer — collects the donor's life story",
+		Model:       llm,
+		Instruction: h.interviewerPrompt,
+		Tools:       h.interviewerTools,
+		BeforeModelCallbacks: []llmagent.BeforeModelCallback{
+			trimHistoryBeforeModelCallback("interviewer"),
+			injectWorkingMemoryCallback(),
+		},
 	})
 	if err != nil {
 		return runnerSet{}, fmt.Errorf("building interviewer agent: %w", err)
@@ -326,12 +329,15 @@ func (h *SessionHandler) buildRunnerSet(llm adkmodel.LLM) (runnerSet, error) {
 	}
 
 	friendAgent, err := llmagent.New(llmagent.Config{
-		Name:                 "kodama-friend",
-		Description:          "Kodama grounded friend — speaks about the donor in third person",
-		Model:                llm,
-		Instruction:          h.friendPrompt,
-		Tools:                h.friendTools,
-		BeforeModelCallbacks: []llmagent.BeforeModelCallback{trimHistoryBeforeModelCallback("friend")},
+		Name:        "kodama-friend",
+		Description: "Kodama grounded friend — speaks about the donor in third person",
+		Model:       llm,
+		Instruction: h.friendPrompt,
+		Tools:       h.friendTools,
+		BeforeModelCallbacks: []llmagent.BeforeModelCallback{
+			trimHistoryBeforeModelCallback("friend"),
+			injectWorkingMemoryCallback(),
+		},
 	})
 	if err != nil {
 		return runnerSet{}, fmt.Errorf("building friend agent: %w", err)
@@ -422,15 +428,15 @@ func (h *SessionHandler) RunnerForRole(role string) *adkrunner.Runner {
 	return friend
 }
 
-// RunnerForMaintainer creates a separate adk runner for the wiki maintainer
+// RunnerForMemorizer creates a separate adk runner for the wiki memorizer
 // agent — the background "slow thinker" described in config/base.yaml's
-// pipeline: comment. The maintainer uses a different system prompt (from
+// pipeline: comment. The memorizer uses a different system prompt (from
 // SCHEMA.md), has write tools, and — unlike the realtime interviewer/friend
 // runners — is deliberately independent of the realtime reasoning slot: it
 // can afford a larger/slower model with high reasoning effort since it runs
 // as a background scan rather than in a live voice turn. Pass a zero
 // LLMSettings to fall back to the deployment default (cfg.Models.LLMProvider).
-func RunnerForMaintainer(
+func RunnerForMemorizer(
 	ctx context.Context,
 	cfg *config.Config,
 	overrides provider.LLMSettings,
@@ -439,28 +445,28 @@ func RunnerForMaintainer(
 ) (*adkrunner.Runner, error) {
 	llm, err := provider.BuildLLM(cfg, overrides)
 	if err != nil {
-		return nil, fmt.Errorf("building maintainer LLM: %w", err)
+		return nil, fmt.Errorf("building memorizer LLM: %w", err)
 	}
 
 	agent, err := llmagent.New(llmagent.Config{
-		Name:        "kodama-maintainer",
-		Description: "Wiki maintainer agent — reads sessions, updates wiki pages",
+		Name:        "kodama-memorizer",
+		Description: "Wiki memorizer agent — reads sessions, updates wiki pages",
 		Model:       llm,
 		Instruction: systemPrompt,
 		Tools:       toolset,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("building maintainer agent: %w", err)
+		return nil, fmt.Errorf("building memorizer agent: %w", err)
 	}
 
 	runner, err := adkrunner.New(adkrunner.Config{
-		AppName:           "kodama-maintain",
+		AppName:           "kodama-memorizer",
 		Agent:             agent,
 		SessionService:    adksession.InMemoryService(),
 		AutoCreateSession: true,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("building maintainer runner: %w", err)
+		return nil, fmt.Errorf("building memorizer runner: %w", err)
 	}
 	return runner, nil
 }

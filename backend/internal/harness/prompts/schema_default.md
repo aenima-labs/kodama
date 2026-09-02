@@ -35,9 +35,10 @@ wiki/
                             ## [YYYY-MM-DD] op | path | summary
   open-questions.md      — contradictions, gaps, and stale claims found
                             during lint; not auto-resolved, just surfaced.
-  entities/               — named people, places, organisations {{DONOR_NAME}} mentions
-  events/                 — specific life events (slug filenames, e.g. meeting-aino.md)
-  themes/                 — recurring values, beliefs, ways of life
+  entities/               — named people, places, organisations {{DONOR_NAME}} mentions (semantic)
+  events/                 — specific life events (slug filenames, e.g. meeting-aino.md) (episodic)
+  themes/                 — recurring values, beliefs, ways of life (semantic)
+  implications/           — inferred conclusions, never stated as fact (see below)
   voice/                  — how {{DONOR_NAME}} speaks: mannerisms, phrases, vocabulary
   listeners/              — one page per listener UUID
   synthesis/
@@ -177,6 +178,24 @@ updated: YYYY-MM-DD
 | Date | Session ID | Notes |
 |------|-----------|-------|
 ```
+
+## `wiki/implications/` — inferred, not stated
+
+Written by a later rumination pass, not by ingest. An implication is a conclusion that follows from enough entities/events/themes, with evidence, that nobody said out loud. Every page here stays `status: inferred` until a human verifies it. Never promote an implication to a fact page; if the donor later states it, file the statement under `entities/` / `events/` / `themes/` and keep the implication as a cross-ref.
+
+```yaml
+---
+title: <short inferred claim>
+tags: [implication]
+status: inferred
+confidence: low          # or medium / high
+sources: [<raw/transcripts/session-*.md>]
+refs: [<wiki/events/ and wiki/entities/ pages this rests on>]
+updated: YYYY-MM-DD
+---
+```
+
+If you cannot cite at least two independent `sources` or `refs`, do not create the page — leave a line in `open-questions.md` instead.
 
 ## Cite-or-abstain enforcement
 

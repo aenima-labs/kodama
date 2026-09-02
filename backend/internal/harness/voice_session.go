@@ -20,6 +20,7 @@ import (
 	"github.com/aenimalabs/kodama/internal/audio"
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
+	promptctx "github.com/aenimalabs/kodama/internal/harness/context"
 	"github.com/aenimalabs/kodama/internal/harness/provenance"
 	"github.com/aenimalabs/kodama/internal/harness/tools"
 	"github.com/aenimalabs/kodama/internal/model"
@@ -141,13 +142,9 @@ type VoiceSession struct {
 	// the returned client without holding the lock.
 	mu sync.Mutex
 
-	// brief is the session-start continuity briefing (see BuildSessionBrief),
-	// built once in Run before speakFirst and reused for the lifetime of the
-	// session. It is never spoken aloud — only fed into the synthetic
-	// speak-first prompt so the opening greeting (and, because speakFirst
-	// shares processTurn's adk session key, every turn after it) already
-	// knows who it is talking to and what happened last time.
-	brief string
+	// donorName is resolved once at session start for the working-memory
+	// brief (see BuildSessionBrief). Empty if the presence has no display name.
+	donorName string
 
 	// pendingText accumulates transcribed speech across consecutive
 	// VAD-flushed chunks that the end-of-turn classifier (isTurnComplete)
@@ -322,26 +319,18 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 	if err != nil {
 		slog.Warn("failed to resolve donor display name for brief", "err", err)
 	}
+	vs.donorName = donorName
 	if vs.role == "donor" && sc.Onboarding != nil {
 		if err := sc.Onboarding.Start(ctx, vs.presenceID, vs.sessionID); err != nil {
 			slog.Warn("failed to start/resume onboarding engine", "err", err)
 		}
 	}
-	// Context assembler: merges the session brief with the donor onboarding
-	// graph's current frontier (see context_contributions.go) — two
-	// contributions under one budget, rather than each hand-rolling its own
-	// injection point. The listener role gets an identical result to the
-	// old direct BuildSessionBrief call, since onboardingContribution.Render
-	// degrades to "" for any role other than "donor".
-	vs.brief = buildSessionStartContext(ctx, sc, vs.role, donorName)
-	// Logged unconditionally (not just on a failure path) because "the
-	// reasoning context wasn't used" is otherwise only diagnosable by
-	// reproducing the session — this one line answers it directly from
-	// agent-worker logs: whether onboarding was actually injected for this
-	// session/role, and the total size of what was sent.
+	// Working memory is assembled every turn (including speak-first) and
+	// injected by BeforeModelCallback — it is not stored in the adk session.
+	wm := vs.assembleWorkingMemory(ctx, "")
 	slog.Info("session context assembled",
 		"session", vs.sessionID, "role", vs.role,
-		"chars", len(vs.brief), "onboarding_injected", strings.Contains(vs.brief, "ONBOARDING STATE"))
+		"chars", len(wm), "onboarding_injected", strings.Contains(wm, "ONBOARDING STATE"))
 
 	// Text-mode (eval) sessions skip speak-first / idle nudge so the grader
 	// drives the conversation exclusively via user.text packets.
@@ -495,19 +484,26 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 	}
 }
 
+func (vs *VoiceSession) assembleWorkingMemory(ctx context.Context, turnText string) string {
+	return buildWorkingMemory(ctx, vs.sessionContext(), promptctx.Request{
+		Role:            vs.role,
+		TurnText:        turnText,
+		ConversationID:  vs.sessionID,
+		PresenceID:      vs.presenceID,
+		ListenerID:      vs.listenerID,
+		DonorName:       vs.donorName,
+		DeliveredNodeID: vs.onboardingSpokenNodeID,
+	})
+}
+
 // speakFirst synthesises an opening greeting before any user input.
-// It runs a short LLM turn with a system-level prompt injection so the
-// model produces an appropriate greeting based on the role.
-//
-// The session-start brief (see BuildSessionBrief) is prepended so the
-// greeting itself is continuity-aware — Kodama can acknowledge a returning
-// donor/listener by name or reference what was covered last time instead of
-// opening cold. This turn runs on the same adk session key as processTurn
-// (vs.sessionID), so the brief + greeting persist in the adk runner's
-// in-memory history for the rest of the live session, not just this turn.
+// Working memory is injected by BeforeModelCallback (not stored in the
+// adk session). This turn shares processTurn's adk session key so the
+// greeting itself is in history; the briefing is rebuilt each later turn.
 func (vs *VoiceSession) speakFirst(ctx context.Context, prov *provenance.State) error {
+	wm := vs.assembleWorkingMemory(ctx, "")
 	var opening string
-	if strings.Contains(vs.brief, "ONBOARDING STATE") {
+	if strings.Contains(wm, "ONBOARDING STATE") {
 		// An onboarding step is active for this donor — the opening turn
 		// *is* that step (e.g. the AI-disclosure greeting in
 		// introduction.yaml's `greet` node), not a separate generic hello
@@ -515,29 +511,30 @@ func (vs *VoiceSession) speakFirst(ctx context.Context, prov *provenance.State) 
 		// competed with the onboarding block for what the model opens
 		// with, and "greet warmly and briefly" reliably won — producing a
 		// pleasant but content-free greeting that never advanced onboarding.
-		opening = "\nUsing the briefing above (never read it aloud or mention it), open the conversation by pursuing the current onboarding step's goal — that step's opening IS your greeting, not something to do after a separate hello. " +
+		opening = "Using the working memory above (never read it aloud or mention it), open the conversation by pursuing the current onboarding step's goal — that step's opening IS your greeting, not something to do after a separate hello. " +
 			"If the briefing shows you have spoken with this person before, weave that in naturally rather than starting cold. " +
 			"Do not wait; just begin."
 	} else {
-		opening = "\nUsing the briefing above (never read it aloud or mention it), greet the person warmly and briefly — one or two sentences. " +
+		opening = "Using the working memory above (never read it aloud or mention it), greet the person warmly and briefly — one or two sentences. " +
 			"If the briefing shows you have spoken before, acknowledge that naturally instead of starting cold. " +
 			"Do not wait; just begin."
 	}
-	prompt := vs.brief + opening
-	return vs.runSyntheticTurn(ctx, prov, "session_start", vs.sessionID, prompt)
+	return vs.runSyntheticTurn(ctx, prov, "session_start", vs.sessionID, opening, wm)
 }
 
 // sendIdleNudge sends a gentle conversational prompt after a period of silence.
 func (vs *VoiceSession) sendIdleNudge(ctx context.Context, prov *provenance.State) error {
-	return vs.runSyntheticTurn(ctx, prov, "idle_nudge", vs.sessionID+"-idle_nudge", "The conversation has been quiet for a moment. Offer a gentle, open-ended prompt to keep the conversation going — one sentence only. Do not be pushy.")
+	wm := vs.assembleWorkingMemory(ctx, "")
+	return vs.runSyntheticTurn(ctx, prov, "idle_nudge", vs.sessionID+"-idle_nudge", "The conversation has been quiet for a moment. Offer a gentle, open-ended prompt to keep the conversation going — one sentence only. Do not be pushy.", wm)
 }
 
 // runSyntheticTurn runs a turn with a synthetic user message (no real audio).
 // Used for speak-first greetings and idle nudges. adkSessionKey selects which
 // adk-go in-memory conversation this turn is appended to — speakFirst shares
-// processTurn's key (vs.sessionID) so the greeting/brief carry into the real
+// processTurn's key (vs.sessionID) so the greeting carries into the real
 // conversation; idle nudges use a separate key so they don't pollute it.
-func (vs *VoiceSession) runSyntheticTurn(ctx context.Context, prov *provenance.State, label, adkSessionKey, syntheticInput string) error {
+// wm is injected by BeforeModelCallback, not stored in that session.
+func (vs *VoiceSession) runSyntheticTurn(ctx context.Context, prov *provenance.State, label, adkSessionKey, syntheticInput, wm string) error {
 	prov.Reset()
 	defer vs.publishAgentState("listening")
 	vs.publishAgentState("thinking")
@@ -545,6 +542,7 @@ func (vs *VoiceSession) runSyntheticTurn(ctx context.Context, prov *provenance.S
 	sc := vs.sessionContext()
 	runCtx, cancelRun := context.WithTimeout(ctx, runnerTimeout)
 	agentCtx := tools.WithSessionContext(runCtx, sc)
+	agentCtx = promptctx.WithWorkingMemory(agentCtx, wm)
 	userContent := genai.NewContentFromText(syntheticInput, genai.RoleUser)
 
 	var replyBuf bytes.Buffer
@@ -775,13 +773,7 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 	vs.publishTurnStarted(turnID, turnText)
 
 	sc := vs.sessionContext()
-
-	promptText := turnText
-	if vs.role == "donor" {
-		if onbCtx := buildTurnOnboardingContext(ctx, sc, vs.role, vs.onboardingSpokenNodeID); onbCtx != "" {
-			promptText = onbCtx + "\n\n" + turnText
-		}
-	}
+	wm := vs.assembleWorkingMemory(ctx, turnText)
 
 	var checkInterrupted func() bool
 	runCtx := ctx
@@ -801,12 +793,13 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 	out, err := RunTextTurn(runCtx, TextTurnParams{
 		Runner:            vs.runnerForRole(vs.role),
 		SessionContext:    sc,
-		UserText:          promptText,
+		UserText:          turnText,
 		ADKUserKey:        "recipient",
 		ADKSessionKey:     vs.sessionID,
 		EnforceProvenance: enforceProvenance,
 		OnReveal:          vs.sendRevealCard,
 		OnTool:            vs.publishToolCalled,
+		WorkingMemory:     wm,
 	})
 	if err != nil {
 		if perr := vs.persistTurn(ctx, turnID, turnText, TurnOutcome{}, err.Error()); perr != nil {

@@ -12,6 +12,7 @@ import (
 	adkagent "google.golang.org/adk/v2/agent"
 	adkrunner "google.golang.org/adk/v2/runner"
 
+	promptctx "github.com/aenimalabs/kodama/internal/harness/context"
 	"github.com/aenimalabs/kodama/internal/harness/provenance"
 	"github.com/aenimalabs/kodama/internal/harness/tools"
 )
@@ -57,6 +58,10 @@ type TextTurnParams struct {
 	OnReveal func(args map[string]any)
 	// OnTool is optional; called for each function call as it arrives (session events).
 	OnTool func(name string, args map[string]any)
+	// WorkingMemory is the per-turn YAML snapshot (see promptctx.Assembler).
+	// Injected into the outgoing LLM request by BeforeModelCallback; not
+	// stored in the adk session.
+	WorkingMemory string
 }
 
 // RunTextTurn executes one LLM+tools turn and returns a provenance-gated Outcome.
@@ -83,6 +88,7 @@ func RunTextTurn(ctx context.Context, p TextTurnParams) (TurnOutcome, error) {
 	defer cancelRun()
 
 	agentCtx := tools.WithSessionContext(runCtx, p.SessionContext)
+	agentCtx = promptctx.WithWorkingMemory(agentCtx, p.WorkingMemory)
 	userContent := genai.NewContentFromText(p.UserText, genai.RoleUser)
 
 	var replyBuf bytes.Buffer

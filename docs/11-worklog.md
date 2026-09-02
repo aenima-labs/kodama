@@ -2,13 +2,14 @@
 
 > **Status:** Active
 > **Owner:** Anton Chernov
-> **Last updated:** 2026-08-17
-> **Version:** 1.4
+> **Last updated:** 2026-08-31
+> **Version:** 1.5
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 1.5     | 2026-08-31 | Anton  | Cognition contract (`docs/12-cognition.md`) restored. Working memory is rebuilt every turn and injected via `BeforeModelCallback` (YAML slots); not frozen into ADK history. W-003 no longer blocked on ADK workflow graphs. YAML is the default for Kodama-owned documents. |
 | 1.4     | 2026-08-17 | Anton  | W-005: L1 questionnaire REST + donor status/form UI + Persona Spec write. Phase 5 form path is working; L2 interview remains Phase 6. |
 | 1.3     | 2026-08-13 | Anton  | Doc truth-up + cognition architecture (`docs/12-cognition.md`). Fast-Talker/Slow-Thinker replaced by fast path / backthoughts / memorizer. `ProfileSettings.Thinker` renamed to `Memorizer` (old JSON key still accepted). Added W-003 (backthought runtime, Phase 4.6) and W-004 (memorizer passes + SCHEMA.md enforcement). Product Roadmap bumped to v1.6. |
 | 1.2     | 2026-08-13 | Anton  | Recorded live `onboarding.progress` (harness data-channel + donor activity-log consumer) against Phase 5; the dedicated status screen remains deferred. Product Roadmap bumped to v1.5 to match. |
@@ -32,7 +33,7 @@
 | 3 | App functional baseline | Partially done; no formal baseline doc written yet |
 | 4 | Guardrail and onboarding foundations | **In progress, re-sequenced.** Context assembler landed (W-001). Guardrail backthought deferred until after 4.5 and 4.6. |
 | 4.5 | Harness on ADK v2 | **Next harness work** — see W-002. Mechanical v2.2.0 bump has landed; compaction / isolation / workflow graphs not started. |
-| 4.6 | Backthought runtime | **Not started** — see W-003. Sequenced after W-002 item 3. |
+| 4.6 | Backthought runtime | **Not started** — see W-003. Runtime is Go workers (not ADK graphs); WM injection prerequisite landed 2026-08-31. |
 | 5 | Donor onboarding | **In progress** — W-001 graph/engine + W-005 L1 form/REST/Persona Spec landed; L2 interview is Phase 6. |
 | 6 | Depth and the memorizer | Not started (L2 modules exist as reference content only). Ingest pass exists; remaining passes are W-004. |
 | 7 | Listener experience | Not started (`topics` backthought depends on W-003 + Phase 2 tags) |
@@ -46,7 +47,7 @@
 |-----|-----|------|
 | Fast Talker | Fast path (realtime reasoning slot) | `VoiceSession.processTurn` |
 | Slow Thinker (wiki job) | Memorizer | `memorizerIngest`, `ProfileSettings.Memorizer` |
-| Slow Thinker prefetcher | `recall` backthought | Not built (W-003) |
+| Slow Thinker prefetcher | `recall.semantic` / `recall.episodic` backthoughts | Not built (W-003) |
 | Listener thought preparation | `topics` backthought | Not built (Phase 7) |
 | Guardrail monitor / background thinker | `guardrail` backthought | Not built (Phase 4, after W-003) |
 | `provider.ProfileSettings.Thinker` | `Memorizer` | JSON key `memorizer`; `thinker` still accepted on read |
@@ -95,17 +96,17 @@ Architecture: [`docs/12-cognition.md`](12-cognition.md). Roadmap: Drive file int
 ### W-003 — Backthought runtime and the thought blackboard
 
 - **Roadmap phases:** New Phase 4.6. The runtime the guardrail monitor (Phase 4) and `topics` (Phase 7) will consume. First and only consumer in this workstream: `recall`.
-- **Status:** Not started. Sequenced after W-002 because W-002 item 3 decides whether a backthought is an ADK workflow graph.
+- **Status:** Not started. Sequenced after the ephemeral-WM injection (landed 2026-08-31) so recall snapshots are not frozen into ADK history. **Not** blocked on W-002 item 3 — backthoughts are Go workers (claim + JetStream + scanner), not ADK workflow graphs.
 - **What:**
-  1. `thoughts` table keyed `(conversation_id, kind)` with `generation`, `based_on_turn_seq`, `expires_at`, `priority`, `body`, `status`.
+  1. `thoughts` table keyed `(conversation_id, kind)` with `generation`, `based_on_turn_seq`, `expires_at`, `priority`, `body` (YAML), `status`.
   2. `claimThoughtJob` — generalize `claimSessionForMemorizer`'s atomic-claim pattern.
   3. `Backthought` interface (Kind, Trigger, Scope, Priority, Reserved, Freshness).
   4. `thoughtContribution` read adapter into the existing `promptctx.Assembler`. Render is a cheap snapshot read; a missing or stale thought returns `""`.
   5. Read-side staleness gate: drop when `current_seq - based_on_turn_seq > max_turn_lag` (OD-008).
   6. Per-presence serialization of memorizer passes (today `MaxAckPending: 1` on `KODAMA_WIKI_MAINTAIN` serializes globally).
-  7. First consumer: `recall` — ranked wiki excerpts for the live turn, written asynchronously, never awaited by the fast path.
+  7. First consumer: `recall.semantic` — ranked entity/theme excerpts for the live turn, written asynchronously, never awaited by the fast path. `recall.episodic` is the second kind on the same runtime.
 - **Why this shape:** `Contribution.Render` must stay non-blocking (its own doc comment). Backthoughts are LLM-driven and take seconds, so they cannot be Contributions. They write a snapshot; the fast path only ever reads one. Full rules: [`docs/12-cognition.md`](12-cognition.md).
-- **Explicitly excluded:** the guardrail monitor (Phase 4, after this), `topics` (Phase 7), remaining memorizer passes (W-004).
+- **Explicitly excluded:** the guardrail monitor (Phase 4, after this), `topics` (Phase 7), rumination / remaining memorizer passes (W-004).
 - **Open decisions:** OD-008 (`max_turn_lag` per kind), OD-009 (budget split once a third contribution exists).
 
 ### W-004 — Memorizer: rename, passes, schema enforcement
@@ -117,8 +118,8 @@ Architecture: [`docs/12-cognition.md`](12-cognition.md). Roadmap: Drive file int
   - Go identifiers: `maintainSession` → `memorizerIngest`, `runMaintainerConsumer` → `runMemorizerConsumer`, `runMaintenanceScanner` → `runMemorizerScanner`, `buildMaintainerTools` → `buildMemorizerTools`, `RunnerForMaintainer` → `RunnerForMemorizer`, `claimSessionForMaintenance` → `claimSessionForMemorizer`.
   - Docs: `12-cognition.md`; truth-up of `00`/`02`/`03`/`04`/`05`/`06`/`08`/`10`; Drive roadmap v1.6.
 - **Still to do (after W-003):**
-  1. Split `ingest` from unimplemented `lint` (and later `synthesize` / `exemplars`).
-  2. Enforce `SCHEMA.md` rather than only prompting it: create and maintain `wiki/open-questions.md`, validate page frontmatter (`status` / `sources` / `refs`), populate `wiki/listeners/<uuid>.md`.
+  1. Split `ingest` from unimplemented `lint` (and later `synthesize` / `ruminate` / `exemplars`).
+  2. Enforce `SCHEMA.md` rather than only prompting it: create and maintain `wiki/open-questions.md`, validate page frontmatter (`status` / `sources` / `refs`), populate `wiki/listeners/<uuid>.md`. Rumination writes `wiki/implications/` only when evidence crosses the SCHEMA threshold.
 - **Not in this workstream:** renaming `wiki.maintain.session` / `KODAMA_WIKI_MAINTAIN` / `sessions.maintained_at` / `pipeline.maintain_*` (see Terminology).
 
 ### W-005 — L1 questionnaire (form path + Persona Spec)
@@ -133,6 +134,13 @@ Architecture: [`docs/12-cognition.md`](12-cognition.md). Roadmap: Drive file int
   - `backend/internal/harness/context_contributions.go` + `prompts/interviewer.md` — next-item injection.
   - `apps/donor/lib/service/onboarding_service.dart` + `screen/onboarding/` — status + form UI.
   - `docs/api/openapi.yaml`, `docs/api/datachannel.md`.
+
+### W-006 — Ephemeral working memory
+
+- **Roadmap phases:** Prerequisite for W-003. Lands the injection model described in [`docs/12-cognition.md`](12-cognition.md) while still only assembling brief + onboarding.
+- **Status:** Landed (2026-08-31).
+- **What:** `promptctx.Request` + named slots; assembler emits a YAML working-memory document; `BeforeModelCallback` injects it after history trim so it is not stored in the adk session. Session start, idle nudge, and live turns share one `buildWorkingMemory` path.
+- **Key files:** `backend/internal/harness/context/assembler.go`, `context_contributions.go`, `working_memory.go`, `history_trim.go` (order: trim then inject), `voice_session.go`, `docs/12-cognition.md`.
 
 ---
 
