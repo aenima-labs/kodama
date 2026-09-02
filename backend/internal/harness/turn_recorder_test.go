@@ -1,0 +1,138 @@
+package harness_test
+
+import (
+	"testing"
+	"time"
+
+	"github.com/aenimalabs/kodama/internal/harness"
+)
+
+func TestTurnRecorder_UncitedTextIsStoredNotSpoken(t *testing.T) {
+	t.Parallel()
+	rec := harness.NewTurnRecorder(true, nil)
+	rec.RecordText("I'm just a program, but I'm here and ready.")
+	out := rec.Outcome()
+
+	if out.Reply != "" {
+		t.Fatalf("reply = %q, want empty spoken reply", out.Reply)
+	}
+	if out.RawReply != "I'm just a program, but I'm here and ready." {
+		t.Fatalf("raw_reply = %q", out.RawReply)
+	}
+	if len(out.Events) != 1 {
+		t.Fatalf("events len = %d, want 1", len(out.Events))
+	}
+	ev := out.Events[0]
+	if ev.Type != "llm.text" || ev.Text != out.RawReply {
+		t.Fatalf("event = %+v", ev)
+	}
+	if ev.Accepted == nil || *ev.Accepted {
+		t.Fatalf("accepted = %v, want false", ev.Accepted)
+	}
+	if ev.DropReason != "uncited_assertion" {
+		t.Fatalf("drop_reason = %q", ev.DropReason)
+	}
+}
+
+func TestTurnRecorder_CiteThenTextIsSpoken(t *testing.T) {
+	t.Parallel()
+	rec := harness.NewTurnRecorder(true, nil)
+	rec.RecordToolCall("cite", "c1", map[string]any{"path": "wiki/events/summer-cottage.md"})
+	rec.RecordText("Elias spent every summer from 1980 at the cottage.")
+	out := rec.Outcome()
+
+	want := "Elias spent every summer from 1980 at the cottage."
+	if out.Reply != want || out.RawReply != want {
+		t.Fatalf("reply=%q raw_reply=%q", out.Reply, out.RawReply)
+	}
+	if len(out.CitePaths) != 1 || out.CitePaths[0] != "wiki/events/summer-cottage.md" {
+		t.Fatalf("cite_paths = %v", out.CitePaths)
+	}
+	var text *harness.LoopEvent
+	for i := range out.Events {
+		if out.Events[i].Type == "llm.text" {
+			text = &out.Events[i]
+			break
+		}
+	}
+	if text == nil || text.Accepted == nil || !*text.Accepted {
+		t.Fatalf("llm.text accepted = %+v", text)
+	}
+	if text.DropReason != "" {
+		t.Fatalf("drop_reason = %q, want empty", text.DropReason)
+	}
+}
+
+func TestTurnRecorder_StreamedSearchCallAndResult(t *testing.T) {
+	t.Parallel()
+	rec := harness.NewTurnRecorder(true, nil)
+	rec.RecordToolCall("wiki_search", "c1", map[string]any{})
+	rec.RecordToolCall("wiki_search", "c1", map[string]any{"query": "Elias summers"})
+	rec.RecordToolResult("wiki_search", "c1", map[string]any{
+		"results": []any{
+			map[string]any{"path": "wiki/events/summer-cottage.md", "score": 0.9},
+		},
+	})
+	out := rec.Outcome()
+
+	if !out.Searched {
+		t.Fatal("searched = false")
+	}
+	if len(out.SearchQueries) != 1 || out.SearchQueries[0] != "Elias summers" {
+		t.Fatalf("search_queries = %v", out.SearchQueries)
+	}
+	if len(out.ToolCalls) != 2 {
+		t.Fatalf("tool_calls = %+v, want both streamed snapshots", out.ToolCalls)
+	}
+	if out.ToolCalls[0].Name != "wiki_search" || len(out.ToolCalls[0].Args) != 0 {
+		t.Fatalf("first call = %+v", out.ToolCalls[0])
+	}
+	if out.ToolCalls[1].Args["query"] != "Elias summers" {
+		t.Fatalf("second call = %+v", out.ToolCalls[1])
+	}
+
+	if len(out.Events) != 3 {
+		t.Fatalf("events len = %d, want 3", len(out.Events))
+	}
+	if out.Events[0].Type != "tool.call" || out.Events[0].CallID != "c1" || len(out.Events[0].Args) != 0 {
+		t.Fatalf("event 0 = %+v", out.Events[0])
+	}
+	if out.Events[1].Type != "tool.call" || out.Events[1].Args["query"] != "Elias summers" {
+		t.Fatalf("event 1 = %+v", out.Events[1])
+	}
+	if out.Events[2].Type != "tool.result" || out.Events[2].Name != "wiki_search" || out.Events[2].CallID != "c1" {
+		t.Fatalf("event 2 = %+v", out.Events[2])
+	}
+	results, ok := out.Events[2].Result["results"].([]any)
+	if !ok || len(results) != 1 {
+		t.Fatalf("tool.result = %+v", out.Events[2].Result)
+	}
+}
+
+func TestTurnRecorder_EmptySlicesNeverNil(t *testing.T) {
+	t.Parallel()
+	out := harness.NewTurnRecorder(false, nil).Outcome()
+	if out.Events == nil || out.CitePaths == nil || out.SearchQueries == nil || out.ReadPaths == nil || out.ToolCalls == nil {
+		t.Fatalf("nil slices in empty outcome: %+v", out)
+	}
+}
+
+func TestTurnRecorder_TimestampsFromClock(t *testing.T) {
+	t.Parallel()
+	start := time.Unix(1_700_000_000, 0).UTC()
+	now := start
+	rec := harness.NewTurnRecorder(false, func() time.Time { return now })
+	now = start.Add(12 * time.Millisecond)
+	rec.RecordText("hi")
+	now = start.Add(40 * time.Millisecond)
+	out := rec.Outcome()
+	if out.LLTTTFTMs != 12 {
+		t.Fatalf("llm_ttft_ms = %d, want 12", out.LLTTTFTMs)
+	}
+	if out.LLMTotalMs != 40 {
+		t.Fatalf("llm_total_ms = %d, want 40", out.LLMTotalMs)
+	}
+	if len(out.Events) != 1 || out.Events[0].TMs != 12 {
+		t.Fatalf("event t_ms = %+v", out.Events)
+	}
+}

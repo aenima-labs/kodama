@@ -22,7 +22,6 @@ def seed(c):
     info(c, "corpus.seed is a no-op — the stack is now wiki-based.")
     info(c, "To initialise the Elias starter wiki run:")
     info(c, "  uv run inv wiki.bootstrap --donor=donor-elias")
-    info(c, "eval/corpus/synthetic.json is eval-harness input only, not a donor seed.")
 
 
 @task
