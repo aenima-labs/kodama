@@ -119,4 +119,39 @@ void main() {
     await gesture.up();
     expect(ends, 1);
   });
+
+  testWidgets('hold ListenButton ends even if the pointer is released off the button',
+      (tester) async {
+    var starts = 0;
+    var ends = 0;
+    await tester.pumpWidget(
+      _app(
+        home: Scaffold(
+          body: SizedBox(
+            width: 400,
+            height: 400,
+            child: Stack(
+              children: [
+                ListenButton(
+                  mode: ListenMode.hold,
+                  armed: false,
+                  enabled: true,
+                  onStart: () => starts++,
+                  onEnd: () => ends++,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final center = tester.getCenter(find.byType(ListenButton));
+    final gesture = await tester.startGesture(center);
+    expect(starts, 1);
+    await gesture.moveTo(const Offset(10, 390));
+    expect(ends, 0);
+    await gesture.up();
+    expect(ends, 1);
+  });
 }

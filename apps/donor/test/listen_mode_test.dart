@@ -130,4 +130,63 @@ void main() {
     await gesture.up();
     expect(ends, 1);
   });
+
+  testWidgets('hold ListenButton ends even if the pointer is released off the button',
+      (tester) async {
+    var starts = 0;
+    var ends = 0;
+    await tester.pumpWidget(
+      _app(
+        home: SizedBox(
+          width: 400,
+          height: 400,
+          child: Stack(
+            children: [
+              ListenButton(
+                mode: ListenMode.hold,
+                armed: false,
+                enabled: true,
+                onStart: () => starts++,
+                onEnd: () => ends++,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    final center = tester.getCenter(find.byType(ListenButton));
+    final gesture = await tester.startGesture(center);
+    expect(starts, 1);
+    await gesture.moveTo(const Offset(10, 390));
+    expect(ends, 0);
+    await gesture.up();
+    expect(ends, 1);
+  });
+
+  testWidgets('hold ListenButton still ends after it is disabled mid-press',
+      (tester) async {
+    var starts = 0;
+    var ends = 0;
+    final key = GlobalKey();
+
+    Widget harness({required bool enabled}) => _app(
+          home: ListenButton(
+            key: key,
+            mode: ListenMode.hold,
+            armed: starts > ends,
+            enabled: enabled,
+            onStart: () => starts++,
+            onEnd: () => ends++,
+          ),
+        );
+
+    await tester.pumpWidget(harness(enabled: true));
+    final gesture = await tester.press(find.byType(ListenButton));
+    expect(starts, 1);
+
+    await tester.pumpWidget(harness(enabled: false));
+    await gesture.up();
+    expect(ends, 1);
+  });
 }
