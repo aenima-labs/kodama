@@ -1,11 +1,11 @@
 // Package promptctx implements the harness's context assembler: a small,
-// budgeted merge of independent "contributions" into the text prepended to
-// an agent turn. It exists so the session brief (backend/internal/harness/
-// brief.go) and the donor onboarding graph's per-turn state (see
-// backend/internal/onboarding) are two instances of one interface, rather
-// than each hand-rolling its own injection point — and so future
-// contributions (the guardrail backthought's warnings, listener topics;
-// see docs/12-cognition.md) slot in without a bespoke design each time.
+// budgeted merge of independent "contributions" into the working-memory
+// document prepended to an agent turn. It exists so the session brief
+// (backend/internal/harness/brief.go) and the donor onboarding graph's
+// per-turn state (see backend/internal/onboarding) are two instances of one
+// interface, rather than each hand-rolling its own injection point — and so
+// future contributions (typed recall, listener topics, guardrail; see
+// docs/12-cognition.md) slot in without a bespoke design each time.
 //
 // Named promptctx, not context, specifically so it never shadows the
 // standard library's context package in call sites that need both.
@@ -14,7 +14,46 @@ package promptctx
 import (
 	"context"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 )
+
+// Slot is a named working-memory section. The assembler groups rendered
+// contributions by slot and emits them as a YAML document so the model
+// (and later recall kinds) can address sections independently. Operational
+// slots (control) outrank optional richness (brief, recall) via Reserved().
+type Slot string
+
+const (
+	SlotControl  Slot = "control"
+	SlotBrief    Slot = "brief"
+	SlotNow      Slot = "now"
+	SlotEpisodic Slot = "episodic"
+	SlotSemantic Slot = "semantic"
+	SlotImplied  Slot = "implied"
+	SlotTopics   Slot = "topics"
+)
+
+// WorkingMemorySentinel is the first line of an assembled working-memory
+// document. The BeforeModelCallback uses it to recognise (and replace)
+// a previously injected block so assemblies never accumulate in a request.
+const WorkingMemorySentinel = "# kodama-working-memory"
+
+// Request is the per-turn input to Assemble / Contribution.Render.
+// Today's brief and onboarding contributions only need Role, DonorName,
+// and DeliveredNodeID; TurnText and ids are for future recall kinds that
+// must be conversation-conditioned. An empty TurnText is session start
+// (speak-first) or an idle nudge.
+type Request struct {
+	Role            string
+	TurnText        string
+	ConversationID  string
+	PresenceID      string
+	ListenerID      string
+	TurnSeq         int
+	DonorName       string
+	DeliveredNodeID string
+}
 
 // Contribution is one independent, budgeted block of text a background
 // process or deterministic reader wants injected into the next agent turn.
@@ -25,6 +64,8 @@ import (
 type Contribution interface {
 	// Name identifies the contribution for logging; not shown to the model.
 	Name() string
+	// Slot is the working-memory section this contribution fills.
+	Slot() Slot
 	// Priority ranks contributions when the total budget is tight — higher
 	// runs first and gets first claim on the remaining (non-reserved) pool.
 	// Ties are broken by the order passed to Assemble.
@@ -50,7 +91,7 @@ type Contribution interface {
 	// keys) before optional prose, since budget — and therefore
 	// TruncateExcerpt's cut point — is never guaranteed to cover
 	// everything: truncation always cuts from the end.
-	Render(ctx context.Context, budget int) (string, error)
+	Render(ctx context.Context, req Request, budget int) (string, error)
 }
 
 // Assembler merges Contributions under a total character budget.
@@ -59,12 +100,14 @@ type Assembler struct {
 	// Assemble call. Kept deliberately small — this is prompt overhead
 	// paid on every turn it's used for, not a place to dump arbitrary
 	// context (see the per-contribution budget notes in brief.go for the
-	// numbers this was tuned against).
+	// numbers this was tuned against). The YAML envelope around slots is
+	// not charged against this number (it is a few dozen characters).
 	Budget int
 }
 
 // Assemble renders contributions in descending Priority order (stable for
-// equal priorities), joining the non-empty results with a blank line.
+// equal priorities), groups non-empty results by Slot, and returns a YAML
+// working-memory document (or "" if nothing rendered).
 //
 // Budget allocation is two-pass so a contribution's Reserved() floor is
 // never starved by another contribution's optional richness, regardless of
@@ -85,7 +128,7 @@ type Assembler struct {
 // discretion — Assemble itself skips a failing contribution and continues
 // with the others, since one contribution failing (e.g. a store read timing
 // out) should never take down the whole turn.
-func (a Assembler) Assemble(ctx context.Context, contributions ...Contribution) (string, []error) {
+func (a Assembler) Assemble(ctx context.Context, req Request, contributions ...Contribution) (string, []error) {
 	ordered := make([]Contribution, len(contributions))
 	copy(ordered, contributions)
 	stableSortByPriorityDesc(ordered)
@@ -105,7 +148,7 @@ func (a Assembler) Assemble(ctx context.Context, contributions ...Contribution) 
 	}
 
 	remainingContributors := len(ordered)
-	var parts []string
+	slots := map[Slot][]string{}
 	var errs []error
 	for i, c := range ordered {
 		// Each still-unrendered contribution gets an equal share of
@@ -125,7 +168,7 @@ func (a Assembler) Assemble(ctx context.Context, contributions ...Contribution) 
 		if budget <= 0 {
 			continue
 		}
-		text, err := c.Render(ctx, budget)
+		text, err := c.Render(ctx, req, budget)
 		if err != nil {
 			errs = append(errs, err)
 			continue
@@ -142,9 +185,89 @@ func (a Assembler) Assemble(ctx context.Context, contributions ...Contribution) 
 		if text == "" {
 			continue
 		}
-		parts = append(parts, text)
+		slot := c.Slot()
+		if slot == "" {
+			slot = SlotBrief
+		}
+		slots[slot] = append(slots[slot], text)
 	}
-	return strings.Join(parts, "\n\n"), errs
+	return FormatWorkingMemory(slots), errs
+}
+
+// FormatWorkingMemory encodes filled slots as a YAML document prefixed
+// with WorkingMemorySentinel. Empty input returns "". Slot keys are the
+// contract the model (and later recall kinds) see; do not rename them
+// without updating prompts/interviewer.md and prompts/friend.md.
+func FormatWorkingMemory(slots map[Slot][]string) string {
+	doc := workingMemoryDoc{
+		Control:  joinSlot(slots[SlotControl]),
+		Brief:    joinSlot(slots[SlotBrief]),
+		Now:      joinSlot(slots[SlotNow]),
+		Episodic: joinSlot(slots[SlotEpisodic]),
+		Semantic: joinSlot(slots[SlotSemantic]),
+		Implied:  joinSlot(slots[SlotImplied]),
+		Topics:   joinSlot(slots[SlotTopics]),
+	}
+	if doc == (workingMemoryDoc{}) {
+		return ""
+	}
+	raw, err := yaml.Marshal(&doc)
+	if err != nil {
+		// Fallback: never fail a turn over an envelope encode.
+		var parts []string
+		for _, s := range []string{doc.Control, doc.Brief, doc.Now, doc.Episodic, doc.Semantic, doc.Implied, doc.Topics} {
+			if s != "" {
+				parts = append(parts, s)
+			}
+		}
+		return WorkingMemorySentinel + "\n" + strings.Join(parts, "\n\n")
+	}
+	return WorkingMemorySentinel + "\n" + string(raw)
+}
+
+type workingMemoryDoc struct {
+	Control  string `yaml:"control,omitempty"`
+	Brief    string `yaml:"brief,omitempty"`
+	Now      string `yaml:"now,omitempty"`
+	Episodic string `yaml:"episodic,omitempty"`
+	Semantic string `yaml:"semantic,omitempty"`
+	Implied  string `yaml:"implied,omitempty"`
+	Topics   string `yaml:"topics,omitempty"`
+}
+
+func joinSlot(parts []string) string {
+	if len(parts) == 0 {
+		return ""
+	}
+	return strings.Join(parts, "\n\n")
+}
+
+// IsWorkingMemory reports whether s is (or starts with) an assembled
+// working-memory document. Used by the BeforeModelCallback to strip a
+// previously injected block from a request so replacement is idempotent.
+func IsWorkingMemory(s string) bool {
+	return strings.HasPrefix(strings.TrimSpace(s), WorkingMemorySentinel)
+}
+
+type wmKey struct{}
+
+// WithWorkingMemory attaches an assembled working-memory document to ctx
+// so the realtime BeforeModelCallback can inject it into the outgoing
+// LLM request without writing it into the adk session.
+func WithWorkingMemory(ctx context.Context, wm string) context.Context {
+	if ctx == nil || wm == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, wmKey{}, wm)
+}
+
+// WorkingMemoryFrom returns the document attached by WithWorkingMemory, or "".
+func WorkingMemoryFrom(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	s, _ := ctx.Value(wmKey{}).(string)
+	return s
 }
 
 // stableSortByPriorityDesc sorts by Priority() descending, preserving

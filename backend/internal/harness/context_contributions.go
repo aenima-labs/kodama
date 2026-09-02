@@ -35,21 +35,13 @@ import (
 // digressions compacted to id+short label rather than full goal text)
 // fixes the second.
 
-// turnAssemblerBudget is the total character budget for everything injected
-// at session start (session brief + onboarding state) — kept small so the
-// synthetic speak-first prompt stays well inside the model's effective
+// turnAssemblerBudget is the total character budget for working memory
+// injected on every turn (session brief + onboarding state, later recall
+// slots) — kept small so the request stays well inside the model's effective
 // context regardless of provider, but large enough that both reserved
 // floors below (onboardingReservedBudget + briefReservedBudget = 1800) fit
-// with room to share.
+// with room to share. The YAML envelope around slots is not charged here.
 const turnAssemblerBudget = 3200
-
-// perTurnOnboardingBudget is the character budget for the onboarding-state
-// block re-injected on every donor turn (see respondToTurn) — deliberately
-// smaller than the session-start budget since this cost is paid every
-// turn, not once, but sized to comfortably fit a full operational node
-// (measured worst case ~1400 chars for introduction's `greet`, including
-// its on_request digressions) rather than truncating it away.
-const perTurnOnboardingBudget = 1200
 
 // onboardingReservedBudget is onboardingContribution's guaranteed floor —
 // see Contribution.Reserved()'s doc comment for why this exists. Sized to
@@ -79,40 +71,37 @@ const guardrailReservedBudget = 400
 // worklog entry describes is behavioural, not a rewrite: BuildSessionBrief
 // and brief_test.go are untouched, this is purely an adapter.
 type briefContribution struct {
-	sc        tools.SessionContext
-	role      string
-	donorName string
+	sc tools.SessionContext
 }
 
-func (b briefContribution) Name() string  { return "session_brief" }
-func (b briefContribution) Priority() int { return 100 }
-func (b briefContribution) Reserved() int { return briefReservedBudget }
-func (b briefContribution) Render(ctx context.Context, budget int) (string, error) {
-	text := BuildSessionBrief(ctx, b.sc, b.role, b.donorName)
+func (b briefContribution) Name() string         { return "session_brief" }
+func (b briefContribution) Slot() promptctx.Slot { return promptctx.SlotBrief }
+func (b briefContribution) Priority() int        { return 100 }
+func (b briefContribution) Reserved() int        { return briefReservedBudget }
+func (b briefContribution) Render(ctx context.Context, req promptctx.Request, budget int) (string, error) {
+	text := BuildSessionBrief(ctx, b.sc, req.Role, req.DonorName)
 	return tools.TruncateExcerpt(text, budget), nil
 }
 
 // onboardingContribution renders the donor onboarding graph's current
-// frontier as a compact, non-LLM block — the second contribution alongside
-// the session brief, and the one that changes mid-session (see
-// perTurnOnboardingBudget's use in respondToTurn). Only meaningful for the
-// donor/interviewer role — role is checked explicitly in Render rather than
-// relying on sc.Onboarding being nil for other roles, since
+// frontier as a compact, non-LLM block — the control slot alongside the
+// session brief, and the one that changes mid-session. Only meaningful for
+// the donor/interviewer role — role is checked explicitly in Render rather
+// than relying on sc.Onboarding being nil for other roles, since
 // SessionHandler.BuildSessionContext wires a non-nil *onboarding.Engine
 // unconditionally (see tools.SessionContext.Onboarding's doc comment); the
 // role check here is the real gate, not the nil check.
 type onboardingContribution struct {
-	sc              tools.SessionContext
-	role            string
-	deliveredNodeID string // frontier node the agent already spoke on this session; "" if none
+	sc tools.SessionContext
 }
 
-func (o onboardingContribution) Name() string  { return "onboarding_state" }
-func (o onboardingContribution) Priority() int { return 90 }
-func (o onboardingContribution) Reserved() int { return onboardingReservedBudget }
+func (o onboardingContribution) Name() string         { return "onboarding_state" }
+func (o onboardingContribution) Slot() promptctx.Slot { return promptctx.SlotControl }
+func (o onboardingContribution) Priority() int        { return 90 }
+func (o onboardingContribution) Reserved() int        { return onboardingReservedBudget }
 
-func (o onboardingContribution) Render(ctx context.Context, budget int) (string, error) {
-	if o.role != "donor" || o.sc.Onboarding == nil {
+func (o onboardingContribution) Render(ctx context.Context, req promptctx.Request, budget int) (string, error) {
+	if req.Role != "donor" || o.sc.Onboarding == nil {
 		return "", nil
 	}
 	fr, _, ok, err := o.sc.Onboarding.Frontier(ctx, o.sc.PresenceID)
@@ -132,7 +121,7 @@ func (o onboardingContribution) Render(ctx context.Context, budget int) (string,
 	// merely helpful (must_cover, on_request digressions) comes last. If
 	// budget is tight enough to force a cut, it should cost detail, never
 	// the model's ability to call the right tool with the right id.
-	already := o.deliveredNodeID != "" && o.deliveredNodeID == fr.Top.ID
+	already := req.DeliveredNodeID != "" && req.DeliveredNodeID == fr.Top.ID
 	var b strings.Builder
 	b.WriteString("ONBOARDING STATE (never read this aloud, never say \"onboarding\" or \"section\" out loud — use this only to decide what to bring up next):\n")
 	fmt.Fprintf(&b, "- node_id: %s\n", fr.Top.ID)
@@ -229,29 +218,17 @@ func onboardingAlreadyCoveredInstruction(n onboarding.Node) string {
 	}
 }
 
-// buildSessionStartContext assembles the session-start brief (used by
-// speakFirst) from the session brief and, for the donor role, the
-// onboarding contribution — the two contributions the context assembler
-// currently has. Behaviour for the listener role is identical to the old
-// direct BuildSessionBrief call, since onboardingContribution.Render
-// degrades to "" for any role other than "donor".
-func buildSessionStartContext(ctx context.Context, sc tools.SessionContext, role, donorName string) string {
+// buildWorkingMemory assembles the per-turn working-memory document from
+// the session brief and, for the donor role, the onboarding contribution.
+// Session start, idle nudges, and live turns all use this path — the
+// BeforeModelCallback injects the result into the outgoing LLM request
+// rather than prefixing user text (see injectWorkingMemory in
+// working_memory.go). Listener role is identical to a brief-only assemble,
+// since onboardingContribution.Render degrades to "" unless Role is
+// "donor".
+func buildWorkingMemory(ctx context.Context, sc tools.SessionContext, req promptctx.Request) string {
 	asm := promptctx.Assembler{Budget: turnAssemblerBudget}
-	text, errs := asm.Assemble(ctx, briefContribution{sc: sc, role: role, donorName: donorName}, onboardingContribution{sc: sc, role: role})
-	logContributionErrors(errs)
-	return text
-}
-
-// buildTurnOnboardingContext assembles just the onboarding contribution,
-// for re-injection on every donor turn in respondToTurn (the brief itself
-// is not re-sent per turn — it already persists in the adk session's
-// history from speakFirst, see voice_session.go's comment on vs.brief).
-// deliveredNodeID is the frontier node the agent already spoke on this
-// live session (empty if none); when it matches the current frontier the
-// block tells the model not to re-deliver that step.
-func buildTurnOnboardingContext(ctx context.Context, sc tools.SessionContext, role, deliveredNodeID string) string {
-	asm := promptctx.Assembler{Budget: perTurnOnboardingBudget}
-	text, errs := asm.Assemble(ctx, onboardingContribution{sc: sc, role: role, deliveredNodeID: deliveredNodeID})
+	text, errs := asm.Assemble(ctx, req, briefContribution{sc: sc}, onboardingContribution{sc: sc})
 	logContributionErrors(errs)
 	return text
 }

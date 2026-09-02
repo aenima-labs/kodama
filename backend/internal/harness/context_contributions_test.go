@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/aenimalabs/kodama/internal/data"
+	promptctx "github.com/aenimalabs/kodama/internal/harness/context"
 	"github.com/aenimalabs/kodama/internal/harness/tools"
 	"github.com/aenimalabs/kodama/internal/onboarding"
 )
@@ -128,9 +129,9 @@ func TestOnboardingContribution_RoleGated(t *testing.T) {
 		t.Fatalf("start: %v", err)
 	}
 
+	c := onboardingContribution{sc: sc}
 	for _, role := range []string{"listener", "", "friend"} {
-		c := onboardingContribution{sc: sc, role: role}
-		text, err := c.Render(context.Background(), 5000)
+		text, err := c.Render(context.Background(), promptctx.Request{Role: role}, 5000)
 		if err != nil {
 			t.Fatalf("role=%q: unexpected error: %v", role, err)
 		}
@@ -139,8 +140,7 @@ func TestOnboardingContribution_RoleGated(t *testing.T) {
 		}
 	}
 
-	c := onboardingContribution{sc: sc, role: "donor"}
-	text, err := c.Render(context.Background(), 5000)
+	text, err := c.Render(context.Background(), promptctx.Request{Role: "donor"}, 5000)
 	if err != nil {
 		t.Fatalf("role=donor: unexpected error: %v", err)
 	}
@@ -161,9 +161,9 @@ func TestOnboardingContribution_TruncateSafeOrder(t *testing.T) {
 	if err := eng.Start(context.Background(), "p1", "s1"); err != nil {
 		t.Fatalf("start: %v", err)
 	}
-	c := onboardingContribution{sc: sc, role: "donor"}
+	c := onboardingContribution{sc: sc}
 
-	full, err := c.Render(context.Background(), 5000)
+	full, err := c.Render(context.Background(), promptctx.Request{Role: "donor"}, 5000)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -175,7 +175,7 @@ func TestOnboardingContribution_TruncateSafeOrder(t *testing.T) {
 	// critical prefix, must still carry node_id and the advance
 	// instruction — the on_request digression and must_cover detail are
 	// what should be sacrificed first, not those.
-	tight, err := c.Render(context.Background(), 220)
+	tight, err := c.Render(context.Background(), promptctx.Request{Role: "donor"}, 220)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -217,8 +217,8 @@ func TestOnboardingContribution_FormNodeIncludesBankAndRef(t *testing.T) {
 	if err := eng.Start(context.Background(), "p1", "s1"); err != nil {
 		t.Fatalf("start: %v", err)
 	}
-	c := onboardingContribution{sc: sc, role: "donor"}
-	text, err := c.Render(context.Background(), 5000)
+	c := onboardingContribution{sc: sc}
+	text, err := c.Render(context.Background(), promptctx.Request{Role: "donor"}, 5000)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -233,20 +233,20 @@ func TestOnboardingContribution_FormNodeIncludesBankAndRef(t *testing.T) {
 	}
 }
 
-// TestBuildSessionStartContext_OnboardingSurvivesLargeBrief is an
+// TestBuildWorkingMemory_OnboardingSurvivesLargeBrief is an
 // integration-level check (through the real briefContribution +
 // onboardingContribution + Assembler stack, not just the Assembler in
 // isolation) that a donor session with a large wiki excerpt in its brief
 // still gets its onboarding state injected — the exact bug this whole
 // redesign started from.
-func TestBuildSessionStartContext_OnboardingSurvivesLargeBrief(t *testing.T) {
+func TestBuildWorkingMemory_OnboardingSurvivesLargeBrief(t *testing.T) {
 	eng := newMemEngine(introTestDefinition())
 	sc := tools.SessionContext{PresenceID: "p1", Onboarding: eng, WikiPages: fakeWikiPages{}}
 	if err := eng.Start(context.Background(), "p1", "s1"); err != nil {
 		t.Fatalf("start: %v", err)
 	}
 
-	text := buildSessionStartContext(context.Background(), sc, "donor", "Elias")
+	text := buildWorkingMemory(context.Background(), sc, promptctx.Request{Role: "donor", DonorName: "Elias"})
 	if !strings.Contains(text, "ONBOARDING STATE") {
 		t.Fatalf("expected onboarding state to survive a large session brief, got: %q", truncateForLog(text))
 	}

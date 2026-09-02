@@ -1,6 +1,6 @@
 # Kodama — Current scope
 
-> **Last updated:** 2026-08-17
+> **Last updated:** 2026-08-31
 
 This document is the working definition of done for the voice loop and the donor corpus as they exist today — not the April 2026 prototype checklist. Roadmap phasing and workstreams live in [docs/11-worklog.md](11-worklog.md) and the Drive Product Roadmap. Cognition architecture lives in [docs/12-cognition.md](12-cognition.md).
 
@@ -43,7 +43,7 @@ The L3 wiki schema (`SCHEMA.md`: `entities/` `events/` `themes/` `voice/` `liste
 | `wiki_search` / `wiki_read` / `wiki_list` | Hybrid FTS5 + embedding-BLOB cosine, RRF in `WikiPages.Search` |
 | `cite` + `abstain` | Listener/friend only; token-level provenance in `respondToTurn` |
 | Session transcript persisted | SQLite `conversations` |
-| Session-start brief | Deterministic read of `wiki/synthesis/current.md` + recent turns |
+| Working memory | Per-turn YAML snapshot (`current.md` + recent turns + donor onboarding); injected, not stored in session history |
 | Onboarding graph (donor) | YAML graph + Go engine; per-turn `onboardingContribution` injects the next unanswered item on form nodes |
 | `sessions.start` publish | API publishes; agent-worker subscribes |
 | Embed worker | JetStream consumers fill conversation and wiki-page embedding BLOBs |
@@ -140,6 +140,6 @@ GCP-dev smoke test is the same loop against TestFlight + `api.kodama.house`, usi
 1. **Outbound TTS is a data channel, not an RTP track** — `voice_session.go` still has a TODO to replace `tts.audio` chunking with an outbound WebRTC audio track. Inbound RTP is done. This is the surviving audio-path item; barge-in already cancels the data-channel send.
 2. **Donors are not one connected set** — local Elias (git starter) and GCP-dev Arnold (runtime presence) do not share a bootstrap path, and creating a new profile does not load Elias's life. Closing that is product work, not a missing publish.
 3. **Wiki schema is prompted, not enforced** — memorizer ingest reads `SCHEMA.md` as its system prompt but does not lint, does not write `open-questions.md`, does not populate listener pages. W-004.
-4. **No backthought runtime** — the fast path's assembled context is only the session brief + onboarding state. `recall` / `topics` / `guardrail` are design (see `12-cognition.md`), not code. W-003.
+4. **No backthought runtime** — working memory is rebuilt every turn from the session brief + onboarding state and injected ephemerally. `recall.episodic` / `recall.semantic` / `topics` / `guardrail` and rumination are design (see `12-cognition.md`), not code. W-003 / W-004.
 5. **History trim is drop-oldest** — `history_trim.go` is a 24k-char ceiling, not summarization. W-002.
 6. **Local wipe** — `corpus.wipe` is a deprecated no-op. Use `uv run inv dev.reset` to wipe SQLite + NATS volumes.

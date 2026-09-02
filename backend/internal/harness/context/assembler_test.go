@@ -11,6 +11,7 @@ import (
 // (briefContribution/onboardingContribution, which read from stores).
 type fakeContribution struct {
 	name     string
+	slot     Slot
 	priority int
 	reserved int
 	// want is what Render returns when given at least len(want) budget;
@@ -22,9 +23,10 @@ type fakeContribution struct {
 }
 
 func (f fakeContribution) Name() string  { return f.name }
+func (f fakeContribution) Slot() Slot    { return f.slot }
 func (f fakeContribution) Priority() int { return f.priority }
 func (f fakeContribution) Reserved() int { return f.reserved }
-func (f fakeContribution) Render(_ context.Context, budget int) (string, error) {
+func (f fakeContribution) Render(_ context.Context, _ Request, budget int) (string, error) {
 	if f.err != nil {
 		return "", f.err
 	}
@@ -37,6 +39,16 @@ func (f fakeContribution) Render(_ context.Context, budget int) (string, error) 
 	return f.want[:budget], nil
 }
 
+func assemble(t *testing.T, budget int, cs ...Contribution) string {
+	t.Helper()
+	asm := Assembler{Budget: budget}
+	text, errs := asm.Assemble(context.Background(), Request{}, cs...)
+	if len(errs) != 0 {
+		t.Fatalf("unexpected errors: %v", errs)
+	}
+	return text
+}
+
 // TestAssemble_ReservedFloorSurvivesHighPriorityRichness is the core
 // regression this redesign exists for: a high-priority contribution with a
 // lot of optional content (the session brief's wiki excerpt) must not be
@@ -46,16 +58,18 @@ func (f fakeContribution) Render(_ context.Context, budget int) (string, error) 
 // fixes.
 func TestAssemble_ReservedFloorSurvivesHighPriorityRichness(t *testing.T) {
 	longBrief := strings.Repeat("x", 5000)
-	brief := fakeContribution{name: "brief", priority: 100, reserved: 600, want: longBrief}
-	onboarding := fakeContribution{name: "onboarding", priority: 90, reserved: 1200, want: "node_id: greet"}
+	brief := fakeContribution{name: "brief", slot: SlotBrief, priority: 100, reserved: 600, want: longBrief}
+	onboarding := fakeContribution{name: "onboarding", slot: SlotControl, priority: 90, reserved: 1200, want: "node_id: greet"}
 
-	asm := Assembler{Budget: 3200}
-	text, errs := asm.Assemble(context.Background(), brief, onboarding)
-	if len(errs) != 0 {
-		t.Fatalf("unexpected errors: %v", errs)
-	}
+	text := assemble(t, 3200, brief, onboarding)
 	if !strings.Contains(text, "node_id: greet") {
 		t.Fatalf("expected onboarding contribution to survive a huge brief, got: %q", text)
+	}
+	if !IsWorkingMemory(text) {
+		t.Fatalf("expected YAML working-memory envelope, got: %q", truncateForTest(text))
+	}
+	if !strings.Contains(text, "control:") {
+		t.Fatalf("expected control slot in YAML, got: %q", truncateForTest(text))
 	}
 }
 
@@ -66,14 +80,10 @@ func TestAssemble_ReservedFloorSurvivesHighPriorityRichness(t *testing.T) {
 // floors would waste budget on turns where, e.g., onboarding has nothing
 // to render (graph complete) but the brief could have used the room.
 func TestAssemble_UnusedReservationIsRedistributed(t *testing.T) {
-	short := fakeContribution{name: "short", priority: 100, reserved: 600, want: "hi"}
-	long := fakeContribution{name: "long", priority: 90, reserved: 100, want: strings.Repeat("y", 2000)}
+	short := fakeContribution{name: "short", slot: SlotControl, priority: 100, reserved: 600, want: "hi"}
+	long := fakeContribution{name: "long", slot: SlotBrief, priority: 90, reserved: 100, want: strings.Repeat("y", 2000)}
 
-	asm := Assembler{Budget: 1000}
-	text, errs := asm.Assemble(context.Background(), short, long)
-	if len(errs) != 0 {
-		t.Fatalf("unexpected errors: %v", errs)
-	}
+	text := assemble(t, 1000, short, long)
 	// "long" should get far more than its 100-char reservation, since
 	// "short" only used 2 of its reserved 600 chars.
 	longRendered := strings.Count(text, "y")
@@ -88,26 +98,14 @@ func TestAssemble_UnusedReservationIsRedistributed(t *testing.T) {
 // higher-priority contribution should not be capped at its reservation
 // while a lower-priority one gets extra room instead.
 func TestAssemble_PriorityOrderWithinSharedPool(t *testing.T) {
-	high := fakeContribution{name: "high", priority: 100, reserved: 0, want: strings.Repeat("a", 1000)}
-	low := fakeContribution{name: "low", priority: 10, reserved: 0, want: strings.Repeat("b", 1000)}
+	high := fakeContribution{name: "high", slot: SlotBrief, priority: 100, reserved: 0, want: strings.Repeat("a", 1000)}
+	low := fakeContribution{name: "low", slot: SlotNow, priority: 10, reserved: 0, want: strings.Repeat("b", 1000)}
 
-	asm := Assembler{Budget: 1000}
-	text, errs := asm.Assemble(context.Background(), low, high) // deliberately passed low-first
-	if len(errs) != 0 {
-		t.Fatalf("unexpected errors: %v", errs)
-	}
+	text := assemble(t, 1000, low, high) // deliberately passed low-first
 	aCount := strings.Count(text, "a")
 	bCount := strings.Count(text, "b")
 	if aCount == 0 || bCount == 0 {
 		t.Fatalf("expected both contributions to render something, got a=%d b=%d", aCount, bCount)
-	}
-	// With equal reservations (0) both get an equal ~500/500 split under
-	// this Assembler's "equal share of what's left" allocation — the
-	// property under test is just that priority ordering doesn't
-	// accidentally reverse which one renders first/gets first claim, not
-	// that priority yields an unequal split when reservations are equal.
-	if !strings.HasPrefix(text, strings.Repeat("a", 1)) {
-		t.Fatalf("expected higher-priority contribution to render first in output, got: %q", truncateForTest(text))
 	}
 }
 
@@ -115,11 +113,11 @@ func TestAssemble_PriorityOrderWithinSharedPool(t *testing.T) {
 // failing contribution (e.g. a store read timing out) is reported but does
 // not prevent the rest of the turn's context from being assembled.
 func TestAssemble_ErrorFromOneContributionDoesNotBlockOthers(t *testing.T) {
-	failing := fakeContribution{name: "failing", priority: 100, err: context.DeadlineExceeded}
-	ok := fakeContribution{name: "ok", priority: 90, want: "still here"}
+	failing := fakeContribution{name: "failing", slot: SlotBrief, priority: 100, err: context.DeadlineExceeded}
+	ok := fakeContribution{name: "ok", slot: SlotControl, priority: 90, want: "still here"}
 
 	asm := Assembler{Budget: 1000}
-	text, errs := asm.Assemble(context.Background(), failing, ok)
+	text, errs := asm.Assemble(context.Background(), Request{}, failing, ok)
 	if len(errs) != 1 {
 		t.Fatalf("expected exactly one error, got %v", errs)
 	}
@@ -130,18 +128,40 @@ func TestAssemble_ErrorFromOneContributionDoesNotBlockOthers(t *testing.T) {
 
 // TestAssemble_ReservedNeverExceedsBudget verifies a contribution asking
 // for more reservation than the entire budget doesn't panic or leave the
-// pool negative for contributions after it.
+// pool negative for contributions after it. The YAML envelope is a small
+// overhead on top of Budget.
 func TestAssemble_ReservedNeverExceedsBudget(t *testing.T) {
-	greedy := fakeContribution{name: "greedy", priority: 100, reserved: 10000, want: strings.Repeat("z", 10000)}
-	other := fakeContribution{name: "other", priority: 90, reserved: 0, want: "other text"}
+	greedy := fakeContribution{name: "greedy", slot: SlotBrief, priority: 100, reserved: 10000, want: strings.Repeat("z", 10000)}
+	other := fakeContribution{name: "other", slot: SlotNow, priority: 90, reserved: 0, want: "other text"}
 
-	asm := Assembler{Budget: 500}
-	text, errs := asm.Assemble(context.Background(), greedy, other)
-	if len(errs) != 0 {
-		t.Fatalf("unexpected errors: %v", errs)
+	text := assemble(t, 500, greedy, other)
+	// Body (ex-envelope) must not exceed the contribution budget by much;
+	// the sentinel + YAML keys are a few dozen chars.
+	body := strings.TrimPrefix(text, WorkingMemorySentinel+"\n")
+	if len(body) > 500+80 {
+		t.Fatalf("assembled text exceeds budget plus envelope: %d chars: %q", len(text), truncateForTest(text))
 	}
-	if len(text) > 500+2 { // +2 for the "\n\n" join separator
-		t.Fatalf("assembled text exceeds budget: %d chars: %q", len(text), truncateForTest(text))
+}
+
+func TestFormatWorkingMemory_EmptyIsEmpty(t *testing.T) {
+	if got := FormatWorkingMemory(nil); got != "" {
+		t.Fatalf("expected empty, got %q", got)
+	}
+	if got := FormatWorkingMemory(map[Slot][]string{}); got != "" {
+		t.Fatalf("expected empty, got %q", got)
+	}
+}
+
+func TestWorkingMemoryContextRoundTrip(t *testing.T) {
+	ctx := WithWorkingMemory(context.Background(), "hello")
+	if got := WorkingMemoryFrom(ctx); got != "hello" {
+		t.Fatalf("got %q", got)
+	}
+	if got := WorkingMemoryFrom(context.Background()); got != "" {
+		t.Fatalf("empty ctx: %q", got)
+	}
+	if got := WorkingMemoryFrom(nil); got != "" {
+		t.Fatalf("nil ctx: %q", got)
 	}
 }
 

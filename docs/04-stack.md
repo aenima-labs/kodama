@@ -1,6 +1,6 @@
 # Kodama — Stack
 
-> **Last updated:** 2026-08-13
+> **Last updated:** 2026-08-31
 
 Concrete tool choices. Every choice is made replaceable behind an interface.
 
@@ -26,6 +26,7 @@ Concrete tool choices. Every choice is made replaceable behind an interface.
 | Relational | SQLite (same file as FTS/embeddings) | `ConversationStore` etc. |
 | Task runner | pyinvoke + uv | — |
 | Configuration | YAML (`config/`) + Viper (Go) + OmegaConf (Python) | — |
+| Internal documents | YAML (wiki frontmatter, WM snapshots, thought records) | — |
 
 There is no Postgres, no ParadeDB, no pgvector, no pg_search, and no MinIO in the running stack.
 
@@ -114,6 +115,14 @@ Hybrid retrieval (wiki search and `recall_listener`):
 3. **Reciprocal Rank Fusion:** `1/(rank + 60)` fused score.
 
 Markdown remains the canonical wiki; the indexer (`backend/internal/wiki/indexer.go`) keeps `wiki_pages.content` in sync via fsnotify.
+
+---
+
+## Serialization
+
+Kodama-owned documents are YAML: `config/*.yaml`, wiki frontmatter, the working-memory snapshot injected each turn, and (when W-003 lands) thought-record bodies. See [`docs/12-cognition.md`](12-cognition.md) §7.
+
+JSON is reserved for foreign contracts: HTTP REST, LiveKit data-channel events, third-party model APIs, and LLM tool JSON Schema.
 
 ---
 

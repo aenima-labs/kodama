@@ -33,9 +33,10 @@ wiki/
   index.md              — master catalog, auto-updated on every ingest
   log.md                — append-only changelog (format: ## [YYYY-MM-DD] op | path | summary)
   open-questions.md      — contradictions, gaps, and stale claims found during lint
-  entities/             — named people, places, organisations
-  events/                — specific life events (named with slug, e.g. meeting-aino.md)
-  themes/                — recurring values, beliefs, ways of life
+  entities/             — named people, places, organisations (semantic)
+  events/                — specific life events (named with slug, e.g. meeting-aino.md) (episodic)
+  themes/                — recurring values, beliefs, ways of life (semantic)
+  implications/          — inferred conclusions, never stated as fact
   voice/                 — how Elias speaks: mannerisms, phrases, vocabulary
   listeners/             — one page per listener UUID
   synthesis/
@@ -144,9 +145,16 @@ updated: YYYY-MM-DD
 |------|-----------|-------|
 ```
 
+## `wiki/implications/` — inferred, not stated
+
+Written by a later rumination pass, not by ingest. Stay `status: inferred`
+until a human verifies. Do not create a page without at least two
+independent `sources` or `refs`.
+
 ## Cite-or-abstain enforcement
 
 The voice agent uses this wiki as its sole source of truth about Elias's
 life. Pages in `wiki/` should be factual and sourced. If a page contains a
 claim, note which transcript it came from in the `sources` frontmatter
-field. Never write speculative content as fact.
+field. Never write speculative content as fact. Implication pages are
+inference, not fact.

@@ -51,7 +51,9 @@ const realtimeOutputReserveChars = 2000
 // realtimeMaxInputChars) is unbounded and grows with conversation length.
 // This callback is the backstop for long sessions, dropping the oldest
 // history first and never touching the current turn's content, system
-// instruction, or the model's ability to reply.
+// instruction, or the model's ability to reply. Working memory is injected
+// after this callback (see injectWorkingMemoryCallback) so it cannot be
+// dropped as oldest history.
 //
 // This is truncation, not summarization — a dropped turn is simply gone
 // from the live LLM context (the durable transcript is unaffected; it's

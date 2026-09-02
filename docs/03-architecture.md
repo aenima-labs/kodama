@@ -1,6 +1,6 @@
 # Kodama — Architecture
 
-> **Last updated:** 2026-08-13
+> **Last updated:** 2026-08-31
 
 Cognition (fast path, backthoughts, memorizer, synchronization): see [`docs/12-cognition.md`](12-cognition.md).
 
@@ -87,7 +87,7 @@ All four previous binaries (`cmd/api`, `cmd/agent-worker`, `cmd/pipeline-worker`
 
 - Subscribes to LiveKit rooms via NATS `sessions.start` events.
 - Per-session goroutine runs an adk-go runner (`google.golang.org/adk/v2` v2.2.0) with the harness layers in `internal/harness/`.
-- Hot path per turn: RTP decode + VAD → audio sidecar STT → addressed/end-of-turn gates → context assembler → adk runner → TTS → data-channel audio to LiveKit. See [`docs/12-cognition.md`](12-cognition.md).
+- Hot path per turn: RTP decode + VAD → audio sidecar STT → addressed/end-of-turn gates → working-memory assemble → adk runner (WM injected by `BeforeModelCallback`, not stored in session history) → TTS → data-channel audio to LiveKit. See [`docs/12-cognition.md`](12-cognition.md).
 - Also runs `internal/wiki.Indexer`: startup sweep + fsnotify watch keeping the `wiki_pages` SQLite table in sync with on-disk markdown.
 
 ### Pipeline-worker goroutine (`internal/app/pipeline`)
@@ -98,13 +98,13 @@ All four previous binaries (`cmd/api`, `cmd/agent-worker`, `cmd/pipeline-worker`
   - **Scanner path** — `runMemorizerScanner` runs on a fixed interval (`pipeline.maintain_interval_ms`, default 60s). It looks for sessions whose turns have gone quiet for at least `pipeline.maintain_settle_ms` (default 30s) but were never ingested — process restart, dropped NATS message, unclean disconnect.
 - Kodama does not wait for the memorizer at conversation time. Continuity is a fast, deterministic read (`harness.BuildSessionBrief`) plus, for the donor role, the onboarding-state contribution.
 
-### Session-start continuity (`internal/harness/brief.go` + `context_contributions.go`)
+### Working memory (`internal/harness/brief.go` + `context_contributions.go` + `context/assembler.go`)
 
-- Built once per session in `VoiceSession.Run`, before the opening greeting — no LLM call.
-- Both contributions go through `promptctx.Assembler` (`internal/harness/context/assembler.go`): `briefContribution` (wiki `synthesis/current.md` + recent turns) and, for the donor role, `onboardingContribution` (current frontier node). Two-pass `Reserved` / `Priority` budgeting.
-- Donor sessions: `wiki/synthesis/current.md` (falling back to `life-overview.md`) plus the donor's most recent donation-mode turns.
+- Rebuilt every turn (including speak-first) — no LLM call. `promptctx.Request` carries role, turn text, and ids so later recall contributions can be conversation-conditioned.
+- Contributions go through `promptctx.Assembler`: `briefContribution` (wiki `synthesis/current.md` + recent turns) and, for the donor role, `onboardingContribution` (current frontier node). Two-pass `Reserved` / `Priority` budgeting; output is a YAML document keyed by slot.
+- A `BeforeModelCallback` injects that document into the outgoing LLM request after history trim. It is not written into the adk in-memory session, so previous assemblies cannot accumulate or go stale.
+- Donor sessions: `wiki/synthesis/current.md` (falling back to `life-overview.md`) plus the donor's most recent donation-mode turns, plus onboarding state.
 - Listener sessions: the same `current.md` plus the listener's own `wiki/listeners/<uuid>.md` page (prescribed, not yet populated) and recent turns with that listener.
-- The result is prepended to the synthetic speak-first prompt and shares `processTurn`'s adk in-memory session key.
 
 ### Discovery goroutine (`internal/app/discovery`)
 
@@ -200,6 +200,6 @@ See [`docs/09-latency.md`](09-latency.md) for instrumentation. The backthought r
 
 The dual-path memorizer ingest above (event-triggered JetStream consumer + scanner backstop, both funneling into one idempotent operation guarded by an atomic claim column) is the template for a general **backthought** runtime: many asynchronous processes that review live conversation state and write thought records a synchronous assembler can read without waiting.
 
-That design — the thought blackboard, the synchronization rules, the planned `recall` / `topics` / `guardrail` kinds, and the memorizer's pass model (`ingest` / `synthesize` / `lint` / `exemplars` / `index`) — lives in [`docs/12-cognition.md`](12-cognition.md). It is not implemented yet beyond ingest and the two deterministic assembler contributions.
+That design — typed recall (`episodic` / `semantic`), rumination as a memorizer pass into `wiki/implications/`, the thought blackboard, and the remaining memorizer passes — lives in [`docs/12-cognition.md`](12-cognition.md). It is not implemented yet beyond ingest, ephemeral working-memory injection, and the two deterministic assembler contributions.
 
 The L0 guardrail monitor is a backthought with an extra **control** interface (interrupt TTS, close a session, arm/disarm a synchronous safety hook). Its severity-decay, cadence, and override-scope questions remain open: OD-005, OD-006, OD-007.

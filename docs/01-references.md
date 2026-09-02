@@ -1,6 +1,6 @@
 # Kodama — References and Prior Art
 
-> **Last updated:** 2026-08-13
+> **Last updated:** 2026-08-31
 
 This document lists the prior art we lean on, what we adopt, and what we deliberately do not adopt.
 
@@ -15,7 +15,7 @@ This document lists the prior art we lean on, what we adopt, and what we deliber
 - **What we adopt:** Direct module dependency `google.golang.org/adk/v2` (currently v2.2.0). We use `agent`, `model` (with Ollama-compatible OpenAI and Anthropic adapters), `tool` (for wiki/onboarding/`cite`/`abstain`), `runner`, and `session`.
 - **What we add on top:** Kodama-specific harness layers in `backend/internal/harness/`:
   - `provenance/` — streaming validator that rejects uncited tokens (listener/friend role)
-  - `context/` (`promptctx`) — budgeted merge of contributions into the per-turn prompt
+  - `context/` (`promptctx`) — budgeted, slotted merge of contributions into a YAML working-memory document, injected per turn (not stored in session history)
   - `history_trim.go` — drop-oldest backstop (to be replaced by adk-go compaction in W-002)
 - **What we do not yet use from adk-go v2:** `workflowagent`, framework compaction, `IsolationScope`. Those are W-002.
 - **Contribution policy:** If we improve adk-go (e.g. streaming tool-call grammar gate), we open a PR upstream rather than fork.
