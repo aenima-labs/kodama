@@ -61,7 +61,7 @@ CREATE TABLE IF NOT EXISTS sessions (
 -- exist sequences that correctly for both fresh and pre-existing databases.
 
 -- ---- Session turns (durable TurnOutcome for GET /v1/sessions/{id}) --------
--- outcome is JSON: harness.TurnOutcome fields plus optional "error".
+-- outcome is JSON: harness.TurnOutcome (including events and raw_reply) plus optional "error".
 CREATE TABLE IF NOT EXISTS session_turns (
     turn_id     TEXT    NOT NULL,
     session_id  TEXT    NOT NULL REFERENCES sessions(id),

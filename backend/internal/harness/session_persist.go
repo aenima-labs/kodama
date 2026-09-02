@@ -7,7 +7,9 @@ import (
 	"log/slog"
 )
 
-func normalizeTurnOutcome(out TurnOutcome) TurnOutcome {
+// NormalizeTurnOutcome replaces nil slices with empty slices so GET JSON never
+// emits null for events, cite_paths, search_queries, read_paths, or tool_calls.
+func NormalizeTurnOutcome(out TurnOutcome) TurnOutcome {
 	if out.CitePaths == nil {
 		out.CitePaths = []string{}
 	}
@@ -20,11 +22,14 @@ func normalizeTurnOutcome(out TurnOutcome) TurnOutcome {
 	if out.ToolCalls == nil {
 		out.ToolCalls = []ToolCallRecord{}
 	}
+	if out.Events == nil {
+		out.Events = []LoopEvent{}
+	}
 	return out
 }
 
 func marshalTurnOutcomeBlob(out TurnOutcome, errMsg string) (string, error) {
-	out = normalizeTurnOutcome(out)
+	out = NormalizeTurnOutcome(out)
 	b, err := json.Marshal(struct {
 		TurnOutcome
 		Error string `json:"error"`

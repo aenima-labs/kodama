@@ -429,7 +429,7 @@ func (h *SessionHandler) RunnerForRole(role string) *adkrunner.Runner {
 }
 
 // RunnerForMemorizer creates a separate adk runner for the wiki memorizer
-// agent — the background "slow thinker" described in config/base.yaml's
+// agent — the background ingest pass described in config/base.yaml's
 // pipeline: comment. The memorizer uses a different system prompt (from
 // SCHEMA.md), has write tools, and — unlike the realtime interviewer/friend
 // runners — is deliberately independent of the realtime reasoning slot: it
