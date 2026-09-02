@@ -131,15 +131,16 @@ jobs:
       - name: Install fastlane
         run: gem install fastlane --no-document
 
-      # Minor speedup for repeat runs with an unchanged Podfile.lock/pubspec.lock
-      # (pod install + incremental Xcode build). Not required for correctness.
+      # Minor speedup for repeat runs with an unchanged pubspec.lock (and
+      # Podfile.lock for the listener, which still uses CocoaPods).
+      # Not required for correctness.
       - name: Cache Xcode DerivedData and Pods
         uses: actions/cache@v4
         with:
           path: |
             ~/Library/Developer/Xcode/DerivedData
             apps/${{ matrix.app }}/ios/Pods
-          key: ios-build-${{ matrix.app }}-${{ hashFiles(format('apps/{0}/ios/Podfile.lock', matrix.app), format('apps/{0}/pubspec.lock', matrix.app)) }}
+          key: ios-build-${{ matrix.app }}-${{ hashFiles(format('apps/{0}/pubspec.lock', matrix.app), format('apps/{0}/ios/Podfile.lock', matrix.app)) }}
           restore-keys: |
             ios-build-${{ matrix.app }}-
 
