@@ -115,7 +115,8 @@ type SessionCreate struct {
 }
 
 // SessionTurnRecord is one persisted turn outcome. Outcome is the JSON
-// document of harness.TurnOutcome plus an optional "error" field.
+// document of harness.TurnOutcome (events, raw_reply, summary fields)
+// plus an optional "error" field.
 type SessionTurnRecord struct {
 	TurnID    string
 	UserText  string

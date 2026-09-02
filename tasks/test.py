@@ -9,7 +9,6 @@ Fast tier (no external dependencies, target <60 s) — CI gate:
 Slow tier (requires running docker-compose stack or testcontainers) — manual / nightly:
     uv run inv test.integration   # Go integration-tagged tests (needs dev.up)
     uv run inv test.e2e           # scripted end-to-end conversation harness
-    uv run inv test.eval          # retrieval / grounding quality eval (eval/)
 
 Run everything:
     uv run inv test.all           # fast + slow (full suite)
@@ -26,7 +25,6 @@ BACKEND = REPO / "backend"
 DONOR = REPO / "apps" / "donor"
 LISTENER = REPO / "apps" / "listener"
 AUDIO_DIR = REPO / "infra" / "audio"
-EVAL_DIR = REPO / "eval"
 COMPOSE_FILE = REPO / "infra" / "docker-compose.yml"
 COMPOSE = f"docker compose -f {COMPOSE_FILE}"
 
@@ -169,22 +167,8 @@ def e2e(c):
 
 
 @task
-def eval(c):
-    """Run eval grader unit tests (delegates to eval.test).
-
-    Usage:
-        uv run inv test.eval
-        uv run inv eval.test
-        uv run inv eval.run
-    """
-    from tasks import eval as eval_mod
-
-    eval_mod.test(c)
-
-
-@task
 def all(c):
-    """Run the full test suite: fast unit tests + integration + e2e + eval.
+    """Run the full test suite: fast unit tests + integration + e2e.
 
     Requires the docker-compose stack to be running (uv run inv dev.up).
 
@@ -195,7 +179,6 @@ def all(c):
     unit(c)
     integration(c)
     e2e(c)
-    eval(c)
     success(c, "Full test suite passed.")
 
 

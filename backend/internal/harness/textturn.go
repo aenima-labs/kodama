@@ -1,11 +1,9 @@
 package harness
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"log/slog"
-	"time"
 
 	"google.golang.org/genai"
 
@@ -27,6 +25,7 @@ type ToolCallRecord struct {
 // eval/heuristics Outcome fields so graders can consume it over the room.
 type TurnOutcome struct {
 	Reply         string           `json:"reply"`
+	RawReply      string           `json:"raw_reply"`
 	CitePaths     []string         `json:"cite_paths"`
 	Abstained     bool             `json:"abstained"`
 	AbstainReason string           `json:"abstain_reason,omitempty"`
@@ -34,6 +33,7 @@ type TurnOutcome struct {
 	SearchQueries []string         `json:"search_queries"`
 	ReadPaths     []string         `json:"read_paths"`
 	ToolCalls     []ToolCallRecord `json:"tool_calls"`
+	Events        []LoopEvent      `json:"events"`
 	LLTTTFTMs     int64            `json:"llm_ttft_ms,omitempty"`
 	LLMTotalMs    int64            `json:"llm_total_ms,omitempty"`
 }
@@ -66,34 +66,23 @@ type TextTurnParams struct {
 
 // RunTextTurn executes one LLM+tools turn and returns a provenance-gated Outcome.
 func RunTextTurn(ctx context.Context, p TextTurnParams) (TurnOutcome, error) {
-	out := TurnOutcome{
-		CitePaths:     []string{},
-		SearchQueries: []string{},
-		ReadPaths:     []string{},
-		ToolCalls:     []ToolCallRecord{},
-	}
+	rec := NewTurnRecorder(p.EnforceProvenance, nil)
 	if p.Runner == nil {
-		return out, fmt.Errorf("text turn: nil runner")
+		return rec.Outcome(), fmt.Errorf("text turn: nil runner")
 	}
 	if p.UserText == "" {
-		return out, nil
+		return rec.Outcome(), nil
 	}
 	if p.ADKUserKey == "" {
 		p.ADKUserKey = "recipient"
 	}
 
-	prov := &provenance.State{}
-	llmStart := time.Now()
 	runCtx, cancelRun := context.WithTimeout(ctx, runnerTimeout)
 	defer cancelRun()
 
 	agentCtx := tools.WithSessionContext(runCtx, p.SessionContext)
 	agentCtx = promptctx.WithWorkingMemory(agentCtx, p.WorkingMemory)
 	userContent := genai.NewContentFromText(p.UserText, genai.RoleUser)
-
-	var replyBuf bytes.Buffer
-	var llmTTFTMs int64
-	citeSeen := map[string]struct{}{}
 
 	for event, err := range p.Runner.Run(agentCtx, p.ADKUserKey, p.ADKSessionKey, userContent, adkagent.RunConfig{}) {
 		if err != nil {
@@ -113,34 +102,24 @@ func RunTextTurn(ctx context.Context, p TextTurnParams) (TurnOutcome, error) {
 				if args == nil {
 					args = map[string]any{}
 				}
-				out.ToolCalls = append(out.ToolCalls, ToolCallRecord{Name: name, Args: args})
+				rec.RecordToolCall(name, part.FunctionCall.ID, args)
 				if p.OnTool != nil {
 					p.OnTool(name, args)
 				}
-				recordToolSideEffects(&out, citeSeen, prov, name, args)
 				if name == "show_on_screen" && p.OnReveal != nil {
 					p.OnReveal(args)
 				}
 			}
+			if part.FunctionResponse != nil {
+				rec.RecordToolResult(part.FunctionResponse.Name, part.FunctionResponse.ID, part.FunctionResponse.Response)
+			}
 			if part.Text != "" {
-				if llmTTFTMs == 0 {
-					llmTTFTMs = time.Since(llmStart).Milliseconds()
-				}
-				if p.EnforceProvenance {
-					if err := prov.RecordToken(part.Text); err != nil {
-						slog.Warn("provenance violation", "token", part.Text[:min(len(part.Text), 40)])
-						continue
-					}
-				}
-				replyBuf.WriteString(part.Text)
+				rec.RecordText(part.Text)
 			}
 		}
 	}
 
-	out.LLTTTFTMs = llmTTFTMs
-	out.LLMTotalMs = time.Since(llmStart).Milliseconds()
-	out.Reply = replyBuf.String()
-	return out, nil
+	return rec.Outcome(), nil
 }
 
 func recordToolSideEffects(out *TurnOutcome, citeSeen map[string]struct{}, prov *provenance.State, name string, args map[string]any) {

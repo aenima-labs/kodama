@@ -24,7 +24,7 @@ There are not "2 fictional donors, 2 languages."
 |----------|-------|----------------|
 | **Elias Karvonen** (`donor-elias`) | Repo starter template | `data/wiki-starter/donor-elias/` — the only hand-authored wiki in git. `uv run inv wiki.bootstrap --donor=donor-elias` copies it into the local wiki volume. English; Finnish mentioned in `SCHEMA.md`. |
 | **Arnold** | GCP-dev runtime only | Not in the repo. Created through `POST /v1/presences`, which scaffolds an empty wiki from `harness.DefaultSchemaMD`. Lives in the Cloud Run SQLite replica and the GCS wiki volume. |
-| **Marta (ES)** | Retired | Lived only in `eval/corpus/synthetic.json`, which is no longer a donor seed (`corpus.seed` is a deprecated no-op). The file remains as eval-harness input, not as a presence. |
+| **Marta (ES)** | Retired | Not in the repo. Previously lived only in a synthetic eval corpus that is gone; `corpus.seed` is a deprecated no-op. |
 
 New local presences are created the same way as Arnold: donor-app "new profile" → `POST /v1/presences` → empty wiki scaffold. They are not well-connected to the Elias starter; bootstrapping Elias and creating a presence are two different paths.
 

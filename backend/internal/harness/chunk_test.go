@@ -10,9 +10,10 @@ import (
 // client's reassembly algorithm.
 //
 // The format is:
-//   bytes 0-3: uint32 big-endian byte offset of this chunk in the full audio
-//   bytes 4-7: uint32 big-endian total length of the full audio
-//   bytes 8+ : raw audio chunk data
+//
+//	bytes 0-3: uint32 big-endian byte offset of this chunk in the full audio
+//	bytes 4-7: uint32 big-endian total length of the full audio
+//	bytes 8+ : raw audio chunk data
 //
 // This test acts as a contract test between the Go server and the Dart client.
 func TestTTSChunkFormat_Roundtrip(t *testing.T) {

@@ -33,6 +33,8 @@ uv run inv donor.run --device=macos  # macOS target
 The **donor app** (`apps/donor/`) connects as an interviewer — Kodama asks for your name and where you live.
 The **listener app** (`apps/listener/`) connects as a friend — Kodama recalls what you shared and grounds claims about Elias in the wiki.
 
+Q&A and KDL eval packs live in the sibling [gears](https://github.com/chernov-consulting/gears) repo (Kodama still exposes `kind=eval` trials and `GET /v1/sessions/{id}`).
+
 ## Task namespaces
 
 | Namespace | Purpose |
@@ -58,7 +60,6 @@ backend/          Go monorepo (api, agent-worker, pipeline-worker)
 apps/donor/       Flutter app — donor role (Kodama as interviewer)
 apps/listener/    Flutter app — listener role (Kodama as grounded friend)
 infra/            docker-compose.yml + service Dockerfiles
-eval/             Python evaluation harness + synthetic corpus
 tasks/            Pyinvoke task modules
 ```
 
