@@ -98,6 +98,7 @@ class SessionNotifier extends Notifier<SessionState> {
   /// instead of unmuting a dead room.
   bool _roomDropped = false;
   bool _agentJoined = false;
+  bool _listenGateArmed = false;
 
   @override
   SessionState build() => const SessionState();
@@ -194,6 +195,9 @@ class SessionNotifier extends Notifier<SessionState> {
       _log('Connected — microphone published.');
 
       state = state.copyWith(agentState: AgentState.listening);
+      if (_agentJoined) {
+        await _syncListenGate();
+      }
     } catch (e) {
       _log('Connection error: $e');
       state = state.copyWith(
@@ -218,7 +222,13 @@ class SessionNotifier extends Notifier<SessionState> {
     }
   }
 
+  Future<void> _syncListenGate() async {
+    await publishListenMode(ref.read(listenModeProvider));
+    if (_listenGateArmed) await sendListenStart();
+  }
+
   Future<void> sendListenStart() async {
+    _listenGateArmed = true;
     final payload = utf8.encode(jsonEncode({'type': 'listen', 'state': 'start'}));
     final ptt = utf8.encode(jsonEncode({'type': 'ptt', 'state': 'start'}));
     await _room?.localParticipant?.publishData(payload, reliable: true, topic: 'listen');
@@ -226,6 +236,7 @@ class SessionNotifier extends Notifier<SessionState> {
   }
 
   Future<void> sendListenEnd() async {
+    _listenGateArmed = false;
     final payload = utf8.encode(jsonEncode({'type': 'listen', 'state': 'end'}));
     final ptt = utf8.encode(jsonEncode({'type': 'ptt', 'state': 'end'}));
     await _room?.localParticipant?.publishData(payload, reliable: true, topic: 'listen');
@@ -248,6 +259,7 @@ class SessionNotifier extends Notifier<SessionState> {
     _interruptGen++;
     _roomDropped = false;
     _agentJoined = false;
+    _listenGateArmed = false;
     try {
       await _room?.localParticipant?.setMicrophoneEnabled(false);
     } catch (_) {}
@@ -338,6 +350,9 @@ class SessionNotifier extends Notifier<SessionState> {
       ..on<ParticipantConnectedEvent>((event) {
         _log('Agent joined room: ${event.participant.identity}');
         _agentJoined = true;
+        // listen.mode is not queued for late joiners; the agent usually
+        // connects after STT/TTS setup, so republish here to gate VAD.
+        unawaited(_syncListenGate());
       })
       ..on<ParticipantDisconnectedEvent>((event) {
         _log('Participant left: ${event.participant.identity}');
@@ -357,6 +372,7 @@ class SessionNotifier extends Notifier<SessionState> {
           _publishSessionControl('session.pause');
         } else {
           _publishSessionControl('session.resume');
+          unawaited(_syncListenGate());
         }
       });
   }

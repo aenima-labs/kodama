@@ -507,6 +507,44 @@ func TestVAD_ManualArmCollectsWithoutEnergy(t *testing.T) {
 	}
 }
 
+func TestVAD_SetManualIdempotentKeepsArmed(t *testing.T) {
+	t.Parallel()
+	ch := make(chan audio.Utterance, 10)
+	a := newTestAudioSession(t, ch)
+	a.SetManual(true)
+	a.Arm()
+	if !a.armed {
+		t.Fatal("expected armed after Arm")
+	}
+	a.SetManual(true)
+	if !a.manual || !a.armed {
+		t.Fatal("republishing manual must not disarm an in-progress hold")
+	}
+	a.SetManual(false)
+	if a.manual || a.armed {
+		t.Fatal("switching to auto must disarm")
+	}
+}
+
+func TestVAD_ArmIdempotentKeepsSpeech(t *testing.T) {
+	t.Parallel()
+	ch := make(chan audio.Utterance, 10)
+	a := newTestAudioSession(t, ch)
+	a.SetManual(true)
+	a.Arm()
+	for i := 0; i < 10; i++ {
+		a.processFrame(loudFrame())
+	}
+	before := len(a.speech)
+	if before == 0 {
+		t.Fatal("expected buffered speech before second Arm")
+	}
+	a.Arm()
+	if len(a.speech) != before {
+		t.Fatalf("second Arm wiped speech: %d → %d", before, len(a.speech))
+	}
+}
+
 func TestVAD_PTTIgnoredInAutoMode(t *testing.T) {
 	t.Parallel()
 	ch := make(chan audio.Utterance, 10)

@@ -165,6 +165,11 @@ class DonorNotifier extends Notifier<DonorSessionState> {
 
   final _backendStore = const BackendProfileStore();
 
+  /// True while the session-screen hold/tap gate is down. Republished as
+  /// listen start after the agent joins so a press that beat the worker is
+  /// not lost when listen.mode finally arrives.
+  bool _listenGateArmed = false;
+
   static const _maxLogLines = 200;
 
   @override
@@ -327,6 +332,9 @@ class DonorNotifier extends Notifier<DonorSessionState> {
       _log('Microphone published — streaming audio to backend.');
 
       state = state.copyWith(donorState: DonorState.listening);
+      if (state.agentJoined) {
+        await _syncListenGate();
+      }
       _log('Ready — listening.');
     } catch (e) {
       _log('Connection error: $e');
@@ -348,6 +356,10 @@ class DonorNotifier extends Notifier<DonorSessionState> {
       ..on<ParticipantConnectedEvent>((event) {
         _log('Agent joined room: ${event.participant.identity}');
         state = state.copyWith(agentJoined: true);
+        // listen.mode is a live data packet, not queued for late joiners.
+        // The agent worker joins after building STT/TTS, so the connect-time
+        // publish is usually lost; this is the one that actually gates VAD.
+        unawaited(_syncListenGate());
       })
       ..on<ParticipantDisconnectedEvent>((event) {
         _log('Participant left: ${event.participant.identity}');
@@ -374,6 +386,7 @@ class DonorNotifier extends Notifier<DonorSessionState> {
           _publishSessionControl('session.pause');
         } else {
           _publishSessionControl('session.resume');
+          unawaited(_syncListenGate());
         }
       })
       ..on<RoomDisconnectedEvent>((event) {
@@ -431,6 +444,7 @@ class DonorNotifier extends Notifier<DonorSessionState> {
   Future<void> _teardownRoom() async {
     _interruptGen++;
     _roomDropped = false;
+    _listenGateArmed = false;
     try {
       await _room?.localParticipant?.setMicrophoneEnabled(false);
     } catch (_) {}
@@ -533,25 +547,35 @@ class DonorNotifier extends Notifier<DonorSessionState> {
     }
   }
 
+  /// Push the current listen mode, then re-arm if the button is already down.
+  Future<void> _syncListenGate() async {
+    await publishListenMode(ref.read(listenModeProvider));
+    if (_listenGateArmed) await sendListenStart();
+  }
+
   Future<void> sendListenStart() async {
+    _listenGateArmed = true;
     try {
       await _room?.localParticipant?.publishData(
         utf8.encode(jsonEncode({'type': 'listen', 'state': 'start'})),
         reliable: true,
         topic: 'listen',
       );
+      _log('Listen start.');
     } catch (e) {
       _log('Failed to publish listen start: $e');
     }
   }
 
   Future<void> sendListenEnd() async {
+    _listenGateArmed = false;
     try {
       await _room?.localParticipant?.publishData(
         utf8.encode(jsonEncode({'type': 'listen', 'state': 'end'})),
         reliable: true,
         topic: 'listen',
       );
+      _log('Listen end.');
     } catch (e) {
       _log('Failed to publish listen end: $e');
     }
@@ -789,17 +813,26 @@ final donorProvider =
 /// Maps the notifier's [DonorState] onto the wordless [SessionMood] grammar.
 /// [DonorState.idle] has no mood of its own — it is rendered as
 /// [LockScreen] instead, one level up in [DonorScreen.build].
-SessionMood _moodFor(DonorState state) => switch (state) {
-      DonorState.idle => SessionMood.dormant,
-      DonorState.discovering || DonorState.connecting => SessionMood.waking,
-      DonorState.listening => SessionMood.listening,
-      DonorState.thinking => SessionMood.thinking,
-      DonorState.deciding => SessionMood.deciding,
-      DonorState.heardButSilent => SessionMood.heardButSilent,
-      DonorState.speaking => SessionMood.speaking,
-      DonorState.interrupted => SessionMood.interrupted,
-      DonorState.error => SessionMood.error,
-    };
+SessionMood _moodFor(
+  DonorState state, {
+  ListenMode listenMode = ListenMode.auto,
+  bool listenArmed = false,
+}) {
+  if (listenMode.isManual && !listenArmed && state == DonorState.listening) {
+    return SessionMood.idle;
+  }
+  return switch (state) {
+    DonorState.idle => SessionMood.dormant,
+    DonorState.discovering || DonorState.connecting => SessionMood.waking,
+    DonorState.listening => SessionMood.listening,
+    DonorState.thinking => SessionMood.thinking,
+    DonorState.deciding => SessionMood.deciding,
+    DonorState.heardButSilent => SessionMood.heardButSilent,
+    DonorState.speaking => SessionMood.speaking,
+    DonorState.interrupted => SessionMood.interrupted,
+    DonorState.error => SessionMood.error,
+  };
+}
 
 class DonorScreen extends ConsumerStatefulWidget {
   const DonorScreen({super.key});
@@ -1009,8 +1042,14 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
       );
     }
 
-    final mood = _moodFor(sess.donorState);
+    final mood = _moodFor(
+      sess.donorState,
+      listenMode: listenMode,
+      listenArmed: _listenArmed,
+    );
     final presenceStyle = ref.watch(presenceStyleProvider);
+    final gatedAmplitude =
+        listenMode.isManual && !_listenArmed ? 0.0 : sess.amplitude;
     final showManualHost = sess.donorState == DonorState.error &&
         (sess.errorMessage?.contains('Could not find') ?? false);
 
@@ -1041,7 +1080,7 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
                 builder: (context, progress) => PresenceVisual(
                   style: presenceStyle,
                   mood: mood,
-                  amplitude: sess.amplitude,
+                  amplitude: gatedAmplitude,
                   errorTint: sess.donorState == DonorState.error,
                   holdProgress: progress,
                 ),

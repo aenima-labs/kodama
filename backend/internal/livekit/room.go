@@ -322,13 +322,18 @@ func (a *AudioSession) checkBargeIn(pcm16k []int16) {
 }
 
 // SetManual switches between energy VAD (false) and button-gated capture
-// (true). In-progress speech is discarded. Safe to call with a == nil.
+// (true). In-progress speech is discarded. Re-applying the same mode is a
+// no-op so a client can republish listen.mode when the agent joins without
+// disarming a hold already in progress. Safe to call with a == nil.
 func (a *AudioSession) SetManual(manual bool) {
 	if a == nil {
 		return
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.manual == manual {
+		return
+	}
 	a.manual = manual
 	a.armed = false
 	a.state = vadIdle
@@ -364,6 +369,9 @@ func (a *AudioSession) Arm() {
 		if a.OnBargeIn != nil {
 			a.OnBargeIn()
 		}
+	}
+	if a.armed {
+		return
 	}
 	a.armed = true
 	a.speech = nil
