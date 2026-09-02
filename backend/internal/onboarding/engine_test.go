@@ -2,6 +2,9 @@ package onboarding
 
 import (
 	"context"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -601,6 +604,146 @@ func TestEngine_StatusAndCurrentForm(t *testing.T) {
 	}
 	if !foundForm {
 		t.Fatalf("status missing mid task: %+v", st.Tasks)
+	}
+}
+
+func TestEngine_AskAutoAdvancesWhenRequiredFactsSet(t *testing.T) {
+	def := askTestDefinition()
+	eng := NewEngine(def, newFakeStateStore(), newFakeStackStore(), newFakeFactStore(), newFakeVisitStore(), newFakeResponseStore())
+	ctx := context.Background()
+	must(t, eng.Start(ctx, "p1", "s1"))
+
+	ask, ok, err := eng.CurrentAsk(ctx, "p1")
+	if err != nil || !ok {
+		t.Fatalf("expected current ask: ok=%v err=%v", ok, err)
+	}
+	if ask.NodeID != "ask_name" || len(ask.Fields) != 2 {
+		t.Fatalf("unexpected ask: %+v", ask)
+	}
+	var nameField, pronounsField AskField
+	for _, f := range ask.Fields {
+		switch f.Key {
+		case "preferred_name":
+			nameField = f
+		case "pronouns":
+			pronounsField = f
+		}
+	}
+	if !nameField.Required || pronounsField.Required {
+		t.Fatalf("preferred_name should be required, pronouns optional: name=%+v pronouns=%+v", nameField, pronounsField)
+	}
+
+	if err := eng.RecordFact(ctx, "p1", "s1", "preferred_name", "Anton", "voice"); err != nil {
+		t.Fatalf("record name: %v", err)
+	}
+	fr, _, ok, err := eng.Frontier(ctx, "p1")
+	if err != nil || !ok {
+		t.Fatalf("frontier after name: ok=%v err=%v", ok, err)
+	}
+	if fr.Top.ID != "after" {
+		t.Fatalf("expected auto-advance to after, still at %q", fr.Top.ID)
+	}
+
+	// Optional pronouns can still be recorded after auto-advance.
+	if err := eng.RecordFact(ctx, "p1", "s1", "pronouns", "he/him", "voice"); err != nil {
+		t.Fatalf("record pronouns after advance: %v", err)
+	}
+
+	// Repeat complete is a no-op, not a frontier error.
+	tr, err := eng.CompleteNode(ctx, "p1", "s1", "ask_name")
+	if err != nil {
+		t.Fatalf("idempotent complete after auto-advance: %v", err)
+	}
+	if tr.NextNodeID != "after" {
+		t.Fatalf("idempotent complete next=%q want after", tr.NextNodeID)
+	}
+}
+
+func TestEngine_AskOptionalDoesNotAdvance(t *testing.T) {
+	def := askTestDefinition()
+	eng := NewEngine(def, newFakeStateStore(), newFakeStackStore(), newFakeFactStore(), newFakeVisitStore(), newFakeResponseStore())
+	ctx := context.Background()
+	must(t, eng.Start(ctx, "p1", "s1"))
+
+	if err := eng.RecordFact(ctx, "p1", "s1", "pronouns", "they/them", "form"); err != nil {
+		t.Fatalf("record pronouns: %v", err)
+	}
+	fr, _, ok, err := eng.Frontier(ctx, "p1")
+	if err != nil || !ok || fr.Top.ID != "ask_name" {
+		t.Fatalf("optional fact must not complete the ask, frontier=%v ok=%v err=%v", fr.Top.ID, ok, err)
+	}
+}
+
+func TestEngine_RecordFacts_RejectsNonAskFrontierAndUnknownKeys(t *testing.T) {
+	eng, _ := newTestEngine()
+	ctx := context.Background()
+	must(t, eng.Start(ctx, "p1", "s1"))
+	if err := eng.RecordFacts(ctx, "p1", "s1", "form", map[string]string{"preferred_name": "Anton"}); err == nil {
+		t.Fatalf("expected error recording ask facts while frontier is a say node")
+	}
+
+	def := askTestDefinition()
+	askEng := NewEngine(def, newFakeStateStore(), newFakeStackStore(), newFakeFactStore(), newFakeVisitStore(), newFakeResponseStore())
+	must(t, askEng.Start(ctx, "p1", "s1"))
+	if err := askEng.RecordFacts(ctx, "p1", "s1", "form", map[string]string{"intro.greeted": "true"}); err == nil {
+		t.Fatalf("expected error recording a bookkeeping fact via RecordFacts")
+	}
+	if err := askEng.RecordFacts(ctx, "p1", "s1", "form", map[string]string{
+		"preferred_name": "Anton",
+		"pronouns":       "he/him",
+	}); err != nil {
+		t.Fatalf("batch ask facts: %v", err)
+	}
+	fr, facts, ok, err := askEng.Frontier(ctx, "p1")
+	if err != nil || !ok || fr.Top.ID != "after" {
+		t.Fatalf("expected advance after batch, frontier=%v ok=%v err=%v", fr.Top.ID, ok, err)
+	}
+	if facts["preferred_name"] != "Anton" || facts["pronouns"] != "he/him" {
+		t.Fatalf("expected both facts persisted before advance, got %v", facts)
+	}
+}
+
+func TestWriteIdentityFile(t *testing.T) {
+	dir := t.TempDir()
+	if err := WriteIdentityFile(dir, "donor-x", Facts{"preferred_name": "Anton", "pronouns": "he/him"}); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	body, err := os.ReadFile(filepath.Join(dir, "donor-x", "wiki", "voice", "identity.md"))
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	s := string(body)
+	if !strings.Contains(s, "preferred_name: Anton") || !strings.Contains(s, "pronouns: he/him") {
+		t.Fatalf("identity.md missing facts:\n%s", s)
+	}
+	if !strings.Contains(s, "status: verified") {
+		t.Fatalf("expected verified status:\n%s", s)
+	}
+}
+
+func askTestDefinition() *Definition {
+	sec := &SectionGraph{
+		ID:    "intro",
+		Entry: "ask_name",
+		Nodes: []Node{
+			{
+				ID: "ask_name", Type: "ask",
+				Records: []string{"preferred_name", "pronouns"},
+				Success: &Predicate{Fact: "preferred_name", Op: "is_set"},
+				Next:    []Edge{{To: "after"}},
+			},
+			{ID: "after", Type: "say", Success: &Predicate{Fact: "intro.done", Op: "is_set"}},
+		},
+	}
+	return &Definition{
+		Version:    1,
+		SectionIDs: []string{"intro"},
+		Sections:   map[string]*SectionGraph{"intro": sec},
+		Facts: map[string]Fact{
+			"preferred_name": {Key: "preferred_name", Type: "string", Profile: true},
+			"pronouns":       {Key: "pronouns", Type: "string", Profile: true},
+			"intro.done":     {Key: "intro.done", Type: "bool"},
+		},
 	}
 }
 

@@ -43,6 +43,11 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 	onboardingEngine := onboarding.NewEngine(onboardingDef,
 		data.NewOnboardingStateRepo(db), data.NewOnboardingStackRepo(db),
 		data.NewOnboardingFactRepo(db), data.NewOnboardingVisitRepo(db), data.NewOnboardingResponseRepo(db))
+	onboardingEngine.SetIdentityHooks(onboarding.IdentityHooks{
+		WikiRoot:          config.WikiRoot(),
+		ResolveSlug:       presenceRepo.GetSlug,
+		UpdateDisplayName: presenceRepo.UpdateDisplayName,
+	})
 	registerOnboardingRoutes(mux, cfg, presenceRepo, onboardingEngine, config.WikiRoot())
 	slog.Info("onboarding api ready", "root", onboardingRoot, "version", onboardingDef.Version)
 

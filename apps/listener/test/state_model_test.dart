@@ -50,6 +50,9 @@ void main() {
       expect(s.revealCards, isEmpty);
       expect(s.errorMessage, isNull);
       expect(s.showOpenSettings, isFalse);
+      expect(s.hasPresence, isFalse);
+      expect(s.presenceSlug, isEmpty);
+      expect(s.sessionReady, isFalse);
     });
 
     test('copyWith preserves unchanged fields', () {

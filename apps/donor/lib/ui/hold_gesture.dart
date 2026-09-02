@@ -17,6 +17,7 @@ class HoldToTrigger extends StatefulWidget {
     required this.onComplete,
     this.duration = KMotion.draw,
     this.onDoubleTap,
+    this.onProgress,
   });
 
   final Widget Function(BuildContext context, double progress) builder;
@@ -26,6 +27,10 @@ class HoldToTrigger extends StatefulWidget {
   /// Recognised alongside the hold rather than by a nested detector, which
   /// would lose the gesture arena to the hold's own tap recognizer.
   final VoidCallback? onDoubleTap;
+
+  /// Fired whenever hold progress changes, so siblings (e.g. lock-screen
+  /// identity) can fade with the gesture without living inside [builder].
+  final ValueChanged<double>? onProgress;
 
   @override
   State<HoldToTrigger> createState() => _HoldToTriggerState();
@@ -43,6 +48,11 @@ class _HoldToTriggerState extends State<HoldToTrigger>
   void initState() {
     super.initState();
     _controller.addStatusListener(_onStatus);
+    _controller.addListener(_emitProgress);
+  }
+
+  void _emitProgress() {
+    widget.onProgress?.call(_controller.value);
   }
 
   void _onStatus(AnimationStatus status) {
@@ -55,6 +65,7 @@ class _HoldToTriggerState extends State<HoldToTrigger>
   @override
   void dispose() {
     _controller.removeStatusListener(_onStatus);
+    _controller.removeListener(_emitProgress);
     _controller.dispose();
     super.dispose();
   }

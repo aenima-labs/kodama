@@ -233,6 +233,28 @@ func TestOnboardingContribution_FormNodeIncludesBankAndRef(t *testing.T) {
 	}
 }
 
+func TestOnboardingContribution_KnownProfileFacts(t *testing.T) {
+	def := introTestDefinition()
+	def.Facts["preferred_name"] = onboarding.Fact{Key: "preferred_name", Type: "string", Profile: true}
+	eng := newMemEngine(def)
+	ctx := context.Background()
+	if err := eng.Start(ctx, "p1", "s1"); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	if err := eng.RecordFact(ctx, "p1", "s1", "preferred_name", "Anton", "voice"); err != nil {
+		t.Fatalf("record: %v", err)
+	}
+	sc := tools.SessionContext{PresenceID: "p1", Onboarding: eng}
+	c := onboardingContribution{sc: sc}
+	text, err := c.Render(ctx, promptctx.Request{Role: "donor"}, 5000)
+	if err != nil {
+		t.Fatalf("render: %v", err)
+	}
+	if !strings.Contains(text, "known:") || !strings.Contains(text, "preferred_name: Anton") {
+		t.Fatalf("expected known profile facts in WM, got: %q", text)
+	}
+}
+
 // TestBuildWorkingMemory_OnboardingSurvivesLargeBrief is an
 // integration-level check (through the real briefContribution +
 // onboardingContribution + Assembler stack, not just the Assembler in

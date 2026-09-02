@@ -119,3 +119,12 @@ func (p *Predicate) isSimpleIsSet() (fact string, ok bool) {
 func (n Node) SimpleSuccessFact() (fact string, ok bool) {
 	return n.Success.isSimpleIsSet()
 }
+
+// successFactKeys returns every fact key referenced by n's success
+// predicate — used to mark ask-form fields required vs optional (a key in
+// `records` but not in `success` is optional, e.g. pronouns).
+func (n Node) successFactKeys() map[string]bool {
+	out := map[string]bool{}
+	n.Success.collectFacts(out)
+	return out
+}

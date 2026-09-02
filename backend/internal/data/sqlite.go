@@ -696,6 +696,39 @@ func (r *PresenceRepo) GetDisplayName(ctx context.Context, presenceID string) (s
 	return name, nil
 }
 
+// GetSlug returns the slug for a presence ID, or "" if not found.
+func (r *PresenceRepo) GetSlug(ctx context.Context, presenceID string) (string, error) {
+	var slug string
+	err := r.d.QueryRow(ctx,
+		`SELECT COALESCE(slug,'') FROM presences WHERE id = ?`, presenceID,
+	).Scan(&slug)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("get slug: %w", err)
+	}
+	return slug, nil
+}
+
+// UpdateDisplayName sets presences.display_name.
+func (r *PresenceRepo) UpdateDisplayName(ctx context.Context, presenceID, displayName string) error {
+	result, err := r.d.Exec(ctx,
+		`UPDATE presences SET display_name = ? WHERE id = ?`, displayName, presenceID,
+	)
+	if err != nil {
+		return fmt.Errorf("update display name: %w", err)
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("update display name: rows affected: %w", err)
+	}
+	if n == 0 {
+		return fmt.Errorf("update display name: presence not found: %s", presenceID)
+	}
+	return nil
+}
+
 // GetSettings returns the raw JSON model-settings document for a presence,
 // or "" if none has been saved yet or the presence does not exist.
 func (r *PresenceRepo) GetSettings(ctx context.Context, presenceID string) (string, error) {

@@ -37,6 +37,12 @@ type Fact struct {
 	Key    string   `yaml:"key"`
 	Type   string   `yaml:"type"` // "string" | "bool" | "enum"
 	Values []string `yaml:"values,omitempty"`
+	// Profile marks crisp identity facts (preferred_name, pronouns, locale,
+	// safety contact) that the engine persists immediately into working
+	// memory, presences.display_name, and wiki/voice/identity.md — rather
+	// than waiting for the post-session memorizer. Graph-bookkeeping keys
+	// (intro.greeted, instrument.*.complete, …) stay false.
+	Profile bool `yaml:"profile,omitempty"`
 }
 
 // fileRef is the common shape of an entry in onboarding.yaml's `sections`,
@@ -80,14 +86,14 @@ type Edge struct {
 // Type — see the comment on each graph/*.yaml file for the node-type
 // grammar in use, and Validate for which combinations are accepted.
 type Node struct {
-	ID        string   `yaml:"id"`
-	Type      string   `yaml:"type"` // "say" | "ask" | "form" | "checkpoint" | "end"
-	Goal      string   `yaml:"goal,omitempty"`
-	MustCover []string `yaml:"must_cover,omitempty"`
-	Records   []string `yaml:"records,omitempty"`
+	ID        string     `yaml:"id"`
+	Type      string     `yaml:"type"` // "say" | "ask" | "form" | "checkpoint" | "end"
+	Goal      string     `yaml:"goal,omitempty"`
+	MustCover []string   `yaml:"must_cover,omitempty"`
+	Records   []string   `yaml:"records,omitempty"`
 	Success   *Predicate `yaml:"success,omitempty"`
-	Skippable bool     `yaml:"skippable,omitempty"`
-	OnRequest bool     `yaml:"on_request,omitempty"`
+	Skippable bool       `yaml:"skippable,omitempty"`
+	OnRequest bool       `yaml:"on_request,omitempty"`
 
 	// Bank/Ref/Sitting apply only to type "form": Bank is "instrument" or
 	// "module", Ref is the id of the instrument/module it delegates to
@@ -165,13 +171,13 @@ type InstrumentPart struct {
 
 // Instrument is one L1 psychometric instrument definition.
 type Instrument struct {
-	ID           string           `yaml:"id"`
-	Name         string           `yaml:"name"`
-	Dimension    string           `yaml:"dimension,omitempty"`
-	InternalOnly bool             `yaml:"internal_only,omitempty"`
-	ResponseType string           `yaml:"response_type,omitempty"` // "" (scaled) | "open" (CRT-2)
-	Scale        *Scale           `yaml:"scale,omitempty"`
-	Provenance   string           `yaml:"provenance,omitempty"`
+	ID           string `yaml:"id"`
+	Name         string `yaml:"name"`
+	Dimension    string `yaml:"dimension,omitempty"`
+	InternalOnly bool   `yaml:"internal_only,omitempty"`
+	ResponseType string `yaml:"response_type,omitempty"` // "" (scaled) | "open" (CRT-2)
+	Scale        *Scale `yaml:"scale,omitempty"`
+	Provenance   string `yaml:"provenance,omitempty"`
 	// TextSource is "paraphrase" | "literature" | "licensed" — see the
 	// licensing note in each instruments/*.yaml file. Kept separate from
 	// item metadata specifically so a licensed-text swap never touches
@@ -293,6 +299,37 @@ func (d *Definition) NextSection(sectionID string) string {
 		}
 	}
 	return ""
+}
+
+// ProfileFacts returns the subset of facts whose schema entry has
+// Profile: true and a non-empty current value — the known: map injected
+// into working memory and rendered to wiki/voice/identity.md.
+func (d *Definition) ProfileFacts(facts Facts) Facts {
+	if d == nil || facts == nil {
+		return Facts{}
+	}
+	out := Facts{}
+	for k, v := range facts {
+		if v == "" {
+			continue
+		}
+		if f, ok := d.Facts[k]; ok && f.Profile {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// nodeByID finds a node across every section. Used by CompleteNode's
+// idempotent-already-done path, where the node may no longer sit in the
+// current section's frontier.
+func (d *Definition) nodeByID(id string) (Node, bool) {
+	for _, sid := range d.SectionIDs {
+		if n, ok := d.Sections[sid].NodeByID(id); ok {
+			return n, true
+		}
+	}
+	return Node{}, false
 }
 
 // Load reads onboarding.yaml from root and every section/instrument/module

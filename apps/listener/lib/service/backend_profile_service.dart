@@ -38,6 +38,26 @@ class BackendProfile {
     return KodamaConfig.bearerToken;
   }
 
+  /// Short house label for the idle identity and chooser chips.
+  String get houseLabel {
+    switch (id) {
+      case 'gcp-dev':
+        return 'Dev';
+      case 'gcp-prod':
+        return 'Prod';
+      case buildDefaultBackendId:
+        final u = baseUrl;
+        if (u.contains('localhost') || u.contains('127.0.0.1')) return 'Here';
+        if (u.contains('dev.api.kodama.house')) return 'Dev';
+        if (u.contains('api.kodama.house') && !u.contains('dev.api')) {
+          return 'Prod';
+        }
+        return 'Here';
+      default:
+        return name;
+    }
+  }
+
   Map<String, dynamic> toJson() => {
         'id': id,
         'name': name,
@@ -92,6 +112,35 @@ List<BackendProfile> _builtinProfiles() => const [
         builtin: true,
       ),
     ];
+
+/// Last presence visited on a given house. Connect is gated on this being
+/// set — a backend id alone is not enough (and never falls back to
+/// `donor-elias`).
+class LastPresence {
+  final String slug;
+  final String displayName;
+
+  const LastPresence({required this.slug, this.displayName = ''});
+
+  String get visibleName => displayName.isNotEmpty ? displayName : slug;
+
+  Map<String, dynamic> toJson() => {
+        'slug': slug,
+        'displayName': displayName,
+      };
+
+  factory LastPresence.fromJson(dynamic value) {
+    if (value is String) {
+      return LastPresence(slug: value);
+    }
+    if (value is Map) {
+      final slug = value['slug'] as String? ?? '';
+      final name = value['displayName'] as String? ?? '';
+      return LastPresence(slug: slug, displayName: name);
+    }
+    return const LastPresence(slug: '');
+  }
+}
 
 const _profilesKey = 'kodama_backend_profiles';
 const _selectedIdKey = 'kodama_backend_selected_id';
@@ -166,29 +215,45 @@ class BackendProfileStore {
     await prefs.setString(_selectedIdKey, id);
   }
 
+  /// The last presence visited on [backendId], or `null` if none has been
+  /// chosen yet. A null result means the chooser must run before connect.
+  Future<LastPresence?> lastPresence(String backendId) async {
+    final all = await _lastPresenceByBackend();
+    final found = all[backendId];
+    if (found == null || found.slug.isEmpty) return null;
+    return found;
+  }
+
   /// The last presence-profile slug used with the given backend, if any.
-  /// Profiles are fetched live per-backend, so the last-used slug is
-  /// remembered per backend id rather than globally.
-  Future<String?> lastProfileSlug(String backendId) async {
-    final all = await _lastProfileByBackend();
-    return all[backendId];
-  }
+  Future<String?> lastProfileSlug(String backendId) async =>
+      (await lastPresence(backendId))?.slug;
 
-  /// Remember `slug` as the last-used presence profile for `backendId`.
-  Future<void> setLastProfileSlug(String backendId, String slug) async {
-    final all = await _lastProfileByBackend();
-    all[backendId] = slug;
+  /// Remember [presence] as the last-used presence for [backendId].
+  Future<void> setLastPresence(String backendId, LastPresence presence) async {
+    final all = await _lastPresenceByBackend();
+    all[backendId] = presence;
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_lastProfileByBackendKey, jsonEncode(all));
+    await prefs.setString(
+      _lastProfileByBackendKey,
+      jsonEncode(all.map((k, v) => MapEntry(k, v.toJson()))),
+    );
   }
 
-  Future<Map<String, String>> _lastProfileByBackend() async {
+  Future<void> setLastProfileSlug(String backendId, String slug) =>
+      setLastPresence(backendId, LastPresence(slug: slug));
+
+  Future<Map<String, LastPresence>> _lastPresenceByBackend() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_lastProfileByBackendKey);
     if (raw == null) return {};
     try {
       final decoded = jsonDecode(raw) as Map<String, dynamic>;
-      return decoded.map((k, v) => MapEntry(k, v as String));
+      final out = <String, LastPresence>{};
+      for (final entry in decoded.entries) {
+        final parsed = LastPresence.fromJson(entry.value);
+        if (parsed.slug.isNotEmpty) out[entry.key] = parsed;
+      }
+      return out;
     } catch (_) {
       return {};
     }

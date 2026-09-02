@@ -5,24 +5,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../service/activity_log.dart';
-import '../../service/backend_profile_service.dart';
 import '../../service/listen_mode_service.dart';
 import 'activity_log_screen.dart';
 import 'presence_gallery_screen.dart';
 
-/// Opens the single consolidated debug surface: backend + profile selection,
-/// per-session model settings, and the activity/transcript log.
+/// Opens the single consolidated debug surface: per-session model settings,
+/// presence gallery, and the activity/transcript log.
 ///
-/// Reachable in every build mode, including release/TestFlight — testers need
-/// the backend selector to point a shipped build at GCP dev or prod, since the
-/// build itself only bakes in bearer tokens and defaults to local discovery.
-///
-/// Replaces the five separate AppBar icons the debug build used to show.
+/// House and presence are chosen on the lock screen, not here.
 Future<void> openDebugDrawer(
   BuildContext context, {
-  required BackendProfile? backend,
-  required String presenceSlug,
-  required Future<void> Function() onOpenBackendSelector,
   required String? modelOptionsBaseUrl,
   required List<LogLine> activityLog,
   required List<TranscriptLine> transcript,
@@ -32,9 +24,6 @@ Future<void> openDebugDrawer(
     showDragHandle: true,
     isScrollControlled: true,
     builder: (ctx) => _DebugDrawerContent(
-      backend: backend,
-      presenceSlug: presenceSlug,
-      onOpenBackendSelector: onOpenBackendSelector,
       modelOptionsBaseUrl: modelOptionsBaseUrl,
       activityLog: activityLog,
       transcript: transcript,
@@ -44,17 +33,11 @@ Future<void> openDebugDrawer(
 
 class _DebugDrawerContent extends ConsumerWidget {
   const _DebugDrawerContent({
-    required this.backend,
-    required this.presenceSlug,
-    required this.onOpenBackendSelector,
     required this.modelOptionsBaseUrl,
     required this.activityLog,
     required this.transcript,
   });
 
-  final BackendProfile? backend;
-  final String presenceSlug;
-  final Future<void> Function() onOpenBackendSelector;
   final String? modelOptionsBaseUrl;
   final List<LogLine> activityLog;
   final List<TranscriptLine> transcript;
@@ -62,7 +45,6 @@ class _DebugDrawerContent extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = context.aColors;
-    final backendName = backend?.name ?? 'Local network';
     final modelSettingsAvailable = modelOptionsBaseUrl != null;
 
     return SafeArea(
@@ -121,17 +103,6 @@ class _DebugDrawerContent extends ConsumerWidget {
               ),
             ),
             ListTile(
-              leading: Icon(backend?.kind == BackendKind.local ? Icons.wifi : Icons.cloud,
-                  color: colors.accent),
-              title: const Text('Backend & profile'),
-              subtitle: Text('$backendName · $presenceSlug'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () {
-                Navigator.of(context).pop();
-                onOpenBackendSelector();
-              },
-            ),
-            ListTile(
               enabled: modelSettingsAvailable,
               leading: Icon(
                 Icons.tune,
@@ -140,7 +111,7 @@ class _DebugDrawerContent extends ConsumerWidget {
               title: const Text('Model settings'),
               subtitle: Text(
                 modelSettingsAvailable
-                    ? 'Profile-wide STT / reasoning / TTS / memorizer settings'
+                    ? 'Presence-wide STT / reasoning / TTS / memorizer settings'
                     : 'Connect once to see what the backend supports',
               ),
               trailing: modelSettingsAvailable ? const Icon(Icons.chevron_right) : null,

@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -156,6 +157,56 @@ func registerOnboardingRoutes(mux *http.ServeMux, cfg *config.Config, presenceRe
 			"node_id":      tr.NodeID,
 			"next_node_id": tr.NextNodeID,
 			"status":       st,
+		})
+	})
+
+	mux.HandleFunc("GET /v1/presences/{slug}/onboarding/ask", func(w http.ResponseWriter, r *http.Request) {
+		presenceID, _, ok := resolve(w, r)
+		if !ok {
+			return
+		}
+		ask, current, err := eng.CurrentAsk(r.Context(), presenceID)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		if !current {
+			http.Error(w, "no ask form is current", http.StatusConflict)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(ask) //nolint:errcheck
+	})
+
+	mux.HandleFunc("POST /v1/presences/{slug}/onboarding/facts", func(w http.ResponseWriter, r *http.Request) {
+		presenceID, _, ok := resolve(w, r)
+		if !ok {
+			return
+		}
+		var req struct {
+			Facts map[string]string `json:"facts"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "bad request: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+		if len(req.Facts) == 0 {
+			http.Error(w, "facts is required", http.StatusBadRequest)
+			return
+		}
+		if err := eng.RecordFacts(r.Context(), presenceID, "", "form", req.Facts); err != nil {
+			code := http.StatusBadRequest
+			if errors.Is(err, onboarding.ErrNoCurrentAsk) {
+				code = http.StatusConflict
+			}
+			http.Error(w, err.Error(), code)
+			return
+		}
+		st, _ := eng.Status(r.Context(), presenceID)
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{ //nolint:errcheck
+			"recorded": true,
+			"status":   st,
 		})
 	})
 

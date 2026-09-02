@@ -2,6 +2,7 @@ import 'package:aenima_brand/aenima_brand.dart';
 import 'package:flutter/material.dart';
 
 import '../../service/onboarding_service.dart';
+import 'ask_form_screen.dart';
 import 'questionnaire_form_screen.dart';
 
 /// Reviewable task list for donor onboarding (Product Roadmap Phase 5).
@@ -71,6 +72,13 @@ class _OnboardingStatusScreenState extends State<OnboardingStatusScreen> {
         SnackBar(content: Text('Could not skip: $e')),
       );
     }
+  }
+
+  Future<void> _openAsk() async {
+    await Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => AskFormScreen(service: widget.service),
+    ));
+    if (mounted) _refresh();
   }
 
   Future<void> _openForm(OnboardingTask task) async {
@@ -158,9 +166,13 @@ class _OnboardingStatusScreenState extends State<OnboardingStatusScreen> {
               task: task,
               current: task.id == status.nodeId,
               skipping: _skippingId == task.id,
-              onOpen: task.isForm && task.state != 'locked'
-                  ? () => _openForm(task)
-                  : null,
+              onOpen: task.state == 'locked'
+                  ? null
+                  : task.isForm
+                      ? () => _openForm(task)
+                      : task.isAsk && task.id == status.nodeId
+                          ? _openAsk
+                          : null,
               onSkip: task.state == 'skippable' ? () => _skip(task) : null,
             ),
         ],

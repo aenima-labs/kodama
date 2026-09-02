@@ -44,6 +44,7 @@ class OnboardingTask {
       );
 
   bool get isForm => type == 'form';
+  bool get isAsk => type == 'ask';
 }
 
 class OnboardingFormProgress {
@@ -266,11 +267,56 @@ class AnswerResult {
       );
 }
 
+class AskField {
+  final String key;
+  final String type;
+  final bool required;
+  final String value;
+  final String label;
+
+  const AskField({
+    required this.key,
+    required this.type,
+    required this.required,
+    this.value = '',
+    this.label = '',
+  });
+
+  factory AskField.fromJson(Map<String, dynamic> j) => AskField(
+        key: j['key'] as String? ?? '',
+        type: j['type'] as String? ?? 'string',
+        required: j['required'] == true,
+        value: j['value'] as String? ?? '',
+        label: j['label'] as String? ?? '',
+      );
+}
+
+class OnboardingAsk {
+  final String nodeId;
+  final String goal;
+  final List<AskField> fields;
+
+  const OnboardingAsk({
+    required this.nodeId,
+    required this.goal,
+    required this.fields,
+  });
+
+  factory OnboardingAsk.fromJson(Map<String, dynamic> j) => OnboardingAsk(
+        nodeId: j['node_id'] as String? ?? '',
+        goal: j['goal'] as String? ?? '',
+        fields: (j['fields'] as List<dynamic>? ?? [])
+            .map((e) => AskField.fromJson(e as Map<String, dynamic>))
+            .toList(),
+      );
+}
+
 /// Live data-channel snapshot stored on [DonorSessionState].
 class OnboardingProgress {
   final bool complete;
   final String section;
   final String nodeId;
+  final String nodeType;
   final String goal;
   final String ref;
   final int? answered;
@@ -280,6 +326,7 @@ class OnboardingProgress {
     required this.complete,
     this.section = '',
     this.nodeId = '',
+    this.nodeType = '',
     this.goal = '',
     this.ref = '',
     this.answered,
@@ -291,11 +338,14 @@ class OnboardingProgress {
         complete: j['complete'] == true,
         section: j['section'] as String? ?? '',
         nodeId: j['node_id'] as String? ?? '',
+        nodeType: j['node_type'] as String? ?? '',
         goal: j['goal'] as String? ?? '',
         ref: j['ref'] as String? ?? '',
         answered: (j['answered'] as num?)?.toInt(),
         total: (j['total'] as num?)?.toInt(),
       );
+
+  bool get isAsk => nodeType == 'ask';
 }
 
 class OnboardingService {
@@ -372,6 +422,30 @@ class OnboardingService {
     );
     if (resp.statusCode != 200) {
       throw Exception('onboarding skip: ${resp.statusCode} ${resp.body}');
+    }
+    final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
+    return OnboardingStatus.fromJson(decoded['status'] as Map<String, dynamic>);
+  }
+
+  Future<OnboardingAsk> fetchAsk() async {
+    final resp = await _http.get(
+      _uri('/v1/presences/$presenceSlug/onboarding/ask'),
+      headers: _headers,
+    );
+    if (resp.statusCode != 200) {
+      throw Exception('onboarding ask: ${resp.statusCode} ${resp.body}');
+    }
+    return OnboardingAsk.fromJson(jsonDecode(resp.body) as Map<String, dynamic>);
+  }
+
+  Future<OnboardingStatus> submitFacts(Map<String, String> facts) async {
+    final resp = await _http.post(
+      _uri('/v1/presences/$presenceSlug/onboarding/facts'),
+      headers: _headers,
+      body: jsonEncode({'facts': facts}),
+    );
+    if (resp.statusCode != 200) {
+      throw Exception('onboarding facts: ${resp.statusCode} ${resp.body}');
     }
     final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
     return OnboardingStatus.fromJson(decoded['status'] as Map<String, dynamic>);

@@ -51,6 +51,11 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, js
 	onboardingEngine := onboarding.NewEngine(onboardingDef,
 		data.NewOnboardingStateRepo(db), data.NewOnboardingStackRepo(db),
 		data.NewOnboardingFactRepo(db), data.NewOnboardingVisitRepo(db), data.NewOnboardingResponseRepo(db))
+	onboardingEngine.SetIdentityHooks(onboarding.IdentityHooks{
+		WikiRoot:          wikiRoot,
+		ResolveSlug:       presenceRepo.GetSlug,
+		UpdateDisplayName: presenceRepo.UpdateDisplayName,
+	})
 
 	slog.Info("agent worker starting",
 		"livekit", cfg.LK.URL,

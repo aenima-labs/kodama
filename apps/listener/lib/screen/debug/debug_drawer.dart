@@ -4,56 +4,38 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../service/activity_log.dart';
 import '../../service/listen_mode_service.dart';
-import '../../service/backend_profile_service.dart';
 import 'activity_log_screen.dart';
 
-/// Opens the listener's consolidated debug surface: backend + profile
-/// selection and the activity log.
-///
-/// Reachable in every build mode, including release/TestFlight — a shipped
-/// build bakes in one default backend and needs this to reach any other one.
-///
-/// There is no model-settings entry here on purpose: those are stored per
-/// presence profile on the backend and edited from the donor app, so the
-/// listener inherits them without a settings UI of its own.
+/// Opens the listener's consolidated debug surface: listen mode and the
+/// activity log. House and presence are chosen on the idle identity, not here.
 Future<void> openDebugDrawer(
   BuildContext context, {
-  required BackendProfile? backend,
-  required String presenceSlug,
-  required Future<void> Function() onOpenBackendSelector,
   required List<LogLine> activityLog,
+  String? backendUrl,
 }) {
   return showModalBottomSheet(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,
     builder: (ctx) => _DebugDrawerContent(
-      backend: backend,
-      presenceSlug: presenceSlug,
-      onOpenBackendSelector: onOpenBackendSelector,
       activityLog: activityLog,
+      backendUrl: backendUrl,
     ),
   );
 }
 
 class _DebugDrawerContent extends ConsumerWidget {
   const _DebugDrawerContent({
-    required this.backend,
-    required this.presenceSlug,
-    required this.onOpenBackendSelector,
     required this.activityLog,
+    this.backendUrl,
   });
 
-  final BackendProfile? backend;
-  final String presenceSlug;
-  final Future<void> Function() onOpenBackendSelector;
   final List<LogLine> activityLog;
+  final String? backendUrl;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = context.aColors;
-    final backendName = backend?.name ?? 'Build default';
-    final backendUrl = backend?.baseUrl ?? '';
 
     return SafeArea(
       child: Padding(
@@ -111,16 +93,6 @@ class _DebugDrawerContent extends ConsumerWidget {
               ),
             ),
             ListTile(
-              leading: Icon(Icons.cloud, color: colors.accent),
-              title: const Text('Backend & profile'),
-              subtitle: Text('$backendName · $presenceSlug'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () {
-                Navigator.of(context).pop();
-                onOpenBackendSelector();
-              },
-            ),
-            ListTile(
               leading: Icon(Icons.terminal, color: colors.accent),
               title: const Text('Activity log'),
               subtitle: Text('${activityLog.length} log lines'),
@@ -132,13 +104,13 @@ class _DebugDrawerContent extends ConsumerWidget {
                 );
               },
             ),
-            if (backendUrl.isNotEmpty)
+            if (backendUrl != null && backendUrl!.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: Text(
-                    backendUrl,
+                    backendUrl!,
                     style: context.aText.bodySmall?.copyWith(color: colors.textTertiary),
                   ),
                 ),
