@@ -8,6 +8,11 @@ import (
 	"time"
 )
 
+// ErrNoCurrentAsk is returned by RecordFacts when the frontier is not an
+// ask-node — the REST handler maps this to HTTP 409, matching "no
+// self-portrait form is current".
+var ErrNoCurrentAsk = fmt.Errorf("onboarding: no ask form is current")
+
 // Engine drives one Definition against a presence's persisted state. It
 // holds no per-presence state itself — every method re-reads
 // state/stack/facts at the top and re-persists at the bottom, so a second
@@ -20,6 +25,7 @@ type Engine struct {
 	facts     FactStore
 	visits    VisitStore
 	responses ResponseStore
+	identity  IdentityHooks
 }
 
 // NewEngine constructs an Engine. def should already have passed Validate
@@ -29,6 +35,11 @@ type Engine struct {
 func NewEngine(def *Definition, state StateStore, stack StackStore, facts FactStore, visits VisitStore, responses ResponseStore) *Engine {
 	return &Engine{def: def, state: state, stack: stack, facts: facts, visits: visits, responses: responses}
 }
+
+// SetIdentityHooks attaches the optional same-turn consumers of profile
+// facts (display_name + wiki/voice/identity.md). Nil-safe — tests that
+// don't care about identity leave this unset.
+func (e *Engine) SetIdentityHooks(h IdentityHooks) { e.identity = h }
 
 // Definition returns the immutable graph this engine is driving. Callers
 // (REST handlers, the voice contribution) read instrument/module content
@@ -137,6 +148,50 @@ func (e *Engine) Frontier(ctx context.Context, presenceID string) (Frontier, Fac
 // declared, but a tool call is untrusted input from the LLM) and persists
 // it, then recomputes any derived facts that depend on it.
 func (e *Engine) RecordFact(ctx context.Context, presenceID, sessionID, key, value, source string) error {
+	if err := e.persistFact(ctx, presenceID, sessionID, key, value, source); err != nil {
+		return err
+	}
+	e.refreshIdentity(ctx, presenceID, key)
+	return e.advanceCompletedAsk(ctx, presenceID, sessionID)
+}
+
+// RecordFacts records a batch of facts against the current ask-node's
+// `records` list (the native form path). Keys not on that node are
+// rejected so graph-bookkeeping facts cannot be set from the form
+// endpoint. All values are persisted before auto-advance, so optional
+// fields (pronouns) land even when a required field in the same batch
+// completes the node.
+func (e *Engine) RecordFacts(ctx context.Context, presenceID, sessionID, source string, values map[string]string) error {
+	ask, ok, err := e.CurrentAsk(ctx, presenceID)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return fmt.Errorf("%w", ErrNoCurrentAsk)
+	}
+	allowed := map[string]bool{}
+	for _, f := range ask.Fields {
+		allowed[f.Key] = true
+	}
+	for key, value := range values {
+		if !allowed[key] {
+			return fmt.Errorf("onboarding: fact %q is not a field of the current ask node %q", key, ask.NodeID)
+		}
+		if strings.TrimSpace(value) == "" {
+			continue
+		}
+		if err := e.persistFact(ctx, presenceID, sessionID, key, strings.TrimSpace(value), source); err != nil {
+			return err
+		}
+		e.refreshIdentity(ctx, presenceID, key)
+	}
+	return e.advanceCompletedAsk(ctx, presenceID, sessionID)
+}
+
+// persistFact validates and writes one fact plus derived facts, without
+// auto-advancing the graph. RecordFact / RecordFacts wrap this so a batch
+// can land before CompleteNode runs.
+func (e *Engine) persistFact(ctx context.Context, presenceID, sessionID, key, value, source string) error {
 	fact, ok := e.def.Facts[key]
 	if !ok {
 		return fmt.Errorf("onboarding: unknown fact %q", key)
@@ -289,6 +344,38 @@ func (e *Engine) advanceCompletedForm(ctx context.Context, presenceID, sessionID
 	}
 }
 
+// advanceCompletedAsk CompleteNode's the current frontier if it is an ask
+// node whose success predicate is now satisfied — the ask-node analogue of
+// advanceCompletedForm, so a form-only (or voice-tool) donor is not stuck
+// waiting for the interviewer to remember onboarding_complete_node.
+func (e *Engine) advanceCompletedAsk(ctx context.Context, presenceID, sessionID string) error {
+	fr, facts, ok, err := e.Frontier(ctx, presenceID)
+	if err != nil || !ok {
+		return err
+	}
+	if fr.Top.Type != "ask" || !fr.Top.Success.Eval(facts) {
+		return nil
+	}
+	if _, err := e.CompleteNode(ctx, presenceID, sessionID, fr.Top.ID); err != nil {
+		return fmt.Errorf("onboarding: auto-complete ask %q: %w", fr.Top.ID, err)
+	}
+	for {
+		fr, _, ok, err := e.Frontier(ctx, presenceID)
+		if err != nil || !ok {
+			return err
+		}
+		if (fr.Top.Type != "checkpoint" && fr.Top.Type != "end") || len(fr.Top.Next) == 0 {
+			return nil
+		}
+		if !satisfiesStructurally(fr.Top) {
+			return nil
+		}
+		if _, err := e.CompleteNode(ctx, presenceID, sessionID, fr.Top.ID); err != nil {
+			return fmt.Errorf("onboarding: auto-complete structural node %q: %w", fr.Top.ID, err)
+		}
+	}
+}
+
 // recomputeDerivedFacts sets facts that are computed from other facts
 // rather than agent-recorded or checkpoint-auto-set. Currently just
 // interview.readiness_signal (questionnaire.complete AND
@@ -341,6 +428,19 @@ func (e *Engine) settleNode(ctx context.Context, presenceID, sessionID, nodeID s
 		return Transition{}, err
 	}
 	if !fr.inFrontier(nodeID) {
+		// Voice still calls onboarding_complete_node after recording; if
+		// RecordFact already auto-advanced this ask-node, treat a repeat
+		// complete as a no-op rather than a frontier error.
+		facts, ferr := e.facts.GetFacts(ctx, presenceID)
+		if ferr != nil {
+			return Transition{}, fmt.Errorf("onboarding: get facts: %w", ferr)
+		}
+		if node, ok := e.def.nodeByID(nodeID); ok && node.Success.Eval(facts) {
+			return Transition{
+				PresenceID: presenceID, SessionID: sessionID, Section: st.Section,
+				NodeID: nodeID, Outcome: OutcomeCompleted, NextNodeID: fr.Top.ID,
+			}, nil
+		}
 		return Transition{}, fmt.Errorf("onboarding: node %q is not in the current frontier for presence %s (section %s)", nodeID, presenceID, st.Section)
 	}
 

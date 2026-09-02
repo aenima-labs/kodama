@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:aenima_brand/aenima_brand.dart';
 import 'package:flutter/material.dart' hide ConnectionState;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:kodama_permissions/kodama_permissions.dart';
 import 'package:livekit_client/livekit_client.dart';
 
@@ -11,7 +12,8 @@ import '../service/activity_log.dart';
 import '../service/api_service.dart';
 import '../service/backend_profile_service.dart';
 import '../service/listen_mode_service.dart';
-import 'backend_selector_screen.dart';
+import '../service/presence_service.dart';
+import 'presence_chooser_screen.dart';
 import 'debug/debug_drawer.dart';
 import '../ui/listen_button.dart';
 
@@ -40,6 +42,7 @@ class SessionState {
   /// access in the OS Settings app (permanently denied or restricted).
   final bool showOpenSettings;
   final String presenceSlug;
+  final String presenceName;
 
   /// Most recent activity-log lines (capped), newest last. Surfaced through the
   /// debug drawer, which is the only diagnostic channel on a release build.
@@ -50,14 +53,22 @@ class SessionState {
   /// [SessionNotifier.restoreSession]).
   final BackendProfile? selectedBackend;
 
+  /// False until [SessionNotifier.restoreSession] finishes, so the first
+  /// frame does not flash the chooser in front of a saved presence.
+  final bool sessionReady;
+
+  bool get hasPresence => presenceSlug.isNotEmpty;
+
   const SessionState({
     this.agentState = AgentState.idle,
     this.revealCards = const [],
     this.errorMessage,
     this.showOpenSettings = false,
-    this.presenceSlug = 'donor-elias',
+    this.presenceSlug = '',
+    this.presenceName = '',
     this.activityLog = const [],
     this.selectedBackend,
+    this.sessionReady = false,
   });
 
   SessionState copyWith({
@@ -66,8 +77,10 @@ class SessionState {
     String? errorMessage,
     bool? showOpenSettings,
     String? presenceSlug,
+    String? presenceName,
     List<LogLine>? activityLog,
     BackendProfile? selectedBackend,
+    bool? sessionReady,
   }) =>
       SessionState(
         agentState: agentState ?? this.agentState,
@@ -75,8 +88,10 @@ class SessionState {
         errorMessage: errorMessage,
         showOpenSettings: showOpenSettings ?? this.showOpenSettings,
         presenceSlug: presenceSlug ?? this.presenceSlug,
+        presenceName: presenceName ?? this.presenceName,
         activityLog: activityLog ?? this.activityLog,
         selectedBackend: selectedBackend ?? this.selectedBackend,
+        sessionReady: sessionReady ?? this.sessionReady,
       );
 }
 
@@ -103,33 +118,66 @@ class SessionNotifier extends Notifier<SessionState> {
   @override
   SessionState build() => const SessionState();
 
-  /// Restores persisted choices on startup: the selected backend (defaults to
-  /// the one baked in at build time) and the last presence profile used with
-  /// it. Called once from the screen's `initState`, in every build mode, so
-  /// both choices survive restarts on release/TestFlight builds too.
+  /// Restores persisted choices on startup: the selected house and the last
+  /// presence visited on it. A missing presence does **not** fall back to
+  /// `donor-elias` — the chooser runs first.
   Future<void> restoreSession() async {
     final backend = await _backendStore.selected();
-    final slug = await _backendStore.lastProfileSlug(backend.id);
-    state = state.copyWith(selectedBackend: backend, presenceSlug: slug);
+    final last = await _backendStore.lastPresence(backend.id);
+    state = state.copyWith(
+      selectedBackend: backend,
+      presenceSlug: last?.slug ?? '',
+      presenceName: last?.visibleName ?? '',
+      sessionReady: true,
+    );
+    if (last != null) {
+      unawaited(_refreshPresenceName(backend, last.slug));
+    }
   }
 
-  /// Switch which backend [connect] targets, persist the choice so it survives
-  /// app restarts, and restore that backend's own last-used presence profile
-  /// (profiles are fetched per-backend, so each backend remembers its own).
-  Future<void> setBackend(BackendProfile backend) async {
+  Future<void> _refreshPresenceName(BackendProfile backend, String slug) async {
+    if (backend.baseUrl.isEmpty) return;
+    try {
+      final list = await PresenceService(
+        baseUrl: backend.baseUrl,
+        bearerToken: backend.effectiveBearerToken,
+      ).list();
+      PresenceProfile? match;
+      for (final p in list) {
+        if (p.slug == slug) {
+          match = p;
+          break;
+        }
+      }
+      if (match == null || match.displayName.isEmpty) return;
+      if (match.displayName == state.presenceName) return;
+      await _backendStore.setLastPresence(
+        backend.id,
+        LastPresence(slug: slug, displayName: match.displayName),
+      );
+      if (state.presenceSlug == slug) {
+        state = state.copyWith(presenceName: match.displayName);
+      }
+    } catch (_) {}
+  }
+
+  /// Commit a house + presence pair from the chooser.
+  Future<void> applySelection(BackendSelection selection) async {
+    final backend = selection.backend;
+    final person = selection.profile;
     await _backendStore.setSelectedId(backend.id);
-    final slug = await _backendStore.lastProfileSlug(backend.id);
-    state = state.copyWith(selectedBackend: backend, presenceSlug: slug);
-    _log('Backend set to ${backend.name} (${backend.baseUrl}).');
-  }
-
-  /// Switch which donor presence profile to join, persisting the choice
-  /// against the current backend.
-  Future<void> setPresenceSlug(String slug) async {
-    final backendId = state.selectedBackend?.id ?? buildDefaultBackendId;
-    await _backendStore.setLastProfileSlug(backendId, slug);
-    state = state.copyWith(presenceSlug: slug);
-    _log('Presence profile set to $slug.');
+    await _backendStore.setLastPresence(
+      backend.id,
+      LastPresence(slug: person.slug, displayName: person.displayName),
+    );
+    state = state.copyWith(
+      selectedBackend: backend,
+      presenceSlug: person.slug,
+      presenceName:
+          person.displayName.isNotEmpty ? person.displayName : person.slug,
+      sessionReady: true,
+    );
+    _log('Presence set to ${person.slug} on ${backend.name}.');
   }
 
   /// Append a timestamped line to the activity log, mirror it to the dev
@@ -165,6 +213,9 @@ class SessionNotifier extends Notifier<SessionState> {
       // fall back to the store so a very fast tap can't slip through with no
       // backend resolved.
       final backend = state.selectedBackend ?? await _backendStore.selected();
+      if (state.presenceSlug.isEmpty) {
+        throw Exception('Choose who to visit before connecting.');
+      }
       _log('Creating session on ${backend.name} (${backend.baseUrl}) '
           'as ${state.presenceSlug} '
           '(token length ${backend.effectiveBearerToken.length})…');
@@ -250,8 +301,10 @@ class SessionNotifier extends Notifier<SessionState> {
     // connect reuses them and the user can still read what happened.
     state = SessionState(
       presenceSlug: state.presenceSlug,
+      presenceName: state.presenceName,
       activityLog: state.activityLog,
       selectedBackend: state.selectedBackend,
+      sessionReady: true,
     );
   }
 
@@ -486,28 +539,26 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     super.dispose();
   }
 
-  Future<void> _openBackendSelector(BuildContext context) async {
+  Future<void> _openChooser(BuildContext context) async {
     final notifier = ref.read(sessionProvider.notifier);
-    final selection = await Navigator.of(context).push<BackendSelection>(
-      MaterialPageRoute(builder: (_) => const BackendSelectorScreen()),
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => PresenceChooserScreen(
+          allowDismiss: true,
+          onSelected: (selection) {
+            Navigator.of(context).pop();
+            notifier.applySelection(selection);
+          },
+        ),
+      ),
     );
-    if (selection != null) {
-      await notifier.setBackend(selection.backend);
-      await notifier.setPresenceSlug(selection.profile.slug);
-    } else {
-      // The user may have switched backend but backed out of the profile list
-      // — re-sync so the new selection takes effect.
-      await notifier.restoreSession();
-    }
   }
 
   Future<void> _openDebugDrawer(BuildContext context, SessionState sess) {
     return openDebugDrawer(
       context,
-      backend: sess.selectedBackend,
-      presenceSlug: sess.presenceSlug,
-      onOpenBackendSelector: () => _openBackendSelector(context),
       activityLog: sess.activityLog,
+      backendUrl: sess.selectedBackend?.baseUrl,
     );
   }
 
@@ -532,6 +583,19 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
         _listenArmed = false;
       }
     });
+
+    if (!sess.sessionReady) {
+      return Scaffold(
+        backgroundColor: colors.background,
+        body: const SizedBox.expand(),
+      );
+    }
+
+    if (sess.agentState == AgentState.idle && !sess.hasPresence) {
+      return PresenceChooserScreen(
+        onSelected: (selection) => notifier.applySelection(selection),
+      );
+    }
 
     return Scaffold(
       backgroundColor: colors.background,
@@ -595,8 +659,17 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
 
             const SizedBox(height: 24),
 
-            if (sess.agentState == AgentState.idle)
-              _ConnectButton(onTap: () => notifier.connect())
+            if (sess.agentState == AgentState.idle) ...[
+              _IdleIdentity(
+                name: sess.presenceName.isNotEmpty
+                    ? sess.presenceName
+                    : sess.presenceSlug,
+                house: sess.selectedBackend?.houseLabel,
+                onTap: () => _openChooser(context),
+              ),
+              const SizedBox(height: 20),
+              _ConnectButton(onTap: () => notifier.connect()),
+            ]
             else if (sess.agentState == AgentState.connecting)
               const _ConnectButton(onTap: null, loading: true)
             else if (sess.agentState == AgentState.error) ...[
@@ -639,6 +712,57 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
 }
 
 // ---- Widgets ---------------------------------------------------------------
+
+class _IdleIdentity extends StatelessWidget {
+  const _IdleIdentity({
+    required this.name,
+    this.house,
+    this.onTap,
+  });
+
+  final String name;
+  final String? house;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.aColors;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              name,
+              textAlign: TextAlign.center,
+              style: GoogleFonts.cinzel(
+                color: colors.textPrimary,
+                fontSize: 20,
+                fontWeight: FontWeight.w500,
+                letterSpacing: 1.4,
+              ),
+            ),
+            if (house != null && house!.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(
+                house!,
+                style: GoogleFonts.sourceSans3(
+                  color: colors.textTertiary,
+                  fontSize: 12,
+                  letterSpacing: 1.8,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 class _AgentStateIndicator extends StatelessWidget {
   final AgentState state;

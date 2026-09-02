@@ -2,13 +2,14 @@
 
 > **Status:** Active
 > **Owner:** Anton Chernov
-> **Last updated:** 2026-08-31
-> **Version:** 1.5
+> **Last updated:** 2026-09-02
+> **Version:** 1.6
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 1.6     | 2026-09-02 | Anton  | W-005 extension: native ask-node forms + immediate identity persistence (`wiki/voice/identity.md`, display_name, WM `known:`). |
 | 1.5     | 2026-08-31 | Anton  | Cognition contract (`docs/12-cognition.md`) restored. Working memory is rebuilt every turn and injected via `BeforeModelCallback` (YAML slots); not frozen into ADK history. W-003 no longer blocked on ADK workflow graphs. YAML is the default for Kodama-owned documents. |
 | 1.4     | 2026-08-17 | Anton  | W-005: L1 questionnaire REST + donor status/form UI + Persona Spec write. Phase 5 form path is working; L2 interview remains Phase 6. |
 | 1.3     | 2026-08-13 | Anton  | Doc truth-up + cognition architecture (`docs/12-cognition.md`). Fast-Talker/Slow-Thinker replaced by fast path / backthoughts / memorizer. `ProfileSettings.Thinker` renamed to `Memorizer` (old JSON key still accepted). Added W-003 (backthought runtime, Phase 4.6) and W-004 (memorizer passes + SCHEMA.md enforcement). Product Roadmap bumped to v1.6. |
@@ -125,14 +126,14 @@ Architecture: [`docs/12-cognition.md`](12-cognition.md). Roadmap: Drive file int
 ### W-005 — L1 questionnaire (form path + Persona Spec)
 
 - **Roadmap phases:** Finishes Phase 5's L1 sitting: donor can complete HEXACO → PVQ+MFQ → CRT+NFC+ECR on a form without a voice session, and the interviewer can administer the actual next item when a session is up.
-- **Status:** Landed (2026-08-17).
-- **What:** Donor-token REST over the existing onboarding engine; status screen + one-item Likert/open form in the donor app; voice contribution injects one unanswered item; `ScoreL1` writes mechanical scores to `wiki/voice/persona-spec.md` (Albert golden for ranks / ECR style / CRT classifier). Voice and form both `RecordAnswer` the same SQLite row.
+- **Status:** Landed (2026-08-17). Extended 2026-09-02: ask-node native form + immediate identity write (`preferred_name` / pronouns / safety contact) so crisp facts do not wait for the memorizer.
+- **What:** Donor-token REST over the existing onboarding engine; status screen + one-item Likert/open form in the donor app; voice contribution injects one unanswered item; `ScoreL1` writes mechanical scores to `wiki/voice/persona-spec.md` (Albert golden for ranks / ECR style / CRT classifier). Voice and form both `RecordAnswer` the same SQLite row. Ask-nodes (`ask_preferred_name`, `setup_safety_contact`) now have `GET .../onboarding/ask` + `POST .../onboarding/facts`, auto-`CompleteNode` once the success predicate holds, and a mechanical `wiki/voice/identity.md` plus `presences.display_name` update.
 - **Out of scope (already deferred elsewhere):** L2 guided interview (Phase 6), S0 contacts, Flutter web / QR / auth, licensed HEXACO/PVQ item-text swap, qualitative Albert prose generation.
 - **Key files:**
   - `backend/internal/onboarding/` — `GetResponses`, Likert/item validation, auto-`CompleteNode`, `Status` / `CurrentForm`, `ScoreL1`, persona-spec wiki write.
   - `backend/internal/app/api/onboarding_api.go` — `GET/POST /v1/presences/{slug}/onboarding*`.
   - `backend/internal/harness/context_contributions.go` + `prompts/interviewer.md` — next-item injection.
-  - `apps/donor/lib/service/onboarding_service.dart` + `screen/onboarding/` — status + form UI.
+  - `apps/donor/lib/service/onboarding_service.dart` + `screen/onboarding/` — status + form UI + ask-node identity form.
   - `docs/api/openapi.yaml`, `docs/api/datachannel.md`.
 
 ### W-006 — Ephemeral working memory

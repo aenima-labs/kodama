@@ -9,27 +9,42 @@ import '../ui/hold_gesture.dart';
 import '../ui/motion.dart';
 
 /// The gate in front of every session. Stands in for tapping the physical
-/// NFC-enabled bonsai device: press and hold anywhere, and the ensō ring
-/// fills in around the Kodama K mark as the hold progresses. Completing the
-/// hold *is* the unlock — there is nothing to read and nothing to tap
-/// twice.
+/// NFC-enabled bonsai device: press and hold the K, and the ensō ring
+/// fills in around the mark as the hold progresses. Completing the
+/// hold *is* the unlock — there is nothing to tap twice.
 ///
 /// At rest, a faint ensō ring orbits the K at a slow, constant pace — an
-/// ambient invitation to press, replacing the old textual "tap and hold"
-/// hint. Holding freezes the orbit and crosses over into a progress ring
-/// that fills in as the hold completes. Finishing the hold transforms the K
-/// into the full "KODAMA" wordmark, centered on screen, before the session
-/// actually unlocks.
+/// ambient invitation to press. Holding freezes the orbit and crosses over
+/// into a progress ring that fills in as the hold completes. Finishing the
+/// hold transforms the K into the full "KODAMA" wordmark, centered on
+/// screen, before the session actually unlocks.
+///
+/// Below the mark, the presence being woken is named as first-class
+/// identity (not debug chrome). Tapping the name re-opens the chooser.
 class LockScreen extends StatefulWidget {
-  const LockScreen({super.key, required this.onUnlock, this.topRight});
+  const LockScreen({
+    super.key,
+    required this.onUnlock,
+    this.topRight,
+    this.presenceName,
+    this.houseLabel,
+    this.onChangePresence,
+  });
 
   final VoidCallback onUnlock;
 
-  /// Optional icon-only affordances (e.g. Knowledge Base, profile switch,
-  /// the debug entry point) shown in the top-right corner — this is the
-  /// natural place to make those choices, since they only make sense before
-  /// a session starts.
+  /// Optional icon-only affordances (e.g. Knowledge Base, the debug
+  /// entry point) shown in the top-right corner.
   final Widget? topRight;
+
+  /// Display name of the presence that a completed hold will wake.
+  final String? presenceName;
+
+  /// Quiet house label under the name (`Here` / `Dev` / `Prod`).
+  final String? houseLabel;
+
+  /// Opens the presence chooser. The name cluster is the affordance.
+  final VoidCallback? onChangePresence;
 
   @override
   State<LockScreen> createState() => _LockScreenState();
@@ -66,6 +81,7 @@ class _LockScreenState extends State<LockScreen>
 
   bool _wasHolding = false;
   double _frozenOrbitAngle = 0;
+  double _holdProgress = 0;
 
   @override
   void dispose() {
@@ -79,6 +95,11 @@ class _LockScreenState extends State<LockScreen>
     _wordmark.forward(from: 0).whenComplete(widget.onUnlock);
   }
 
+  double get _identityOpacity {
+    final wordmarkT = KMotion.wordmarkCurve.transform(_wordmark.value);
+    return (1 - wordmarkT) * (1 - _holdProgress);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -89,6 +110,10 @@ class _LockScreenState extends State<LockScreen>
             Center(
               child: HoldToTrigger(
                 onComplete: _onHoldComplete,
+                onProgress: (p) {
+                  if (p == _holdProgress) return;
+                  setState(() => _holdProgress = p);
+                },
                 builder: (context, progress) {
                   final holding = progress > 0;
                   if (holding && !_wasHolding) {
@@ -196,8 +221,73 @@ class _LockScreenState extends State<LockScreen>
                 },
               ),
             ),
+            if (widget.presenceName != null && widget.presenceName!.isNotEmpty)
+              Align(
+                alignment: const Alignment(0, 0.42),
+                child: AnimatedBuilder(
+                  animation: _wordmark,
+                  builder: (context, _) => Opacity(
+                    opacity: _identityOpacity,
+                    child: _IdentityCluster(
+                      name: widget.presenceName!,
+                      house: widget.houseLabel,
+                      onTap: widget.onChangePresence,
+                    ),
+                  ),
+                ),
+              ),
             if (widget.topRight != null)
               Positioned(top: 8, right: 8, child: widget.topRight!),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _IdentityCluster extends StatelessWidget {
+  const _IdentityCluster({
+    required this.name,
+    this.house,
+    this.onTap,
+  });
+
+  final String name;
+  final String? house;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              name,
+              textAlign: TextAlign.center,
+              style: GoogleFonts.cinzel(
+                color: KodamaColors.mark,
+                fontSize: 20,
+                fontWeight: FontWeight.w500,
+                letterSpacing: 1.4,
+              ),
+            ),
+            if (house != null && house!.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(
+                house!,
+                style: GoogleFonts.sourceSans3(
+                  color: KodamaColors.accent.withValues(alpha: 0.45),
+                  fontSize: 12,
+                  letterSpacing: 1.8,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
           ],
         ),
       ),

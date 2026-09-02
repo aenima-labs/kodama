@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kodama_donor/generated/config.dart';
 import 'package:kodama_donor/service/backend_profile_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   group('BackendProfile.effectiveBearerToken', () {
@@ -38,4 +39,107 @@ void main() {
       expect(p.effectiveBearerToken, 'hosted-token');
     });
   });
+
+  group('BackendProfile.houseLabel', () {
+    test('maps builtin ids to Here / Dev / Prod', () {
+      expect(
+        const BackendProfile(
+          id: localBackendId,
+          name: 'Local network',
+          kind: BackendKind.local,
+          builtin: true,
+        ).houseLabel,
+        'Here',
+      );
+      expect(
+        const BackendProfile(
+          id: 'gcp-dev',
+          name: 'GCP — dev',
+          kind: BackendKind.fixed,
+          builtin: true,
+        ).houseLabel,
+        'Dev',
+      );
+      expect(
+        const BackendProfile(
+          id: 'gcp-prod',
+          name: 'GCP — prod',
+          kind: BackendKind.fixed,
+          builtin: true,
+        ).houseLabel,
+        'Prod',
+      );
+    });
+
+    test('custom houses keep their name', () {
+      const p = BackendProfile(
+        id: 'custom-1',
+        name: 'Staging',
+        kind: BackendKind.fixed,
+        baseUrl: 'https://staging.example',
+      );
+      expect(p.houseLabel, 'Staging');
+    });
+  });
+
+  group('LastPresence', () {
+    test('visibleName prefers displayName then slug', () {
+      expect(
+        const LastPresence(slug: 'donor-elias', displayName: 'Elias Karvonen')
+            .visibleName,
+        'Elias Karvonen',
+      );
+      expect(const LastPresence(slug: 'donor-elias').visibleName, 'donor-elias');
+    });
+
+    test('fromJson reads the object form and the legacy slug string', () {
+      expect(
+        LastPresence.fromJson({'slug': 'arnold', 'displayName': 'Arnold'}).slug,
+        'arnold',
+      );
+      expect(LastPresence.fromJson('donor-elias').slug, 'donor-elias');
+      expect(LastPresence.fromJson('donor-elias').displayName, isEmpty);
+    });
+  });
+
+  group('BackendProfileStore last presence', () {
+    setUp(() {
+      SharedPreferences.setMockInitialValues({});
+    });
+
+    test('returns null when nothing has been saved — no donor-elias fallback',
+        () async {
+      const store = BackendProfileStore();
+      expect(await store.lastPresence(localBackendId), isNull);
+      expect(await store.lastProfileSlug(localBackendId), isNull);
+    });
+
+    test('round-trips slug and displayName per house', () async {
+      const store = BackendProfileStore();
+      await store.setLastPresence(
+        localBackendId,
+        const LastPresence(slug: 'donor-elias', displayName: 'Elias Karvonen'),
+      );
+      await store.setLastPresence(
+        'gcp-dev',
+        const LastPresence(slug: 'arnold', displayName: 'Arnold'),
+      );
+
+      final local = await store.lastPresence(localBackendId);
+      expect(local?.slug, 'donor-elias');
+      expect(local?.displayName, 'Elias Karvonen');
+      expect((await store.lastPresence('gcp-dev'))?.slug, 'arnold');
+    });
+
+    test('migrates a legacy slug-string map', () async {
+      SharedPreferences.setMockInitialValues({
+        'kodama_backend_last_profile': '{"local":"donor-elias"}',
+      });
+      const store = BackendProfileStore();
+      final last = await store.lastPresence(localBackendId);
+      expect(last?.slug, 'donor-elias');
+      expect(last?.displayName, isEmpty);
+    });
+  });
 }
+

@@ -40,6 +40,10 @@ wiki/
   themes/                 — recurring values, beliefs, ways of life (semantic)
   implications/           — inferred conclusions, never stated as fact (see below)
   voice/                  — how {{DONOR_NAME}} speaks: mannerisms, phrases, vocabulary
+                            plus two engine-owned pages you must not overwrite:
+                            `voice/persona-spec.md` (mechanical L1 scores) and
+                            `voice/identity.md` (typed onboarding facts: name,
+                            pronouns, locale, safety contact)
   listeners/              — one page per listener UUID
   synthesis/
     life-overview.md      — the running narrative synthesis
@@ -90,7 +94,10 @@ in honestly, the easier a future lint pass can catch drift.
 1. The full transcript is already written to `raw/transcripts/session-<id>.md`
    (immutable) before you are invoked — you do not need to write it yourself.
 2. Extract new facts and update the relevant pages — see the mode-specific
-   rules below.
+   rules below. Do **not** overwrite `wiki/voice/identity.md` or
+   `wiki/voice/persona-spec.md`: those are mechanical renders of structured
+   stores (onboarding facts / L1 scores). Narrative about the person goes in
+   `entities/` and `synthesis/`.
 3. Update `wiki/synthesis/life-overview.md` if the overall narrative shifted,
    and always refresh `wiki/synthesis/current.md` (rewrite it, don't append).
 4. Update `wiki/index.md` to reflect any page you created.

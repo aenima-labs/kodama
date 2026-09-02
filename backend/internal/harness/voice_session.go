@@ -485,6 +485,11 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 }
 
 func (vs *VoiceSession) assembleWorkingMemory(ctx context.Context, turnText string) string {
+	if vs.deps.Handler != nil {
+		if name, err := vs.deps.Handler.PresenceDisplayName(ctx, vs.presenceID); err == nil && name != "" {
+			vs.donorName = name
+		}
+	}
 	return buildWorkingMemory(ctx, vs.sessionContext(), promptctx.Request{
 		Role:            vs.role,
 		TurnText:        turnText,
@@ -1270,11 +1275,12 @@ func (vs *VoiceSession) publishOnboardingProgress(ctx context.Context, sc tools.
 		return
 	}
 	payload := map[string]any{
-		"type":     "onboarding.progress",
-		"complete": false,
-		"section":  fr.Section,
-		"node_id":  fr.Top.ID,
-		"goal":     fr.Top.Goal,
+		"type":      "onboarding.progress",
+		"complete":  false,
+		"section":   fr.Section,
+		"node_id":   fr.Top.ID,
+		"node_type": fr.Top.Type,
+		"goal":      fr.Top.Goal,
 	}
 	if form, formOK, err := sc.Onboarding.CurrentForm(ctx, vs.presenceID); err == nil && formOK {
 		payload["answered"] = form.Answered

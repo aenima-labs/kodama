@@ -3,11 +3,11 @@ import 'dart:convert';
 import 'dart:developer' as developer;
 
 import 'wiki/wiki_hub_screen.dart';
-import 'profile_selector_screen.dart';
-import 'backend_selector_screen.dart';
+import 'presence_chooser_screen.dart';
 import 'debug/debug_drawer.dart';
 import 'lock_screen.dart';
 import 'onboarding/onboarding_status_screen.dart';
+import 'onboarding/ask_form_screen.dart';
 import '../service/activity_log.dart';
 import '../service/wiki_service.dart';
 import '../service/presence_service.dart';
@@ -77,8 +77,12 @@ class DonorSessionState {
   /// The resolved API base URL (set after backend discovery).
   final String? apiUrl;
 
-  /// The currently selected presence profile slug.
+  /// The currently selected presence slug. Empty until the chooser commits
+  /// a person — there is no `donor-elias` fallback for the unlock gate.
   final String activePresenceSlug;
+
+  /// Display name for the lock-screen identity cluster.
+  final String activePresenceName;
 
   /// Latest onboarding.progress payload (null until the first message).
   final OnboardingProgress? onboardingProgress;
@@ -88,6 +92,12 @@ class DonorSessionState {
   /// [DonorNotifier.restoreSession]). A `local` backend falls through to mDNS
   /// discovery; a `fixed` one is used directly.
   final BackendProfile? selectedBackend;
+
+  /// False until [DonorNotifier.restoreSession] finishes, so the first
+  /// frame does not flash the chooser in front of a saved presence.
+  final bool sessionReady;
+
+  bool get hasPresence => activePresenceSlug.isNotEmpty;
 
   const DonorSessionState({
     this.donorState = DonorState.idle,
@@ -99,9 +109,11 @@ class DonorSessionState {
     this.activityLog = const [],
     this.transcript = const [],
     this.apiUrl,
-    this.activePresenceSlug = 'donor-elias',
+    this.activePresenceSlug = '',
+    this.activePresenceName = '',
     this.onboardingProgress,
     this.selectedBackend,
+    this.sessionReady = false,
   });
 
   DonorSessionState copyWith({
@@ -115,8 +127,10 @@ class DonorSessionState {
     List<TranscriptLine>? transcript,
     String? apiUrl,
     String? activePresenceSlug,
+    String? activePresenceName,
     OnboardingProgress? onboardingProgress,
     BackendProfile? selectedBackend,
+    bool? sessionReady,
   }) =>
       DonorSessionState(
         donorState: donorState ?? this.donorState,
@@ -129,8 +143,10 @@ class DonorSessionState {
         transcript: transcript ?? this.transcript,
         apiUrl: apiUrl ?? this.apiUrl,
         activePresenceSlug: activePresenceSlug ?? this.activePresenceSlug,
+        activePresenceName: activePresenceName ?? this.activePresenceName,
         onboardingProgress: onboardingProgress ?? this.onboardingProgress,
         selectedBackend: selectedBackend ?? this.selectedBackend,
+        sessionReady: sessionReady ?? this.sessionReady,
       );
 }
 
@@ -175,19 +191,61 @@ class DonorNotifier extends Notifier<DonorSessionState> {
   @override
   DonorSessionState build() => const DonorSessionState();
 
-  /// Restores persisted session choices on startup: the selected backend
-  /// (defaults to [KodamaConfig.defaultBackendId]) and the last presence
-  /// profile used with that backend (defaults to `'donor-elias'` if none
-  /// was ever saved).
+  /// Restores persisted session choices on startup: the selected house and
+  /// the last presence woken on it. A missing presence does **not** fall
+  /// back to `donor-elias` — the chooser runs first.
+  ///
   /// Called once from the screen's `initState`, in every build mode, so both
   /// choices survive restarts on release/TestFlight builds too.
   Future<void> restoreSession() async {
     final backend = await _backendStore.selected();
-    final slug = await _backendStore.lastProfileSlug(backend.id);
+    final last = await _backendStore.lastPresence(backend.id);
+    final apiUrl = (last != null && backend.kind == BackendKind.fixed)
+        ? backend.baseUrl
+        : null;
     state = state.copyWith(
       selectedBackend: backend,
-      activePresenceSlug: slug,
+      activePresenceSlug: last?.slug ?? '',
+      activePresenceName: last?.visibleName ?? '',
+      apiUrl: apiUrl,
+      sessionReady: true,
     );
+    if (last != null) {
+      unawaited(_refreshPresenceName(backend, last.slug));
+    }
+  }
+
+  /// Best-effort display-name refresh. Never blocks the lock.
+  Future<void> _refreshPresenceName(BackendProfile backend, String slug) async {
+    final url = backend.kind == BackendKind.fixed
+        ? backend.baseUrl
+        : state.apiUrl;
+    if (url == null || url.isEmpty) return;
+    try {
+      final list = await PresenceService(
+        baseUrl: url,
+        bearerToken: resolvedBearerToken(
+          backend,
+          ref.read(sessionTokenProvider),
+        ),
+      ).list();
+      PresenceProfile? match;
+      for (final p in list) {
+        if (p.slug == slug) {
+          match = p;
+          break;
+        }
+      }
+      if (match == null || match.displayName.isEmpty) return;
+      if (match.displayName == state.activePresenceName) return;
+      await _backendStore.setLastPresence(
+        backend.id,
+        LastPresence(slug: slug, displayName: match.displayName),
+      );
+      if (state.activePresenceSlug == slug) {
+        state = state.copyWith(activePresenceName: match.displayName);
+      }
+    } catch (_) {}
   }
 
   /// Append a timestamped line to the activity log, mirror it to the dev
@@ -290,7 +348,11 @@ class DonorNotifier extends Notifier<DonorSessionState> {
       // settings — see model_settings_screen.dart and
       // provider.ProfileSettings on the backend — so nothing is sent here.
       _log('Creating session on ${fixedBackend?.id ?? localBackendId} '
+          'as ${state.activePresenceSlug} '
           '(token length ${bearerToken.length})…');
+      if (state.activePresenceSlug.isEmpty) {
+        throw Exception('Choose who to wake before unlocking.');
+      }
       if (bearerToken.isEmpty) {
         throw Exception(
           'No bearer token configured for this backend. '
@@ -403,27 +465,30 @@ class DonorNotifier extends Notifier<DonorSessionState> {
     );
   }
 
-  /// Switch to a different donor presence profile (only allowed when idle),
-  /// and persist the choice against the current backend so it survives app
-  /// restarts.
-  Future<void> setPresenceSlug(String slug) async {
+  /// Commit a house + presence pair from the chooser. This is the only path
+  /// that makes [DonorSessionState.hasPresence] true.
+  Future<void> applySelection(BackendSelection selection) async {
     if (state.donorState != DonorState.idle) return;
-    final backendId = state.selectedBackend?.id ?? localBackendId;
-    await _backendStore.setLastProfileSlug(backendId, slug);
-    state = state.copyWith(activePresenceSlug: slug);
-  }
-
-  /// Switch which backend `connect()` targets, persist the choice so it
-  /// survives app restarts, and restore that backend's own last-used presence
-  /// profile (profiles are fetched per-backend, so each backend remembers its
-  /// own).
-  Future<void> setBackend(BackendProfile backend) async {
+    final backend = selection.backend;
+    final person = selection.profile;
     await _backendStore.setSelectedId(backend.id);
-    // A newly-selected backend invalidates any previously-discovered
-    // endpoints (they belonged to whichever backend was active before).
-    _knownEndpoints = null;
-    final slug = await _backendStore.lastProfileSlug(backend.id);
-    state = state.copyWith(selectedBackend: backend, activePresenceSlug: slug);
+    await _backendStore.setLastPresence(
+      backend.id,
+      LastPresence(slug: person.slug, displayName: person.displayName),
+    );
+    // A newly-selected house invalidates endpoints from the previous one,
+    // unless the chooser already discovered this house (local).
+    _knownEndpoints = selection.endpoints;
+    final apiUrl = selection.apiUrl ??
+        (backend.kind == BackendKind.fixed ? backend.baseUrl : null);
+    state = state.copyWith(
+      selectedBackend: backend,
+      activePresenceSlug: person.slug,
+      activePresenceName:
+          person.displayName.isNotEmpty ? person.displayName : person.slug,
+      apiUrl: apiUrl,
+      sessionReady: true,
+    );
   }
 
   Future<void> disconnect() async {
@@ -436,7 +501,9 @@ class DonorNotifier extends Notifier<DonorSessionState> {
       transcript: state.transcript,
       apiUrl: state.apiUrl,
       activePresenceSlug: state.activePresenceSlug,
+      activePresenceName: state.activePresenceName,
       selectedBackend: state.selectedBackend,
+      sessionReady: true,
     );
     _log('Session ended. Backend stays discovered for a quick reconnect.');
   }
@@ -882,19 +949,19 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
     super.dispose();
   }
 
-  Future<void> _openBackendSelector(BuildContext context) async {
+  Future<void> _openChooser(BuildContext context) async {
     final notifier = ref.read(donorProvider.notifier);
-    final selection = await Navigator.of(context).push<BackendSelection>(
-      MaterialPageRoute(builder: (_) => const BackendSelectorScreen()),
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => PresenceChooserScreen(
+          allowDismiss: true,
+          onSelected: (selection) {
+            Navigator.of(context).pop();
+            notifier.applySelection(selection);
+          },
+        ),
+      ),
     );
-    if (selection != null) {
-      await notifier.setBackend(selection.backend);
-      await notifier.setPresenceSlug(selection.profile.slug);
-    } else {
-      // The user may have only switched to "Local network" (which pops
-      // without a BackendSelection) — re-sync in case the selection changed.
-      await notifier.restoreSession();
-    }
   }
 
   Future<void> _openDebugDrawer(BuildContext context, DonorSessionState sess) async {
@@ -903,9 +970,6 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
         : null;
     await openDebugDrawer(
       context,
-      backend: sess.selectedBackend,
-      presenceSlug: sess.activePresenceSlug,
-      onOpenBackendSelector: () => _openBackendSelector(context),
       modelOptionsBaseUrl: sess.apiUrl ?? fixedBaseUrl,
       activityLog: sess.activityLog,
       transcript: sess.transcript,
@@ -925,16 +989,22 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
     ));
   }
 
+  OnboardingService? _onboardingService(DonorSessionState sess) {
+    if (sess.apiUrl == null || !sess.hasPresence) return null;
+    return OnboardingService(
+      baseUrl: sess.apiUrl!,
+      bearerToken: resolvedBearerToken(
+          sess.selectedBackend, ref.read(sessionTokenProvider)),
+      presenceSlug: sess.activePresenceSlug,
+    );
+  }
+
   /// Opens the self-portrait task list. Pushed as a route on top of the
   /// current screen so a live LiveKit session (owned by [DonorNotifier])
   /// stays connected underneath.
   Future<void> _openOnboarding(BuildContext context, DonorSessionState sess) async {
-    if (sess.apiUrl == null) return;
-    final service = OnboardingService(
-      baseUrl: sess.apiUrl!,
-      bearerToken: resolvedBearerToken(sess.selectedBackend, ref.read(sessionTokenProvider)),
-      presenceSlug: sess.activePresenceSlug,
-    );
+    final service = _onboardingService(sess);
+    if (service == null) return;
     await Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => Consumer(
         builder: (context, ref, _) {
@@ -948,19 +1018,12 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
     ));
   }
 
-  Future<void> _openProfileSelector(BuildContext context, DonorSessionState sess) async {
-    if (sess.apiUrl == null) return;
-    final notifier = ref.read(donorProvider.notifier);
-    final svc = PresenceService(
-      baseUrl: sess.apiUrl!,
-      bearerToken: resolvedBearerToken(sess.selectedBackend, ref.read(sessionTokenProvider)),
-    );
-    final profile = await Navigator.of(context).push<PresenceProfile>(
-      MaterialPageRoute(builder: (_) => ProfileSelectorScreen(service: svc)),
-    );
-    if (profile != null && mounted) {
-      await notifier.setPresenceSlug(profile.slug);
-    }
+  Future<void> _openAskForm(BuildContext context, DonorSessionState sess) async {
+    final service = _onboardingService(sess);
+    if (service == null) return;
+    await Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => AskFormScreen(service: service),
+    ));
   }
 
   Future<void> _showManualHostSheet(BuildContext context) async {
@@ -982,7 +1045,7 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
     final iconColor = KodamaColors.mark.withValues(alpha: 0.5);
     final buttons = <Widget>[];
 
-    if (sess.apiUrl != null) {
+    if (sess.apiUrl != null && sess.hasPresence) {
       buttons.add(IconButton(
         icon: Icon(Icons.portrait, color: iconColor),
         tooltip: 'Self-portrait',
@@ -990,21 +1053,14 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
       ));
     }
 
-    if (showLockOnly && sess.apiUrl != null) {
+    if (showLockOnly && sess.apiUrl != null && sess.hasPresence) {
       buttons.add(IconButton(
         icon: Icon(Icons.folder_open, color: iconColor),
         tooltip: 'Knowledge Base',
         onPressed: () => _openKnowledgeBase(context, sess),
       ));
-      buttons.add(IconButton(
-        icon: Icon(Icons.switch_account, color: iconColor),
-        tooltip: 'Switch profile (${sess.activePresenceSlug})',
-        onPressed: () => _openProfileSelector(context, sess),
-      ));
     }
 
-    // Always present, release builds included — it is the only way to reach
-    // the backend selector, and a shipped build starts on "Local network".
     buttons.add(IconButton(
       icon: Icon(Icons.circle, size: 10, color: iconColor.withValues(alpha: 0.6)),
       tooltip: 'Debug',
@@ -1036,8 +1092,24 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
     });
 
     if (sess.donorState == DonorState.idle) {
+      if (!sess.sessionReady) {
+        return const Scaffold(
+          backgroundColor: KodamaColors.background,
+          body: SizedBox.expand(),
+        );
+      }
+      if (!sess.hasPresence) {
+        return PresenceChooserScreen(
+          onSelected: (selection) => notifier.applySelection(selection),
+        );
+      }
       return LockScreen(
         onUnlock: () => notifier.connect(),
+        presenceName: sess.activePresenceName.isNotEmpty
+            ? sess.activePresenceName
+            : sess.activePresenceSlug,
+        houseLabel: sess.selectedBackend?.houseLabel,
+        onChangePresence: () => _openChooser(context),
         topRight: _cornerIcons(context, sess, showLockOnly: true),
       );
     }
@@ -1140,6 +1212,18 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
               right: 8,
               child: _cornerIcons(context, sess),
             ),
+            if (sess.onboardingProgress != null &&
+                sess.onboardingProgress!.isAsk &&
+                !sess.onboardingProgress!.complete)
+              Positioned(
+                top: 8,
+                left: 8,
+                right: 64,
+                child: _AskFillCard(
+                  progress: sess.onboardingProgress!,
+                  onTap: () => _openAskForm(context, sess),
+                ),
+              ),
             if (listenMode.isManual &&
                 sess.donorState != DonorState.idle &&
                 sess.donorState != DonorState.discovering &&
@@ -1167,6 +1251,43 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
                 ),
               ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AskFillCard extends StatelessWidget {
+  final OnboardingProgress progress;
+  final VoidCallback onTap;
+
+  const _AskFillCard({required this.progress, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final label = progress.nodeId.replaceAll('_', ' ');
+    return Material(
+      color: KodamaColors.mark.withValues(alpha: 0.12),
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Row(
+            children: [
+              const Icon(Icons.edit_outlined, size: 18, color: KodamaColors.mark),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Fill this in — $label',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: KodamaColors.mark, fontSize: 13),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import 'package:kodama_donor/screen/onboarding/ask_form_screen.dart';
 import 'package:kodama_donor/screen/onboarding/onboarding_status_screen.dart';
 import 'package:kodama_donor/screen/onboarding/questionnaire_form_screen.dart';
 import 'package:kodama_donor/service/onboarding_service.dart';
@@ -113,6 +114,9 @@ void main() {
       expect(hexaco.answered, 12);
       expect(hexaco.total, 100);
       expect(status.form?.ref, 'hexaco-pi-r');
+      final ask = status.tasks.firstWhere((t) => t.id == 'ask_preferred_name');
+      expect(ask.isAsk, isTrue);
+      expect(ask.isForm, isFalse);
       final mfq = status.tasks.firstWhere((t) => t.ref == 'mfq-30');
       expect(mfq.goal, isEmpty);
     });
@@ -177,6 +181,72 @@ void main() {
         'ref': 'hexaco-pi-r',
         'item_id': '1',
         'response': '3',
+      });
+    });
+  });
+
+  group('AskFormScreen', () {
+    testWidgets('Save POSTs facts map', (tester) async {
+      Map<String, dynamic>? posted;
+      final client = MockClient((request) async {
+        if (request.method == 'GET' &&
+            request.url.path.endsWith('/onboarding/ask')) {
+          return http.Response(
+            jsonEncode({
+              'node_id': 'ask_preferred_name',
+              'goal': 'What should we call you?',
+              'fields': [
+                {
+                  'key': 'preferred_name',
+                  'type': 'string',
+                  'required': true,
+                  'label': 'What should we call you?',
+                },
+                {
+                  'key': 'pronouns',
+                  'type': 'string',
+                  'required': false,
+                  'label': 'Pronouns',
+                },
+              ],
+            }),
+            200,
+          );
+        }
+        if (request.method == 'POST' &&
+            request.url.path.endsWith('/onboarding/facts')) {
+          posted = jsonDecode(request.body) as Map<String, dynamic>;
+          return http.Response(
+            jsonEncode({
+              'recorded': true,
+              'status': {
+                'complete': false,
+                'section': 'introduction',
+                'node_id': 'explain_kodama',
+                'graph_version': 1,
+                'tasks': [],
+              },
+            }),
+            200,
+          );
+        }
+        return http.Response('unexpected ${request.method} ${request.url}', 404);
+      });
+
+      await tester.pumpWidget(_wrap(
+        AskFormScreen(service: _service(client)),
+      ));
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.text('What should we call you? *'), findsOneWidget);
+      await tester.enterText(find.byType(TextField).first, 'Anton');
+      await tester.tap(find.text('Save'));
+      await tester.pump();
+      await tester.pump();
+
+      expect(posted, {
+        'facts': {'preferred_name': 'Anton'},
       });
     });
   });

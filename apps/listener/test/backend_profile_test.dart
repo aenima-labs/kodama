@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kodama_listener/generated/config.dart';
 import 'package:kodama_listener/service/backend_profile_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   group('BackendProfile.effectiveBearerToken', () {
@@ -45,4 +46,62 @@ void main() {
       expect(p.effectiveBearerToken, KodamaConfig.bearerToken);
     });
   });
+
+  group('BackendProfile.houseLabel', () {
+    test('maps localhost build-default to Here', () {
+      const p = BackendProfile(
+        id: buildDefaultBackendId,
+        name: 'Build default',
+        baseUrl: 'http://localhost:8080',
+        builtin: true,
+      );
+      expect(p.houseLabel, 'Here');
+    });
+
+    test('maps gcp builtins to Dev / Prod', () {
+      expect(
+        const BackendProfile(
+          id: 'gcp-dev',
+          name: 'GCP — dev',
+          baseUrl: 'https://dev.api.kodama.house',
+          builtin: true,
+        ).houseLabel,
+        'Dev',
+      );
+      expect(
+        const BackendProfile(
+          id: 'gcp-prod',
+          name: 'GCP — prod',
+          baseUrl: 'https://api.kodama.house',
+          builtin: true,
+        ).houseLabel,
+        'Prod',
+      );
+    });
+  });
+
+  group('BackendProfileStore last presence', () {
+    setUp(() {
+      SharedPreferences.setMockInitialValues({});
+    });
+
+    test('returns null when nothing has been saved — no donor-elias fallback',
+        () async {
+      const store = BackendProfileStore();
+      expect(await store.lastPresence(buildDefaultBackendId), isNull);
+      expect(await store.lastProfileSlug(buildDefaultBackendId), isNull);
+    });
+
+    test('round-trips slug and displayName per house', () async {
+      const store = BackendProfileStore();
+      await store.setLastPresence(
+        buildDefaultBackendId,
+        const LastPresence(slug: 'donor-elias', displayName: 'Elias Karvonen'),
+      );
+      final last = await store.lastPresence(buildDefaultBackendId);
+      expect(last?.slug, 'donor-elias');
+      expect(last?.displayName, 'Elias Karvonen');
+    });
+  });
 }
+

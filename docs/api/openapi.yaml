@@ -133,6 +133,33 @@ components:
           type: array
           items: { $ref: "#/components/schemas/OnboardingTask" }
         form: { $ref: "#/components/schemas/OnboardingFormProgress" }
+        ask: { $ref: "#/components/schemas/OnboardingAsk" }
+
+    OnboardingAskField:
+      type: object
+      properties:
+        key: { type: string }
+        type: { type: string }
+        required: { type: boolean }
+        value: { type: string }
+        label: { type: string }
+
+    OnboardingAsk:
+      type: object
+      properties:
+        node_id: { type: string }
+        goal: { type: string }
+        fields:
+          type: array
+          items: { $ref: "#/components/schemas/OnboardingAskField" }
+
+    OnboardingFactsBody:
+      type: object
+      required: [facts]
+      properties:
+        facts:
+          type: object
+          additionalProperties: { type: string }
 
     OnboardingFormScale:
       type: object
@@ -427,6 +454,59 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/OnboardingForm" }
+
+  /presences/{slug}/onboarding/ask:
+    get:
+      summary: Current ask-node fields for the native identity form
+      description: |
+        Returns the typed slots (`preferred_name`, `pronouns`, safety contact)
+        for the frontier `ask` node. 409 if the frontier is not an ask-node.
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: slug
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OnboardingAsk" }
+        "409":
+          description: Frontier is not an ask-node
+
+  /presences/{slug}/onboarding/facts:
+    post:
+      summary: Record crisp facts for the current ask-node
+      description: |
+        Writes `onboarding_facts` (`source=form`), updates `display_name` and
+        `wiki/voice/identity.md` immediately, and auto-advances the ask-node
+        once its success predicate is met. Voice `onboarding_record` writes
+        the same rows. Keys must belong to the current ask-node's `records`.
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: slug
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OnboardingFactsBody" }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  recorded: { type: boolean }
+                  status: { $ref: "#/components/schemas/OnboardingStatus" }
+        "409":
+          description: Frontier is not an ask-node
 
   /presences/{slug}/onboarding/answer:
     post:

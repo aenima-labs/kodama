@@ -38,6 +38,8 @@ wiki/
   themes/                — recurring values, beliefs, ways of life (semantic)
   implications/          — inferred conclusions, never stated as fact
   voice/                 — how Elias speaks: mannerisms, phrases, vocabulary
+                            (`voice/persona-spec.md` and `voice/identity.md` are
+                            engine-owned; do not overwrite their typed fields)
   listeners/             — one page per listener UUID
   synthesis/
     life-overview.md     — the running narrative synthesis

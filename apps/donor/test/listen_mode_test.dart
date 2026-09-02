@@ -63,7 +63,7 @@ void main() {
       ),
     );
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pump(const Duration(seconds: 30));
     expect(find.byType(ListenButton), findsNothing);
   });
 

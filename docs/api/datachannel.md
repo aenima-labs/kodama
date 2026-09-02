@@ -26,10 +26,10 @@ Show a short transcript excerpt card on the reveal surface.
 
 ### `onboarding.progress`
 
-Emitted after every donor-role turn once onboarding is active for that presence (see the onboarding graph, `backend/internal/onboarding`). Informational — the live overlay for the donor-app self-portrait status screen. The durable record is `onboarding_node_visits` (queried via `SectionDurations` for per-stage timing), not this message. When the frontier is a form, the payload also carries `answered` / `total` / `ref` so the in-session chip does not need to poll REST.
+Emitted after every donor-role turn once onboarding is active for that presence (see the onboarding graph, `backend/internal/onboarding`). Informational — the live overlay for the donor-app self-portrait status screen. The durable record is `onboarding_node_visits` (queried via `SectionDurations` for per-stage timing), not this message. When the frontier is a form, the payload also carries `answered` / `total` / `ref` so the in-session chip does not need to poll REST. `node_type` is the graph node type (`ask`, `form`, `say`, …) so the donor app can offer a native form for ask-nodes without stuffing fields onto the data channel.
 
 ```json
-{ "type": "onboarding.progress", "complete": false, "section": "introduction", "node_id": "ask_preferred_name", "goal": "Ask what the donor would like to be called..." }
+{ "type": "onboarding.progress", "complete": false, "section": "introduction", "node_id": "ask_preferred_name", "node_type": "ask", "goal": "Ask what the donor would like to be called..." }
 ```
 
 Form sitting (same type):

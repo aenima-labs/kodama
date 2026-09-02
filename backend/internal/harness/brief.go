@@ -46,6 +46,10 @@ func buildDonorBrief(ctx context.Context, sc tools.SessionContext, donorName str
 		fmt.Fprintf(&b, "- You are interviewing %s. Address them by name.\n", donorName)
 	}
 
+	if identity := readPageExcerpt(ctx, sc, "wiki/voice/identity.md", 400); identity != "" {
+		b.WriteString("- Identity (recorded, verified):\n  " + identity + "\n")
+	}
+
 	if excerpt := readPageExcerpt(ctx, sc, "wiki/synthesis/current.md", briefPageChars); excerpt != "" {
 		b.WriteString("- What you already know about them:\n  " + excerpt + "\n")
 	} else if excerpt := readPageExcerpt(ctx, sc, "wiki/synthesis/life-overview.md", briefPageChars); excerpt != "" {

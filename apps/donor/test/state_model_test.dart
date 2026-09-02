@@ -35,6 +35,9 @@ void main() {
       expect(s.audioPacketsReceived, 0);
       expect(s.activityLog, isEmpty);
       expect(s.onboardingProgress, isNull);
+      expect(s.hasPresence, isFalse);
+      expect(s.activePresenceSlug, isEmpty);
+      expect(s.sessionReady, isFalse);
     });
 
     test('copyWith preserves unchanged fields', () {

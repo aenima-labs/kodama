@@ -186,6 +186,11 @@ type PresenceStore interface {
 	// the presence does not exist. Used to address the donor by name in the
 	// session-start continuity brief.
 	GetDisplayName(ctx context.Context, presenceID string) (string, error)
+	// GetSlug returns the slug for a presence ID, or "" if missing.
+	GetSlug(ctx context.Context, presenceID string) (string, error)
+	// UpdateDisplayName sets presences.display_name. Used when onboarding
+	// records preferred_name so the same-session brief can address them.
+	UpdateDisplayName(ctx context.Context, presenceID, displayName string) error
 	// GetSettings returns the raw JSON model-settings document for a
 	// presence (see provider.ProfileSettings), or "" if none has been saved
 	// yet (deployment defaults apply). The backend owns this document —

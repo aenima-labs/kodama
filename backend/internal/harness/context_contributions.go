@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"sort"
 	"strings"
 
 	promptctx "github.com/aenimalabs/kodama/internal/harness/context"
@@ -104,7 +105,7 @@ func (o onboardingContribution) Render(ctx context.Context, req promptctx.Reques
 	if req.Role != "donor" || o.sc.Onboarding == nil {
 		return "", nil
 	}
-	fr, _, ok, err := o.sc.Onboarding.Frontier(ctx, o.sc.PresenceID)
+	fr, facts, ok, err := o.sc.Onboarding.Frontier(ctx, o.sc.PresenceID)
 	if err != nil {
 		return "", fmt.Errorf("onboarding contribution: %w", err)
 	}
@@ -129,6 +130,9 @@ func (o onboardingContribution) Render(ctx context.Context, req promptctx.Reques
 		b.WriteString(onboardingAlreadyCoveredInstruction(fr.Top))
 	} else {
 		b.WriteString(onboardingAdvanceInstruction(fr.Top))
+	}
+	if known := o.knownFactsLine(facts); known != "" {
+		b.WriteString(known)
 	}
 	if line := o.formItemLine(ctx, fr.Top); line != "" {
 		b.WriteString(line)
@@ -168,6 +172,8 @@ func onboardingAdvanceInstruction(n onboarding.Node) string {
 	switch {
 	case n.Type == "form":
 		return fmt.Sprintf("- Administer this step's items one at a time via onboarding_answer (bank=%q, ref=%q); it completes itself once every item is answered.\n", n.Bank, n.Ref)
+	case n.Type == "ask" && len(n.Records) > 0:
+		return fmt.Sprintf("- Call onboarding_record for each of: %s. The step completes itself once the required facts are recorded; onboarding_complete_node (node_id %q) is optional.\n", strings.Join(n.Records, ", "), n.ID)
 	case len(n.Records) > 0:
 		return fmt.Sprintf("- Call onboarding_record for each of: %s — then onboarding_complete_node (node_id %q) once the goal is genuinely covered.\n", strings.Join(n.Records, ", "), n.ID)
 	default:
@@ -199,6 +205,27 @@ func (o onboardingContribution) formItemLine(ctx context.Context, n onboarding.N
 			labels = fmt.Sprintf(" (%s … %s)", item.Scale.Labels[0], item.Scale.Labels[len(item.Scale.Labels)-1])
 		}
 		fmt.Fprintf(&b, "  Map their reply to the nearest scale point %d–%d%s and pass that integer as response.\n", item.Scale.Min, item.Scale.Max, labels)
+	}
+	return b.String()
+}
+
+func (o onboardingContribution) knownFactsLine(facts onboarding.Facts) string {
+	if o.sc.Onboarding == nil || len(facts) == 0 {
+		return ""
+	}
+	known := o.sc.Onboarding.Definition().ProfileFacts(facts)
+	if len(known) == 0 {
+		return ""
+	}
+	keys := make([]string, 0, len(known))
+	for k := range known {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var b strings.Builder
+	b.WriteString("- known:\n")
+	for _, k := range keys {
+		fmt.Fprintf(&b, "    %s: %s\n", k, known[k])
 	}
 	return b.String()
 }

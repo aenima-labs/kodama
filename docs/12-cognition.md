@@ -1,7 +1,7 @@
 # Kodama — Cognition
 
 > **Status:** Active contract
-> **Last updated:** 2026-08-31
+> **Last updated:** 2026-09-02
 
 This is the architecture for how Kodama thinks, remembers, and what it puts in front of the realtime model. Implementation status is called out per section; do not treat planned kinds as shipped.
 
@@ -101,9 +101,14 @@ Do not collapse typed recall into one untyped `recall` blob. Prefetch during the
 
 ---
 
-## 5. Memorizer (sole wiki writer)
+## 5. Memorizer (sole LLM wiki writer)
 
-The memorizer is the only process that writes `wiki/` (and `raw/transcripts/` as the immutable ingest input). Backthoughts do not.
+The memorizer is the only **LLM** process that writes `wiki/` (and `raw/transcripts/` as the immutable ingest input). Backthoughts do not.
+
+**Mechanical exception:** deterministic renders of structured stores are written by the onboarding engine, not the memorizer, and the memorizer must not overwrite their typed fields:
+
+- `wiki/voice/persona-spec.md` — L1 instrument scores (`WritePersonaSpecFile`)
+- `wiki/voice/identity.md` — `profile: true` onboarding facts (`WriteIdentityFile`)
 
 | Pass | Status | Job |
 |------|--------|-----|
@@ -123,7 +128,7 @@ Ingest remains dual-path: `wiki.maintain.session` JetStream consumer + scanner b
 
 - Fast path never awaits a backthought or memorizer pass.
 - Single writer per `(conversation_id, kind)` on the blackboard.
-- Only the memorizer writes wiki markdown.
+- Only the memorizer writes LLM-authored wiki markdown. Mechanical identity / persona-spec renders are engine-owned.
 - Cancellation of in-flight rumination/recall is best-effort; the next snapshot replaces the last.
 - Prompt-cache discipline: stable system instruction; churning WM tail injected per request; history is conversation, not accumulated briefs.
 

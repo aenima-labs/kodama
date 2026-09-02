@@ -54,6 +54,24 @@ type Status struct {
 	GraphVersion int           `json:"graph_version"`
 	Tasks        []Task        `json:"tasks"`
 	Form         *FormProgress `json:"form,omitempty"`
+	Ask          *AskProgress  `json:"ask,omitempty"`
+}
+
+// AskField is one typed slot on an ask-node form.
+type AskField struct {
+	Key      string `json:"key"`
+	Type     string `json:"type"`
+	Required bool   `json:"required"`
+	Value    string `json:"value,omitempty"`
+	Label    string `json:"label,omitempty"`
+}
+
+// AskProgress is the compact payload for the current ask-node, used by
+// GET /onboarding/ask and the native AskFormScreen.
+type AskProgress struct {
+	NodeID string     `json:"node_id"`
+	Goal   string     `json:"goal,omitempty"`
+	Fields []AskField `json:"fields"`
 }
 
 // PromptItem is the single unanswered item the voice contribution injects
@@ -102,6 +120,11 @@ func (e *Engine) Status(ctx context.Context, presenceID string) (Status, error) 
 		return Status{}, err
 	}
 	out.Form = form
+	ask, err := e.currentAskProgress(ctx, presenceID, fr)
+	if err != nil {
+		return Status{}, err
+	}
+	out.Ask = ask
 	return out, nil
 }
 
@@ -120,6 +143,67 @@ func (e *Engine) CurrentForm(ctx context.Context, presenceID string) (form FormP
 		return FormProgress{}, false, err
 	}
 	return *fp, true, nil
+}
+
+// CurrentAsk returns the ask-node the donor can fill right now. ok=false
+// when the frontier is not type "ask".
+func (e *Engine) CurrentAsk(ctx context.Context, presenceID string) (ask AskProgress, ok bool, err error) {
+	fr, _, frontierOK, err := e.Frontier(ctx, presenceID)
+	if err != nil || !frontierOK {
+		return AskProgress{}, false, err
+	}
+	ap, err := e.currentAskProgress(ctx, presenceID, fr)
+	if err != nil || ap == nil {
+		return AskProgress{}, false, err
+	}
+	return *ap, true, nil
+}
+
+func (e *Engine) currentAskProgress(ctx context.Context, presenceID string, fr Frontier) (*AskProgress, error) {
+	if fr.Top.Type != "ask" {
+		return nil, nil
+	}
+	facts, err := e.facts.GetFacts(ctx, presenceID)
+	if err != nil {
+		return nil, fmt.Errorf("onboarding: get facts: %w", err)
+	}
+	if facts == nil {
+		facts = Facts{}
+	}
+	required := fr.Top.successFactKeys()
+	fields := make([]AskField, 0, len(fr.Top.Records))
+	for _, key := range fr.Top.Records {
+		fact, ok := e.def.Facts[key]
+		typ := "string"
+		if ok {
+			typ = fact.Type
+		}
+		fields = append(fields, AskField{
+			Key:      key,
+			Type:     typ,
+			Required: required[key],
+			Value:    facts[key],
+			Label:    askFieldLabel(key),
+		})
+	}
+	return &AskProgress{NodeID: fr.Top.ID, Goal: fr.Top.Goal, Fields: fields}, nil
+}
+
+func askFieldLabel(key string) string {
+	switch key {
+	case "preferred_name":
+		return "What should we call you?"
+	case "pronouns":
+		return "Pronouns"
+	case "safety_contact.name":
+		return "Safety contact name"
+	case "safety_contact.method":
+		return "How to reach them"
+	case "locale":
+		return "General location"
+	default:
+		return key
+	}
 }
 
 func (e *Engine) currentFormProgress(ctx context.Context, presenceID string, fr Frontier) (*FormProgress, error) {
@@ -310,8 +394,8 @@ func (e *Engine) nodeLooksDone(n Node, facts Facts) bool {
 	if n.Type == "form" {
 		return facts[fmt.Sprintf("%s.%s.complete", n.Bank, n.Ref)] == "true"
 	}
-	if fact, ok := n.SimpleSuccessFact(); ok {
-		return facts[fact] == "true"
+	if n.Success != nil {
+		return n.Success.Eval(facts)
 	}
 	for _, key := range n.Records {
 		if facts[key] == "" {
