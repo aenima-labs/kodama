@@ -12,6 +12,10 @@ on:
         default: donor
         type: choice
         options: [donor, listener, both]
+      force_match:
+        description: "Regenerate match profiles (needed after entitlement/capability changes)"
+        type: boolean
+        default: false
 
 concurrency:
   group: release-ios-${{ github.event.inputs.app }}
@@ -146,4 +150,6 @@ jobs:
 
       - name: Build and upload to TestFlight
         working-directory: apps/${{ matrix.app }}/ios
+        env:
+          MATCH_FORCE: ${{ github.event.inputs.force_match == 'true' && '1' || '' }}
         run: fastlane beta
