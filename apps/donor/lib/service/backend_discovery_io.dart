@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:io' show InternetAddressType, NetworkInterface;
+import 'dart:io' show InternetAddress, InternetAddressType, NetworkInterface;
 
 import 'package:http/http.dart' as http;
 import 'package:nsd/nsd.dart';
@@ -16,6 +16,7 @@ const _quickProbeTimeout = Duration(seconds: 2);
 
 const _subnetSweepConcurrency = 32;
 const _subnetSweepTimeout = Duration(milliseconds: 400);
+const _mdnsLookupTimeout = Duration(seconds: 2);
 
 /// Discover the Kodama backend on the local network.
 ///
@@ -34,25 +35,21 @@ Future<BackendEndpoints?> discoverBackend({
 
   if (manualHost != null && manualHost.isNotEmpty) {
     log('Using manual host override: $manualHost');
-    final endpoints = buildEndpoints(
-      host: manualHost,
-      apiPort: KodamaConfig.apiPort,
-      livekitPort: KodamaConfig.livekitPort,
-    );
-    await _saveHost(manualHost);
-    return endpoints;
+    final endpoints = await _endpointsForHost(manualHost, log, probe: false);
+    if (endpoints != null) {
+      await _saveHost(Uri.parse(endpoints.apiUrl).host);
+      return endpoints;
+    }
+    log('Manual host $manualHost could not be used.');
+    return null;
   }
 
   final cached = await _loadHost();
   if (cached != null) {
     log('Found cached host $cached — checking if still reachable…');
-    final endpoints = buildEndpoints(
-      host: cached,
-      apiPort: KodamaConfig.apiPort,
-      livekitPort: KodamaConfig.livekitPort,
-    );
-    if (await _isReachable(endpoints.apiUrl)) {
-      log('Cached host $cached is reachable.');
+    final endpoints = await _endpointsForHost(cached, log);
+    if (endpoints != null) {
+      log('Cached host ${Uri.parse(endpoints.apiUrl).host} is reachable.');
       return endpoints;
     }
     log('Cached host $cached not reachable — falling back to mDNS.');
@@ -118,16 +115,16 @@ Future<BackendEndpoints?> _discoverViaMdns(LogSink log) async {
       if (completer.isCompleted) return;
       if (status != ServiceStatus.found) return;
 
-      final host = _extractHost(service);
-      if (host == null) {
+      final rawHost = _extractHost(service);
+      if (rawHost == null) {
         log('Found a service but could not extract a host address.');
         return;
       }
-      log('Discovered service at $host — verifying…');
+      log('Discovered service at $rawHost — verifying…');
 
       final txtServiceName = parseTxtString(service.txt, 'service');
       if (txtServiceName != null && txtServiceName != 'kodama-api') {
-        log('Ignoring $host: unexpected service id "$txtServiceName".');
+        log('Ignoring $rawHost: unexpected service id "$txtServiceName".');
         return;
       }
 
@@ -135,19 +132,29 @@ Future<BackendEndpoints?> _discoverViaMdns(LogSink log) async {
       final livekitPort =
           parseTxtInt(service.txt, 'livekit_port') ?? KodamaConfig.livekitPort;
 
-      final endpoints = buildEndpoints(
-        host: host,
+      var host = rawHost;
+      if (isBonjourHost(host)) {
+        final ip = await _connectableHost(host, log);
+        if (ip == null) {
+          log('Could not turn $host into an IPv4 address — will sweep the subnet.');
+          if (!completer.isCompleted) completer.complete(null);
+          return;
+        }
+        host = ip;
+      }
+
+      final endpoints = await _endpointsForHost(
+        host,
+        log,
         apiPort: apiPort,
         livekitPort: livekitPort,
       );
+      if (endpoints == null) return;
 
-      if (await _isReachable(endpoints.apiUrl)) {
-        log('Backend confirmed reachable at $host.');
-        await _saveHost(host);
-        if (!completer.isCompleted) completer.complete(endpoints);
-      } else {
-        log('$host did not respond to /health — skipping.');
-      }
+      final connectable = Uri.parse(endpoints.apiUrl).host;
+      log('Backend confirmed reachable at $connectable.');
+      await _saveHost(connectable);
+      if (!completer.isCompleted) completer.complete(endpoints);
     });
 
     return await completer.future;
@@ -164,15 +171,73 @@ Future<BackendEndpoints?> _discoverViaMdns(LogSink log) async {
 }
 
 String? _extractHost(Service service) {
-  final addresses = service.addresses;
-  if (addresses != null && addresses.isNotEmpty) {
-    return addresses.first.address;
-  }
-  final host = service.host;
-  if (host != null && host.isNotEmpty) {
-    return host.endsWith('.') ? host.substring(0, host.length - 1) : host;
+  return pickConnectableHost(
+    addresses: [
+      for (final address in service.addresses ?? const []) address.address,
+    ],
+    host: service.host,
+  );
+}
+
+/// Rewrite a `.local` hostname to IPv4 before it is placed in an HTTP URL.
+/// Dart's [Uri] lowercases hosts; Apple mDNS then fails the lookup.
+Future<String?> _connectableHost(String host, LogSink log) async {
+  final normalized = normalizeDiscoveredHost(host);
+  if (!isBonjourHost(normalized)) return normalized;
+
+  try {
+    final results = await InternetAddress.lookup(
+      normalized,
+      type: InternetAddressType.IPv4,
+    ).timeout(_mdnsLookupTimeout);
+    for (final addr in results) {
+      if (addr.isLoopback) continue;
+      log('Resolved $normalized → ${addr.address}');
+      return addr.address;
+    }
+    if (results.isNotEmpty) {
+      log('Resolved $normalized → ${results.first.address}');
+      return results.first.address;
+    }
+  } catch (e) {
+    log('Could not resolve $normalized to an IPv4 address: $e');
   }
   return null;
+}
+
+Future<BackendEndpoints?> _endpointsForHost(
+  String host,
+  LogSink log, {
+  int? apiPort,
+  int? livekitPort,
+  bool probe = true,
+}) async {
+  final connectable = await _connectableHost(host, log);
+  if (connectable == null) {
+    log('Skipping $host — no IPv4 address (Dart would lowercase the .local name).');
+    return null;
+  }
+  final endpoints = buildEndpoints(
+    host: connectable,
+    apiPort: apiPort ?? KodamaConfig.apiPort,
+    livekitPort: livekitPort ?? KodamaConfig.livekitPort,
+  );
+  if (probe && !await _isReachable(endpoints.apiUrl)) {
+    log('$connectable did not respond to /health — skipping.');
+    return null;
+  }
+  return endpoints;
+}
+
+Future<BackendEndpoints?> ensureConnectableEndpoints(
+  BackendEndpoints endpoints, {
+  LogSink? onLog,
+}) async {
+  final log = onLog ?? defaultDiscoveryLog;
+  final host = hostPreservingCase(endpoints.apiUrl);
+  if (host == null || !isBonjourHost(host)) return endpoints;
+  log('Re-resolving Bonjour host $host before connecting…');
+  return _endpointsForHost(host, log, probe: false);
 }
 
 Future<bool> _isReachable(String apiUrl, {Duration timeout = _healthTimeout}) async {
@@ -247,10 +312,16 @@ Future<String?> _localSubnetPrefix() async {
 
 Future<String?> _loadHost() async {
   final prefs = await SharedPreferences.getInstance();
-  return prefs.getString(_cacheKey);
+  final raw = prefs.getString(_cacheKey);
+  if (raw == null || raw.isEmpty) return null;
+  return normalizeDiscoveredHost(raw);
 }
 
 Future<void> _saveHost(String host) async {
+  final normalized = normalizeDiscoveredHost(host);
+  // Never persist a Bonjour name — Dart will lowercase it on the next
+  // request and Apple mDNS will fail the lookup.
+  if (isBonjourHost(normalized)) return;
   final prefs = await SharedPreferences.getInstance();
-  await prefs.setString(_cacheKey, host);
+  await prefs.setString(_cacheKey, normalized);
 }
