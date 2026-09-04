@@ -7,7 +7,7 @@ export 'backend_endpoints.dart';
 
 /// Discover the Kodama backend on the local network.
 ///
-/// Native: Bonjour/mDNS, host cache, then a /24 subnet sweep.
+/// Native: Bonjour/mDNS, host cache, loopback, then RFC1918 /24 sweeps.
 /// Web: only [manualHost] is honoured; otherwise returns null.
 Future<BackendEndpoints?> discoverBackend({
   String? manualHost,

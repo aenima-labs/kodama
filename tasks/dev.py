@@ -57,14 +57,49 @@ def _start_discoveryd() -> None:
 
 
 def _stop_discoveryd() -> None:
-    if not DISCOVERYD_PID_FILE.exists():
-        return
+    if DISCOVERYD_PID_FILE.exists():
+        try:
+            pid = int(DISCOVERYD_PID_FILE.read_text().strip())
+        except ValueError:
+            pid = None
+        if pid:
+            _kill_pid(pid)
+        DISCOVERYD_PID_FILE.unlink(missing_ok=True)
+    _reap_orphan_discoveryd()
+
+
+def _kill_pid(pid: int) -> None:
+    """SIGTERM the process group first (`go run` + compiled discoveryd)."""
     try:
-        pid = int(DISCOVERYD_PID_FILE.read_text().strip())
-        os.kill(pid, signal.SIGTERM)
-    except (ValueError, ProcessLookupError):
+        os.killpg(pid, signal.SIGTERM)
+        return
+    except (ProcessLookupError, PermissionError, OSError):
         pass
-    DISCOVERYD_PID_FILE.unlink(missing_ok=True)
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except (ProcessLookupError, PermissionError, OSError):
+        pass
+
+
+def _reap_orphan_discoveryd() -> None:
+    """Kill leftover `discoveryd` binaries whose parent `go run` already died.
+
+    Stopping only the recorded pid leaked beacons that keep advertising
+    stale hostnames (e.g. `host.local.local`) and confuse iOS mDNS.
+    """
+    try:
+        out = subprocess.check_output(["pgrep", "-x", "discoveryd"], text=True)
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        return
+    for raw in out.split():
+        try:
+            pid = int(raw)
+        except ValueError:
+            continue
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except (ProcessLookupError, PermissionError, OSError):
+            continue
 
 
 def _containers_running(c) -> bool:

@@ -136,6 +136,46 @@ void main() {
     });
   });
 
+  group('isRfc1918IPv4', () {
+    test('accepts 10/8, 172.16/12, and 192.168/16', () {
+      expect(isRfc1918IPv4('10.0.0.12'), isTrue);
+      expect(isRfc1918IPv4('172.16.4.1'), isTrue);
+      expect(isRfc1918IPv4('172.31.255.1'), isTrue);
+      expect(isRfc1918IPv4('192.168.68.62'), isTrue);
+    });
+
+    test('rejects Tailscale CGNAT, link-local, loopback, and public IPs', () {
+      expect(isRfc1918IPv4('100.71.103.4'), isFalse);
+      expect(isRfc1918IPv4('169.254.194.173'), isFalse);
+      expect(isRfc1918IPv4('127.0.0.1'), isFalse);
+      expect(isRfc1918IPv4('8.8.8.8'), isFalse);
+      expect(isRfc1918IPv4('172.15.0.1'), isFalse);
+      expect(isRfc1918IPv4('172.32.0.1'), isFalse);
+    });
+  });
+
+  group('lanSubnetPrefixes', () {
+    test('returns unique RFC1918 /24 prefixes and skips VPN/link-local', () {
+      expect(
+        lanSubnetPrefixes([
+          '100.71.103.4',
+          '192.168.68.62',
+          '169.254.194.173',
+          '192.168.68.62',
+          '10.8.0.2',
+        ]),
+        ['192.168.68', '10.8.0'],
+      );
+    });
+
+    test('returns empty when the device only has Tailscale or link-local', () {
+      expect(
+        lanSubnetPrefixes(['100.71.103.4', '169.254.1.1', '127.0.0.1']),
+        isEmpty,
+      );
+    });
+  });
+
   group('pickConnectableHost', () {
     test('prefers IPv4 over the Bonjour hostname', () {
       expect(
@@ -154,6 +194,36 @@ void main() {
           host: 'macbook.local',
         ),
         '10.0.0.12',
+      );
+    });
+
+    test('prefers a Wi-Fi RFC1918 address over Tailscale CGNAT', () {
+      expect(
+        pickConnectableHost(
+          addresses: ['100.71.103.4', '192.168.68.62'],
+          host: 'macbook.local',
+        ),
+        '192.168.68.62',
+      );
+    });
+
+    test('skips IPv4 link-local in favour of a LAN address', () {
+      expect(
+        pickConnectableHost(
+          addresses: ['169.254.194.173', '192.168.68.62'],
+          host: 'macbook.local',
+        ),
+        '192.168.68.62',
+      );
+    });
+
+    test('falls back to CGNAT when that is the only IPv4', () {
+      expect(
+        pickConnectableHost(
+          addresses: ['100.71.103.4'],
+          host: 'macbook.local',
+        ),
+        '100.71.103.4',
       );
     });
 
