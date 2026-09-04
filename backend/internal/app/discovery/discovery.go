@@ -99,17 +99,49 @@ func localIPs() []string {
 	if err != nil {
 		return nil
 	}
-	var v4, v6 []string
+	return advertisableIPs(addrs)
+}
+
+// advertisableIPs prefers RFC 1918 IPv4 so a phone on Wi-Fi does not try
+// a Tailscale/CGNAT or link-local address first. If the host has no LAN
+// address (Tailscale-only), CGNAT IPv4 is advertised as a fallback.
+func advertisableIPs(addrs []net.Addr) []string {
+	var lan, other []string
 	for _, a := range addrs {
 		ipnet, ok := a.(*net.IPNet)
-		if !ok || ipnet.IP.IsLoopback() {
+		if !ok {
 			continue
 		}
-		if ip4 := ipnet.IP.To4(); ip4 != nil {
-			v4 = append(v4, ip4.String())
+		ip := ipnet.IP
+		if ip.IsLoopback() || ip.IsLinkLocalUnicast() {
 			continue
 		}
-		v6 = append(v6, ipnet.IP.String())
+		ip4 := ip.To4()
+		if ip4 == nil {
+			continue
+		}
+		if isRFC1918(ip4) {
+			lan = append(lan, ip4.String())
+			continue
+		}
+		other = append(other, ip4.String())
 	}
-	return append(v4, v6...)
+	if len(lan) > 0 {
+		return lan
+	}
+	return other
+}
+
+func isRFC1918(ip net.IP) bool {
+	ip4 := ip.To4()
+	if ip4 == nil {
+		return false
+	}
+	if ip4[0] == 10 {
+		return true
+	}
+	if ip4[0] == 192 && ip4[1] == 168 {
+		return true
+	}
+	return ip4[0] == 172 && ip4[1] >= 16 && ip4[1] <= 31
 }

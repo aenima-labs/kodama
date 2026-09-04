@@ -24,6 +24,8 @@ const _mdnsLookupTimeout = Duration(seconds: 2);
 ///   1. [manualHost] if provided — skips mDNS and cache.
 ///   2. Cached host from SharedPreferences if it still responds to /health.
 ///   3. Bonjour/mDNS browse for [_serviceType] (_kodama._tcp).
+///   4. Loopback /health (same-machine `flutter run -d macos` without --host).
+///   5. RFC1918 /24 subnet sweep (skips Tailscale CGNAT and link-local).
 ///
 /// Returns null if all approaches fail; the caller should surface a manual
 /// host entry field in that case.
@@ -59,6 +61,9 @@ Future<BackendEndpoints?> discoverBackend({
 
   final viaMdns = await _discoverViaMdns(log);
   if (viaMdns != null) return viaMdns;
+
+  final viaLoopback = await _probeLoopback(log);
+  if (viaLoopback != null) return viaLoopback;
 
   return _sweepSubnet(log);
 }
@@ -250,14 +255,32 @@ Future<bool> _isReachable(String apiUrl, {Duration timeout = _healthTimeout}) as
   }
 }
 
+Future<BackendEndpoints?> _probeLoopback(LogSink log) async {
+  log('Checking 127.0.0.1:${KodamaConfig.apiPort}…');
+  final endpoints = await _endpointsForHost('127.0.0.1', log);
+  if (endpoints == null) return null;
+  log('Backend is on loopback.');
+  return endpoints;
+}
+
 Future<BackendEndpoints?> _sweepSubnet(LogSink log) async {
-  final prefix = await _localSubnetPrefix();
-  if (prefix == null) {
-    log('Could not determine the local subnet — skipping the /health sweep.');
+  final prefixes = await _localSubnetPrefixes();
+  if (prefixes.isEmpty) {
+    log('No RFC1918 LAN interface to sweep (VPN/link-local do not count).');
     return null;
   }
-  log('mDNS found nothing — sweeping $prefix.0/24 for a Kodama backend…');
 
+  for (final prefix in prefixes) {
+    log('mDNS found nothing — sweeping $prefix.0/24 for a Kodama backend…');
+    final found = await _sweepPrefix(prefix, log);
+    if (found != null) return found;
+  }
+
+  log('Subnet sweep found nothing.');
+  return null;
+}
+
+Future<BackendEndpoints?> _sweepPrefix(String prefix, LogSink log) async {
   for (var start = 1; start <= 254; start += _subnetSweepConcurrency) {
     final end = (start + _subnetSweepConcurrency - 1).clamp(1, 254);
     final candidates = [for (var i = start; i <= end; i++) '$prefix.$i'];
@@ -273,41 +296,31 @@ Future<BackendEndpoints?> _sweepSubnet(LogSink log) async {
       return reachable ? endpoints : null;
     }));
 
-    BackendEndpoints? found;
     for (final result in results) {
       if (result != null) {
-        found = result;
-        break;
+        log('Found a backend at ${result.apiUrl} via subnet sweep.');
+        await _saveHost(Uri.parse(result.apiUrl).host);
+        return result;
       }
     }
-    if (found != null) {
-      log('Found a backend at ${found.apiUrl} via subnet sweep.');
-      await _saveHost(Uri.parse(found.apiUrl).host);
-      return found;
-    }
   }
-
-  log('Subnet sweep found nothing.');
   return null;
 }
 
-Future<String?> _localSubnetPrefix() async {
+Future<List<String>> _localSubnetPrefixes() async {
   try {
     final interfaces = await NetworkInterface.list(
       includeLoopback: false,
       type: InternetAddressType.IPv4,
     );
-    for (final iface in interfaces) {
-      for (final addr in iface.addresses) {
-        if (addr.isLoopback) continue;
-        final parts = addr.address.split('.');
-        if (parts.length == 4) {
-          return '${parts[0]}.${parts[1]}.${parts[2]}';
-        }
-      }
-    }
-  } catch (_) {}
-  return null;
+    return lanSubnetPrefixes([
+      for (final iface in interfaces)
+        for (final addr in iface.addresses)
+          if (!addr.isLoopback) addr.address,
+    ]);
+  } catch (_) {
+    return const [];
+  }
 }
 
 Future<String?> _loadHost() async {

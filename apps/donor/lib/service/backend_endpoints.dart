@@ -74,14 +74,62 @@ bool looksLikeIPv4(String host) {
   return true;
 }
 
+List<int>? _ipv4Octets(String host) {
+  if (!looksLikeIPv4(host)) return null;
+  return [for (final part in host.split('.')) int.parse(part)];
+}
+
+/// RFC 1918 LAN addresses. Tailscale's CGNAT range (100.64/10) is not a
+/// broadcast domain — a /24 sweep there never finds a Kodama backend on Wi-Fi.
+bool isRfc1918IPv4(String host) {
+  final p = _ipv4Octets(host);
+  if (p == null) return false;
+  final a = p[0], b = p[1];
+  if (a == 10) return true;
+  if (a == 192 && b == 168) return true;
+  if (a == 172 && b >= 16 && b <= 31) return true;
+  return false;
+}
+
+bool isLinkLocalIPv4(String host) {
+  final p = _ipv4Octets(host);
+  return p != null && p[0] == 169 && p[1] == 254;
+}
+
+/// Unique RFC 1918 /24 prefixes from [ipv4s], Wi-Fi (`192.168/16`) first.
+/// VPN/CGNAT and link-local addresses are omitted.
+List<String> lanSubnetPrefixes(Iterable<String> ipv4s) {
+  final prefixes = <String>{};
+  for (final ip in ipv4s) {
+    if (!isRfc1918IPv4(ip)) continue;
+    final p = _ipv4Octets(ip)!;
+    prefixes.add('${p[0]}.${p[1]}.${p[2]}');
+  }
+  final list = prefixes.toList();
+  int rank(String prefix) {
+    if (prefix.startsWith('192.168.')) return 0;
+    if (prefix.startsWith('10.')) return 1;
+    return 2;
+  }
+
+  list.sort((a, b) => rank(a).compareTo(rank(b)));
+  return list;
+}
+
 /// Prefer a numeric IPv4 from mDNS, then [host]. IPv6 is ignored because
 /// `buildEndpoints` does not bracket IPv6 literals, and Kodama LAN is IPv4.
+/// RFC 1918 wins over Tailscale/CGNAT and link-local so a phone with a VPN
+/// still connects to the backend on Wi-Fi.
 String? pickConnectableHost({
   Iterable<String> addresses = const [],
   String? host,
 }) {
-  for (final address in addresses) {
-    if (looksLikeIPv4(address)) return address;
+  final ipv4 = [for (final address in addresses) if (looksLikeIPv4(address)) address];
+  for (final address in ipv4) {
+    if (isRfc1918IPv4(address)) return address;
+  }
+  for (final address in ipv4) {
+    if (!isLinkLocalIPv4(address)) return address;
   }
   if (host != null && host.isNotEmpty) return normalizeDiscoveredHost(host);
   return null;
