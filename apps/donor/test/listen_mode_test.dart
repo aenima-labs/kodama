@@ -98,10 +98,12 @@ void main() {
     await container.read(listenModeProvider.notifier).select(ListenMode.hold);
     await tester.pump();
     expect(find.byType(ListenButton), findsOneWidget);
+    expect(find.text('Hold to talk'), findsOneWidget);
 
     await container.read(listenModeProvider.notifier).select(ListenMode.toggle);
     await tester.pump();
     expect(find.byType(ListenButton), findsOneWidget);
+    expect(find.text('Tap to talk'), findsOneWidget);
 
     await container.read(listenModeProvider.notifier).select(ListenMode.auto);
     await tester.pump();
