@@ -55,9 +55,20 @@ class EnsoPainter extends CustomPainter {
       ..strokeWidth = strokeWidth
       ..strokeCap = StrokeCap.round;
 
+    final clampedSweep = sweep.clamp(0.0, 1.0);
     final fullSweep = (2 * math.pi - gapWidth).clamp(0.0, 2 * math.pi);
-    final drawnSweep = fullSweep * sweep.clamp(0, 1);
+    final drawnSweep = fullSweep * clampedSweep;
     if (drawnSweep <= 0) return;
+
+    // A 2π drawArc with round caps leaves a hairline seam at the join.
+    // Once the remaining opening is smaller than the caps themselves,
+    // draw a true closed circle instead.
+    final remaining = 2 * math.pi - drawnSweep;
+    final capRadians = strokeWidth / radius;
+    if (gapWidth <= 1e-4 && remaining <= capRadians) {
+      canvas.drawCircle(center, radius, paint);
+      return;
+    }
 
     // Gap is centered at the top of the circle by default, then rotated.
     final startAngle = -math.pi / 2 + gapWidth / 2 + gapRotation;
