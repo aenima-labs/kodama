@@ -25,10 +25,21 @@ platform :ios do
       in_house: false
     )
 
+    # Runner.entitlements declares applinks for donor.kodama.house. The
+    # App ID must have Associated Domains enabled or the App Store profile
+    # that match installs will not include the entitlement, and
+    # `flutter build ipa` fails at codesign.
+    ensure_associated_domains("app.kodama.donor")
+
+    # MATCH_FORCE=1 (workflow_dispatch force_match) regenerates the profile
+    # after a capability change. Everyday CI stays read-only so it cannot
+    # rotate certs.
+    force_match = ENV["MATCH_FORCE"] == "1"
     match(
       type: "appstore",
       api_key: api_key,
-      readonly: is_ci,
+      readonly: is_ci && !force_match,
+      force: force_match,
       # setup_ci creates a keychain named "fastlane_tmp_keychain" with an
       # empty password — target it explicitly on CI so match/codesign don't
       # fall back to the passwordless, ACL-less login.keychain.
@@ -66,4 +77,22 @@ platform :ios do
       skip_waiting_for_build_processing: true
     )
   end
+end
+
+def ensure_associated_domains(app_identifier)
+  require "spaceship"
+  UI.message("Ensuring Associated Domains on #{app_identifier}")
+  bundle = Spaceship::ConnectAPI::BundleId.find(app_identifier)
+  UI.user_error!("App ID #{app_identifier} not found in App Store Connect") if bundle.nil?
+
+  already = bundle.get_capabilities.any? do |cap|
+    cap.capability_type.to_s == Spaceship::ConnectAPI::BundleIdCapability::Type::ASSOCIATED_DOMAINS
+  end
+  if already
+    UI.success("Associated Domains already enabled")
+    return
+  end
+
+  bundle.create_capability(Spaceship::ConnectAPI::BundleIdCapability::Type::ASSOCIATED_DOMAINS)
+  UI.success("Enabled Associated Domains on #{app_identifier}")
 end
