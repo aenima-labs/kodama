@@ -72,4 +72,115 @@ void main() {
       expect(endpoints.toString(), contains('ws://10.0.0.1:7880'));
     });
   });
+
+  group('normalizeDiscoveredHost', () {
+    test('collapses doubled .local suffix', () {
+      expect(
+        normalizeDiscoveredHost('antons-mainbook-pro.local.local'),
+        'antons-mainbook-pro.local',
+      );
+    });
+
+    test('strips a trailing dot then collapses', () {
+      expect(
+        normalizeDiscoveredHost('antons-mainbook-pro.local.local.'),
+        'antons-mainbook-pro.local',
+      );
+    });
+
+    test('leaves a single .local suffix alone', () {
+      expect(normalizeDiscoveredHost('macbook.local'), 'macbook.local');
+    });
+
+    test('leaves a plain hostname alone', () {
+      expect(normalizeDiscoveredHost('macbook'), 'macbook');
+    });
+
+    test('collapses more than two .local suffixes', () {
+      expect(
+        normalizeDiscoveredHost('macbook.local.local.local'),
+        'macbook.local',
+      );
+    });
+  });
+
+  group('isBonjourHost', () {
+    test('detects a .local name', () {
+      expect(isBonjourHost('Antons-MainBook-Pro.local'), isTrue);
+    });
+
+    test('detects a trailing-dot .local name', () {
+      expect(isBonjourHost('macbook.local.'), isTrue);
+    });
+
+    test('rejects a LAN IP', () {
+      expect(isBonjourHost('192.168.1.5'), isFalse);
+    });
+
+    test('rejects a public hostname', () {
+      expect(isBonjourHost('api.kodama.house'), isFalse);
+    });
+  });
+
+  group('looksLikeIPv4', () {
+    test('accepts a dotted quad', () {
+      expect(looksLikeIPv4('10.0.0.12'), isTrue);
+    });
+
+    test('rejects octets above 255', () {
+      expect(looksLikeIPv4('192.168.1.256'), isFalse);
+    });
+
+    test('rejects a hostname', () {
+      expect(looksLikeIPv4('Antons-MainBook-Pro.local'), isFalse);
+    });
+  });
+
+  group('pickConnectableHost', () {
+    test('prefers IPv4 over the Bonjour hostname', () {
+      expect(
+        pickConnectableHost(
+          addresses: ['Antons-MainBook-Pro.local', '10.0.0.12'],
+          host: 'Antons-MainBook-Pro.local',
+        ),
+        '10.0.0.12',
+      );
+    });
+
+    test('skips IPv6 and uses IPv4', () {
+      expect(
+        pickConnectableHost(
+          addresses: ['fe80::1', '10.0.0.12'],
+          host: 'macbook.local',
+        ),
+        '10.0.0.12',
+      );
+    });
+
+    test('falls back to the hostname when no IPv4 is present', () {
+      expect(
+        pickConnectableHost(
+          addresses: ['fe80::1'],
+          host: 'Antons-MainBook-Pro.local.',
+        ),
+        'Antons-MainBook-Pro.local',
+      );
+    });
+  });
+
+  group('hostPreservingCase', () {
+    test('keeps mixed-case Bonjour names that Uri.host would lowercase', () {
+      const url = 'http://Antons-MainBook-Pro.local:8080';
+      expect(Uri.parse(url).host, 'antons-mainbook-pro.local');
+      expect(hostPreservingCase(url), 'Antons-MainBook-Pro.local');
+    });
+
+    test('strips the port from an IPv4 URL', () {
+      expect(hostPreservingCase('http://192.168.1.5:8080'), '192.168.1.5');
+    });
+
+    test('returns null for a non-URL', () {
+      expect(hostPreservingCase('not-a-url'), isNull);
+    });
+  });
 }

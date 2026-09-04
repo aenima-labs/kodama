@@ -319,11 +319,16 @@ class DonorNotifier extends Notifier<DonorSessionState> {
                 : null;
 
         if (_knownEndpoints != null && overrideHost == null) {
-          endpoints = _knownEndpoints;
-          _log('Reusing already-discovered backend: ${endpoints!.apiUrl}');
-        } else {
-          endpoints = await discoverBackend(manualHost: overrideHost, onLog: _log);
+          endpoints = await ensureConnectableEndpoints(
+            _knownEndpoints!,
+            onLog: _log,
+          );
+          if (endpoints != null) {
+            _log('Reusing already-discovered backend: ${endpoints.apiUrl}');
+          }
         }
+        endpoints ??=
+            await discoverBackend(manualHost: overrideHost, onLog: _log);
 
         if (endpoints == null) {
           _log('Discovery failed — no backend found.');
@@ -400,6 +405,9 @@ class DonorNotifier extends Notifier<DonorSessionState> {
       _log('Ready — listening.');
     } catch (e) {
       _log('Connection error: $e');
+      if (e.toString().contains('Failed host lookup')) {
+        _knownEndpoints = null;
+      }
       state = state.copyWith(
         donorState: DonorState.error,
         errorMessage: e.toString(),

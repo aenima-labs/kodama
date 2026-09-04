@@ -24,12 +24,7 @@ import (
 	"strconv"
 	"syscall"
 
-	"github.com/grandcat/zeroconf"
-)
-
-const (
-	serviceType   = "_kodama._tcp"
-	serviceDomain = "local."
+	"github.com/aenimalabs/kodama/internal/app/discovery"
 )
 
 func main() {
@@ -47,32 +42,9 @@ func run() error {
 
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stdout, nil)))
 
-	txt := []string{
-		"service=kodama-api",
-		fmt.Sprintf("api_port=%d", *apiPort),
-		fmt.Sprintf("livekit_port=%d", *livekitPort),
-		"version=dev",
-	}
-
-	server, err := zeroconf.Register(*instance, serviceType, serviceDomain, *apiPort, txt, nil)
-	if err != nil {
-		return fmt.Errorf("registering mDNS service: %w", err)
-	}
-	defer server.Shutdown()
-
-	slog.Info("mDNS beacon running",
-		"instance", *instance,
-		"service", serviceType,
-		"api_port", *apiPort,
-		"livekit_port", *livekitPort,
-	)
-
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	<-ctx.Done()
-
-	slog.Info("mDNS beacon shutting down")
-	return nil
+	return discovery.Advertise(ctx, *instance, *apiPort, *livekitPort)
 }
 
 func envStr(key, fallback string) string {

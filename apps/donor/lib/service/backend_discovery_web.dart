@@ -24,6 +24,12 @@ Future<BackendEndpoints?> discoverBackend({
   return null;
 }
 
+Future<BackendEndpoints?> ensureConnectableEndpoints(
+  BackendEndpoints endpoints, {
+  LogSink? onLog,
+}) async =>
+    endpoints;
+
 Future<bool> isLocalBackendAdvertising({Duration timeout = _quickProbeTimeout}) async {
   return false;
 }

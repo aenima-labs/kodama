@@ -6,6 +6,9 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net"
+	"os"
+	"strings"
 
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/grandcat/zeroconf"
@@ -23,6 +26,26 @@ func Run(ctx context.Context, cfg *config.Config) error {
 		apiPort = 8080
 	}
 	livekitPort := 7880 // hardcoded default; LK config has no separate port field
+	return Advertise(ctx, "Kodama API", apiPort, livekitPort)
+}
+
+// Advertise registers `_kodama._tcp` and blocks until ctx is cancelled.
+//
+// grandcat/zeroconf's Register() takes os.Hostname() (already `host.local`
+// on macOS) and appends `.local.` again because its suffix check never
+// matches `"local."` (trailing-dot mismatch). That advertises
+// `host.local.local.`, which iOS/macOS then fail to resolve on later
+// connections. We strip a pre-existing `.local` and pass the short name to
+// RegisterProxy so the library appends the domain once.
+func Advertise(ctx context.Context, instance string, apiPort, livekitPort int) error {
+	host, err := mdnsHostName()
+	if err != nil {
+		return err
+	}
+	ips := localIPs()
+	if len(ips) == 0 {
+		return fmt.Errorf("no non-loopback addresses to advertise")
+	}
 
 	txt := []string{
 		"service=kodama-api",
@@ -31,9 +54,7 @@ func Run(ctx context.Context, cfg *config.Config) error {
 		"version=dev",
 	}
 
-	instance := "Kodama API"
-
-	server, err := zeroconf.Register(instance, serviceType, serviceDomain, apiPort, txt, nil)
+	server, err := zeroconf.RegisterProxy(instance, serviceType, serviceDomain, apiPort, host, ips, txt, nil)
 	if err != nil {
 		return fmt.Errorf("registering mDNS service: %w", err)
 	}
@@ -42,6 +63,7 @@ func Run(ctx context.Context, cfg *config.Config) error {
 	slog.Info("mDNS beacon running",
 		"instance", instance,
 		"service", serviceType,
+		"host", host,
 		"api_port", apiPort,
 		"livekit_port", livekitPort,
 	)
@@ -49,4 +71,45 @@ func Run(ctx context.Context, cfg *config.Config) error {
 	<-ctx.Done()
 	slog.Info("mDNS beacon shutting down")
 	return nil
+}
+
+func mdnsHostName() (string, error) {
+	h, err := os.Hostname()
+	if err != nil {
+		return "", fmt.Errorf("hostname: %w", err)
+	}
+	return sanitizeMdnsHost(h), nil
+}
+
+// sanitizeMdnsHost strips a trailing dot and any number of `.local` suffixes
+// so zeroconf.RegisterProxy can append `.local.` exactly once.
+func sanitizeMdnsHost(host string) string {
+	host = strings.TrimSuffix(host, ".")
+	for {
+		lower := strings.ToLower(host)
+		if !strings.HasSuffix(lower, ".local") {
+			return host
+		}
+		host = host[:len(host)-len(".local")]
+	}
+}
+
+func localIPs() []string {
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return nil
+	}
+	var v4, v6 []string
+	for _, a := range addrs {
+		ipnet, ok := a.(*net.IPNet)
+		if !ok || ipnet.IP.IsLoopback() {
+			continue
+		}
+		if ip4 := ipnet.IP.To4(); ip4 != nil {
+			v4 = append(v4, ip4.String())
+			continue
+		}
+		v6 = append(v6, ipnet.IP.String())
+	}
+	return append(v4, v6...)
 }
