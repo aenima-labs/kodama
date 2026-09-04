@@ -22,9 +22,14 @@ abstract final class KMotion {
   /// (thinking/deciding).
   static const thinkRotation = Duration(milliseconds: 3200);
 
-  /// One full idle revolution of the ensō's gap around the lock screen's K
-  /// mark — slow and ambient, standing in for the removed tap-hint ripples.
-  static const orbit = Duration(milliseconds: 12000);
+  /// How long the idle ensō takes to draw itself on, once per cycle — the
+  /// ring tracing on like a single unhurried brush stroke.
+  static const idleDraw = Duration(milliseconds: 1800);
+
+  /// How long the fully-drawn idle ensō lingers before fading back out,
+  /// ready for the next redraw. Slow and ambient, standing in for the
+  /// removed tap-hint ripples.
+  static const idleFade = Duration(milliseconds: 3200);
 
   /// How long the K mark takes to transform into the full "KODAMA"
   /// wordmark once a hold completes, just before unlocking.
@@ -33,6 +38,7 @@ abstract final class KMotion {
   static const breathCurve = Curves.easeInOutSine;
   static const drawCurve = Curves.easeOutCubic;
   static const settleCurve = Curves.easeInOutCubic;
-  static const orbitCurve = Curves.linear;
+  static const idleDrawCurve = Curves.easeOutCubic;
+  static const idleFadeCurve = Curves.easeIn;
   static const wordmarkCurve = Curves.easeInOutCubic;
 }

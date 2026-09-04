@@ -13,11 +13,13 @@ import '../ui/motion.dart';
 /// fills in around the mark as the hold progresses. Completing the
 /// hold *is* the unlock — there is nothing to tap twice.
 ///
-/// At rest, a faint ensō ring orbits the K at a slow, constant pace — an
-/// ambient invitation to press. Holding freezes the orbit and crosses over
-/// into a progress ring that fills in as the hold completes. Finishing the
-/// hold transforms the K into the full "KODAMA" wordmark, centered on
-/// screen, before the session actually unlocks.
+/// At rest, a faint ring starts as a short rotating tick around the K,
+/// then draws itself closed like a single unhurried brush stroke, lingers,
+/// fades back out, then redraws — an ambient invitation to press. Holding
+/// freezes that cycle and crosses over into a progress ring that fills in
+/// as the hold completes.
+/// Finishing the hold transforms the K into the full "KODAMA" wordmark,
+/// centered on screen, before the session actually unlocks.
 ///
 /// Below the mark, the presence being woken is named as first-class
 /// identity (not debug chrome). Tapping the name re-opens the chooser.
@@ -60,17 +62,31 @@ class _LockScreenState extends State<LockScreen>
   /// into the hold-progress ring, and vice-versa on early release.
   static const _holdFadeThreshold = 0.15;
 
+  /// Visible length of the idle tick while it is still spinning, before
+  /// the stroke grows into a closed ring.
+  static const _idleStartSweep = 0.14;
+
+  /// Fraction of the idle draw spent as a rotating tick. The rest of the
+  /// draw grows that tick into a fully closed circle.
+  static const _idleSpinFraction = 0.45;
+
   late final AnimationController _breath = AnimationController(
     vsync: this,
     duration: KMotion.breath,
   )..repeat(reverse: true);
 
-  /// Drives the constant, ambient rotation of the idle ring's gap around
-  /// the K mark. Replaces the old top-of-screen tap-hint ripples.
-  late final AnimationController _orbit = AnimationController(
+  /// Drives the idle ring's spin-then-draw-then-fade cycle around the K
+  /// mark: a short tick rotates into place, the stroke closes into a
+  /// ring, lingers, fades back out, then redraws from nothing.
+  late final AnimationController _ensoCycle = AnimationController(
     vsync: this,
-    duration: KMotion.orbit,
+    duration: KMotion.idleDraw + KMotion.idleFade,
   )..repeat();
+
+  /// Fraction of [_ensoCycle]'s lap spent drawing the ring on, before it
+  /// starts fading back out.
+  static final _idleDrawFraction = KMotion.idleDraw.inMilliseconds /
+      (KMotion.idleDraw + KMotion.idleFade).inMilliseconds;
 
   /// One-shot: plays once the hold completes, morphing the K mark into the
   /// "KODAMA" wordmark before the screen actually unlocks.
@@ -80,13 +96,13 @@ class _LockScreenState extends State<LockScreen>
   );
 
   bool _wasHolding = false;
-  double _frozenOrbitAngle = 0;
+  double _frozenCycleT = 0;
   double _holdProgress = 0;
 
   @override
   void dispose() {
     _breath.dispose();
-    _orbit.dispose();
+    _ensoCycle.dispose();
     _wordmark.dispose();
     super.dispose();
   }
@@ -117,19 +133,46 @@ class _LockScreenState extends State<LockScreen>
                 builder: (context, progress) {
                   final holding = progress > 0;
                   if (holding && !_wasHolding) {
-                    _frozenOrbitAngle = _orbit.value * 2 * math.pi;
+                    _frozenCycleT = _ensoCycle.value;
                   }
                   _wasHolding = holding;
 
                   return AnimatedBuilder(
-                    animation: Listenable.merge([_breath, _orbit, _wordmark]),
+                    animation: Listenable.merge(
+                      [_breath, _ensoCycle, _wordmark],
+                    ),
                     builder: (context, _) {
                       // Recomputed every tick (not just when the hold
-                      // progress changes) so the idle ring keeps rotating
-                      // via `_orbit` while nothing is being held.
-                      final orbitAngle = holding
-                          ? _frozenOrbitAngle
-                          : _orbit.value * 2 * math.pi;
+                      // progress changes) so the idle ring keeps drawing
+                      // and fading via `_ensoCycle` while nothing is being
+                      // held; holding pauses it mid-cycle instead of
+                      // letting it jump on release.
+                      final cycleT =
+                          holding ? _frozenCycleT : _ensoCycle.value;
+                      final drawLinear =
+                          (cycleT / _idleDrawFraction).clamp(0.0, 1.0);
+                      // A short tick spins for the first stretch of the
+                      // draw, then eases into a fully closed ring. The
+                      // existing fade phase still lingers on the closed
+                      // circle before dissolving.
+                      final spinT = (1 -
+                              (drawLinear / _idleSpinFraction).clamp(0.0, 1.0));
+                      final idleSpin = 2 *
+                          math.pi *
+                          1.5 *
+                          Curves.easeOutCubic.transform(spinT);
+                      final growT = ((drawLinear - _idleSpinFraction) /
+                              (1 - _idleSpinFraction))
+                          .clamp(0.0, 1.0);
+                      final idleSweep = _idleStartSweep +
+                          (1 - _idleStartSweep) *
+                              KMotion.idleDrawCurve.transform(growT);
+                      final idleFadeT = KMotion.idleFadeCurve.transform(
+                        ((cycleT - _idleDrawFraction) /
+                                (1 - _idleDrawFraction))
+                            .clamp(0.0, 1.0),
+                      );
+                      final idleStrokeFade = 1 - idleFadeT;
 
                       final idleRingOpacity = holding
                           ? (1 - (progress / _holdFadeThreshold).clamp(0.0, 1.0))
@@ -151,23 +194,27 @@ class _LockScreenState extends State<LockScreen>
                           alignment: Alignment.center,
                           fit: StackFit.expand,
                           children: [
-                            // Idle ring — orbits the K at a slow, constant
-                            // pace as an ambient invitation to press.
+                            // Idle ring — starts as a short rotating tick,
+                            // then draws itself closed, lingers, and fades
+                            // before redrawing from nothing.
                             Opacity(
-                              opacity: idleRingOpacity * (1 - wordmarkT),
+                              opacity: idleRingOpacity *
+                                  idleStrokeFade *
+                                  (1 - wordmarkT),
                               child: CustomPaint(
                                 painter: EnsoPainter(
                                   color: KodamaColors.accent
                                       .withValues(alpha: 0.35),
-                                  sweep: 1,
-                                  gapWidth: 0.6,
-                                  gapRotation: orbitAngle,
+                                  sweep: idleSweep,
+                                  gapWidth: 0,
+                                  gapRotation: idleSpin,
                                   strokeWidth: 3,
                                 ),
                               ),
                             ),
                             // Progress ring — fills in as the hold
-                            // completes; crossfades in over the idle ring.
+                            // completes; crossfades in over the idle ring
+                            // and closes fully at the end of the hold.
                             Opacity(
                               opacity: holdRingOpacity * (1 - wordmarkT),
                               child: CustomPaint(
@@ -176,7 +223,7 @@ class _LockScreenState extends State<LockScreen>
                                     alpha: 0.4 + 0.6 * progress,
                                   ),
                                   sweep: progress,
-                                  gapWidth: 0.9 - 0.4 * progress,
+                                  gapWidth: 0,
                                   gapRotation: 0,
                                   strokeWidth: 3,
                                 ),
@@ -222,16 +269,24 @@ class _LockScreenState extends State<LockScreen>
               ),
             ),
             if (widget.presenceName != null && widget.presenceName!.isNotEmpty)
-              Align(
-                alignment: const Alignment(0, 0.42),
-                child: AnimatedBuilder(
-                  animation: _wordmark,
-                  builder: (context, _) => Opacity(
-                    opacity: _identityOpacity,
-                    child: _IdentityCluster(
-                      name: widget.presenceName!,
-                      house: widget.houseLabel,
-                      onTap: widget.onChangePresence,
+              Positioned(
+                left: 0,
+                right: 0,
+                // Fixed clearance from the safe-area edge rather than a
+                // fraction of screen height, so the identity cluster reads
+                // as its own zone — not an appendage of the hold circle —
+                // with consistent breathing room across device sizes.
+                bottom: 40,
+                child: Center(
+                  child: AnimatedBuilder(
+                    animation: _wordmark,
+                    builder: (context, _) => Opacity(
+                      opacity: _identityOpacity,
+                      child: _IdentityCluster(
+                        name: widget.presenceName!,
+                        house: widget.houseLabel,
+                        onTap: widget.onChangePresence,
+                      ),
                     ),
                   ),
                 ),
