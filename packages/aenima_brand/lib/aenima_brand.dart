@@ -10,6 +10,7 @@ library aenima_brand;
 
 // Theme entry point
 export 'src/theme/aenima_theme.dart';
+export 'src/theme/kodama_theme.dart';
 
 // Semantic tokens
 export 'src/tokens/aenima_colors.dart';
@@ -25,6 +26,7 @@ export 'src/context_ext.dart';
 export 'src/components/a_button.dart';
 export 'src/components/a_card.dart';
 export 'src/components/a_empty_state.dart';
+export 'src/components/a_likert_slider.dart';
 export 'src/components/a_markdown.dart';
 export 'src/components/a_pressable.dart';
 export 'src/components/a_skeleton.dart';

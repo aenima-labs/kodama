@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 
 import '../service/backend_profile_service.dart';
 import '../service/presence_service.dart';
+import '../ui/aenima_labs_switch.dart';
 
 const _healthCheckTimeout = Duration(seconds: 3);
 
@@ -44,22 +45,10 @@ class _PresenceChooserScreenState extends State<PresenceChooserScreen> {
   bool _peopleLoading = false;
   String? _peopleError;
 
-  bool _showAddHouse = false;
-
-  final _houseName = TextEditingController();
-  final _houseUrl = TextEditingController();
-
   @override
   void initState() {
     super.initState();
     _loadHouses();
-  }
-
-  @override
-  void dispose() {
-    _houseName.dispose();
-    _houseUrl.dispose();
-    super.dispose();
   }
 
   List<BackendProfile> _dedupe(List<BackendProfile> all) {
@@ -135,15 +124,14 @@ class _PresenceChooserScreenState extends State<PresenceChooserScreen> {
 
   Future<void> _selectHouse(BackendProfile house) async {
     if (_house?.id == house.id && _people.isNotEmpty) return;
-    final last = await _store.lastPresence(house.id);
-    if (!mounted) return;
     setState(() {
       _house = house;
-      _lastPresence = last;
       _people = [];
       _peopleError = null;
-      _showAddHouse = false;
     });
+    final last = await _store.lastPresence(house.id);
+    if (!mounted) return;
+    setState(() => _lastPresence = last);
     await _loadPeople(house);
   }
 
@@ -176,49 +164,6 @@ class _PresenceChooserScreenState extends State<PresenceChooserScreen> {
     final house = _house;
     if (house == null) return;
     widget.onSelected(BackendSelection(backend: house, profile: person));
-  }
-
-  Future<void> _addCustomHouse() async {
-    final name = _houseName.text.trim();
-    var url = _houseUrl.text.trim();
-    if (name.isEmpty || url.isEmpty) return;
-    if (url.endsWith('/')) url = url.substring(0, url.length - 1);
-    final profile = BackendProfile(
-      id: 'custom-${DateTime.now().microsecondsSinceEpoch}',
-      name: name,
-      baseUrl: url,
-    );
-    await _store.upsert(profile);
-    _houseName.clear();
-    _houseUrl.clear();
-    setState(() => _showAddHouse = false);
-    await _loadHouses();
-    if (!mounted) return;
-    await _selectHouse(profile);
-  }
-
-  Future<void> _removeCustom(BackendProfile house) async {
-    await _store.remove(house.id);
-    await _loadHouses();
-  }
-
-  InputDecoration _field(String label, {String? hint}) {
-    final parchment = KodamaColors.mark;
-    return InputDecoration(
-      labelText: label,
-      hintText: hint,
-      isDense: true,
-      filled: true,
-      fillColor: parchment.withValues(alpha: 0.06),
-      labelStyle: TextStyle(color: parchment.withValues(alpha: 0.55)),
-      hintStyle: TextStyle(color: parchment.withValues(alpha: 0.3)),
-      enabledBorder: OutlineInputBorder(
-        borderSide: BorderSide(color: parchment.withValues(alpha: 0.18)),
-      ),
-      focusedBorder: const OutlineInputBorder(
-        borderSide: BorderSide(color: KodamaColors.accent),
-      ),
-    );
   }
 
   @override
@@ -277,17 +222,8 @@ class _PresenceChooserScreenState extends State<PresenceChooserScreen> {
             else ...[
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  alignment: WrapAlignment.center,
-                  children: [
-                    for (final house in _houses) _houseChip(house),
-                    _otherChip(),
-                  ],
-                ),
+                child: _houseRow(),
               ),
-              if (_showAddHouse) _addHouseForm(),
               Expanded(child: _peoplePane()),
             ],
           ],
@@ -296,94 +232,57 @@ class _PresenceChooserScreenState extends State<PresenceChooserScreen> {
     );
   }
 
-  Widget _houseChip(BackendProfile house) {
-    final selected = _house?.id == house.id;
-    final enabled = _availability[house.id] ?? false;
-    final accent = KodamaColors.accent;
-    final mark = KodamaColors.mark;
+  Widget _houseRow() {
+    BackendProfile? here;
+    BackendProfile? dev;
+    BackendProfile? prod;
+    for (final house in _houses) {
+      switch (house.id) {
+        case gcpDevBackendId:
+          dev = house;
+        case gcpProdBackendId:
+          prod = house;
+        default:
+          here ??= house;
+      }
+    }
 
-    return GestureDetector(
-      onTap: enabled ? () => _selectHouse(house) : null,
-      onLongPress: house.builtin ? null : () => _removeCustom(house),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        decoration: BoxDecoration(
-          color: selected ? accent.withValues(alpha: 0.18) : Colors.transparent,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: selected
-                ? accent.withValues(alpha: 0.85)
-                : mark.withValues(alpha: enabled ? 0.28 : 0.12),
-          ),
+    final options = <HouseSwitchOption>[
+      if (here != null)
+        HouseSwitchOption(
+          id: here.id,
+          label: here.houseLabel,
+          enabled: _availability[here.id] ?? false,
         ),
-        child: Text(
-          house.houseLabel,
-          style: GoogleFonts.sourceSans3(
-            color: enabled
-                ? mark.withValues(alpha: selected ? 0.95 : 0.7)
-                : mark.withValues(alpha: 0.28),
-            fontSize: 14,
-            fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-            letterSpacing: 0.6,
-          ),
+      if (dev != null)
+        HouseSwitchOption(
+          id: dev.id,
+          label: 'Dev',
+          enabled: _availability[dev.id] ?? false,
+          labs: true,
         ),
-      ),
-    );
-  }
+      if (prod != null)
+        HouseSwitchOption(
+          id: prod.id,
+          label: 'Prod',
+          enabled: _availability[prod.id] ?? false,
+          labs: true,
+        ),
+    ];
+    if (options.isEmpty) return const SizedBox.shrink();
 
-  Widget _otherChip() {
-    final mark = KodamaColors.mark;
-    return GestureDetector(
-      onTap: () => setState(() => _showAddHouse = !_showAddHouse),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: mark.withValues(alpha: _showAddHouse ? 0.5 : 0.18),
-          ),
-        ),
-        child: Text(
-          _showAddHouse ? 'Close' : 'Other',
-          style: GoogleFonts.sourceSans3(
-            color: mark.withValues(alpha: 0.5),
-            fontSize: 14,
-            letterSpacing: 0.6,
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _addHouseForm() {
-    final mark = KodamaColors.mark;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 4, 24, 12),
-      child: Column(
-        children: [
-          TextField(
-            controller: _houseName,
-            style: TextStyle(color: mark),
-            decoration: _field('Name', hint: 'Staging'),
-          ),
-          const SizedBox(height: 8),
-          TextField(
-            controller: _houseUrl,
-            style: TextStyle(color: mark),
-            keyboardType: TextInputType.url,
-            decoration: _field('URL', hint: 'https://staging.api.kodama.house'),
-          ),
-          const SizedBox(height: 10),
-          TextButton(
-            onPressed: _addCustomHouse,
-            child: Text(
-              'Add house',
-              style: GoogleFonts.sourceSans3(color: KodamaColors.accent),
-            ),
-          ),
-        ],
+    return Center(
+      child: HouseSwitch(
+        options: options,
+        selectedId: _house?.id,
+        onSelect: (id) {
+          for (final house in _houses) {
+            if (house.id == id) {
+              _selectHouse(house);
+              return;
+            }
+          }
+        },
       ),
     );
   }

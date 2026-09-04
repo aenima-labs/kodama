@@ -14,15 +14,21 @@ import 'service/backend_profile_service.dart';
 import 'service/model_settings_service.dart';
 import 'service/session_token_store.dart';
 import 'service/web_runtime.dart';
+import 'ui/global_session_overlay.dart';
 
-final _rootNavigatorKey = GlobalKey<NavigatorState>();
+/// The root navigator, exposed so widgets outside the routed subtree (e.g.
+/// [GlobalSessionOverlay], which wraps the whole [Router] via
+/// `MaterialApp.router`'s `builder` and therefore sits above it) can still
+/// push/pop routes imperatively.
+final rootNavigatorKey = GlobalKey<NavigatorState>();
 
 GoRouter createDonorRouter({
   required ProviderContainer container,
   Listenable? refreshListenable,
 }) {
   return GoRouter(
-    navigatorKey: _rootNavigatorKey,
+    navigatorKey: rootNavigatorKey,
+    observers: [popupRouteObserver],
     initialLocation: '/',
     refreshListenable: refreshListenable,
     redirect: (context, state) {
@@ -139,6 +145,7 @@ class _KodamaDonorAppState extends ConsumerState<KodamaDonorApp> {
       darkTheme: AenimaTheme.dark,
       themeMode: ThemeMode.dark,
       routerConfig: _router!,
+      builder: (context, child) => GlobalSessionOverlay(child: child ?? const SizedBox.shrink()),
     );
   }
 }

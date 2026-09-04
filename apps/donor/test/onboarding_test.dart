@@ -2,11 +2,13 @@ import 'dart:convert';
 
 import 'package:aenima_brand/aenima_brand.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import 'package:kodama_donor/screen/onboarding/ask_form_screen.dart';
+import 'package:kodama_donor/screen/onboarding/onboarding_hub_screen.dart';
 import 'package:kodama_donor/screen/onboarding/onboarding_status_screen.dart';
 import 'package:kodama_donor/screen/onboarding/questionnaire_form_screen.dart';
 import 'package:kodama_donor/service/onboarding_service.dart';
@@ -96,9 +98,11 @@ OnboardingService _service(http.Client client) => OnboardingService(
       httpClient: client,
     );
 
-Widget _wrap(Widget child) => MaterialApp(
-      theme: AenimaTheme.dark,
-      home: child,
+Widget _wrap(Widget child) => ProviderScope(
+      child: MaterialApp(
+        theme: AenimaTheme.dark,
+        home: child,
+      ),
     );
 
 void main() {
@@ -172,9 +176,11 @@ void main() {
       await tester.pump();
 
       expect(find.text('I enjoy being around other people.'), findsOneWidget);
-      await tester.tap(find.text('3'));
-      await tester.pump();
-      await tester.pump();
+      // The Likert row is now a slider (ALikertSlider) rather than 5 tap
+      // targets; tapping its center snaps the thumb to the middle division
+      // of a 1..5 scale, i.e. value 3.
+      await tester.tap(find.byType(Slider));
+      await tester.pumpAndSettle();
 
       expect(posted, {
         'bank': 'instrument',
@@ -242,12 +248,59 @@ void main() {
       expect(find.text('What should we call you? *'), findsOneWidget);
       await tester.enterText(find.byType(TextField).first, 'Anton');
       await tester.tap(find.text('Save'));
-      await tester.pump();
-      await tester.pump();
+      await tester.pumpAndSettle();
 
       expect(posted, {
         'facts': {'preferred_name': 'Anton'},
       });
+    });
+  });
+
+  group('OnboardingHubScreen', () {
+    http.Client statusAndFormClient() => MockClient((request) async {
+          if (request.url.path.endsWith('/onboarding')) {
+            return http.Response(jsonEncode(_statusFixture), 200);
+          }
+          if (request.url.path.endsWith('/onboarding/form')) {
+            return http.Response(jsonEncode(_formFixture), 200);
+          }
+          return http.Response('unexpected ${request.method} ${request.url}', 404);
+        });
+
+    testWidgets('defaults to the active questionnaire tab, not Overview', (tester) async {
+      await tester.pumpWidget(_wrap(
+        OnboardingHubScreen(service: _service(statusAndFormClient())),
+      ));
+      await tester.pumpAndSettle();
+
+      // The fixture's active node (`hexaco_form`) is a form, so the hub
+      // should land straight on the Questionnaire tab and its first
+      // question rather than the Overview task list.
+      expect(find.text('I enjoy being around other people.'), findsOneWidget);
+      expect(find.text('Self-portrait sessions'), findsNothing);
+
+      // Overview and Questionnaire tabs are relevant; there's no active
+      // ask right now, so that corner button stays hidden.
+      expect(find.byTooltip('Overview'), findsOneWidget);
+      expect(find.byTooltip('Questionnaire'), findsOneWidget);
+      expect(find.byTooltip('Ask'), findsNothing);
+    });
+
+    testWidgets('tapping the Overview corner button switches tabs in place', (tester) async {
+      await tester.pumpWidget(_wrap(
+        OnboardingHubScreen(service: _service(statusAndFormClient())),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('I enjoy being around other people.'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Overview'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Self-portrait sessions'), findsOneWidget);
+      expect(find.text('Session 1 · traits'), findsOneWidget);
+      // No navigation stack was pushed — leaving the hub's own close (×)
+      // as the only way back to the conversation screen.
+      expect(find.byTooltip('Close'), findsOneWidget);
     });
   });
 }

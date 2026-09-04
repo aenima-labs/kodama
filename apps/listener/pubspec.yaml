@@ -63,8 +63,8 @@ dev_dependencies:
   flutter_launcher_icons: ^0.14.3
 
 # flutter_launcher_icons config — generates Android/iOS launcher icons from
-# the plain Kodama K/Æ mark (no DONOR label — that's the donor app only),
-# on its native forest-deep background.
+# the plain Kodama K/Æ mark (no "D" superscript — that's the donor app
+# only), on its native forest-deep background.
 flutter_launcher_icons:
   android: true
   ios: true

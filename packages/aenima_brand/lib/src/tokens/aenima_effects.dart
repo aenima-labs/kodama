@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../primitives/brand_palette.dart';
+import 'kodama_colors.dart';
 
 /// Elevation and shadow tokens for the Aenima Labs design system.
 ///
@@ -137,6 +138,26 @@ class AenimaEffects extends ThemeExtension<AenimaEffects> {
           ),
         ],
       );
+
+  /// Kodama forest/parchment register — same elevation shadows as
+  /// [AenimaEffects.dark] (both are dark surfaces), but the accent glow
+  /// uses Kodama's ochre instead of Aenima's sage. See `KodamaTheme.dark`.
+  factory AenimaEffects.kodama() {
+    final base = AenimaEffects.dark();
+    return AenimaEffects(
+      elevation2: base.elevation2,
+      elevation4: base.elevation4,
+      elevation8: base.elevation8,
+      elevation16: base.elevation16,
+      accentGlow: [
+        BoxShadow(
+          color: KodamaColors.accent.withValues(alpha: 0.45),
+          blurRadius: 16,
+          offset: const Offset(0, 4),
+        ),
+      ],
+    );
+  }
 
   // ---- ThemeExtension API --------------------------------------------------
 

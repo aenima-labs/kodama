@@ -605,7 +605,11 @@ func rmsInt16(samples []int16) float64 {
 // Topics "listen" and "ptt" gate button-driven capture when the client has
 // switched listen.mode to manual. In auto mode, start/end are ignored so
 // older clients that still send dead PTT while using VAD keep working.
-func NewAgentCallback(audioCh chan<- audio.Utterance, textCh chan<- string, cfg VADConfig, controlCh chan<- bool) (*lksdk.RoomCallback, *AudioSession) {
+//
+// focusCh, if non-nil, receives ClientFocus updates from topic
+// "questionnaire" — the donor's self-portrait form telling the agent which
+// item (if any) is currently on screen.
+func NewAgentCallback(audioCh chan<- audio.Utterance, textCh chan<- string, cfg VADConfig, controlCh chan<- bool, focusCh chan<- ClientFocus) (*lksdk.RoomCallback, *AudioSession) {
 	cb := lksdk.NewRoomCallback()
 	as := newAudioSession(audioCh, cfg)
 
@@ -650,6 +654,10 @@ func NewAgentCallback(audioCh chan<- audio.Utterance, textCh chan<- string, cfg 
 		}
 		if ctrl := ParseListenControl(udp.Topic, udp.Payload); ctrl != ListenControlNone {
 			applyListenControl(as, ctrl)
+			return
+		}
+		if focus, ok := ParseQuestionnaireFocus(udp.Topic, udp.Payload); ok {
+			sendClientFocus(focusCh, focus)
 			return
 		}
 		switch udp.Topic {

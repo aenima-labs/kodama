@@ -1,7 +1,12 @@
 import 'package:aenima_brand/aenima_brand.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../service/onboarding_labels.dart';
+import '../../service/onboarding_screen_tracker.dart';
 import '../../service/onboarding_service.dart';
+import '../../ui/kodama_onboarding_scaffold.dart';
+import '../../ui/listen_button.dart';
 import 'ask_form_screen.dart';
 import 'questionnaire_form_screen.dart';
 
@@ -9,30 +14,68 @@ import 'questionnaire_form_screen.dart';
 ///
 /// Consumes GET /v1/presences/{slug}/onboarding. Live `onboarding.progress`
 /// messages, when supplied, highlight the current node without a refetch.
-class OnboardingStatusScreen extends StatefulWidget {
+class OnboardingStatusScreen extends ConsumerStatefulWidget {
   final OnboardingService service;
   final OnboardingProgress? liveProgress;
+
+  /// Called every time a fresh [OnboardingStatus] is loaded (initial fetch,
+  /// manual refresh, or after a skip), so a host like `OnboardingHubScreen`
+  /// can track `nodeId`/tasks (e.g. to pick a default tab) without a second
+  /// fetch of its own.
+  final ValueChanged<OnboardingStatus>? onStatusLoaded;
+
+  /// When set, tapping a form task calls this instead of pushing
+  /// [QuestionnaireFormScreen] as a new route — used by `OnboardingHubScreen`
+  /// to switch its own "questionnaire" tab in place.
+  final void Function(OnboardingTask task)? onOpenForm;
+
+  /// When set, tapping the current ask task calls this instead of pushing
+  /// [AskFormScreen] as a new route — used by `OnboardingHubScreen` to
+  /// switch its own "ask" tab in place.
+  final VoidCallback? onOpenAsk;
 
   const OnboardingStatusScreen({
     super.key,
     required this.service,
     this.liveProgress,
+    this.onStatusLoaded,
+    this.onOpenForm,
+    this.onOpenAsk,
   });
 
   @override
-  State<OnboardingStatusScreen> createState() => _OnboardingStatusScreenState();
+  ConsumerState<OnboardingStatusScreen> createState() => _OnboardingStatusScreenState();
 }
 
-class _OnboardingStatusScreenState extends State<OnboardingStatusScreen> {
+class _OnboardingStatusScreenState extends ConsumerState<OnboardingStatusScreen> {
   OnboardingStatus? _status;
   bool _loading = true;
   String? _error;
   String? _skippingId;
 
+  // Captured up front rather than looked up again in dispose(): `ref.read`
+  // asserts the widget is still mounted, which it no longer is by the time
+  // dispose() runs.
+  late final _openCount = ref.read(onboardingScreenOpenCountProvider.notifier);
+
   @override
   void initState() {
     super.initState();
+    // Suppresses GlobalSessionOverlay's progress pill while this screen (or
+    // one pushed on top of it) is open — the tile list already says it.
+    // Deferred: providers can't be modified mid-build, and initState runs
+    // during this screen's very first build.
+    Future.microtask(_openCount.increment);
     _refresh();
+  }
+
+  @override
+  void dispose() {
+    // Deferred for the same reason the increment is: Riverpod disallows
+    // modifying providers synchronously during a widget-tree teardown pass,
+    // which dispose() always runs inside of.
+    Future.microtask(_openCount.decrement);
+    super.dispose();
   }
 
   Future<void> _refresh() async {
@@ -47,6 +90,7 @@ class _OnboardingStatusScreenState extends State<OnboardingStatusScreen> {
         _status = status;
         _loading = false;
       });
+      widget.onStatusLoaded?.call(status);
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -65,6 +109,7 @@ class _OnboardingStatusScreenState extends State<OnboardingStatusScreen> {
         _status = status;
         _skippingId = null;
       });
+      widget.onStatusLoaded?.call(status);
     } catch (e) {
       if (!mounted) return;
       setState(() => _skippingId = null);
@@ -75,6 +120,10 @@ class _OnboardingStatusScreenState extends State<OnboardingStatusScreen> {
   }
 
   Future<void> _openAsk() async {
+    if (widget.onOpenAsk != null) {
+      widget.onOpenAsk!();
+      return;
+    }
     await Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => AskFormScreen(service: widget.service),
     ));
@@ -82,6 +131,10 @@ class _OnboardingStatusScreenState extends State<OnboardingStatusScreen> {
   }
 
   Future<void> _openForm(OnboardingTask task) async {
+    if (widget.onOpenForm != null) {
+      widget.onOpenForm!(task);
+      return;
+    }
     await Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => QuestionnaireFormScreen(
         service: widget.service,
@@ -93,24 +146,17 @@ class _OnboardingStatusScreenState extends State<OnboardingStatusScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.aColors;
-    return Scaffold(
-      backgroundColor: colors.background,
-      appBar: AppBar(
-        title: const Text('Self-portrait'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            tooltip: 'Refresh',
-            onPressed: _loading ? null : _refresh,
-          ),
-        ],
-      ),
-      body: _buildBody(colors),
+    return KodamaOnboardingScaffold(
+      title: 'Self-portrait',
+      // A nested Builder so `context.aColors`/`Theme.of(context)` inside
+      // `_buildBody` resolve against KodamaTheme.dark (installed by
+      // KodamaOnboardingScaffold around its `body` slot), not whatever
+      // theme is ambient above this widget.
+      body: Builder(builder: (context) => _buildBody(context, context.aColors)),
     );
   }
 
-  Widget _buildBody(AenimaColors colors) {
+  Widget _buildBody(BuildContext context, AenimaColors colors) {
     if (_loading && _status == null) {
       return const ALoadingView(label: 'Loading…');
     }
@@ -139,7 +185,12 @@ class _OnboardingStatusScreenState extends State<OnboardingStatusScreen> {
     }
 
     return ListView(
-      padding: const EdgeInsets.all(ASpacing.lg),
+      padding: const EdgeInsets.fromLTRB(
+        ASpacing.lg,
+        ASpacing.lg,
+        ASpacing.lg,
+        ListenButton.overlayClearance,
+      ),
       children: [
         if (live != null && !live.complete)
           Padding(
@@ -157,7 +208,7 @@ class _OnboardingStatusScreenState extends State<OnboardingStatusScreen> {
           Padding(
             padding: const EdgeInsets.only(top: ASpacing.md, bottom: ASpacing.sm),
             child: Text(
-              _sectionTitle(entry.key),
+              friendlySectionTitle(entry.key),
               style: Theme.of(context).textTheme.titleMedium,
             ),
           ),
@@ -179,13 +230,6 @@ class _OnboardingStatusScreenState extends State<OnboardingStatusScreen> {
       ],
     );
   }
-
-  String _sectionTitle(String id) => switch (id) {
-        'introduction' => 'Introduction',
-        'questionnaire' => 'Self-portrait sessions',
-        'interview' => 'Life conversations',
-        _ => id,
-      };
 }
 
 class _TaskTile extends StatelessWidget {
@@ -224,7 +268,7 @@ class _TaskTile extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(task.isForm ? _formTitle(task.ref) : task.id.replaceAll('_', ' '),
+                    Text(task.isForm ? friendlyFormTitle(task.ref) : task.id.replaceAll('_', ' '),
                         style: TextStyle(color: colors.textPrimary)),
                     const SizedBox(height: 2),
                     Text(
@@ -250,16 +294,6 @@ class _TaskTile extends StatelessWidget {
       ),
     );
   }
-
-  String _formTitle(String ref) => switch (ref) {
-        'hexaco-pi-r' => 'Session 1 · traits',
-        'pvq-rr' => 'Session 2 · values',
-        'mfq-30' => 'Session 2 · more questions',
-        'crt-2' => 'Session 3 · thinking puzzles',
-        'nfc-18' => 'Session 3 · how you think',
-        'ecr-r' => 'Session 3 · close others',
-        _ => ref,
-      };
 
   IconData _iconFor(String state) => switch (state) {
         'done' => Icons.check_circle,

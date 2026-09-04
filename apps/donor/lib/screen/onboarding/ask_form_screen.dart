@@ -1,35 +1,57 @@
 import 'package:aenima_brand/aenima_brand.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../service/onboarding_labels.dart';
+import '../../service/onboarding_screen_tracker.dart';
 import '../../service/onboarding_service.dart';
+import '../../ui/kodama_onboarding_scaffold.dart';
+import '../../ui/listen_button.dart';
 
 /// Native form for onboarding `ask` nodes (preferred name, pronouns,
 /// safety contact). Submits the whole field set in one POST so optional
 /// values land before the engine auto-advances.
-class AskFormScreen extends StatefulWidget {
+class AskFormScreen extends ConsumerStatefulWidget {
   final OnboardingService service;
 
-  const AskFormScreen({super.key, required this.service});
+  /// When set, called instead of `Navigator.pop(true)` after a successful
+  /// save — used by `OnboardingHubScreen` to switch back to the Overview
+  /// tab in place rather than popping the whole self-portrait flow.
+  final VoidCallback? onComplete;
+
+  const AskFormScreen({super.key, required this.service, this.onComplete});
 
   @override
-  State<AskFormScreen> createState() => _AskFormScreenState();
+  ConsumerState<AskFormScreen> createState() => _AskFormScreenState();
 }
 
-class _AskFormScreenState extends State<AskFormScreen> {
+class _AskFormScreenState extends ConsumerState<AskFormScreen> {
   OnboardingAsk? _ask;
   bool _loading = true;
   bool _submitting = false;
   String? _error;
   final Map<String, TextEditingController> _controllers = {};
 
+  // Captured up front rather than looked up again in dispose(): `ref.read`
+  // asserts the widget is still mounted, which it no longer is by the time
+  // dispose() runs.
+  late final _openCount = ref.read(onboardingScreenOpenCountProvider.notifier);
+
   @override
   void initState() {
     super.initState();
+    // Deferred: providers can't be modified mid-build, and initState runs
+    // during this screen's very first build.
+    Future.microtask(_openCount.increment);
     _load();
   }
 
   @override
   void dispose() {
+    // Deferred for the same reason the increment is: Riverpod disallows
+    // modifying providers synchronously during a widget-tree teardown pass,
+    // which dispose() always runs inside of.
+    Future.microtask(_openCount.decrement);
     for (final c in _controllers.values) {
       c.dispose();
     }
@@ -82,7 +104,11 @@ class _AskFormScreenState extends State<AskFormScreen> {
     try {
       await widget.service.submitFacts(facts);
       if (!mounted) return;
-      Navigator.of(context).pop(true);
+      if (widget.onComplete != null) {
+        widget.onComplete!();
+      } else {
+        Navigator.of(context).pop(true);
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() => _submitting = false);
@@ -94,68 +120,72 @@ class _AskFormScreenState extends State<AskFormScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.aColors;
     final ask = _ask;
-    return Scaffold(
-      backgroundColor: colors.background,
-      appBar: AppBar(
-        title: Text(ask == null
-            ? 'A few details'
-            : ask.nodeId.replaceAll('_', ' ')),
-      ),
-      body: _loading
-          ? const ALoadingView(label: 'Loading…')
-          : _error != null
-              ? AEmptyState(
-                  icon: Icons.error_outline,
-                  message: _error!,
-                  isError: true,
-                  actionLabel: 'Retry',
-                  onAction: _load,
-                )
-              : ask == null
-                  ? const AEmptyState(
-                      icon: Icons.check_circle_outline,
-                      message: 'Nothing to fill in right now.',
-                    )
-                  : _formBody(colors, ask),
+    return KodamaOnboardingScaffold(
+      title: ask != null ? friendlyAskTitle(ask.nodeId) : 'A few details',
+      body: Builder(builder: _body),
     );
   }
 
+  Widget _body(BuildContext context) {
+    final colors = context.aColors;
+    final ask = _ask;
+    if (_loading) return const ALoadingView(label: 'Loading…');
+    if (_error != null) {
+      return AEmptyState(
+        icon: Icons.error_outline,
+        message: _error!,
+        isError: true,
+        actionLabel: 'Retry',
+        onAction: _load,
+      );
+    }
+    if (ask == null) {
+      return const AEmptyState(
+        icon: Icons.check_circle_outline,
+        message: 'Nothing to fill in right now.',
+      );
+    }
+    return _formBody(colors, ask);
+  }
+
   Widget _formBody(AenimaColors colors, OnboardingAsk ask) {
-    return SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.all(ASpacing.xl),
-        children: [
-          if (ask.goal.trim().isNotEmpty) ...[
-            Text(ask.goal.trim(), style: TextStyle(color: colors.textSecondary)),
-            const SizedBox(height: ASpacing.lg),
-          ],
-          for (final field in ask.fields) ...[
-            Text(
-              field.required
-                  ? '${field.label.isEmpty ? field.key : field.label} *'
-                  : (field.label.isEmpty ? field.key : field.label),
-              style: TextStyle(color: colors.textPrimary),
-            ),
-            const SizedBox(height: ASpacing.sm),
-            TextField(
-              controller: _controllers[field.key],
-              enabled: !_submitting,
-              textInputAction: TextInputAction.next,
-              decoration: InputDecoration(
-                hintText: field.required ? 'Required' : 'Optional',
-              ),
-            ),
-            const SizedBox(height: ASpacing.lg),
-          ],
-          AButton(
-            label: 'Save',
-            loading: _submitting,
-            onPressed: _submitting ? null : _submit,
-          ),
-        ],
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(
+        ASpacing.xl,
+        ASpacing.md,
+        ASpacing.xl,
+        ListenButton.overlayClearance,
       ),
+      children: [
+        if (ask.goal.trim().isNotEmpty) ...[
+          Text(ask.goal.trim(), style: TextStyle(color: colors.textSecondary)),
+          const SizedBox(height: ASpacing.lg),
+        ],
+        for (final field in ask.fields) ...[
+          Text(
+            field.required
+                ? '${field.label.isEmpty ? field.key : field.label} *'
+                : (field.label.isEmpty ? field.key : field.label),
+            style: TextStyle(color: colors.textPrimary),
+          ),
+          const SizedBox(height: ASpacing.sm),
+          TextField(
+            controller: _controllers[field.key],
+            enabled: !_submitting,
+            textInputAction: TextInputAction.next,
+            decoration: InputDecoration(
+              hintText: field.required ? 'Required' : 'Optional',
+            ),
+          ),
+          const SizedBox(height: ASpacing.lg),
+        ],
+        AButton(
+          label: 'Save',
+          loading: _submitting,
+          onPressed: _submitting ? null : _submit,
+        ),
+      ],
     );
   }
 }

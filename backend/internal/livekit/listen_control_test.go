@@ -36,7 +36,7 @@ func TestParseListenControl(t *testing.T) {
 
 func TestNewAgentCallback_ListenControlArmFlush(t *testing.T) {
 	audioCh := make(chan audio.Utterance, 1)
-	cb, as := NewAgentCallback(audioCh, nil, DefaultVADConfig(), nil)
+	cb, as := NewAgentCallback(audioCh, nil, DefaultVADConfig(), nil, nil)
 	if as == nil {
 		t.Skip("opus decoder unavailable in this environment")
 	}
