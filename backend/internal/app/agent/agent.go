@@ -246,7 +246,8 @@ func startVoiceSession(
 	audioCh := make(chan audio.Utterance, 16)
 	textCh := make(chan string, 8)
 	controlCh := make(chan bool, 4)
-	cb, as := kodamalivekit.NewAgentCallback(audioCh, textCh, sessionVadCfg, controlCh)
+	focusCh := make(chan kodamalivekit.ClientFocus, 4)
+	cb, as := kodamalivekit.NewAgentCallback(audioCh, textCh, sessionVadCfg, controlCh, focusCh)
 	origOnDisconnected := cb.OnDisconnected
 	cb.OnDisconnected = func() {
 		if origOnDisconnected != nil {
@@ -308,6 +309,7 @@ func startVoiceSession(
 			AudioMute:         audioMute,
 			PresenceSlug:      payload.PresenceSlug,
 			ControlCh:         controlCh,
+			FocusCh:           focusCh,
 			Sessions:          handler.Sessions(),
 		},
 	)

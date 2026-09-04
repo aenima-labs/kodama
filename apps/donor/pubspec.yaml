@@ -75,7 +75,7 @@ dev_dependencies:
   #   dart run flutter_native_splash:create
   flutter_native_splash: ^2.4.6
 
-  # Regenerates the Android/iOS launcher icons from the Kodama K/Æ/DONOR
+  # Regenerates the Android/iOS/web launcher icons from the Kodama K/Æ/D
   # mark (icon/app_icon*.png, rendered by `uv run inv brand.marks` — not an
   # `assets/` asset, so it isn't bundled into the app binary).
   # Regenerate with:
@@ -89,9 +89,12 @@ flutter_native_splash:
   color_dark: "#1F2418"
   fullscreen: true
 
-# flutter_launcher_icons config — generates Android/iOS launcher icons from
-# the Kodama K/Æ mark labelled "DONOR" (to distinguish this app from the
-# listener app on a home screen), on its native forest-deep background.
+# flutter_launcher_icons config — generates Android/iOS/web launcher icons
+# from the Kodama K/Æ mark with a "D" superscript at the K's upper-right (to
+# distinguish this app from the listener app on a home screen), on its
+# native forest-deep background. The web maskable icons aren't safe-zone
+# padded by this tool, so `uv run inv brand.marks` overwrites
+# web/icons/Icon-maskable-*.png directly afterwards — see that task.
 flutter_launcher_icons:
   android: true
   ios: true
@@ -100,6 +103,11 @@ flutter_launcher_icons:
   min_sdk_android: 21
   adaptive_icon_background: "#1F2418"
   adaptive_icon_foreground: "icon/app_icon_foreground.png"
+  web:
+    generate: true
+    image_path: "icon/app_icon.png"
+    background_color: "#1F2418"
+    theme_color: "#1F2418"
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec

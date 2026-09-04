@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../primitives/brand_palette.dart';
+import 'kodama_colors.dart';
 
 /// Semantic color tokens for the Aenima Labs design system.
 ///
@@ -144,6 +145,39 @@ class AenimaColors extends ThemeExtension<AenimaColors> {
         elevation2: BrandPalette.onLight06,
         elevation4: BrandPalette.onLight12,
         elevation8: BrandPalette.onLight24,
+      );
+
+  /// Kodama forest/parchment register (see [KodamaColors]), packaged as a
+  /// full [AenimaColors] set so every semantic-token-driven component
+  /// (`AButton`, `ACard`, `AEmptyState`, form fields, …) picks up the
+  /// donor app's Kodama identity automatically when this is installed as
+  /// the active [ThemeExtension] — see `KodamaTheme.dark`.
+  factory AenimaColors.kodama() => AenimaColors(
+        background: KodamaColors.background,
+        surface: Color.alphaBlend(
+          KodamaColors.mark.withValues(alpha: 0.08),
+          KodamaColors.background,
+        ),
+        surfaceVariant: Color.alphaBlend(
+          KodamaColors.mark.withValues(alpha: 0.14),
+          KodamaColors.background,
+        ),
+        accent: KodamaColors.accent,
+        accentMuted: KodamaColors.accent.withValues(alpha: 0.55),
+        highlight: KodamaColors.brand,
+        textPrimary: KodamaColors.mark,
+        textSecondary: KodamaColors.mark.withValues(alpha: 0.65),
+        textTertiary: KodamaColors.mark.withValues(alpha: 0.40),
+        textInverse: KodamaColors.background,
+        textOnAccent: KodamaColors.mark,
+        separator: KodamaColors.mark.withValues(alpha: 0.14),
+        overlay: KodamaColors.background.withValues(alpha: 0.65),
+        error: KodamaColors.error,
+        success: BrandPalette.success,
+        warning: BrandPalette.warning,
+        elevation2: KodamaColors.mark.withValues(alpha: 0.06),
+        elevation4: KodamaColors.mark.withValues(alpha: 0.12),
+        elevation8: KodamaColors.mark.withValues(alpha: 0.22),
       );
 
   // ---- ThemeExtension API --------------------------------------------------

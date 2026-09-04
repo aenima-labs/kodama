@@ -111,8 +111,12 @@ func (o onboardingContribution) Render(ctx context.Context, req promptctx.Reques
 	}
 	if !ok {
 		// Onboarding has run to completion for this presence — nothing to
-		// inject; the interviewer prompt's ordinary open-ended behaviour
-		// takes over entirely.
+		// inject from the engine itself, but the donor may still be
+		// re-opening a completed self-portrait session to edit an answer,
+		// so the client-focus signal (if any) is still worth surfacing.
+		if req.ClientFocusActive {
+			return tools.TruncateExcerpt(clientFocusLine(req), budget), nil
+		}
 		return "", nil
 	}
 
@@ -125,6 +129,9 @@ func (o onboardingContribution) Render(ctx context.Context, req promptctx.Reques
 	already := req.DeliveredNodeID != "" && req.DeliveredNodeID == fr.Top.ID
 	var b strings.Builder
 	b.WriteString("ONBOARDING STATE (never read this aloud, never say \"onboarding\" or \"section\" out loud — use this only to decide what to bring up next):\n")
+	if req.ClientFocusActive {
+		b.WriteString(clientFocusLine(req))
+	}
 	fmt.Fprintf(&b, "- node_id: %s\n", fr.Top.ID)
 	if already {
 		b.WriteString(onboardingAlreadyCoveredInstruction(fr.Top))
@@ -155,6 +162,23 @@ func (o onboardingContribution) Render(ctx context.Context, req promptctx.Reques
 	}
 
 	return tools.TruncateExcerpt(b.String(), budget), nil
+}
+
+// clientFocusLine renders the client-reported "the donor is looking at this
+// exact question right now" signal (see ClientFocusActive/ClientFocusText,
+// sourced from the Flutter self-portrait form via the "questionnaire"
+// data-channel topic — backend/internal/livekit.ClientFocus). Placed first
+// in the ONBOARDING STATE block: while this is active, the on-screen slider
+// — not the voice turn — is the primary way the donor answers, so the
+// model's job shifts from "pursue this step's goal" to "don't compete with
+// it," even though the rest of the block (node_id, tool-call shape) is
+// still rendered underneath in case the donor does bring it up by voice.
+func clientFocusLine(req promptctx.Request) string {
+	return fmt.Sprintf(
+		"- The donor is currently looking at this exact question on their screen (self-portrait form) and can answer it there directly, without talking to you: %q. "+
+			"Do not proactively start a new topic, and do not re-ask this question yourself. If the donor speaks to you, you're welcome to briefly help them think it through or reassure them you're here — just don't try to steer the conversation elsewhere while they're mid-form, and only call onboarding_answer yourself if they explicitly dictate a different answer than what they've selected on screen.\n",
+		strings.TrimSpace(req.ClientFocusText),
+	)
 }
 
 // onboardingAdvanceInstruction renders the tool call this node is

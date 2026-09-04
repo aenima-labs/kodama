@@ -6,8 +6,7 @@ import 'wiki/wiki_hub_screen.dart';
 import 'presence_chooser_screen.dart';
 import 'debug/debug_drawer.dart';
 import 'lock_screen.dart';
-import 'onboarding/onboarding_status_screen.dart';
-import 'onboarding/ask_form_screen.dart';
+import 'onboarding/onboarding_hub_screen.dart';
 import '../service/activity_log.dart';
 import '../service/wiki_service.dart';
 import '../service/presence_service.dart';
@@ -16,7 +15,6 @@ import '../service/listen_mode_service.dart';
 import '../service/presence_style_service.dart';
 import '../service/onboarding_service.dart';
 import '../ui/hold_gesture.dart';
-import '../ui/listen_button.dart';
 import '../ui/motion.dart';
 import '../ui/presence/presence_mood.dart';
 import '../ui/presence/presence_visual.dart';
@@ -97,6 +95,12 @@ class DonorSessionState {
   /// frame does not flash the chooser in front of a saved presence.
   final bool sessionReady;
 
+  /// True while the listen button (hosted in `GlobalSessionOverlay`, so it
+  /// can render above every route) is held/toggled on. Lives here rather
+  /// than as screen-local state so the overlay and `DonorScreen` (which
+  /// gates the presence visual's mood/amplitude on it) agree on one value.
+  final bool listenArmed;
+
   bool get hasPresence => activePresenceSlug.isNotEmpty;
 
   const DonorSessionState({
@@ -114,6 +118,7 @@ class DonorSessionState {
     this.onboardingProgress,
     this.selectedBackend,
     this.sessionReady = false,
+    this.listenArmed = false,
   });
 
   DonorSessionState copyWith({
@@ -131,6 +136,7 @@ class DonorSessionState {
     OnboardingProgress? onboardingProgress,
     BackendProfile? selectedBackend,
     bool? sessionReady,
+    bool? listenArmed,
   }) =>
       DonorSessionState(
         donorState: donorState ?? this.donorState,
@@ -147,6 +153,7 @@ class DonorSessionState {
         onboardingProgress: onboardingProgress ?? this.onboardingProgress,
         selectedBackend: selectedBackend ?? this.selectedBackend,
         sessionReady: sessionReady ?? this.sessionReady,
+        listenArmed: listenArmed ?? this.listenArmed,
       );
 }
 
@@ -628,6 +635,15 @@ class DonorNotifier extends Notifier<DonorSessionState> {
     if (_listenGateArmed) await sendListenStart();
   }
 
+  /// Records whether the listen button is currently held/toggled on.
+  /// Called by `GlobalSessionOverlay` (which owns the button) rather than
+  /// [sendListenStart]/[sendListenEnd] themselves, so tests and other
+  /// callers can drive the two independently.
+  void setListenArmed(bool armed) {
+    if (state.listenArmed == armed) return;
+    state = state.copyWith(listenArmed: armed);
+  }
+
   Future<void> sendListenStart() async {
     _listenGateArmed = true;
     try {
@@ -639,6 +655,49 @@ class DonorNotifier extends Notifier<DonorSessionState> {
       _log('Listen start.');
     } catch (e) {
       _log('Failed to publish listen start: $e');
+    }
+  }
+
+  /// Tells the backend which self-portrait questionnaire item (if any) is
+  /// currently on screen, so the live voice agent — which stays connected
+  /// underneath the self-portrait flow — doesn't compete with the donor's
+  /// own on-screen progress by proactively raising a new topic, and has
+  /// the right context if the donor does speak. See
+  /// `docs/api/datachannel.md`'s `questionnaire.focus` entry.
+  Future<void> publishQuestionnaireFocus({
+    required String ref,
+    required String itemId,
+    required String text,
+  }) async {
+    if (_room == null) return;
+    try {
+      await _room!.localParticipant?.publishData(
+        utf8.encode(jsonEncode({
+          'type': 'questionnaire.focus',
+          'ref': ref,
+          'item_id': itemId,
+          'text': text,
+        })),
+        reliable: true,
+        topic: 'questionnaire',
+      );
+    } catch (e) {
+      _log('Failed to publish questionnaire.focus: $e');
+    }
+  }
+
+  /// Sent when the donor leaves the self-portrait form (or it has nothing
+  /// left to show), so the agent resumes its normal proactive behavior.
+  Future<void> clearQuestionnaireFocus() async {
+    if (_room == null) return;
+    try {
+      await _room!.localParticipant?.publishData(
+        utf8.encode(jsonEncode({'type': 'questionnaire.clear'})),
+        reliable: true,
+        topic: 'questionnaire',
+      );
+    } catch (e) {
+      _log('Failed to publish questionnaire.clear: $e');
     }
   }
 
@@ -883,6 +942,20 @@ String formatOnboardingProgressLog(Map<String, dynamic> json) {
 final donorProvider =
     NotifierProvider<DonorNotifier, DonorSessionState>(DonorNotifier.new);
 
+/// Builds an [OnboardingService] for the active session, or null if there is
+/// no backend/presence to talk to yet. A top-level function (rather than a
+/// private method) so both `_DonorScreenState` and `GlobalSessionOverlay`
+/// (which needs one to open the self-portrait flow from its progress pill,
+/// without going through `DonorScreen`'s widget state) can build one.
+OnboardingService? buildOnboardingService(DonorSessionState sess, WidgetRef ref) {
+  if (sess.apiUrl == null || !sess.hasPresence) return null;
+  return OnboardingService(
+    baseUrl: sess.apiUrl!,
+    bearerToken: resolvedBearerToken(sess.selectedBackend, ref.read(sessionTokenProvider)),
+    presenceSlug: sess.activePresenceSlug,
+  );
+}
+
 // ---- Screen ---------------------------------------------------------------
 
 /// Maps the notifier's [DonorState] onto the wordless [SessionMood] grammar.
@@ -917,7 +990,6 @@ class DonorScreen extends ConsumerStatefulWidget {
 }
 
 class _DonorScreenState extends ConsumerState<DonorScreen> {
-  bool _listenArmed = false;
   AppLifecycleListener? _lifecycle;
   Timer? _interruptDebounce;
 
@@ -997,40 +1069,22 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
     ));
   }
 
-  OnboardingService? _onboardingService(DonorSessionState sess) {
-    if (sess.apiUrl == null || !sess.hasPresence) return null;
-    return OnboardingService(
-      baseUrl: sess.apiUrl!,
-      bearerToken: resolvedBearerToken(
-          sess.selectedBackend, ref.read(sessionTokenProvider)),
-      presenceSlug: sess.activePresenceSlug,
-    );
-  }
+  OnboardingService? _onboardingService(DonorSessionState sess) =>
+      buildOnboardingService(sess, ref);
 
-  /// Opens the self-portrait task list. Pushed as a route on top of the
-  /// current screen so a live LiveKit session (owned by [DonorNotifier])
-  /// stays connected underneath.
+  /// Opens the self-portrait flow. Pushed as a route on top of the current
+  /// screen so a live LiveKit session (owned by [DonorNotifier]) stays
+  /// connected underneath. Seeds the hub's initial tab from whatever step
+  /// is currently live, so tapping this icon lands the donor straight back
+  /// on it instead of always starting at the task list.
   Future<void> _openOnboarding(BuildContext context, DonorSessionState sess) async {
     final service = _onboardingService(sess);
     if (service == null) return;
     await Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => Consumer(
-        builder: (context, ref, _) {
-          final live = ref.watch(donorProvider).onboardingProgress;
-          return OnboardingStatusScreen(
-            service: service,
-            liveProgress: live,
-          );
-        },
+      builder: (_) => OnboardingHubScreen(
+        service: service,
+        initialProgress: sess.onboardingProgress,
       ),
-    ));
-  }
-
-  Future<void> _openAskForm(BuildContext context, DonorSessionState sess) async {
-    final service = _onboardingService(sess);
-    if (service == null) return;
-    await Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => AskFormScreen(service: service),
     ));
   }
 
@@ -1048,8 +1102,8 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
 
   Widget _cornerIcons(BuildContext context, DonorSessionState sess, {bool showLockOnly = false}) {
     // Both the lock screen and the session screen now sit on the Kodama
-    // forest-deep background, so this shared corner row uses Kodama tones
-    // rather than the Aenima theme's, on both call sites.
+    // forest-deep background, so this shared corner column uses Kodama
+    // tones rather than the Aenima theme's, on both call sites.
     final iconColor = KodamaColors.mark.withValues(alpha: 0.5);
     final buttons = <Widget>[];
 
@@ -1075,7 +1129,7 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
       onPressed: () => _openDebugDrawer(context, sess),
     ));
 
-    return Row(mainAxisSize: MainAxisSize.min, children: buttons);
+    return Column(mainAxisSize: MainAxisSize.min, children: buttons);
   }
 
   @override
@@ -1084,20 +1138,9 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
     final notifier = ref.read(donorProvider.notifier);
     final listenMode = ref.watch(listenModeProvider);
 
-    ref.listen<ListenMode>(listenModeProvider, (prev, next) {
-      notifier.publishListenMode(next);
-      if (!next.isManual && _listenArmed) {
-        setState(() => _listenArmed = false);
-      }
-    });
-    ref.listen<DonorState>(donorProvider.select((s) => s.donorState), (prev, next) {
-      if (next == DonorState.listening && prev != DonorState.listening) {
-        notifier.publishListenMode(ref.read(listenModeProvider));
-      }
-      if (next == DonorState.idle || next == DonorState.error) {
-        _listenArmed = false;
-      }
-    });
+    // Listen-mode publishing, and the armed/enabled state machine for the
+    // listen button itself, now live in GlobalSessionOverlay (which hosts
+    // the button so it can render above every route, not just this one).
 
     if (sess.donorState == DonorState.idle) {
       if (!sess.sessionReady) {
@@ -1125,11 +1168,11 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
     final mood = _moodFor(
       sess.donorState,
       listenMode: listenMode,
-      listenArmed: _listenArmed,
+      listenArmed: sess.listenArmed,
     );
     final presenceStyle = ref.watch(presenceStyleProvider);
     final gatedAmplitude =
-        listenMode.isManual && !_listenArmed ? 0.0 : sess.amplitude;
+        listenMode.isManual && !sess.listenArmed ? 0.0 : sess.amplitude;
     final showManualHost = sess.donorState == DonorState.error &&
         (sess.errorMessage?.contains('Could not find') ?? false);
 
@@ -1220,82 +1263,11 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
               right: 8,
               child: _cornerIcons(context, sess),
             ),
-            if (sess.onboardingProgress != null &&
-                sess.onboardingProgress!.isAsk &&
-                !sess.onboardingProgress!.complete)
-              Positioned(
-                top: 8,
-                left: 8,
-                right: 64,
-                child: _AskFillCard(
-                  progress: sess.onboardingProgress!,
-                  onTap: () => _openAskForm(context, sess),
-                ),
-              ),
-            if (listenMode.isManual &&
-                sess.donorState != DonorState.idle &&
-                sess.donorState != DonorState.discovering &&
-                sess.donorState != DonorState.connecting &&
-                sess.donorState != DonorState.error)
-              Positioned(
-                bottom: 28,
-                left: 0,
-                right: 0,
-                child: Center(
-                  child: ListenButton(
-                    mode: listenMode,
-                    armed: _listenArmed,
-                    enabled: sess.donorState == DonorState.listening ||
-                        sess.donorState == DonorState.speaking,
-                    onStart: () {
-                      setState(() => _listenArmed = true);
-                      notifier.sendListenStart();
-                    },
-                    onEnd: () {
-                      setState(() => _listenArmed = false);
-                      notifier.sendListenEnd();
-                    },
-                  ),
-                ),
-              ),
+            // The onboarding progress pill and the listen button both now
+            // live in GlobalSessionOverlay, above every route (including
+            // this screen), so the donor sees them without leaving the
+            // conversation and without re-opening the self-portrait flow.
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _AskFillCard extends StatelessWidget {
-  final OnboardingProgress progress;
-  final VoidCallback onTap;
-
-  const _AskFillCard({required this.progress, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    final label = progress.nodeId.replaceAll('_', ' ');
-    return Material(
-      color: KodamaColors.mark.withValues(alpha: 0.12),
-      borderRadius: BorderRadius.circular(12),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          child: Row(
-            children: [
-              const Icon(Icons.edit_outlined, size: 18, color: KodamaColors.mark),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'Fill this in — $label',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: KodamaColors.mark, fontSize: 13),
-                ),
-              ),
-            ],
-          ),
         ),
       ),
     );

@@ -82,6 +82,18 @@ void main() {
     });
   });
 
+  group('BackendProfileStore list', () {
+    test('ignores leftover custom profiles in SharedPreferences', () async {
+      SharedPreferences.setMockInitialValues({
+        'kodama_backend_profiles':
+            '[{"id":"custom-1","name":"Staging","kind":"fixed","baseUrl":"https://staging.example","builtin":false}]',
+      });
+      const store = BackendProfileStore();
+      final ids = (await store.list()).map((p) => p.id);
+      expect(ids, isNot(contains('custom-1')));
+    });
+  });
+
   group('LastPresence', () {
     test('visibleName prefers displayName then slug', () {
       expect(

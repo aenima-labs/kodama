@@ -130,6 +130,25 @@ Text-mode / eval ingress. Bypasses STT. Payload may be plain UTF-8 or a JSON env
 { "type": "user.text", "text": "What is Elias's favorite color?" }
 ```
 
+### `questionnaire.focus` / `questionnaire.clear` (topic: `questionnaire`)
+
+Sent by the donor app's self-portrait form (not the voice UI) while a
+questionnaire item is on screen, so the agent doesn't compete with the
+donor's own progress by proactively raising a new topic — and, if the
+donor does speak, knows exactly what's in front of them. While active, the
+backend suppresses idle nudges and injects the item text into
+`ONBOARDING STATE` (see `clientFocusLine` in
+`backend/internal/harness/context_contributions.go`). Sent once when the
+current item changes, and on every screen open/close:
+
+```json
+{ "type": "questionnaire.focus", "ref": "hexaco-pi-r", "item_id": "42", "text": "I enjoy being around other people." }
+```
+
+```json
+{ "type": "questionnaire.clear" }
+```
+
 ---
 
 ## Server → Client (eval / text mode)

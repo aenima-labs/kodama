@@ -23,6 +23,7 @@ import (
 	promptctx "github.com/aenimalabs/kodama/internal/harness/context"
 	"github.com/aenimalabs/kodama/internal/harness/provenance"
 	"github.com/aenimalabs/kodama/internal/harness/tools"
+	kodamalivekit "github.com/aenimalabs/kodama/internal/livekit"
 	"github.com/aenimalabs/kodama/internal/model"
 	"github.com/aenimalabs/kodama/internal/model/provider"
 	"github.com/aenimalabs/kodama/internal/queue"
@@ -103,6 +104,12 @@ type VoiceSessionDeps struct {
 	// ignored by the Run select (never fires).
 	ControlCh <-chan bool
 
+	// FocusCh, if set, receives client-originated questionnaire-focus
+	// updates (topic "questionnaire" — see kodamalivekit.ClientFocus): the
+	// donor's self-portrait form telling the agent which item, if any, is
+	// currently on screen. A nil channel is ignored by the Run select.
+	FocusCh <-chan kodamalivekit.ClientFocus
+
 	// Sessions persists TurnOutcome for GET /v1/sessions/{id}. Nil in unit
 	// tests that do not exercise the durable session document.
 	Sessions data.SessionStore
@@ -164,6 +171,12 @@ type VoiceSession struct {
 	// ONBOARDING STATE injections say "already delivered" instead of
 	// re-stating the goal (which made the AI-disclosure repeat every turn).
 	onboardingSpokenNodeID string
+
+	// clientFocus is the most recent questionnaire-focus signal from the
+	// client (see FocusCh/kodamalivekit.ClientFocus). Only ever read/written
+	// from within Run's select loop, so — like onboardingSpokenNodeID — it
+	// needs no lock.
+	clientFocus kodamalivekit.ClientFocus
 
 	// paused is set while the client has sent session.pause (phone call /
 	// background). Run drops audio frames, skips idle nudges, and does not
@@ -407,6 +420,14 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 			}
 			vs.publishAgentState("listening")
 
+		case focus, ok := <-vs.deps.FocusCh:
+			if !ok {
+				continue
+			}
+			vs.clientFocus = focus
+			slog.Info("client focus updated", "session", vs.sessionID,
+				"active", focus.Active, "ref", focus.Ref, "item_id", focus.ItemID)
+
 		case <-vs.deps.BargeInCh:
 			slog.Info("barge-in detected during trailing TTS playback — stopping", "session", vs.sessionID)
 			vs.publishTtsStop()
@@ -426,6 +447,15 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 				continue
 			}
 			if vs.IsPaused() {
+				idleTimer.Reset(idleNudgeInterval)
+				continue
+			}
+			if vs.clientFocus.Active {
+				// The donor is actively filling out the self-portrait form
+				// on screen — let them work through it in silence rather
+				// than interrupting with an unrelated proactive prompt
+				// (see clientFocusLine in context_contributions.go for the
+				// context injected instead, in case they do speak).
 				idleTimer.Reset(idleNudgeInterval)
 				continue
 			}
@@ -491,13 +521,15 @@ func (vs *VoiceSession) assembleWorkingMemory(ctx context.Context, turnText stri
 		}
 	}
 	return buildWorkingMemory(ctx, vs.sessionContext(), promptctx.Request{
-		Role:            vs.role,
-		TurnText:        turnText,
-		ConversationID:  vs.sessionID,
-		PresenceID:      vs.presenceID,
-		ListenerID:      vs.listenerID,
-		DonorName:       vs.donorName,
-		DeliveredNodeID: vs.onboardingSpokenNodeID,
+		Role:              vs.role,
+		TurnText:          turnText,
+		ConversationID:    vs.sessionID,
+		PresenceID:        vs.presenceID,
+		ListenerID:        vs.listenerID,
+		DonorName:         vs.donorName,
+		DeliveredNodeID:   vs.onboardingSpokenNodeID,
+		ClientFocusActive: vs.clientFocus.Active,
+		ClientFocusText:   vs.clientFocus.Text,
 	})
 }
 
@@ -671,7 +703,6 @@ func (vs *VoiceSession) processTurn(ctx context.Context, utt audio.Utterance, pr
 		return nil
 	}
 	slog.Info("transcribed", "session", vs.sessionID, "text", text, "stt_ms", sttMs)
-	vs.publishTranscript("user", text)
 
 	// Discard any stale speech-start signal belonging to this same chunk's
 	// own start (see drainSpeechStart) before guarding any classifier calls

@@ -28,10 +28,10 @@ class BackendProfile {
 
   /// The bearer token to use for requests against this backend.
   ///
-  /// The build-default and custom profiles fall back to
-  /// [KodamaConfig.bearerToken]. GCP builtin entries must use their own
-  /// baked token — inheriting the default (a different environment's
-  /// credential) is what made hosted backends 401.
+  /// The build-default profile falls back to [KodamaConfig.bearerToken].
+  /// GCP builtin entries must use their own baked token — inheriting the
+  /// default (a different environment's credential) is what made hosted
+  /// backends 401.
   String get effectiveBearerToken {
     if (bearerToken.isNotEmpty) return bearerToken;
     if (builtin && id != buildDefaultBackendId) return '';
@@ -57,22 +57,6 @@ class BackendProfile {
         return name;
     }
   }
-
-  Map<String, dynamic> toJson() => {
-        'id': id,
-        'name': name,
-        'baseUrl': baseUrl,
-        'bearerToken': bearerToken,
-        'builtin': builtin,
-      };
-
-  factory BackendProfile.fromJson(Map<String, dynamic> j) => BackendProfile(
-        id: j['id'] as String,
-        name: j['name'] as String,
-        baseUrl: j['baseUrl'] as String? ?? '',
-        bearerToken: j['bearerToken'] as String? ?? '',
-        builtin: j['builtin'] as bool? ?? false,
-      );
 }
 
 /// Id of the backend baked in at build time, which is always present and is
@@ -142,7 +126,6 @@ class LastPresence {
   }
 }
 
-const _profilesKey = 'kodama_backend_profiles';
 const _selectedIdKey = 'kodama_backend_selected_id';
 const _lastProfileByBackendKey = 'kodama_backend_last_profile';
 
@@ -151,50 +134,12 @@ const _lastProfileByBackendKey = 'kodama_backend_last_profile';
 class BackendProfileStore {
   const BackendProfileStore();
 
-  /// All known backend profiles: built-ins first, then any custom ones the
-  /// user has added. Built-in presets are always regenerated rather than read
-  /// back, so a rebuild that moves the default backend is picked up even by an
-  /// install that already saved a profile list.
-  Future<List<BackendProfile>> list() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_profilesKey);
-    final custom = <BackendProfile>[];
-    if (raw != null) {
-      try {
-        final decoded = jsonDecode(raw) as List<dynamic>;
-        for (final item in decoded.cast<Map<String, dynamic>>()) {
-          final profile = BackendProfile.fromJson(item);
-          if (!profile.builtin) custom.add(profile);
-        }
-      } catch (_) {
-        // Corrupt/old data — fall back to just the builtins.
-      }
-    }
-    return [..._builtinProfiles(), ...custom];
-  }
-
-  /// Add (or update, by id) a custom backend profile.
-  Future<void> upsert(BackendProfile profile) async {
-    final all = await list();
-    final custom = all.where((p) => !p.builtin && p.id != profile.id).toList()
-      ..add(profile);
-    await _saveCustom(custom);
-  }
-
-  /// Remove a custom backend profile. Built-in profiles cannot be removed.
-  Future<void> remove(String id) async {
-    final all = await list();
-    final custom = all.where((p) => !p.builtin && p.id != id).toList();
-    await _saveCustom(custom);
-  }
-
-  Future<void> _saveCustom(List<BackendProfile> custom) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _profilesKey,
-      jsonEncode(custom.map((p) => p.toJson()).toList()),
-    );
-  }
+  /// Built-in backend profiles. Custom houses are no longer a thing — leftover
+  /// `kodama_backend_profiles` keys in SharedPreferences are ignored. Built-in
+  /// presets are always regenerated, so a rebuild that moves the default
+  /// backend is picked up even by an install that already saved a profile list.
+  Future<List<BackendProfile>> list() async =>
+      List<BackendProfile>.of(_builtinProfiles());
 
   /// The id of the currently-selected backend, defaulting to the build default.
   Future<String> selectedId() async {

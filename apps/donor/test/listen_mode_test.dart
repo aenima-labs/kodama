@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:kodama_donor/screen/donor_screen.dart';
+import 'package:kodama_donor/service/listen_button_position.dart';
 import 'package:kodama_donor/service/listen_mode_service.dart';
 import 'package:kodama_donor/ui/listen_button.dart';
 
@@ -98,12 +99,12 @@ void main() {
     await container.read(listenModeProvider.notifier).select(ListenMode.hold);
     await tester.pump();
     expect(find.byType(ListenButton), findsOneWidget);
-    expect(find.text('Hold to talk'), findsOneWidget);
+    expect(find.text('Hold to talk'), findsNothing);
 
     await container.read(listenModeProvider.notifier).select(ListenMode.toggle);
     await tester.pump();
     expect(find.byType(ListenButton), findsOneWidget);
-    expect(find.text('Tap to talk'), findsOneWidget);
+    expect(find.text('Tap to talk'), findsNothing);
 
     await container.read(listenModeProvider.notifier).select(ListenMode.auto);
     await tester.pump();
@@ -191,4 +192,78 @@ void main() {
     await gesture.up();
     expect(ends, 1);
   });
+
+  test('ListenButtonPositionStore persists across loads', () async {
+    const store = ListenButtonPositionStore();
+    expect(await store.load(), ListenButtonPosition.leftBottom);
+    await store.save(const ListenButtonPosition(nx: 0.4, ny: 0.2));
+    expect(await store.load(), const ListenButtonPosition(nx: 0.4, ny: 0.2));
+  });
+
+  testWidgets('DraggableListenButton defaults to the left edge', (tester) async {
+    await tester.pumpWidget(
+      _app(
+        home: const SizedBox.expand(
+          child: Stack(
+            children: [
+              DraggableListenButton(
+                mode: ListenMode.toggle,
+                armed: false,
+                enabled: true,
+                position: ListenButtonPosition.leftBottom,
+                onPositionChanged: _ignorePosition,
+                onStart: _noop,
+                onEnd: _noop,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    final center = tester.getCenter(find.byType(ListenButton));
+    final size = tester.getSize(find.byType(SizedBox).first);
+    expect(center.dx, lessThan(size.width * 0.35));
+    expect(center.dy, greaterThan(size.height * 0.6));
+  });
+
+  testWidgets('dragging DraggableListenButton reports the new position',
+      (tester) async {
+    ListenButtonPosition? last;
+    await tester.pumpWidget(
+      _app(
+        home: SizedBox.expand(
+          child: Stack(
+            children: [
+              DraggableListenButton(
+                mode: ListenMode.toggle,
+                armed: false,
+                enabled: true,
+                position: ListenButtonPosition.leftBottom,
+                onPositionChanged: (p) => last = p,
+                onStart: _noop,
+                onEnd: _noop,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    final start = tester.getCenter(find.byType(ListenButton));
+    await tester.timedDragFrom(
+      start,
+      const Offset(180, -160),
+      const Duration(milliseconds: 300),
+    );
+    await tester.pump();
+
+    expect(last, isNotNull);
+    expect(last!.nx, greaterThan(0.05));
+    expect(last!.ny, lessThan(0.95));
+  });
 }
+
+void _noop() {}
+
+void _ignorePosition(ListenButtonPosition _) {}

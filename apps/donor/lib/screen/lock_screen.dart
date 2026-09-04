@@ -4,7 +4,7 @@ import 'package:aenima_brand/aenima_brand.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-import '../ui/enso_painter.dart';
+import '../ui/enso_brush_painter.dart';
 import '../ui/hold_gesture.dart';
 import '../ui/motion.dart';
 
@@ -13,11 +13,10 @@ import '../ui/motion.dart';
 /// fills in around the mark as the hold progresses. Completing the
 /// hold *is* the unlock — there is nothing to tap twice.
 ///
-/// At rest, a faint ring starts as a short rotating tick around the K,
-/// then draws itself closed like a single unhurried brush stroke, lingers,
-/// fades back out, then redraws — an ambient invitation to press. Holding
-/// freezes that cycle and crosses over into a progress ring that fills in
-/// as the hold completes.
+/// At rest, a point orbits the K, plants, and a brush stroke extends from
+/// that origin toward an open ensō, fades, then redraws — an ambient
+/// invitation to press. Holding freezes that cycle and crosses over into
+/// the same brush, filling in as the hold completes.
 /// Finishing the hold transforms the K into the full "KODAMA" wordmark,
 /// centered on screen, before the session actually unlocks.
 ///
@@ -52,51 +51,55 @@ class LockScreen extends StatefulWidget {
   State<LockScreen> createState() => _LockScreenState();
 }
 
-class _LockScreenState extends State<LockScreen>
-    with TickerProviderStateMixin {
+class _LockScreenState extends State<LockScreen> with TickerProviderStateMixin {
   static const _markAsset = 'assets/brand/kodama_mark_transparent.png';
-  static const _markBoxSize = 220.0;
+  /// Canvas for the ensō — larger than the K so a thick fude stroke
+  /// still has air around the mark.
+  static const _markBoxSize = 256.0;
+  /// The K itself. Must not share [StackFit.expand] with the ring, or
+  /// growing the canvas also scales the mark.
   static const _markImageSize = 180.0;
+
+  /// Halo radius as a fraction of the paint box.
+  static const _ringRadiusFactor = 0.40;
 
   /// Fraction of the hold [progress] over which the idle ring crossfades
   /// into the hold-progress ring, and vice-versa on early release.
   static const _holdFadeThreshold = 0.15;
 
-  /// Visible length of the idle tick while it is still spinning, before
-  /// the stroke grows into a closed ring.
-  static const _idleStartSweep = 0.14;
+  static final _cycleDuration = KMotion.idleSeek +
+      KMotion.idleDraw +
+      KMotion.idleLinger +
+      KMotion.idleFade;
 
-  /// Fraction of the idle draw spent as a rotating tick. The rest of the
-  /// draw grows that tick into a fully closed circle.
-  static const _idleSpinFraction = 0.45;
+  static final _cycleMs = _cycleDuration.inMilliseconds;
 
-  late final AnimationController _breath = AnimationController(
-    vsync: this,
-    duration: KMotion.breath,
-  )..repeat(reverse: true);
+  static final _seekFraction = KMotion.idleSeek.inMilliseconds / _cycleMs;
 
-  /// Drives the idle ring's spin-then-draw-then-fade cycle around the K
-  /// mark: a short tick rotates into place, the stroke closes into a
-  /// ring, lingers, fades back out, then redraws from nothing.
+  static final _drawFraction = KMotion.idleDraw.inMilliseconds / _cycleMs;
+
+  static final _fadeStart = _seekFraction +
+      _drawFraction +
+      KMotion.idleLinger.inMilliseconds / _cycleMs;
+
+  late final AnimationController _breath = AnimationController(vsync: this, duration: KMotion.breath)
+    ..repeat(reverse: true);
+
+  /// Seek (rotating point) → plant → draw → linger → fade.
+  /// Holding freezes the lap mid-cycle.
   late final AnimationController _ensoCycle = AnimationController(
     vsync: this,
-    duration: KMotion.idleDraw + KMotion.idleFade,
+    duration: _cycleDuration,
   )..repeat();
-
-  /// Fraction of [_ensoCycle]'s lap spent drawing the ring on, before it
-  /// starts fading back out.
-  static final _idleDrawFraction = KMotion.idleDraw.inMilliseconds /
-      (KMotion.idleDraw + KMotion.idleFade).inMilliseconds;
 
   /// One-shot: plays once the hold completes, morphing the K mark into the
   /// "KODAMA" wordmark before the screen actually unlocks.
-  late final AnimationController _wordmark = AnimationController(
-    vsync: this,
-    duration: KMotion.wordmark,
-  );
+  late final AnimationController _wordmark = AnimationController(vsync: this, duration: KMotion.wordmark);
 
   bool _wasHolding = false;
   double _frozenCycleT = 0;
+  double _frozenElapsedMs = 0;
+  int _frozenSeed = 0;
   double _holdProgress = 0;
 
   @override
@@ -110,6 +113,14 @@ class _LockScreenState extends State<LockScreen>
   void _onHoldComplete() {
     _wordmark.forward(from: 0).whenComplete(widget.onUnlock);
   }
+
+  double get _liveElapsedMs {
+    final elapsed = _ensoCycle.lastElapsedDuration;
+    if (elapsed != null) return elapsed.inMilliseconds.toDouble();
+    return _ensoCycle.value * _cycleMs;
+  }
+
+  int get _liveSeed => _liveElapsedMs ~/ _cycleMs;
 
   double get _identityOpacity {
     final wordmarkT = KMotion.wordmarkCurve.transform(_wordmark.value);
@@ -134,117 +145,130 @@ class _LockScreenState extends State<LockScreen>
                   final holding = progress > 0;
                   if (holding && !_wasHolding) {
                     _frozenCycleT = _ensoCycle.value;
+                    _frozenElapsedMs = _liveElapsedMs;
+                    _frozenSeed = _liveSeed;
                   }
                   _wasHolding = holding;
 
                   return AnimatedBuilder(
-                    animation: Listenable.merge(
-                      [_breath, _ensoCycle, _wordmark],
-                    ),
+                    animation: Listenable.merge([_breath, _ensoCycle, _wordmark]),
                     builder: (context, _) {
-                      // Recomputed every tick (not just when the hold
-                      // progress changes) so the idle ring keeps drawing
-                      // and fading via `_ensoCycle` while nothing is being
-                      // held; holding pauses it mid-cycle instead of
-                      // letting it jump on release.
-                      final cycleT =
-                          holding ? _frozenCycleT : _ensoCycle.value;
-                      final drawLinear =
-                          (cycleT / _idleDrawFraction).clamp(0.0, 1.0);
-                      // A short tick spins for the first stretch of the
-                      // draw, then eases into a fully closed ring. The
-                      // existing fade phase still lingers on the closed
-                      // circle before dissolving.
-                      final spinT = (1 -
-                              (drawLinear / _idleSpinFraction).clamp(0.0, 1.0));
-                      final idleSpin = 2 *
-                          math.pi *
-                          1.5 *
-                          Curves.easeOutCubic.transform(spinT);
-                      final growT = ((drawLinear - _idleSpinFraction) /
-                              (1 - _idleSpinFraction))
-                          .clamp(0.0, 1.0);
-                      final idleSweep = _idleStartSweep +
-                          (1 - _idleStartSweep) *
-                              KMotion.idleDrawCurve.transform(growT);
+                      // Recomputed every tick so the idle ring keeps
+                      // seeking / drawing / fading while nothing is held;
+                      // holding pauses mid-cycle instead of jumping.
+                      final cycleT = holding ? _frozenCycleT : _ensoCycle.value;
+                      final elapsedMs =
+                          holding ? _frozenElapsedMs : _liveElapsedMs;
+                      final seekMs = KMotion.idleSeek.inMilliseconds.toDouble();
+                      final seeking = cycleT < _seekFraction;
+                      // Continuous orbit at one turn per seek — does not
+                      // reset to 12 o'clock each lap. While seeking, the
+                      // tip follows it; once planted, the origin is frozen
+                      // at where the orbit was at the end of this lap's seek.
+                      final double startAngle;
+                      if (seeking) {
+                        startAngle =
+                            -math.pi / 2 + 2 * math.pi * (elapsedMs / seekMs);
+                      } else {
+                        final cycleStartMs =
+                            (elapsedMs ~/ _cycleMs) * _cycleMs;
+                        final plantMs = cycleStartMs + seekMs;
+                        startAngle =
+                            -math.pi / 2 + 2 * math.pi * (plantMs / seekMs);
+                      }
+                      final seed = holding ? _frozenSeed : _liveSeed;
+                      final drawCurve = SwordDrawCurve.forSeed(seed);
+
+                      final double idleSweep;
+                      if (seeking) {
+                        idleSweep = 0;
+                      } else if (cycleT < _fadeStart) {
+                        final drawT =
+                            ((cycleT - _seekFraction) / _drawFraction).clamp(0.0, 1.0);
+                        idleSweep = drawCurve.transform(drawT);
+                      } else {
+                        idleSweep = 1;
+                      }
                       final idleFadeT = KMotion.idleFadeCurve.transform(
-                        ((cycleT - _idleDrawFraction) /
-                                (1 - _idleDrawFraction))
-                            .clamp(0.0, 1.0),
+                        ((cycleT - _fadeStart) / (1 - _fadeStart)).clamp(0.0, 1.0),
                       );
                       final idleStrokeFade = 1 - idleFadeT;
 
-                      final idleRingOpacity = holding
-                          ? (1 - (progress / _holdFadeThreshold).clamp(0.0, 1.0))
-                          : 1.0;
-                      final holdRingOpacity =
-                          (progress / _holdFadeThreshold).clamp(0.0, 1.0);
+                      final idleRingOpacity =
+                          holding ? (1 - (progress / _holdFadeThreshold).clamp(0.0, 1.0)) : 1.0;
+                      final holdRingOpacity = (progress / _holdFadeThreshold).clamp(0.0, 1.0);
 
                       final breathValue = (_breath.value * 2 - 1).abs();
                       final markScale = 1 + 0.02 * (1 - breathValue);
 
-                      final wordmarkT = KMotion.wordmarkCurve.transform(
-                        _wordmark.value,
-                      );
+                      final wordmarkT = KMotion.wordmarkCurve.transform(_wordmark.value);
+
+                      final idleColor = KodamaColors.accent.withValues(alpha: 0.35);
+                      const strokeWidth = 3.0;
+                      EnsoBrushPainter brush({
+                        required Color color,
+                        required double sweep,
+                        required bool paintTip,
+                      }) =>
+                          EnsoBrushPainter(
+                            color: color,
+                            sweep: sweep,
+                            startAngle: startAngle,
+                            strokeWidth: strokeWidth,
+                            seed: seed,
+                            paintTip: paintTip,
+                            radiusFactor: _ringRadiusFactor,
+                          );
 
                       return SizedBox(
                         width: _markBoxSize,
                         height: _markBoxSize,
                         child: Stack(
                           alignment: Alignment.center,
-                          fit: StackFit.expand,
                           children: [
-                            // Idle ring — starts as a short rotating tick,
-                            // then draws itself closed, lingers, and fades
-                            // before redrawing from nothing.
-                            Opacity(
-                              opacity: idleRingOpacity *
-                                  idleStrokeFade *
-                                  (1 - wordmarkT),
-                              child: CustomPaint(
-                                painter: EnsoPainter(
-                                  color: KodamaColors.accent
-                                      .withValues(alpha: 0.35),
-                                  sweep: idleSweep,
-                                  gapWidth: 0,
-                                  gapRotation: idleSpin,
-                                  strokeWidth: 3,
-                                ),
-                              ),
-                            ),
-                            // Progress ring — fills in as the hold
-                            // completes; crossfades in over the idle ring
-                            // and closes fully at the end of the hold.
-                            Opacity(
-                              opacity: holdRingOpacity * (1 - wordmarkT),
-                              child: CustomPaint(
-                                painter: EnsoPainter(
-                                  color: KodamaColors.accent.withValues(
-                                    alpha: 0.4 + 0.6 * progress,
+                            Positioned.fill(
+                              child: Opacity(
+                                opacity: idleRingOpacity * idleStrokeFade * (1 - wordmarkT),
+                                child: CustomPaint(
+                                  painter: brush(
+                                    color: idleColor,
+                                    sweep: idleSweep,
+                                    paintTip: seeking,
                                   ),
-                                  sweep: progress,
-                                  gapWidth: 0,
-                                  gapRotation: 0,
-                                  strokeWidth: 3,
                                 ),
                               ),
                             ),
-                            // The K mark, folding away into the wordmark
-                            // once the hold completes.
+                            Positioned.fill(
+                              child: Opacity(
+                                opacity: holdRingOpacity * (1 - wordmarkT),
+                                child: CustomPaint(
+                                  painter: brush(
+                                    color: KodamaColors.accent.withValues(
+                                      alpha: 0.4 + 0.6 * progress,
+                                    ),
+                                    sweep: drawCurve.transform(progress),
+                                    paintTip: false,
+                                  ),
+                                ),
+                              ),
+                            ),
                             Opacity(
                               opacity: 1 - wordmarkT,
-                              child: Transform.scale(
-                                scale: markScale * (1 - 0.15 * wordmarkT),
-                                child: Image.asset(
-                                  _markAsset,
-                                  width: _markImageSize,
-                                  height: _markImageSize,
-                                  fit: BoxFit.contain,
+                              child: SizedBox(
+                                width: _markImageSize,
+                                height: _markImageSize,
+                                child: Transform.scale(
+                                  scale: markScale * (1 - 0.15 * wordmarkT),
+                                  child: Image.asset(
+                                    _markAsset,
+                                    width: _markImageSize,
+                                    height: _markImageSize,
+                                    fit: BoxFit.contain,
+                                    alignment: Alignment.center,
+                                  ),
                                 ),
                               ),
                             ),
-                            // The full "KODAMA" wordmark, fading and
-                            // scaling in as the K transforms.
                             Opacity(
                               opacity: wordmarkT,
                               child: Transform.scale(
@@ -291,8 +315,7 @@ class _LockScreenState extends State<LockScreen>
                   ),
                 ),
               ),
-            if (widget.topRight != null)
-              Positioned(top: 8, right: 8, child: widget.topRight!),
+            if (widget.topRight != null) Positioned(top: 8, right: 8, child: widget.topRight!),
           ],
         ),
       ),
@@ -301,11 +324,7 @@ class _LockScreenState extends State<LockScreen>
 }
 
 class _IdentityCluster extends StatelessWidget {
-  const _IdentityCluster({
-    required this.name,
-    this.house,
-    this.onTap,
-  });
+  const _IdentityCluster({required this.name, this.house, this.onTap});
 
   final String name;
   final String? house;

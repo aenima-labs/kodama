@@ -53,6 +53,18 @@ type Request struct {
 	TurnSeq         int
 	DonorName       string
 	DeliveredNodeID string
+
+	// ClientFocusActive is true while the donor's client reports they are
+	// looking at a specific self-portrait questionnaire item on screen
+	// (rather than talking to the agent about it) — see
+	// backend/internal/livekit.ClientFocus. Consumed by onboardingContribution
+	// so the agent doesn't compete with on-screen progress by proactively
+	// raising a new topic, and knows exactly what's in front of the donor
+	// if they do speak.
+	ClientFocusActive bool
+	// ClientFocusText is the exact question text the donor is currently
+	// looking at, when ClientFocusActive is true.
+	ClientFocusText string
 }
 
 // Contribution is one independent, budgeted block of text a background
