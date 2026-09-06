@@ -143,6 +143,13 @@ Architecture: [`docs/12-cognition.md`](12-cognition.md). Roadmap: Drive file int
 - **What:** `promptctx.Request` + named slots; assembler emits a YAML working-memory document; `BeforeModelCallback` injects it after history trim so it is not stored in the adk session. Session start, idle nudge, and live turns share one `buildWorkingMemory` path.
 - **Key files:** `backend/internal/harness/context/assembler.go`, `context_contributions.go`, `working_memory.go`, `history_trim.go` (order: trim then inject), `voice_session.go`, `docs/12-cognition.md`.
 
+### W-007 — Academic research base
+
+- **Roadmap phases:** Cross-cutting. Supplies citations for `docs/12-cognition.md` and the related-work skeleton for anything we publish.
+- **Status:** Landed (2026-09-06).
+- **What:** `research/papers.yaml` manifest (~100 papers across six areas: `engramme`, `memory-neuro-cogsci`, `ai-memory`, `grief`, `digital-afterlife`, `companion-hci`), `research/README.md` (Engramme people and thesis, per-area reading notes, cross-cutting themes, six publishable research questions), generated `research/bibliography.bib`, and `research.fetch` / `research.bib` invoke tasks. PDFs are git-ignored and re-downloaded from open-access sources by the fetch task.
+- **Key files:** `research/papers.yaml`, `research/README.md`, `research/bibliography.bib`, `tasks/research.py`.
+
 ---
 
 ## Deferred / designed-not-built
