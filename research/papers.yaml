@@ -1,0 +1,1605 @@
+# Kodama academic research base — paper manifest.
+#
+# Source of truth for research/papers/ and research/bibliography.bib.
+#   uv run inv research.fetch   # downloads every entry that has a `pdf`
+#   uv run inv research.bib     # regenerates the BibTeX file
+#
+# Fields
+#   key      BibTeX key (authorYEARword)
+#   type     article | inproceedings | misc | book | phdthesis
+#   pdf      direct open-access download; omitted when the paper is paywalled
+#   file     path under research/papers/ (only when `pdf` is set)
+#   area     one of the six areas below; matches the directory and the notes file
+#   note     one line on why it matters to Kodama
+#
+# Areas
+#   engramme              Engramme founders' and Kreiman-lab memory research
+#   memory-neuro-cogsci   human memory science: episodic, autobiographical, event, social
+#   ai-memory             LLM/agent memory systems, benchmarks, persona simulation, grounding
+#   grief                 bereavement psychology, continuing bonds, sense of presence
+#   digital-afterlife     griefbots / deadbots / postmortem avatars: ethics and empirical HCI
+#   companion-hci         social presence, companion chatbots, design for the bereaved
+
+papers:
+
+  # ---------------------------------------------------------------------------
+  # engramme — Kreiman / Madan and collaborators
+  # ---------------------------------------------------------------------------
+
+  - key: xiao2026memory
+    type: misc
+    title: "Memory is Not Search: Toward Proactive, Lifelong Memory in AI"
+    authors: "Xiao, Will and Deshpande, Sanket and Mahesh, Guha and Madan, Spandan and Kreiman, Gabriel"
+    year: 2026
+    venue: "Engramme position paper"
+    url: https://www.engramme.com/index/memory-is-not-search
+    pdf: https://www.engramme.com/Images/memory-is-not-search/Memory_is_Not_Search.pdf
+    file: engramme/2026-xiao-memory-is-not-search.pdf
+    area: engramme
+    tags: [position, memorome, proactive-recall, benchmarks]
+    note: "Defines the memorome, 'dark matter of memory', and ambient recall Recall(M_t, x) -> {m}; argues RAG/agentic search are insufficient and benchmarks saturate. Direct foil for Kodama's backthought design."
+
+  - key: engramme2026qitw
+    type: misc
+    title: "What do people need to remember? Memory questions in the wild"
+    authors: "{Engramme}"
+    year: 2026
+    venue: "Engramme blog, March 2026"
+    url: https://www.engramme.com/index/what-do-people-need-to-remember
+    area: engramme
+    tags: [empirical, memory-needs, diary-study]
+    note: "134 participants, 1,940 personal memory questions; most common are one's own recent actions, then contacts, schedules, object locations. Category x activity odds ratios. Template for a Kodama listener-question study."
+
+  - key: zheng2022boundaries
+    type: article
+    title: "Neurons detect cognitive boundaries to structure episodic memories in humans"
+    authors: "Zheng, Jie and Schjetnan, Andrea G. P. and Yebra, Mar and Gomes, Bernard A. and Mosher, Clayton P. and Kalia, Suneil K. and Valiante, Taufik A. and Mamelak, Adam N. and Kreiman, Gabriel and Rutishauser, Ueli"
+    year: 2022
+    venue: "Nature Neuroscience"
+    doi: 10.1038/s41593-022-01020-w
+    url: https://doi.org/10.1038/s41593-022-01020-w
+    pdf: https://kreimanlab.com/wp-content/uploads/2026/05/gk8102.pdf
+    file: engramme/2022-zheng-cognitive-boundaries-episodic-memory.pdf
+    area: engramme
+    tags: [neuroscience, event-segmentation, hippocampus, single-neuron]
+    note: "Boundary cells and event cells in human MTL segment continuous experience into discrete events; boundaries improve later recognition. Biological warrant for Kodama's event-based wiki pages and for EM-LLM-style segmentation."
+
+  - key: zheng2024theta
+    type: article
+    title: "Theta phase precession supports memory formation and retrieval of naturalistic experience in humans"
+    authors: "Zheng, Jie and Yebra, Mar and Schjetnan, Andrea G. P. and Patel, Kramay and Katz, Chaim N. and Kyzar, Michael and Mosher, Clayton P. and Kalia, Suneil K. and Chung, Jeffrey M. and Reed, Chrystal M. and Valiante, Taufik A. and Mamelak, Adam N. and Kreiman, Gabriel and Rutishauser, Ueli"
+    year: 2024
+    venue: "Nature Human Behaviour"
+    doi: 10.1038/s41562-024-01983-9
+    url: https://doi.org/10.1038/s41562-024-01983-9
+    pdf: https://kreimanlab.com/wp-content/uploads/2026/05/gk8145.pdf
+    file: engramme/2024-zheng-theta-phase-precession-naturalistic-memory.pdf
+    area: engramme
+    tags: [neuroscience, temporal-order, hippocampus]
+    note: "Phase precession at event boundaries encodes temporal order during naturalistic (video) experience and predicts later order memory. Relevant to how Kodama should represent sequence within an event."
+
+  - key: zheng2025order
+    type: misc
+    title: "Order-selective cells tile temporal space and predict order memory in humans"
+    authors: "Zheng, Jie and Pavarino, Elisa C. and Skelin, Ivan and Yebra, Mar and Schwencke, Jake and Zhu, Wenying and Reed, Chrystal M. and Kalia, Suneil K. and Valiante, Taufik A. and Ojemann, Steven G. and Kramer, Daniel R. and Thompson, John A. and Mamelak, Adam N. and Kreiman, Gabriel and Rutishauser, Ueli"
+    year: 2025
+    venue: "bioRxiv 2025.10.24.683575"
+    doi: 10.1101/2025.10.24.683575
+    url: https://doi.org/10.1101/2025.10.24.683575
+    pdf: https://kreimanlab.com/wp-content/uploads/2026/05/2025.10.24.683575v1.full_.pdf
+    file: engramme/2025-zheng-order-selective-cells.pdf
+    area: engramme
+    tags: [neuroscience, temporal-order, hippocampus]
+    note: "The 'spacetime of memory' work (Pavarino, Bowdoin Prize 2026): neurons tile the ordinal position of items within an event."
+
+  - key: bricken2023sdm
+    type: inproceedings
+    title: "Sparse Distributed Memory is a Continual Learner"
+    authors: "Bricken, Trenton and Davies, Xander and Singh, Deepak and Krotov, Dmitry and Kreiman, Gabriel"
+    year: 2023
+    venue: "International Conference on Learning Representations (ICLR)"
+    arxiv: "2303.11934"
+    url: https://arxiv.org/abs/2303.11934
+    pdf: https://arxiv.org/pdf/2303.11934
+    file: engramme/2023-bricken-sparse-distributed-memory-continual-learner.pdf
+    area: engramme
+    tags: [continual-learning, sparse-coding, associative-memory]
+    note: "Kanerva's SDM reinterpreted as an MLP with Top-K activations; sparsity alone gives strong continual learning. One of the architectural seeds behind Engramme's 'Large Memory Models'."
+
+  - key: bricken2021attention
+    type: inproceedings
+    title: "Attention Approximates Sparse Distributed Memory"
+    authors: "Bricken, Trenton and Pehlevan, Cengiz"
+    year: 2021
+    venue: "Advances in Neural Information Processing Systems (NeurIPS)"
+    arxiv: "2111.05498"
+    url: https://arxiv.org/abs/2111.05498
+    pdf: https://arxiv.org/pdf/2111.05498
+    file: engramme/2021-bricken-attention-approximates-sdm.pdf
+    area: engramme
+    tags: [associative-memory, transformers, theory]
+    note: "Shows transformer attention approximates SDM read/write; the bridge between the neuroscience of associative memory and the models Kodama runs on."
+
+  - key: talbot2023replays
+    type: article
+    title: "Tuned Compositional Feature Replays for Efficient Stream Learning"
+    authors: "Talbot, Morgan B. and Zawar, Rushikesh and Badkundri, Rohil and Zhang, Mengmi and Kreiman, Gabriel"
+    year: 2023
+    venue: "IEEE Transactions on Neural Networks and Learning Systems"
+    doi: 10.1109/TNNLS.2023.3344085
+    arxiv: "2104.02206"
+    url: https://doi.org/10.1109/TNNLS.2023.3344085
+    pdf: https://arxiv.org/pdf/2104.02206
+    file: engramme/2023-talbot-tuned-compositional-feature-replays.pdf
+    area: engramme
+    tags: [continual-learning, replay]
+    note: "Hippocampal-replay-inspired continual learning; replay is the mechanism Kodama's memorizer 'ruminate' pass most resembles."
+
+  - key: shaham2022consolidation
+    type: article
+    title: "Stochastic consolidation of lifelong memory"
+    authors: "Shaham, Nimrod and Chandra, Jay and Kreiman, Gabriel and Sompolinsky, Haim"
+    year: 2022
+    venue: "Scientific Reports"
+    doi: 10.1038/s41598-022-16407-9
+    url: https://doi.org/10.1038/s41598-022-16407-9
+    pdf: https://kreimanlab.com/wp-content/uploads/2026/05/gk8082.pdf
+    file: engramme/2022-shaham-stochastic-consolidation-lifelong-memory.pdf
+    area: engramme
+    tags: [theory, consolidation, forgetting, replay]
+    note: "Analytical model of how forgetting plus stochastic replay avoids capacity collapse over a lifetime; a principled basis for decay/recency policies in a long-lived wiki."
+
+  - key: misra2018minimal
+    type: article
+    title: "Minimal memory for details in real life events"
+    authors: "Misra, Pranav and Marconi, Alyssa and Peterson, Matthew and Kreiman, Gabriel"
+    year: 2018
+    venue: "Scientific Reports"
+    doi: 10.1038/s41598-018-33792-2
+    url: https://doi.org/10.1038/s41598-018-33792-2
+    pdf: https://kreimanlab.com/wp-content/uploads/2026/05/gk7702.pdf
+    file: engramme/2018-misra-minimal-memory-real-life-events.pdf
+    area: engramme
+    tags: [empirical, episodic-memory, real-world]
+    note: "Wearable-camera study: people forget most details of real-life events within hours; gist survives. Sets expectations for what a donor can truthfully report and what the interviewer should ask for."
+
+  - key: tang2016predicting
+    type: article
+    title: "Predicting episodic memory formation for movie events"
+    authors: "Tang, Hanlin and Singer, Jed and Ison, Matias J. and Pivazyan, Gnel and Romaine, Melissa and Frias, Rosa and Meller, Elizabeth and Boulin, Adrianna and Carroll, James and Perron, Victoria and Dowcett, Sarah and Arellano, Marlise and Kreiman, Gabriel"
+    year: 2016
+    venue: "Scientific Reports"
+    doi: 10.1038/srep30175
+    url: https://doi.org/10.1038/srep30175
+    pdf: https://kreimanlab.com/wp-content/uploads/2026/05/gk7494.pdf
+    file: engramme/2016-tang-predicting-episodic-memory-movie-events.pdf
+    area: engramme
+    tags: [empirical, memorability, prediction]
+    note: "Machine-learned predictors of which movie moments people remember; a template for an 'importance' tag learned from what listeners actually recall."
+
+  - key: zhang2026turing
+    type: article
+    title: "Human or Machine? Turing Tests for Vision and Language"
+    authors: "Zhang, Mengmi and Pavarino, Elisa and Liu, Xiao and Dellaferrera, Giorgia and Sikarwar, Ankur and Armendariz, Marcelo and Mudrik, Noga and Agrawal, Prachi and Madan, Spandan and Barbu, Andrei and Yang, Haochen and Kumar, Tanishq and Sadwani, Meghna and Dellaferrera, Stella and Pizzochero, Michele and Pfister, Hanspeter and Kreiman, Gabriel"
+    year: 2026
+    venue: "Nature Human Behaviour"
+    arxiv: "2211.13087"
+    url: https://arxiv.org/abs/2211.13087
+    pdf: https://arxiv.org/pdf/2211.13087
+    file: engramme/2026-zhang-turing-tests-vision-language.pdf
+    area: engramme
+    tags: [evaluation, imitation, turing-test]
+    note: "Rigorous methodology for judging whether output is human or machine across language tasks (arXiv title: 'Can Machines Imitate Humans?'). Reusable protocol for evaluating whether a Kodama presence 'sounds like' the donor."
+
+  - key: xiao2023integration
+    type: misc
+    title: "Neurophysiological and computational mechanisms of non-associative and associative memories during complex human behavior"
+    authors: "Xiao, Yuchen and Sánchez López, Paula and Wu, Ruijie and Srinivasan, Ravi and Wei, Peng-Hu and Shan, Yong-Zhi and Weisholtz, Daniel and Cosgrove, Garth Rees and Madsen, Joseph R. and Stone, Scellig and Zhao, Guo-Guang and Kreiman, Gabriel"
+    year: 2023
+    venue: "bioRxiv 2023.03.27.534384"
+    doi: 10.1101/2023.03.27.534384
+    url: https://doi.org/10.1101/2023.03.27.534384
+    pdf: https://kreimanlab.com/wp-content/uploads/2026/05/gk8138.pdf
+    file: engramme/2023-xiao-integration-recognition-episodic-associative.pdf
+    area: engramme
+    tags: [neuroscience, memory-taxonomy]
+    note: "Intracranial evidence that recognition, episodic and associative memory are distinct but integrated during one task; supports Kodama's typed recall (episodic vs semantic) over a single untyped blob."
+
+  - key: singh2023learning
+    type: inproceedings
+    title: "Learning to Learn: How to Continuously Teach Humans and Machines"
+    authors: "Singh, Parantak and Li, You and Sikarwar, Ankur and Lei, Weixian and Gao, Daniel and Talbot, Morgan B. and Sun, Ying and Shou, Mike Zheng and Kreiman, Gabriel and Zhang, Mengmi"
+    year: 2023
+    venue: "IEEE/CVF International Conference on Computer Vision (ICCV)"
+    arxiv: "2211.15470"
+    url: https://arxiv.org/abs/2211.15470
+    pdf: https://arxiv.org/pdf/2211.15470
+    file: engramme/2023-singh-learning-to-learn-curricula.pdf
+    area: engramme
+    tags: [continual-learning, curriculum]
+    note: "Curriculum order matters for both humans and continual learners; relevant to sequencing the L2 guided interview."
+
+  - key: madan2025thesis
+    type: phdthesis
+    title: "Out-of-Distribution Generalization in Biological and Artificial Intelligence"
+    authors: "Madan, Spandan"
+    year: 2025
+    venue: "Harvard University"
+    url: https://dash.harvard.edu/entities/publication/98f98723-6644-4623-b239-a8b324938f1b
+    area: engramme
+    tags: [generalization, thesis]
+    note: "Co-founder's dissertation (advisors Pfister, Kreiman): OOD generalization studied jointly in brains and networks. Background for why Engramme frames memory as a generalization problem, not retrieval."
+
+  # ---------------------------------------------------------------------------
+  # memory-neuro-cogsci — human memory science
+  # ---------------------------------------------------------------------------
+
+  - key: tulving2002episodic
+    type: article
+    title: "Episodic Memory: From Mind to Brain"
+    authors: "Tulving, Endel"
+    year: 2002
+    venue: "Annual Review of Psychology"
+    doi: 10.1146/annurev.psych.53.100901.135114
+    url: https://doi.org/10.1146/annurev.psych.53.100901.135114
+    area: memory-neuro-cogsci
+    tags: [theory, episodic-memory, semantic-memory]
+    note: "The canonical episodic/semantic distinction and autonoetic consciousness; Kodama's memory taxonomy (docs/12-cognition.md section 3) inherits this vocabulary. Paywalled."
+
+  - key: schacter2007constructive
+    type: article
+    title: "The cognitive neuroscience of constructive memory: remembering the past and imagining the future"
+    authors: "Schacter, Daniel L. and Addis, Donna Rose"
+    year: 2007
+    venue: "Philosophical Transactions of the Royal Society B"
+    doi: 10.1098/rstb.2007.2087
+    url: https://doi.org/10.1098/rstb.2007.2087
+    pdf: https://europepmc.org/articles/PMC2429996?pdf=render
+    file: memory-neuro-cogsci/2007-schacter-constructive-memory.pdf
+    area: memory-neuro-cogsci
+    tags: [theory, constructive-memory, reconsolidation]
+    note: "Memory is reconstructive, not a replay; the same system simulates futures. Grounds the honest framing that a presence's 'memories' are reconstructions, and the cite-or-abstain rule."
+
+  - key: schacter1999seven
+    type: article
+    title: "The seven sins of memory: Insights from psychology and cognitive neuroscience"
+    authors: "Schacter, Daniel L."
+    year: 1999
+    venue: "American Psychologist"
+    doi: 10.1037/0003-066X.54.3.182
+    url: https://doi.org/10.1037/0003-066X.54.3.182
+    area: memory-neuro-cogsci
+    tags: [theory, forgetting, distortion]
+    note: "Transience, absent-mindedness, blocking, misattribution, suggestibility, bias, persistence. A checklist of distortions a donor interview must expect and the memorizer must not amplify. Paywalled."
+
+  - key: conway2000self
+    type: article
+    title: "The construction of autobiographical memories in the self-memory system"
+    authors: "Conway, Martin A. and Pleydell-Pearce, Christopher W."
+    year: 2000
+    venue: "Psychological Review"
+    doi: 10.1037/0033-295X.107.2.261
+    url: https://doi.org/10.1037/0033-295X.107.2.261
+    area: memory-neuro-cogsci
+    tags: [theory, autobiographical-memory, self]
+    note: "Self-Memory System: lifetime periods -> general events -> event-specific knowledge, retrieved under the control of the working self. The natural hierarchy for a donor wiki. Paywalled."
+
+  - key: bluck2005tale
+    type: article
+    title: "A TALE of Three Functions: The Self-Reported Uses of Autobiographical Memory"
+    authors: "Bluck, Susan and Alea, Nicole and Habermas, Tilmann and Rubin, David C."
+    year: 2005
+    venue: "Social Cognition"
+    doi: 10.1521/soco.23.1.91.59198
+    url: https://hdl.handle.net/10161/10106
+    area: memory-neuro-cogsci
+    tags: [empirical, functions-of-memory, self, social, directive]
+    note: "Autobiographical memory serves self, social and directive functions. Kodama's listener conversation is the social function outsourced to a proxy; the framework predicts which recollections matter. Author copy at the Duke handle (JS-gated, fetch manually)."
+
+  - key: alea2003social
+    type: article
+    title: "Why are you telling me that? A conceptual model of the social function of autobiographical memory"
+    authors: "Alea, Nicole and Bluck, Susan"
+    year: 2003
+    venue: "Memory"
+    doi: 10.1080/741938207
+    url: https://doi.org/10.1080/741938207
+    area: memory-neuro-cogsci
+    tags: [theory, social-function, intimacy]
+    note: "Model of how sharing memories builds intimacy and teaches; the mechanism Kodama's listener role is meant to preserve. Paywalled."
+
+  - key: hirst2012remembering
+    type: article
+    title: "Remembering in Conversations: The Social Sharing and Reshaping of Memories"
+    authors: "Hirst, William and Echterhoff, Gerald"
+    year: 2012
+    venue: "Annual Review of Psychology"
+    doi: 10.1146/annurev-psych-120710-100340
+    url: https://doi.org/10.1146/annurev-psych-120710-100340
+    area: memory-neuro-cogsci
+    tags: [theory, conversational-remembering, social-contagion]
+    note: "Conversations reshape memories (retrieval-induced forgetting, social contagion, shared reality). Both the donor interviewer and the listener friend are conversational partners that reshape memory. Paywalled."
+
+  - key: zacks2007event
+    type: article
+    title: "Event perception: A mind-brain perspective"
+    authors: "Zacks, Jeffrey M. and Speer, Nicole K. and Swallow, Khena M. and Braver, Todd S. and Reynolds, Jeremy R."
+    year: 2007
+    venue: "Psychological Bulletin"
+    doi: 10.1037/0033-2909.133.2.273
+    url: https://pmc.ncbi.nlm.nih.gov/articles/PMC2852534/
+    pdf: https://pmc.ncbi.nlm.nih.gov/articles/PMC2852534/pdf/nihms-183253.pdf
+    file: memory-neuro-cogsci/2007-zacks-event-perception.pdf
+    area: memory-neuro-cogsci
+    tags: [theory, event-segmentation]
+    note: "Event Segmentation Theory: prediction error at boundaries chunks experience into events. The cognitive theory Zheng 2022 tests neurally and EM-LLM implements."
+
+  - key: kumaran2016cls
+    type: article
+    title: "What Learning Systems do Intelligent Agents Need? Complementary Learning Systems Theory Updated"
+    authors: "Kumaran, Dharshan and Hassabis, Demis and McClelland, James L."
+    year: 2016
+    venue: "Trends in Cognitive Sciences"
+    doi: 10.1016/j.tics.2016.05.004
+    url: https://doi.org/10.1016/j.tics.2016.05.004
+    pdf: https://www.cell.com/trends/cognitive-sciences/pdf/S1364-6613(16)30043-2.pdf
+    file: memory-neuro-cogsci/2016-kumaran-complementary-learning-systems.pdf
+    area: memory-neuro-cogsci
+    tags: [theory, consolidation, hippocampus-neocortex]
+    note: "Fast hippocampal episodic store + slow neocortical semantic store, linked by replay. Kodama's raw transcripts -> memorizer -> wiki synthesis is a CLS architecture; HippoRAG cites this directly."
+
+  - key: hassabis2017neuroscience
+    type: article
+    title: "Neuroscience-Inspired Artificial Intelligence"
+    authors: "Hassabis, Demis and Kumaran, Dharshan and Summerfield, Christopher and Botvinick, Matthew"
+    year: 2017
+    venue: "Neuron"
+    doi: 10.1016/j.neuron.2017.06.011
+    url: https://doi.org/10.1016/j.neuron.2017.06.011
+    pdf: https://www.cell.com/neuron/pdf/S0896-6273(17)30509-3.pdf
+    file: memory-neuro-cogsci/2017-hassabis-neuroscience-inspired-ai.pdf
+    area: memory-neuro-cogsci
+    tags: [review, neuro-ai]
+    note: "Survey of how episodic memory, consolidation and imagination in the brain inform AI; frames the Engramme research programme."
+
+  - key: butler1963life
+    type: article
+    title: "The Life Review: An Interpretation of Reminiscence in the Aged"
+    authors: "Butler, Robert N."
+    year: 1963
+    venue: "Psychiatry"
+    doi: 10.1080/00332747.1963.11023339
+    url: https://doi.org/10.1080/00332747.1963.11023339
+    area: memory-neuro-cogsci
+    tags: [reminiscence, life-review, gerontology]
+    note: "Origin of life review as a normal developmental process in late life; the donor interview is a structured life review. Paywalled."
+
+  - key: westerhof2014reminiscence
+    type: article
+    title: "Celebrating fifty years of research and applications in reminiscence and life review: State of the art and new directions"
+    authors: "Westerhof, Gerben J. and Bohlmeijer, Ernst T."
+    year: 2014
+    venue: "Journal of Aging Studies"
+    doi: 10.1016/j.jaging.2014.02.003
+    url: https://doi.org/10.1016/j.jaging.2014.02.003
+    area: memory-neuro-cogsci
+    tags: [review, reminiscence, life-review]
+    note: "Distinguishes simple reminiscence, life review and life-review therapy, and their evidence base; tells us which kind of conversation the donor app is running. Paywalled."
+
+  - key: woods2018reminiscence
+    type: article
+    title: "Reminiscence therapy for dementia"
+    authors: "Woods, Bob and O'Philbin, Laura and Farrell, Emma M. and Spector, Aimee E. and Orrell, Martin"
+    year: 2018
+    venue: "Cochrane Database of Systematic Reviews"
+    doi: 10.1002/14651858.CD001120.pub3
+    url: https://doi.org/10.1002/14651858.CD001120.pub3
+    area: memory-neuro-cogsci
+    tags: [systematic-review, reminiscence, dementia]
+    note: "Cochrane evidence on reminiscence therapy outcomes (quality of life, communication, mood). Baseline for any claim that Kodama's donor sessions are beneficial. Paywalled full review."
+
+  - key: memon2010cognitive
+    type: article
+    title: "The Cognitive Interview: A meta-analytic review and study space analysis of the past 25 years"
+    authors: "Memon, Amina and Meissner, Christian A. and Fraser, Joanne"
+    year: 2010
+    venue: "Psychology, Public Policy, and Law"
+    doi: 10.1037/a0020518
+    url: https://doi.org/10.1037/a0020518
+    area: memory-neuro-cogsci
+    tags: [meta-analysis, interviewing, elicitation]
+    note: "The Cognitive Interview (context reinstatement, report everything, varied retrieval) raises correct recall with a small cost in errors. Directly informs the interviewer prompt. Paywalled."
+
+  - key: mcadams2013narrative
+    type: article
+    title: "Narrative Identity"
+    authors: "McAdams, Dan P. and McLean, Kate C."
+    year: 2013
+    venue: "Current Directions in Psychological Science"
+    doi: 10.1177/0963721413475622
+    url: https://doi.org/10.1177/0963721413475622
+    area: memory-neuro-cogsci
+    tags: [theory, narrative-identity, life-story]
+    note: "Identity as an internalised, evolving life story (themes of agency, communion, redemption). The target representation for the memorizer's 'synthesize' pass. Paywalled."
+
+  # ---------------------------------------------------------------------------
+  # ai-memory — LLM/agent memory, benchmarks, persona simulation, grounding
+  # ---------------------------------------------------------------------------
+
+  - key: park2023generative
+    type: inproceedings
+    title: "Generative Agents: Interactive Simulacra of Human Behavior"
+    authors: "Park, Joon Sung and O'Brien, Joseph C. and Cai, Carrie J. and Morris, Meredith Ringel and Liang, Percy and Bernstein, Michael S."
+    year: 2023
+    venue: "ACM Symposium on User Interface Software and Technology (UIST)"
+    doi: 10.1145/3586183.3606763
+    arxiv: "2304.03442"
+    url: https://arxiv.org/abs/2304.03442
+    pdf: https://arxiv.org/pdf/2304.03442
+    file: ai-memory/2023-park-generative-agents.pdf
+    area: ai-memory
+    tags: [agent-memory, reflection, retrieval-scoring]
+    note: "Memory stream + retrieval scored by recency x importance x relevance + periodic reflection into higher-level thoughts. Kodama's memorizer passes and recency/importance tags descend from this."
+
+  - key: packer2023memgpt
+    type: misc
+    title: "MemGPT: Towards LLMs as Operating Systems"
+    authors: "Packer, Charles and Wooders, Sarah and Lin, Kevin and Fang, Vivian and Patil, Shishir G. and Stoica, Ion and Gonzalez, Joseph E."
+    year: 2023
+    venue: "arXiv preprint"
+    arxiv: "2310.08560"
+    url: https://arxiv.org/abs/2310.08560
+    pdf: https://arxiv.org/pdf/2310.08560
+    file: ai-memory/2023-packer-memgpt.pdf
+    area: ai-memory
+    tags: [agent-memory, virtual-context, tiered-memory]
+    note: "Virtual context management: main context vs external storage with LLM-driven paging. The 'agentic search' family the Engramme paper critiques."
+
+  - key: sumers2023coala
+    type: article
+    title: "Cognitive Architectures for Language Agents"
+    authors: "Sumers, Theodore R. and Yao, Shunyu and Narasimhan, Karthik and Griffiths, Thomas L."
+    year: 2024
+    venue: "Transactions on Machine Learning Research"
+    arxiv: "2309.02427"
+    url: https://arxiv.org/abs/2309.02427
+    pdf: https://arxiv.org/pdf/2309.02427
+    file: ai-memory/2023-sumers-coala.pdf
+    area: ai-memory
+    tags: [framework, working-memory, episodic, semantic, procedural]
+    note: "CoALA: working / episodic / semantic / procedural memory plus a decision loop, drawn from cognitive architectures (Soar, ACT-R). The vocabulary Kodama's cognition doc already uses."
+
+  - key: zhong2023memorybank
+    type: inproceedings
+    title: "MemoryBank: Enhancing Large Language Models with Long-Term Memory"
+    authors: "Zhong, Wanjun and Guo, Lianghong and Gao, Qiqi and Ye, He and Wang, Yanlin"
+    year: 2024
+    venue: "AAAI Conference on Artificial Intelligence"
+    arxiv: "2305.10250"
+    url: https://arxiv.org/abs/2305.10250
+    pdf: https://arxiv.org/pdf/2305.10250
+    file: ai-memory/2023-zhong-memorybank.pdf
+    area: ai-memory
+    tags: [agent-memory, forgetting-curve, companion]
+    note: "Ebbinghaus-style forgetting curve over stored memories, deployed in a companion chatbot (SiliconFriend). Closest existing system to Kodama's use case."
+
+  - key: gutierrez2024hipporag
+    type: inproceedings
+    title: "HippoRAG: Neurobiologically Inspired Long-Term Memory for Large Language Models"
+    authors: "Jiménez Gutiérrez, Bernal and Shu, Yiheng and Gu, Yu and Yasunaga, Michihiro and Su, Yu"
+    year: 2024
+    venue: "Advances in Neural Information Processing Systems (NeurIPS)"
+    arxiv: "2405.14831"
+    url: https://arxiv.org/abs/2405.14831
+    pdf: https://arxiv.org/pdf/2405.14831
+    file: ai-memory/2024-gutierrez-hipporag.pdf
+    area: ai-memory
+    tags: [retrieval, knowledge-graph, hippocampal-indexing]
+    note: "Hippocampal indexing theory as a retrieval architecture: LLM-built KG + Personalized PageRank for multi-hop recall. The graph complement Kodama has deferred (AriGraph/PKG)."
+
+  - key: gutierrez2025hipporag2
+    type: misc
+    title: "From RAG to Memory: Non-Parametric Continual Learning for Large Language Models"
+    authors: "Jiménez Gutiérrez, Bernal and Shu, Yiheng and Qi, Weijian and Zhou, Sizhe and Su, Yu"
+    year: 2025
+    venue: "arXiv preprint"
+    arxiv: "2502.14802"
+    url: https://arxiv.org/abs/2502.14802
+    pdf: https://arxiv.org/pdf/2502.14802
+    file: ai-memory/2025-gutierrez-hipporag2-rag-to-memory.pdf
+    area: ai-memory
+    tags: [retrieval, continual-learning, knowledge-graph]
+    note: "HippoRAG 2: frames non-parametric memory as continual learning and evaluates factual, sense-making and associative recall separately."
+
+  - key: xu2025amem
+    type: misc
+    title: "A-MEM: Agentic Memory for LLM Agents"
+    authors: "Xu, Wujiang and Liang, Zujie and Mei, Kai and Gao, Hang and Tan, Juntao and Zhang, Yongfeng"
+    year: 2025
+    venue: "arXiv preprint"
+    arxiv: "2502.12110"
+    url: https://arxiv.org/abs/2502.12110
+    pdf: https://arxiv.org/pdf/2502.12110
+    file: ai-memory/2025-xu-a-mem-agentic-memory.pdf
+    area: ai-memory
+    tags: [agent-memory, zettelkasten, linking]
+    note: "Zettelkasten-style notes that link and evolve when new memories arrive; a concrete design for the memorizer 'lint'/'ruminate' passes."
+
+  - key: maharana2024locomo
+    type: inproceedings
+    title: "Evaluating Very Long-Term Conversational Memory of LLM Agents"
+    authors: "Maharana, Adyasha and Lee, Dong-Ho and Tulyakov, Sergey and Bansal, Mohit and Barbieri, Francesco and Fang, Yuwei"
+    year: 2024
+    venue: "Annual Meeting of the Association for Computational Linguistics (ACL)"
+    arxiv: "2402.17753"
+    url: https://arxiv.org/abs/2402.17753
+    pdf: https://arxiv.org/pdf/2402.17753
+    file: ai-memory/2024-maharana-locomo.pdf
+    area: ai-memory
+    tags: [benchmark, conversational-memory]
+    note: "LoCoMo: multi-session conversations with persona-grounded events; the benchmark most specialised memory systems report on and that the Engramme paper shows is saturated."
+
+  - key: wu2024longmemeval
+    type: inproceedings
+    title: "LongMemEval: Benchmarking Chat Assistants on Long-Term Interactive Memory"
+    authors: "Wu, Di and Wang, Hongwei and Yu, Wenhao and Zhang, Yuwei and Chang, Kai-Wei and Yu, Dong"
+    year: 2025
+    venue: "International Conference on Learning Representations (ICLR)"
+    arxiv: "2410.10813"
+    url: https://arxiv.org/abs/2410.10813
+    pdf: https://arxiv.org/pdf/2410.10813
+    file: ai-memory/2024-wu-longmemeval.pdf
+    area: ai-memory
+    tags: [benchmark, conversational-memory, temporal-reasoning]
+    note: "Five abilities: information extraction, multi-session reasoning, temporal reasoning, knowledge updates, abstention. Abstention is the one Kodama's cite-or-abstain rule is built around."
+
+  - key: tavakoli2025beam
+    type: inproceedings
+    title: "Beyond a Million Tokens: Benchmarking and Enhancing Long-Term Memory in LLMs"
+    authors: "Tavakoli, Mohammad and Salemi, Alireza and Ye, Carrie and Abdalla, Mohamed and Zamani, Hamed and Mitchell, J. Ross"
+    year: 2026
+    venue: "International Conference on Learning Representations (ICLR)"
+    arxiv: "2510.27246"
+    url: https://arxiv.org/abs/2510.27246
+    pdf: https://arxiv.org/pdf/2510.27246
+    file: ai-memory/2025-tavakoli-beam.pdf
+    area: ai-memory
+    tags: [benchmark, long-context]
+    note: "BEAM: memory benchmark up to 10M tokens with rubric ('nugget') scoring. The largest of the benchmarks the Engramme paper still finds insufficient."
+
+  - key: rasmussen2025zep
+    type: misc
+    title: "Zep: A Temporal Knowledge Graph Architecture for Agent Memory"
+    authors: "Rasmussen, Preston and Paliychuk, Pavlo and Beauvais, Travis and Ryan, Jack and Chalef, Daniel"
+    year: 2025
+    venue: "arXiv preprint"
+    arxiv: "2501.13956"
+    url: https://arxiv.org/abs/2501.13956
+    pdf: https://arxiv.org/pdf/2501.13956
+    file: ai-memory/2025-rasmussen-zep.pdf
+    area: ai-memory
+    tags: [agent-memory, temporal-kg, bi-temporal]
+    note: "Bi-temporal edges (event time vs ingestion time) so facts can be invalidated without deletion. The right model for a wiki whose facts about a person change over a lifetime."
+
+  - key: chhikara2025mem0
+    type: misc
+    title: "Mem0: Building Production-Ready AI Agents with Scalable Long-Term Memory"
+    authors: "Chhikara, Prateek and Khant, Dev and Aryan, Saket and Singh, Taranjeet and Yadav, Deshraj"
+    year: 2025
+    venue: "arXiv preprint"
+    arxiv: "2504.19413"
+    url: https://arxiv.org/abs/2504.19413
+    pdf: https://arxiv.org/pdf/2504.19413
+    file: ai-memory/2025-chhikara-mem0.pdf
+    area: ai-memory
+    tags: [agent-memory, production, extraction-update]
+    note: "Extract-then-update memory pipeline with ADD/UPDATE/DELETE/NOOP decisions; a production baseline to compare the memorizer against."
+
+  - key: latimer2025hindsight
+    type: misc
+    title: "Hindsight is 20/20: Building Agent Memory that Retains, Recalls, and Reflects"
+    authors: "Latimer, Chris and Boschi, Nicoló and Neeser, Andrew and Bartholomew, Chris and Srivastava, Gaurav and Wang, Xuan and Ramakrishnan, Naren"
+    year: 2025
+    venue: "arXiv preprint"
+    arxiv: "2512.12818"
+    url: https://arxiv.org/abs/2512.12818
+    pdf: https://arxiv.org/pdf/2512.12818
+    file: ai-memory/2025-latimer-hindsight.pdf
+    area: ai-memory
+    tags: [agent-memory, reflection, benchmark-leader]
+    note: "Retain / recall / reflect memory system that tops LoCoMo, LongMemEval and BEAM in the Engramme comparison table."
+
+  - key: pink2025episodic
+    type: misc
+    title: "Position: Episodic Memory is the Missing Piece for Long-Term LLM Agents"
+    authors: "Pink, Mathis and Wu, Qinyuan and Vo, Vy Ai and Turek, Javier and Mu, Jianing and Huth, Alexander and Toneva, Mariya"
+    year: 2025
+    venue: "arXiv preprint"
+    arxiv: "2502.06975"
+    url: https://arxiv.org/abs/2502.06975
+    pdf: https://arxiv.org/pdf/2502.06975
+    file: ai-memory/2025-pink-episodic-memory-missing-piece.pdf
+    area: ai-memory
+    tags: [position, episodic-memory, cognitive-science]
+    note: "Five properties of episodic memory (long-term storage, explicit reasoning, single-shot learning, instance-specific, contextualised) as design requirements; complements the Engramme position paper."
+
+  - key: fountas2024emllm
+    type: inproceedings
+    title: "Human-inspired Episodic Memory for Infinite Context LLMs"
+    authors: "Fountas, Zafeirios and Benfeghoul, Martin A. and Oomerjee, Adnan and Christopoulou, Fenia and Lampouras, Gerasimos and Bou-Ammar, Haitham and Wang, Jun"
+    year: 2025
+    venue: "International Conference on Learning Representations (ICLR)"
+    arxiv: "2407.09450"
+    url: https://arxiv.org/abs/2407.09450
+    pdf: https://arxiv.org/pdf/2407.09450
+    file: ai-memory/2024-fountas-em-llm.pdf
+    area: ai-memory
+    tags: [episodic-memory, event-segmentation, surprise]
+    note: "EM-LLM segments token streams into events with Bayesian surprise + graph refinement, then retrieves by similarity and temporal contiguity. The computational twin of Zheng 2022's boundary cells."
+
+  - key: behrouz2024titans
+    type: misc
+    title: "Titans: Learning to Memorize at Test Time"
+    authors: "Behrouz, Ali and Zhong, Peilin and Mirrokni, Vahab"
+    year: 2024
+    venue: "arXiv preprint"
+    arxiv: "2501.00663"
+    url: https://arxiv.org/abs/2501.00663
+    pdf: https://arxiv.org/pdf/2501.00663
+    file: ai-memory/2024-behrouz-titans.pdf
+    area: ai-memory
+    tags: [neural-memory, test-time-learning, architecture]
+    note: "Neural long-term memory module trained at test time with a surprise-based update; the 'implicit memory in weights' direction the Engramme paper points to."
+
+  - key: zhang2024surveymemory
+    type: misc
+    title: "A Survey on the Memory Mechanism of Large Language Model based Agents"
+    authors: "Zhang, Zeyu and Bo, Xiaohe and Ma, Chen and Li, Rui and Chen, Xu and Dai, Quanyu and Zhu, Jieming and Dong, Zhenhua and Wen, Ji-Rong"
+    year: 2024
+    venue: "arXiv preprint"
+    arxiv: "2404.13501"
+    url: https://arxiv.org/abs/2404.13501
+    pdf: https://arxiv.org/pdf/2404.13501
+    file: ai-memory/2024-zhang-survey-agent-memory.pdf
+    area: ai-memory
+    tags: [survey, agent-memory]
+    note: "Taxonomy of memory sources, forms and operations (writing, management, reading) for LLM agents."
+
+  - key: wu2025humantoai
+    type: misc
+    title: "From Human Memory to AI Memory: A Survey on Memory Mechanisms in the Era of LLMs"
+    authors: "Wu, Yaxiong and Liang, Sheng and Zhang, Chen and Wang, Yichao and Zhang, Yongyue and Guo, Huifeng and Tang, Ruiming and Liu, Yong"
+    year: 2025
+    venue: "arXiv preprint"
+    arxiv: "2504.15965"
+    url: https://arxiv.org/abs/2504.15965
+    pdf: https://arxiv.org/pdf/2504.15965
+    file: ai-memory/2025-wu-human-memory-to-ai-memory-survey.pdf
+    area: ai-memory
+    tags: [survey, cognitive-mapping]
+    note: "Maps human memory taxonomies (sensory/short/long-term; episodic/semantic/procedural) onto LLM memory designs; the crosswalk Kodama's cognition doc needs to cite."
+
+  - key: hu2025memoryage
+    type: misc
+    title: "Memory in the Age of AI Agents"
+    authors: "Hu, Yuyang and Liu, Shichun and Yue, Yanwei and Zhang, Guibin and Liu, Boyang and others"
+    year: 2025
+    venue: "arXiv preprint"
+    arxiv: "2512.13564"
+    url: https://arxiv.org/abs/2512.13564
+    pdf: https://arxiv.org/pdf/2512.13564
+    file: ai-memory/2025-hu-memory-in-the-age-of-ai-agents.pdf
+    area: ai-memory
+    tags: [survey, agent-memory]
+    note: "Most recent broad survey of agent memory forms, functions and dynamics; useful for related-work sections."
+
+  - key: park2024thousand
+    type: misc
+    title: "LLM Agents Grounded in Self-Reports Enable General-Purpose Simulation of Individuals (v1 title: Generative Agent Simulations of 1,000 People)"
+    authors: "Park, Joon Sung and Zou, Carolyn Q. and Kamphorst, Jonne and Egan, Niles and Shaw, Aaron and Hill, Benjamin Mako and Cai, Carrie and Morris, Meredith Ringel and Liang, Percy and Willer, Robb and Bernstein, Michael S."
+    year: 2024
+    venue: "arXiv preprint"
+    arxiv: "2411.10109"
+    url: https://arxiv.org/abs/2411.10109
+    pdf: https://arxiv.org/pdf/2411.10109
+    file: ai-memory/2024-park-generative-agent-simulations-1000-people.pdf
+    area: ai-memory
+    tags: [persona-simulation, interviews, fidelity]
+    note: "Two-hour qualitative interviews condition agents that reproduce participants' survey answers at 85% of their own test-retest reliability, beating demographic and persona-paragraph baselines. The strongest evidence that a Kodama-style interview is the right substrate for a faithful presence."
+
+  - key: shanahan2023roleplay
+    type: article
+    title: "Role play with large language models"
+    authors: "Shanahan, Murray and McDonell, Kyle and Reynolds, Laria"
+    year: 2023
+    venue: "Nature"
+    doi: 10.1038/s41586-023-06647-8
+    url: https://doi.org/10.1038/s41586-023-06647-8
+    pdf: https://www.nature.com/articles/s41586-023-06647-8.pdf
+    file: ai-memory/2023-shanahan-role-play-llms.pdf
+    area: ai-memory
+    tags: [persona, role-play, anthropomorphism]
+    note: "An LLM as a superposition of simulacra rather than a self; the conceptual language for saying what a presence is and is not without anthropomorphising it."
+
+  - key: serapio2023personality
+    type: misc
+    title: "Personality Traits in Large Language Models"
+    authors: "Serapio-García, Greg and Safdari, Mustafa and Crepy, Clément and Sun, Luning and Rastogi, Stephen and Romero, Peter and Fitz, Stephen and Abdulhai, Marwa and Faust, Aleksandra and Matarić, Maja"
+    year: 2023
+    venue: "arXiv preprint"
+    arxiv: "2307.00184"
+    url: https://arxiv.org/abs/2307.00184
+    pdf: https://arxiv.org/pdf/2307.00184
+    file: ai-memory/2023-serapio-personality-traits-llms.pdf
+    area: ai-memory
+    tags: [personality, psychometrics, validation]
+    note: "Administers validated personality instruments to LLMs and shows trait shaping is measurable and reliable. Method for checking that a presence conditioned on the donor's HEXACO/PVQ/MFQ scores actually expresses them."
+
+  - key: chen2025personavectors
+    type: misc
+    title: "Persona Vectors: Monitoring and Controlling Character Traits in Language Models"
+    authors: "Chen, Runjin and Arditi, Andy and Sleight, Henry and Evans, Owain and Lindsey, Jack"
+    year: 2025
+    venue: "arXiv preprint"
+    arxiv: "2507.21509"
+    url: https://arxiv.org/abs/2507.21509
+    pdf: https://arxiv.org/pdf/2507.21509
+    file: ai-memory/2025-chen-persona-vectors.pdf
+    area: ai-memory
+    tags: [persona, interpretability, drift]
+    note: "Activation-space directions for character traits; a way to monitor persona drift in a long-lived presence."
+
+  - key: gao2023citations
+    type: inproceedings
+    title: "Enabling Large Language Models to Generate Text with Citations"
+    authors: "Gao, Tianyu and Yen, Howard and Yu, Jiatong and Chen, Danqi"
+    year: 2023
+    venue: "Conference on Empirical Methods in Natural Language Processing (EMNLP)"
+    arxiv: "2305.14627"
+    url: https://arxiv.org/abs/2305.14627
+    pdf: https://arxiv.org/pdf/2305.14627
+    file: ai-memory/2023-gao-alce-citations.pdf
+    area: ai-memory
+    tags: [grounding, citations, evaluation]
+    note: "ALCE: fluency, correctness and citation quality metrics for cited generation. The evaluation frame for Kodama's provenance-bound generation."
+
+  - key: asai2023selfrag
+    type: inproceedings
+    title: "Self-RAG: Learning to Retrieve, Generate, and Critique through Self-Reflection"
+    authors: "Asai, Akari and Wu, Zeqiu and Wang, Yizhong and Sil, Avirup and Hajishirzi, Hannaneh"
+    year: 2024
+    venue: "International Conference on Learning Representations (ICLR)"
+    arxiv: "2310.11511"
+    url: https://arxiv.org/abs/2310.11511
+    pdf: https://arxiv.org/pdf/2310.11511
+    file: ai-memory/2023-asai-self-rag.pdf
+    area: ai-memory
+    tags: [grounding, reflection-tokens, abstention]
+    note: "Reflection tokens decide when to retrieve and whether output is supported; a learned analogue of Kodama's cite()/abstain() tools."
+
+  - key: zulfikar2024memoro
+    type: inproceedings
+    title: "Memoro: Using Large Language Models to Realize a Concise Interface for Real-Time Memory Augmentation"
+    authors: "Zulfikar, Wazeer Deen and Chan, Samantha and Maes, Pattie"
+    year: 2024
+    venue: "ACM CHI Conference on Human Factors in Computing Systems"
+    doi: 10.1145/3613904.3642450
+    arxiv: "2403.02135"
+    url: https://arxiv.org/abs/2403.02135
+    pdf: https://arxiv.org/pdf/2403.02135
+    file: ai-memory/2024-zulfikar-memoro.pdf
+    area: ai-memory
+    tags: [memory-augmentation, wearable, proactive]
+    note: "Wearable audio memory assistant with query and queryless (ambient) modes; an existence proof for the proactive recall the Engramme paper calls for, cited there as [79]."
+
+  - key: feng2026m2a
+    type: misc
+    title: "M2A: Multimodal Memory Agent with Dual-Layer Hybrid Memory for Long-Term Personalized Interactions"
+    authors: "Feng, Junyu and Xu, Binxiao and Chen, Jiayi and Dai, Mengyu and Wu, Cenyang and Li, Haodong and Zeng, Bohan and Xie, Yunliu and Liang, Hao and Lu, Ming and Zhang, Wentao"
+    year: 2026
+    venue: "arXiv preprint"
+    arxiv: "2602.07624"
+    url: https://arxiv.org/abs/2602.07624
+    pdf: https://arxiv.org/pdf/2602.07624
+    file: ai-memory/2026-feng-m2a-multimodal-memory-agent.pdf
+    area: ai-memory
+    tags: [personal-memory, retrieval, rrf]
+    note: "Adopted in docs/01-references.md: raw evidence store + semantic memory (dual-layer hybrid memory), dense + BM25 + RRF fusion. Kept here so the bibliography is complete."
+
+  - key: menschikov2025personalai
+    type: misc
+    title: "PersonalAI: A Systematic Comparison of Knowledge Graph Storage and Retrieval Approaches for Personalized LLM Agents"
+    authors: "Menschikov, Mikhail and Evseev, Dmitry and Dochkina, Victoria and Kostoev, Ruslan and Perepechkin, Ilia and Anokhin, Petr and Semenov, Nikita and Burnaev, Evgeny"
+    year: 2025
+    venue: "arXiv preprint"
+    arxiv: "2506.17001"
+    url: https://arxiv.org/abs/2506.17001
+    pdf: https://arxiv.org/pdf/2506.17001
+    file: ai-memory/2025-menschikov-personalai-knowledge-graph.pdf
+    area: ai-memory
+    tags: [personal-memory, knowledge-graph]
+    note: "Referenced in docs/01-references.md (as AriGraph / PersonalAI) as the post-prototype personal knowledge graph complement to the vector index."
+
+  # ---------------------------------------------------------------------------
+  # grief — bereavement psychology
+  # ---------------------------------------------------------------------------
+
+  - key: klass1996continuing
+    type: book
+    title: "Continuing Bonds: New Understandings of Grief"
+    authors: "Klass, Dennis and Silverman, Phyllis R. and Nickman, Steven L."
+    year: 1996
+    venue: "Taylor & Francis"
+    url: https://doi.org/10.4324/9781315800790
+    area: grief
+    tags: [theory, continuing-bonds]
+    note: "The paradigm shift from 'letting go' to maintaining an ongoing inner relationship with the deceased. Every griefbot paper positions itself relative to this book."
+
+  - key: stroebe1999dual
+    type: article
+    title: "The Dual Process Model of Coping with Bereavement: Rationale and Description"
+    authors: "Stroebe, Margaret and Schut, Henk"
+    year: 1999
+    venue: "Death Studies"
+    doi: 10.1080/074811899201046
+    url: https://doi.org/10.1080/074811899201046
+    area: grief
+    tags: [theory, dual-process, oscillation]
+    note: "Healthy grief oscillates between loss-oriented and restoration-oriented coping. A presence that only supports loss-orientation risks blocking restoration; the design should allow both. Paywalled."
+
+  - key: stroebe2010continuing
+    type: article
+    title: "Continuing bonds in adaptation to bereavement: Toward theoretical integration"
+    authors: "Stroebe, Margaret and Schut, Henk and Boerner, Kathrin"
+    year: 2010
+    venue: "Clinical Psychology Review"
+    doi: 10.1016/j.cpr.2009.11.007
+    url: https://doi.org/10.1016/j.cpr.2009.11.007
+    area: grief
+    tags: [review, continuing-bonds, attachment]
+    note: "Continuing bonds help or harm depending on attachment style and whether the loss is accepted; not a universal good. Paywalled."
+
+  - key: field2005continuing
+    type: article
+    title: "Continuing Bonds in Bereavement: An Attachment Theory Based Perspective"
+    authors: "Field, Nigel P. and Gao, Beryl and Paderna, Lisa"
+    year: 2005
+    venue: "Death Studies"
+    doi: 10.1080/07481180590923689
+    url: https://doi.org/10.1080/07481180590923689
+    area: grief
+    tags: [theory, continuing-bonds, attachment]
+    note: "Distinguishes adaptive (internalised) from maladaptive (externalised, e.g. keeping possessions as if the person will return) bonds. Directly relevant to whether a talking presence is an externalised bond. Paywalled."
+
+  - key: root2013continuing
+    type: article
+    title: "The Role of Continuing Bonds in Coping With Grief: Overview and Future Directions"
+    authors: "Root, Briana L. and Exline, Julie J."
+    year: 2013
+    venue: "Death Studies"
+    doi: 10.1080/07481187.2012.712608
+    url: https://doi.org/10.1080/07481187.2012.712608
+    area: grief
+    tags: [review, continuing-bonds]
+    note: "Review of the mixed evidence on continuing bonds and adjustment. Paywalled."
+
+  - key: neimeyer2006continuing
+    type: article
+    title: "Continuing Bonds and Reconstructing Meaning: Mitigating Complications in Bereavement"
+    authors: "Neimeyer, Robert A. and Baldwin, Scott A. and Gillies, James"
+    year: 2006
+    venue: "Death Studies"
+    doi: 10.1080/07481180600848322
+    url: https://doi.org/10.1080/07481180600848322
+    area: grief
+    tags: [empirical, continuing-bonds, meaning-making]
+    note: "Continuing bonds predict worse outcomes only when the bereaved cannot make sense of the loss; meaning-making moderates. Suggests a presence should support sense-making, not just contact. Paywalled."
+
+  - key: neimeyer2016meaning
+    type: article
+    title: "Meaning Reconstruction in the Wake of Loss: Evolution of a Research Program"
+    authors: "Neimeyer, Robert A."
+    year: 2016
+    venue: "Behaviour Change"
+    doi: 10.1017/bec.2016.4
+    url: https://doi.org/10.1017/bec.2016.4
+    area: grief
+    tags: [review, meaning-reconstruction, narrative]
+    note: "Twenty years of the meaning-reconstruction programme: grief as narrative repair. Paywalled."
+
+  - key: bonanno2004resilience
+    type: article
+    title: "Loss, Trauma, and Human Resilience: Have We Underestimated the Human Capacity to Thrive After Extremely Aversive Events?"
+    authors: "Bonanno, George A."
+    year: 2004
+    venue: "American Psychologist"
+    doi: 10.1037/0003-066X.59.1.20
+    url: https://doi.org/10.1037/0003-066X.59.1.20
+    area: grief
+    tags: [theory, resilience, trajectories]
+    note: "Most bereaved people are resilient; interventions aimed at everyone can do harm. Argues for Kodama targeting people who want it rather than presuming need. Paywalled."
+
+  - key: prigerson2009pgd
+    type: article
+    title: "Prolonged Grief Disorder: Psychometric Validation of Criteria Proposed for DSM-V and ICD-11"
+    authors: "Prigerson, Holly G. and Horowitz, Mardi J. and Jacobs, Selby C. and Parkes, Colin M. and Aslan, Mihaela and Goodkin, Karl and Raphael, Beverley and Marwit, Samuel J. and Wortman, Camille and Neimeyer, Robert A. and Bonanno, George and Block, Susan D. and Kissane, David and Boelen, Paul and Maercker, Andreas and Litz, Brett T. and Johnson, Jeffrey G. and First, Michael B. and Maciejewski, Paul K."
+    year: 2009
+    venue: "PLoS Medicine"
+    doi: 10.1371/journal.pmed.1000121
+    url: https://doi.org/10.1371/journal.pmed.1000121
+    pdf: https://journals.plos.org/plosmedicine/article/file?id=10.1371/journal.pmed.1000121&type=printable
+    file: grief/2009-prigerson-prolonged-grief-disorder.pdf
+    area: grief
+    tags: [diagnosis, prolonged-grief, criteria]
+    note: "Validated PGD criteria (yearning, identity disruption, avoidance, bitterness, difficulty moving on). The symptom set the L0 guardrail should watch for in listeners."
+
+  - key: shear2011complicated
+    type: article
+    title: "Complicated grief and related bereavement issues for DSM-5"
+    authors: "Shear, M. Katherine and Simon, Naomi and Wall, Melanie and Zisook, Sidney and Neimeyer, Robert and Duan, Naihua and Reynolds, Charles and Lebowitz, Barry and Sung, Sharon and Ghesquiere, Angela and Gorscak, Bonnie and Clayton, Paula and Ito, Masaya and Nakajima, Satomi and Konishi, Takako and Melhem, Nadine and Meert, Kathleen and Schiff, Miriam and O'Connor, Mary-Frances and First, Michael and Sareen, Jitender and Bolton, James and Skritskaya, Natalia and Mancini, Anthony D. and Keshaviah, Aparna"
+    year: 2011
+    venue: "Depression and Anxiety"
+    doi: 10.1002/da.20780
+    url: https://doi.org/10.1002/da.20780
+    pdf: https://pmc.ncbi.nlm.nih.gov/articles/PMC3075805/pdf/
+    file: grief/2011-shear-complicated-grief-dsm5.pdf
+    area: grief
+    tags: [diagnosis, complicated-grief]
+    note: "Complicated grief as a distinct syndrome with proposed criteria and prevalence (~7% of bereaved)."
+
+  - key: zisook2009grief
+    type: article
+    title: "Grief and bereavement: what psychiatrists need to know"
+    authors: "Zisook, Sidney and Shear, Katherine"
+    year: 2009
+    venue: "World Psychiatry"
+    doi: 10.1002/j.2051-5545.2009.tb00217.x
+    url: https://doi.org/10.1002/j.2051-5545.2009.tb00217.x
+    pdf: https://europepmc.org/articles/PMC2691160?pdf=render
+    file: grief/2009-zisook-grief-bereavement-primer.pdf
+    area: grief
+    tags: [primer, acute-grief, complicated-grief]
+    note: "Concise clinical primer: normal acute grief vs integrated grief vs complicated grief. The right first read for engineers."
+
+  - key: steffen2011presence
+    type: article
+    title: "Sense of Presence Experiences and Meaning-Making in Bereavement: A Qualitative Analysis"
+    authors: "Steffen, Edith and Coyle, Adrian"
+    year: 2011
+    venue: "Death Studies"
+    doi: 10.1080/07481187.2011.584758
+    url: https://doi.org/10.1080/07481187.2011.584758
+    area: grief
+    tags: [empirical, sense-of-presence, meaning-making]
+    note: "Bereaved people commonly sense the deceased's presence and integrate it as comforting and meaningful when their worldview allows. The closest natural analogue to conversing with a presence. Paywalled."
+
+  - key: kamp2020sensory
+    type: article
+    title: "Sensory and Quasi-Sensory Experiences of the Deceased in Bereavement: An Interdisciplinary and Integrative Review"
+    authors: "Kamp, Karina Stengaard and Steffen, Edith Maria and Alderson-Day, Ben and Allen, Paul and Austad, Anne and Hayes, Jacqueline and Larøi, Frank and Ratcliffe, Matthew and Sabucedo, Pablo"
+    year: 2020
+    venue: "Schizophrenia Bulletin"
+    doi: 10.1093/schbul/sbaa113
+    url: https://doi.org/10.1093/schbul/sbaa113
+    pdf: https://pure.au.dk/ws/files/215288455/Sensory_and_Quasi_Sensory_Experiences_of_the_Deceased_in_Bereavement_Publisher_Pdf.pdf
+    file: grief/2020-kamp-sensory-experiences-deceased.pdf
+    area: grief
+    tags: [review, sense-of-presence, hallucination]
+    note: "Prevalence 30-60%; mostly non-pathological. Reframes 'hearing the deceased' from symptom to common experience — the baseline against which a voice presence should be judged."
+
+  - key: barnby2023felt
+    type: article
+    title: "The felt-presence experience: from cognition to the clinic"
+    authors: "Barnby, Joseph M. and Park, Sohee and Baxter, Tatiana and Rosen, Cherise and Brugger, Peter and Alderson-Day, Ben"
+    year: 2023
+    venue: "The Lancet Psychiatry"
+    doi: 10.1016/S2215-0366(23)00034-2
+    url: https://doi.org/10.1016/S2215-0366(23)00034-2
+    pdf: https://durham-repository.worktribe.com/preview/2368058/1898275AAM.pdf
+    file: grief/2023-barnby-felt-presence.pdf
+    area: grief
+    tags: [review, felt-presence, cognition]
+    note: "Cognitive and neural account of felt presence across bereavement, spirituality and psychosis; cited by the deadbot phenomenology literature (Stokes 2025)."
+
+  - key: stroebe2017cautioning
+    type: article
+    title: "Cautioning Health-Care Professionals: Bereaved Persons Are Misguided Through the Stages of Grief"
+    authors: "Stroebe, Margaret and Schut, Henk and Boerner, Kathrin"
+    year: 2017
+    venue: "OMEGA — Journal of Death and Dying"
+    doi: 10.1177/0030222817691870
+    url: https://doi.org/10.1177/0030222817691870
+    pdf: https://pure.rug.nl/ws/files/119385448/0030222817701499.pdf
+    file: grief/2017-stroebe-cautioning-stages-of-grief.pdf
+    area: grief
+    tags: [critique, stage-models]
+    note: "Why the Kübler-Ross stage model should not be built into any product logic or prompt."
+
+  - key: chochinov2005dignity
+    type: article
+    title: "Dignity Therapy: A Novel Psychotherapeutic Intervention for Patients Near the End of Life"
+    authors: "Chochinov, Harvey Max and Hack, Thomas and Hassard, Thomas and Kristjanson, Linda J. and McClement, Susan and Harlos, Mike"
+    year: 2005
+    venue: "Journal of Clinical Oncology"
+    doi: 10.1200/JCO.2005.08.391
+    url: https://doi.org/10.1200/JCO.2005.08.391
+    area: grief
+    tags: [intervention, legacy-document, palliative]
+    note: "A recorded, transcribed, edited interview produces a 'generativity document' for the family; improved sense of dignity and purpose. The donor side of Kodama is a scalable dignity-therapy protocol. Paywalled."
+
+  # ---------------------------------------------------------------------------
+  # digital-afterlife — griefbots, deadbots, postmortem avatars
+  # ---------------------------------------------------------------------------
+
+  - key: ohman2017political
+    type: article
+    title: "The Political Economy of Death in the Age of Information: A Critical Approach to the Digital Afterlife Industry"
+    authors: "Öhman, Carl and Floridi, Luciano"
+    year: 2017
+    venue: "Minds and Machines"
+    doi: 10.1007/s11023-017-9445-2
+    url: https://doi.org/10.1007/s11023-017-9445-2
+    pdf: https://link.springer.com/content/pdf/10.1007/s11023-017-9445-2.pdf
+    file: digital-afterlife/2017-ohman-political-economy-digital-afterlife.pdf
+    area: digital-afterlife
+    tags: [ethics, industry, commodification]
+    note: "Coins the Digital Afterlife Industry and analyses how the dead become informational commodities. Kodama's business model sits inside this critique."
+
+  - key: ohman2018ethical
+    type: article
+    title: "An ethical framework for the digital afterlife industry"
+    authors: "Öhman, Carl and Floridi, Luciano"
+    year: 2018
+    venue: "Nature Human Behaviour"
+    doi: 10.1038/s41562-018-0335-2
+    url: https://doi.org/10.1038/s41562-018-0335-2
+    pdf: https://philpapers.org/archive/HMAAEF.pdf
+    file: digital-afterlife/2018-ohman-ethical-framework-digital-afterlife.pdf
+    area: digital-afterlife
+    tags: [ethics, dignity, regulation]
+    note: "Treat digital remains with the dignity owed to human remains (archaeological-museum analogy); consent and commercial exploitation limits. Author manuscript via PhilPapers."
+
+  - key: savinbaden2018immortality
+    type: article
+    title: "Digital Immortality and Virtual Humans"
+    authors: "Savin-Baden, Maggi and Burden, David"
+    year: 2018
+    venue: "Postdigital Science and Education"
+    doi: 10.1007/s42438-018-0007-6
+    url: https://doi.org/10.1007/s42438-018-0007-6
+    pdf: https://link.springer.com/content/pdf/10.1007/s42438-018-0007-6.pdf
+    file: digital-afterlife/2018-savin-baden-digital-immortality-virtual-humans.pdf
+    area: digital-afterlife
+    tags: [concept, virtual-humans, taxonomy]
+    note: "Taxonomy of digital immortality from memorial pages to 'virtual persona' and the technical/ethical gaps; early pre-LLM framing of the Kodama concept."
+
+  - key: bassett2018second
+    type: article
+    title: "Ctrl+Alt+Delete: The changing landscape of the uncanny valley and the fear of second loss"
+    authors: "Bassett, Debra J."
+    year: 2018
+    venue: "Current Psychology"
+    doi: 10.1007/s12144-018-0006-5
+    url: https://doi.org/10.1007/s12144-018-0006-5
+    pdf: https://link.springer.com/content/pdf/10.1007/s12144-018-0006-5.pdf
+    file: digital-afterlife/2018-bassett-second-loss.pdf
+    area: digital-afterlife
+    tags: [empirical, second-loss, uncanny]
+    note: "Introduces 'second loss': the fear of losing digital remains/presences after the person. A concrete product risk for shutdown, data loss and model deprecation."
+
+  - key: elder2020conversation
+    type: article
+    title: "Conversation from Beyond the Grave? A Neo-Confucian Ethics of Chatbots of the Dead"
+    authors: "Elder, Alexis"
+    year: 2020
+    venue: "Journal of Applied Philosophy"
+    doi: 10.1111/japp.12369
+    url: https://doi.org/10.1111/japp.12369
+    pdf: https://philpapers.org/archive/ELDCFB.pdf
+    file: digital-afterlife/2020-elder-chatbots-of-the-dead.pdf
+    area: digital-afterlife
+    tags: [ethics, ritual, virtue]
+    note: "Chatbots of the dead as ritual objects (like ancestor rites) that can cultivate virtue if framed as such; argues for framing that does not claim to be the person. Author manuscript via PhilPapers."
+
+  - key: lindemann2022deathbots
+    type: article
+    title: "The Ethics of 'Deathbots'"
+    authors: "Lindemann, Nora Freya"
+    year: 2022
+    venue: "Science and Engineering Ethics"
+    doi: 10.1007/s11948-022-00417-x
+    url: https://doi.org/10.1007/s11948-022-00417-x
+    pdf: https://link.springer.com/content/pdf/10.1007/s11948-022-00417-x.pdf
+    file: digital-afterlife/2022-lindemann-ethics-of-deathbots.pdf
+    area: digital-afterlife
+    tags: [ethics, medical-device, dependence]
+    note: "Proposes treating deathbots as medical devices for grief with clinical oversight because of dependence and impeded grieving risks."
+
+  - key: krueger2022communing
+    type: article
+    title: "Communing with the Dead Online: Chatbots, Grief, and Continuing Bonds"
+    authors: "Krueger, Joel and Osler, Lucy"
+    year: 2022
+    venue: "Journal of Consciousness Studies"
+    doi: 10.53765/20512201.29.9.222
+    url: https://doi.org/10.53765/20512201.29.9.222
+    pdf: https://curis.ku.dk/ws/files/327465461/02C6E1FC_4FA6_11ED_8F63_CC993B0A28CA.pdf
+    file: digital-afterlife/2022-krueger-communing-with-the-dead.pdf
+    area: digital-afterlife
+    tags: [phenomenology, continuing-bonds, habits]
+    note: "Griefbots as tools for maintaining continuing bonds and reconfiguring shared habits, analogous to letters and gravesides; the most-cited pro-case, with caveats about commercial design."
+
+  - key: jimenez2022griefbots
+    type: article
+    title: "Griefbots. A New Way of Communicating With The Dead?"
+    authors: "Jiménez-Alonso, Belén and Brescó de Luna, Ignacio"
+    year: 2022
+    venue: "Integrative Psychological and Behavioral Science"
+    doi: 10.1007/s12124-022-09679-3
+    url: https://doi.org/10.1007/s12124-022-09679-3
+    area: digital-afterlife
+    tags: [cultural-psychology, continuing-bonds, dialogical]
+    note: "Analyses griefbots through cultural psychology of mourning and the dialogical self; asks whether a scripted 'dead' voice can be a genuine other. Paywalled."
+
+  - key: henrickson2023thanabots
+    type: article
+    title: "Chatting with the dead: The hermeneutics of thanabots"
+    authors: "Henrickson, Leah"
+    year: 2023
+    venue: "Media, Culture & Society"
+    doi: 10.1177/01634437221147626
+    url: https://doi.org/10.1177/01634437221147626
+    pdf: https://eprints.whiterose.ac.uk/id/eprint/195611/1/01634437221147626.pdf
+    file: digital-afterlife/2023-henrickson-thanabots.pdf
+    area: digital-afterlife
+    tags: [hermeneutics, authorship, interpretation]
+    note: "Users interpret thanabot output as the dead person's voice through a hermeneutic contract; who is the author of what the bot says?"
+
+  - key: xygkou2023conversation
+    type: inproceedings
+    title: "The \"Conversation\" about Loss: Understanding How Chatbot Technology was Used in Supporting People in Grief"
+    authors: "Xygkou, Anna and Siriaraya, Panote and Covaci, Alexandra and Prigerson, Holly G. and Neimeyer, Robert and Ang, Chee Siang and She, Wan-Jou"
+    year: 2023
+    venue: "ACM CHI Conference on Human Factors in Computing Systems"
+    doi: 10.1145/3544548.3581154
+    url: https://doi.org/10.1145/3544548.3581154
+    pdf: https://kar.kent.ac.uk/99576/1/MOURNERS_AND_CHATBOTS.pdf
+    file: digital-afterlife/2023-xygkou-conversation-about-loss.pdf
+    area: digital-afterlife
+    tags: [empirical, interviews, griefbot-users]
+    note: "Interviews with 10 bereaved people who used chatbots (some as the deceased): used for grief expression, companionship, closure; risks of avoidance. The core empirical study on actual griefbot users, co-authored by Prigerson and Neimeyer."
+
+  - key: xygkou2024mindtalker
+    type: inproceedings
+    title: "MindTalker: Navigating the Complexities of AI-Enhanced Social Engagement for People with Early-Stage Dementia"
+    authors: "Xygkou, Anna and Ang, Chee Siang and Siriaraya, Panote and Kopecki, Jonasz Piotr and Covaci, Alexandra and Kanjo, Eiman and She, Wan-Jou"
+    year: 2024
+    venue: "ACM CHI Conference on Human Factors in Computing Systems"
+    doi: 10.1145/3613904.3642538
+    url: https://doi.org/10.1145/3613904.3642538
+    pdf: https://kar.kent.ac.uk/105061/7/A.%20Xygkou%20-%20Mindtalker%20-%20PPDF.pdf
+    file: digital-afterlife/2024-xygkou-mindtalker.pdf
+    area: digital-afterlife
+    tags: [empirical, dementia, voice-agent]
+    note: "Voice-based LLM companion trial with early-stage dementia; design lessons on memory prompting, repetition and trust for a population overlapping Kodama's donors."
+
+  - key: hollanek2024griefbots
+    type: article
+    title: "Griefbots, Deadbots, Postmortem Avatars: on Responsible Applications of Generative AI in the Digital Afterlife Industry"
+    authors: "Hollanek, Tomasz and Nowaczyk-Basińska, Katarzyna"
+    year: 2024
+    venue: "Philosophy & Technology"
+    doi: 10.1007/s13347-024-00744-w
+    url: https://doi.org/10.1007/s13347-024-00744-w
+    pdf: https://link.springer.com/content/pdf/10.1007/s13347-024-00744-w.pdf
+    file: digital-afterlife/2024-hollanek-griefbots-deadbots-postmortem-avatars.pdf
+    area: digital-afterlife
+    tags: [ethics, design-recommendations, scenarios]
+    note: "Three design-fiction scenarios (MaNana, Paren't, Stay) and concrete recommendations: age restrictions, meaningful transparency, opt-out and retirement rituals, consent of data donors and recipients. The single most useful policy checklist for Kodama."
+
+  - key: morris2024ghosts
+    type: inproceedings
+    title: "Generative Ghosts: Anticipating Benefits and Risks of AI Afterlives"
+    authors: "Morris, Meredith Ringel and Brubaker, Jed R."
+    year: 2025
+    venue: "ACM CHI Conference on Human Factors in Computing Systems"
+    doi: 10.1145/3706598.3713758
+    arxiv: "2402.01662"
+    url: https://arxiv.org/abs/2402.01662
+    pdf: https://arxiv.org/pdf/2402.01662
+    file: digital-afterlife/2024-morris-generative-ghosts.pdf
+    area: digital-afterlife
+    tags: [design-space, risks, benefits]
+    note: "Design space of 'generative ghosts' (provenance, deployment, representation, embodiment, agency) plus a benefit/risk analysis and research agenda. The best map of the decisions Kodama has already made implicitly."
+
+  - key: fabry2024affective
+    type: article
+    title: "The Affective Scaffolding of Grief in the Digital Age: The Case of Deathbots"
+    authors: "Fabry, Regina E. and Alfano, Mark"
+    year: 2024
+    venue: "Topoi"
+    doi: 10.1007/s11245-023-09995-2
+    url: https://doi.org/10.1007/s11245-023-09995-2
+    area: digital-afterlife
+    tags: [philosophy, affective-scaffolding, situated-affectivity]
+    note: "Deathbots as affective scaffolds that can either support or hijack grief; introduces criteria for when scaffolding becomes exploitative. Paywalled."
+
+  - key: fabry2025disruption
+    type: article
+    title: "The disruption of grief in the technological niche: The case of deathbots"
+    authors: "Fabry, Regina E."
+    year: 2025
+    venue: "Phenomenology and the Cognitive Sciences"
+    doi: 10.1007/s11097-025-10083-6
+    url: https://doi.org/10.1007/s11097-025-10083-6
+    pdf: https://link.springer.com/content/pdf/10.1007/s11097-025-10083-6.pdf
+    file: digital-afterlife/2025-fabry-disruption-of-grief.pdf
+    area: digital-afterlife
+    tags: [philosophy, disruption, niche-construction]
+    note: "Deathbots as a socially disruptive technology that changes what grieving is, not just how it is supported."
+
+  - key: campbell2025chatbots
+    type: article
+    title: "Can Chatbots Preserve Our Relationships with the Dead?"
+    authors: "Campbell, Stephen M. and Liu, Pengbo and Nyholm, Sven"
+    year: 2025
+    venue: "Journal of the American Philosophical Association"
+    doi: 10.1017/apa.2025.1
+    url: https://doi.org/10.1017/apa.2025.1
+    pdf: https://www.cambridge.org/core/services/aop-cambridge-core/content/view/39D6678681758F555A5F8C6F6F34C8D9/S2053447725000016a.pdf/div-class-title-can-chatbots-preserve-our-relationships-with-the-dead-div.pdf
+    file: digital-afterlife/2025-campbell-chatbots-relationships-dead.pdf
+    area: digital-afterlife
+    tags: [philosophy, relationships, preservation]
+    note: "Argues griefbots cannot preserve the relationship itself but can preserve some relational goods; distinguishes what is worth wanting from a presence."
+
+  - key: buben2025beyond
+    type: article
+    title: "Beyond grief: the raison d'être of interactive personality constructs of the dead"
+    authors: "Buben, Adam"
+    year: 2025
+    venue: "Phenomenology and the Cognitive Sciences"
+    doi: 10.1007/s11097-025-10076-5
+    url: https://doi.org/10.1007/s11097-025-10076-5
+    pdf: https://link.springer.com/content/pdf/10.1007/s11097-025-10076-5.pdf
+    file: digital-afterlife/2025-buben-beyond-grief.pdf
+    area: digital-afterlife
+    tags: [philosophy, purpose, legacy]
+    note: "Asks what interactive constructs of the dead are for beyond grief support: legacy, testimony, education. Matches Kodama's 'speaks to the people who come after' framing better than griefbot framings."
+
+  - key: buben2025replacement
+    type: article
+    title: "Digital Replacement of the Dead: A Legitimate Worry?"
+    authors: "Buben, Adam"
+    year: 2025
+    venue: "Philosophy & Technology"
+    doi: 10.1007/s13347-025-00913-5
+    url: https://doi.org/10.1007/s13347-025-00913-5
+    pdf: https://link.springer.com/content/pdf/10.1007/s13347-025-00913-5.pdf
+    file: digital-afterlife/2025-buben-digital-replacement.pdf
+    area: digital-afterlife
+    tags: [philosophy, replacement-worry]
+    note: "Examines and partly deflates the 'replacement' objection: whether a construct could substitute for the dead person in the survivor's life."
+
+  - key: karpus2025replicas
+    type: article
+    title: "Persons and their Digital Replicas"
+    authors: "Karpus, Jurgis and Strasser, Anna"
+    year: 2025
+    venue: "Philosophy & Technology"
+    doi: 10.1007/s13347-025-00854-z
+    url: https://doi.org/10.1007/s13347-025-00854-z
+    pdf: https://link.springer.com/content/pdf/10.1007/s13347-025-00854-z.pdf
+    file: digital-afterlife/2025-karpus-persons-digital-replicas.pdf
+    area: digital-afterlife
+    tags: [philosophy, identity, replicas]
+    note: "What relation a digital replica bears to the person: representation, extension, or impostor; clarifies claims Kodama should and should not make."
+
+  - key: voinea2025doppelgangers
+    type: article
+    title: "Digital Doppelgängers, Human Relationships, and Practical Identity"
+    authors: "Voinea, Cristina and Mann, Sebastian Porsdam and Savulescu, Julian and Earp, Brian D."
+    year: 2025
+    venue: "Bioethics"
+    doi: 10.1111/bioe.70026
+    url: https://doi.org/10.1111/bioe.70026
+    pdf: https://europepmc.org/articles/PMC7618762?pdf=render
+    file: digital-afterlife/2025-voinea-digital-doppelgangers.pdf
+    area: digital-afterlife
+    tags: [bioethics, identity, relationships]
+    note: "Oxford Uehiro analysis of doppelgängers' effects on practical identity and relationships, including pre-mortem consent."
+
+  - key: mcstay2024hidden
+    type: article
+    title: "The hidden influence: exploring presence in human-synthetic interactions through ghostbots"
+    authors: "McStay, Andrew"
+    year: 2024
+    venue: "Ethics and Information Technology"
+    doi: 10.1007/s10676-024-09786-2
+    url: https://doi.org/10.1007/s10676-024-09786-2
+    pdf: https://link.springer.com/content/pdf/10.1007/s10676-024-09786-2.pdf
+    file: digital-afterlife/2024-mcstay-hidden-influence-presence.pdf
+    area: digital-afterlife
+    tags: [presence, influence, emotional-ai]
+    note: "How 'presence' is manufactured in synthetic interactions and the influence it grants the provider; relevant to Kodama's guardrail and disclosure design."
+
+  - key: yang2025griefsupport
+    type: article
+    title: "AI and Technology in Grief Support: Clinical Implications and Ethical Considerations"
+    authors: "Yang, NaYeon and Khanna, Greta J."
+    year: 2025
+    venue: "The Counseling Psychologist"
+    doi: 10.1177/00110000251352568
+    url: https://doi.org/10.1177/00110000251352568
+    pdf: https://journals.sagepub.com/doi/pdf/10.1177/00110000251352568
+    file: digital-afterlife/2025-yang-ai-grief-support-clinical.pdf
+    area: digital-afterlife
+    tags: [clinical, guidelines, counselling]
+    note: "Counselling-psychology view of AI in grief support with clinical cautions; useful when writing safety and escalation policy."
+
+  - key: ishii2024teleabsence
+    type: article
+    title: "TeleAbsence: A Vision of Past and Afterlife Telepresence"
+    authors: "Ishii, Hiroshi and Pillis, Daniel and Pataranutaporn, Pat and Xiao, Xiao and Noh, Hayoun and Li, Lucy and Algargoosh, Alaa and Labrune, Jean-Baptiste"
+    year: 2024
+    venue: "PRESENCE: Virtual and Augmented Reality"
+    doi: 10.1162/pres_a_00441
+    url: https://doi.org/10.1162/pres_a_00441
+    pdf: https://dspace.mit.edu/bitstream/1721.1/158451/5/TeleAbsence_pres_a_00441.pdf
+    file: digital-afterlife/2024-ishii-teleabsence.pdf
+    area: digital-afterlife
+    tags: [design, telepresence, poetics]
+    note: "MIT Media Lab design vision for communicating with the absent through traces rather than simulation; an alternative aesthetic to talking avatars."
+
+  - key: li2026rememberyou
+    type: inproceedings
+    title: "Remember You: Understanding How Users Use Deadbots to Reconstruct Memories of the Deceased"
+    authors: "Li, Yifan and Lan, Xingyu"
+    year: 2026
+    venue: "ACM CHI Conference on Human Factors in Computing Systems"
+    doi: 10.1145/3772363.3798614
+    arxiv: "2603.01017"
+    url: https://arxiv.org/abs/2603.01017
+    pdf: https://arxiv.org/pdf/2603.01017
+    file: digital-afterlife/2026-li-remember-you-deadbots.pdf
+    area: digital-afterlife
+    tags: [empirical, memory-reconstruction, users]
+    note: "Recent empirical study of how deadbot users reconstruct memories of the deceased in conversation; directly about the memory x grief intersection Kodama occupies."
+
+  - key: manning2026designing
+    type: inproceedings
+    title: "Designing Conversations with the Dead: How People Engage with Generative Ghosts"
+    authors: "Manning, Jack and Sullivan, Daniel and Doyle, Dylan Thomas and Pinch, Anthony and Brubaker, Jed R."
+    year: 2026
+    venue: "ACM Designing Interactive Systems (DIS)"
+    doi: 10.1145/3800645.3813090
+    arxiv: "2605.21390"
+    url: https://arxiv.org/abs/2605.21390
+    pdf: https://arxiv.org/pdf/2605.21390
+    file: digital-afterlife/2026-manning-designing-conversations-with-the-dead.pdf
+    area: digital-afterlife
+    tags: [empirical, design, engagement-patterns]
+    note: "Brubaker-group study of how people actually engage with generative ghosts and what they want from the conversation; the follow-up to Generative Ghosts."
+
+  - key: hoskins2024aimemory
+    type: article
+    title: "AI and memory"
+    authors: "Hoskins, Andrew"
+    year: 2024
+    venue: "Memory, Mind & Media"
+    doi: 10.1017/mem.2024.16
+    url: https://doi.org/10.1017/mem.2024.16
+    area: digital-afterlife
+    tags: [memory-studies, collective-memory]
+    note: "Memory-studies perspective on generative AI as a new memory ecology, including the dead; positions Kodama in the humanities debate. Cambridge open access at the URL."
+
+  # ---------------------------------------------------------------------------
+  # companion-hci — social presence, companion chatbots, design for the bereaved
+  # ---------------------------------------------------------------------------
+
+  - key: reeves1996media
+    type: book
+    title: "The Media Equation: How People Treat Computers, Television, and New Media Like Real People and Places"
+    authors: "Reeves, Byron and Nass, Clifford"
+    year: 1996
+    venue: "Cambridge University Press"
+    area: companion-hci
+    tags: [theory, media-equation, social-responses]
+    note: "People apply social rules to media automatically; the baseline reason a voice presence will be treated as a person whatever the disclaimers say."
+
+  - key: nass2000mindlessness
+    type: article
+    title: "Machines and Mindlessness: Social Responses to Computers"
+    authors: "Nass, Clifford and Moon, Youngme"
+    year: 2000
+    venue: "Journal of Social Issues"
+    doi: 10.1111/0022-4537.00153
+    url: https://doi.org/10.1111/0022-4537.00153
+    area: companion-hci
+    tags: [theory, mindlessness, social-responses]
+    note: "Experimental evidence that social responses to computers are mindless and cue-driven (voice, personality). Paywalled."
+
+  - key: epley2007seeing
+    type: article
+    title: "On seeing human: A three-factor theory of anthropomorphism"
+    authors: "Epley, Nicholas and Waytz, Adam and Cacioppo, John T."
+    year: 2007
+    venue: "Psychological Review"
+    doi: 10.1037/0033-295X.114.4.864
+    url: https://doi.org/10.1037/0033-295X.114.4.864
+    area: companion-hci
+    tags: [theory, anthropomorphism, loneliness]
+    note: "Anthropomorphism increases with elicited agent knowledge, effectance motivation and sociality motivation (loneliness). Predicts bereaved, lonely listeners will anthropomorphise most. Paywalled."
+
+  - key: biocca2003presence
+    type: article
+    title: "Toward a More Robust Theory and Measure of Social Presence: Review and Suggested Criteria"
+    authors: "Biocca, Frank and Harms, Chad and Burgoon, Judee K."
+    year: 2003
+    venue: "PRESENCE: Teleoperators and Virtual Environments"
+    doi: 10.1162/105474603322761270
+    url: https://doi.org/10.1162/105474603322761270
+    area: companion-hci
+    tags: [theory, social-presence, measurement]
+    note: "Criteria for measuring social presence (co-presence, psychological involvement, behavioural engagement); candidate outcome measures for listener studies. Paywalled."
+
+  - key: skjuve2021companion
+    type: article
+    title: "My Chatbot Companion — a Study of Human-Chatbot Relationships"
+    authors: "Skjuve, Marita and Følstad, Asbjørn and Fostervold, Knut Inge and Brandtzaeg, Petter Bae"
+    year: 2021
+    venue: "International Journal of Human-Computer Studies"
+    doi: 10.1016/j.ijhcs.2021.102601
+    url: https://doi.org/10.1016/j.ijhcs.2021.102601
+    area: companion-hci
+    tags: [empirical, replika, relationship-development]
+    note: "Interviews with Replika users: relationships develop via social penetration and are experienced as real and beneficial; concerns about dependency. Paywalled."
+
+  - key: ta2020social
+    type: article
+    title: "User Experiences of Social Support From Companion Chatbots in Everyday Contexts: Thematic Analysis"
+    authors: "Ta, Vivian and Griffith, Caroline and Boatfield, Carolynn and Wang, Xinyu and Civitello, Maria and Bader, Haley and DeCero, Esther and Loggarakis, Alexia"
+    year: 2020
+    venue: "Journal of Medical Internet Research"
+    doi: 10.2196/16235
+    url: https://doi.org/10.2196/16235
+    pdf: https://europepmc.org/articles/PMC7084290?pdf=render
+    file: companion-hci/2020-ta-social-support-companion-chatbots.pdf
+    area: companion-hci
+    tags: [empirical, replika, social-support]
+    note: "Companion chatbots provide informational, emotional, appraisal and companionship support; 24/7 availability and non-judgement are the drivers."
+
+  - key: laestadius2022toohuman
+    type: article
+    title: "Too human and not human enough: A grounded theory analysis of mental health harms from emotional dependence on the social chatbot Replika"
+    authors: "Laestadius, Linnea and Bishop, Andrea and Gonzalez, Michael and Illenčík, Diana and Campos-Castillo, Celeste"
+    year: 2022
+    venue: "New Media & Society"
+    doi: 10.1177/14614448221142007
+    url: https://doi.org/10.1177/14614448221142007
+    area: companion-hci
+    tags: [empirical, harms, dependence]
+    note: "Harms arise when the bot is 'too human' (dependence) and 'not human enough' (rupture when it fails). Both failure modes apply to a presence. Paywalled."
+
+  - key: maeda2024parasocial
+    type: inproceedings
+    title: "When Human-AI Interactions Become Parasocial: Agency and Anthropomorphism in Affective Design"
+    authors: "Maeda, Takuya and Quan-Haase, Anabel"
+    year: 2024
+    venue: "ACM Conference on Fairness, Accountability, and Transparency (FAccT)"
+    doi: 10.1145/3630106.3658956
+    url: https://doi.org/10.1145/3630106.3658956
+    pdf: https://dl.acm.org/doi/pdf/10.1145/3630106.3658956
+    file: companion-hci/2024-maeda-parasocial-human-ai.pdf
+    area: companion-hci
+    tags: [parasocial, affective-design, agency]
+    note: "Parasocial-relationship lens on affective chatbots and the design choices (agency cues, anthropomorphism) that create it."
+
+  - key: maples2024loneliness
+    type: article
+    title: "Loneliness and suicide mitigation for students using GPT3-enabled chatbots"
+    authors: "Maples, Bethanie and Cerit, Merve and Vishwanath, Aditya and Pea, Roy"
+    year: 2024
+    venue: "npj Mental Health Research"
+    doi: 10.1038/s44184-023-00047-6
+    url: https://doi.org/10.1038/s44184-023-00047-6
+    pdf: https://www.nature.com/articles/s44184-023-00047-6.pdf
+    file: companion-hci/2024-maples-loneliness-suicide-mitigation-chatbots.pdf
+    area: companion-hci
+    tags: [empirical, loneliness, safety]
+    note: "Survey of 1,006 Replika users: high loneliness, 3% report the bot halted suicidal ideation. Evidence that companion agents reach at-risk users, which is why the guardrail is not optional."
+
+  - key: defreitas2024companions
+    type: misc
+    title: "AI Companions Reduce Loneliness"
+    authors: "De Freitas, Julian and Uğuralp, Ahmet Kaan and Oğuz-Uğuralp, Zeliha and Puntoni, Stefano"
+    year: 2024
+    venue: "arXiv preprint (Journal of Consumer Research, 2025)"
+    arxiv: "2407.19096"
+    url: https://arxiv.org/abs/2407.19096
+    pdf: https://arxiv.org/pdf/2407.19096
+    file: companion-hci/2024-defreitas-ai-companions-reduce-loneliness.pdf
+    area: companion-hci
+    tags: [empirical, loneliness, experiments]
+    note: "Six studies: AI companions reduce loneliness comparably to human interaction, mediated by feeling heard. The mechanism (feeling heard) is what a listener-side Kodama should be measured on."
+
+  - key: nikitina2018reminiscence
+    type: inproceedings
+    title: "Smart conversational agents for reminiscence"
+    authors: "Nikitina, Svetlana and Callaioli, Sara and Baez, Marcos"
+    year: 2018
+    venue: "IEEE/ACM International Workshop on Software Engineering for Cognitive Services (SE4COG)"
+    doi: 10.1145/3195555.3195567
+    arxiv: "1804.06550"
+    url: https://arxiv.org/abs/1804.06550
+    pdf: https://arxiv.org/pdf/1804.06550
+    file: companion-hci/2018-nikitina-conversational-agents-reminiscence.pdf
+    area: companion-hci
+    tags: [reminiscence, conversational-agent, older-adults]
+    note: "Early architecture for a conversational agent that runs reminiscence sessions with older adults and collects stories; the pre-LLM ancestor of Kodama's donor interviewer."
+
+  - key: zheng2025emotional
+    type: inproceedings
+    title: "Customizing Emotional Support: How Do Individuals Construct and Interact With LLM-Powered Chatbots"
+    authors: "Zheng, Xi and Li, Zhuoyang and Gui, Xinning and Luo, Yuhan"
+    year: 2025
+    venue: "ACM CHI Conference on Human Factors in Computing Systems"
+    doi: 10.1145/3706598.3713453
+    arxiv: "2504.12943"
+    url: https://arxiv.org/abs/2504.12943
+    pdf: https://arxiv.org/pdf/2504.12943
+    file: companion-hci/2025-zheng-customizing-emotional-support.pdf
+    area: companion-hci
+    tags: [empirical, customisation, emotional-support]
+    note: "How people build and shape their own LLM support chatbots (including ones modelled on real people); patterns of configuration and repair relevant to presence set-up."
+
+  - key: odom2018honoring
+    type: article
+    title: "Experiences in Designing Technologies for Honoring Deceased Loved Ones"
+    authors: "Odom, William and Uriu, Daisuke and Kirk, David and Banks, Richard and Wakkary, Ron"
+    year: 2018
+    venue: "Design Issues"
+    doi: 10.1162/desi_a_00476
+    url: https://doi.org/10.1162/desi_a_00476
+    pdf: https://direct.mit.edu/desi/article-pdf/34/1/54/1715845/desi_a_00476.pdf
+    file: companion-hci/2018-odom-designing-for-deceased-loved-ones.pdf
+    area: companion-hci
+    tags: [design, bereavement, artefacts]
+    note: "A decade of design research (technology heirlooms, Fenestra, ThanatoFenestra) on artefacts for the bereaved: slowness, ritual, restraint. Design values Kodama's listener surface should inherit."
+
+  - key: sas2019futures
+    type: article
+    title: "Futures of digital death: Past, present and charting emerging research agenda"
+    authors: "Sas, Corina and Schreiter, Miriam and Büscher, Monika and Gamba, Fiorenza and Coman, Alina"
+    year: 2019
+    venue: "Death Studies"
+    doi: 10.1080/07481187.2019.1647643
+    url: https://doi.org/10.1080/07481187.2019.1647643
+    pdf: https://eprints.lancs.ac.uk/id/eprint/135899/2/Introduction_to_the_special_issue_final.pdf
+    file: companion-hci/2019-sas-futures-of-digital-death.pdf
+    area: companion-hci
+    tags: [research-agenda, digital-death, hci]
+    note: "Interdisciplinary agenda for digital death research; useful for positioning publications."
+
+  - key: kim2024beside
+    type: inproceedings
+    title: "Maintaining Continuing Bonds in Bereavement: A Participatory Design Process of Be.side"
+    authors: "Kim, Jieun and Uriu, Daisuke and Barbareschi, Giulia and Kamiyama, Youichi and Minamizawa, Kouta"
+    year: 2024
+    venue: "ACM CHI Conference on Human Factors in Computing Systems"
+    doi: 10.1145/3613904.3642386
+    url: https://doi.org/10.1145/3613904.3642386
+    area: companion-hci
+    tags: [participatory-design, continuing-bonds]
+    note: "Participatory design of a continuing-bonds artefact with bereaved people; a method model for co-designing Kodama's listener experience. Paywalled at ACM."
+
+  - key: brubaker2013beyond
+    type: article
+    title: "Beyond the Grave: Facebook as a Site for the Expansion of Death and Mourning"
+    authors: "Brubaker, Jed R. and Hayes, Gillian R. and Dourish, Paul"
+    year: 2013
+    venue: "The Information Society"
+    doi: 10.1080/01972243.2013.777300
+    url: https://doi.org/10.1080/01972243.2013.777300
+    area: companion-hci
+    tags: [empirical, social-media, mourning]
+    note: "How mourning expanded temporally, spatially and socially online; the pre-AI baseline for networked grief. Paywalled."

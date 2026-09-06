@@ -1,8 +1,10 @@
 # Kodama — References and Prior Art
 
-> **Last updated:** 2026-08-31
+> **Last updated:** 2026-09-06
 
 This document lists the prior art we lean on, what we adopt, and what we deliberately do not adopt.
+
+The peer-reviewed literature (Engramme / Kreiman-lab memory neuroscience, AI agent memory, grief psychology, digital-afterlife ethics, companion HCI) lives in [`research/`](../research/README.md): `papers.yaml` is the manifest, `bibliography.bib` is generated from it, and `uv run inv research.fetch` downloads the open-access PDFs.
 
 ---
 
