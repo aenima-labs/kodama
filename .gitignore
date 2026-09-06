@@ -32,6 +32,9 @@ mobile/lib/generated/config.dart
 apps/*/lib/generated/config.dart
 apps/*/devtools_options.yaml
 
+# ---- Research PDFs (reproducible via `uv run inv research.fetch`) ----
+research/papers/
+
 # ---- Editor ----
 .DS_Store
 .idea/

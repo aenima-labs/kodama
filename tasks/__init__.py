@@ -21,6 +21,8 @@ Run from the repo root:
     uv run inv llm.bench
     uv run inv onboarding.validate           # validate the donor onboarding graph
     uv run inv onboarding.graph              # render it as a mermaid diagram
+    uv run inv research.fetch                # download open-access PDFs from research/papers.yaml
+    uv run inv research.bib                  # regenerate research/bibliography.bib
     uv run inv worktree.add --name=hotfix    # new sibling worktree, bootstrapped
     uv run inv worktree.list                 # list worktrees + dev-stack owner
 """
@@ -38,6 +40,7 @@ from tasks import listener as listener_mod
 from tasks import llm as llm_mod
 from tasks import onboarding as onboarding_mod
 from tasks import queue as queue_mod
+from tasks import research as research_mod
 from tasks import test as test_mod
 from tasks import wiki as wiki_mod
 from tasks import worktree as worktree_mod
@@ -54,6 +57,7 @@ ns.add_collection(Collection.from_module(llm_mod), name="llm")
 ns.add_collection(Collection.from_module(wiki_mod), name="wiki")
 ns.add_collection(Collection.from_module(onboarding_mod), name="onboarding")
 ns.add_collection(Collection.from_module(queue_mod), name="queue")
+ns.add_collection(Collection.from_module(research_mod), name="research")
 ns.add_collection(Collection.from_module(test_mod), name="test")
 ns.add_collection(Collection.from_module(deploy_mod), name="deploy")
 ns.add_collection(Collection.from_module(worktree_mod), name="worktree")
