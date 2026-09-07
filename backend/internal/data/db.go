@@ -92,7 +92,13 @@ func migrateAddColumns(db *sql.DB) error {
 	if err := addColumnIfMissing(db, "sessions", "model_settings", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		return err
 	}
-	return addColumnIfMissing(db, "sessions", "ended_at", "INTEGER")
+	if err := addColumnIfMissing(db, "sessions", "guardrails", "TEXT NOT NULL DEFAULT '{}'"); err != nil {
+		return err
+	}
+	if err := addColumnIfMissing(db, "sessions", "ended_at", "INTEGER"); err != nil {
+		return err
+	}
+	return addColumnIfMissing(db, "sessions", "ready_at", "INTEGER")
 }
 
 func addColumnIfMissing(db *sql.DB, table, column, sqlType string) error {

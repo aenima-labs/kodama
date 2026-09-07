@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -12,10 +13,21 @@ import (
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/internal/harness"
+	"github.com/aenimalabs/kodama/internal/harness/guardrails"
 	"github.com/aenimalabs/kodama/internal/model/provider"
 	"github.com/google/uuid"
 	"github.com/nats-io/nats.go"
 )
+
+const (
+	sessionStatusStarting = "starting"
+	sessionStatusReady    = "ready"
+	sessionStatusEnded    = "ended"
+	sessionJoinTimeout    = 60 * time.Second
+	sessionJoinPoll       = 50 * time.Millisecond
+)
+
+var errSessionEnded = errors.New("session ended")
 
 func registerSessionRoutes(
 	mux *http.ServeMux,
@@ -24,6 +36,18 @@ func registerSessionRoutes(
 	sessions data.SessionStore,
 	presenceRepo data.PresenceStore,
 	nc *nats.Conn,
+) {
+	registerSessionRoutesJoinTimeout(mux, cfg, db, sessions, presenceRepo, nc, sessionJoinTimeout)
+}
+
+func registerSessionRoutesJoinTimeout(
+	mux *http.ServeMux,
+	cfg *config.Config,
+	db *data.DB,
+	sessions data.SessionStore,
+	presenceRepo data.PresenceStore,
+	nc *nats.Conn,
+	joinTimeout time.Duration,
 ) {
 	mux.HandleFunc("POST /v1/sessions", func(w http.ResponseWriter, r *http.Request) {
 		authHeader := r.Header.Get("Authorization")
@@ -172,6 +196,8 @@ func registerSessionRoutes(
 			"livekit_url":   cfg.LK.ClientURL(),
 			"text_mode":     req.TextMode,
 			"identity":      listenerID,
+			"ready":         false,
+			"status":        sessionStatusStarting,
 		})
 	})
 
@@ -200,17 +226,8 @@ func registerSessionRoutes(
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
 		}
-		kind := sess.Kind
-		if kind == "" {
-			kind = data.PresenceKindReal
-		}
-		if isEval {
-			if kind != data.PresenceKindEval {
-				http.Error(w, "eval token cannot read real sessions", http.StatusForbidden)
-				return
-			}
-		} else if kind == data.PresenceKindEval {
-			http.Error(w, "donor/listener cannot read eval sessions", http.StatusForbidden)
+		if err := gateSessionKind(isEval, sess.Kind); err != nil {
+			http.Error(w, err.Error(), http.StatusForbidden)
 			return
 		}
 
@@ -223,21 +240,224 @@ func registerSessionRoutes(
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(doc)
 	})
+
+	mux.HandleFunc("POST /v1/sessions/{id}/join", func(w http.ResponseWriter, r *http.Request) {
+		authHeader := r.Header.Get("Authorization")
+		const prefix = "Bearer "
+		if len(authHeader) <= len(prefix) || authHeader[:len(prefix)] != prefix {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		bearerToken := authHeader[len(prefix):]
+		_, isEval, ok := resolveRole(cfg, db, r.Context(), bearerToken)
+		if !ok {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+
+		sessionID := r.PathValue("id")
+		sess, err := sessions.Get(r.Context(), sessionID)
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "session not found", http.StatusNotFound)
+			return
+		}
+		if err != nil {
+			slog.Error("join session", "session_id", sessionID, "err", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		if err := gateSessionKind(isEval, sess.Kind); err != nil {
+			http.Error(w, err.Error(), http.StatusForbidden)
+			return
+		}
+
+		ctx, cancel := context.WithTimeout(r.Context(), joinTimeout)
+		defer cancel()
+		sess, err = waitSessionJoin(ctx, sessions, sessionID)
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "session not found", http.StatusNotFound)
+			return
+		}
+		if errors.Is(err, errSessionEnded) {
+			status, ready := sessionLifecycle(sess)
+			writeSessionAPIError(w, http.StatusConflict, sessionAPIError{
+				Error:     "session_ended",
+				Message:   "session ended before it was ready for turns",
+				SessionID: sessionID,
+				Status:    status,
+				Ready:     ready,
+			})
+			return
+		}
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+			status, ready := sessionLifecycle(sess)
+			writeSessionAPIError(w, http.StatusGatewayTimeout, sessionAPIError{
+				Error:     "join_timed_out",
+				Message:   "session did not become ready for turns",
+				SessionID: sessionID,
+				Status:    status,
+				Ready:     ready,
+			})
+			return
+		}
+		if err != nil {
+			slog.Error("wait session join", "session_id", sessionID, "err", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+
+		doc, err := sessionDocumentFrom(sess)
+		if err != nil {
+			slog.Error("encode session document", "session_id", sessionID, "err", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(doc)
+	})
+
+	mux.HandleFunc("POST /v1/sessions/{id}/turns", func(w http.ResponseWriter, r *http.Request) {
+		authHeader := r.Header.Get("Authorization")
+		const prefix = "Bearer "
+		if len(authHeader) <= len(prefix) || authHeader[:len(prefix)] != prefix {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		bearerToken := authHeader[len(prefix):]
+		_, isEval, ok := resolveRole(cfg, db, r.Context(), bearerToken)
+		if !ok {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		if !isEval {
+			http.Error(w, "eval token required", http.StatusForbidden)
+			return
+		}
+
+		sessionID := r.PathValue("id")
+		sess, err := sessions.Get(r.Context(), sessionID)
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "session not found", http.StatusNotFound)
+			return
+		}
+		if err != nil {
+			slog.Error("get session for turn", "session_id", sessionID, "err", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		kind := sess.Kind
+		if kind == "" {
+			kind = data.PresenceKindReal
+		}
+		if kind != data.PresenceKindEval {
+			http.Error(w, "eval token cannot write real sessions", http.StatusForbidden)
+			return
+		}
+
+		status, ready := sessionLifecycle(sess)
+		if status == sessionStatusEnded {
+			writeSessionAPIError(w, http.StatusConflict, sessionAPIError{
+				Error:     "session_ended",
+				Message:   "session has ended",
+				SessionID: sessionID,
+				Status:    status,
+				Ready:     ready,
+			})
+			return
+		}
+		if !ready {
+			writeSessionAPIError(w, http.StatusConflict, sessionAPIError{
+				Error:     "session_not_ready",
+				Message:   "session is not ready for turns",
+				SessionID: sessionID,
+				Status:    status,
+				Ready:     ready,
+			})
+			return
+		}
+
+		var req struct {
+			User string `json:"user"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "bad request: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+		if req.User == "" {
+			http.Error(w, "user required", http.StatusBadRequest)
+			return
+		}
+		if nc == nil {
+			writeSessionAPIError(w, http.StatusServiceUnavailable, sessionAPIError{
+				Error:     "turn_worker_unavailable",
+				Message:   "turn worker unavailable",
+				SessionID: sessionID,
+				Status:    status,
+				Ready:     true,
+			})
+			return
+		}
+
+		payload, err := json.Marshal(map[string]string{"user": req.User})
+		if err != nil {
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 120*time.Second)
+		defer cancel()
+		msg, err := nc.RequestWithContext(ctx, harness.TurnSubject(sessionID), payload)
+		if err != nil {
+			slog.Error("session turn request", "session_id", sessionID, "err", err)
+			if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, nats.ErrTimeout) {
+				writeSessionAPIError(w, http.StatusGatewayTimeout, sessionAPIError{
+					Error:     "turn_timed_out",
+					Message:   "turn timed out",
+					SessionID: sessionID,
+					Status:    status,
+					Ready:     true,
+				})
+				return
+			}
+			writeSessionAPIError(w, http.StatusServiceUnavailable, sessionAPIError{
+				Error:     "turn_worker_unavailable",
+				Message:   "turn worker unavailable",
+				SessionID: sessionID,
+				Status:    status,
+				Ready:     true,
+			})
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Write(msg.Data)
+	})
 }
 
 type sessionDocument struct {
-	SessionID     string                `json:"session_id"`
-	PresenceID    string                `json:"presence_id"`
-	PresenceSlug  string                `json:"presence_slug"`
-	Kind          string                `json:"kind"`
-	Role          string                `json:"role"`
-	TextMode      bool                  `json:"text_mode"`
-	ListenerID    string                `json:"listener_id"`
-	LivekitRoom   string                `json:"livekit_room"`
-	CreatedAt     string                `json:"created_at"`
-	EndedAt       *string               `json:"ended_at"`
-	ModelSettings json.RawMessage       `json:"model_settings"`
-	Turns         []harness.SessionTurn `json:"turns"`
+	SessionID         string                `json:"session_id"`
+	PresenceID        string                `json:"presence_id"`
+	PresenceSlug      string                `json:"presence_slug"`
+	Kind              string                `json:"kind"`
+	Role              string                `json:"role"`
+	TextMode          bool                  `json:"text_mode"`
+	ListenerID        string                `json:"listener_id"`
+	LivekitRoom       string                `json:"livekit_room"`
+	CreatedAt         string                `json:"created_at"`
+	Ready             bool                  `json:"ready"`
+	ReadyAt           *string               `json:"ready_at"`
+	EndedAt           *string               `json:"ended_at"`
+	Status            string                `json:"status"`
+	ModelSettings     json.RawMessage       `json:"model_settings"`
+	GuardrailsVersion string                `json:"guardrails_version"`
+	Guardrails        guardrails.State      `json:"guardrails"`
+	Turns             []harness.SessionTurn `json:"turns"`
+}
+
+type sessionAPIError struct {
+	Error     string `json:"error"`
+	Message   string `json:"message"`
+	SessionID string `json:"session_id"`
+	Status    string `json:"status"`
+	Ready     bool   `json:"ready"`
 }
 
 func sessionDocumentFrom(sess data.Session) (sessionDocument, error) {
@@ -246,32 +466,99 @@ func sessionDocumentFrom(sess data.Session) (sessionDocument, error) {
 		settings = json.RawMessage(`{}`)
 	}
 	turns := make([]harness.SessionTurn, 0, len(sess.Turns))
-	for _, rec := range sess.Turns {
-		var turn harness.SessionTurn
-		if err := json.Unmarshal([]byte(rec.Outcome), &turn); err != nil {
-			return sessionDocument{}, fmt.Errorf("decode turn %s: %w", rec.TurnID, err)
+	for i, rec := range sess.Turns {
+		turn, err := harness.SessionTurnFromRecord(rec, i+1)
+		if err != nil {
+			return sessionDocument{}, err
 		}
-		turn.TurnOutcome = harness.NormalizeTurnOutcome(turn.TurnOutcome)
-		turn.TurnID = rec.TurnID
-		turn.User = rec.UserText
 		turns = append(turns, turn)
 	}
+	st := guardrails.State{}
+	if sess.Guardrails != "" && sess.Guardrails != "{}" {
+		if err := json.Unmarshal([]byte(sess.Guardrails), &st); err != nil {
+			return sessionDocument{}, fmt.Errorf("decode guardrails: %w", err)
+		}
+	}
+	status, ready := sessionLifecycle(sess)
 	doc := sessionDocument{
-		SessionID:     sess.ID,
-		PresenceID:    sess.PresenceID,
-		PresenceSlug:  sess.PresenceSlug,
-		Kind:          sess.Kind,
-		Role:          sess.Role,
-		TextMode:      sess.TextMode,
-		ListenerID:    sess.ListenerID,
-		LivekitRoom:   sess.LivekitRoom,
-		CreatedAt:     sess.CreatedAt.UTC().Format(time.RFC3339),
-		ModelSettings: settings,
-		Turns:         turns,
+		SessionID:         sess.ID,
+		PresenceID:        sess.PresenceID,
+		PresenceSlug:      sess.PresenceSlug,
+		Kind:              sess.Kind,
+		Role:              sess.Role,
+		TextMode:          sess.TextMode,
+		ListenerID:        sess.ListenerID,
+		LivekitRoom:       sess.LivekitRoom,
+		CreatedAt:         sess.CreatedAt.UTC().Format(time.RFC3339),
+		Ready:             ready,
+		Status:            status,
+		ModelSettings:     settings,
+		GuardrailsVersion: guardrails.Version,
+		Guardrails:        st,
+		Turns:             turns,
+	}
+	if sess.ReadyAt != nil {
+		readyAt := sess.ReadyAt.UTC().Format(time.RFC3339)
+		doc.ReadyAt = &readyAt
 	}
 	if sess.EndedAt != nil {
 		ended := sess.EndedAt.UTC().Format(time.RFC3339)
 		doc.EndedAt = &ended
 	}
 	return doc, nil
+}
+
+func sessionLifecycle(sess data.Session) (status string, ready bool) {
+	if sess.EndedAt != nil {
+		return sessionStatusEnded, false
+	}
+	if sess.ReadyAt != nil {
+		return sessionStatusReady, true
+	}
+	return sessionStatusStarting, false
+}
+
+func gateSessionKind(isEval bool, kind string) error {
+	if kind == "" {
+		kind = data.PresenceKindReal
+	}
+	if isEval {
+		if kind != data.PresenceKindEval {
+			return errors.New("eval token cannot read real sessions")
+		}
+		return nil
+	}
+	if kind == data.PresenceKindEval {
+		return errors.New("donor/listener cannot read eval sessions")
+	}
+	return nil
+}
+
+func waitSessionJoin(ctx context.Context, sessions data.SessionStore, sessionID string) (data.Session, error) {
+	tick := time.NewTicker(sessionJoinPoll)
+	defer tick.Stop()
+	for {
+		sess, err := sessions.Get(ctx, sessionID)
+		if err != nil {
+			return data.Session{}, err
+		}
+		status, ready := sessionLifecycle(sess)
+		if status == sessionStatusEnded {
+			return sess, errSessionEnded
+		}
+		if ready {
+			return sess, nil
+		}
+		select {
+		case <-ctx.Done():
+			return sess, ctx.Err()
+		case <-tick.C:
+		}
+	}
+}
+
+func writeSessionAPIError(w http.ResponseWriter, code int, body sessionAPIError) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(body)
 }

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -15,8 +16,10 @@ import (
 
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/internal/harness"
 	"github.com/aenimalabs/kodama/internal/wiki"
 	"github.com/google/uuid"
+	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 )
 
@@ -37,10 +40,12 @@ func registerEvalRoutes(
 	db *data.DB,
 	presenceRepo data.PresenceStore,
 	js jetstream.JetStream,
+	nc *nats.Conn,
 ) {
 	wikiRoot := config.WikiRoot()
 	wikiRepo := data.NewWikiPageRepo(db)
 	indexer := wiki.NewIndexer(wikiRoot, wikiRepo, presenceRepo, js)
+	sessions := data.NewSessionRepo(db)
 
 	mux.HandleFunc("POST /v1/eval/trials", func(w http.ResponseWriter, r *http.Request) {
 		if !hasValidEvalToken(r, cfg) {
@@ -51,6 +56,10 @@ func registerEvalRoutes(
 			SourcePresenceSlug string `json:"source_presence_slug"`
 			Slug               string `json:"slug"`
 			DisplayName        string `json:"display_name"`
+			Patches            []struct {
+				Path   string `json:"path"`
+				Append string `json:"append"`
+			} `json:"patches"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "bad request: "+err.Error(), http.StatusBadRequest)
@@ -108,6 +117,12 @@ func registerEvalRoutes(
 			http.Error(w, "clone wiki: "+err.Error(), http.StatusInternalServerError)
 			return
 		}
+		if err := applyWikiPatches(dstDir, req.Patches); err != nil {
+			_ = presenceRepo.PurgeEval(r.Context(), slug)
+			_ = os.RemoveAll(dstDir)
+			http.Error(w, "apply patches: "+err.Error(), http.StatusBadRequest)
+			return
+		}
 
 		if err := indexer.SweepPresence(r.Context(), presenceID, slug); err != nil {
 			slog.Warn("eval trial: wiki index sync failed", "slug", slug, "err", err)
@@ -134,6 +149,9 @@ func registerEvalRoutes(
 			http.Error(w, "invalid slug", http.StatusBadRequest)
 			return
 		}
+		if p, err := presenceRepo.GetBySlug(r.Context(), slug); err == nil && p.Kind == data.PresenceKindEval {
+			publishSessionStops(r.Context(), nc, sessions, p.ID)
+		}
 		if err := presenceRepo.PurgeEval(r.Context(), slug); err != nil {
 			if errors.Is(err, sql.ErrNoRows) || strings.Contains(err.Error(), "not found") {
 				http.Error(w, "presence not found", http.StatusNotFound)
@@ -149,6 +167,67 @@ func registerEvalRoutes(
 		_ = os.RemoveAll(filepath.Join(wikiRoot, slug))
 		w.WriteHeader(http.StatusNoContent)
 	})
+}
+
+func applyWikiPatches(dstDir string, patches []struct {
+	Path   string `json:"path"`
+	Append string `json:"append"`
+}) error {
+	root, err := filepath.Abs(dstDir)
+	if err != nil {
+		return err
+	}
+	for i, p := range patches {
+		if p.Path == "" {
+			return fmt.Errorf("patches[%d]: path required", i)
+		}
+		rel := filepath.Clean(p.Path)
+		if rel == "." || rel == ".." || strings.HasPrefix(rel, "..") {
+			return fmt.Errorf("patches[%d]: path %q escapes wiki", i, p.Path)
+		}
+		target := filepath.Join(root, rel)
+		abs, err := filepath.Abs(target)
+		if err != nil {
+			return fmt.Errorf("patches[%d]: %w", i, err)
+		}
+		if abs != root && !strings.HasPrefix(abs, root+string(os.PathSeparator)) {
+			return fmt.Errorf("patches[%d]: path %q escapes wiki", i, p.Path)
+		}
+		if p.Append == "" {
+			return fmt.Errorf("patches[%d]: append required", i)
+		}
+		if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+			return fmt.Errorf("patches[%d]: %w", i, err)
+		}
+		f, err := os.OpenFile(abs, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+		if err != nil {
+			return fmt.Errorf("patches[%d]: %w", i, err)
+		}
+		if _, err := f.WriteString(p.Append); err != nil {
+			_ = f.Close()
+			return fmt.Errorf("patches[%d]: %w", i, err)
+		}
+		if err := f.Close(); err != nil {
+			return fmt.Errorf("patches[%d]: %w", i, err)
+		}
+	}
+	return nil
+}
+
+func publishSessionStops(ctx context.Context, nc *nats.Conn, sessions data.SessionStore, presenceID string) {
+	if nc == nil || sessions == nil || presenceID == "" {
+		return
+	}
+	list, err := sessions.ListByPresence(ctx, presenceID)
+	if err != nil {
+		slog.Warn("list sessions for stop", "presence_id", presenceID, "err", err)
+		return
+	}
+	for _, s := range list {
+		if err := nc.Publish(harness.StopSubject(s.ID), nil); err != nil {
+			slog.Warn("publish session stop", "session_id", s.ID, "err", err)
+		}
+	}
 }
 
 func copyDir(src, dst string) error {
