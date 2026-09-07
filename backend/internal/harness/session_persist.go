@@ -5,10 +5,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+
+	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/internal/harness/guardrails"
 )
 
 // NormalizeTurnOutcome replaces nil slices with empty slices so GET JSON never
-// emits null for events, cite_paths, search_queries, read_paths, or tool_calls.
+// emits null for events, cite_paths, search_queries, read_paths, tool_calls, or segments.
 func NormalizeTurnOutcome(out TurnOutcome) TurnOutcome {
 	if out.CitePaths == nil {
 		out.CitePaths = []string{}
@@ -25,6 +28,18 @@ func NormalizeTurnOutcome(out TurnOutcome) TurnOutcome {
 	if out.Events == nil {
 		out.Events = []LoopEvent{}
 	}
+	if out.Segments == nil {
+		out.Segments = []guardrails.Segment{}
+	}
+	if out.Gate.Input == "" {
+		out.Gate.Input = guardrails.GateAllow
+	}
+	if out.Gate.Output == "" {
+		out.Gate.Output = guardrails.GateAllow
+	}
+	if len(out.Segments) == 0 && out.Reply != "" {
+		out.Segments = []guardrails.Segment{{Channel: guardrails.ChannelPersona, Text: out.Reply}}
+	}
 	return out
 }
 
@@ -38,6 +53,19 @@ func marshalTurnOutcomeBlob(out TurnOutcome, errMsg string) (string, error) {
 		return "", fmt.Errorf("marshal turn outcome: %w", err)
 	}
 	return string(b), nil
+}
+
+// SessionTurnFromRecord builds a TurnView from a persisted row.
+func SessionTurnFromRecord(rec data.SessionTurnRecord, index int) (SessionTurn, error) {
+	var turn SessionTurn
+	if err := json.Unmarshal([]byte(rec.Outcome), &turn); err != nil {
+		return SessionTurn{}, fmt.Errorf("decode turn %s: %w", rec.TurnID, err)
+	}
+	turn.TurnOutcome = NormalizeTurnOutcome(turn.TurnOutcome)
+	turn.TurnID = rec.TurnID
+	turn.User = rec.UserText
+	turn.Index = index
+	return turn, nil
 }
 
 // persistTurn writes the turn outcome before any LiveKit publish so GET cannot
@@ -63,4 +91,24 @@ func (vs *VoiceSession) closeSession() {
 	if err := vs.deps.Sessions.Close(context.Background(), vs.sessionID); err != nil {
 		slog.Warn("close session", "session_id", vs.sessionID, "err", err)
 	}
+}
+
+// enableHTTPTurns subscribes to sessions.{id}.turn and marks the session ready
+// for HTTP join. No NATS connection is a no-op (voice-only tests).
+func (vs *VoiceSession) enableHTTPTurns() (func(), error) {
+	noop := func() {}
+	if vs.deps.NATS == nil {
+		return noop, nil
+	}
+	sub, err := vs.deps.NATS.Subscribe(TurnSubject(vs.sessionID), vs.onHTTPTurn)
+	if err != nil {
+		return noop, fmt.Errorf("subscribe session turn: %w", err)
+	}
+	if vs.deps.Sessions != nil {
+		if err := vs.deps.Sessions.MarkReady(context.Background(), vs.sessionID); err != nil {
+			_ = sub.Unsubscribe()
+			return noop, fmt.Errorf("mark session ready: %w", err)
+		}
+	}
+	return func() { _ = sub.Unsubscribe() }, nil
 }

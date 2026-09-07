@@ -48,6 +48,8 @@ CREATE TABLE IF NOT EXISTS sessions (
     role            TEXT    NOT NULL DEFAULT '',
     text_mode       INTEGER NOT NULL DEFAULT 0,
     model_settings  TEXT    NOT NULL DEFAULT '',
+    guardrails      TEXT    NOT NULL DEFAULT '{}',
+    ready_at        INTEGER,
     ended_at        INTEGER,
     maintained_at   INTEGER,
     created_at      INTEGER NOT NULL DEFAULT (unixepoch('now'))

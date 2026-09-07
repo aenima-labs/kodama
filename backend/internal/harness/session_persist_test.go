@@ -8,11 +8,14 @@ import (
 	"testing"
 
 	"github.com/aenimalabs/kodama/internal/data"
+	natsserver "github.com/nats-io/nats-server/v2/server"
+	"github.com/nats-io/nats.go"
 )
 
 type stubSessionStore struct {
 	appended  []appendedTurn
 	closed    []string
+	ready     []string
 	appendErr error
 }
 
@@ -29,6 +32,11 @@ func (s *stubSessionStore) ListByPresence(context.Context, string) ([]data.Sessi
 }
 func (s *stubSessionStore) Close(_ context.Context, sessionID string) error {
 	s.closed = append(s.closed, sessionID)
+	return nil
+}
+func (s *stubSessionStore) SetGuardrails(context.Context, string, string) error { return nil }
+func (s *stubSessionStore) MarkReady(_ context.Context, sessionID string) error {
+	s.ready = append(s.ready, sessionID)
 	return nil
 }
 func (s *stubSessionStore) AppendTurn(_ context.Context, sessionID, turnID, userText, outcomeJSON string) error {
@@ -95,7 +103,7 @@ func TestPersistTurn_FailedTurnAndEmptySlices(t *testing.T) {
 	if blob["reply"] != "" {
 		t.Fatalf("reply = %v, want empty", blob["reply"])
 	}
-	for _, key := range []string{"cite_paths", "search_queries", "read_paths", "tool_calls", "events"} {
+	for _, key := range []string{"cite_paths", "search_queries", "read_paths", "tool_calls", "events", "segments"} {
 		if blob[key] == nil {
 			t.Fatalf("%s marshaled as null", key)
 		}
@@ -176,5 +184,58 @@ func TestCloseSession(t *testing.T) {
 	vs.closeSession()
 	if len(store.closed) != 1 || store.closed[0] != "sess-1" {
 		t.Fatalf("closed = %v", store.closed)
+	}
+}
+
+func TestEnableHTTPTurns_MarksReadyAfterSubscribe(t *testing.T) {
+	t.Parallel()
+	opts := &natsserver.Options{Port: -1, NoLog: true, NoSigs: true}
+	ns, err := natsserver.NewServer(opts)
+	if err != nil {
+		t.Fatalf("nats server: %v", err)
+	}
+	go ns.Start()
+	if !ns.ReadyForConnections(5e9) {
+		t.Fatal("nats not ready")
+	}
+	t.Cleanup(ns.Shutdown)
+	nc, err := nats.Connect(ns.ClientURL())
+	if err != nil {
+		t.Fatalf("nats connect: %v", err)
+	}
+	t.Cleanup(func() { nc.Close() })
+
+	store := &stubSessionStore{}
+	vs := NewVoiceSession("sess-http", "p1", "l1", "listener", VoiceSessionDeps{
+		Sessions: store,
+		NATS:     nc,
+	})
+	unsub, err := vs.enableHTTPTurns()
+	if err != nil {
+		t.Fatalf("enableHTTPTurns: %v", err)
+	}
+	t.Cleanup(unsub)
+	if len(store.ready) != 1 || store.ready[0] != "sess-http" {
+		t.Fatalf("ready = %v, want [sess-http]", store.ready)
+	}
+}
+
+func TestPublishAgentState_NilRoom(t *testing.T) {
+	t.Parallel()
+	vs := NewVoiceSession("sess-1", "p1", "l1", "listener", VoiceSessionDeps{})
+	vs.publishAgentState("listening")
+}
+
+func TestEnableHTTPTurns_NoNATSDoesNotMarkReady(t *testing.T) {
+	t.Parallel()
+	store := &stubSessionStore{}
+	vs := NewVoiceSession("sess-1", "p1", "l1", "listener", VoiceSessionDeps{Sessions: store})
+	unsub, err := vs.enableHTTPTurns()
+	if err != nil {
+		t.Fatalf("enableHTTPTurns: %v", err)
+	}
+	unsub()
+	if len(store.ready) != 0 {
+		t.Fatalf("ready = %v, want empty", store.ready)
 	}
 }

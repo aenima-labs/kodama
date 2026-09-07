@@ -132,7 +132,7 @@ func run(ctx context.Context) error {
 
 	// NATS subscription for session starts
 	sub, err := nc.Subscribe("sessions.start", func(msg *nats.Msg) {
-		go startVoiceSession(ctx, msg.Data, sessionHandler, whisperClient, piperClient, lkCfg, js, vadCfg)
+		go startVoiceSession(ctx, msg.Data, sessionHandler, whisperClient, piperClient, lkCfg, js, vadCfg, nc)
 	})
 	if err != nil {
 		return fmt.Errorf("nats subscribe: %w", err)
@@ -175,6 +175,7 @@ func startVoiceSession(
 	lkCfg kodamalivekit.RoomConfig,
 	js jetstream.JetStream,
 	vadCfg kodamalivekit.VADConfig,
+	nc *nats.Conn,
 ) {
 	var payload sessionPayload
 	if err := json.Unmarshal(raw, &payload); err != nil {
@@ -194,52 +195,72 @@ func startVoiceSession(
 		return
 	}
 
-	audioCh := make(chan audio.Utterance, 8)
-	textCh := make(chan string, 8)
-	cb, as := kodamalivekit.NewAgentCallback(audioCh, textCh, vadCfg, nil, nil)
-
-	// speechStartCh carries a (coalesced, capacity-1) signal every time the
-	// VAD detects the user has resumed speaking — used by the harness to
-	// cancel in-flight end-of-turn/addressing classifier calls the instant
-	// they're superseded by new speech, rather than waiting them out.
-	speechStartCh := make(chan struct{}, 1)
-	// bargeInCh carries a (coalesced, capacity-1) signal every time the VAD
-	// detects a deliberate interruption while the agent is speaking — used
-	// by the harness to stop an in-flight/about-to-play TTS reply and tell
-	// the client to stop playback (see AudioSession.OnBargeIn).
-	bargeInCh := make(chan struct{}, 1)
-	if as != nil {
-		as.OnSpeechStart = func() {
-			select {
-			case speechStartCh <- struct{}{}:
-			default:
-			}
-		}
-		as.OnBargeIn = func() {
-			select {
-			case bargeInCh <- struct{}{}:
-			default:
-			}
-		}
-	}
-
-	room, err := kodamalivekit.JoinRoom(lkCfg, payload.Room, "agent-"+payload.SessionID[:8], cb)
-	if err != nil {
-		slog.Error("failed to join livekit room", "err", err)
-		return
-	}
-	defer room.Disconnect()
+	sessionCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer harness.WatchStop(nc, payload.SessionID, cancel)()
 
 	role := payload.Role
 	if role == "" {
 		role = "listener" // default to listener for backward compat
 	}
 
-	var audioMute func(bool)
-	var audioMuteFor func(time.Duration)
-	if as != nil {
-		audioMute = as.SetMuted
-		audioMuteFor = as.MuteFor
+	var (
+		room          *lksdk.Room
+		as            *kodamalivekit.AudioSession
+		cb            *lksdk.RoomCallback
+		audioCh       <-chan audio.Utterance
+		textCh        <-chan string
+		audioMute     func(bool)
+		audioMuteFor  func(time.Duration)
+		speechStartCh <-chan struct{}
+		bargeInCh     <-chan struct{}
+	)
+
+	if payload.TextMode {
+		slog.Info("text-mode session: skipping livekit", "session_id", payload.SessionID)
+	} else {
+		aCh := make(chan audio.Utterance, 8)
+		tCh := make(chan string, 8)
+		cb, as = kodamalivekit.NewAgentCallback(aCh, tCh, vadCfg, nil, nil)
+
+		startCh := make(chan struct{}, 1)
+		bargeCh := make(chan struct{}, 1)
+		if as != nil {
+			as.OnSpeechStart = func() {
+				select {
+				case startCh <- struct{}{}:
+				default:
+				}
+			}
+			as.OnBargeIn = func() {
+				select {
+				case bargeCh <- struct{}{}:
+				default:
+				}
+			}
+		}
+
+		var err error
+		room, err = kodamalivekit.JoinRoom(lkCfg, payload.Room, "agent-"+payload.SessionID[:8], cb)
+		if err != nil {
+			slog.Error("failed to join livekit room", "err", err)
+			if sessions := handler.Sessions(); sessions != nil {
+				if cerr := sessions.Close(context.Background(), payload.SessionID); cerr != nil {
+					slog.Warn("close session after join failure", "session_id", payload.SessionID, "err", cerr)
+				}
+			}
+			return
+		}
+		defer room.Disconnect()
+
+		audioCh = aCh
+		textCh = tCh
+		speechStartCh = startCh
+		bargeInCh = bargeCh
+		if as != nil {
+			audioMute = as.SetMuted
+			audioMuteFor = as.MuteFor
+		}
 	}
 
 	vs := harness.NewVoiceSession(payload.SessionID, payload.PresenceID, payload.ListenerID, role,
@@ -259,19 +280,22 @@ func startVoiceSession(
 			BargeInCh:         bargeInCh,
 			PresenceSlug:      payload.PresenceSlug,
 			Sessions:          handler.Sessions(),
+			NATS:              nc,
 		},
 	)
 	vs.SetTextMode(payload.TextMode)
 
-	origOnParticipantConnected := cb.OnParticipantConnected
-	cb.OnParticipantConnected = func(rp *lksdk.RemoteParticipant) {
-		if origOnParticipantConnected != nil {
-			origOnParticipantConnected(rp)
+	if cb != nil {
+		origOnParticipantConnected := cb.OnParticipantConnected
+		cb.OnParticipantConnected = func(rp *lksdk.RemoteParticipant) {
+			if origOnParticipantConnected != nil {
+				origOnParticipantConnected(rp)
+			}
+			vs.NotifyParticipantJoined(rp.Identity())
 		}
-		vs.NotifyParticipantJoined(rp.Identity())
 	}
 
-	if err := vs.Run(ctx); err != nil {
+	if err := vs.Run(sessionCtx); err != nil {
 		slog.Error("voice session error", "session_id", payload.SessionID, "err", err)
 	}
 }

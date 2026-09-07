@@ -21,12 +21,14 @@ import (
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
 	promptctx "github.com/aenimalabs/kodama/internal/harness/context"
+	"github.com/aenimalabs/kodama/internal/harness/guardrails"
 	"github.com/aenimalabs/kodama/internal/harness/provenance"
 	"github.com/aenimalabs/kodama/internal/harness/tools"
 	kodamalivekit "github.com/aenimalabs/kodama/internal/livekit"
 	"github.com/aenimalabs/kodama/internal/model"
 	"github.com/aenimalabs/kodama/internal/model/provider"
 	"github.com/aenimalabs/kodama/internal/queue"
+	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 
 	lksdk "github.com/livekit/server-sdk-go/v2"
@@ -113,6 +115,9 @@ type VoiceSessionDeps struct {
 	// Sessions persists TurnOutcome for GET /v1/sessions/{id}. Nil in unit
 	// tests that do not exercise the durable session document.
 	Sessions data.SessionStore
+
+	// NATS, if set, receives HTTP eval turns on TurnSubject(sessionID).
+	NATS *nats.Conn
 }
 
 // ttsPlaybackMargin is added on top of the computed WAV playback duration
@@ -141,7 +146,9 @@ type VoiceSession struct {
 	listenerID string
 	role       string // "donor" or "listener"
 	// textMode disables speak-first, idle nudge, and TTS for eval / text ingress.
-	textMode bool
+	textMode   bool
+	guardrails guardrails.State
+	turnMu     sync.Mutex
 
 	// mu guards STT/TTS/runner pointers so a mid-session settings hot-swap
 	// can replace them between turns without racing an in-flight Synthesize
@@ -321,6 +328,20 @@ func (vs *VoiceSession) IsPaused() bool {
 // prompt. It does NOT apply on the listener side (only donor interviews).
 func (vs *VoiceSession) Run(ctx context.Context) error {
 	defer vs.closeSession()
+	if vs.deps.Sessions != nil {
+		if sess, err := vs.deps.Sessions.Get(ctx, vs.sessionID); err == nil && sess.Guardrails != "" {
+			var st guardrails.State
+			if json.Unmarshal([]byte(sess.Guardrails), &st) == nil {
+				vs.guardrails = st
+			}
+		}
+	}
+	unsub, err := vs.enableHTTPTurns()
+	if err != nil {
+		slog.Error("enable http turns", "session", vs.sessionID, "err", err)
+	} else {
+		defer unsub()
+	}
 	vs.publishAgentState("listening")
 	prov := &provenance.State{}
 
@@ -481,7 +502,7 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 				continue
 			}
 			vs.publishAgentState("thinking")
-			if err := vs.respondToTurn(ctx, prov, time.Now(), text, 0); err != nil {
+			if err := vs.handleUserText(ctx, text); err != nil {
 				slog.Error("text turn processing error", "session", vs.sessionID, "err", err)
 			}
 			vs.publishAgentState("listening")
@@ -778,6 +799,69 @@ func (vs *VoiceSession) processTurn(ctx context.Context, utt audio.Utterance, pr
 	return vs.respondToTurn(ctx, prov, turnStart, turnText, sttMs)
 }
 
+func (vs *VoiceSession) handleUserText(ctx context.Context, text string) error {
+	vs.turnMu.Lock()
+	defer vs.turnMu.Unlock()
+	prov := &provenance.State{}
+	return vs.respondToTurn(ctx, prov, time.Now(), text, 0)
+}
+
+func (vs *VoiceSession) onHTTPTurn(msg *nats.Msg) {
+	var req struct {
+		User string `json:"user"`
+	}
+	if err := json.Unmarshal(msg.Data, &req); err != nil || strings.TrimSpace(req.User) == "" {
+		_ = msg.Respond([]byte(`{"error":"user required"}`))
+		return
+	}
+	ctx := context.Background()
+	vs.publishAgentState("thinking")
+	err := vs.handleUserText(ctx, strings.TrimSpace(req.User))
+	vs.publishAgentState("listening")
+	if err != nil {
+		slog.Error("http turn processing error", "session", vs.sessionID, "err", err)
+	}
+	turn, terr := vs.lastTurnView(ctx)
+	if terr != nil {
+		payload, _ := json.Marshal(map[string]string{"error": terr.Error()})
+		_ = msg.Respond(payload)
+		return
+	}
+	b, err := json.Marshal(turn)
+	if err != nil {
+		payload, _ := json.Marshal(map[string]string{"error": err.Error()})
+		_ = msg.Respond(payload)
+		return
+	}
+	_ = msg.Respond(b)
+}
+
+func (vs *VoiceSession) persistGuardrails(ctx context.Context, st guardrails.State) error {
+	vs.guardrails = st
+	if vs.deps.Sessions == nil {
+		return nil
+	}
+	b, err := json.Marshal(st)
+	if err != nil {
+		return fmt.Errorf("marshal guardrails: %w", err)
+	}
+	return vs.deps.Sessions.SetGuardrails(ctx, vs.sessionID, string(b))
+}
+
+func (vs *VoiceSession) lastTurnView(ctx context.Context) (SessionTurn, error) {
+	if vs.deps.Sessions == nil {
+		return SessionTurn{}, fmt.Errorf("no session store")
+	}
+	sess, err := vs.deps.Sessions.Get(ctx, vs.sessionID)
+	if err != nil {
+		return SessionTurn{}, err
+	}
+	if len(sess.Turns) == 0 {
+		return SessionTurn{}, fmt.Errorf("no turns")
+	}
+	return SessionTurnFromRecord(sess.Turns[len(sess.Turns)-1], len(sess.Turns))
+}
+
 // respondToTurn runs the agent pipeline — persist the human turn, call the
 // LLM, persist/publish/speak the reply — for one fully-assembled turnText.
 //
@@ -807,6 +891,29 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 	})
 	vs.publishTranscript("user", turnText)
 	vs.publishTurnStarted(turnID, turnText)
+
+	skip, segs, gate, next := guardrails.Input(turnText, vs.guardrails)
+	if err := vs.persistGuardrails(ctx, next); err != nil {
+		slog.Error("persist guardrails", "session", vs.sessionID, "err", err)
+		return err
+	}
+	if skip {
+		out := NormalizeTurnOutcome(TurnOutcome{
+			Reply:    guardrails.Spoken(segs, ""),
+			Segments: segs,
+			Gate:     gate,
+		})
+		if perr := vs.persistTurn(ctx, turnID, turnText, out, ""); perr != nil {
+			slog.Error("persist turn.completed", "session", vs.sessionID, "turn_id", turnID, "err", perr)
+			vs.publishTurnFailed(turnID, perr.Error())
+			return perr
+		}
+		if out.Reply != "" {
+			vs.publishTranscript("agent", out.Reply)
+		}
+		vs.publishTurnCompleted(turnID, out)
+		return nil
+	}
 
 	sc := vs.sessionContext()
 	wm := vs.assembleWorkingMemory(ctx, turnText)
@@ -850,6 +957,7 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 			"session", vs.sessionID, "llm_total_ms", out.LLMTotalMs)
 		return nil
 	}
+	out.Segments, out.Gate, out.Reply = guardrails.Output(turnText, out.Segments, out.Reply)
 	if perr := vs.persistTurn(ctx, turnID, turnText, out, ""); perr != nil {
 		slog.Error("persist turn.completed", "session", vs.sessionID, "turn_id", turnID, "err", perr)
 		vs.publishTurnFailed(turnID, perr.Error())
@@ -1029,6 +1137,9 @@ func (vs *VoiceSession) sendTtsAudio(ctx context.Context, audioOut []byte) bool 
 // an acceptable trade-off since the alternative is wedging the whole turn
 // (and the client's UI state) forever.
 func (vs *VoiceSession) publishDataPacket(pck lksdk.DataPacket) error {
+	if vs.deps.Room == nil {
+		return nil
+	}
 	errCh := make(chan error, 1)
 	go func() {
 		errCh <- vs.deps.Room.LocalParticipant.PublishDataPacket(pck, lksdk.WithDataPublishReliable(true))

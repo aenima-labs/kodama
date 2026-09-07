@@ -78,14 +78,17 @@ All four previous binaries (`cmd/api`, `cmd/agent-worker`, `cmd/pipeline-worker`
 
 ### API goroutine (`internal/app/api`)
 
-- `POST /v1/sessions` → creates a session row, issues a LiveKit join token, publishes `sessions.start`.
+- `POST /v1/sessions` → creates a session row, issues a LiveKit join token, publishes `sessions.start`. Returns immediately (`status: starting`); the worker has not joined yet.
+- `POST /v1/sessions/{id}/join` → blocks until the worker has subscribed to `sessions.{id}.turn` (HTTP equivalent of LiveKit `JoinRoom`), or 409 if the session ended first, or 504 if it never becomes ready.
+- `POST /v1/sessions/{id}/turns` → eval text turn (eval token). 409 unless the session is ready.
+- `GET /v1/sessions/{id}` → session document (`status` `starting` | `ready` | `ended`, plus turns).
 - Presence CRUD: `GET/POST /v1/presences`, `DELETE /v1/presences/{slug}`, `GET/PUT /v1/presences/{slug}/settings`. Creating a presence scaffolds its wiki from `harness.DefaultSchemaMD`.
 - `GET /v1/model-options` — catalog for the donor app's model-settings screen.
 - `GET /health`, `GET /ready` (not `/healthz`/`/readyz` — those paths are reserved and intercepted by Cloud Run's Google Front End).
 
 ### Agent-worker goroutine (`internal/app/agent`)
 
-- Subscribes to LiveKit rooms via NATS `sessions.start` events.
+- Subscribes to NATS `sessions.start`. Voice sessions join the LiveKit room; `text_mode` eval sessions skip LiveKit and mark ready after subscribing to `sessions.{id}.turn`. `DELETE /v1/eval/trials/{slug}` publishes `sessions.{id}.stop` so that worker exits.
 - Per-session goroutine runs an adk-go runner (`google.golang.org/adk/v2` v2.2.0) with the harness layers in `internal/harness/`.
 - Hot path per turn: RTP decode + VAD → audio sidecar STT → addressed/end-of-turn gates → working-memory assemble → adk runner (WM injected by `BeforeModelCallback`, not stored in session history) → TTS → data-channel audio to LiveKit. See [`docs/12-cognition.md`](12-cognition.md).
 - Also runs `internal/wiki.Indexer`: startup sweep + fsnotify watch keeping the `wiki_pages` SQLite table in sync with on-disk markdown.

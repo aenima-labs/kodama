@@ -59,7 +59,7 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 			js = j
 		}
 	}
-	registerEvalRoutes(mux, cfg, db, presenceRepo, js)
+	registerEvalRoutes(mux, cfg, db, presenceRepo, js, nc)
 
 	registerHandoffRoutes(mux, cfg, db)
 

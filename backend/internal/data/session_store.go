@@ -39,7 +39,7 @@ func (r *SessionRepo) Get(ctx context.Context, sessionID string) (Session, error
 	s, err := r.scanHeader(ctx, `
 		SELECT s.id, s.presence_id, COALESCE(p.slug,''), COALESCE(p.kind,'real'),
 		       s.livekit_room, s.listener_id, COALESCE(s.role,''), s.text_mode,
-		       COALESCE(s.model_settings,''), s.created_at, s.ended_at
+		       COALESCE(s.model_settings,''), COALESCE(s.guardrails,'{}'), s.created_at, s.ready_at, s.ended_at
 		FROM sessions s
 		JOIN presences p ON p.id = s.presence_id
 		WHERE s.id = ?`, sessionID)
@@ -75,6 +75,48 @@ func (r *SessionRepo) AppendTurn(ctx context.Context, sessionID, turnID, userTex
 	return nil
 }
 
+func (r *SessionRepo) SetGuardrails(ctx context.Context, sessionID, stateJSON string) error {
+	if sessionID == "" {
+		return fmt.Errorf("set guardrails: empty session_id")
+	}
+	if stateJSON == "" {
+		stateJSON = "{}"
+	}
+	res, err := r.d.Exec(ctx, `UPDATE sessions SET guardrails = ? WHERE id = ?`, stateJSON, sessionID)
+	if err != nil {
+		return fmt.Errorf("set guardrails %s: %w", sessionID, err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("set guardrails %s: %w", sessionID, err)
+	}
+	if n == 0 {
+		return fmt.Errorf("set guardrails %s: %w", sessionID, sql.ErrNoRows)
+	}
+	return nil
+}
+
+func (r *SessionRepo) MarkReady(ctx context.Context, sessionID string) error {
+	if sessionID == "" {
+		return fmt.Errorf("mark ready: empty id")
+	}
+	res, err := r.d.Exec(ctx,
+		`UPDATE sessions SET ready_at = COALESCE(ready_at, unixepoch('now')) WHERE id = ?`,
+		sessionID,
+	)
+	if err != nil {
+		return fmt.Errorf("mark ready %s: %w", sessionID, err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("mark ready %s: %w", sessionID, err)
+	}
+	if n == 0 {
+		return fmt.Errorf("mark ready %s: %w", sessionID, sql.ErrNoRows)
+	}
+	return nil
+}
+
 func (r *SessionRepo) Close(ctx context.Context, sessionID string) error {
 	res, err := r.d.Exec(ctx,
 		`UPDATE sessions SET ended_at = unixepoch('now') WHERE id = ?`,
@@ -97,7 +139,7 @@ func (r *SessionRepo) ListByPresence(ctx context.Context, presenceID string) ([]
 	rows, err := r.d.Query(ctx, `
 		SELECT s.id, s.presence_id, COALESCE(p.slug,''), COALESCE(p.kind,'real'),
 		       s.livekit_room, s.listener_id, COALESCE(s.role,''), s.text_mode,
-		       COALESCE(s.model_settings,''), s.created_at, s.ended_at
+		       COALESCE(s.model_settings,''), COALESCE(s.guardrails,'{}'), s.created_at, s.ready_at, s.ended_at
 		FROM sessions s
 		JOIN presences p ON p.id = s.presence_id
 		WHERE s.presence_id = ?
@@ -176,16 +218,23 @@ func scanSessionRow(row sessionRowScanner) (Session, error) {
 	var s Session
 	var textMode int
 	var createdAt int64
-	var endedAt sql.NullInt64
+	var readyAt, endedAt sql.NullInt64
 	if err := row.Scan(
 		&s.ID, &s.PresenceID, &s.PresenceSlug, &s.Kind,
 		&s.LivekitRoom, &s.ListenerID, &s.Role, &textMode,
-		&s.ModelSettings, &createdAt, &endedAt,
+		&s.ModelSettings, &s.Guardrails, &createdAt, &readyAt, &endedAt,
 	); err != nil {
 		return Session{}, err
 	}
+	if s.Guardrails == "" {
+		s.Guardrails = "{}"
+	}
 	s.TextMode = textMode != 0
 	s.CreatedAt = unixToTime(createdAt)
+	if readyAt.Valid {
+		t := unixToTime(readyAt.Int64)
+		s.ReadyAt = &t
+	}
 	if endedAt.Valid {
 		t := unixToTime(endedAt.Int64)
 		s.EndedAt = &t

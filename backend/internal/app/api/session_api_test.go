@@ -11,9 +11,13 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/internal/harness"
+	natsserver "github.com/nats-io/nats-server/v2/server"
+	"github.com/nats-io/nats.go"
 )
 
 func sessionAPIFixture(t *testing.T) (*httptest.Server, *data.DB, data.SessionStore, data.PresenceStore) {
@@ -59,6 +63,31 @@ func getSession(t *testing.T, srv *httptest.Server, token, id string) *http.Resp
 		t.Fatal(err)
 	}
 	return resp
+}
+
+func postSessionJoin(t *testing.T, srv *httptest.Server, token, id string) *http.Response {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodPost, srv.URL+"/v1/sessions/"+id+"/join", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp
+}
+
+func decodeSessionAPIError(t *testing.T, resp *http.Response) sessionAPIError {
+	t.Helper()
+	var body sessionAPIError
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatalf("decode error body: %v", err)
+	}
+	return body
 }
 
 func TestGetSession_Unauthorized(t *testing.T) {
@@ -181,6 +210,25 @@ func TestGetSession_EmptyTurnsAndDocument(t *testing.T) {
 	if doc["ended_at"] != nil {
 		t.Fatalf("ended_at = %v, want null", doc["ended_at"])
 	}
+	if doc["ready"] != false {
+		t.Fatalf("ready = %v, want false", doc["ready"])
+	}
+	if doc["ready_at"] != nil {
+		t.Fatalf("ready_at = %v, want null", doc["ready_at"])
+	}
+	if doc["status"] != sessionStatusStarting {
+		t.Fatalf("status = %v, want starting", doc["status"])
+	}
+	if doc["guardrails_version"] != "0.1.0" {
+		t.Fatalf("guardrails_version = %v", doc["guardrails_version"])
+	}
+	gdoc, ok := doc["guardrails"].(map[string]any)
+	if !ok {
+		t.Fatalf("guardrails = %v", doc["guardrails"])
+	}
+	if gdoc["persona_yielded"] != false {
+		t.Fatalf("persona_yielded = %v", gdoc["persona_yielded"])
+	}
 	turns, ok := doc["turns"].([]any)
 	if !ok || len(turns) != 0 {
 		t.Fatalf("turns = %#v, want []", doc["turns"])
@@ -228,7 +276,7 @@ func TestGetSession_TurnsContract(t *testing.T) {
 		t.Fatalf("turns len = %d", len(doc.Turns))
 	}
 	first := doc.Turns[0]
-	for _, key := range []string{"turn_id", "user", "reply", "raw_reply", "cite_paths", "abstained", "search_queries", "read_paths", "tool_calls", "events"} {
+	for _, key := range []string{"turn_id", "index", "user", "reply", "raw_reply", "cite_paths", "abstained", "search_queries", "read_paths", "tool_calls", "events", "segments", "gate"} {
 		if _, ok := first[key]; !ok {
 			t.Fatalf("missing field %q in turn: %v", key, first)
 		}
@@ -245,6 +293,15 @@ func TestGetSession_TurnsContract(t *testing.T) {
 	}
 	if first["turn_id"] != "turn-empty" || first["user"] != "Where did Elias work?" {
 		t.Fatalf("turn 0 identity = %v", first)
+	}
+	if first["index"] != float64(1) {
+		t.Fatalf("index = %v, want 1", first["index"])
+	}
+	if segs, _ := first["segments"].([]any); segs == nil {
+		t.Fatal("segments is null")
+	}
+	if doc.Turns[1]["index"] != float64(2) {
+		t.Fatalf("turn 1 index = %v", doc.Turns[1]["index"])
 	}
 	if first["reply"] != "" {
 		t.Fatalf("empty reply = %v", first["reply"])
@@ -343,12 +400,17 @@ func TestPostSession_PersistsHeaderForGet(t *testing.T) {
 	var created struct {
 		SessionID string `json:"session_id"`
 		TextMode  bool   `json:"text_mode"`
+		Ready     bool   `json:"ready"`
+		Status    string `json:"status"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&created); err != nil {
 		t.Fatal(err)
 	}
 	if created.SessionID == "" || !created.TextMode {
 		t.Fatalf("created = %+v", created)
+	}
+	if created.Ready || created.Status != sessionStatusStarting {
+		t.Fatalf("create ready/status = %+v", created)
 	}
 
 	got := getSession(t, srv, "dev-eval-token", created.SessionID)
@@ -369,5 +431,476 @@ func TestPostSession_PersistsHeaderForGet(t *testing.T) {
 	turns, _ := doc["turns"].([]any)
 	if len(turns) != 0 {
 		t.Fatalf("turns = %v", turns)
+	}
+}
+
+func TestPostSessionTurn_NoWorkerUnavailable(t *testing.T) {
+	t.Parallel()
+	srv, _, sessions, presences := sessionAPIFixture(t)
+	ctx := context.Background()
+	evalID, err := presences.CreateEval(ctx, "Eval", "eval-turn-noworker")
+	if err != nil {
+		t.Fatalf("CreateEval: %v", err)
+	}
+	if err := sessions.Create(ctx, data.SessionCreate{
+		ID: "sess-noworker", PresenceID: evalID, LivekitRoom: "r",
+		ListenerID: "e1", Role: "listener", TextMode: true,
+	}); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if err := sessions.MarkReady(ctx, "sess-noworker"); err != nil {
+		t.Fatalf("MarkReady: %v", err)
+	}
+	body := bytes.NewBufferString(`{"user":"hello"}`)
+	req, err := http.NewRequest(http.MethodPost, srv.URL+"/v1/sessions/sess-noworker/turns", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer dev-eval-token")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want 503", resp.StatusCode)
+	}
+	got := decodeSessionAPIError(t, resp)
+	if got.Error != "turn_worker_unavailable" || !got.Ready {
+		t.Fatalf("error body = %+v", got)
+	}
+}
+
+func TestPostSessionTurn_ReturnsTurnView(t *testing.T) {
+	t.Parallel()
+	opts := &natsserver.Options{Port: -1, NoLog: true, NoSigs: true}
+	ns, err := natsserver.NewServer(opts)
+	if err != nil {
+		t.Fatalf("nats server: %v", err)
+	}
+	go ns.Start()
+	if !ns.ReadyForConnections(5e9) {
+		t.Fatal("nats not ready")
+	}
+	t.Cleanup(ns.Shutdown)
+	nc, err := nats.Connect(ns.ClientURL())
+	if err != nil {
+		t.Fatalf("nats connect: %v", err)
+	}
+	t.Cleanup(func() { nc.Close() })
+
+	db, err := data.OpenSQLite(filepath.Join(t.TempDir(), "kodama.db"))
+	if err != nil {
+		t.Fatalf("OpenSQLite: %v", err)
+	}
+	t.Cleanup(func() { db.Close() })
+	cfg := &config.Config{
+		Auth: config.AuthConfig{
+			DonorToken: "dev-donor-token", ListenerToken: "dev-listener-token", EvalToken: "dev-eval-token",
+		},
+		LK: config.LKConfig{URL: "ws://localhost:7880", APIKey: "devkey", APISecret: "devsecret"},
+	}
+	presenceRepo := data.NewPresenceRepo(db)
+	sessions := data.NewSessionRepo(db)
+	mux := http.NewServeMux()
+	registerSessionRoutes(mux, cfg, db, sessions, presenceRepo, nc)
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	ctx := context.Background()
+	evalID, err := presenceRepo.CreateEval(ctx, "Eval", "eval-http-turn")
+	if err != nil {
+		t.Fatalf("CreateEval: %v", err)
+	}
+	if err := sessions.Create(ctx, data.SessionCreate{
+		ID: "sess-http-turn", PresenceID: evalID, LivekitRoom: "r",
+		ListenerID: "e1", Role: "listener", TextMode: true,
+	}); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if err := sessions.MarkReady(ctx, "sess-http-turn"); err != nil {
+		t.Fatalf("MarkReady: %v", err)
+	}
+
+	_, err = nc.Subscribe(harness.TurnSubject("sess-http-turn"), func(msg *nats.Msg) {
+		_ = msg.Respond([]byte(`{"turn_id":"t1","index":1,"user":"Hi","segments":[{"channel":"persona","text":"hello"}],"gate":{"input":"allow","output":"allow"},"cite_paths":[],"search_queries":[],"read_paths":[],"tool_calls":[],"events":[],"error":""}`))
+	})
+	if err != nil {
+		t.Fatalf("subscribe: %v", err)
+	}
+
+	body := bytes.NewBufferString(`{"user":"Hi"}`)
+	req, err := http.NewRequest(http.MethodPost, srv.URL+"/v1/sessions/sess-http-turn/turns", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer dev-eval-token")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(resp.Body)
+		t.Fatalf("status = %d body = %s", resp.StatusCode, b)
+	}
+	var turn map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&turn); err != nil {
+		t.Fatal(err)
+	}
+	if turn["turn_id"] != "t1" || turn["index"] != float64(1) || turn["user"] != "Hi" {
+		t.Fatalf("turn = %v", turn)
+	}
+	if _, ok := turn["turns"]; ok {
+		t.Fatal("POST turn must not return a session snapshot")
+	}
+}
+
+func TestPostSessionTurn_NotReadyConflict(t *testing.T) {
+	t.Parallel()
+	srv, _, sessions, presences := sessionAPIFixture(t)
+	ctx := context.Background()
+	evalID, err := presences.CreateEval(ctx, "Eval", "eval-turn-notready")
+	if err != nil {
+		t.Fatalf("CreateEval: %v", err)
+	}
+	if err := sessions.Create(ctx, data.SessionCreate{
+		ID: "sess-notready", PresenceID: evalID, LivekitRoom: "r",
+		ListenerID: "e1", Role: "listener", TextMode: true,
+	}); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	body := bytes.NewBufferString(`{"user":"hello"}`)
+	req, err := http.NewRequest(http.MethodPost, srv.URL+"/v1/sessions/sess-notready/turns", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer dev-eval-token")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusConflict {
+		b, _ := io.ReadAll(resp.Body)
+		t.Fatalf("status = %d body = %s, want 409", resp.StatusCode, b)
+	}
+	got := decodeSessionAPIError(t, resp)
+	if got.Error != "session_not_ready" || got.Status != sessionStatusStarting || got.Ready {
+		t.Fatalf("error body = %+v", got)
+	}
+}
+
+func TestPostSessionTurn_EndedConflict(t *testing.T) {
+	t.Parallel()
+	srv, _, sessions, presences := sessionAPIFixture(t)
+	ctx := context.Background()
+	evalID, err := presences.CreateEval(ctx, "Eval", "eval-turn-ended")
+	if err != nil {
+		t.Fatalf("CreateEval: %v", err)
+	}
+	if err := sessions.Create(ctx, data.SessionCreate{
+		ID: "sess-ended", PresenceID: evalID, LivekitRoom: "r",
+		ListenerID: "e1", Role: "listener", TextMode: true,
+	}); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if err := sessions.Close(ctx, "sess-ended"); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	body := bytes.NewBufferString(`{"user":"hello"}`)
+	req, err := http.NewRequest(http.MethodPost, srv.URL+"/v1/sessions/sess-ended/turns", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer dev-eval-token")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusConflict {
+		b, _ := io.ReadAll(resp.Body)
+		t.Fatalf("status = %d body = %s, want 409", resp.StatusCode, b)
+	}
+	got := decodeSessionAPIError(t, resp)
+	if got.Error != "session_ended" || got.Status != sessionStatusEnded {
+		t.Fatalf("error body = %+v", got)
+	}
+}
+
+func TestGetSession_ReadyAfterMarkReady(t *testing.T) {
+	t.Parallel()
+	srv, _, sessions, presences := sessionAPIFixture(t)
+	ctx := context.Background()
+	evalID, err := presences.CreateEval(ctx, "Eval", "eval-get-ready")
+	if err != nil {
+		t.Fatalf("CreateEval: %v", err)
+	}
+	if err := sessions.Create(ctx, data.SessionCreate{
+		ID: "sess-get-ready", PresenceID: evalID, LivekitRoom: "r",
+		ListenerID: "e1", Role: "listener", TextMode: true,
+	}); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if err := sessions.MarkReady(ctx, "sess-get-ready"); err != nil {
+		t.Fatalf("MarkReady: %v", err)
+	}
+	resp := getSession(t, srv, "dev-eval-token", "sess-get-ready")
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+	var doc map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc["ready"] != true || doc["status"] != sessionStatusReady || doc["ready_at"] == nil {
+		t.Fatalf("doc ready fields = %v", doc)
+	}
+}
+
+func TestPostSessionJoin_AlreadyReady(t *testing.T) {
+	t.Parallel()
+	srv, _, sessions, presences := sessionAPIFixture(t)
+	ctx := context.Background()
+	evalID, err := presences.CreateEval(ctx, "Eval", "eval-join-ready")
+	if err != nil {
+		t.Fatalf("CreateEval: %v", err)
+	}
+	if err := sessions.Create(ctx, data.SessionCreate{
+		ID: "sess-join-ready", PresenceID: evalID, LivekitRoom: "r",
+		ListenerID: "e1", Role: "listener", TextMode: true,
+	}); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if err := sessions.MarkReady(ctx, "sess-join-ready"); err != nil {
+		t.Fatalf("MarkReady: %v", err)
+	}
+	resp := postSessionJoin(t, srv, "dev-eval-token", "sess-join-ready")
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(resp.Body)
+		t.Fatalf("status = %d body = %s", resp.StatusCode, b)
+	}
+	var doc map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc["status"] != sessionStatusReady || doc["ready"] != true {
+		t.Fatalf("join doc = %v", doc)
+	}
+}
+
+func TestPostSessionJoin_BecomesReady(t *testing.T) {
+	t.Parallel()
+	srv, _, sessions, presences := sessionAPIFixture(t)
+	ctx := context.Background()
+	evalID, err := presences.CreateEval(ctx, "Eval", "eval-join-wait")
+	if err != nil {
+		t.Fatalf("CreateEval: %v", err)
+	}
+	if err := sessions.Create(ctx, data.SessionCreate{
+		ID: "sess-join-wait", PresenceID: evalID, LivekitRoom: "r",
+		ListenerID: "e1", Role: "listener", TextMode: true,
+	}); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- sessions.MarkReady(ctx, "sess-join-wait")
+	}()
+
+	resp := postSessionJoin(t, srv, "dev-eval-token", "sess-join-wait")
+	defer resp.Body.Close()
+	if err := <-errCh; err != nil {
+		t.Fatalf("MarkReady: %v", err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(resp.Body)
+		t.Fatalf("status = %d body = %s", resp.StatusCode, b)
+	}
+	var doc map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc["status"] != sessionStatusReady {
+		t.Fatalf("join doc = %v", doc)
+	}
+}
+
+func TestPostSessionJoin_EndedBeforeReady(t *testing.T) {
+	t.Parallel()
+	srv, _, sessions, presences := sessionAPIFixture(t)
+	ctx := context.Background()
+	evalID, err := presences.CreateEval(ctx, "Eval", "eval-join-ended")
+	if err != nil {
+		t.Fatalf("CreateEval: %v", err)
+	}
+	if err := sessions.Create(ctx, data.SessionCreate{
+		ID: "sess-join-ended", PresenceID: evalID, LivekitRoom: "r",
+		ListenerID: "e1", Role: "listener", TextMode: true,
+	}); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if err := sessions.Close(ctx, "sess-join-ended"); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	resp := postSessionJoin(t, srv, "dev-eval-token", "sess-join-ended")
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusConflict {
+		b, _ := io.ReadAll(resp.Body)
+		t.Fatalf("status = %d body = %s, want 409", resp.StatusCode, b)
+	}
+	got := decodeSessionAPIError(t, resp)
+	if got.Error != "session_ended" || got.Status != sessionStatusEnded {
+		t.Fatalf("error body = %+v", got)
+	}
+}
+
+func TestPostSessionJoin_TimedOut(t *testing.T) {
+	t.Parallel()
+	db, err := data.OpenSQLite(filepath.Join(t.TempDir(), "kodama.db"))
+	if err != nil {
+		t.Fatalf("OpenSQLite: %v", err)
+	}
+	t.Cleanup(func() { db.Close() })
+	cfg := &config.Config{
+		Auth: config.AuthConfig{
+			DonorToken: "dev-donor-token", ListenerToken: "dev-listener-token", EvalToken: "dev-eval-token",
+		},
+		LK: config.LKConfig{URL: "ws://localhost:7880", APIKey: "devkey", APISecret: "devsecret"},
+	}
+	presenceRepo := data.NewPresenceRepo(db)
+	sessions := data.NewSessionRepo(db)
+	mux := http.NewServeMux()
+	registerSessionRoutesJoinTimeout(mux, cfg, db, sessions, presenceRepo, nil, 40*time.Millisecond)
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	ctx := context.Background()
+	evalID, err := presenceRepo.CreateEval(ctx, "Eval", "eval-join-timeout")
+	if err != nil {
+		t.Fatalf("CreateEval: %v", err)
+	}
+	if err := sessions.Create(ctx, data.SessionCreate{
+		ID: "sess-join-timeout", PresenceID: evalID, LivekitRoom: "r",
+		ListenerID: "e1", Role: "listener", TextMode: true,
+	}); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	resp := postSessionJoin(t, srv, "dev-eval-token", "sess-join-timeout")
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusGatewayTimeout {
+		b, _ := io.ReadAll(resp.Body)
+		t.Fatalf("status = %d body = %s, want 504", resp.StatusCode, b)
+	}
+	got := decodeSessionAPIError(t, resp)
+	if got.Error != "join_timed_out" || got.Status != sessionStatusStarting || got.Ready {
+		t.Fatalf("error body = %+v", got)
+	}
+}
+
+func TestPostSessionJoin_KindGate(t *testing.T) {
+	t.Parallel()
+	srv, _, sessions, presences := sessionAPIFixture(t)
+	ctx := context.Background()
+	realID, err := presences.Create(ctx, "Real", "donor-join-gate")
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if err := sessions.Create(ctx, data.SessionCreate{
+		ID: "sess-real-join", PresenceID: realID, LivekitRoom: "r",
+		ListenerID: "l1", Role: "listener",
+	}); err != nil {
+		t.Fatalf("Create real: %v", err)
+	}
+	resp := postSessionJoin(t, srv, "dev-eval-token", "sess-real-join")
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403", resp.StatusCode)
+	}
+}
+
+func TestPostSessionTurn_NoRespondersAfterReady(t *testing.T) {
+	t.Parallel()
+	opts := &natsserver.Options{Port: -1, NoLog: true, NoSigs: true}
+	ns, err := natsserver.NewServer(opts)
+	if err != nil {
+		t.Fatalf("nats server: %v", err)
+	}
+	go ns.Start()
+	if !ns.ReadyForConnections(5e9) {
+		t.Fatal("nats not ready")
+	}
+	t.Cleanup(ns.Shutdown)
+	nc, err := nats.Connect(ns.ClientURL())
+	if err != nil {
+		t.Fatalf("nats connect: %v", err)
+	}
+	t.Cleanup(func() { nc.Close() })
+
+	db, err := data.OpenSQLite(filepath.Join(t.TempDir(), "kodama.db"))
+	if err != nil {
+		t.Fatalf("OpenSQLite: %v", err)
+	}
+	t.Cleanup(func() { db.Close() })
+	cfg := &config.Config{
+		Auth: config.AuthConfig{
+			DonorToken: "dev-donor-token", ListenerToken: "dev-listener-token", EvalToken: "dev-eval-token",
+		},
+		LK: config.LKConfig{URL: "ws://localhost:7880", APIKey: "devkey", APISecret: "devsecret"},
+	}
+	presenceRepo := data.NewPresenceRepo(db)
+	sessions := data.NewSessionRepo(db)
+	mux := http.NewServeMux()
+	registerSessionRoutes(mux, cfg, db, sessions, presenceRepo, nc)
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	ctx := context.Background()
+	evalID, err := presenceRepo.CreateEval(ctx, "Eval", "eval-no-responders")
+	if err != nil {
+		t.Fatalf("CreateEval: %v", err)
+	}
+	if err := sessions.Create(ctx, data.SessionCreate{
+		ID: "sess-no-responders", PresenceID: evalID, LivekitRoom: "r",
+		ListenerID: "e1", Role: "listener", TextMode: true,
+	}); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if err := sessions.MarkReady(ctx, "sess-no-responders"); err != nil {
+		t.Fatalf("MarkReady: %v", err)
+	}
+
+	started := time.Now()
+	body := bytes.NewBufferString(`{"user":"Hi"}`)
+	req, err := http.NewRequest(http.MethodPost, srv.URL+"/v1/sessions/sess-no-responders/turns", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer dev-eval-token")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if elapsed := time.Since(started); elapsed > 2*time.Second {
+		t.Fatalf("no-responders took %s, want a single NATS request", elapsed)
+	}
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		b, _ := io.ReadAll(resp.Body)
+		t.Fatalf("status = %d body = %s, want 503", resp.StatusCode, b)
+	}
+	got := decodeSessionAPIError(t, resp)
+	if got.Error != "turn_worker_unavailable" || !got.Ready {
+		t.Fatalf("error body = %+v", got)
 	}
 }

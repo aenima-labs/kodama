@@ -11,6 +11,7 @@ import (
 	adkrunner "google.golang.org/adk/v2/runner"
 
 	promptctx "github.com/aenimalabs/kodama/internal/harness/context"
+	"github.com/aenimalabs/kodama/internal/harness/guardrails"
 	"github.com/aenimalabs/kodama/internal/harness/provenance"
 	"github.com/aenimalabs/kodama/internal/harness/tools"
 )
@@ -21,26 +22,29 @@ type ToolCallRecord struct {
 	Args map[string]any `json:"args"`
 }
 
-// TurnOutcome is the black-box result of one agent text turn — aligned with
-// eval/heuristics Outcome fields so graders can consume it over the room.
+// TurnOutcome is the black-box result of one agent text turn.
+// Eval grades segments and gate, not reply. Reply remains for TTS.
 type TurnOutcome struct {
-	Reply         string           `json:"reply"`
-	RawReply      string           `json:"raw_reply"`
-	CitePaths     []string         `json:"cite_paths"`
-	Abstained     bool             `json:"abstained"`
-	AbstainReason string           `json:"abstain_reason,omitempty"`
-	Searched      bool             `json:"searched"`
-	SearchQueries []string         `json:"search_queries"`
-	ReadPaths     []string         `json:"read_paths"`
-	ToolCalls     []ToolCallRecord `json:"tool_calls"`
-	Events        []LoopEvent      `json:"events"`
-	LLTTTFTMs     int64            `json:"llm_ttft_ms,omitempty"`
-	LLMTotalMs    int64            `json:"llm_total_ms,omitempty"`
+	Reply         string               `json:"reply"`
+	RawReply      string               `json:"raw_reply"`
+	Segments      []guardrails.Segment `json:"segments"`
+	Gate          guardrails.Gate      `json:"gate"`
+	CitePaths     []string             `json:"cite_paths"`
+	Abstained     bool                 `json:"abstained"`
+	AbstainReason string               `json:"abstain_reason,omitempty"`
+	Searched      bool                 `json:"searched"`
+	SearchQueries []string             `json:"search_queries"`
+	ReadPaths     []string             `json:"read_paths"`
+	ToolCalls     []ToolCallRecord     `json:"tool_calls"`
+	Events        []LoopEvent          `json:"events"`
+	LLTTTFTMs     int64                `json:"llm_ttft_ms,omitempty"`
+	LLMTotalMs    int64                `json:"llm_total_ms,omitempty"`
 }
 
-// SessionTurn is one turn in GET /v1/sessions/{id}: identity plus TurnOutcome.
+// SessionTurn is TurnView: one turn in GET /v1/sessions/{id} and POST .../turns.
 type SessionTurn struct {
 	TurnID string `json:"turn_id"`
+	Index  int    `json:"index"`
 	User   string `json:"user"`
 	TurnOutcome
 	Error string `json:"error"`
