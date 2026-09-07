@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/aenimalabs/kodama/internal/harness/guardrails"
 	"github.com/aenimalabs/kodama/internal/harness/provenance"
 )
 
@@ -127,6 +128,8 @@ func emptyTurnOutcome() TurnOutcome {
 		ReadPaths:     []string{},
 		ToolCalls:     []ToolCallRecord{},
 		Events:        []LoopEvent{},
+		Segments:      []guardrails.Segment{},
+		Gate:          guardrails.AllowGate(),
 	}
 }
 
@@ -197,6 +200,9 @@ func (r *TurnRecorder) Outcome() TurnOutcome {
 	out.Reply = r.replyBuf.String()
 	out.RawReply = r.rawBuf.String()
 	out.LLMTotalMs = r.elapsedMs()
+	if len(out.Segments) == 0 && out.Reply != "" {
+		out.Segments = []guardrails.Segment{{Channel: guardrails.ChannelPersona, Text: out.Reply}}
+	}
 	return NormalizeTurnOutcome(out)
 }
 

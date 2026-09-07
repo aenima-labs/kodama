@@ -136,8 +136,10 @@ type Session struct {
 	TextMode      bool
 	ModelSettings string
 	CreatedAt     time.Time
+	ReadyAt       *time.Time
 	EndedAt       *time.Time
 	Turns         []SessionTurnRecord
+	Guardrails    string // raw JSON of harness/guardrails.State
 }
 
 // SessionStore persists session headers and per-turn TurnOutcome documents.
@@ -149,6 +151,11 @@ type SessionStore interface {
 	Get(ctx context.Context, sessionID string) (Session, error)
 	// AppendTurn inserts one completed or failed turn. Empty turnID is an error.
 	AppendTurn(ctx context.Context, sessionID, turnID, userText, outcomeJSON string) error
+	// SetGuardrails overwrites sessions.guardrails JSON. Empty sessionID is an error.
+	SetGuardrails(ctx context.Context, sessionID, stateJSON string) error
+	// MarkReady sets ready_at once (idempotent). Returns an error wrapping
+	// sql.ErrNoRows if unknown.
+	MarkReady(ctx context.Context, sessionID string) error
 	// Close sets ended_at. Returns an error wrapping sql.ErrNoRows if unknown.
 	Close(ctx context.Context, sessionID string) error
 	// ListByPresence returns session headers for a presence (no turn bodies),

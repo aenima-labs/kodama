@@ -45,6 +45,9 @@ func TestTurnRecorder_CiteThenTextIsSpoken(t *testing.T) {
 	if out.Reply != want || out.RawReply != want {
 		t.Fatalf("reply=%q raw_reply=%q", out.Reply, out.RawReply)
 	}
+	if len(out.Segments) != 1 || out.Segments[0].Channel != "persona" || out.Segments[0].Text != want {
+		t.Fatalf("segments = %+v", out.Segments)
+	}
 	if len(out.CitePaths) != 1 || out.CitePaths[0] != "wiki/events/summer-cottage.md" {
 		t.Fatalf("cite_paths = %v", out.CitePaths)
 	}

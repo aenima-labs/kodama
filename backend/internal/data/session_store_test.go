@@ -68,6 +68,9 @@ func TestSessionStore_CreateGetAppendClose(t *testing.T) {
 	if got.EndedAt != nil {
 		t.Fatalf("ended_at = %v, want nil", got.EndedAt)
 	}
+	if got.ReadyAt != nil {
+		t.Fatalf("ready_at = %v, want nil", got.ReadyAt)
+	}
 	if len(got.Turns) != 0 {
 		t.Fatalf("turns = %d, want 0", len(got.Turns))
 	}
@@ -99,6 +102,17 @@ func TestSessionStore_CreateGetAppendClose(t *testing.T) {
 	}
 	if got.Turns[1].Outcome != failedOutcome {
 		t.Fatalf("turn 1 outcome = %s", got.Turns[1].Outcome)
+	}
+
+	if err := sessions.SetGuardrails(ctx, "sess-1", `{"persona_yielded":true}`); err != nil {
+		t.Fatalf("SetGuardrails: %v", err)
+	}
+	got, err = sessions.Get(ctx, "sess-1")
+	if err != nil {
+		t.Fatalf("Get after SetGuardrails: %v", err)
+	}
+	if got.Guardrails != `{"persona_yielded":true}` {
+		t.Fatalf("guardrails = %q", got.Guardrails)
 	}
 
 	if err := sessions.Close(ctx, "sess-1"); err != nil {
@@ -145,6 +159,10 @@ func TestSessionStore_UnknownAndInvalid(t *testing.T) {
 			fn:      func() error { return sessions.Close(ctx, "missing") },
 			wantErr: sql.ErrNoRows,
 		},
+		"mark_ready_unknown": {
+			fn:      func() error { return sessions.MarkReady(ctx, "missing") },
+			wantErr: sql.ErrNoRows,
+		},
 		"append_empty_turn_id": {
 			fn: func() error {
 				return sessions.AppendTurn(ctx, "sess-x", "", "hi", `{"reply":""}`)
@@ -172,6 +190,62 @@ func TestSessionStore_UnknownAndInvalid(t *testing.T) {
 				t.Fatalf("err = %v, want %v", err, tc.wantErr)
 			}
 		})
+	}
+}
+
+func TestSessionStore_MarkReady(t *testing.T) {
+	t.Parallel()
+	db := openSessionTestDB(t)
+	ctx := context.Background()
+	presences := data.NewPresenceRepo(db)
+	sessions := data.NewSessionRepo(db)
+
+	presenceID, err := presences.Create(ctx, "Elias", "donor-elias-ready")
+	if err != nil {
+		t.Fatalf("Create presence: %v", err)
+	}
+	if err := sessions.Create(ctx, data.SessionCreate{
+		ID: "sess-ready", PresenceID: presenceID, LivekitRoom: "r",
+		ListenerID: "l1", Role: "listener",
+	}); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	if err := sessions.MarkReady(ctx, "sess-ready"); err != nil {
+		t.Fatalf("MarkReady: %v", err)
+	}
+	got, err := sessions.Get(ctx, "sess-ready")
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if got.ReadyAt == nil {
+		t.Fatal("ready_at still nil after MarkReady")
+	}
+	first := *got.ReadyAt
+
+	if err := sessions.MarkReady(ctx, "sess-ready"); err != nil {
+		t.Fatalf("MarkReady second: %v", err)
+	}
+	got, err = sessions.Get(ctx, "sess-ready")
+	if err != nil {
+		t.Fatalf("Get after second MarkReady: %v", err)
+	}
+	if got.ReadyAt == nil || !got.ReadyAt.Equal(first) {
+		t.Fatalf("ready_at = %v, want %v", got.ReadyAt, first)
+	}
+
+	if err := sessions.Close(ctx, "sess-ready"); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	got, err = sessions.Get(ctx, "sess-ready")
+	if err != nil {
+		t.Fatalf("Get after Close: %v", err)
+	}
+	if got.EndedAt == nil {
+		t.Fatal("ended_at still nil after Close")
+	}
+	if got.ReadyAt == nil || !got.ReadyAt.Equal(first) {
+		t.Fatalf("ready_at after Close = %v, want %v", got.ReadyAt, first)
 	}
 }
 

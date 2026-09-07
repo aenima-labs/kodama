@@ -116,7 +116,7 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, js
 	reg := newSessionRegistry()
 
 	sub, err := nc.Subscribe("sessions.start", func(msg *nats.Msg) {
-		go startVoiceSession(ctx, msg.Data, sessionHandler, cfg, lkCfg, js, vadCfg, reg)
+		go startVoiceSession(ctx, msg.Data, sessionHandler, cfg, lkCfg, js, vadCfg, reg, nc)
 	})
 	if err != nil {
 		return err
@@ -166,8 +166,8 @@ type sessionPayload struct {
 	PresenceSlug string `json:"presence_slug"`
 	ListenerID   string `json:"listener_id"`
 	Role         string `json:"role"`
-	// TextMode, when true, runs a text-only session (eval): no speak-first,
-	// idle nudge, or TTS — user turns arrive on the user.text data channel.
+	// TextMode, when true, runs a text-only session (eval): no LiveKit, no
+	// speak-first, idle nudge, or TTS. Turns arrive on sessions.{id}.turn.
 	TextMode bool `json:"text_mode"`
 	// ModelSettings is the profile's fully-resolved settings — the API
 	// server has already merged the presence's persisted document with any
@@ -186,6 +186,7 @@ func startVoiceSession(
 	js jetstream.JetStream,
 	vadCfg kodamalivekit.VADConfig,
 	reg *sessionRegistry,
+	nc *nats.Conn,
 ) {
 	var payload sessionPayload
 	if err := json.Unmarshal(rawMsg, &payload); err != nil {
@@ -196,6 +197,7 @@ func startVoiceSession(
 		"session_id", payload.SessionID,
 		"room", payload.Room,
 		"listener_id", payload.ListenerID,
+		"text_mode", payload.TextMode,
 		"model_settings", payload.ModelSettings,
 	)
 
@@ -228,71 +230,88 @@ func startVoiceSession(
 		sessionVadCfg.SpeechThreshold = payload.ModelSettings.VAD.SpeechThreshold
 	}
 
-	// A session's room holds exactly one remote participant (the donor/listener
-	// client). Once that participant leaves, a short grace period lets them
-	// reconnect (phone call, ICE blip) without wiping in-memory conversation
-	// history. If they do not return, cancel this session's context so the
-	// Run loop stops. The agent disconnecting from the room still cancels
-	// immediately — there is no one left to talk to.
-	// Without this, sessionCtx would stay open on the worker's top-level ctx
-	// (which only ends at process shutdown), leaking a goroutine per session
-	// that keeps firing idle nudges into an empty, abandoned room forever.
+	// Voice sessions cancel when the LiveKit participant leaves (grace) or
+	// the agent disconnects. Text-mode eval has no room; DELETE /v1/eval/trials
+	// publishes sessions.{id}.stop so Run exits instead of leaking until
+	// process shutdown.
 	sessionCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-
-	// Buffer sized generously above the expected steady-state of "one utterance
-	// in flight" so a slow STT/LLM/TTS turn doesn't cause the VAD to silently
-	// drop the next utterance while the previous one is still being processed.
-	audioCh := make(chan audio.Utterance, 16)
-	textCh := make(chan string, 8)
-	controlCh := make(chan bool, 4)
-	focusCh := make(chan kodamalivekit.ClientFocus, 4)
-	cb, as := kodamalivekit.NewAgentCallback(audioCh, textCh, sessionVadCfg, controlCh, focusCh)
-	origOnDisconnected := cb.OnDisconnected
-	cb.OnDisconnected = func() {
-		if origOnDisconnected != nil {
-			origOnDisconnected()
-		}
-		cancel()
-	}
-
-	grace := newParticipantGrace(cancel, participantDisconnectGrace)
-	defer grace.stop()
-
-	sendControl := func(pause bool) {
-		select {
-		case controlCh <- pause:
-		default:
-		}
-	}
-
-	origOnParticipantDisconnected := cb.OnParticipantDisconnected
-	cb.OnParticipantDisconnected = func(rp *lksdk.RemoteParticipant) {
-		if origOnParticipantDisconnected != nil {
-			origOnParticipantDisconnected(rp)
-		}
-		// Don't tear down immediately: a phone call often drops the LiveKit
-		// participant for a few seconds. Freeze the session and wait for
-		// reconnect (or the grace period).
-		sendControl(true)
-		grace.onDisconnected()
-	}
-
-	room, err := kodamalivekit.JoinRoom(lkCfg, payload.Room, "agent-"+payload.SessionID[:8], cb)
-	if err != nil {
-		slog.Error("failed to join livekit room", "err", err)
-		return
-	}
-	defer room.Disconnect()
+	defer harness.WatchStop(nc, payload.SessionID, cancel)()
 
 	role := payload.Role
 	if role == "" {
 		role = "listener"
 	}
 
-	var audioMute func(bool)
-	if as != nil {
-		audioMute = as.SetMuted
+	var (
+		room      *lksdk.Room
+		as        *kodamalivekit.AudioSession
+		cb        *lksdk.RoomCallback
+		grace     *participantGrace
+		audioCh   <-chan audio.Utterance
+		textCh    <-chan string
+		controlCh <-chan bool
+		focusCh   <-chan kodamalivekit.ClientFocus
+		audioMute func(bool)
+	)
+
+	if payload.TextMode {
+		slog.Info("text-mode session: skipping livekit", "session_id", payload.SessionID)
+	} else {
+		aCh := make(chan audio.Utterance, 16)
+		tCh := make(chan string, 8)
+		cCh := make(chan bool, 4)
+		fCh := make(chan kodamalivekit.ClientFocus, 4)
+		cb, as = kodamalivekit.NewAgentCallback(aCh, tCh, sessionVadCfg, cCh, fCh)
+		origOnDisconnected := cb.OnDisconnected
+		cb.OnDisconnected = func() {
+			if origOnDisconnected != nil {
+				origOnDisconnected()
+			}
+			cancel()
+		}
+
+		grace = newParticipantGrace(cancel, participantDisconnectGrace)
+		defer grace.stop()
+
+		sendControl := func(pause bool) {
+			select {
+			case cCh <- pause:
+			default:
+			}
+		}
+
+		origOnParticipantDisconnected := cb.OnParticipantDisconnected
+		cb.OnParticipantDisconnected = func(rp *lksdk.RemoteParticipant) {
+			if origOnParticipantDisconnected != nil {
+				origOnParticipantDisconnected(rp)
+			}
+			// Don't tear down immediately: a phone call often drops the LiveKit
+			// participant for a few seconds. Freeze the session and wait for
+			// reconnect (or the grace period).
+			sendControl(true)
+			grace.onDisconnected()
+		}
+
+		room, err = kodamalivekit.JoinRoom(lkCfg, payload.Room, "agent-"+payload.SessionID[:8], cb)
+		if err != nil {
+			slog.Error("failed to join livekit room", "err", err)
+			if sessions := handler.Sessions(); sessions != nil {
+				if cerr := sessions.Close(context.Background(), payload.SessionID); cerr != nil {
+					slog.Warn("close session after join failure", "session_id", payload.SessionID, "err", cerr)
+				}
+			}
+			return
+		}
+		defer room.Disconnect()
+
+		audioCh = aCh
+		textCh = tCh
+		controlCh = cCh
+		focusCh = fCh
+		if as != nil {
+			audioMute = as.SetMuted
+		}
 	}
 
 	vs := harness.NewVoiceSession(payload.SessionID, payload.PresenceID, payload.ListenerID, role,
@@ -311,22 +330,23 @@ func startVoiceSession(
 			ControlCh:         controlCh,
 			FocusCh:           focusCh,
 			Sessions:          handler.Sessions(),
+			NATS:              nc,
 		},
 	)
 	vs.SetTextMode(payload.TextMode)
 
-	// Re-publish session.ready when the eval/listener joins — the initial
-	// ready is often sent before any remote participant is in the room.
-	origOnParticipantConnected := cb.OnParticipantConnected
-	cb.OnParticipantConnected = func(rp *lksdk.RemoteParticipant) {
-		if origOnParticipantConnected != nil {
-			origOnParticipantConnected(rp)
+	if cb != nil && grace != nil {
+		origOnParticipantConnected := cb.OnParticipantConnected
+		cb.OnParticipantConnected = func(rp *lksdk.RemoteParticipant) {
+			if origOnParticipantConnected != nil {
+				origOnParticipantConnected(rp)
+			}
+			// Abort the teardown timer. Do not auto-resume: the client may still
+			// be interrupted (e.g. still on the call while LiveKit reconnects)
+			// and will send session.resume when the OS returns the audio session.
+			grace.onConnected()
+			vs.NotifyParticipantJoined(rp.Identity())
 		}
-		// Abort the teardown timer. Do not auto-resume: the client may still
-		// be interrupted (e.g. still on the call while LiveKit reconnects)
-		// and will send session.resume when the OS returns the audio session.
-		grace.onConnected()
-		vs.NotifyParticipantJoined(rp.Identity())
 	}
 
 	reg.register(payload.PresenceID, payload.SessionID, &liveSession{

@@ -159,7 +159,7 @@ Session lifecycle and turn outcomes for graders. Events:
 
 | `type` | Meaning |
 |--------|---------|
-| `session.ready` | Agent joined; ready for turns |
+| `session.ready` | Agent joined; ready for turns. Voice clients wait on this packet. Eval waits on `POST /v1/sessions/{id}/join` (worker subscribed to `sessions.{id}.turn`). Text-mode sessions do not join LiveKit. |
 | `turn.started` | User text accepted; agentic loop running |
 | `tool.called` | Tool invocation during the turn |
 | `turn.completed` | Final answer + outcome fields |
