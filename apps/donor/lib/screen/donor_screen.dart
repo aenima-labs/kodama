@@ -2,13 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
 
-import 'wiki/wiki_hub_screen.dart';
+import 'memorome/memorome_hub_screen.dart';
 import 'presence_chooser_screen.dart';
 import 'debug/debug_drawer.dart';
 import 'lock_screen.dart';
 import 'onboarding/onboarding_hub_screen.dart';
 import '../service/activity_log.dart';
-import '../service/wiki_service.dart';
+import '../service/memorome_service.dart';
 import '../service/presence_service.dart';
 import '../service/backend_profile_service.dart';
 import '../service/listen_mode_service.dart';
@@ -1059,8 +1059,8 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
   Future<void> _openKnowledgeBase(BuildContext context, DonorSessionState sess) async {
     if (sess.apiUrl == null) return;
     await Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => WikiHubScreen(
-        wikiService: WikiService(
+      builder: (_) => MemoromeHubScreen(
+        memoromeService: MemoromeService(
           baseUrl: sess.apiUrl!,
           bearerToken: resolvedBearerToken(sess.selectedBackend, ref.read(sessionTokenProvider)),
           presenceSlug: sess.activePresenceSlug,

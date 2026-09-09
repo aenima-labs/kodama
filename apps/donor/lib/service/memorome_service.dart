@@ -3,21 +3,21 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
-/// WikiFileEntry mirrors the Go API response for a single wiki/raw file.
-class WikiFileEntry {
+/// MemoromeFileEntry mirrors the Go API response for a single compiled/raw file.
+class MemoromeFileEntry {
   final String path;
-  final String section; // "wiki" or "raw"
+  final String section; // "compiled" or "raw"
   final int sizeBytes;
   final DateTime modified;
 
-  const WikiFileEntry({
+  const MemoromeFileEntry({
     required this.path,
     required this.section,
     required this.sizeBytes,
     required this.modified,
   });
 
-  factory WikiFileEntry.fromJson(Map<String, dynamic> j) => WikiFileEntry(
+  factory MemoromeFileEntry.fromJson(Map<String, dynamic> j) => MemoromeFileEntry(
         path: j['path'] as String,
         section: j['section'] as String,
         sizeBytes: (j['size_bytes'] as num).toInt(),
@@ -55,13 +55,13 @@ class MediaItem {
       );
 }
 
-/// WikiService communicates with the backend wiki/media REST API.
-class WikiService {
+/// MemoromeService communicates with the backend memorome/media REST API.
+class MemoromeService {
   final String baseUrl;
   final String bearerToken;
   final String presenceSlug;
 
-  const WikiService({
+  const MemoromeService({
     required this.baseUrl,
     required this.bearerToken,
     required this.presenceSlug,
@@ -72,22 +72,22 @@ class WikiService {
       };
 
   /// Auth headers needed to fetch protected resources directly (e.g. via
-  /// `Image.network(url, headers: wikiService.authHeaders)`).
+  /// `Image.network(url, headers: memoromeService.authHeaders)`).
   Map<String, String> get authHeaders => _headers;
 
   /// Uploaded media is stored under `raw/media/<filename>` (see backend
   /// `FilesystemMediaStore`), so it's servable through the same `/file`
-  /// endpoint used for wiki/raw text files — no separate media-content
+  /// endpoint used for compiled/raw text files — no separate media-content
   /// endpoint is needed.
   Uri mediaFileUri(MediaItem item) {
     final path = 'raw/media/${item.filename}';
     return Uri.parse(
-        '$baseUrl/v1/wikis/$presenceSlug/file?path=${Uri.encodeComponent(path)}');
+        '$baseUrl/v1/memoromes/$presenceSlug/file?path=${Uri.encodeComponent(path)}');
   }
 
-  /// Fetch the tree of all wiki and raw files for the current presence.
-  Future<List<WikiFileEntry>> fetchTree() async {
-    final uri = Uri.parse('$baseUrl/v1/wikis/$presenceSlug/tree');
+  /// Fetch the tree of all compiled and raw files for the current presence.
+  Future<List<MemoromeFileEntry>> fetchTree() async {
+    final uri = Uri.parse('$baseUrl/v1/memoromes/$presenceSlug/tree');
     final resp = await http.get(uri, headers: _headers);
     if (resp.statusCode != 200) {
       throw Exception('Wiki tree failed: ${resp.statusCode}');
@@ -95,14 +95,14 @@ class WikiService {
     final list = jsonDecode(resp.body) as List<dynamic>;
     return list
         .cast<Map<String, dynamic>>()
-        .map(WikiFileEntry.fromJson)
+        .map(MemoromeFileEntry.fromJson)
         .toList();
   }
 
-  /// Fetch the raw text content of a wiki file.
+  /// Fetch the raw text content of a memorome file.
   Future<String> fetchFileContent(String path) async {
     final uri = Uri.parse(
-        '$baseUrl/v1/wikis/$presenceSlug/file?path=${Uri.encodeComponent(path)}');
+        '$baseUrl/v1/memoromes/$presenceSlug/file?path=${Uri.encodeComponent(path)}');
     final resp = await http.get(uri, headers: _headers);
     if (resp.statusCode != 200) {
       throw Exception('File fetch failed: ${resp.statusCode}');
@@ -112,7 +112,7 @@ class WikiService {
 
   /// List all uploaded media items.
   Future<List<MediaItem>> fetchMedia() async {
-    final uri = Uri.parse('$baseUrl/v1/wikis/$presenceSlug/media');
+    final uri = Uri.parse('$baseUrl/v1/memoromes/$presenceSlug/media');
     final resp = await http.get(uri, headers: _headers);
     if (resp.statusCode != 200) {
       throw Exception('Media list failed: ${resp.statusCode}');
@@ -127,7 +127,7 @@ class WikiService {
     required String mimeType,
     required Uint8List bytes,
   }) async {
-    final uri = Uri.parse('$baseUrl/v1/wikis/$presenceSlug/media');
+    final uri = Uri.parse('$baseUrl/v1/memoromes/$presenceSlug/media');
     final request = http.MultipartRequest('POST', uri)
       ..headers.addAll(_headers)
       ..files.add(http.MultipartFile.fromBytes(

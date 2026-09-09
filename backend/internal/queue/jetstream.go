@@ -3,8 +3,8 @@
 // Two durable streams:
 //
 //	KODAMA_EMBEDDINGS    — fast, parallel, dedup'd; drives embed workers
-//	KODAMA_WIKI_MAINTAIN — slow, serial, durable; drives memorizer ingest
-//	                       (subject wiki.maintain.session; durable consumer
+//	KODAMA_MEMOROME_MAINTAIN — slow, serial, durable; drives memorizer ingest
+//	                       (subject memorome.maintain.session; durable consumer
 //	                       name "maintainer" is historical and not renamed)
 //
 // Both workers call EnsureStreams on startup; the call is idempotent.
@@ -24,19 +24,19 @@ const (
 	// Embedding stream
 	EmbeddingsStream   = "KODAMA_EMBEDDINGS"
 	EmbedConvSubject   = "embeddings.pending.conversation"
-	EmbedWikiSubject   = "embeddings.pending.wiki_page"
+	EmbedMemoromeSubject   = "embeddings.pending.memorome_page"
 	EmbedConvConsumer  = "embed-conversation"
-	EmbedWikiConsumer  = "embed-wiki-page"
+	EmbedMemoromeConsumer  = "embed-memorome-page"
 	EmbedDLQSubject    = "embeddings.dlq"
 
 	// Wiki maintain stream (NATS names kept; the Go caller is memorizer ingest)
-	MaintainStream    = "KODAMA_WIKI_MAINTAIN"
-	MaintainSubject   = "wiki.maintain.session"
+	MaintainStream    = "KODAMA_MEMOROME_MAINTAIN"
+	MaintainSubject   = "memorome.maintain.session"
 	MaintainConsumer  = "maintainer" // historical durable name; do not rename
-	MaintainDLQSubject = "wiki.maintain.dlq"
+	MaintainDLQSubject = "memorome.maintain.dlq"
 )
 
-// EnsureStreams creates the KODAMA_EMBEDDINGS and KODAMA_WIKI_MAINTAIN streams
+// EnsureStreams creates the KODAMA_EMBEDDINGS and KODAMA_MEMOROME_MAINTAIN streams
 // and their consumers if they do not already exist. Safe to call concurrently
 // from multiple processes; JetStream returns OK if the spec matches.
 func EnsureStreams(ctx context.Context, nc *nats.Conn) (jetstream.JetStream, error) {
@@ -81,8 +81,8 @@ func ensureEmbeddingsStream(ctx context.Context, js jetstream.JetStream) error {
 			MaxAckPending:  16,
 		},
 		{
-			Name:           EmbedWikiConsumer,
-			FilterSubject:  EmbedWikiSubject,
+			Name:           EmbedMemoromeConsumer,
+			FilterSubject:  EmbedMemoromeSubject,
 			DeliverPolicy:  jetstream.DeliverAllPolicy,
 			AckPolicy:      jetstream.AckExplicitPolicy,
 			AckWait:        30 * time.Second,
@@ -100,7 +100,7 @@ func ensureEmbeddingsStream(ctx context.Context, js jetstream.JetStream) error {
 func ensureMaintainStream(ctx context.Context, js jetstream.JetStream) error {
 	_, err := js.CreateOrUpdateStream(ctx, jetstream.StreamConfig{
 		Name:       MaintainStream,
-		Subjects:   []string{"wiki.maintain.>"},
+		Subjects:   []string{"memorome.maintain.>"},
 		Storage:    jetstream.FileStorage,
 		Retention:  jetstream.WorkQueuePolicy,
 		MaxAge:     30 * 24 * time.Hour,
@@ -121,12 +121,12 @@ func ensureMaintainStream(ctx context.Context, js jetstream.JetStream) error {
 		MaxAckPending: 1, // serial: one memorizer ingest job at a time globally
 	})
 	if err != nil {
-		return fmt.Errorf("create wiki.maintain consumer: %w", err)
+		return fmt.Errorf("create memorome.maintain consumer: %w", err)
 	}
 	return nil
 }
 
-// PublishEmbed publishes an embed job for a conversation or wiki_page row.
+// PublishEmbed publishes an embed job for a conversation or memorome_page row.
 // msgID is used for deduplication within the DuplicateWindow.
 func PublishEmbed(ctx context.Context, js jetstream.JetStream, subject, rowID string) error {
 	msgID := fmt.Sprintf("%s:%s", subjectToPrefix(subject), rowID)
@@ -137,7 +137,7 @@ func PublishEmbed(ctx context.Context, js jetstream.JetStream, subject, rowID st
 	return err
 }
 
-// PublishMaintain publishes a wiki maintenance job for a session.
+// PublishMaintain publishes a memorome maintenance job for a session.
 // Idempotent within the DuplicateWindow.
 func PublishMaintain(ctx context.Context, js jetstream.JetStream, sessionID string) error {
 	msgID := fmt.Sprintf("session:%s", sessionID)
@@ -152,8 +152,8 @@ func subjectToPrefix(subject string) string {
 	switch subject {
 	case EmbedConvSubject:
 		return "conv"
-	case EmbedWikiSubject:
-		return "wiki"
+	case EmbedMemoromeSubject:
+		return "memorome"
 	default:
 		return "embed"
 	}

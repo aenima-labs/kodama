@@ -5,15 +5,15 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
-import '../../service/wiki_service.dart';
+import '../../service/memorome_service.dart';
 import 'media_viewer_screen.dart';
 
-/// Fullscreen media gallery + upload surface, mirroring the wiki browser's
+/// Fullscreen media gallery + upload surface, mirroring the memorome browser's
 /// full-page treatment instead of being a cramped tab.
 class MediaBrowserScreen extends StatefulWidget {
-  final WikiService wikiService;
+  final MemoromeService memoromeService;
 
-  const MediaBrowserScreen({super.key, required this.wikiService});
+  const MediaBrowserScreen({super.key, required this.memoromeService});
 
   @override
   State<MediaBrowserScreen> createState() => _MediaBrowserScreenState();
@@ -34,7 +34,7 @@ class _MediaBrowserScreenState extends State<MediaBrowserScreen> {
   Future<void> _refresh() async {
     setState(() => _loading = true);
     try {
-      final media = await widget.wikiService.fetchMedia();
+      final media = await widget.memoromeService.fetchMedia();
       if (!mounted) return;
       setState(() {
         _media = media;
@@ -83,7 +83,7 @@ class _MediaBrowserScreenState extends State<MediaBrowserScreen> {
   }) async {
     setState(() => _uploading = true);
     try {
-      await widget.wikiService.uploadMedia(
+      await widget.memoromeService.uploadMedia(
         filename: filename,
         mimeType: mimeType,
         bytes: bytes,
@@ -195,10 +195,10 @@ class _MediaBrowserScreenState extends State<MediaBrowserScreen> {
         itemCount: _media.length,
         itemBuilder: (ctx, i) => _MediaTile(
           item: _media[i],
-          wikiService: widget.wikiService,
+          memoromeService: widget.memoromeService,
           onTap: () => Navigator.of(context).push(MaterialPageRoute(
             builder: (_) => MediaViewerScreen(
-              wikiService: widget.wikiService,
+              memoromeService: widget.memoromeService,
               item: _media[i],
             ),
           )),
@@ -210,10 +210,10 @@ class _MediaBrowserScreenState extends State<MediaBrowserScreen> {
 
 class _MediaTile extends StatelessWidget {
   final MediaItem item;
-  final WikiService wikiService;
+  final MemoromeService memoromeService;
   final VoidCallback onTap;
 
-  const _MediaTile({required this.item, required this.wikiService, required this.onTap});
+  const _MediaTile({required this.item, required this.memoromeService, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -234,8 +234,8 @@ class _MediaTile extends StatelessWidget {
                 color: colors.surface,
                 child: isImage
                     ? Image.network(
-                        wikiService.mediaFileUri(item).toString(),
-                        headers: wikiService.authHeaders,
+                        memoromeService.mediaFileUri(item).toString(),
+                        headers: memoromeService.authHeaders,
                         fit: BoxFit.cover,
                         loadingBuilder: (context, child, progress) =>
                             progress == null ? child : const ASkeleton.circle(size: 32),

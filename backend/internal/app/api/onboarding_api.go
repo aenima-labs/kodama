@@ -48,7 +48,7 @@ type formPayload struct {
 	NodeID       string         `json:"node_id,omitempty"`
 }
 
-func registerOnboardingRoutes(mux *http.ServeMux, cfg *config.Config, presenceRepo data.PresenceStore, eng *onboarding.Engine, wikiRoot string) {
+func registerOnboardingRoutes(mux *http.ServeMux, cfg *config.Config, presenceRepo data.PresenceStore, eng *onboarding.Engine, memoromeRoot string) {
 	resolve := func(w http.ResponseWriter, r *http.Request) (presenceID, slug string, ok bool) {
 		if !hasValidDonorToken(r, cfg) {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
@@ -119,7 +119,7 @@ func registerOnboardingRoutes(mux *http.ServeMux, cfg *config.Config, presenceRe
 			return
 		}
 		if complete {
-			if err := eng.RefreshPersonaSpec(r.Context(), presenceID, wikiRoot, slug); err != nil {
+			if err := eng.RefreshPersonaSpec(r.Context(), presenceID, memoromeRoot, slug); err != nil {
 				slog.Warn("persona spec refresh failed", "presence_id", presenceID, "err", err)
 			}
 		}

@@ -177,7 +177,7 @@ func TestConversationRepo_SaveAndRecall(t *testing.T) {
 	}
 }
 
-func TestWikiPageRepo_UpsertAndSearch(t *testing.T) {
+func TestMemoromePageRepo_UpsertAndSearch(t *testing.T) {
 	db := openTestDB(t)
 	ctx := context.Background()
 
@@ -187,9 +187,9 @@ func TestWikiPageRepo_UpsertAndSearch(t *testing.T) {
 		t.Fatalf("Create presence: %v", err)
 	}
 
-	wikiRepo := data.NewWikiPageRepo(db)
+	memoromeRepo := data.NewMemoromePageRepo(db)
 
-	id, err := wikiRepo.Upsert(ctx, presenceID, "wiki/home.md", "Home", "Welcome to the wiki", time.Now())
+	id, err := memoromeRepo.Upsert(ctx, presenceID, "compiled/home.md", "Home", "Welcome to the memorome", time.Now())
 	if err != nil {
 		t.Fatalf("Upsert: %v", err)
 	}
@@ -198,7 +198,7 @@ func TestWikiPageRepo_UpsertAndSearch(t *testing.T) {
 	}
 
 	// Get by path.
-	page, err := wikiRepo.Get(ctx, presenceID, "wiki/home.md")
+	page, err := memoromeRepo.Get(ctx, presenceID, "compiled/home.md")
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
@@ -207,7 +207,7 @@ func TestWikiPageRepo_UpsertAndSearch(t *testing.T) {
 	}
 
 	// FTS search.
-	hits, err := wikiRepo.Search(ctx, presenceID, "Welcome", nil, 5)
+	hits, err := memoromeRepo.Search(ctx, presenceID, "Welcome", nil, 5)
 	if err != nil {
 		t.Fatalf("Search: %v", err)
 	}
@@ -216,16 +216,16 @@ func TestWikiPageRepo_UpsertAndSearch(t *testing.T) {
 	}
 
 	// List.
-	paths, err := wikiRepo.List(ctx, presenceID, "wiki/")
+	paths, err := memoromeRepo.List(ctx, presenceID, "compiled/")
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
-	if len(paths) != 1 || paths[0] != "wiki/home.md" {
+	if len(paths) != 1 || paths[0] != "compiled/home.md" {
 		t.Fatalf("List returned unexpected paths: %v", paths)
 	}
 
 	// Upsert again (update path).
-	id2, err := wikiRepo.Upsert(ctx, presenceID, "wiki/home.md", "Home Updated", "New content", time.Now())
+	id2, err := memoromeRepo.Upsert(ctx, presenceID, "compiled/home.md", "Home Updated", "New content", time.Now())
 	if err != nil {
 		t.Fatalf("Upsert update: %v", err)
 	}
@@ -233,7 +233,7 @@ func TestWikiPageRepo_UpsertAndSearch(t *testing.T) {
 		t.Fatalf("upsert returned different id on update: got %q, want %q", id2, id)
 	}
 
-	page2, err := wikiRepo.Get(ctx, presenceID, "wiki/home.md")
+	page2, err := memoromeRepo.Get(ctx, presenceID, "compiled/home.md")
 	if err != nil {
 		t.Fatalf("Get after update: %v", err)
 	}
@@ -242,15 +242,15 @@ func TestWikiPageRepo_UpsertAndSearch(t *testing.T) {
 	}
 }
 
-func TestWikiLogRepo_AppendAndRecent(t *testing.T) {
+func TestMemoromeLogRepo_AppendAndRecent(t *testing.T) {
 	db := openTestDB(t)
 	ctx := context.Background()
 
 	presenceRepo := data.NewPresenceRepo(db)
 	presenceID, _ := presenceRepo.Create(ctx, "Dan", "dan")
 
-	logRepo := data.NewWikiLogRepo(db)
-	if err := logRepo.Append(ctx, presenceID, "session-42", "update", "wiki/foo.md", "wrote intro"); err != nil {
+	logRepo := data.NewMemoromeLogRepo(db)
+	if err := logRepo.Append(ctx, presenceID, "session-42", "update", "compiled/foo.md", "wrote intro"); err != nil {
 		t.Fatalf("Append: %v", err)
 	}
 
@@ -273,17 +273,17 @@ func TestEmbeddingRoundTrip(t *testing.T) {
 	presenceRepo := data.NewPresenceRepo(db)
 	presenceID, _ := presenceRepo.Create(ctx, "Eve", "eve")
 
-	wikiRepo := data.NewWikiPageRepo(db)
-	id, _ := wikiRepo.Upsert(ctx, presenceID, "wiki/a.md", "A", "content", time.Now())
+	memoromeRepo := data.NewMemoromePageRepo(db)
+	id, _ := memoromeRepo.Upsert(ctx, presenceID, "compiled/a.md", "A", "content", time.Now())
 
 	// Store a small embedding.
 	vec := []float32{0.1, 0.2, 0.3}
-	if err := wikiRepo.UpdateEmbedding(ctx, id, vec); err != nil {
+	if err := memoromeRepo.UpdateEmbedding(ctx, id, vec); err != nil {
 		t.Fatalf("UpdateEmbedding: %v", err)
 	}
 
 	// ANN search (brute-force cosine) should return the page.
-	hits, err := wikiRepo.Search(ctx, presenceID, "", vec, 5)
+	hits, err := memoromeRepo.Search(ctx, presenceID, "", vec, 5)
 	if err != nil {
 		t.Fatalf("Search with vec: %v", err)
 	}

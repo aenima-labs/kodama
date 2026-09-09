@@ -4,7 +4,7 @@ tags: [index]
 updated: 2025-01-01
 ---
 
-# Elias Karvonen — Wiki Index
+# Elias Karvonen — Memorome Index
 
 Auto-maintained catalog. Updated by the maintainer agent after each session.
 

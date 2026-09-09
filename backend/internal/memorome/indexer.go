@@ -1,14 +1,13 @@
-// Package wiki provides the wiki indexer that keeps the wiki_pages DB table
-// in sync with the markdown files on disk.
+// Package memorome indexes compiled memorome markdown into memorome_pages.
 //
 // The indexer runs inside agent-worker:
 //
-//  1. On startup, it performs a full sweep of all wiki directories.
+//  1. On startup, it performs a full sweep of all compiled-memorome directories.
 //  2. It then watches for file changes via fsnotify and re-indexes changed pages.
 //
 // Indexing only writes the content row (embedding=NULL). The embed worker in
 // pipeline-worker handles the Ollama embed and updates the embedding column.
-package wiki
+package memorome
 
 import (
 	"bufio"
@@ -26,24 +25,24 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 )
 
-// Indexer keeps wiki_pages in sync with the on-disk markdown wiki.
+// Indexer keeps memorome_pages in sync with on-disk compiled markdown.
 type Indexer struct {
-	wikiRoot   string                // e.g. /wikis
-	pages      data.WikiPageStore
+	memoromeRoot   string                // e.g. /memoromes
+	pages      data.MemoromePageStore
 	presences  data.PresenceStore
 	js         jetstream.JetStream
 }
 
 // NewIndexer creates an Indexer.
-// wikiRoot is the volume mount point (KODAMA_WIKI_ROOT).
+// memoromeRoot is the volume mount point (KODAMA_MEMOROME_ROOT).
 func NewIndexer(
-	wikiRoot string,
-	pages data.WikiPageStore,
+	memoromeRoot string,
+	pages data.MemoromePageStore,
 	presences data.PresenceStore,
 	js jetstream.JetStream,
 ) *Indexer {
 	return &Indexer{
-		wikiRoot:  wikiRoot,
+		memoromeRoot:  memoromeRoot,
 		pages:     pages,
 		presences: presences,
 		js:        js,
@@ -53,22 +52,25 @@ func NewIndexer(
 // Run performs an initial full sweep and then watches for file changes.
 // It returns when ctx is cancelled.
 func (idx *Indexer) Run(ctx context.Context) error {
+	if err := MigrateRoot(idx.memoromeRoot); err != nil {
+		slog.Warn("memorome indexer: layout migrate error", "err", err)
+	}
 	if err := idx.fullSweep(ctx); err != nil {
-		slog.Warn("wiki indexer: full sweep error", "err", err)
+		slog.Warn("memorome indexer: full sweep error", "err", err)
 	}
 
 	watcher, err := fsnotify.NewWatcher()
 	if err != nil {
-		return fmt.Errorf("wiki indexer: create watcher: %w", err)
+		return fmt.Errorf("memorome indexer: create watcher: %w", err)
 	}
 	defer watcher.Close()
 
-	// Watch all donor wiki subdirectories
+	// Watch all donor compiled-memorome subdirectories
 	if err := idx.watchAll(ctx, watcher); err != nil {
-		slog.Warn("wiki indexer: watch setup error", "err", err)
+		slog.Warn("memorome indexer: watch setup error", "err", err)
 	}
 
-	slog.Info("wiki indexer watching for changes", "root", idx.wikiRoot)
+	slog.Info("memorome indexer watching for changes", "root", idx.memoromeRoot)
 
 	for {
 		select {
@@ -83,7 +85,7 @@ func (idx *Indexer) Run(ctx context.Context) error {
 					// Debounce: small sleep to let the write complete
 					time.Sleep(100 * time.Millisecond)
 					if err := idx.indexFile(ctx, event.Name); err != nil {
-						slog.Warn("wiki indexer: index file", "path", event.Name, "err", err)
+						slog.Warn("memorome indexer: index file", "path", event.Name, "err", err)
 					}
 					// Watch new directories
 					fi, err := os.Stat(event.Name)
@@ -94,7 +96,7 @@ func (idx *Indexer) Run(ctx context.Context) error {
 			} else if event.Has(fsnotify.Remove) || event.Has(fsnotify.Rename) {
 				if strings.HasSuffix(event.Name, ".md") {
 					if err := idx.removeFile(ctx, event.Name); err != nil {
-						slog.Warn("wiki indexer: remove file", "path", event.Name, "err", err)
+						slog.Warn("memorome indexer: remove file", "path", event.Name, "err", err)
 					}
 				}
 			}
@@ -102,27 +104,30 @@ func (idx *Indexer) Run(ctx context.Context) error {
 			if !ok {
 				return nil
 			}
-			slog.Warn("wiki indexer: watcher error", "err", err)
+			slog.Warn("memorome indexer: watcher error", "err", err)
 		}
 	}
 }
 
-// SweepPresence indexes all wiki markdown under {wikiRoot}/{slug}/wiki for
+// SweepPresence indexes all compiled markdown under {memoromeRoot}/{slug}/compiled for
 // the given presence. Used by eval trial creation to sync a freshly cloned tree.
 func (idx *Indexer) SweepPresence(ctx context.Context, presenceID, slug string) error {
-	wikiDir := filepath.Join(idx.wikiRoot, slug, "wiki")
-	return idx.sweepDir(ctx, presenceID, slug, wikiDir)
+	if err := MigrateSlug(idx.memoromeRoot, slug); err != nil {
+		slog.Warn("memorome indexer: slug migrate", "slug", slug, "err", err)
+	}
+	compiledDir := filepath.Join(idx.memoromeRoot, slug, "compiled")
+	return idx.sweepDir(ctx, presenceID, slug, compiledDir)
 }
 
-// fullSweep indexes all wiki pages for all known donors.
+// fullSweep indexes all compiled pages for all known donors.
 func (idx *Indexer) fullSweep(ctx context.Context) error {
-	entries, err := os.ReadDir(idx.wikiRoot)
+	entries, err := os.ReadDir(idx.memoromeRoot)
 	if err != nil {
 		if os.IsNotExist(err) {
-			slog.Info("wiki indexer: root not found, skipping sweep", "root", idx.wikiRoot)
+			slog.Info("memorome indexer: root not found, skipping sweep", "root", idx.memoromeRoot)
 			return nil
 		}
-		return fmt.Errorf("read wiki root: %w", err)
+		return fmt.Errorf("read memorome root: %w", err)
 	}
 	for _, entry := range entries {
 		if !entry.IsDir() {
@@ -131,12 +136,12 @@ func (idx *Indexer) fullSweep(ctx context.Context) error {
 		slug := entry.Name()
 		presenceID, err := idx.presences.ResolveSlug(ctx, slug)
 		if err != nil {
-			slog.Debug("wiki indexer: unknown slug, skipping", "slug", slug)
+			slog.Debug("memorome indexer: unknown slug, skipping", "slug", slug)
 			continue
 		}
-		wikiDir := filepath.Join(idx.wikiRoot, slug, "wiki")
-		if err := idx.sweepDir(ctx, presenceID, slug, wikiDir); err != nil {
-			slog.Warn("wiki indexer: sweep dir", "slug", slug, "err", err)
+		compiledDir := filepath.Join(idx.memoromeRoot, slug, "compiled")
+		if err := idx.sweepDir(ctx, presenceID, slug, compiledDir); err != nil {
+			slog.Warn("memorome indexer: sweep dir", "slug", slug, "err", err)
 		}
 	}
 	return nil
@@ -157,8 +162,8 @@ func (idx *Indexer) sweepDir(ctx context.Context, presenceID, slug, dir string) 
 }
 
 func (idx *Indexer) indexFile(ctx context.Context, absPath string) error {
-	// Determine slug from path: /wikis/<slug>/wiki/...
-	rel, err := filepath.Rel(idx.wikiRoot, absPath)
+	// Determine slug from path: /memoromes/<slug>/compiled/...
+	rel, err := filepath.Rel(idx.memoromeRoot, absPath)
 	if err != nil {
 		return err
 	}
@@ -167,8 +172,8 @@ func (idx *Indexer) indexFile(ctx context.Context, absPath string) error {
 		return nil
 	}
 	slug := parts[0]
-	if !strings.HasPrefix(parts[1], "wiki/") {
-		return nil // only index wiki/ not raw/
+	if !strings.HasPrefix(parts[1], "compiled/") {
+		return nil // only index compiled/ not raw/
 	}
 	base := filepath.Base(absPath)
 	if base == "index.md" || base == "log.md" {
@@ -208,17 +213,17 @@ func (idx *Indexer) indexFileForPresence(ctx context.Context, presenceID, slug, 
 	}
 
 	// Publish embed job
-	msgID := fmt.Sprintf("wiki:%s:%s", slug, pageID)
-	if err := queue.PublishEmbed(ctx, idx.js, queue.EmbedWikiSubject, pageID); err != nil {
-		slog.Warn("wiki indexer: publish embed job", "page", relPath, "err", err)
+	msgID := fmt.Sprintf("memorome:%s:%s", slug, pageID)
+	if err := queue.PublishEmbed(ctx, idx.js, queue.EmbedMemoromeSubject, pageID); err != nil {
+		slog.Warn("memorome indexer: publish embed job", "page", relPath, "err", err)
 	}
 
-	slog.Debug("wiki indexer: indexed", "path", relPath, "msg_id", msgID)
+	slog.Debug("memorome indexer: indexed", "path", relPath, "msg_id", msgID)
 	return nil
 }
 
 func (idx *Indexer) removeFile(ctx context.Context, absPath string) error {
-	rel, err := filepath.Rel(idx.wikiRoot, absPath)
+	rel, err := filepath.Rel(idx.memoromeRoot, absPath)
 	if err != nil {
 		return err
 	}
@@ -236,7 +241,7 @@ func (idx *Indexer) removeFile(ctx context.Context, absPath string) error {
 }
 
 func (idx *Indexer) watchAll(ctx context.Context, watcher *fsnotify.Watcher) error {
-	entries, err := os.ReadDir(idx.wikiRoot)
+	entries, err := os.ReadDir(idx.memoromeRoot)
 	if err != nil {
 		return err
 	}
@@ -244,8 +249,8 @@ func (idx *Indexer) watchAll(ctx context.Context, watcher *fsnotify.Watcher) err
 		if !entry.IsDir() {
 			continue
 		}
-		wikiDir := filepath.Join(idx.wikiRoot, entry.Name(), "wiki")
-		_ = filepath.WalkDir(wikiDir, func(path string, d os.DirEntry, _ error) error {
+		compiledDir := filepath.Join(idx.memoromeRoot, entry.Name(), "compiled")
+		_ = filepath.WalkDir(compiledDir, func(path string, d os.DirEntry, _ error) error {
 			if d != nil && d.IsDir() {
 				_ = watcher.Add(path)
 			}
@@ -255,9 +260,9 @@ func (idx *Indexer) watchAll(ctx context.Context, watcher *fsnotify.Watcher) err
 	return nil
 }
 
-// relPath returns the page path relative to the donor root: "wiki/entities/foo.md"
+// relPath returns the page path relative to the donor root: "compiled/entities/foo.md"
 func (idx *Indexer) relPath(slug, absPath string) string {
-	donorRoot := filepath.Join(idx.wikiRoot, slug)
+	donorRoot := filepath.Join(idx.memoromeRoot, slug)
 	rel, err := filepath.Rel(donorRoot, absPath)
 	if err != nil {
 		return absPath

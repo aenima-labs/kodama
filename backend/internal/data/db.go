@@ -21,7 +21,8 @@ var sqliteSchema string
 // DB wraps *sql.DB and provides the interface used by all repos and subsystems.
 // It replaces *pgxpool.Pool throughout the codebase.
 type DB struct {
-	db *sql.DB
+	db   *sql.DB
+	path string
 }
 
 // OpenSQLite opens (or creates) the SQLite database at path, ensures the
@@ -49,6 +50,11 @@ func OpenSQLite(path string) (*DB, error) {
 	// A single writer connection prevents SQLITE_BUSY under concurrent goroutines.
 	db.SetMaxOpenConns(1)
 
+	if err := renameWikiTables(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("rename wiki tables: %w", err)
+	}
+
 	if _, err := db.Exec(sqliteSchema); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("apply schema: %w", err)
@@ -59,7 +65,12 @@ func OpenSQLite(path string) (*DB, error) {
 		return nil, fmt.Errorf("migrate schema: %w", err)
 	}
 
-	return &DB{db: db}, nil
+	if err := rewriteCompiledPaths(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("rewrite compiled paths: %w", err)
+	}
+
+	return &DB{db: db, path: path}, nil
 }
 
 // migrateAddColumns adds columns introduced after the initial schema to
@@ -101,6 +112,102 @@ func migrateAddColumns(db *sql.DB) error {
 	return addColumnIfMissing(db, "sessions", "ready_at", "INTEGER")
 }
 
+func tableExists(db *sql.DB, name string) (bool, error) {
+	var n int
+	err := db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?`, name).Scan(&n)
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
+// renameWikiTables moves wiki_pages / wiki_log to memorome_* on existing
+// presence files. Must run before schema.sql so CREATE TABLE IF NOT EXISTS
+// memorome_pages is a no-op rather than an empty second table.
+func renameWikiTables(db *sql.DB) error {
+	has, err := tableExists(db, "wiki_pages")
+	if err != nil {
+		return err
+	}
+	if has {
+		already, err := tableExists(db, "memorome_pages")
+		if err != nil {
+			return err
+		}
+		if !already {
+			for _, stmt := range []string{
+				`DROP TRIGGER IF EXISTS wiki_pages_ai`,
+				`DROP TRIGGER IF EXISTS wiki_pages_ad`,
+				`DROP TRIGGER IF EXISTS wiki_pages_au`,
+				`DROP TABLE IF EXISTS wiki_pages_fts`,
+				`DROP INDEX IF EXISTS idx_wiki_pages_presence`,
+				`DROP INDEX IF EXISTS idx_wiki_pages_embed`,
+				`ALTER TABLE wiki_pages RENAME TO memorome_pages`,
+			} {
+				if _, err := db.Exec(stmt); err != nil {
+					return fmt.Errorf("%s: %w", stmt, err)
+				}
+			}
+		}
+	}
+	hasLog, err := tableExists(db, "wiki_log")
+	if err != nil {
+		return err
+	}
+	if hasLog {
+		already, err := tableExists(db, "memorome_log")
+		if err != nil {
+			return err
+		}
+		if !already {
+			if _, err := db.Exec(`DROP INDEX IF EXISTS idx_wiki_log_presence`); err != nil {
+				return err
+			}
+			if _, err := db.Exec(`ALTER TABLE wiki_log RENAME TO memorome_log`); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func rewriteCompiledPaths(db *sql.DB) error {
+	has, err := tableExists(db, "memorome_pages")
+	if err != nil || !has {
+		return err
+	}
+	// schema.sql recreates FTS + AFTER UPDATE triggers on an empty
+	// memorome_pages_fts while the content table already has rows. Firing
+	// those triggers with a 'delete' of a rowid the FTS index does not
+	// contain corrupts the database. Drop them for the bulk rewrite.
+	for _, name := range []string{"memorome_pages_ai", "memorome_pages_ad", "memorome_pages_au"} {
+		if _, err := db.Exec(`DROP TRIGGER IF EXISTS ` + name); err != nil {
+			return fmt.Errorf("drop %s: %w", name, err)
+		}
+	}
+	if _, err := db.Exec(`UPDATE memorome_pages SET path = 'compiled/' || substr(path, 6) WHERE path LIKE 'wiki/%'`); err != nil {
+		return fmt.Errorf("rewrite memorome_pages.path: %w", err)
+	}
+	if hasLog, err := tableExists(db, "memorome_log"); err != nil {
+		return err
+	} else if hasLog {
+		if _, err := db.Exec(`UPDATE memorome_log SET path = 'compiled/' || substr(path, 6) WHERE path LIKE 'wiki/%'`); err != nil {
+			return fmt.Errorf("rewrite memorome_log.path: %w", err)
+		}
+	}
+	if _, err := db.Exec(sqliteSchema); err != nil {
+		return fmt.Errorf("recreate memorome_pages triggers: %w", err)
+	}
+	if hasFTS, err := tableExists(db, "memorome_pages_fts"); err != nil {
+		return err
+	} else if hasFTS {
+		if _, err := db.Exec(`INSERT INTO memorome_pages_fts(memorome_pages_fts) VALUES('rebuild')`); err != nil {
+			return fmt.Errorf("rebuild memorome_pages_fts: %w", err)
+		}
+	}
+	return nil
+}
+
 func addColumnIfMissing(db *sql.DB, table, column, sqlType string) error {
 	rows, err := db.Query(fmt.Sprintf(`PRAGMA table_info(%s)`, table))
 	if err != nil {
@@ -138,6 +245,26 @@ func addColumnIfMissing(db *sql.DB, table, column, sqlType string) error {
 func (d *DB) Close() {
 	_ = d.db.Close()
 }
+
+// Path returns the file path this DB was opened from.
+func (d *DB) Path() string {
+	if d == nil {
+		return ""
+	}
+	return d.path
+}
+
+func (d *DB) checkpointWAL(ctx context.Context) error {
+	_, err := d.db.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`)
+	return err
+}
+
+// OpenLabs opens the control-plane catalog. Same schema as a presence file
+// today (monolith-compatible); split files still use OpenSQLite.
+func OpenLabs(path string) (*DB, error) { return OpenSQLite(path) }
+
+// OpenPresence opens a per-presence SQLite file.
+func OpenPresence(path string) (*DB, error) { return OpenSQLite(path) }
 
 // Exec executes a statement that returns no rows.
 func (d *DB) Exec(ctx context.Context, query string, args ...any) (sql.Result, error) {

@@ -1,6 +1,6 @@
 # Kodama — Open Decisions
 
-> **Last updated:** 2026-08-31
+> **Last updated:** 2026-09-09
 
 Architectural decisions still open. Closed items stay here so the history is searchable.
 
@@ -22,12 +22,12 @@ Architectural decisions still open. Closed items stay here so the history is sea
 ## OD-003 — Session history persistence
 
 - **Status:** Closed (2026-08)
-- **Resolution:** Turns are first-class SQLite rows (`conversations`), not a JSONB blob. Multi-session continuity is a deterministic session-start brief (`harness.BuildSessionBrief` reads `wiki/synthesis/current.md` plus recent turns) plus, for donors, the onboarding-state contribution. In-session history is the adk-go in-memory session, trimmed drop-oldest by `history_trim.go` (W-002 replaces that with framework compaction). The memorizer ingest pass folds a settled session into the wiki so the next brief is current.
+- **Resolution:** Turns are first-class SQLite rows (`conversations`), not a JSONB blob. Multi-session continuity is a deterministic session-start brief (`harness.BuildSessionBrief` reads `compiled/synthesis/current.md` plus recent turns) plus, for donors, the onboarding-state contribution. In-session history is the adk-go in-memory session, trimmed drop-oldest by `history_trim.go` (W-002 replaces that with framework compaction). The memorizer ingest pass folds a settled session into the compiled memorome so the next brief is current.
 
 ## OD-004 — Embedding model for the vector index
 
 - **Status:** Open
-- **Context:** Local uses Ollama `nomic-embed-text` (768 dim) stored as an SQLite `embedding BLOB`. Cloud may use a different embedder. Mixing models breaks cosine comparability if a wiki is ever synced between environments. There is no pgvector HNSW index; dimension is an application concern, not a DDL one.
+- **Context:** Local uses Ollama `nomic-embed-text` (768 dim) stored as an SQLite `embedding BLOB`. Cloud may use a different embedder. Mixing models breaks cosine comparability if a memorome is ever synced between environments. There is no pgvector HNSW index; dimension is an application concern, not a DDL one.
 - **How to close:** Pick one embedding model per environment and refuse to mix; or store the model id next to the blob and skip cross-model cosine.
 - **Default:** `nomic-embed-text` locally.
 
@@ -64,5 +64,19 @@ Architectural decisions still open. Closed items stay here so the history is sea
 
 - **Status:** Open
 - **Context:** The assembler now has named slots (`control`, `brief`, later `now` / `episodic` / `semantic` / `implied` / `topics`) and two-pass `Reserved` / `Priority` budgeting (`turnAssemblerBudget = 3200`, onboarding floor 1200, brief floor 600, unused `guardrailReservedBudget = 400`). Once `recall.*`, `topics`, and `guardrail` are real contributions, the floors will not all fit. Allocation is a slot table, not just priority order. See [`docs/12-cognition.md`](12-cognition.md) §8.
-- **How to close:** Decide alongside the first backthought that is not onboarding/brief (W-003 `recall.semantic`). Guardrail warnings still outrank richness; operational floors (onboarding node_id, guardrail directive) outrank optional wiki excerpts. Guardrail at high severity shrinks retrieval slots rather than competing as an equal peer.
+- **How to close:** Decide alongside the first backthought that is not onboarding/brief (W-003 `recall.semantic`). Guardrail warnings still outrank richness; operational floors (onboarding node_id, guardrail directive) outrank optional compiled-page excerpts. Guardrail at high severity shrinks retrieval slots rather than competing as an equal peer.
 - **Impact if delayed:** The first extra contribution will silently starve another via the existing reservation pass, the same failure mode that forced the onboarding floor in the first place.
+
+## OD-010 — L0 first-person premise vs `friend.md` third-person rule
+
+- **Status:** Open
+- **Context:** The L0 guardrail spec and some L1/persona-spec language treat the presence as speaking *as* the donor (first person). `friend.md` (listener persona) requires third person: Kodama speaks *about* the donor, never as them. The two premises cannot both be true of the same spoken turn. This glossary records the contradiction; it does not pick a winner.
+- **How to close:** Product + Ethics Council decide whether listener conversations are "a friend who knew them" (keep `friend.md`) or "the donor's voice" (rewrite friend/interviewer and the `forbid_first_person_as_donor` grader). Likely role-split: interviewer stays second-person toward the donor; listener stays third-person about them.
+- **Impact if delayed:** Prompt, grader, and L0 text will keep disagreeing; evals that mix KDL-06 disclosure with first-person rules will flake.
+
+## OD-011 — Donor-facing UI label for the memorome screen
+
+- **Status:** Open
+- **Context:** Code and API now say **memorome** (`MemoromeService`, `/v1/memoromes`, section values `compiled` / `raw`). Donor-facing chrome currently stays neutral ("Knowledge Base", section labels "Compiled" / "Raw / Transcripts") so we do not ship the neologism in the app before a product pass. See [`13-glossary.md`](13-glossary.md).
+- **How to close:** Product review of donor copy: "Memorome", "Knowledge Base", "Memory", or something else. Code identifiers do not wait on this.
+- **Impact if delayed:** Low — section labels already describe the two folders; only the hub title is placeholder.

@@ -1,10 +1,10 @@
-import 'wiki_service.dart';
+import 'memorome_service.dart';
 
-/// A node in a hierarchical wiki file tree, built by folding the flat
-/// [WikiFileEntry] list (paths like `entities/mother.md`) returned by the
+/// A node in a hierarchical memorome file tree, built by folding the flat
+/// [MemoromeFileEntry] list (paths like `entities/mother.md`) returned by the
 /// backend into real folders and files.
-class WikiTreeNode {
-  const WikiTreeNode({
+class MemoromeTreeNode {
+  const MemoromeTreeNode({
     required this.name,
     required this.path,
     this.entry,
@@ -18,10 +18,10 @@ class WikiTreeNode {
   final String path;
 
   /// Set only for file nodes — the underlying entry metadata.
-  final WikiFileEntry? entry;
+  final MemoromeFileEntry? entry;
 
   /// Child nodes — empty for files, populated for folders.
-  final List<WikiTreeNode> children;
+  final List<MemoromeTreeNode> children;
 
   bool get isFolder => entry == null;
   bool get isFile => entry != null;
@@ -32,9 +32,9 @@ class WikiTreeNode {
       : children.fold(0, (sum, c) => sum + c.fileCount);
 }
 
-/// Folds a flat list of [WikiFileEntry] into a nested folder/file tree.
+/// Folds a flat list of [MemoromeFileEntry] into a nested folder/file tree.
 /// Folders sort before files; both sort alphabetically (case-insensitive).
-List<WikiTreeNode> buildWikiTree(List<WikiFileEntry> entries) {
+List<MemoromeTreeNode> buildMemoromeTree(List<MemoromeFileEntry> entries) {
   final root = _MutableNode('', '');
   for (final e in entries) {
     final segments = e.path.split('/').where((s) => s.isNotEmpty).toList();
@@ -52,13 +52,13 @@ List<WikiTreeNode> buildWikiTree(List<WikiFileEntry> entries) {
 
 /// Depth-first list of every file leaf in [nodes], in display order — used
 /// by the reader's side drawer and next/previous file navigation.
-List<WikiTreeNode> flattenWikiFiles(List<WikiTreeNode> nodes) {
-  final out = <WikiTreeNode>[];
+List<MemoromeTreeNode> flattenMemoromeFiles(List<MemoromeTreeNode> nodes) {
+  final out = <MemoromeTreeNode>[];
   for (final node in nodes) {
     if (node.isFile) {
       out.add(node);
     } else {
-      out.addAll(flattenWikiFiles(node.children));
+      out.addAll(flattenMemoromeFiles(node.children));
     }
   }
   return out;
@@ -68,13 +68,13 @@ class _MutableNode {
   _MutableNode(this.name, this.path);
   final String name;
   final String path;
-  WikiFileEntry? entry;
+  MemoromeFileEntry? entry;
   final Map<String, _MutableNode> children = {};
 }
 
-List<WikiTreeNode> _sortedChildren(_MutableNode node) {
+List<MemoromeTreeNode> _sortedChildren(_MutableNode node) {
   final list = node.children.values
-      .map((c) => WikiTreeNode(
+      .map((c) => MemoromeTreeNode(
             name: c.name,
             path: c.path,
             entry: c.entry,

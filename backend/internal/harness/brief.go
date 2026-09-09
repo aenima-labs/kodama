@@ -13,7 +13,7 @@ import (
 // "last time..." recap in a session brief.
 const briefRecentK = 6
 
-// briefPageChars caps how much of a wiki page is quoted into a brief, so the
+// briefPageChars caps how much of a compiled page is quoted into a brief, so the
 // brief stays small (a few hundred words) and does not blow the prompt budget.
 const briefPageChars = 900
 
@@ -22,9 +22,9 @@ const briefPageChars = 900
 // knows who it is speaking with and what happened last time, instead of
 // opening cold every time.
 //
-// This is intentionally NOT an LLM call: it reads directly from the wiki and
+// This is intentionally NOT an LLM call: it reads directly from the compiled memorome and
 // conversation stores so it adds no latency before the opening greeting and
-// is fully predictable. It follows the wiki/synthesis/current.md convention
+// is fully predictable. It follows the compiled/synthesis/current.md convention
 // documented in SCHEMA.md (see prompts/schema_default.md) — that page is the
 // memorizer's own running summary, kept short and current on every ingest,
 // which this reads first before falling back to life-overview.md.
@@ -46,16 +46,16 @@ func buildDonorBrief(ctx context.Context, sc tools.SessionContext, donorName str
 		fmt.Fprintf(&b, "- You are interviewing %s. Address them by name.\n", donorName)
 	}
 
-	if identity := readPageExcerpt(ctx, sc, "wiki/voice/identity.md", 400); identity != "" {
+	if identity := readPageExcerpt(ctx, sc, "compiled/voice/identity.md", 400); identity != "" {
 		b.WriteString("- Identity (recorded, verified):\n  " + identity + "\n")
 	}
 
-	if excerpt := readPageExcerpt(ctx, sc, "wiki/synthesis/current.md", briefPageChars); excerpt != "" {
+	if excerpt := readPageExcerpt(ctx, sc, "compiled/synthesis/current.md", briefPageChars); excerpt != "" {
 		b.WriteString("- What you already know about them:\n  " + excerpt + "\n")
-	} else if excerpt := readPageExcerpt(ctx, sc, "wiki/synthesis/life-overview.md", briefPageChars); excerpt != "" {
+	} else if excerpt := readPageExcerpt(ctx, sc, "compiled/synthesis/life-overview.md", briefPageChars); excerpt != "" {
 		b.WriteString("- What you already know about them:\n  " + excerpt + "\n")
 	} else {
-		b.WriteString("- This looks like a first session — you have no prior wiki content about them yet.\n")
+		b.WriteString("- This looks like a first session — you have no prior compiled-memorome content about them yet.\n")
 	}
 
 	if recap := recentDonationRecap(ctx, sc); recap != "" {
@@ -73,12 +73,12 @@ func buildListenerBrief(ctx context.Context, sc tools.SessionContext, donorName 
 		fmt.Fprintf(&b, "- You are speaking about %s, who you knew well.\n", donorName)
 	}
 
-	if excerpt := readPageExcerpt(ctx, sc, "wiki/synthesis/current.md", briefPageChars); excerpt != "" {
+	if excerpt := readPageExcerpt(ctx, sc, "compiled/synthesis/current.md", briefPageChars); excerpt != "" {
 		b.WriteString("- What you can ground claims in:\n  " + excerpt + "\n")
 	}
 
 	if sc.ListenerID != "" {
-		if excerpt := readPageExcerpt(ctx, sc, "wiki/listeners/"+sc.ListenerID+".md", 500); excerpt != "" {
+		if excerpt := readPageExcerpt(ctx, sc, "compiled/listeners/"+sc.ListenerID+".md", 500); excerpt != "" {
 			b.WriteString("- What you know about this listener from before:\n  " + excerpt + "\n")
 		} else {
 			b.WriteString("- You have not spoken with this listener before — this is a first meeting.\n")
@@ -96,10 +96,10 @@ func buildListenerBrief(ctx context.Context, sc tools.SessionContext, donorName 
 // does not exist or is empty. Errors (including "not found") are treated as
 // absence — a missing page is the expected, common case (e.g. first session).
 func readPageExcerpt(ctx context.Context, sc tools.SessionContext, path string, maxChars int) string {
-	if sc.WikiPages == nil {
+	if sc.MemoromePages == nil {
 		return ""
 	}
-	page, err := sc.WikiPages.Get(ctx, sc.PresenceID, path)
+	page, err := sc.MemoromePages.Get(ctx, sc.PresenceID, path)
 	if err != nil || page == nil || strings.TrimSpace(page.Content) == "" {
 		return ""
 	}

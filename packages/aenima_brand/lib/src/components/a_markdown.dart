@@ -7,7 +7,7 @@ import '../context_ext.dart';
 ///
 /// Wraps `gpt_markdown` (a maintained, actively-developed replacement for the
 /// discontinued `flutter_markdown`) and styles it from the brand's semantic
-/// color/typography tokens, so wiki/LLM-authored content matches the rest of
+/// color/typography tokens, so compiled-memorome/LLM-authored content matches the rest of
 /// the app instead of using default Material styling.
 ///
 /// ```dart

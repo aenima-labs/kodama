@@ -7,14 +7,17 @@
 //  4. Env-var overrides          KODAMA_SECTION__KEY -> section.key
 //
 // Additional env vars (not in YAML):
-//   KODAMA_WIKI_ROOT — path to wiki volume root (default: /wikis)
+//   KODAMA_MEMOROME_ROOT — path to memorome volume root (default: /memoromes)
+//   KODAMA_WIKI_ROOT — deprecated alias for KODAMA_MEMOROME_ROOT (one release)
 //
 // See .cursor/rules/config-yaml.mdc for the full convention.
 package config
 
 import (
 	"fmt"
+	"log/slog"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -116,6 +119,8 @@ type AuthConfig struct {
 	// EvalToken authenticates the Python eval runner for /v1/eval/trials and
 	// text-mode sessions against kind=eval presences.
 	EvalToken string `mapstructure:"eval_token"`
+	// AdminToken authenticates Labs admin routes (presence catalog, invites, NFC).
+	AdminToken string `mapstructure:"admin_token"`
 }
 
 type HTTPConfig struct {
@@ -128,11 +133,21 @@ func (h HTTPConfig) ReadTimeout() time.Duration  { return time.Duration(h.ReadTi
 func (h HTTPConfig) WriteTimeout() time.Duration { return time.Duration(h.WriteTimeoutS) * time.Second }
 
 type DBConfig struct {
-	// Path is the filesystem path to the SQLite database file.
+	// Path is the filesystem path to the Labs catalog SQLite file.
 	// Defaults to /data/kodama.db (GCP) or ./data/kodama.db (local).
 	Path    string `mapstructure:"path"`
-	MaxOpen int    `mapstructure:"max_open"`
-	MaxIdle int    `mapstructure:"max_idle"`
+	// PresencesDir is the directory of per-presence SQLite files.
+	// Empty means <dir(Path)>/presences.
+	PresencesDir string `mapstructure:"presences_dir"`
+	MaxOpen      int    `mapstructure:"max_open"`
+	MaxIdle      int    `mapstructure:"max_idle"`
+}
+
+func (d DBConfig) PresencesPath() string {
+	if d.PresencesDir != "" {
+		return d.PresencesDir
+	}
+	return filepath.Join(filepath.Dir(d.Path), "presences")
 }
 
 type NATSConfig struct {
@@ -190,7 +205,7 @@ type LogConfig struct {
 // PipelineConfig tunes the pipeline worker's memorizer ingest scanner.
 // The session-end NATS trigger (see voice_session.maybePublishMaintainJob)
 // remains the fast path; this scanner is the continuously-running backstop
-// that folds a session into the wiki even if that trigger is missed
+// that folds a session into the compiled memorome even if that trigger is missed
 // (process restart, dropped message, unclean disconnect).
 type PipelineConfig struct {
 	// MaintainIntervalMS is how often the scanner looks for sessions that
@@ -255,13 +270,17 @@ type VADConfig struct {
 	InterruptStartFrames int `mapstructure:"interrupt_start_frames"`
 }
 
-// WikiRoot returns the wiki volume root, falling back to /wikis.
-// This is read from KODAMA_WIKI_ROOT env var, not from YAML.
-func WikiRoot() string {
-	if v := os.Getenv("KODAMA_WIKI_ROOT"); v != "" {
+// MemoromeRoot returns the memorome volume root, falling back to /memoromes.
+// KODAMA_WIKI_ROOT is accepted for one release with a startup warning.
+func MemoromeRoot() string {
+	if v := os.Getenv("KODAMA_MEMOROME_ROOT"); v != "" {
 		return v
 	}
-	return "/wikis"
+	if v := os.Getenv("KODAMA_WIKI_ROOT"); v != "" {
+		slog.Warn("KODAMA_WIKI_ROOT is deprecated; use KODAMA_MEMOROME_ROOT")
+		return v
+	}
+	return "/memoromes"
 }
 
 // Load merges config files and env-var overrides into a Config struct.

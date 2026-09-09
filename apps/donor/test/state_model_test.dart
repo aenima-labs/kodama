@@ -270,7 +270,7 @@ void main() {
     test('reveal.transcript_clip message has correct shape', () {
       final msg = jsonEncode({
         'type': 'reveal.transcript_clip',
-        'path': 'wiki/events/railway-career.md',
+        'path': 'compiled/events/railway-career.md',
         'caption': 'He worked for the railways for 34 years.',
         'source_label': 'Session 2024-01-15',
       });

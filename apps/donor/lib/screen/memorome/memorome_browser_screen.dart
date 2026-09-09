@@ -3,29 +3,29 @@ import 'dart:async';
 import 'package:aenima_brand/aenima_brand.dart';
 import 'package:flutter/material.dart';
 
-import '../../service/wiki_service.dart';
-import '../../service/wiki_tree.dart';
-import 'wiki_reader_screen.dart';
+import '../../service/memorome_service.dart';
+import '../../service/memorome_tree.dart';
+import 'memorome_reader_screen.dart';
 
-/// Fullscreen folder/file browser for the wiki.
+/// Fullscreen folder/file browser for the memorome.
 ///
 /// Presents "Wiki" and "Raw / Transcripts" as top-level folders, then lets
 /// the donor drill down through nested folders with breadcrumbs to jump back
 /// up, mirroring a typical mobile "Files" browsing experience rather than a
 /// cramped sidebar tree.
-class WikiBrowserScreen extends StatefulWidget {
-  final WikiService wikiService;
+class MemoromeBrowserScreen extends StatefulWidget {
+  final MemoromeService memoromeService;
 
-  const WikiBrowserScreen({super.key, required this.wikiService});
+  const MemoromeBrowserScreen({super.key, required this.memoromeService});
 
   @override
-  State<WikiBrowserScreen> createState() => _WikiBrowserScreenState();
+  State<MemoromeBrowserScreen> createState() => _MemoromeBrowserScreenState();
 }
 
-class _WikiBrowserScreenState extends State<WikiBrowserScreen> {
-  List<WikiTreeNode> _root = [];
-  List<WikiFileEntry> _flatFiles = [];
-  final List<WikiTreeNode> _stack = []; // breadcrumb path from root.
+class _MemoromeBrowserScreenState extends State<MemoromeBrowserScreen> {
+  List<MemoromeTreeNode> _root = [];
+  List<MemoromeFileEntry> _flatFiles = [];
+  final List<MemoromeTreeNode> _stack = []; // breadcrumb path from root.
   bool _loading = true;
   String? _error;
   Timer? _pollTimer;
@@ -46,13 +46,13 @@ class _WikiBrowserScreenState extends State<WikiBrowserScreen> {
   Future<void> _refresh({bool silent = false}) async {
     if (!silent) setState(() => _loading = true);
     try {
-      final entries = await widget.wikiService.fetchTree();
-      final wikiFiles = entries.where((e) => e.section == 'wiki').toList();
+      final entries = await widget.memoromeService.fetchTree();
+      final compiledFiles = entries.where((e) => e.section == 'compiled').toList();
       final rawFiles = entries.where((e) => e.section == 'raw').toList();
       final tree = [
-        WikiTreeNode(name: 'Wiki', path: 'wiki', children: buildWikiTree(wikiFiles)),
-        WikiTreeNode(
-            name: 'Raw / Transcripts', path: 'raw', children: buildWikiTree(rawFiles)),
+        MemoromeTreeNode(name: 'Compiled', path: 'compiled', children: buildMemoromeTree(compiledFiles)),
+        MemoromeTreeNode(
+            name: 'Raw / Transcripts', path: 'raw', children: buildMemoromeTree(rawFiles)),
       ];
       if (!mounted) return;
       setState(() {
@@ -80,7 +80,7 @@ class _WikiBrowserScreenState extends State<WikiBrowserScreen> {
     _stack.clear();
     var level = _root;
     for (final name in names) {
-      WikiTreeNode? match;
+      MemoromeTreeNode? match;
       for (final n in level) {
         if (n.isFolder && n.name == name) {
           match = n;
@@ -93,15 +93,15 @@ class _WikiBrowserScreenState extends State<WikiBrowserScreen> {
     }
   }
 
-  List<WikiTreeNode> get _currentChildren =>
+  List<MemoromeTreeNode> get _currentChildren =>
       _stack.isEmpty ? _root : _stack.last.children;
 
-  void _openFolder(WikiTreeNode node) => setState(() => _stack.add(node));
+  void _openFolder(MemoromeTreeNode node) => setState(() => _stack.add(node));
 
-  void _openFile(WikiTreeNode node) {
+  void _openFile(MemoromeTreeNode node) {
     Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => WikiReaderScreen(
-        wikiService: widget.wikiService,
+      builder: (_) => MemoromeReaderScreen(
+        memoromeService: widget.memoromeService,
         allFiles: _flatFiles,
         initialFile: node.entry!,
       ),
@@ -122,7 +122,7 @@ class _WikiBrowserScreenState extends State<WikiBrowserScreen> {
     return Scaffold(
       backgroundColor: colors.background,
       appBar: AppBar(
-        title: const Text('Wiki'),
+        title: const Text('Files'),
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh),
@@ -165,7 +165,7 @@ class _WikiBrowserScreenState extends State<WikiBrowserScreen> {
             const SizedBox(height: 120),
             AEmptyState(
               icon: Icons.folder_off_outlined,
-              message: _stack.isEmpty ? 'No wiki files yet.' : 'This folder is empty.',
+              message: _stack.isEmpty ? 'No compiled pages yet.' : 'This folder is empty.',
             ),
           ],
         ),
@@ -195,7 +195,7 @@ class _WikiBrowserScreenState extends State<WikiBrowserScreen> {
 }
 
 class _Breadcrumbs extends StatelessWidget {
-  final List<WikiTreeNode> stack;
+  final List<MemoromeTreeNode> stack;
   final ValueChanged<int> onJump;
 
   const _Breadcrumbs({required this.stack, required this.onJump});
@@ -245,7 +245,7 @@ class _Breadcrumbs extends StatelessWidget {
 }
 
 class _NodeTile extends StatelessWidget {
-  final WikiTreeNode node;
+  final MemoromeTreeNode node;
   final VoidCallback onTap;
 
   const _NodeTile({required this.node, required this.onTap});

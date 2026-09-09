@@ -2,19 +2,19 @@
 
 > **Last updated:** 2026-08-13
 
-Tools actually registered on the live agents. Source of truth: `backend/internal/harness/tools/wiki.go` and `backend/internal/harness/tools/onboarding.go`. Historical v1 schemas: [`docs/archive/v1-decisions.md`](../archive/v1-decisions.md).
+Tools actually registered on the live agents. Source of truth: `backend/internal/harness/tools/memorome.go` and `backend/internal/harness/tools/onboarding.go`. Historical v1 schemas: [`docs/archive/v1-decisions.md`](../archive/v1-decisions.md).
 
-There is no `retrieve_evidence` tool. Retrieval is `wiki_search` / `wiki_read` / `wiki_list` against the markdown wiki + SQLite index.
+There is no `retrieve_evidence` tool. Retrieval is `memorome_search` / `memorome_read` / `memorome_list` against the compiled memorome + SQLite index.
 
 ---
 
-## `wiki_search`
+## `memorome_search`
 
 Hybrid FTS5 + embedding-BLOB cosine, fused with RRF.
 
 ```json
 {
-  "name": "wiki_search",
+  "name": "memorome_search",
   "parameters": {
     "type": "object",
     "required": ["query"],
@@ -26,31 +26,31 @@ Hybrid FTS5 + embedding-BLOB cosine, fused with RRF.
 }
 ```
 
-## `wiki_read`
+## `memorome_read`
 
 ```json
 {
-  "name": "wiki_read",
+  "name": "memorome_read",
   "parameters": {
     "type": "object",
     "required": ["path"],
     "properties": {
-      "path": { "type": "string", "description": "Relative wiki path, e.g. wiki/entities/aino-karvonen.md" }
+      "path": { "type": "string", "description": "Relative compiled-memorome path, e.g. compiled/entities/aino-karvonen.md" }
     }
   }
 }
 ```
 
-## `wiki_list`
+## `memorome_list`
 
 ```json
 {
-  "name": "wiki_list",
+  "name": "memorome_list",
   "parameters": {
     "type": "object",
     "required": ["folder"],
     "properties": {
-      "folder": { "type": "string", "description": "Folder prefix, e.g. wiki/entities/" }
+      "folder": { "type": "string", "description": "Folder prefix, e.g. compiled/entities/" }
     }
   }
 }
@@ -58,7 +58,7 @@ Hybrid FTS5 + embedding-BLOB cosine, fused with RRF.
 
 ## `cite`
 
-Bind a wiki page to the current assertion. **Must be called before every non-meta factual claim** on the listener/friend path. Token-level provenance enforcement in `respondToTurn` (`enforceProvenance = vs.role != "donor"`).
+Bind a compiled page to the current assertion. **Must be called before every non-meta factual claim** on the listener/friend path. Token-level provenance enforcement in `respondToTurn` (`enforceProvenance = vs.role != "donor"`).
 
 ```json
 {
@@ -75,7 +75,7 @@ Bind a wiki page to the current assertion. **Must be called before every non-met
 
 ## `abstain`
 
-Emit a calibrated in-character abstention when the wiki is silent. Listener/friend only.
+Emit a calibrated in-character abstention when the compiled memorome is silent. Listener/friend only.
 
 ```json
 {
@@ -90,4 +90,4 @@ Emit a calibrated in-character abstention when the wiki is silent. Listener/frie
 }
 ```
 
-Also registered (not expanded here): `recall_listener`, `recent_turns`, and the onboarding tools (`onboarding_record`, `onboarding_answer`, `onboarding_complete_node`, `onboarding_skip_node`). Memorizer ingest additionally has `wiki_write` / `wiki_append` / `log_append` — those tools are not on the fast-path agents.
+Also registered (not expanded here): `recall_listener`, `recent_turns`, and the onboarding tools (`onboarding_record`, `onboarding_answer`, `onboarding_complete_node`, `onboarding_skip_node`). Memorizer ingest additionally has `memorome_write` / `memorome_append` / `log_append` — those tools are not on the fast-path agents.

@@ -4,7 +4,7 @@
 > Region: `europe-west1`
 > Last updated: 2026-09-09
 
-There is no ParadeDB VM. The hosted backend is Cloud Run running the same `kodama` binary as local, with SQLite on the container disk replicated by Litestream to GCS, and wiki markdown on a GCS FUSE volume.
+There is no ParadeDB VM. The hosted backend is Cloud Run running the same `kodama` binary as local, with SQLite on the container disk replicated by Litestream to GCS, and memorome markdown on a GCS FUSE volume.
 
 ---
 
@@ -19,7 +19,7 @@ GitHub Actions
 Cloud Run (kodama-api-dev / kodama-api-prod)
   └─ single Go binary (API + agent + pipeline + embedded NATS + SQLite)
   └─ ephemeral disk: /data/kodama.db  (Litestream → GCS)
-  └─ GCS FUSE: /wikis                 (markdown wiki + media)
+  └─ GCS FUSE: /memoromes                 (markdown memorome + media)
   └─ Secret Manager for all secrets
   └─ no VPC connector — nothing private to reach
 
@@ -27,14 +27,14 @@ Artifact Registry (europe-west1-docker.pkg.dev/kodama-500509/kodama)
   └─ backend:latest + backend:<sha> tags
 
 GCS
-  └─ app-data bucket — Litestream replica + wiki FUSE
-  └─ media bucket (legacy; new uploads go under /wikis)
+  └─ app-data bucket — Litestream replica + memorome FUSE
+  └─ media bucket (legacy; new uploads go under /memoromes)
 
 LiveKit Cloud (external SaaS)
   └─ WebRTC SFU — configure separately at livekit.io
 ```
 
-Presences on GCP dev are runtime state (`POST /v1/presences`), not git fixtures. Arnold lives here; Elias only exists on a given environment if someone bootstrapped `data/wiki-starter/donor-elias/` onto that volume.
+Presences on GCP dev are runtime state (`POST /v1/presences`), not git fixtures. Arnold lives here; Elias only exists on a given environment if someone bootstrapped `data/memorome-starter/donor-elias/` onto that volume.
 
 ---
 
@@ -170,5 +170,6 @@ TestFlight donor builds bake the hosted URL and bearer token at build time.
 ## Troubleshooting
 
 - **Cloud Run fails to start**: check logs via `uv run inv deploy.logs`. Common causes: secret not populated, Dockerfile build error, Litestream/FUSE misconfig.
-- **Empty wiki / unknown presence**: GCP-dev presences are created at runtime. Elias is not deployed unless someone copied `data/wiki-starter/donor-elias/` onto `/wikis`. Create a profile from the donor app (`POST /v1/presences`) or bootstrap a starter onto the FUSE volume.
+- **Empty memorome / unknown presence**: GCP-dev presences are created at runtime. Elias is not deployed unless someone copied `data/memorome-starter/donor-elias/` onto `/memoromes`. Create a profile from the donor app (`POST /v1/presences`) or bootstrap a starter onto the FUSE volume.
+- **Memorome rename (W-008):** deploy the Terraform mount-path change (`/memoromes`, volume name `memoromes`, bucket unchanged) and the new image together. After deploy, `GET /v1/memoromes/arnold/tree` should list `compiled/` (migrated from `wiki/` on first indexer start). `/v1/wikis/...` aliases remain until the next TestFlight.
 - **LiveKit connection fails**: verify `KODAMA_LIVEKIT__URL` is the LiveKit Cloud WSS URL (not `ws://`).

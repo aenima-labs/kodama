@@ -61,7 +61,7 @@ services:
     environment:
       KODAMA_ENV: local
       KODAMA_CONFIG_DIR: /config
-      KODAMA_WIKI_ROOT: /wikis
+      KODAMA_MEMOROME_ROOT: /memoromes
       KODAMA_DATABASE__PATH: /data/kodama.db
       # NATS is embedded in-process; nats.embed=true in base.yaml handles it.
       # Keep url pointing at localhost since the embedded server binds to default port 4222.
@@ -88,7 +88,7 @@ services:
     volumes:
       - ../config:/config:ro
       - ../onboarding:/onboarding:ro
-      - kodama_wikis:/wikis
+      - kodama_memoromes:/memoromes
       - kodama_data:/data         # SQLite DB file
       - kodama_nats:/data/nats  # JetStream file store
     depends_on:
@@ -102,6 +102,6 @@ services:
 
 volumes:
   audio_models:
-  kodama_wikis:
+  kodama_memoromes:
   kodama_data:
   kodama_nats:

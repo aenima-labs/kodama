@@ -67,7 +67,7 @@ log:
   format: json
 
 # Memorizer ingest scanner. The session-end trigger (fast path) folds a
-# session into the wiki as soon as it ends; this scanner is a backstop that
+# session into the compiled memorome as soon as it ends; this scanner is a backstop that
 # catches any session it missed (process restart, dropped NATS message,
 # unclean disconnect). Config key names are historical; do not rename without
 # a migration. See docs/12-cognition.md.

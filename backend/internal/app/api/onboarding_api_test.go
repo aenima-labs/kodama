@@ -166,7 +166,7 @@ func TestOnboardingAPI_AskFacts(t *testing.T) {
 		data.NewOnboardingStateRepo(db), data.NewOnboardingStackRepo(db),
 		data.NewOnboardingFactRepo(db), data.NewOnboardingVisitRepo(db), data.NewOnboardingResponseRepo(db))
 	eng.SetIdentityHooks(onboarding.IdentityHooks{
-		WikiRoot:          dir,
+		MemoromeRoot:          dir,
 		ResolveSlug:       presenceRepo.GetSlug,
 		UpdateDisplayName: presenceRepo.UpdateDisplayName,
 	})
@@ -247,7 +247,7 @@ func TestOnboardingAPI_AskFacts(t *testing.T) {
 		if err != nil || name != "Anton" {
 			t.Fatalf("display_name=%q err=%v", name, err)
 		}
-		ident, err := os.ReadFile(filepath.Join(dir, "test-ask", "wiki", "voice", "identity.md"))
+		ident, err := os.ReadFile(filepath.Join(dir, "test-ask", "compiled", "voice", "identity.md"))
 		if err != nil {
 			t.Fatalf("identity.md: %v", err)
 		}

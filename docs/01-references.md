@@ -14,7 +14,7 @@ The peer-reviewed literature (Engramme / Kreiman-lab memory neuroscience, AI age
 
 - **Link:** <https://github.com/google/adk-go>
 - **What it is:** An open-source, code-first Go toolkit for building AI agents. Ships `agent`, `model`, `tool`, `session`, `memory`, `runner` packages. Optimised for Gemini but model-agnostic. Apache-2.0.
-- **What we adopt:** Direct module dependency `google.golang.org/adk/v2` (currently v2.2.0). We use `agent`, `model` (with Ollama-compatible OpenAI and Anthropic adapters), `tool` (for wiki/onboarding/`cite`/`abstain`), `runner`, and `session`.
+- **What we adopt:** Direct module dependency `google.golang.org/adk/v2` (currently v2.2.0). We use `agent`, `model` (with Ollama-compatible OpenAI and Anthropic adapters), `tool` (for memorome/onboarding/`cite`/`abstain`), `runner`, and `session`.
 - **What we add on top:** Kodama-specific harness layers in `backend/internal/harness/`:
   - `provenance/` — streaming validator that rejects uncited tokens (listener/friend role)
   - `context/` (`promptctx`) — budgeted, slotted merge of contributions into a YAML working-memory document, injected per turn (not stored in session history)
@@ -58,7 +58,7 @@ The peer-reviewed literature (Engramme / Kreiman-lab memory neuroscience, AI age
 ### M2A (arXiv 2602.07624)
 
 - **Link:** <https://arxiv.org/html/2602.07624v1>
-- **What we adopt:** Evidence-linked two-tier memory (raw evidence store + semantic memory); tri-path retrieval (dense + BM25-class + fusion) with Reciprocal Rank Fusion. Implemented as markdown wiki + SQLite FTS5 + embedding BLOB, fused in `WikiPages.Search`.
+- **What we adopt:** Evidence-linked two-tier memory (raw evidence store + semantic memory); tri-path retrieval (dense + BM25-class + fusion) with Reciprocal Rank Fusion. Implemented as compiled memorome + SQLite FTS5 + embedding BLOB, fused in `MemoromePages.Search`.
 
 ### AriGraph / PersonalAI (arXiv 2506.17001)
 
@@ -68,7 +68,7 @@ The peer-reviewed literature (Engramme / Kreiman-lab memory neuroscience, AI age
 ### Karpathy LLM-wiki
 
 - **Link:** <https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f>
-- **What we adopt:** Markdown as the canonical store, a `SCHEMA.md` convention layer, ingest-then-lint passes. The schema is the memorizer's system prompt today; enforcement (lint pass, frontmatter, listener pages) is W-004.
+- **What we adopt:** Markdown as the canonical store, a `SCHEMA.md` convention layer, ingest-then-lint passes. We call the compiled output the **compiled memorome** ([`13-glossary.md`](13-glossary.md)). The schema is the memorizer's system prompt today; enforcement (lint pass, frontmatter, listener pages) is W-004.
 
 ---
 

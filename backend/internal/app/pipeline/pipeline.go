@@ -1,4 +1,4 @@
-// Package pipeline runs the Kodama async pipeline worker (embeddings + wiki maintenance).
+// Package pipeline runs the Kodama async pipeline worker (embeddings + memorome maintenance).
 package pipeline
 
 import (
@@ -32,17 +32,17 @@ import (
 // Run starts the pipeline worker. It blocks until ctx is cancelled.
 func Run(ctx context.Context, cfg *config.Config, db *data.DB, _ *nats.Conn, js jetstream.JetStream) error {
 	convRepo := data.NewConversationRepo(db)
-	wikiRepo := data.NewWikiPageRepo(db)
-	wikiLogRepo := data.NewWikiLogRepo(db)
+	memoromeRepo := data.NewMemoromePageRepo(db)
+	memoromeLogRepo := data.NewMemoromeLogRepo(db)
 	presenceRepo := data.NewPresenceRepo(db)
 
 	embedder := ollamamodel.NewEmbedder(cfg.Ollama.BaseURL, cfg.Ollama.EmbedModel)
-	wikiRoot := config.WikiRoot()
+	memoromeRoot := config.MemoromeRoot()
 
 	slog.Info("pipeline worker starting",
 		"ollama", cfg.Ollama.BaseURL,
 		"embed_model", cfg.Ollama.EmbedModel,
-		"wiki_root", wikiRoot,
+		"memorome_root", memoromeRoot,
 	)
 
 	g, ctx := errgroup.WithContext(ctx)
@@ -55,25 +55,25 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, _ *nats.Conn, js 
 	})
 
 	g.Go(func() error {
-		return runEmbedConsumer(ctx, js, queue.EmbedWikiConsumer, queue.EmbeddingsStream,
+		return runEmbedConsumer(ctx, js, queue.EmbedMemoromeConsumer, queue.EmbeddingsStream,
 			func(ctx context.Context, id string) error {
-				return embedWikiPage(ctx, id, wikiRepo, embedder)
+				return embedMemoromePage(ctx, id, memoromeRepo, embedder)
 			})
 	})
 
 	g.Go(func() error {
-		return runMemorizerConsumer(ctx, js, cfg, wikiRoot,
-			convRepo, wikiRepo, wikiLogRepo, presenceRepo, embedder)
+		return runMemorizerConsumer(ctx, js, cfg, memoromeRoot,
+			convRepo, memoromeRepo, memoromeLogRepo, presenceRepo, embedder)
 	})
 
 	// The continuously-running memorizer ingest: independent of the session-end
 	// NATS trigger above, this scanner periodically looks for any session
 	// that has gone quiet but was never maintained (missed trigger, dropped
-	// message, process restart) and folds it into the wiki. See
+	// message, process restart) and folds it into the compiled memorome. See
 	// runMemorizerScanner for details.
 	g.Go(func() error {
-		return runMemorizerScanner(ctx, cfg, wikiRoot,
-			convRepo, wikiRepo, wikiLogRepo, presenceRepo, embedder, js)
+		return runMemorizerScanner(ctx, cfg, memoromeRoot,
+			convRepo, memoromeRepo, memoromeLogRepo, presenceRepo, embedder, js)
 	})
 
 	slog.Info("pipeline worker ready")
@@ -154,17 +154,17 @@ func embedConversation(ctx context.Context, id string, repo *data.ConversationRe
 	return repo.UpdateEmbedding(ctx, id, vec)
 }
 
-func embedWikiPage(ctx context.Context, id string, repo *data.WikiPageRepo, emb *ollamamodel.Embedder) error {
+func embedMemoromePage(ctx context.Context, id string, repo *data.MemoromePageRepo, emb *ollamamodel.Embedder) error {
 	var content string
 	err := repo.DB().QueryRow(ctx,
-		`SELECT content FROM wiki_pages WHERE id = ? AND embedding IS NULL`, id,
+		`SELECT content FROM memorome_pages WHERE id = ? AND embedding IS NULL`, id,
 	).Scan(&content)
 	if err != nil {
 		return nil // already embedded or not found
 	}
 	vec, err := emb.EmbedText(ctx, content)
 	if err != nil {
-		return fmt.Errorf("embed wiki page: %w", err)
+		return fmt.Errorf("embed memorome page: %w", err)
 	}
 	return repo.UpdateEmbedding(ctx, id, vec)
 }
@@ -175,10 +175,10 @@ func runMemorizerConsumer(
 	ctx context.Context,
 	js jetstream.JetStream,
 	cfg *config.Config,
-	wikiRoot string,
+	memoromeRoot string,
 	convRepo *data.ConversationRepo,
-	wikiRepo *data.WikiPageRepo,
-	wikiLogRepo *data.WikiLogRepo,
+	memoromeRepo *data.MemoromePageRepo,
+	memoromeLogRepo *data.MemoromeLogRepo,
 	presenceRepo *data.PresenceRepo,
 	embedder *ollamamodel.Embedder,
 ) error {
@@ -221,8 +221,8 @@ func runMemorizerConsumer(
 		}
 
 		maintainCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
-		err = memorizerIngest(maintainCtx, payload.SessionID, cfg, wikiRoot,
-			convRepo, wikiRepo, wikiLogRepo, presenceRepo, embedder, js)
+		err = memorizerIngest(maintainCtx, payload.SessionID, cfg, memoromeRoot,
+			convRepo, memoromeRepo, memoromeLogRepo, presenceRepo, embedder, js)
 		cancel()
 
 		if err != nil {
@@ -237,21 +237,21 @@ func runMemorizerConsumer(
 // ---- Continuous maintenance scanner (memorizer ingest) -----------------------
 
 // runMemorizerScanner is the continuously-running background process the
-// wiki depends on for staying current: on a fixed interval it looks for any
+// compiled memorome depends on for staying current: on a fixed interval it looks for any
 // session whose turns have gone quiet (settled) but that was never
 // maintained — e.g. the process crashed before the session-end NATS message
 // was published, the message was dropped, or the client disconnected
 // uncleanly. It runs the exact same memorizerIngest path as the fast,
-// event-triggered route in runMemorizerConsumer, so the wiki converges
+// event-triggered route in runMemorizerConsumer, so the compiled memorome converges
 // eventually even without a clean session-end signal, not just when one
 // arrives.
 func runMemorizerScanner(
 	ctx context.Context,
 	cfg *config.Config,
-	wikiRoot string,
+	memoromeRoot string,
 	convRepo *data.ConversationRepo,
-	wikiRepo *data.WikiPageRepo,
-	wikiLogRepo *data.WikiLogRepo,
+	memoromeRepo *data.MemoromePageRepo,
+	memoromeLogRepo *data.MemoromeLogRepo,
 	presenceRepo *data.PresenceRepo,
 	embedder *ollamamodel.Embedder,
 	js jetstream.JetStream,
@@ -275,8 +275,8 @@ func runMemorizerScanner(
 			}
 			for _, id := range ids {
 				scanCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
-				if err := memorizerIngest(scanCtx, id, cfg, wikiRoot,
-					convRepo, wikiRepo, wikiLogRepo, presenceRepo, embedder, js); err != nil {
+				if err := memorizerIngest(scanCtx, id, cfg, memoromeRoot,
+					convRepo, memoromeRepo, memoromeLogRepo, presenceRepo, embedder, js); err != nil {
 					slog.Warn("maintenance scanner: session error", "session_id", id, "err", err)
 				}
 				cancel()
@@ -346,7 +346,7 @@ func releaseSessionClaim(ctx context.Context, db *data.DB, sessionID string) {
 }
 
 // memorizerIngest is the memorizer ingest itself: it folds one session's
-// turns into the wiki. It is called from two places — the fast, event-
+// turns into the compiled memorome. It is called from two places — the fast, event-
 // triggered path (runMemorizerConsumer, on session end) and the
 // continuously-running backstop (runMemorizerScanner, on a timer) — so it
 // claims the session via sessions.maintained_at before doing any work,
@@ -356,10 +356,10 @@ func memorizerIngest(
 	ctx context.Context,
 	sessionID string,
 	cfg *config.Config,
-	wikiRoot string,
+	memoromeRoot string,
 	convRepo *data.ConversationRepo,
-	wikiRepo *data.WikiPageRepo,
-	wikiLogRepo *data.WikiLogRepo,
+	memoromeRepo *data.MemoromePageRepo,
+	memoromeLogRepo *data.MemoromeLogRepo,
 	presenceRepo *data.PresenceRepo,
 	embedder *ollamamodel.Embedder,
 	js jetstream.JetStream,
@@ -419,14 +419,14 @@ func memorizerIngest(
 		}
 	}
 
-	donorWikiRoot := filepath.Join(wikiRoot, slug)
+	donorMemoromeRoot := filepath.Join(memoromeRoot, slug)
 
-	transcriptPath := filepath.Join(donorWikiRoot, "raw", "transcripts", "session-"+sessionID+".md")
+	transcriptPath := filepath.Join(donorMemoromeRoot, "raw", "transcripts", "session-"+sessionID+".md")
 	if err := writeTranscript(transcriptPath, sessionID, turns); err != nil {
 		return fmt.Errorf("write transcript: %w", err)
 	}
 
-	schemaPath := filepath.Join(donorWikiRoot, "SCHEMA.md")
+	schemaPath := filepath.Join(donorMemoromeRoot, "SCHEMA.md")
 	schemaBytes, readErr := os.ReadFile(schemaPath)
 	if readErr != nil {
 		slog.Warn("memorizer: SCHEMA.md not found, using default schema", "err", readErr)
@@ -436,16 +436,16 @@ func memorizerIngest(
 		}
 		schemaBytes = []byte(harness.DefaultSchemaMD(name))
 	}
-	systemPrompt := string(schemaBytes) + "\n\n## Your task\n\nYou have just received a session transcript. Read it, then update the appropriate wiki pages."
+	systemPrompt := string(schemaBytes) + "\n\n## Your task\n\nYou have just received a session transcript. Read it, then update the appropriate compiled memorome pages."
 
 	sc := tools.SessionContext{
 		PresenceID:    presenceID,
 		Embedder:      embedder,
 		Conversations: convRepo,
-		WikiPages:     wikiRepo,
+		MemoromePages:     memoromeRepo,
 	}
 
-	toolset, err := buildMemorizerTools(ctx, sc, donorWikiRoot, presenceID, sessionID, wikiRepo, wikiLogRepo, js)
+	toolset, err := buildMemorizerTools(ctx, sc, donorMemoromeRoot, presenceID, sessionID, memoromeRepo, memoromeLogRepo, js)
 	if err != nil {
 		return fmt.Errorf("build memorizer tools: %w", err)
 	}
@@ -472,70 +472,70 @@ func memorizerIngest(
 func buildMemorizerTools(
 	ctx context.Context,
 	sc tools.SessionContext,
-	donorWikiRoot, presenceID, sessionID string,
-	wikiRepo *data.WikiPageRepo,
-	wikiLogRepo *data.WikiLogRepo,
+	donorMemoromeRoot, presenceID, sessionID string,
+	memoromeRepo *data.MemoromePageRepo,
+	memoromeLogRepo *data.MemoromeLogRepo,
 	js jetstream.JetStream,
 ) ([]adktool.Tool, error) {
-	wikiSearchTool, err := functiontool.New(functiontool.Config{
-		Name:        "wiki_search",
-		Description: "Search the wiki for relevant pages.",
-	}, tools.WikiSearch)
+	memoromeSearchTool, err := functiontool.New(functiontool.Config{
+		Name:        "memorome_search",
+		Description: "Search the compiled memorome for relevant pages.",
+	}, tools.MemoromeSearch)
 	if err != nil {
 		return nil, err
 	}
 
-	wikiReadTool, err := functiontool.New(functiontool.Config{
-		Name:        "wiki_read",
-		Description: "Read a wiki page by path.",
-	}, tools.WikiRead)
+	memoromeReadTool, err := functiontool.New(functiontool.Config{
+		Name:        "memorome_read",
+		Description: "Read a compiled memorome page by path.",
+	}, tools.MemoromeRead)
 	if err != nil {
 		return nil, err
 	}
 
-	wikiListTool, err := functiontool.New(functiontool.Config{
-		Name:        "wiki_list",
+	memoromeListTool, err := functiontool.New(functiontool.Config{
+		Name:        "memorome_list",
 		Description: "List pages under a folder prefix.",
-	}, tools.WikiList)
+	}, tools.MemoromeList)
 	if err != nil {
 		return nil, err
 	}
 
-	wikiWriteTool, err := functiontool.New(functiontool.Config{
-		Name:        "wiki_write",
-		Description: "Create or overwrite a wiki page. Use for new pages or complete rewrites. Prefix path with 'wiki/' (e.g. wiki/listeners/some-uuid.md).",
+	memoromeWriteTool, err := functiontool.New(functiontool.Config{
+		Name:        "memorome_write",
+		Description: "Create or overwrite a compiled memorome page. Use for new pages or complete rewrites. Prefix path with 'compiled/' (e.g. compiled/listeners/some-uuid.md).",
 	}, func(ctx adkagent.Context, args struct {
 		Path    string `json:"path"`
 		Content string `json:"content"`
 	}) (map[string]string, error) {
-		absPath := filepath.Join(donorWikiRoot, args.Path)
+		absPath := filepath.Join(donorMemoromeRoot, args.Path)
 		if err := atomicWrite(absPath, []byte(args.Content)); err != nil {
 			return nil, err
 		}
-		_ = wikiLogRepo.Append(ctx, presenceID, sessionID, "update", args.Path, "memorizer wrote")
-		_ = appendLogMD(donorWikiRoot, "update", args.Path, "memorizer wrote")
-		_, _ = wikiRepo.Upsert(ctx, presenceID, args.Path, tools.ExtractTitle(args.Content, args.Path), args.Content, time.Now())
+		_ = memoromeLogRepo.Append(ctx, presenceID, sessionID, "update", args.Path, "memorizer wrote")
+		_ = appendLogMD(donorMemoromeRoot, "update", args.Path, "memorizer wrote")
+		_, _ = memoromeRepo.Upsert(ctx, presenceID, args.Path, tools.ExtractTitle(args.Content, args.Path), args.Content, time.Now())
 		return map[string]string{"status": "ok", "path": args.Path}, nil
 	})
 	if err != nil {
 		return nil, err
 	}
 
-	wikiAppendTool, err := functiontool.New(functiontool.Config{
-		Name:        "wiki_append",
-		Description: "Append content to an existing wiki page. Creates the file if it does not exist.",
+	memoromeAppendTool, err := functiontool.New(functiontool.Config{
+		Name:        "memorome_append",
+		Description: "Append content to an existing compiled memorome page. Creates the file if it does not exist.",
 	}, func(ctx adkagent.Context, args struct {
 		Path    string `json:"path"`
 		Content string `json:"content"`
 	}) (map[string]string, error) {
-		absPath := filepath.Join(donorWikiRoot, args.Path)
+		absPath := filepath.Join(donorMemoromeRoot, args.Path)
 		if err := appendFileBytes(absPath, []byte(args.Content)); err != nil {
 			return nil, err
 		}
-		_ = wikiLogRepo.Append(ctx, presenceID, sessionID, "append", args.Path, "memorizer appended")
-		_ = appendLogMD(donorWikiRoot, "append", args.Path, "memorizer appended")
+		_ = memoromeLogRepo.Append(ctx, presenceID, sessionID, "append", args.Path, "memorizer appended")
+		_ = appendLogMD(donorMemoromeRoot, "append", args.Path, "memorizer appended")
 		contentBytes, _ := os.ReadFile(absPath)
-		_, _ = wikiRepo.Upsert(ctx, presenceID, args.Path, tools.ExtractTitle(string(contentBytes), args.Path), string(contentBytes), time.Now())
+		_, _ = memoromeRepo.Upsert(ctx, presenceID, args.Path, tools.ExtractTitle(string(contentBytes), args.Path), string(contentBytes), time.Now())
 		return map[string]string{"status": "ok", "path": args.Path}, nil
 	})
 	if err != nil {
@@ -544,14 +544,14 @@ func buildMemorizerTools(
 
 	logAppendTool, err := functiontool.New(functiontool.Config{
 		Name:        "log_append",
-		Description: "Append an entry to the wiki maintenance log. Always call after writing or updating a page.",
+		Description: "Append an entry to the memorome maintenance log. Always call after writing or updating a page.",
 	}, func(ctx adkagent.Context, args struct {
 		Op      string `json:"op"`
 		Path    string `json:"path"`
 		Summary string `json:"summary"`
 	}) (map[string]string, error) {
-		_ = wikiLogRepo.Append(ctx, presenceID, sessionID, args.Op, args.Path, args.Summary)
-		_ = appendLogMD(donorWikiRoot, args.Op, args.Path, args.Summary)
+		_ = memoromeLogRepo.Append(ctx, presenceID, sessionID, args.Op, args.Path, args.Summary)
+		_ = appendLogMD(donorMemoromeRoot, args.Op, args.Path, args.Summary)
 		return map[string]string{"status": "ok"}, nil
 	})
 	if err != nil {
@@ -559,8 +559,8 @@ func buildMemorizerTools(
 	}
 
 	return []adktool.Tool{
-		wikiSearchTool, wikiReadTool, wikiListTool,
-		wikiWriteTool, wikiAppendTool, logAppendTool,
+		memoromeSearchTool, memoromeReadTool, memoromeListTool,
+		memoromeWriteTool, memoromeAppendTool, logAppendTool,
 	}, nil
 }
 
@@ -613,8 +613,8 @@ func appendFileBytes(path string, fileData []byte) error {
 	return err
 }
 
-func appendLogMD(donorWikiRoot, op, path, summary string) error {
-	logPath := filepath.Join(donorWikiRoot, "wiki", "log.md")
+func appendLogMD(donorMemoromeRoot, op, path, summary string) error {
+	logPath := filepath.Join(donorMemoromeRoot, "compiled", "log.md")
 	entry := fmt.Sprintf("## [%s] %s | %s | %s\n",
 		time.Now().Format("2006-01-02"), op, path, summary)
 	return appendFileBytes(logPath, []byte(entry))
@@ -627,6 +627,6 @@ func formatTranscriptPrompt(sessionID string, turns []data.Turn) string {
 	for _, t := range turns {
 		sb.WriteString(fmt.Sprintf("[%s] %s: %s\n\n", t.CreatedAt.Format("15:04:05"), strings.ToUpper(t.Role), t.ContentText))
 	}
-	sb.WriteString("\nBased on this transcript, update the appropriate wiki pages. Follow the SCHEMA.md conventions.")
+	sb.WriteString("\nBased on this transcript, update the appropriate compiled memorome pages. Follow the SCHEMA.md conventions.")
 	return sb.String()
 }

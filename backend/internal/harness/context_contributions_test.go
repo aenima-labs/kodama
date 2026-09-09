@@ -258,12 +258,12 @@ func TestOnboardingContribution_KnownProfileFacts(t *testing.T) {
 // TestBuildWorkingMemory_OnboardingSurvivesLargeBrief is an
 // integration-level check (through the real briefContribution +
 // onboardingContribution + Assembler stack, not just the Assembler in
-// isolation) that a donor session with a large wiki excerpt in its brief
+// isolation) that a donor session with a large compiled-page excerpt in its brief
 // still gets its onboarding state injected — the exact bug this whole
 // redesign started from.
 func TestBuildWorkingMemory_OnboardingSurvivesLargeBrief(t *testing.T) {
 	eng := newMemEngine(introTestDefinition())
-	sc := tools.SessionContext{PresenceID: "p1", Onboarding: eng, WikiPages: fakeWikiPages{}}
+	sc := tools.SessionContext{PresenceID: "p1", Onboarding: eng, MemoromePages: fakeMemoromePages{}}
 	if err := eng.Start(context.Background(), "p1", "s1"); err != nil {
 		t.Fatalf("start: %v", err)
 	}
@@ -284,27 +284,27 @@ func truncateForLog(s string) string {
 	return s[:300] + "..."
 }
 
-// fakeWikiPages implements data.WikiPageStore, returning a large page for
-// wiki/synthesis/current.md so briefContribution has real optional
+// fakeMemoromePages implements data.MemoromePageStore, returning a large page for
+// compiled/synthesis/current.md so briefContribution has real optional
 // richness to compete for budget with — everything but Get is unused by
 // BuildSessionBrief (see brief.go's readPageExcerpt) and left as a no-op.
-type fakeWikiPages struct{}
+type fakeMemoromePages struct{}
 
-func (fakeWikiPages) Upsert(context.Context, string, string, string, string, time.Time) (string, error) {
+func (fakeMemoromePages) Upsert(context.Context, string, string, string, string, time.Time) (string, error) {
 	return "", nil
 }
-func (fakeWikiPages) UpdateEmbedding(context.Context, string, []float32) error { return nil }
-func (fakeWikiPages) DeleteByPath(context.Context, string, string) error       { return nil }
-func (fakeWikiPages) Search(context.Context, string, string, []float32, int) ([]data.WikiHit, error) {
+func (fakeMemoromePages) UpdateEmbedding(context.Context, string, []float32) error { return nil }
+func (fakeMemoromePages) DeleteByPath(context.Context, string, string) error       { return nil }
+func (fakeMemoromePages) Search(context.Context, string, string, []float32, int) ([]data.MemoromeHit, error) {
 	return nil, nil
 }
-func (fakeWikiPages) Get(_ context.Context, _, path string) (*data.WikiPage, error) {
-	if path == "wiki/synthesis/current.md" {
-		return &data.WikiPage{Content: strings.Repeat("Elias loved sailing off the coast every summer. ", 40)}, nil
+func (fakeMemoromePages) Get(_ context.Context, _, path string) (*data.MemoromePage, error) {
+	if path == "compiled/synthesis/current.md" {
+		return &data.MemoromePage{Content: strings.Repeat("Elias loved sailing off the coast every summer. ", 40)}, nil
 	}
 	return nil, nil
 }
-func (fakeWikiPages) List(context.Context, string, string) ([]string, error) { return nil, nil }
-func (fakeWikiPages) GetMtime(context.Context, string, string) (time.Time, error) {
+func (fakeMemoromePages) List(context.Context, string, string) ([]string, error) { return nil, nil }
+func (fakeMemoromePages) GetMtime(context.Context, string, string) (time.Time, error) {
 	return time.Time{}, nil
 }

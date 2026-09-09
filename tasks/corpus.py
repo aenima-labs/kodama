@@ -2,7 +2,7 @@
 
 The evidence-chunk corpus is gone. Use:
 
-    uv run inv wiki.bootstrap --donor=donor-elias
+    uv run inv memorome.bootstrap --donor=donor-elias
     uv run inv dev.reset          # wipe local SQLite + NATS volumes
 """
 
@@ -13,15 +13,15 @@ from tasks._utils import info
 
 @task
 def seed(c):
-    """[DEPRECATED] No-op. The stack is wiki-based.
+    """[DEPRECATED] No-op. The stack is memorome-based.
 
     Use:
 
-        uv run inv wiki.bootstrap --donor=donor-elias
+        uv run inv memorome.bootstrap --donor=donor-elias
     """
-    info(c, "corpus.seed is a no-op — the stack is now wiki-based.")
-    info(c, "To initialise the Elias starter wiki run:")
-    info(c, "  uv run inv wiki.bootstrap --donor=donor-elias")
+    info(c, "corpus.seed is a no-op — the stack is now memorome-based.")
+    info(c, "To initialise the Elias starter memorome run:")
+    info(c, "  uv run inv memorome.bootstrap --donor=donor-elias")
 
 
 @task

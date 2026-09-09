@@ -22,8 +22,8 @@ type Turn struct {
 	CreatedAt   time.Time
 }
 
-// WikiHit is a ranked search result from the wiki_pages index.
-type WikiHit struct {
+// MemoromeHit is a ranked search result from the memorome_pages index.
+type MemoromeHit struct {
 	ID         string
 	PresenceID string
 	Path       string
@@ -32,8 +32,8 @@ type WikiHit struct {
 	RRFScore   float64
 }
 
-// WikiPage is a full wiki page with content.
-type WikiPage struct {
+// MemoromePage is a full compiled memorome page with content.
+type MemoromePage struct {
 	ID         string
 	PresenceID string
 	Path       string
@@ -43,8 +43,8 @@ type WikiPage struct {
 	IndexedAt  time.Time
 }
 
-// WikiLogEntry is one row in the wiki changelog.
-type WikiLogEntry struct {
+// MemoromeLogEntry is one row in the memorome changelog.
+type MemoromeLogEntry struct {
 	ID         int64
 	PresenceID string
 	SessionID  string
@@ -77,28 +77,28 @@ type ConversationStore interface {
 	RecentByPresence(ctx context.Context, presenceID, mode string, k int) ([]Turn, error)
 }
 
-// WikiPageStore stores and queries the wiki page index.
-type WikiPageStore interface {
-	// Upsert inserts or updates a wiki page. vec may be nil (embedded asynchronously).
+// MemoromePageStore stores and queries the compiled-memorome page index.
+type MemoromePageStore interface {
+	// Upsert inserts or updates a compiled page. vec may be nil (embedded asynchronously).
 	Upsert(ctx context.Context, presenceID, path, title, content string, mtime time.Time) (string, error)
 	// UpdateEmbedding sets the embedding for a given page ID (idempotent).
 	UpdateEmbedding(ctx context.Context, id string, vec []float32) error
 	// DeleteByPath removes a page by path.
 	DeleteByPath(ctx context.Context, presenceID, path string) error
 	// Search performs hybrid BM25 + ANN search, merged with RRF.
-	Search(ctx context.Context, presenceID, query string, queryVec []float32, k int) ([]WikiHit, error)
+	Search(ctx context.Context, presenceID, query string, queryVec []float32, k int) ([]MemoromeHit, error)
 	// Get retrieves a full page by path.
-	Get(ctx context.Context, presenceID, path string) (*WikiPage, error)
-	// List returns page paths under a folder prefix, e.g. "wiki/entities/".
+	Get(ctx context.Context, presenceID, path string) (*MemoromePage, error)
+	// List returns page paths under a folder prefix, e.g. "compiled/entities/".
 	List(ctx context.Context, presenceID, folderPrefix string) ([]string, error)
 	// GetMtime returns the indexed file_mtime for a path, or zero if not indexed.
 	GetMtime(ctx context.Context, presenceID, path string) (time.Time, error)
 }
 
-// WikiLogStore is an append-only changelog for wiki maintenance operations.
-type WikiLogStore interface {
+// MemoromeLogStore is an append-only changelog for memorome maintenance operations.
+type MemoromeLogStore interface {
 	Append(ctx context.Context, presenceID, sessionID, op, path, summary string) error
-	Recent(ctx context.Context, presenceID string, k int) ([]WikiLogEntry, error)
+	Recent(ctx context.Context, presenceID string, k int) ([]MemoromeLogEntry, error)
 }
 
 // ---- SessionStore ------------------------------------------------------------
@@ -186,7 +186,7 @@ type PresenceStore interface {
 	// wrapping sql.ErrNoRows (check with errors.Is) if no row matched.
 	DeleteSlug(ctx context.Context, slug string) error
 	// PurgeEval deletes an eval presence and all dependent rows (sessions,
-	// session_turns, conversations, wiki_pages, wiki_log, onboarding).
+	// session_turns, conversations, memorome_pages, memorome_log, onboarding).
 	// Refuses kind=real.
 	PurgeEval(ctx context.Context, slug string) error
 	// GetDisplayName returns the display name for a presence ID, or "" if

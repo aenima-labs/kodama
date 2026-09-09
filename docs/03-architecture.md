@@ -49,7 +49,7 @@ flowchart TB
     NATS_EMB --> PW
 ```
 
-Local compose runs three containers (`livekit`, `audio`, `kodama`). Ollama stays on the Mac host for Metal. Cloud (GCP dev) is the same Go binary on Cloud Run, SQLite replicated with Litestream to GCS, wiki markdown on a GCS FUSE volume, LiveKit Cloud, and cloud STT/LLM/TTS providers. See [`docs/10-gcp-setup.md`](10-gcp-setup.md) and [`docs/04-stack.md`](04-stack.md).
+Local compose runs three containers (`livekit`, `audio`, `kodama`). Ollama stays on the Mac host for Metal. Cloud (GCP dev) is the same Go binary on Cloud Run, SQLite replicated with Litestream to GCS, memorome markdown on a GCS FUSE volume, LiveKit Cloud, and cloud STT/LLM/TTS providers. See [`docs/10-gcp-setup.md`](10-gcp-setup.md) and [`docs/04-stack.md`](04-stack.md).
 
 ---
 
@@ -82,7 +82,7 @@ All four previous binaries (`cmd/api`, `cmd/agent-worker`, `cmd/pipeline-worker`
 - `POST /v1/sessions/{id}/join` → blocks until the worker has subscribed to `sessions.{id}.turn` (HTTP equivalent of LiveKit `JoinRoom`), or 409 if the session ended first, or 504 if it never becomes ready.
 - `POST /v1/sessions/{id}/turns` → eval text turn (eval token). 409 unless the session is ready.
 - `GET /v1/sessions/{id}` → session document (`status` `starting` | `ready` | `ended`, plus turns).
-- Presence CRUD: `GET/POST /v1/presences`, `DELETE /v1/presences/{slug}`, `GET/PUT /v1/presences/{slug}/settings`. Creating a presence scaffolds its wiki from `harness.DefaultSchemaMD`.
+- Presence CRUD: `GET/POST /v1/presences`, `DELETE /v1/presences/{slug}`, `GET/PUT /v1/presences/{slug}/settings`. Creating a presence scaffolds its memorome from `harness.DefaultSchemaMD`.
 - `GET /v1/model-options` — catalog for the donor app's model-settings screen.
 - `GET /health`, `GET /ready` (not `/healthz`/`/readyz` — those paths are reserved and intercepted by Cloud Run's Google Front End).
 
@@ -91,23 +91,23 @@ All four previous binaries (`cmd/api`, `cmd/agent-worker`, `cmd/pipeline-worker`
 - Subscribes to NATS `sessions.start`. Voice sessions join the LiveKit room; `text_mode` eval sessions skip LiveKit and mark ready after subscribing to `sessions.{id}.turn`. `DELETE /v1/eval/trials/{slug}` publishes `sessions.{id}.stop` so that worker exits.
 - Per-session goroutine runs an adk-go runner (`google.golang.org/adk/v2` v2.2.0) with the harness layers in `internal/harness/`.
 - Hot path per turn: RTP decode + VAD → audio sidecar STT → addressed/end-of-turn gates → working-memory assemble → adk runner (WM injected by `BeforeModelCallback`, not stored in session history) → TTS → data-channel audio to LiveKit. See [`docs/12-cognition.md`](12-cognition.md).
-- Also runs `internal/wiki.Indexer`: startup sweep + fsnotify watch keeping the `wiki_pages` SQLite table in sync with on-disk markdown.
+- Also runs `internal/memorome.Indexer`: startup sweep + fsnotify watch keeping the `memorome_pages` SQLite table in sync with on-disk markdown.
 
 ### Pipeline-worker goroutine (`internal/app/pipeline`)
 
-- Pulls from NATS JetStream consumers for embeddings (conversations + wiki pages) and memorizer ingest.
-- **Memorizer ingest** (`memorizerIngest`): a post-session LLM agent that reads a transcript and updates the markdown wiki, following the conventions in the presence's `SCHEMA.md` (used verbatim as the system prompt — prose instruction, not schema enforcement; see W-004). Two paths both call the same function, guarded by an atomic claim on `sessions.maintained_at`:
-  - **Fast path** — event-triggered. `VoiceSession.maybePublishMaintainJob` publishes a `wiki.maintain.session` NATS message when a session ends; a serial JetStream consumer (`MaxAckPending: 1`) picks it up.
+- Pulls from NATS JetStream consumers for embeddings (conversations + compiled pages) and memorizer ingest.
+- **Memorizer ingest** (`memorizerIngest`): a post-session LLM agent that reads a transcript and updates the compiled memorome, following the conventions in the presence's `SCHEMA.md` (used verbatim as the system prompt — prose instruction, not schema enforcement; see W-004). Two paths both call the same function, guarded by an atomic claim on `sessions.maintained_at`:
+  - **Fast path** — event-triggered. `VoiceSession.maybePublishMaintainJob` publishes a `memorome.maintain.session` NATS message when a session ends; a serial JetStream consumer (`MaxAckPending: 1`) picks it up.
   - **Scanner path** — `runMemorizerScanner` runs on a fixed interval (`pipeline.maintain_interval_ms`, default 60s). It looks for sessions whose turns have gone quiet for at least `pipeline.maintain_settle_ms` (default 30s) but were never ingested — process restart, dropped NATS message, unclean disconnect.
 - Kodama does not wait for the memorizer at conversation time. Continuity is a fast, deterministic read (`harness.BuildSessionBrief`) plus, for the donor role, the onboarding-state contribution.
 
 ### Working memory (`internal/harness/brief.go` + `context_contributions.go` + `context/assembler.go`)
 
 - Rebuilt every turn (including speak-first) — no LLM call. `promptctx.Request` carries role, turn text, and ids so later recall contributions can be conversation-conditioned.
-- Contributions go through `promptctx.Assembler`: `briefContribution` (wiki `synthesis/current.md` + recent turns) and, for the donor role, `onboardingContribution` (current frontier node). Two-pass `Reserved` / `Priority` budgeting; output is a YAML document keyed by slot.
+- Contributions go through `promptctx.Assembler`: `briefContribution` (`compiled/synthesis/current.md` + recent turns) and, for the donor role, `onboardingContribution` (current frontier node). Two-pass `Reserved` / `Priority` budgeting; output is a YAML document keyed by slot.
 - A `BeforeModelCallback` injects that document into the outgoing LLM request after history trim. It is not written into the adk in-memory session, so previous assemblies cannot accumulate or go stale.
-- Donor sessions: `wiki/synthesis/current.md` (falling back to `life-overview.md`) plus the donor's most recent donation-mode turns, plus onboarding state.
-- Listener sessions: the same `current.md` plus the listener's own `wiki/listeners/<uuid>.md` page (prescribed, not yet populated) and recent turns with that listener.
+- Donor sessions: `compiled/synthesis/current.md` (falling back to `life-overview.md`) plus the donor's most recent donation-mode turns, plus onboarding state.
+- Listener sessions: the same `current.md` plus the listener's own `compiled/listeners/<uuid>.md` page (prescribed, not yet populated) and recent turns with that listener.
 
 ### Discovery goroutine (`internal/app/discovery`)
 
@@ -117,7 +117,7 @@ All four previous binaries (`cmd/api`, `cmd/agent-worker`, `cmd/pipeline-worker`
 
 - `nats-server/v2` embedded via Go library when `nats.embed: true` (default).
 - JetStream file store at `$TMPDIR/kodama-nats` (or `nats.store_dir` in config). Local compose puts it at `/data/nats`.
-- Streams: `KODAMA_EMBEDDINGS` (`embeddings.pending.conversation`, `embeddings.pending.wiki_page`) and `KODAMA_WIKI_MAINTAIN` (`wiki.maintain.session`).
+- Streams: `KODAMA_EMBEDDINGS` (`embeddings.pending.conversation`, `embeddings.pending.memorome_page`) and `KODAMA_MEMOROME_MAINTAIN` (`memorome.maintain.session`).
 
 ---
 
@@ -152,28 +152,28 @@ The Memorizer slot is a separate LLM setting from Realtime so ingest can use a l
 
 ## 6. Data layer
 
-Markdown on disk is the canonical wiki. SQLite carries every derived index. There is no Postgres, no pgvector, no pg_search, no MinIO in the running stack.
+Markdown on disk is the canonical memorome. SQLite carries every derived index. There is no Postgres, no pgvector, no pg_search, no MinIO in the running stack.
 
 | Interface | Impl | Notes |
 |-----------|------|-------|
 | `ConversationStore` | SQLite + FTS5 + embedding BLOB | Hybrid FTS5 + cosine RRF; `recall_listener` uses the same pattern |
-| `WikiPageStore` | SQLite + FTS5 + embedding BLOB | Content kept in sync by `wiki.Indexer`; embeddings filled by the pipeline embed consumers |
-| `WikiLogStore` | SQLite | Append-only changelog, mirrored to `wiki/log.md` |
+| `MemoromePageStore` | SQLite + FTS5 + embedding BLOB | Content kept in sync by `memorome.Indexer`; embeddings filled by the pipeline embed consumers |
+| `MemoromeLogStore` | SQLite | Append-only changelog, mirrored to `compiled/log.md` |
 | `PresenceStore` | SQLite | Slug → UUID, plus the `settings` JSON document |
-| `MediaStore` | Filesystem (local); GCS FUSE (cloud) | Wiki + media live under `KODAMA_WIKI_ROOT` |
+| `MediaStore` | Filesystem (local); GCS FUSE (cloud) | Memorome + media live under `KODAMA_MEMOROME_ROOT` |
 
-Wiki layout (per presence slug, under the wiki root):
+Memorome layout (per presence slug, under the memorome root):
 
 ```
 <slug>/
   SCHEMA.md
-  wiki/   entities/ events/ themes/ voice/ listeners/ synthesis/
-  raw/    transcripts/ media/
+  compiled/   entities/ events/ themes/ voice/ listeners/ synthesis/
+  raw/        transcripts/ media/
 ```
 
-Starter content for the only repo-shipped donor is `data/wiki-starter/donor-elias/`. New presences (including Arnold on GCP dev) are scaffolded at `POST /v1/presences` time from `harness.DefaultSchemaMD`.
+Starter content for the only repo-shipped donor is `data/memorome-starter/donor-elias/`. New presences (including Arnold on GCP dev) are scaffolded at `POST /v1/presences` time from `harness.DefaultSchemaMD`.
 
-Retrieval tools on the live agents: `wiki_search`, `wiki_read`, `wiki_list`. Listener/friend additionally has `cite` / `abstain` with token-level provenance enforcement (`enforceProvenance = vs.role != "donor"`). There is no `retrieve_evidence` tool.
+Retrieval tools on the live agents: `memorome_search`, `memorome_read`, `memorome_list`. Listener/friend additionally has `cite` / `abstain` with token-level provenance enforcement (`enforceProvenance = vs.role != "donor"`). There is no `retrieve_evidence` tool.
 
 ---
 
@@ -203,6 +203,6 @@ See [`docs/09-latency.md`](09-latency.md) for instrumentation. The backthought r
 
 The dual-path memorizer ingest above (event-triggered JetStream consumer + scanner backstop, both funneling into one idempotent operation guarded by an atomic claim column) is the template for a general **backthought** runtime: many asynchronous processes that review live conversation state and write thought records a synchronous assembler can read without waiting.
 
-That design — typed recall (`episodic` / `semantic`), rumination as a memorizer pass into `wiki/implications/`, the thought blackboard, and the remaining memorizer passes — lives in [`docs/12-cognition.md`](12-cognition.md). It is not implemented yet beyond ingest, ephemeral working-memory injection, and the two deterministic assembler contributions.
+That design — typed recall (`episodic` / `semantic`), rumination as a memorizer pass into `compiled/implications/`, the thought blackboard, and the remaining memorizer passes — lives in [`docs/12-cognition.md`](12-cognition.md). It is not implemented yet beyond ingest, ephemeral working-memory injection, and the two deterministic assembler contributions.
 
 The L0 guardrail monitor is a backthought with an extra **control** interface (interrupt TTS, close a session, arm/disarm a synchronous safety hook). Its severity-decay, cadence, and override-scope questions remain open: OD-005, OD-006, OD-007.

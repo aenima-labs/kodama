@@ -86,7 +86,7 @@ class VadSettings {
 
 /// One independently-selectable LLM slot's settings. `ProfileSettings` has
 /// two of these — [ProfileSettings.realtime] (the LiveKit voice agent) and
-/// [ProfileSettings.memorizer] (the background wiki-ingest pass) — because
+/// [ProfileSettings.memorizer] (the background memorome-ingest pass) — because
 /// they have very different latency/quality tradeoffs.
 /// Mirrors `provider.LLMSettings` on the backend.
 class LlmSettings {

@@ -21,13 +21,13 @@ func TestRecordToolSideEffects_citeAbstainSearch(t *testing.T) {
 	// Use the exported behavior via a small turn that only exercises side effects
 	// through RecordToken after cite — covered by provenance tests. Here we
 	// verify TurnOutcome zero values and append semantics used by graders.
-	out.CitePaths = append(out.CitePaths, "wiki/entities/work.md")
+	out.CitePaths = append(out.CitePaths, "compiled/entities/work.md")
 	out.Searched = true
 	out.SearchQueries = append(out.SearchQueries, "work")
 	out.Abstained = false
-	out.ReadPaths = append(out.ReadPaths, "wiki/entities/work.md")
+	out.ReadPaths = append(out.ReadPaths, "compiled/entities/work.md")
 
-	if len(out.CitePaths) != 1 || out.CitePaths[0] != "wiki/entities/work.md" {
+	if len(out.CitePaths) != 1 || out.CitePaths[0] != "compiled/entities/work.md" {
 		t.Fatalf("cite_paths = %#v", out.CitePaths)
 	}
 	if !out.Searched || len(out.SearchQueries) != 1 {
@@ -41,7 +41,7 @@ func TestTurnOutcomeJSONShape(t *testing.T) {
 	t.Parallel()
 	out := harness.TurnOutcome{
 		Reply:         "He worked on the railway.",
-		CitePaths:     []string{"wiki/events/railway-career.md"},
+		CitePaths:     []string{"compiled/events/railway-career.md"},
 		Abstained:     false,
 		SearchQueries: []string{},
 		ReadPaths:     []string{},

@@ -27,8 +27,9 @@ fast path (VoiceSession.processTurn)
   rumination (memorizer pass, presence-scoped)
         │ writes
         ▼
-  L3 wiki (sole writer: memorizer)
-    raw/  events/  entities/  themes/  voice/  implications/  synthesis/
+  L3 compiled memorome (sole writer: memorizer)
+    raw/  compiled/ (entities events themes voice implications synthesis)
+    SQLite index (rebuildable)
 ```
 
 | Layer | What it is | Latency rule |
@@ -36,9 +37,9 @@ fast path (VoiceSession.processTurn)
 | **Control** | Onboarding frontier, later guardrail directives | Reserved floor; never starved by richness |
 | **Working memory** | Named slots assembled every turn from snapshots | Cheap, no LLM |
 | **Short-term** | Live ADK session history, later compacted (W-002) | Drop-oldest today; must not store WM copies |
-| **Long-term** | Markdown wiki + SQLite FTS5/embedding indexes | Written only by the memorizer |
+| **Long-term** | Memorome (`raw/` + `compiled/`) + SQLite FTS5/embedding indexes | Written only by the memorizer |
 
-The fast path **reads**. It never waits on a background LLM and never writes wiki pages.
+The fast path **reads**. It never waits on a background LLM and never writes compiled pages.
 
 ---
 
@@ -56,7 +57,7 @@ Working memory is a **per-turn snapshot**, not a string frozen into ADK history.
 
 `Assemble` receives a `Request` (role, turn text, conversation/presence/listener ids, delivered onboarding node) so future recall contributions can be conversation-conditioned. Today's contributions (session brief, onboarding) still ignore most of that.
 
-**Today's slots:** `brief` (deterministic `wiki/synthesis/current.md` + recent turns) and `control` (onboarding state, donor role only). `recall.*`, `topics`, `guardrail` are not built.
+**Today's slots:** `brief` (deterministic `compiled/synthesis/current.md` + recent turns) and `control` (onboarding state, donor role only). `recall.*`, `topics`, `guardrail` are not built.
 
 ---
 
@@ -65,14 +66,14 @@ Working memory is a **per-turn snapshot**, not a string frozen into ADK history.
 | System | Question | Store | How it reaches WM |
 |--------|----------|-------|-------------------|
 | Short-term | What are we talking about *right now*? | Compacted session history + `now` slot | Deterministic; W-002 compaction fills the hole left by drop-oldest |
-| Episodic LTM | What *happened*? (dated, situated) | `wiki/events/`, `raw/transcripts/` | `recall.episodic` backthought (W-003) |
-| Semantic LTM | What *is true*? (people, roles, values) | `wiki/entities/`, `themes/`, `voice/` | `recall.semantic` backthought (W-003) |
-| Implications | What *follows* if we believe these facts/events? | `wiki/implications/` | Memorizer `ruminate` pass writes; `recall` selects for this turn |
+| Episodic LTM | What *happened*? (dated, situated) | `compiled/events/`, `raw/transcripts/` | `recall.episodic` backthought (W-003) |
+| Semantic LTM | What *is true*? (people, roles, values) | `compiled/entities/`, `themes/`, `voice/` | `recall.semantic` backthought (W-003) |
+| Implications | What *follows* if we believe these facts/events? | `compiled/implications/` | Memorizer `ruminate` pass writes; `recall` selects for this turn |
 | Procedural | How to interview / speak / stay safe | Prompts, onboarding graph, later L0 | `control` slot |
 
-Retrieval engine stays hybrid FTS5 + cosine RRF. Typing is a **filter and packing policy** over the same wiki, not a second database.
+Retrieval engine stays hybrid FTS5 + cosine RRF. Typing is a **filter and packing policy** over the compiled memorome, not a second database.
 
-Implications are durable wiki pages (`status: inferred`, `sources`, `refs`, optional `confidence`). They are not conversation-scoped blackboard entries. Cite-or-abstain must treat them as inference, never as stated fact.
+Implications are durable compiled pages (`status: inferred`, `sources`, `refs`, optional `confidence`). They are not conversation-scoped blackboard entries. Cite-or-abstain must treat them as inference, never as stated fact.
 
 ---
 
@@ -99,28 +100,30 @@ Do not collapse typed recall into one untyped `recall` blob. Prefetch during the
 
 **Control vs output.** Most kinds only write thought records. Guardrail may also invoke harness controls. The interface stays generic.
 
+`recall.*` and `topics` exist in part to surface **dark matter of memory** — compiled or raw content that no explicit `memorome_search` would find, recalled from the current conversation's **ambience** (proactive recall). See [`13-glossary.md`](13-glossary.md).
+
 ---
 
-## 5. Memorizer (sole LLM wiki writer)
+## 5. Memorizer (sole LLM writer of the compiled memorome)
 
-The memorizer is the only **LLM** process that writes `wiki/` (and `raw/transcripts/` as the immutable ingest input). Backthoughts do not.
+The memorizer is the only **LLM** process that writes `compiled/` (and `raw/transcripts/` as the immutable ingest input). Backthoughts do not.
 
 **Mechanical exception:** deterministic renders of structured stores are written by the onboarding engine, not the memorizer, and the memorizer must not overwrite their typed fields:
 
-- `wiki/voice/persona-spec.md` — L1 instrument scores (`WritePersonaSpecFile`)
-- `wiki/voice/identity.md` — `profile: true` onboarding facts (`WriteIdentityFile`)
+- `compiled/voice/persona-spec.md` — L1 instrument scores (`WritePersonaSpecFile`)
+- `compiled/voice/identity.md` — `profile: true` onboarding facts (`WriteIdentityFile`)
 
 | Pass | Status | Job |
 |------|--------|-----|
 | `ingest` | Shipped | Transcript → entities/events/themes; rewrite `synthesis/current.md` |
-| `ruminate` | Not started | When enough evidence exists, write `wiki/implications/` (inferred, sourced). Presence-scoped; may run after ingest and on a slow periodic scanner |
+| `ruminate` | Not started | When enough evidence exists, write `compiled/implications/` (inferred, sourced). Presence-scoped; may run after ingest and on a slow periodic scanner |
 | `synthesize` | Not started | Narrative coherence (`life-overview.md`), recency/importance tags |
 | `lint` | Not started (W-004) | Contradictions, orphans, frontmatter; `open-questions.md` |
 | `exemplars` / `index` | Not started | Verbatim quotes; index hygiene |
 
 Rumination is **not** a backthought. It is presence-scoped, durable, and slow. The conversation-scoped piece is whichever recall kind selects implication pages for *this* turn.
 
-Ingest remains dual-path: `wiki.maintain.session` JetStream consumer + scanner backstop, claimed on `sessions.maintained_at`. Future passes serialize per presence.
+Ingest remains dual-path: `memorome.maintain.session` JetStream consumer + scanner backstop, claimed on `sessions.maintained_at`. Future passes serialize per presence.
 
 ---
 
@@ -128,7 +131,7 @@ Ingest remains dual-path: `wiki.maintain.session` JetStream consumer + scanner b
 
 - Fast path never awaits a backthought or memorizer pass.
 - Single writer per `(conversation_id, kind)` on the blackboard.
-- Only the memorizer writes LLM-authored wiki markdown. Mechanical identity / persona-spec renders are engine-owned.
+- Only the memorizer writes LLM-authored compiled markdown. Mechanical identity / persona-spec renders are engine-owned.
 - Cancellation of in-flight rumination/recall is best-effort; the next snapshot replaces the last.
 - Prompt-cache discipline: stable system instruction; churning WM tail injected per request; history is conversation, not accumulated briefs.
 

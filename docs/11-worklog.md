@@ -2,14 +2,15 @@
 
 > **Status:** Active
 > **Owner:** Anton Chernov
-> **Last updated:** 2026-09-02
-> **Version:** 1.6
+> **Last updated:** 2026-09-09
+> **Version:** 1.7
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
-| 1.6     | 2026-09-02 | Anton  | W-005 extension: native ask-node forms + immediate identity persistence (`wiki/voice/identity.md`, display_name, WM `known:`). |
+| 1.7     | 2026-09-09 | Anton  | W-008: memorome glossary and full rename of the wiki family (on-disk `compiled/`, SQLite, NATS, tools). |
+| 1.6     | 2026-09-02 | Anton  | W-005 extension: native ask-node forms + immediate identity persistence (`compiled/voice/identity.md`, display_name, WM `known:`). |
 | 1.5     | 2026-08-31 | Anton  | Cognition contract (`docs/12-cognition.md`) restored. Working memory is rebuilt every turn and injected via `BeforeModelCallback` (YAML slots); not frozen into ADK history. W-003 no longer blocked on ADK workflow graphs. YAML is the default for Kodama-owned documents. |
 | 1.4     | 2026-08-17 | Anton  | W-005: L1 questionnaire REST + donor status/form UI + Persona Spec write. Phase 5 form path is working; L2 interview remains Phase 6. |
 | 1.3     | 2026-08-13 | Anton  | Doc truth-up + cognition architecture (`docs/12-cognition.md`). Fast-Talker/Slow-Thinker replaced by fast path / backthoughts / memorizer. `ProfileSettings.Thinker` renamed to `Memorizer` (old JSON key still accepted). Added W-003 (backthought runtime, Phase 4.6) and W-004 (memorizer passes + SCHEMA.md enforcement). Product Roadmap bumped to v1.6. |
@@ -52,10 +53,11 @@
 | Listener thought preparation | `topics` backthought | Not built (Phase 7) |
 | Guardrail monitor / background thinker | `guardrail` backthought | Not built (Phase 4, after W-003) |
 | `provider.ProfileSettings.Thinker` | `Memorizer` | JSON key `memorizer`; `thinker` still accepted on read |
+| wiki / `wiki/` / `wiki_search` | memorome / `compiled/` / `memorome_*` | W-008; glossary [`13-glossary.md`](13-glossary.md) |
 
-**Not renamed** (live NATS / SQLite / config identities): `wiki.maintain.session`, `KODAMA_WIKI_MAINTAIN`, durable consumer `maintainer`, `sessions.maintained_at`, `pipeline.maintain_interval_ms` / `maintain_settle_ms`. Deferred until a dedicated stream/column migration; no functional gain.
+**Kept historical (W-008):** NATS durable consumer `maintainer`; HTTP `/v1/wikis/...` aliases until the next TestFlight. `KODAMA_WIKI_ROOT` env fallback with a startup warning for one release.
 
-Architecture: [`docs/12-cognition.md`](12-cognition.md). Roadmap: Drive file internally **v1.6**.
+Architecture: [`docs/12-cognition.md`](12-cognition.md). Roadmap: Drive file internally **v1.7**.
 
 ---
 
@@ -104,7 +106,7 @@ Architecture: [`docs/12-cognition.md`](12-cognition.md). Roadmap: Drive file int
   3. `Backthought` interface (Kind, Trigger, Scope, Priority, Reserved, Freshness).
   4. `thoughtContribution` read adapter into the existing `promptctx.Assembler`. Render is a cheap snapshot read; a missing or stale thought returns `""`.
   5. Read-side staleness gate: drop when `current_seq - based_on_turn_seq > max_turn_lag` (OD-008).
-  6. Per-presence serialization of memorizer passes (today `MaxAckPending: 1` on `KODAMA_WIKI_MAINTAIN` serializes globally).
+  6. Per-presence serialization of memorizer passes (today `MaxAckPending: 1` on `KODAMA_MEMOROME_MAINTAIN` serializes globally).
   7. First consumer: `recall.semantic` — ranked entity/theme excerpts for the live turn, written asynchronously, never awaited by the fast path. `recall.episodic` is the second kind on the same runtime.
 - **Why this shape:** `Contribution.Render` must stay non-blocking (its own doc comment). Backthoughts are LLM-driven and take seconds, so they cannot be Contributions. They write a snapshot; the fast path only ever reads one. Full rules: [`docs/12-cognition.md`](12-cognition.md).
 - **Explicitly excluded:** the guardrail monitor (Phase 4, after this), `topics` (Phase 7), rumination / remaining memorizer passes (W-004).
@@ -120,17 +122,17 @@ Architecture: [`docs/12-cognition.md`](12-cognition.md). Roadmap: Drive file int
   - Docs: `12-cognition.md`; truth-up of `00`/`02`/`03`/`04`/`05`/`06`/`08`/`10`; Drive roadmap v1.6.
 - **Still to do (after W-003):**
   1. Split `ingest` from unimplemented `lint` (and later `synthesize` / `ruminate` / `exemplars`).
-  2. Enforce `SCHEMA.md` rather than only prompting it: create and maintain `wiki/open-questions.md`, validate page frontmatter (`status` / `sources` / `refs`), populate `wiki/listeners/<uuid>.md`. Rumination writes `wiki/implications/` only when evidence crosses the SCHEMA threshold.
-- **Not in this workstream:** renaming `wiki.maintain.session` / `KODAMA_WIKI_MAINTAIN` / `sessions.maintained_at` / `pipeline.maintain_*` (see Terminology).
+  2. Enforce `SCHEMA.md` rather than only prompting it: create and maintain `compiled/open-questions.md`, validate page frontmatter (`status` / `sources` / `refs`), populate `compiled/listeners/<uuid>.md`. Rumination writes `compiled/implications/` only when evidence crosses the SCHEMA threshold.
+- **Not in this workstream:** renaming `memorome.maintain.session` / `KODAMA_MEMOROME_MAINTAIN` / `sessions.maintained_at` / `pipeline.maintain_*` (see Terminology).
 
 ### W-005 — L1 questionnaire (form path + Persona Spec)
 
 - **Roadmap phases:** Finishes Phase 5's L1 sitting: donor can complete HEXACO → PVQ+MFQ → CRT+NFC+ECR on a form without a voice session, and the interviewer can administer the actual next item when a session is up.
 - **Status:** Landed (2026-08-17). Extended 2026-09-02: ask-node native form + immediate identity write (`preferred_name` / pronouns / safety contact) so crisp facts do not wait for the memorizer.
-- **What:** Donor-token REST over the existing onboarding engine; status screen + one-item Likert/open form in the donor app; voice contribution injects one unanswered item; `ScoreL1` writes mechanical scores to `wiki/voice/persona-spec.md` (Albert golden for ranks / ECR style / CRT classifier). Voice and form both `RecordAnswer` the same SQLite row. Ask-nodes (`ask_preferred_name`, `setup_safety_contact`) now have `GET .../onboarding/ask` + `POST .../onboarding/facts`, auto-`CompleteNode` once the success predicate holds, and a mechanical `wiki/voice/identity.md` plus `presences.display_name` update.
+- **What:** Donor-token REST over the existing onboarding engine; status screen + one-item Likert/open form in the donor app; voice contribution injects one unanswered item; `ScoreL1` writes mechanical scores to `compiled/voice/persona-spec.md` (Albert golden for ranks / ECR style / CRT classifier). Voice and form both `RecordAnswer` the same SQLite row. Ask-nodes (`ask_preferred_name`, `setup_safety_contact`) now have `GET .../onboarding/ask` + `POST .../onboarding/facts`, auto-`CompleteNode` once the success predicate holds, and a mechanical `compiled/voice/identity.md` plus `presences.display_name` update.
 - **Out of scope (already deferred elsewhere):** L2 guided interview (Phase 6), S0 contacts, Flutter web / QR / auth, licensed HEXACO/PVQ item-text swap, qualitative Albert prose generation.
 - **Key files:**
-  - `backend/internal/onboarding/` — `GetResponses`, Likert/item validation, auto-`CompleteNode`, `Status` / `CurrentForm`, `ScoreL1`, persona-spec wiki write.
+  - `backend/internal/onboarding/` — `GetResponses`, Likert/item validation, auto-`CompleteNode`, `Status` / `CurrentForm`, `ScoreL1`, persona-spec compiled-page write.
   - `backend/internal/app/api/onboarding_api.go` — `GET/POST /v1/presences/{slug}/onboarding*`.
   - `backend/internal/harness/context_contributions.go` + `prompts/interviewer.md` — next-item injection.
   - `apps/donor/lib/service/onboarding_service.dart` + `screen/onboarding/` — status + form UI + ask-node identity form.
@@ -149,6 +151,13 @@ Architecture: [`docs/12-cognition.md`](12-cognition.md). Roadmap: Drive file int
 - **Status:** Landed (2026-09-06).
 - **What:** `research/papers.yaml` manifest (~100 papers across six areas: `engramme`, `memory-neuro-cogsci`, `ai-memory`, `grief`, `digital-afterlife`, `companion-hci`), `research/README.md` (Engramme people and thesis, per-area reading notes, cross-cutting themes, six publishable research questions), generated `research/bibliography.bib`, and `research.fetch` / `research.bib` invoke tasks. PDFs are git-ignored and re-downloaded from open-access sources by the fetch task.
 - **Key files:** `research/papers.yaml`, `research/README.md`, `research/bibliography.bib`, `tasks/research.py`.
+
+### W-008 — Memorome glossary and wiki-family rename
+
+- **Roadmap phases:** Cross-cutting. Aligns Kodama vocabulary with Xiao et al. 2026 (*Memory is Not Search*).
+- **Status:** Landed (2026-09-09).
+- **What:** Canonical glossary ([`13-glossary.md`](13-glossary.md)). On-disk `wiki/` → `compiled/`; tools `memorome_*`; package `internal/memorome`; SQLite `memorome_pages`; NATS `KODAMA_MEMOROME_MAINTAIN`. Layout + table migration at startup. Gears `Isolation.memorome`. Open decisions OD-010 (L0 first-person vs friend.md third-person) and OD-011 (donor UI label).
+- **Key files:** `docs/13-glossary.md`, `backend/internal/memorome/migrate.go`, `backend/internal/data/db.go`, `tasks/memorome.py`, `data/memorome-starter/`, gears packs.
 
 ---
 
@@ -169,8 +178,8 @@ Design intent for each of these is captured in the onboarding-graph plan or in `
 | Interviewer/friend agent modes + isolation scopes | adk-go v2.2.0 bump (landed) | W-002 item 2. |
 | Memorizer ingest as an ADK workflow graph | adk-go v2.2.0 bump (landed) | W-002 item 3a; feeds W-004 / Phase 6. |
 | Onboarding engine as an ADK workflow graph | W-001 shipped | W-002 item 3b; keep YAML as content source. |
-| NATS/column rename (`wiki.maintain.*`, `maintained_at`, `maintain_*` config) | none (no functional gain) | Stream + column migration against live GCP-dev data. Leave until a dedicated ops window. |
-| Connecting local Elias starter and GCP-dev runtime presences (Arnold) | product | Two bootstrap paths today (`wiki.bootstrap` vs `POST /v1/presences`). See `06-mvp-scope.md`. |
+| NATS durable consumer name `maintainer` | none (historical) | Stream subjects renamed in W-008; durable name kept. |
+| Connecting local Elias starter and GCP-dev runtime presences (Arnold) | product | Two bootstrap paths today (`memorome.bootstrap` vs `POST /v1/presences`). See `06-mvp-scope.md`. |
 
 ---
 

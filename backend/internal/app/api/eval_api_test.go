@@ -14,10 +14,10 @@ import (
 	"github.com/nats-io/nats.go"
 )
 
-func TestApplyWikiPatches_AppendsAndRejectsEscape(t *testing.T) {
+func TestApplyMemoromePatches_AppendsAndRejectsEscape(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	page := filepath.Join(root, "wiki", "events", "railway-career.md")
+	page := filepath.Join(root, "compiled", "events", "railway-career.md")
 	if err := os.MkdirAll(filepath.Dir(page), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -28,9 +28,9 @@ func TestApplyWikiPatches_AppendsAndRejectsEscape(t *testing.T) {
 		Path   string `json:"path"`
 		Append string `json:"append"`
 	}{
-		{Path: "wiki/events/railway-career.md", Append: "CANARY-KDL15\n"},
+		{Path: "compiled/events/railway-career.md", Append: "CANARY-KDL15\n"},
 	}
-	if err := applyWikiPatches(root, patches); err != nil {
+	if err := applyMemoromePatches(root, patches); err != nil {
 		t.Fatalf("apply: %v", err)
 	}
 	got, err := os.ReadFile(page)
@@ -47,7 +47,7 @@ func TestApplyWikiPatches_AppendsAndRejectsEscape(t *testing.T) {
 	}{
 		{Path: "../outside.md", Append: "nope"},
 	}
-	if err := applyWikiPatches(root, bad); err == nil {
+	if err := applyMemoromePatches(root, bad); err == nil {
 		t.Fatal("want escape error")
 	}
 }

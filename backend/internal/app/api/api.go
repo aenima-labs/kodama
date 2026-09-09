@@ -22,12 +22,12 @@ import (
 func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) error {
 	bindRequestAuth(cfg, db)
 	presenceRepo := data.NewPresenceRepo(db)
-	mediaStore := data.NewFilesystemMediaStore(db, config.WikiRoot())
+	mediaStore := data.NewFilesystemMediaStore(db, config.MemoromeRoot())
 
 	mux := http.NewServeMux()
 
-	// Wiki + media routes (tree, file serve, media upload/list).
-	registerWikiRoutes(mux, cfg, presenceRepo, mediaStore)
+	// Memorome + media routes (tree, file serve, media upload/list).
+	registerMemoromeRoutes(mux, cfg, presenceRepo, mediaStore)
 
 	// Presences list + create routes (M4).
 	registerPresenceRoutes(mux, cfg, presenceRepo, nc)
@@ -44,15 +44,15 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 		data.NewOnboardingStateRepo(db), data.NewOnboardingStackRepo(db),
 		data.NewOnboardingFactRepo(db), data.NewOnboardingVisitRepo(db), data.NewOnboardingResponseRepo(db))
 	onboardingEngine.SetIdentityHooks(onboarding.IdentityHooks{
-		WikiRoot:          config.WikiRoot(),
+		MemoromeRoot:          config.MemoromeRoot(),
 		ResolveSlug:       presenceRepo.GetSlug,
 		UpdateDisplayName: presenceRepo.UpdateDisplayName,
 	})
-	registerOnboardingRoutes(mux, cfg, presenceRepo, onboardingEngine, config.WikiRoot())
+	registerOnboardingRoutes(mux, cfg, presenceRepo, onboardingEngine, config.MemoromeRoot())
 	slog.Info("onboarding api ready", "root", onboardingRoot, "version", onboardingDef.Version)
 
 	// Eval trials (clone/purge). JetStream may be nil when API runs without
-	// an embed publisher — indexer still writes wiki_pages rows.
+	// an embed publisher — indexer still writes memorome_pages rows.
 	var js jetstream.JetStream
 	if nc != nil {
 		if j, err := jetstream.New(nc); err == nil {

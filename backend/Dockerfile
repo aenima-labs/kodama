@@ -50,7 +50,7 @@ COPY backend/entrypoint.sh  /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 
 # /data holds the live SQLite DB file.
-# /wikis is the GCS FUSE volume mount point (wiki markdown + media).
-RUN mkdir -p /data /wikis
+# /memoromes is the GCS FUSE volume mount point (memorome markdown + media).
+RUN mkdir -p /data /memoromes
 
 ENTRYPOINT ["/entrypoint.sh"]

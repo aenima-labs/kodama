@@ -9,7 +9,7 @@ alwaysApply: true
 
 - This project uses **pyinvoke** managed by **uv**. Always run tasks with `uv run inv <namespace>.<task>`.
 - **No Makefile** anywhere in the repo. If you need a new automation, write an invoke task.
-- Tasks are grouped by namespace: `dev.*`, `backend.*`, `donor.*`, `listener.*`, `infra.*`, `wiki.*`, `llm.*`.
+- Tasks are grouped by namespace: `dev.*`, `backend.*`, `donor.*`, `listener.*`, `infra.*`, `memorome.*`, `llm.*`.
 - Run from the **repo root**, not from subdirectories.
 
 ```bash
@@ -18,7 +18,7 @@ uv run inv dev.up
 uv run inv backend.test
 uv run inv donor.run --device=macos
 uv run inv listener.run --device=macos
-uv run inv wiki.bootstrap --donor=donor-elias
+uv run inv memorome.bootstrap --donor=donor-elias
 uv run inv llm.pull --model=gemma4:e4b
 
 # Wrong — never run tools directly
@@ -28,7 +28,7 @@ flutter run
 make build
 ```
 
-`corpus.seed` / `corpus.wipe` / `mobile.run` are retired. Use `wiki.bootstrap`, `dev.reset`, and `donor.run` / `listener.run`.
+`corpus.seed` / `corpus.wipe` / `mobile.run` are retired. Use `memorome.bootstrap`, `dev.reset`, and `donor.run` / `listener.run`.
 
 ## Infrastructure changes
 

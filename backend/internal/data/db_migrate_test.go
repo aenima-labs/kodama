@@ -1,0 +1,141 @@
+//go:build sqlite_fts5
+
+package data
+
+import (
+	"context"
+	"path/filepath"
+	"testing"
+)
+
+func TestRewriteCompiledPathsPreservesEmbeddings(t *testing.T) {
+	db, err := OpenSQLite(filepath.Join(t.TempDir(), "presence.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	_, err = db.Exec(context.Background(),
+		`INSERT INTO memorome_pages (id, presence_id, path, title, content, embedding)
+		 VALUES (?, ?, ?, ?, ?, ?)`,
+		"p1", "pres", "wiki/events/railway-career.md", "Railway", "drove trains", []byte{1, 2, 3, 4},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := rewriteCompiledPaths(db.db); err != nil {
+		t.Fatal(err)
+	}
+
+	var pathOut, title string
+	var emb []byte
+	if err := db.QueryRow(context.Background(),
+		`SELECT path, title, embedding FROM memorome_pages WHERE id = 'p1'`,
+	).Scan(&pathOut, &title, &emb); err != nil {
+		t.Fatal(err)
+	}
+	if pathOut != "compiled/events/railway-career.md" {
+		t.Fatalf("path = %q", pathOut)
+	}
+	if title != "Railway" {
+		t.Fatalf("title = %q", title)
+	}
+	if string(emb) != "\x01\x02\x03\x04" {
+		t.Fatalf("embedding not preserved: %v", emb)
+	}
+}
+
+func TestRenameWikiTables(t *testing.T) {
+	db, err := OpenSQLite(filepath.Join(t.TempDir(), "presence.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	if _, err := db.db.Exec(`ALTER TABLE memorome_pages RENAME TO wiki_pages`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.db.Exec(`ALTER TABLE memorome_log RENAME TO wiki_log`); err != nil {
+		t.Fatal(err)
+	}
+	if err := renameWikiTables(db.db); err != nil {
+		t.Fatal(err)
+	}
+	has, err := tableExists(db.db, "memorome_pages")
+	if err != nil || !has {
+		t.Fatalf("memorome_pages missing after rename: %v", err)
+	}
+	hasLog, err := tableExists(db.db, "memorome_log")
+	if err != nil || !hasLog {
+		t.Fatalf("memorome_log missing after rename: %v", err)
+	}
+}
+
+func TestRenameWikiTablesIdempotentOnFreshDB(t *testing.T) {
+	db, err := OpenSQLite(filepath.Join(t.TempDir(), "fresh.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+}
+
+func TestOpenSQLiteMigratesLegacyWikiPagesAndFTS(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "kodama.db")
+	db, err := OpenSQLite(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if _, err := db.Exec(ctx,
+		`INSERT INTO memorome_pages (id, presence_id, path, title, content, embedding)
+		 VALUES (?, ?, ?, ?, ?, ?)`,
+		"p1", "pres", "wiki/events/railway-career.md", "Railway", "drove trains", []byte{1, 2, 3, 4},
+	); err != nil {
+		t.Fatal(err)
+	}
+	for _, stmt := range []string{
+		`DROP TRIGGER IF EXISTS memorome_pages_ai`,
+		`DROP TRIGGER IF EXISTS memorome_pages_ad`,
+		`DROP TRIGGER IF EXISTS memorome_pages_au`,
+		`DROP TABLE IF EXISTS memorome_pages_fts`,
+		`ALTER TABLE memorome_pages RENAME TO wiki_pages`,
+		`ALTER TABLE memorome_log RENAME TO wiki_log`,
+		`CREATE VIRTUAL TABLE wiki_pages_fts USING fts5(title, content, content=wiki_pages, content_rowid=rowid)`,
+		`CREATE TRIGGER wiki_pages_au AFTER UPDATE ON wiki_pages BEGIN
+			INSERT INTO wiki_pages_fts(wiki_pages_fts, rowid, title, content)
+			    VALUES ('delete', old.rowid, old.title, old.content);
+			INSERT INTO wiki_pages_fts(rowid, title, content)
+			    VALUES (new.rowid, new.title, new.content);
+		END`,
+		`INSERT INTO wiki_pages_fts(wiki_pages_fts) VALUES('rebuild')`,
+	} {
+		if _, err := db.db.Exec(stmt); err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+	db.Close()
+
+	reopened, err := OpenSQLite(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+
+	var pathOut string
+	var emb []byte
+	if err := reopened.QueryRow(ctx,
+		`SELECT path, embedding FROM memorome_pages WHERE id = 'p1'`,
+	).Scan(&pathOut, &emb); err != nil {
+		t.Fatal(err)
+	}
+	if pathOut != "compiled/events/railway-career.md" {
+		t.Fatalf("path = %q", pathOut)
+	}
+	if string(emb) != "\x01\x02\x03\x04" {
+		t.Fatalf("embedding not preserved: %v", emb)
+	}
+	hasLegacy, err := tableExists(reopened.db, "wiki_pages")
+	if err != nil || hasLegacy {
+		t.Fatalf("wiki_pages still present: has=%v err=%v", hasLegacy, err)
+	}
+}

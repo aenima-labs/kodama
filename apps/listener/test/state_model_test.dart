@@ -25,18 +25,18 @@ void main() {
   group('RevealCard', () {
     test('stores path, caption and sourceLabel', () {
       const card = RevealCard(
-        path: 'wiki/events/railway-career.md',
+        path: 'compiled/events/railway-career.md',
         caption: 'He worked for the railways for 34 years.',
         sourceLabel: 'Session 2024-01-15',
       );
-      expect(card.path, 'wiki/events/railway-career.md');
+      expect(card.path, 'compiled/events/railway-career.md');
       expect(card.caption, 'He worked for the railways for 34 years.');
       expect(card.sourceLabel, 'Session 2024-01-15');
     });
 
     test('sourceLabel defaults to empty string', () {
       const card = RevealCard(
-        path: 'wiki/entities/aino-karvonen.md',
+        path: 'compiled/entities/aino-karvonen.md',
         caption: 'Elias met Aino in 1972.',
       );
       expect(card.sourceLabel, '');
@@ -58,7 +58,7 @@ void main() {
     test('copyWith preserves unchanged fields', () {
       const original = SessionState(agentState: AgentState.listening);
       final card = RevealCard(
-        path: 'wiki/events/railway-career.md',
+        path: 'compiled/events/railway-career.md',
         caption: 'Test caption',
       );
       final updated = original.copyWith(revealCards: [card]);
@@ -110,8 +110,8 @@ void main() {
 
     test('revealCards list accumulates correctly', () {
       final cards = [
-        const RevealCard(path: 'wiki/a.md', caption: 'First'),
-        const RevealCard(path: 'wiki/b.md', caption: 'Second'),
+        const RevealCard(path: 'compiled/a.md', caption: 'First'),
+        const RevealCard(path: 'compiled/b.md', caption: 'Second'),
       ];
       const original = SessionState();
       final updated = original.copyWith(revealCards: cards);
@@ -155,7 +155,7 @@ void main() {
     test('reveal.transcript_clip has required fields', () {
       final raw = jsonDecode(jsonEncode({
         'type': 'reveal.transcript_clip',
-        'path': 'wiki/events/railway-career.md',
+        'path': 'compiled/events/railway-career.md',
         'caption': 'He worked for the railways for 34 years.',
         'source_label': 'Session 2024-01-15',
       })) as Map<String, dynamic>;

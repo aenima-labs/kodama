@@ -17,7 +17,7 @@ import (
 	kodamalivekit "github.com/aenimalabs/kodama/internal/livekit"
 	"github.com/aenimalabs/kodama/internal/model/provider"
 	"github.com/aenimalabs/kodama/internal/onboarding"
-	"github.com/aenimalabs/kodama/internal/wiki"
+	"github.com/aenimalabs/kodama/internal/memorome"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 )
@@ -26,13 +26,13 @@ import (
 func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, js jetstream.JetStream) error {
 	convRepo := data.NewConversationRepo(db)
 	sessionRepo := data.NewSessionRepo(db)
-	wikiRepo := data.NewWikiPageRepo(db)
-	wikiLogRepo := data.NewWikiLogRepo(db)
+	memoromeRepo := data.NewMemoromePageRepo(db)
+	memoromeLogRepo := data.NewMemoromeLogRepo(db)
 	presenceRepo := data.NewPresenceRepo(db)
 
 	embedder := provider.BuildEmbedder(cfg)
 
-	wikiRoot := config.WikiRoot()
+	memoromeRoot := config.MemoromeRoot()
 
 	// The onboarding graph definitions (kodama/onboarding/) are loaded from
 	// the filesystem, not go:embed — see onboarding.DefaultRoot's doc
@@ -52,7 +52,7 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, js
 		data.NewOnboardingStateRepo(db), data.NewOnboardingStackRepo(db),
 		data.NewOnboardingFactRepo(db), data.NewOnboardingVisitRepo(db), data.NewOnboardingResponseRepo(db))
 	onboardingEngine.SetIdentityHooks(onboarding.IdentityHooks{
-		WikiRoot:          wikiRoot,
+		MemoromeRoot:          memoromeRoot,
 		ResolveSlug:       presenceRepo.GetSlug,
 		UpdateDisplayName: presenceRepo.UpdateDisplayName,
 	})
@@ -62,7 +62,7 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, js
 		"stt_provider", cfg.Models.STTProvider,
 		"tts_provider", cfg.Models.TTSProvider,
 		"llm_provider", cfg.Models.LLMProvider,
-		"wiki_root", wikiRoot,
+		"memorome_root", memoromeRoot,
 		"onboarding_root", onboardingRoot,
 		"onboarding_version", onboardingDef.Version,
 	)
@@ -73,8 +73,8 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, js
 		JS:            js,
 		Conversations: convRepo,
 		Sessions:      sessionRepo,
-		WikiPages:     wikiRepo,
-		WikiLog:       wikiLogRepo,
+		MemoromePages:     memoromeRepo,
+		MemoromeLog:   memoromeLogRepo,
 		Presences:     presenceRepo,
 		Embedder:      embedder,
 		Onboarding:    onboardingEngine,
@@ -139,7 +139,7 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, js
 	}
 	defer settingsSub.Unsubscribe()
 
-	indexer := wiki.NewIndexer(wikiRoot, wikiRepo, presenceRepo, js)
+	indexer := memorome.NewIndexer(memoromeRoot, memoromeRepo, presenceRepo, js)
 
 	g, gCtx := errgroup.WithContext(ctx)
 	g.Go(func() error {

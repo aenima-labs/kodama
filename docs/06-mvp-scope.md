@@ -8,27 +8,27 @@ This document is the working definition of done for the voice loop and the donor
 
 ## What actually works
 
-A local `uv run inv dev.up` brings up three compose services (`livekit`, `audio`, `kodama`). The single Go binary serves REST, joins LiveKit rooms, runs the pipeline (embed + memorizer ingest), and beacons mDNS. GCP dev runs the same binary on Cloud Run (SQLite + Litestream, wiki on GCS FUSE, LiveKit Cloud, cloud STT/LLM/TTS). Donor TestFlight builds can talk to `api.kodama.house`.
+A local `uv run inv dev.up` brings up three compose services (`livekit`, `audio`, `kodama`). The single Go binary serves REST, joins LiveKit rooms, runs the pipeline (embed + memorizer ingest), and beacons mDNS. GCP dev runs the same binary on Cloud Run (SQLite + Litestream, memorome on GCS FUSE, LiveKit Cloud, cloud STT/LLM/TTS). Donor TestFlight builds can talk to `api.kodama.house`.
 
-Holding the mic in either Flutter app starts a real voice loop: inbound Opus RTP → energy VAD (with barge-in) → STT → addressed/end-of-turn gates → adk-go runner → TTS over the `tts.audio` data channel. The listener/friend persona grounds claims with `wiki_search` / `wiki_read` / `cite` / `abstain` (token-level provenance). The donor/interviewer persona is driven by the onboarding graph (`kodama/onboarding/`) injected each turn by the context assembler.
+Holding the mic in either Flutter app starts a real voice loop: inbound Opus RTP → energy VAD (with barge-in) → STT → addressed/end-of-turn gates → adk-go runner → TTS over the `tts.audio` data channel. The listener/friend persona grounds claims with `memorome_search` / `memorome_read` / `cite` / `abstain` (token-level provenance). The donor/interviewer persona is driven by the onboarding graph (`kodama/onboarding/`) injected each turn by the context assembler.
 
 Per-presence model settings (STT / Realtime / TTS / Memorizer) are stored on the backend and edited from the donor app.
 
 ---
 
-## Donors and wikis
+## Donors and memoromes
 
 There are not "2 fictional donors, 2 languages."
 
 | Presence | Where | How it exists |
 |----------|-------|----------------|
-| **Elias Karvonen** (`donor-elias`) | Repo starter template | `data/wiki-starter/donor-elias/` — the only hand-authored wiki in git. `uv run inv wiki.bootstrap --donor=donor-elias` copies it into the local wiki volume. English; Finnish mentioned in `SCHEMA.md`. |
-| **Arnold** | GCP-dev runtime only | Not in the repo. Created through `POST /v1/presences`, which scaffolds an empty wiki from `harness.DefaultSchemaMD`. Lives in the Cloud Run SQLite replica and the GCS wiki volume. |
+| **Elias Karvonen** (`donor-elias`) | Repo starter template | `data/memorome-starter/donor-elias/` — the only hand-authored memorome in git. `uv run inv memorome.bootstrap --donor=donor-elias` copies it into the local memorome volume. English; Finnish mentioned in `SCHEMA.md`. |
+| **Arnold** | GCP-dev runtime only | Not in the repo. Created through `POST /v1/presences`, which scaffolds an empty memorome from `harness.DefaultSchemaMD`. Lives in the Cloud Run SQLite replica and the GCS memorome volume. |
 | **Marta (ES)** | Retired | Not in the repo. Previously lived only in a synthetic eval corpus that is gone; `corpus.seed` is a deprecated no-op. |
 
-New local presences are created the same way as Arnold: donor-app "new profile" → `POST /v1/presences` → empty wiki scaffold. They are not well-connected to the Elias starter; bootstrapping Elias and creating a presence are two different paths.
+New local presences are created the same way as Arnold: donor-app "new profile" → `POST /v1/presences` → empty memorome scaffold. They are not well-connected to the Elias starter; bootstrapping Elias and creating a presence are two different paths.
 
-The L3 wiki schema (`SCHEMA.md`: `entities/` `events/` `themes/` `voice/` `listeners/` `synthesis/`, YAML frontmatter, cite-or-abstain) **is** the memorizer ingest prompt. It is **not** enforced: `open-questions.md` is never written, listener pages are never populated, frontmatter is never validated. That gap is W-004.
+The compiled-memorome schema (`SCHEMA.md`: `entities/` `events/` `themes/` `voice/` `listeners/` `synthesis/`, YAML frontmatter, cite-or-abstain) **is** the memorizer ingest prompt. It is **not** enforced: `open-questions.md` is never written, listener pages are never populated, frontmatter is never validated. That gap is W-004.
 
 ---
 
@@ -40,13 +40,13 @@ The L3 wiki schema (`SCHEMA.md`: `entities/` `events/` `themes/` `voice/` `liste
 |---------|-------|
 | Voice in / voice out | Mic → LiveKit Opus RTP → VAD → STT → LLM → TTS data channel |
 | Barge-in | Energy-based; cancels in-flight TTS and tells the client to stop playback |
-| `wiki_search` / `wiki_read` / `wiki_list` | Hybrid FTS5 + embedding-BLOB cosine, RRF in `WikiPages.Search` |
+| `memorome_search` / `memorome_read` / `memorome_list` | Hybrid FTS5 + embedding-BLOB cosine, RRF in `MemoromePages.Search` |
 | `cite` + `abstain` | Listener/friend only; token-level provenance in `respondToTurn` |
 | Session transcript persisted | SQLite `conversations` |
 | Working memory | Per-turn YAML snapshot (`current.md` + recent turns + donor onboarding); injected, not stored in session history |
 | Onboarding graph (donor) | YAML graph + Go engine; per-turn `onboardingContribution` injects the next unanswered item on form nodes |
 | `sessions.start` publish | API publishes; agent-worker subscribes |
-| Embed worker | JetStream consumers fill conversation and wiki-page embedding BLOBs |
+| Embed worker | JetStream consumers fill conversation and compiled-page embedding BLOBs |
 
 ### Not in this surface (deferred, not prototype blockers)
 
@@ -70,12 +70,12 @@ The L3 wiki schema (`SCHEMA.md`: `entities/` `events/` `themes/` `voice/` `liste
 
 | Feature | Notes |
 |---------|-------|
-| `uv run inv wiki.bootstrap --donor=donor-elias` | Copies the Elias starter into the wiki volume |
-| `POST /v1/presences` | Creates a presence and scaffolds `SCHEMA.md` + empty wiki dirs |
+| `uv run inv memorome.bootstrap --donor=donor-elias` | Copies the Elias starter into the memorome volume |
+| `POST /v1/presences` | Creates a presence and scaffolds `SCHEMA.md` + empty memorome dirs |
 | Donor onboarding graph | Introduction → questionnaire (L1 instruments) → interview (L2 modules) as YAML + engine. Voice and form share `RecordAnswer`. |
 | L1 self-portrait form | Donor-app status screen + one-item form over `/v1/presences/{slug}/onboarding*`. No live session required. |
-| Persona Spec (mechanical) | `wiki/voice/persona-spec.md` written when an instrument completes; `GET .../onboarding/persona-spec` |
-| Memorizer ingest | Folds a settled session into the wiki (NATS + scanner). One LLM turn, `SCHEMA.md` as prompt. |
+| Persona Spec (mechanical) | `compiled/voice/persona-spec.md` written when an instrument completes; `GET .../onboarding/persona-spec` |
+| Memorizer ingest | Folds a settled session into the compiled memorome (NATS + scanner). One LLM turn, `SCHEMA.md` as prompt. |
 
 ### Not working / deferred
 
@@ -105,8 +105,8 @@ cp config/secrets.example.yaml config/secrets.yaml
 # 3. Start the backend stack (livekit + audio + kodama)
 uv run inv dev.up
 
-# 4. Bootstrap the Elias starter wiki
-uv run inv wiki.bootstrap --donor=donor-elias
+# 4. Bootstrap the Elias starter memorome
+uv run inv memorome.bootstrap --donor=donor-elias
 
 # 5. Verify backend health
 curl http://localhost:8080/health  # → {"status":"ok"}
@@ -116,7 +116,7 @@ uv run inv listener.run --device=macos
 uv run inv donor.run --device=macos
 ```
 
-In the **listener** app: start a session against Elias, hold the mic, ask where Elias worked. Expect a spoken answer grounded in the railroad wiki page, with `cite` (no confabulated facts). Asking what Elias thought about spaceflight should abstain.
+In the **listener** app: start a session against Elias, hold the mic, ask where Elias worked. Expect a spoken answer grounded in the railroad compiled page, with `cite` (no confabulated facts). Asking what Elias thought about spaceflight should abstain.
 
 In the **donor** app: start a session; Kodama should greet from the onboarding graph (introduction) rather than restarting from a blank interviewer prompt.
 
@@ -129,8 +129,8 @@ GCP-dev smoke test is the same loop against TestFlight + `api.kodama.house`, usi
 | Metric | Target | Measured |
 |--------|--------|---------|
 | P50 TTFA (warm cache, gemma4:e4b, M-series Mac) | ~1.5–2.5 s | TBD — see `docs/09-latency.md` |
-| Citation accuracy on Elias starter wiki | 100% of factual claims cited | TBD |
-| Abstention on out-of-wiki questions | 100% | TBD |
+| Citation accuracy on Elias starter memorome | 100% of factual claims cited | TBD |
+| Abstention on out-of-memorome questions | 100% | TBD |
 | Elias bootstrap | Starter copied, presence resolvable | TBD |
 
 ---
@@ -139,7 +139,7 @@ GCP-dev smoke test is the same loop against TestFlight + `api.kodama.house`, usi
 
 1. **Outbound TTS is a data channel, not an RTP track** — `voice_session.go` still has a TODO to replace `tts.audio` chunking with an outbound WebRTC audio track. Inbound RTP is done. This is the surviving audio-path item; barge-in already cancels the data-channel send.
 2. **Donors are not one connected set** — local Elias (git starter) and GCP-dev Arnold (runtime presence) do not share a bootstrap path, and creating a new profile does not load Elias's life. Closing that is product work, not a missing publish.
-3. **Wiki schema is prompted, not enforced** — memorizer ingest reads `SCHEMA.md` as its system prompt but does not lint, does not write `open-questions.md`, does not populate listener pages. W-004.
+3. **Compiled-memorome schema is prompted, not enforced** — memorizer ingest reads `SCHEMA.md` as its system prompt but does not lint, does not write `open-questions.md`, does not populate listener pages. W-004.
 4. **No backthought runtime** — working memory is rebuilt every turn from the session brief + onboarding state and injected ephemerally. `recall.episodic` / `recall.semantic` / `topics` / `guardrail` and rumination are design (see `12-cognition.md`), not code. W-003 / W-004.
 5. **History trim is drop-oldest** — `history_trim.go` is a 24k-char ceiling, not summarization. W-002.
 6. **Local wipe** — `corpus.wipe` is a deprecated no-op. Use `uv run inv dev.reset` to wipe SQLite + NATS volumes.

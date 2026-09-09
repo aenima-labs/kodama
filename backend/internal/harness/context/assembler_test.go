@@ -51,7 +51,7 @@ func assemble(t *testing.T, budget int, cs ...Contribution) string {
 
 // TestAssemble_ReservedFloorSurvivesHighPriorityRichness is the core
 // regression this redesign exists for: a high-priority contribution with a
-// lot of optional content (the session brief's wiki excerpt) must not be
+// lot of optional content (the session brief's compiled-page excerpt) must not be
 // able to starve a lower-priority contribution's reserved floor (the
 // onboarding state block's node_id/tool-call instructions) — see
 // context_contributions.go's doc comment on the two failure modes this

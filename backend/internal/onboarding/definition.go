@@ -39,7 +39,7 @@ type Fact struct {
 	Values []string `yaml:"values,omitempty"`
 	// Profile marks crisp identity facts (preferred_name, pronouns, locale,
 	// safety contact) that the engine persists immediately into working
-	// memory, presences.display_name, and wiki/voice/identity.md — rather
+	// memory, presences.display_name, and compiled/voice/identity.md — rather
 	// than waiting for the post-session memorizer. Graph-bookkeeping keys
 	// (intro.greeted, instrument.*.complete, …) stay false.
 	Profile bool `yaml:"profile,omitempty"`
@@ -303,7 +303,7 @@ func (d *Definition) NextSection(sectionID string) string {
 
 // ProfileFacts returns the subset of facts whose schema entry has
 // Profile: true and a non-empty current value — the known: map injected
-// into working memory and rendered to wiki/voice/identity.md.
+// into working memory and rendered to compiled/voice/identity.md.
 func (d *Definition) ProfileFacts(facts Facts) Facts {
 	if d == nil || facts == nil {
 		return Facts{}

@@ -15,30 +15,35 @@ import (
 	"github.com/aenimalabs/kodama/internal/data"
 )
 
-// WikiFileEntry describes one file in the wiki tree response.
-type WikiFileEntry struct {
+// MemoromeFileEntry describes one file in the memorome tree response.
+type MemoromeFileEntry struct {
 	Path     string `json:"path"`      // path relative to {slug}/
-	Section  string `json:"section"`   // "wiki" or "raw"
+	Section  string `json:"section"`   // "compiled" or "raw"
 	SizeB    int64  `json:"size_bytes"`
 	Modified string `json:"modified"`  // RFC3339
 }
 
-// registerWikiRoutes wires wiki/media routes onto the mux.
+// registerMemoromeRoutes wires memorome/media routes onto the mux.
 // Routes:
-//   GET  /v1/wikis/{slug}/tree           — list all files in wiki/ and raw/
-//   GET  /v1/wikis/{slug}/file           — serve a file (?path=relative)
-//   GET  /v1/wikis/{slug}/media          — list media items (JSON)
-//   POST /v1/wikis/{slug}/media          — upload a media file (multipart)
-func registerWikiRoutes(mux *http.ServeMux, cfg *config.Config, presenceRepo data.PresenceStore, mediaStore data.MediaStore) {
-	wikiRoot := config.WikiRoot()
+//   GET  /v1/memoromes/{slug}/tree           — list all files in compiled/ and raw/
+//   GET  /v1/memoromes/{slug}/file           — serve a file (?path=relative)
+//   GET  /v1/memoromes/{slug}/media          — list media items (JSON)
+//   POST /v1/memoromes/{slug}/media          — upload a media file (multipart)
+func registerMemoromeRoutes(mux *http.ServeMux, cfg *config.Config, presenceRepo data.PresenceStore, mediaStore data.MediaStore) {
+	memoromeRoot := config.MemoromeRoot()
+	// /v1/wikis aliases stay until the next TestFlight build ships.
+	register := func(pattern string, h http.HandlerFunc) {
+		mux.HandleFunc(pattern, h)
+		mux.HandleFunc(strings.Replace(pattern, "/v1/memoromes/", "/v1/wikis/", 1), h)
+	}
 
-	mux.HandleFunc("GET /v1/wikis/{slug}/tree", func(w http.ResponseWriter, r *http.Request) {
+	register("GET /v1/memoromes/{slug}/tree", func(w http.ResponseWriter, r *http.Request) {
 		slug := r.PathValue("slug")
 		if !isValidSlug(slug) {
 			http.Error(w, "invalid slug", http.StatusBadRequest)
 			return
 		}
-		entries, err := buildWikiTree(wikiRoot, slug)
+		entries, err := buildMemoromeTree(memoromeRoot, slug)
 		if err != nil {
 			http.Error(w, fmt.Sprintf("tree error: %v", err), http.StatusInternalServerError)
 			return
@@ -47,7 +52,7 @@ func registerWikiRoutes(mux *http.ServeMux, cfg *config.Config, presenceRepo dat
 		json.NewEncoder(w).Encode(entries)
 	})
 
-	mux.HandleFunc("GET /v1/wikis/{slug}/file", func(w http.ResponseWriter, r *http.Request) {
+	register("GET /v1/memoromes/{slug}/file", func(w http.ResponseWriter, r *http.Request) {
 		slug := r.PathValue("slug")
 		if !isValidSlug(slug) {
 			http.Error(w, "invalid slug", http.StatusBadRequest)
@@ -59,10 +64,10 @@ func registerWikiRoutes(mux *http.ServeMux, cfg *config.Config, presenceRepo dat
 			return
 		}
 
-		absPath := filepath.Join(wikiRoot, slug, filepath.FromSlash(relPath))
+		absPath := filepath.Join(memoromeRoot, slug, filepath.FromSlash(relPath))
 		absPath = filepath.Clean(absPath)
 		// Ensure we're still under the slug root.
-		if !strings.HasPrefix(absPath, filepath.Join(wikiRoot, slug)) {
+		if !strings.HasPrefix(absPath, filepath.Join(memoromeRoot, slug)) {
 			http.Error(w, "path outside allowed directory", http.StatusForbidden)
 			return
 		}
@@ -82,7 +87,7 @@ func registerWikiRoutes(mux *http.ServeMux, cfg *config.Config, presenceRepo dat
 		http.ServeFile(w, r, absPath)
 	})
 
-	mux.HandleFunc("GET /v1/wikis/{slug}/media", func(w http.ResponseWriter, r *http.Request) {
+	register("GET /v1/memoromes/{slug}/media", func(w http.ResponseWriter, r *http.Request) {
 		slug := r.PathValue("slug")
 		if !isValidSlug(slug) {
 			http.Error(w, "invalid slug", http.StatusBadRequest)
@@ -105,7 +110,7 @@ func registerWikiRoutes(mux *http.ServeMux, cfg *config.Config, presenceRepo dat
 		json.NewEncoder(w).Encode(items)
 	})
 
-	mux.HandleFunc("POST /v1/wikis/{slug}/media", func(w http.ResponseWriter, r *http.Request) {
+	register("POST /v1/memoromes/{slug}/media", func(w http.ResponseWriter, r *http.Request) {
 		slug := r.PathValue("slug")
 		if !isValidSlug(slug) {
 			http.Error(w, "invalid slug", http.StatusBadRequest)
@@ -167,13 +172,13 @@ func registerWikiRoutes(mux *http.ServeMux, cfg *config.Config, presenceRepo dat
 	})
 }
 
-// buildWikiTree walks the wiki/ and raw/ subdirectories for a slug and returns
+// buildMemoromeTree walks the compiled/ and raw/ subdirectories for a slug and returns
 // a flat list of file entries.
-func buildWikiTree(wikiRoot, slug string) ([]WikiFileEntry, error) {
-	slugDir := filepath.Join(wikiRoot, slug)
-	var entries []WikiFileEntry
+func buildMemoromeTree(memoromeRoot, slug string) ([]MemoromeFileEntry, error) {
+	slugDir := filepath.Join(memoromeRoot, slug)
+	var entries []MemoromeFileEntry
 
-	for _, section := range []string{"wiki", "raw"} {
+	for _, section := range []string{"compiled", "raw"} {
 		sectionDir := filepath.Join(slugDir, section)
 		if _, err := os.Stat(sectionDir); os.IsNotExist(err) {
 			continue
@@ -187,7 +192,7 @@ func buildWikiTree(wikiRoot, slug string) ([]WikiFileEntry, error) {
 				return nil
 			}
 			rel, _ := filepath.Rel(slugDir, path)
-			entries = append(entries, WikiFileEntry{
+			entries = append(entries, MemoromeFileEntry{
 				Path:     filepath.ToSlash(rel),
 				Section:  section,
 				SizeB:    fi.Size(),

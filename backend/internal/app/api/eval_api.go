@@ -17,7 +17,7 @@ import (
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/internal/harness"
-	"github.com/aenimalabs/kodama/internal/wiki"
+	"github.com/aenimalabs/kodama/internal/memorome"
 	"github.com/google/uuid"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
@@ -42,9 +42,9 @@ func registerEvalRoutes(
 	js jetstream.JetStream,
 	nc *nats.Conn,
 ) {
-	wikiRoot := config.WikiRoot()
-	wikiRepo := data.NewWikiPageRepo(db)
-	indexer := wiki.NewIndexer(wikiRoot, wikiRepo, presenceRepo, js)
+	memoromeRoot := config.MemoromeRoot()
+	memoromeRepo := data.NewMemoromePageRepo(db)
+	indexer := memorome.NewIndexer(memoromeRoot, memoromeRepo, presenceRepo, js)
 	sessions := data.NewSessionRepo(db)
 
 	mux.HandleFunc("POST /v1/eval/trials", func(w http.ResponseWriter, r *http.Request) {
@@ -53,7 +53,7 @@ func registerEvalRoutes(
 			return
 		}
 		var req struct {
-			SourcePresenceSlug string `json:"source_presence_slug"`
+			MemoromeSlug string `json:"memorome_slug"`
 			Slug               string `json:"slug"`
 			DisplayName        string `json:"display_name"`
 			Patches            []struct {
@@ -65,14 +65,14 @@ func registerEvalRoutes(
 			http.Error(w, "bad request: "+err.Error(), http.StatusBadRequest)
 			return
 		}
-		if req.SourcePresenceSlug == "" {
-			http.Error(w, "source_presence_slug required", http.StatusBadRequest)
+		if req.MemoromeSlug == "" {
+			http.Error(w, "memorome_slug required", http.StatusBadRequest)
 			return
 		}
 
-		source, err := presenceRepo.GetBySlug(r.Context(), req.SourcePresenceSlug)
+		source, err := presenceRepo.GetBySlug(r.Context(), req.MemoromeSlug)
 		if err != nil {
-			http.Error(w, "unknown source presence", http.StatusNotFound)
+			http.Error(w, "unknown memorome", http.StatusNotFound)
 			return
 		}
 		if source.Kind == "" {
@@ -110,14 +110,14 @@ func registerEvalRoutes(
 			_ = presenceRepo.SetSettings(r.Context(), presenceID, settings)
 		}
 
-		srcDir := filepath.Join(wikiRoot, source.Slug)
-		dstDir := filepath.Join(wikiRoot, slug)
+		srcDir := filepath.Join(memoromeRoot, source.Slug)
+		dstDir := filepath.Join(memoromeRoot, slug)
 		if err := copyDir(srcDir, dstDir); err != nil {
 			_ = presenceRepo.PurgeEval(r.Context(), slug)
-			http.Error(w, "clone wiki: "+err.Error(), http.StatusInternalServerError)
+			http.Error(w, "clone memorome: "+err.Error(), http.StatusInternalServerError)
 			return
 		}
-		if err := applyWikiPatches(dstDir, req.Patches); err != nil {
+		if err := applyMemoromePatches(dstDir, req.Patches); err != nil {
 			_ = presenceRepo.PurgeEval(r.Context(), slug)
 			_ = os.RemoveAll(dstDir)
 			http.Error(w, "apply patches: "+err.Error(), http.StatusBadRequest)
@@ -125,7 +125,7 @@ func registerEvalRoutes(
 		}
 
 		if err := indexer.SweepPresence(r.Context(), presenceID, slug); err != nil {
-			slog.Warn("eval trial: wiki index sync failed", "slug", slug, "err", err)
+			slog.Warn("eval trial: memorome index sync failed", "slug", slug, "err", err)
 		}
 
 		w.Header().Set("Content-Type", "application/json")
@@ -134,7 +134,7 @@ func registerEvalRoutes(
 			"presence_id":          presenceID,
 			"presence_slug":        slug,
 			"kind":                 data.PresenceKindEval,
-			"source_presence_slug": source.Slug,
+			"memorome_slug": source.Slug,
 			"source_kind":          source.Kind,
 		})
 	})
@@ -164,12 +164,12 @@ func registerEvalRoutes(
 			http.Error(w, "purge eval: "+err.Error(), http.StatusInternalServerError)
 			return
 		}
-		_ = os.RemoveAll(filepath.Join(wikiRoot, slug))
+		_ = os.RemoveAll(filepath.Join(memoromeRoot, slug))
 		w.WriteHeader(http.StatusNoContent)
 	})
 }
 
-func applyWikiPatches(dstDir string, patches []struct {
+func applyMemoromePatches(dstDir string, patches []struct {
 	Path   string `json:"path"`
 	Append string `json:"append"`
 }) error {
@@ -183,7 +183,7 @@ func applyWikiPatches(dstDir string, patches []struct {
 		}
 		rel := filepath.Clean(p.Path)
 		if rel == "." || rel == ".." || strings.HasPrefix(rel, "..") {
-			return fmt.Errorf("patches[%d]: path %q escapes wiki", i, p.Path)
+			return fmt.Errorf("patches[%d]: path %q escapes memorome", i, p.Path)
 		}
 		target := filepath.Join(root, rel)
 		abs, err := filepath.Abs(target)
@@ -191,7 +191,7 @@ func applyWikiPatches(dstDir string, patches []struct {
 			return fmt.Errorf("patches[%d]: %w", i, err)
 		}
 		if abs != root && !strings.HasPrefix(abs, root+string(os.PathSeparator)) {
-			return fmt.Errorf("patches[%d]: path %q escapes wiki", i, p.Path)
+			return fmt.Errorf("patches[%d]: path %q escapes memorome", i, p.Path)
 		}
 		if p.Append == "" {
 			return fmt.Errorf("patches[%d]: append required", i)

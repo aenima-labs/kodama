@@ -71,7 +71,7 @@ type VoiceSessionDeps struct {
 	AudioMute func(bool) // called with true while agent is speaking, false when done
 
 	// PresenceSlug is the donor profile slug, used to write
-	// wiki/voice/persona-spec.md when an L1 instrument completes via voice.
+	// compiled/voice/persona-spec.md when an L1 instrument completes via voice.
 	PresenceSlug string
 
 	// AudioMuteFor, if set, mutes capture immediately and auto-unmutes after
@@ -137,7 +137,7 @@ const maxPendingTurnWait = 6 * time.Second
 // Audio flow (prototype):
 //
 //	Flutter mic → LiveKit RTP track → decoded + resampled PCM → VAD → audioCh →
-//	Whisper STT → adk-go agent (wiki tools + recall tools) → Piper TTS →
+//	Whisper STT → adk-go agent (memorome tools + recall tools) → Piper TTS →
 //	LiveKit data channel tts.audio → Flutter speaker
 type VoiceSession struct {
 	deps       VoiceSessionDeps
@@ -314,7 +314,7 @@ func (vs *VoiceSession) IsPaused() bool {
 }
 
 // Run blocks until the session ends or ctx is cancelled.
-// For listener sessions it also publishes a wiki.maintain.session message on exit.
+// For listener sessions it also publishes a memorome.maintain.session message on exit.
 //
 // Speak-first behaviour: when a session connects, the agent immediately
 // synthesises an opening greeting (one LLM turn with no user input). This
@@ -1170,11 +1170,11 @@ func (vs *VoiceSession) saveAndPublishEmbed(ctx context.Context, t data.Turn) {
 	}
 }
 
-// maybePublishMaintainJob sends a wiki.maintain.session message after session
+// maybePublishMaintainJob sends a memorome.maintain.session message after session
 // end, for both donor and listener sessions. The maintainer always writes the
 // immutable raw transcript (raw/transcripts/session-<id>.md) for every session,
-// and additionally runs the LLM wiki-page maintainer — for donor sessions this
-// is exactly how their interview turns become the person's wiki content.
+// and additionally runs the LLM compiled-page maintainer — for donor sessions this
+// is exactly how their interview turns become the person's compiled memorome content.
 func (vs *VoiceSession) maybePublishMaintainJob(ctx context.Context) {
 	if vs.textMode {
 		return
@@ -1183,7 +1183,7 @@ func (vs *VoiceSession) maybePublishMaintainJob(ctx context.Context) {
 		return
 	}
 	if err := queue.PublishMaintain(ctx, vs.deps.JS, vs.sessionID); err != nil {
-		slog.Warn("failed to publish wiki maintain job", "session", vs.sessionID, "err", err)
+		slog.Warn("failed to publish memorome maintain job", "session", vs.sessionID, "err", err)
 	}
 }
 
@@ -1478,7 +1478,7 @@ func TurnRoleAndMode(sessionRole string) (humanRole, mode string) {
 
 // turnRoleAndMode maps a session role ("donor" or "listener") to the
 // (role, mode) pair used to persist conversation turns and, downstream, to
-// select the wiki-maintainer prompt and write the raw transcript. Donor
+// select the memorizer prompt and write the raw transcript. Donor
 // sessions must be labeled distinctly from listener sessions — see
 // maybePublishMaintainJob and pipeline.writeTranscript.
 func turnRoleAndMode(sessionRole string) (humanRole, mode string) {

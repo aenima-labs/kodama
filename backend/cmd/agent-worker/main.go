@@ -24,7 +24,7 @@ import (
 	"github.com/aenimalabs/kodama/internal/model/provider"
 	"github.com/aenimalabs/kodama/internal/model/whisper"
 	"github.com/aenimalabs/kodama/internal/queue"
-	"github.com/aenimalabs/kodama/internal/wiki"
+	"github.com/aenimalabs/kodama/internal/memorome"
 	lksdk "github.com/livekit/server-sdk-go/v2"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
@@ -66,8 +66,8 @@ func run(ctx context.Context) error {
 
 	convRepo := data.NewConversationRepo(db)
 	sessionRepo := data.NewSessionRepo(db)
-	wikiRepo := data.NewWikiPageRepo(db)
-	wikiLogRepo := data.NewWikiLogRepo(db)
+	memoromeRepo := data.NewMemoromePageRepo(db)
+	memoromeLogRepo := data.NewMemoromeLogRepo(db)
 	presenceRepo := data.NewPresenceRepo(db)
 
 	// Embedder
@@ -85,7 +85,7 @@ func run(ctx context.Context) error {
 		return fmt.Errorf("jetstream setup: %w", err)
 	}
 
-	wikiRoot := config.WikiRoot()
+	memoromeRoot := config.MemoromeRoot()
 
 	slog.Info("agent worker starting",
 		"nats", cfg.NATS.URL,
@@ -93,7 +93,7 @@ func run(ctx context.Context) error {
 		"ollama", cfg.Ollama.BaseURL,
 		"model", cfg.Ollama.Model,
 		"embed_model", cfg.Ollama.EmbedModel,
-		"wiki_root", wikiRoot,
+		"memorome_root", memoromeRoot,
 	)
 
 	// Session handler (voice agent)
@@ -103,8 +103,8 @@ func run(ctx context.Context) error {
 		JS:            js,
 		Conversations: convRepo,
 		Sessions:      sessionRepo,
-		WikiPages:     wikiRepo,
-		WikiLog:       wikiLogRepo,
+		MemoromePages:     memoromeRepo,
+		MemoromeLog:   memoromeLogRepo,
 		Embedder:      embedder,
 	})
 	if err != nil {
@@ -140,7 +140,7 @@ func run(ctx context.Context) error {
 	defer sub.Unsubscribe()
 
 	// Wiki indexer
-	indexer := wiki.NewIndexer(wikiRoot, wikiRepo, presenceRepo, js)
+	indexer := memorome.NewIndexer(memoromeRoot, memoromeRepo, presenceRepo, js)
 
 	g, gCtx := errgroup.WithContext(ctx)
 	g.Go(func() error {

@@ -3,7 +3,7 @@
 // By default it starts all subsystems in-process:
 //   - HTTP API server
 //   - Voice agent worker (LiveKit + STT → LLM → TTS loop)
-//   - Pipeline worker (embeddings + wiki maintenance)
+//   - Pipeline worker (embeddings + memorome maintenance)
 //   - mDNS discovery beacon
 //   - Embedded NATS JetStream server (when nats.embed=true)
 //

@@ -157,9 +157,9 @@ class _ModelSettingsScreenState extends State<ModelSettingsScreen> {
         ),
         const Divider(height: 32),
         _LlmSlotSection(
-          title: 'Memorizer (wiki ingest)',
+          title: 'Memorizer (memorome ingest)',
           subtitle:
-              'Folds a finished session into the profile\'s wiki. Runs in '
+              'Folds a finished session into the compiled memorome. Runs in '
               'the background, so a larger model with higher reasoning '
               'effort is worth the extra latency.',
           icon: Icons.auto_awesome,

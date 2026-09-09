@@ -173,6 +173,6 @@ Session lifecycle and turn outcomes for graders. Events:
   "abstained": false,
   "searched": true,
   "read": true,
-  "tool_calls": [{"name": "search_wiki", "args": "..."}]
+  "tool_calls": [{"name": "search_memorome", "args": "..."}]
 }
 ```

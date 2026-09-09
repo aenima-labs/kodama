@@ -180,7 +180,7 @@ func (e *Engine) ScorePresence(ctx context.Context, presenceID string) (L1Scores
 	return ScoreL1(e.def, all)
 }
 
-// RenderPersonaSpecMD renders mechanical L1 scores as wiki/voice/persona-spec.md.
+// RenderPersonaSpecMD renders mechanical L1 scores as compiled/voice/persona-spec.md.
 func RenderPersonaSpecMD(scores L1Scores) string {
 	today := time.Now().Format("2006-01-02")
 	var b strings.Builder
@@ -259,10 +259,10 @@ func writeFloatMap(b *strings.Builder, m map[string]float64) {
 	}
 }
 
-// WritePersonaSpecFile writes wiki/voice/persona-spec.md under the presence
-// wiki root. The fsnotify indexer picks up the new/changed file.
-func WritePersonaSpecFile(wikiRoot, slug string, scores L1Scores) error {
-	dir := filepath.Join(wikiRoot, slug, "wiki", "voice")
+// WritePersonaSpecFile writes compiled/voice/persona-spec.md under the presence
+// memorome root. The fsnotify indexer picks up the new/changed file.
+func WritePersonaSpecFile(memoromeRoot, slug string, scores L1Scores) error {
+	dir := filepath.Join(memoromeRoot, slug, "compiled", "voice")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("onboarding: mkdir persona-spec: %w", err)
 	}
@@ -274,9 +274,9 @@ func WritePersonaSpecFile(wikiRoot, slug string, scores L1Scores) error {
 	return nil
 }
 
-// RefreshPersonaSpec scores the presence and writes the wiki page. A
+// RefreshPersonaSpec scores the presence and writes the compiled page. A
 // presence with no completed instrument is a no-op (nothing to persist).
-func (e *Engine) RefreshPersonaSpec(ctx context.Context, presenceID, wikiRoot, slug string) error {
+func (e *Engine) RefreshPersonaSpec(ctx context.Context, presenceID, memoromeRoot, slug string) error {
 	scores, err := e.ScorePresence(ctx, presenceID)
 	if err != nil {
 		return err
@@ -284,5 +284,5 @@ func (e *Engine) RefreshPersonaSpec(ctx context.Context, presenceID, wikiRoot, s
 	if scores.CompletedCount() == 0 {
 		return nil
 	}
-	return WritePersonaSpecFile(wikiRoot, slug, scores)
+	return WritePersonaSpecFile(memoromeRoot, slug, scores)
 }
