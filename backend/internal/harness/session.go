@@ -40,8 +40,8 @@ type Deps struct {
 	JS            jetstream.JetStream
 	Conversations data.ConversationStore
 	Sessions      data.SessionStore
-	WikiPages     data.WikiPageStore
-	WikiLog       data.WikiLogStore
+	MemoromePages data.MemoromePageStore
+	MemoromeLog   data.MemoromeLogStore
 	Presences     data.PresenceStore
 	Embedder      *ollamamodel.Embedder
 	// Onboarding is nil in deployments/tests that haven't wired the
@@ -88,8 +88,8 @@ type SessionHandler struct {
 
 	conversations data.ConversationStore
 	sessions      data.SessionStore
-	wikiPages     data.WikiPageStore
-	wikiLog       data.WikiLogStore
+	memoromePages data.MemoromePageStore
+	memoromeLog   data.MemoromeLogStore
 	presences     data.PresenceStore
 	embedder      *ollamamodel.Embedder
 	onboarding    *onboarding.Engine
@@ -115,37 +115,37 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 
 	// --- Shared tools for the listener (friend) runner ---
 
-	wikiSearchTool, err := functiontool.New(
+	memoromeSearchTool, err := functiontool.New(
 		functiontool.Config{
-			Name:        "wiki_search",
-			Description: "Search the wiki for pages relevant to a query. Returns path, title, excerpt, and relevance score. Always call this before making a factual claim about the person's life.",
+			Name:        "memorome_search",
+			Description: "Search the compiled memorome for pages relevant to a query. Returns path, title, excerpt, and relevance score. Always call this before making a factual claim about the person's life.",
 		},
-		tools.WikiSearch,
+		tools.MemoromeSearch,
 	)
 	if err != nil {
-		return nil, fmt.Errorf("building wiki_search tool: %w", err)
+		return nil, fmt.Errorf("building memorome_search tool: %w", err)
 	}
 
-	wikiReadTool, err := functiontool.New(
+	memoromeReadTool, err := functiontool.New(
 		functiontool.Config{
-			Name:        "wiki_read",
-			Description: "Read the full content of a wiki page by its path.",
+			Name:        "memorome_read",
+			Description: "Read the full content of a compiled memorome page by its path.",
 		},
-		tools.WikiRead,
+		tools.MemoromeRead,
 	)
 	if err != nil {
-		return nil, fmt.Errorf("building wiki_read tool: %w", err)
+		return nil, fmt.Errorf("building memorome_read tool: %w", err)
 	}
 
-	wikiListTool, err := functiontool.New(
+	memoromeListTool, err := functiontool.New(
 		functiontool.Config{
-			Name:        "wiki_list",
-			Description: "List wiki pages under a folder prefix, e.g. wiki/entities/. Use to browse available pages.",
+			Name:        "memorome_list",
+			Description: "List compiled memorome pages under a folder prefix, e.g. compiled/entities/. Use to browse available pages.",
 		},
-		tools.WikiList,
+		tools.MemoromeList,
 	)
 	if err != nil {
-		return nil, fmt.Errorf("building wiki_list tool: %w", err)
+		return nil, fmt.Errorf("building memorome_list tool: %w", err)
 	}
 
 	recallListenerTool, err := functiontool.New(
@@ -173,7 +173,7 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 	citeTool, err := functiontool.New(
 		functiontool.Config{
 			Name:        "cite",
-			Description: "Record that you are grounding your next statement in a specific wiki page. Call before speaking any factual claim about the person's life.",
+			Description: "Record that you are grounding your next statement in a specific compiled memorome page. Call before speaking any factual claim about the person's life.",
 		},
 		func(_ adkagent.Context, args tools.CiteInput) (map[string]string, error) {
 			slog.Debug("cite() called", "path", args.Path)
@@ -187,7 +187,7 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 	abstainTool, err := functiontool.New(
 		functiontool.Config{
 			Name:        "abstain",
-			Description: "Emit an in-character abstention when the wiki has no relevant information about a claim.",
+			Description: "Emit an in-character abstention when the compiled memorome has no relevant information about a claim.",
 		},
 		func(_ adkagent.Context, args tools.AbstractionInput) (map[string]string, error) {
 			slog.Debug("abstain() called", "reason", args.Reason)
@@ -252,11 +252,11 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 	// --- Interviewer role (donor) ---
 	// Kodama acts as a warm interviewer collecting the donor's story.
 	// Turns are automatically persisted to conversations — no write tools needed.
-	// It does get read-only wiki tools so it can recall what this same person
+	// It does get read-only memorome tools so it can recall what this same person
 	// shared in earlier sessions (see prompts/interviewer.md) and avoid asking
 	// the same thing twice. Provenance/cite enforcement is intentionally NOT
 	// applied to this role (see enforceProvenance in voice_session.go) — the
-	// interviewer speaks freely; the wiki here is memory aid, not a fact source
+	// interviewer speaks freely; the compiled memorome here is memory aid, not a fact source
 	// it must ground every claim in.
 	h := &SessionHandler{
 		cfg:               cfg,
@@ -265,21 +265,21 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 		interviewerPrompt: strings.TrimSpace(interviewerPromptFS),
 		friendPrompt:      strings.TrimSpace(friendPromptFS),
 		interviewerTools: []adktool.Tool{
-			wikiSearchTool, wikiReadTool, wikiListTool,
+			memoromeSearchTool, memoromeReadTool, memoromeListTool,
 			onboardingRecordTool, onboardingCompleteTool, onboardingSkipTool, onboardingAnswerTool,
 		},
 		// --- Friend role (listener) ---
 		// Kodama acts as a warm friend who knew the person well.
 		// Speaks ABOUT the donor in third person — never as the donor.
 		friendTools: []adktool.Tool{
-			wikiSearchTool, wikiReadTool, wikiListTool,
+			memoromeSearchTool, memoromeReadTool, memoromeListTool,
 			recallListenerTool, recentTurnsTool,
 			citeTool, abstainTool,
 		},
 		conversations: deps.Conversations,
 		sessions:      deps.Sessions,
-		wikiPages:     deps.WikiPages,
-		wikiLog:       deps.WikiLog,
+		memoromePages: deps.MemoromePages,
+		memoromeLog:   deps.MemoromeLog,
 		presences:     deps.Presences,
 		embedder:      deps.Embedder,
 		onboarding:    deps.Onboarding,
@@ -387,9 +387,9 @@ func (h *SessionHandler) BuildSessionContext(presenceID, listenerID, sessionID s
 		SessionID:     sessionID,
 		Embedder:      h.embedder,
 		Conversations: h.conversations,
-		WikiPages:     h.wikiPages,
+		MemoromePages:     h.memoromePages,
 		Onboarding:    h.onboarding,
-		WikiRoot:      config.WikiRoot(),
+		MemoromeRoot:      config.MemoromeRoot(),
 	}
 }
 
@@ -428,7 +428,7 @@ func (h *SessionHandler) RunnerForRole(role string) *adkrunner.Runner {
 	return friend
 }
 
-// RunnerForMemorizer creates a separate adk runner for the wiki memorizer
+// RunnerForMemorizer creates a separate adk runner for the memorizer
 // agent — the background ingest pass described in config/base.yaml's
 // pipeline: comment. The memorizer uses a different system prompt (from
 // SCHEMA.md), has write tools, and — unlike the realtime interviewer/friend
@@ -450,7 +450,7 @@ func RunnerForMemorizer(
 
 	agent, err := llmagent.New(llmagent.Config{
 		Name:        "kodama-memorizer",
-		Description: "Wiki memorizer agent — reads sessions, updates wiki pages",
+		Description: "Memorizer agent — reads sessions, updates compiled memorome pages",
 		Model:       llm,
 		Instruction: systemPrompt,
 		Tools:       toolset,

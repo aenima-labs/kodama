@@ -1,32 +1,32 @@
 import 'package:aenima_brand/aenima_brand.dart';
 import 'package:flutter/material.dart';
 
-import '../../service/wiki_service.dart';
+import '../../service/memorome_service.dart';
 
-/// Fullscreen, content-first reader for a single wiki/raw file.
+/// Fullscreen, content-first reader for a single compiled/raw file.
 ///
 /// Chrome is kept minimal so the rendered markdown gets maximum space. A
 /// menu button in the app bar toggles a slide-in side drawer listing every
 /// file, so the donor can jump between files without navigating back to the
 /// browser and back in again.
-class WikiReaderScreen extends StatefulWidget {
-  final WikiService wikiService;
-  final List<WikiFileEntry> allFiles;
-  final WikiFileEntry initialFile;
+class MemoromeReaderScreen extends StatefulWidget {
+  final MemoromeService memoromeService;
+  final List<MemoromeFileEntry> allFiles;
+  final MemoromeFileEntry initialFile;
 
-  const WikiReaderScreen({
+  const MemoromeReaderScreen({
     super.key,
-    required this.wikiService,
+    required this.memoromeService,
     required this.allFiles,
     required this.initialFile,
   });
 
   @override
-  State<WikiReaderScreen> createState() => _WikiReaderScreenState();
+  State<MemoromeReaderScreen> createState() => _MemoromeReaderScreenState();
 }
 
-class _WikiReaderScreenState extends State<WikiReaderScreen> {
-  late WikiFileEntry _current;
+class _MemoromeReaderScreenState extends State<MemoromeReaderScreen> {
+  late MemoromeFileEntry _current;
   String? _content;
   bool _loading = true;
   String? _error;
@@ -38,7 +38,7 @@ class _WikiReaderScreenState extends State<WikiReaderScreen> {
     _load(_current);
   }
 
-  Future<void> _load(WikiFileEntry entry) async {
+  Future<void> _load(MemoromeFileEntry entry) async {
     setState(() {
       _current = entry;
       _loading = true;
@@ -46,7 +46,7 @@ class _WikiReaderScreenState extends State<WikiReaderScreen> {
       _content = null;
     });
     try {
-      final content = await widget.wikiService.fetchFileContent(entry.path);
+      final content = await widget.memoromeService.fetchFileContent(entry.path);
       if (!mounted) return;
       setState(() {
         _content = content;
@@ -61,7 +61,7 @@ class _WikiReaderScreenState extends State<WikiReaderScreen> {
     }
   }
 
-  void _select(WikiFileEntry entry) {
+  void _select(MemoromeFileEntry entry) {
     Navigator.of(context).pop(); // close the drawer
     if (entry.path != _current.path) _load(entry);
   }
@@ -135,9 +135,9 @@ class _WikiReaderScreenState extends State<WikiReaderScreen> {
 }
 
 class _FileDrawer extends StatelessWidget {
-  final List<WikiFileEntry> files;
-  final WikiFileEntry current;
-  final ValueChanged<WikiFileEntry> onSelect;
+  final List<MemoromeFileEntry> files;
+  final MemoromeFileEntry current;
+  final ValueChanged<MemoromeFileEntry> onSelect;
 
   const _FileDrawer({
     required this.files,
@@ -148,7 +148,7 @@ class _FileDrawer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.aColors;
-    final wikiFiles = files.where((e) => e.section == 'wiki').toList();
+    final compiledFiles = files.where((e) => e.section == 'compiled').toList();
     final rawFiles = files.where((e) => e.section == 'raw').toList();
 
     return SafeArea(
@@ -166,7 +166,7 @@ class _FileDrawer extends StatelessWidget {
           Expanded(
             child: ListView(
               children: [
-                if (wikiFiles.isNotEmpty) ..._section('Wiki', wikiFiles, colors),
+                if (compiledFiles.isNotEmpty) ..._section('Compiled', compiledFiles, colors),
                 if (rawFiles.isNotEmpty) ..._section('Raw / Transcripts', rawFiles, colors),
               ],
             ),
@@ -176,7 +176,7 @@ class _FileDrawer extends StatelessWidget {
     );
   }
 
-  List<Widget> _section(String title, List<WikiFileEntry> entries, AenimaColors colors) {
+  List<Widget> _section(String title, List<MemoromeFileEntry> entries, AenimaColors colors) {
     return [
       Padding(
         padding: const EdgeInsets.fromLTRB(ASpacing.lg, ASpacing.md, ASpacing.lg, ASpacing.xs),
@@ -194,7 +194,7 @@ class _FileDrawer extends StatelessWidget {
     ];
   }
 
-  Widget _tile(WikiFileEntry entry, AenimaColors colors) {
+  Widget _tile(MemoromeFileEntry entry, AenimaColors colors) {
     final selected = entry.path == current.path;
     return ListTile(
       dense: true,

@@ -85,9 +85,9 @@ type Contribution interface {
 	// Reserved is the minimum number of characters this contribution should
 	// be guaranteed before any contribution gets a share of the leftover
 	// pool — see Assemble. Return 0 for a contribution that is pure
-	// "richness" (e.g. an optional wiki excerpt) with no operational floor.
+	// "richness" (e.g. an optional compiled-page excerpt) with no operational floor.
 	// This exists because, without it, a high-priority contribution that
-	// happens to have a lot of optional prose (the session brief's wiki
+	// happens to have a lot of optional prose (the session brief's compiled-page
 	// excerpt) can consume the entire budget and leave a lower-priority but
 	// operationally load-bearing contribution (the onboarding state block,
 	// whose node_id/fact keys the model's tool calls depend on) with

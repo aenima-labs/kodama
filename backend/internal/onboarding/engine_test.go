@@ -708,7 +708,7 @@ func TestWriteIdentityFile(t *testing.T) {
 	if err := WriteIdentityFile(dir, "donor-x", Facts{"preferred_name": "Anton", "pronouns": "he/him"}); err != nil {
 		t.Fatalf("write: %v", err)
 	}
-	body, err := os.ReadFile(filepath.Join(dir, "donor-x", "wiki", "voice", "identity.md"))
+	body, err := os.ReadFile(filepath.Join(dir, "donor-x", "compiled", "voice", "identity.md"))
 	if err != nil {
 		t.Fatalf("read: %v", err)
 	}

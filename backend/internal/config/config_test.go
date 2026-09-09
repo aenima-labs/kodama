@@ -210,7 +210,16 @@ func TestMemoromeRoot(t *testing.T) {
 // TestMemoromeRoot_DefaultFallback verifies the default when env var is absent.
 func TestMemoromeRoot_DefaultFallback(t *testing.T) {
 	os.Unsetenv("KODAMA_MEMOROME_ROOT")
+	os.Unsetenv("KODAMA_WIKI_ROOT")
 	if got := config.MemoromeRoot(); got != "/memoromes" {
 		t.Errorf("MemoromeRoot() = %q, want /memoromes", got)
+	}
+}
+
+func TestMemoromeRoot_DeprecatedWikiRoot(t *testing.T) {
+	os.Unsetenv("KODAMA_MEMOROME_ROOT")
+	t.Setenv("KODAMA_WIKI_ROOT", "/legacy/wikis")
+	if got := config.MemoromeRoot(); got != "/legacy/wikis" {
+		t.Errorf("MemoromeRoot() = %q, want /legacy/wikis", got)
 	}
 }

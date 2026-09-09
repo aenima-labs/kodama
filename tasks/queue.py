@@ -3,6 +3,6 @@
 uv run inv queue.dlq    # inspect dead-letter queues
 """
 
-from tasks.wiki import dlq
+from tasks.memorome import dlq
 
 __all__ = ["dlq"]

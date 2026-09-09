@@ -8,9 +8,9 @@ import (
 //go:embed prompts/schema_default.md
 var schemaDefaultFS string
 
-// DefaultSchemaMD returns the default wiki SCHEMA.md content for a donor,
+// DefaultSchemaMD returns the default SCHEMA.md content for a donor,
 // with the donor's name filled in. Used (a) to scaffold a brand-new
-// presence's wiki (see api.scaffoldWiki) and (b) as the wiki memorizer's
+// presence's memorome (see api.scaffoldMemorome) and (b) as the memorizer's
 // fallback system prompt when a presence has no SCHEMA.md yet (see
 // pipeline.memorizerIngest). See prompts/schema_default.md for the full
 // convention, adapted from the Karpathy LLM-wiki pattern:
@@ -24,7 +24,7 @@ func DefaultSchemaMD(donorName string) string {
 	return strings.ReplaceAll(s, "{{DONOR_NAME}}", name)
 }
 
-// DefaultCurrentBriefMD returns the initial wiki/synthesis/current.md
+// DefaultCurrentBriefMD returns the initial compiled/synthesis/current.md
 // content for a brand-new presence with no sessions yet. The memorizer
 // rewrites this page (per SCHEMA.md's convention) after the first real
 // session; BuildSessionBrief falls back gracefully if it ever finds this

@@ -97,9 +97,9 @@ func registerPresenceRoutes(mux *http.ServeMux, cfg *config.Config, presenceRepo
 			return
 		}
 
-		// Scaffold the wiki directory structure from the wiki-starter template.
+		// Scaffold the memorome directory structure from the memorome-starter template.
 		// The template is embedded in the binary at compile time.
-		if err := scaffoldWiki(config.WikiRoot(), req.Slug, req.DisplayName); err != nil {
+		if err := scaffoldMemorome(config.MemoromeRoot(), req.Slug, req.DisplayName); err != nil {
 			// Non-fatal — log and continue; the presence record was created.
 			_ = err
 		}
@@ -256,19 +256,19 @@ func containsChoice(choices []provider.ModelChoice, id string) bool {
 	return false
 }
 
-// scaffoldWiki creates the directory structure and starter files for a new
-// donor wiki, following the convention documented in
+// scaffoldMemorome creates the directory structure and starter files for a new
+// donor memorome, following the convention documented in
 // harness.DefaultSchemaMD (see backend/internal/harness/prompts/schema_default.md,
 // adapted from the Karpathy LLM-wiki pattern). The memorizer (see
-// backend/internal/app/pipeline) owns everything under wiki/ from here on;
+// backend/internal/app/pipeline) owns everything under compiled/ from here on;
 // this just lays down the skeleton so a brand-new presence's first session
 // has somewhere to file into.
 //
 // Structure created:
 //
-//	{wikiRoot}/{slug}/
+//	{memoromeRoot}/{slug}/
 //	  SCHEMA.md
-//	  wiki/
+//	  compiled/
 //	    index.md
 //	    log.md
 //	    synthesis/current.md   — read by BuildSessionBrief at session start
@@ -276,16 +276,16 @@ func containsChoice(choices []provider.ModelChoice, id string) bool {
 //	  raw/
 //	    transcripts/
 //	    media/
-func scaffoldWiki(wikiRoot, slug, displayName string) error {
-	slugDir := filepath.Join(wikiRoot, slug)
+func scaffoldMemorome(memoromeRoot, slug, displayName string) error {
+	slugDir := filepath.Join(memoromeRoot, slug)
 
 	dirs := []string{
-		filepath.Join(slugDir, "wiki", "entities"),
-		filepath.Join(slugDir, "wiki", "events"),
-		filepath.Join(slugDir, "wiki", "themes"),
-		filepath.Join(slugDir, "wiki", "voice"),
-		filepath.Join(slugDir, "wiki", "listeners"),
-		filepath.Join(slugDir, "wiki", "synthesis"),
+		filepath.Join(slugDir, "compiled", "entities"),
+		filepath.Join(slugDir, "compiled", "events"),
+		filepath.Join(slugDir, "compiled", "themes"),
+		filepath.Join(slugDir, "compiled", "voice"),
+		filepath.Join(slugDir, "compiled", "listeners"),
+		filepath.Join(slugDir, "compiled", "synthesis"),
 		filepath.Join(slugDir, "raw", "transcripts"),
 		filepath.Join(slugDir, "raw", "media"),
 	}
@@ -307,20 +307,20 @@ func scaffoldWiki(wikiRoot, slug, displayName string) error {
 		"tags: [index]\n" +
 		"updated: " + today + "\n" +
 		"---\n\n" +
-		"# " + displayName + " — Wiki Index\n\n" +
-		"*Auto-updated by the wiki memorizer after each session.*\n\n" +
+		"# " + displayName + " — Memorome Index\n\n" +
+		"*Auto-updated by the memorizer after each session.*\n\n" +
 		"## Synthesis\n\n" +
 		"| Page | Summary |\n" +
 		"|------|---------|\n" +
 		"| [current](synthesis/current.md) | Short session-start briefing, kept current on every ingest |\n\n" +
 		"No other pages yet.\n"
-	if err := os.WriteFile(filepath.Join(slugDir, "wiki", "index.md"), []byte(index), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(slugDir, "compiled", "index.md"), []byte(index), 0o644); err != nil {
 		return err
 	}
 
 	log := "# " + displayName + " — Change Log\n\n" +
 		"*Append-only. Format: ## [YYYY-MM-DD] op | path | summary*\n"
-	if err := os.WriteFile(filepath.Join(slugDir, "wiki", "log.md"), []byte(log), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(slugDir, "compiled", "log.md"), []byte(log), 0o644); err != nil {
 		return err
 	}
 
@@ -328,5 +328,5 @@ func scaffoldWiki(wikiRoot, slug, displayName string) error {
 	// reads this page first; seed it so the very first session already has
 	// somewhere to read from (and the memorizer somewhere to rewrite).
 	current := harness.DefaultCurrentBriefMD(displayName, today)
-	return os.WriteFile(filepath.Join(slugDir, "wiki", "synthesis", "current.md"), []byte(current), 0o644)
+	return os.WriteFile(filepath.Join(slugDir, "compiled", "synthesis", "current.md"), []byte(current), 0o644)
 }

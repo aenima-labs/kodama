@@ -62,7 +62,7 @@ papers:
     file: engramme/2022-zheng-cognitive-boundaries-episodic-memory.pdf
     area: engramme
     tags: [neuroscience, event-segmentation, hippocampus, single-neuron]
-    note: "Boundary cells and event cells in human MTL segment continuous experience into discrete events; boundaries improve later recognition. Biological warrant for Kodama's event-based wiki pages and for EM-LLM-style segmentation."
+    note: "Boundary cells and event cells in human MTL segment continuous experience into discrete events; boundaries improve later recognition. Biological warrant for Kodama's event-based compiled-memorome pages and for EM-LLM-style segmentation."
 
   - key: zheng2024theta
     type: article
@@ -147,7 +147,7 @@ papers:
     file: engramme/2022-shaham-stochastic-consolidation-lifelong-memory.pdf
     area: engramme
     tags: [theory, consolidation, forgetting, replay]
-    note: "Analytical model of how forgetting plus stochastic replay avoids capacity collapse over a lifetime; a principled basis for decay/recency policies in a long-lived wiki."
+    note: "Analytical model of how forgetting plus stochastic replay avoids capacity collapse over a lifetime; a principled basis for decay/recency policies in a long-lived memorome."
 
   - key: misra2018minimal
     type: article
@@ -282,7 +282,7 @@ papers:
     url: https://doi.org/10.1037/0033-295X.107.2.261
     area: memory-neuro-cogsci
     tags: [theory, autobiographical-memory, self]
-    note: "Self-Memory System: lifetime periods -> general events -> event-specific knowledge, retrieved under the control of the working self. The natural hierarchy for a donor wiki. Paywalled."
+    note: "Self-Memory System: lifetime periods -> general events -> event-specific knowledge, retrieved under the control of the working self. The natural hierarchy for a donor memorome. Paywalled."
 
   - key: bluck2005tale
     type: article
@@ -346,7 +346,7 @@ papers:
     file: memory-neuro-cogsci/2016-kumaran-complementary-learning-systems.pdf
     area: memory-neuro-cogsci
     tags: [theory, consolidation, hippocampus-neocortex]
-    note: "Fast hippocampal episodic store + slow neocortical semantic store, linked by replay. Kodama's raw transcripts -> memorizer -> wiki synthesis is a CLS architecture; HippoRAG cites this directly."
+    note: "Fast hippocampal episodic store + slow neocortical semantic store, linked by replay. Kodama's raw transcripts -> memorizer -> compiled memorome synthesis is a CLS architecture; HippoRAG cites this directly."
 
   - key: hassabis2017neuroscience
     type: article
@@ -579,7 +579,7 @@ papers:
     file: ai-memory/2025-rasmussen-zep.pdf
     area: ai-memory
     tags: [agent-memory, temporal-kg, bi-temporal]
-    note: "Bi-temporal edges (event time vs ingestion time) so facts can be invalidated without deletion. The right model for a wiki whose facts about a person change over a lifetime."
+    note: "Bi-temporal edges (event time vs ingestion time) so facts can be invalidated without deletion. The right model for a memorome whose facts about a person change over a lifetime."
 
   - key: chhikara2025mem0
     type: misc

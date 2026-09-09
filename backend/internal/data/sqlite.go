@@ -279,34 +279,34 @@ func scanTurnsSQLite(rows *sql.Rows) ([]Turn, error) {
 	return out, rows.Err()
 }
 
-// ---- WikiPageRepo -----------------------------------------------------------
+// ---- MemoromePageRepo -----------------------------------------------------------
 
-// WikiPageRepo implements WikiPageStore over SQLite.
-type WikiPageRepo struct{ d *DB }
+// MemoromePageRepo implements MemoromePageStore over SQLite.
+type MemoromePageRepo struct{ d *DB }
 
-// NewWikiPageRepo creates a WikiPageRepo backed by db.
-func NewWikiPageRepo(d *DB) *WikiPageRepo { return &WikiPageRepo{d: d} }
+// NewMemoromePageRepo creates a MemoromePageRepo backed by db.
+func NewMemoromePageRepo(d *DB) *MemoromePageRepo { return &MemoromePageRepo{d: d} }
 
 // DB returns the underlying DB for direct queries (used by pipeline workers).
-func (r *WikiPageRepo) DB() *DB { return r.d }
+func (r *MemoromePageRepo) DB() *DB { return r.d }
 
-func (r *WikiPageRepo) Upsert(
+func (r *MemoromePageRepo) Upsert(
 	ctx context.Context, presenceID, path, title, content string, mtime time.Time,
 ) (string, error) {
 	// Check for existing row so we can return the same ID on update.
 	var existingID string
 	err := r.d.QueryRow(ctx,
-		`SELECT id FROM wiki_pages WHERE presence_id = ? AND path = ?`,
+		`SELECT id FROM memorome_pages WHERE presence_id = ? AND path = ?`,
 		presenceID, path,
 	).Scan(&existingID)
 
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return "", fmt.Errorf("upsert wiki check: %w", err)
+		return "", fmt.Errorf("upsert memorome check: %w", err)
 	}
 
 	if existingID != "" {
 		_, err = r.d.Exec(ctx, `
-			UPDATE wiki_pages
+			UPDATE memorome_pages
 			SET title = ?, content = ?, file_mtime = ?, indexed_at = ?, embedding = NULL
 			WHERE id = ?`,
 			title, content, timeToUnix(mtime), timeToUnix(time.Now()), existingID,
@@ -316,36 +316,36 @@ func (r *WikiPageRepo) Upsert(
 
 	id := uuid.NewString()
 	_, err = r.d.Exec(ctx, `
-		INSERT INTO wiki_pages (id, presence_id, path, title, content, file_mtime, indexed_at)
+		INSERT INTO memorome_pages (id, presence_id, path, title, content, file_mtime, indexed_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		id, presenceID, path, title, content, timeToUnix(mtime), timeToUnix(time.Now()),
 	)
 	if err != nil {
-		return "", fmt.Errorf("upsert wiki page: %w", err)
+		return "", fmt.Errorf("upsert memorome page: %w", err)
 	}
 	return id, nil
 }
 
-func (r *WikiPageRepo) UpdateEmbedding(ctx context.Context, id string, vec []float32) error {
+func (r *MemoromePageRepo) UpdateEmbedding(ctx context.Context, id string, vec []float32) error {
 	_, err := r.d.Exec(ctx,
-		`UPDATE wiki_pages SET embedding = ? WHERE id = ? AND embedding IS NULL`,
+		`UPDATE memorome_pages SET embedding = ? WHERE id = ? AND embedding IS NULL`,
 		encodeVec(vec), id,
 	)
 	return err
 }
 
-func (r *WikiPageRepo) DeleteByPath(ctx context.Context, presenceID, path string) error {
+func (r *MemoromePageRepo) DeleteByPath(ctx context.Context, presenceID, path string) error {
 	_, err := r.d.Exec(ctx,
-		`DELETE FROM wiki_pages WHERE presence_id = ? AND path = ?`,
+		`DELETE FROM memorome_pages WHERE presence_id = ? AND path = ?`,
 		presenceID, path,
 	)
 	return err
 }
 
-func (r *WikiPageRepo) GetMtime(ctx context.Context, presenceID, path string) (time.Time, error) {
+func (r *MemoromePageRepo) GetMtime(ctx context.Context, presenceID, path string) (time.Time, error) {
 	var sec int64
 	err := r.d.QueryRow(ctx,
-		`SELECT file_mtime FROM wiki_pages WHERE presence_id = ? AND path = ?`,
+		`SELECT file_mtime FROM memorome_pages WHERE presence_id = ? AND path = ?`,
 		presenceID, path,
 	).Scan(&sec)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -360,10 +360,10 @@ func (r *WikiPageRepo) GetMtime(ctx context.Context, presenceID, path string) (t
 // Search performs hybrid BM25 + ANN with Reciprocal Rank Fusion.
 // BM25 leg uses FTS5; ANN leg loads embeddings and scores in Go (brute-force
 // cosine). Both legs are safe for corpora in the hundreds-to-low-thousands
-// range typical of a single user's wiki.
-func (r *WikiPageRepo) Search(
+// range typical of a single donor's memorome.
+func (r *MemoromePageRepo) Search(
 	ctx context.Context, presenceID, query string, queryVec []float32, k int,
-) ([]WikiHit, error) {
+) ([]MemoromeHit, error) {
 	rrfScores := make(map[string]float64)
 	excerpts := make(map[string]string)
 	titles := make(map[string]string)
@@ -378,11 +378,11 @@ func (r *WikiPageRepo) Search(
 			       SUBSTR(w.content, 1, 300) AS excerpt
 			FROM (
 			    SELECT rowid, rank
-			    FROM wiki_pages_fts
-			    WHERE wiki_pages_fts MATCH ?
+			    FROM memorome_pages_fts
+			    WHERE memorome_pages_fts MATCH ?
 			    LIMIT ?
 			) AS fts
-			JOIN wiki_pages w ON w.rowid = fts.rowid
+			JOIN memorome_pages w ON w.rowid = fts.rowid
 			WHERE w.presence_id = ?
 			ORDER BY fts.rank`,
 			query, k*2, presenceID,
@@ -407,7 +407,7 @@ func (r *WikiPageRepo) Search(
 	if len(queryVec) > 0 {
 		rows, err := r.d.Query(ctx, `
 			SELECT id, path, title, SUBSTR(content, 1, 300) AS excerpt, embedding
-			FROM wiki_pages
+			FROM memorome_pages
 			WHERE presence_id = ? AND embedding IS NOT NULL`,
 			presenceID,
 		)
@@ -457,9 +457,9 @@ func (r *WikiPageRepo) Search(
 		merged = merged[:k]
 	}
 
-	hits := make([]WikiHit, 0, len(merged))
+	hits := make([]MemoromeHit, 0, len(merged))
 	for _, m := range merged {
-		hits = append(hits, WikiHit{
+		hits = append(hits, MemoromeHit{
 			ID:         m.id,
 			PresenceID: presenceID,
 			Path:       paths[m.id],
@@ -471,35 +471,35 @@ func (r *WikiPageRepo) Search(
 	return hits, nil
 }
 
-func (r *WikiPageRepo) Get(ctx context.Context, presenceID, path string) (*WikiPage, error) {
-	var p WikiPage
+func (r *MemoromePageRepo) Get(ctx context.Context, presenceID, path string) (*MemoromePage, error) {
+	var p MemoromePage
 	var fileMtime, indexedAt int64
 	err := r.d.QueryRow(ctx, `
 		SELECT id, presence_id, path, COALESCE(title,''), content, file_mtime, indexed_at
-		FROM wiki_pages
+		FROM memorome_pages
 		WHERE presence_id = ? AND path = ?`,
 		presenceID, path,
 	).Scan(&p.ID, &p.PresenceID, &p.Path, &p.Title, &p.Content, &fileMtime, &indexedAt)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, fmt.Errorf("wiki page not found: %s", path)
+		return nil, fmt.Errorf("memorome page not found: %s", path)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("get wiki page: %w", err)
+		return nil, fmt.Errorf("get memorome page: %w", err)
 	}
 	p.FileMtime = unixToTime(fileMtime)
 	p.IndexedAt = unixToTime(indexedAt)
 	return &p, nil
 }
 
-func (r *WikiPageRepo) List(ctx context.Context, presenceID, folderPrefix string) ([]string, error) {
+func (r *MemoromePageRepo) List(ctx context.Context, presenceID, folderPrefix string) ([]string, error) {
 	rows, err := r.d.Query(ctx, `
-		SELECT path FROM wiki_pages
+		SELECT path FROM memorome_pages
 		WHERE presence_id = ? AND path LIKE ?
 		ORDER BY path`,
 		presenceID, folderPrefix+"%",
 	)
 	if err != nil {
-		return nil, fmt.Errorf("list wiki pages: %w", err)
+		return nil, fmt.Errorf("list memorome pages: %w", err)
 	}
 	defer rows.Close()
 	var out []string
@@ -513,15 +513,15 @@ func (r *WikiPageRepo) List(ctx context.Context, presenceID, folderPrefix string
 	return out, rows.Err()
 }
 
-// ---- WikiLogRepo ------------------------------------------------------------
+// ---- MemoromeLogRepo ------------------------------------------------------------
 
-// WikiLogRepo implements WikiLogStore over SQLite.
-type WikiLogRepo struct{ d *DB }
+// MemoromeLogRepo implements MemoromeLogStore over SQLite.
+type MemoromeLogRepo struct{ d *DB }
 
-// NewWikiLogRepo creates a WikiLogRepo backed by db.
-func NewWikiLogRepo(d *DB) *WikiLogRepo { return &WikiLogRepo{d: d} }
+// NewMemoromeLogRepo creates a MemoromeLogRepo backed by db.
+func NewMemoromeLogRepo(d *DB) *MemoromeLogRepo { return &MemoromeLogRepo{d: d} }
 
-func (r *WikiLogRepo) Append(
+func (r *MemoromeLogRepo) Append(
 	ctx context.Context, presenceID, sessionID, op, path, summary string,
 ) error {
 	var sessArg any
@@ -529,29 +529,29 @@ func (r *WikiLogRepo) Append(
 		sessArg = sessionID
 	}
 	_, err := r.d.Exec(ctx, `
-		INSERT INTO wiki_log (presence_id, session_id, op, path, summary)
+		INSERT INTO memorome_log (presence_id, session_id, op, path, summary)
 		VALUES (?, ?, ?, ?, ?)`,
 		presenceID, sessArg, op, path, summary,
 	)
 	return err
 }
 
-func (r *WikiLogRepo) Recent(ctx context.Context, presenceID string, k int) ([]WikiLogEntry, error) {
+func (r *MemoromeLogRepo) Recent(ctx context.Context, presenceID string, k int) ([]MemoromeLogEntry, error) {
 	rows, err := r.d.Query(ctx, `
 		SELECT id, presence_id, COALESCE(session_id,''), op, path, COALESCE(summary,''), occurred_at
-		FROM wiki_log
+		FROM memorome_log
 		WHERE presence_id = ?
 		ORDER BY occurred_at DESC
 		LIMIT ?`,
 		presenceID, k,
 	)
 	if err != nil {
-		return nil, fmt.Errorf("recent wiki log: %w", err)
+		return nil, fmt.Errorf("recent memorome log: %w", err)
 	}
 	defer rows.Close()
-	var out []WikiLogEntry
+	var out []MemoromeLogEntry
 	for rows.Next() {
-		var e WikiLogEntry
+		var e MemoromeLogEntry
 		var occurredAt int64
 		if err := rows.Scan(
 			&e.ID, &e.PresenceID, &e.SessionID, &e.Op, &e.Path, &e.Summary, &occurredAt,
@@ -793,8 +793,8 @@ func (r *PresenceRepo) PurgeEval(ctx context.Context, slug string) error {
 	// Order: children first, then presence.
 	stmts := []string{
 		`DELETE FROM conversations WHERE presence_id = ?`,
-		`DELETE FROM wiki_pages WHERE presence_id = ?`,
-		`DELETE FROM wiki_log WHERE presence_id = ?`,
+		`DELETE FROM memorome_pages WHERE presence_id = ?`,
+		`DELETE FROM memorome_log WHERE presence_id = ?`,
 		`DELETE FROM media WHERE presence_id = ?`,
 		`DELETE FROM session_turns WHERE session_id IN (SELECT id FROM sessions WHERE presence_id = ?)`,
 		`DELETE FROM sessions WHERE presence_id = ?`,
@@ -821,18 +821,18 @@ func (r *PresenceRepo) PurgeEval(ctx context.Context, slug string) error {
 // ---- FilesystemMediaStore ---------------------------------------------------
 
 // FilesystemMediaStore implements MediaStore using the local filesystem
-// (mounted /wikis volume) for file blobs and SQLite for metadata.
+// (mounted /memoromes volume) for file blobs and SQLite for metadata.
 //
-// Files are stored at: {wikiRoot}/{slug}/raw/media/{uuid}.{ext}
+// Files are stored at: {memoromeRoot}/{slug}/raw/media/{uuid}.{ext}
 // URI scheme: local://{absPath}
 type FilesystemMediaStore struct {
 	d        *DB
-	wikiRoot string
+	memoromeRoot string
 }
 
 // NewFilesystemMediaStore creates a MediaStore backed by the local filesystem.
-func NewFilesystemMediaStore(d *DB, wikiRoot string) *FilesystemMediaStore {
-	return &FilesystemMediaStore{d: d, wikiRoot: wikiRoot}
+func NewFilesystemMediaStore(d *DB, memoromeRoot string) *FilesystemMediaStore {
+	return &FilesystemMediaStore{d: d, memoromeRoot: memoromeRoot}
 }
 
 func (s *FilesystemMediaStore) Save(ctx context.Context, presenceID, filename, mimeType string, content []byte) (MediaItem, error) {
@@ -847,7 +847,7 @@ func (s *FilesystemMediaStore) Save(ctx context.Context, presenceID, filename, m
 	ext := filepath.Ext(filename)
 	mediaID := uuid.NewString()
 	relName := mediaID + ext
-	dir := filepath.Join(s.wikiRoot, slug, "raw", "media")
+	dir := filepath.Join(s.memoromeRoot, slug, "raw", "media")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return MediaItem{}, fmt.Errorf("mediastore: mkdir: %w", err)
 	}

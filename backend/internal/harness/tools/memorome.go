@@ -28,16 +28,16 @@ type SessionContext struct {
 	// onboarding tools (see onboarding.go) to attribute recorded facts and
 	// responses to the session that produced them.
 	SessionID string
-	// PresenceSlug is the donor profile slug (wiki folder name). Empty in
-	// tests that don't wire a real wiki.
+	// PresenceSlug is the donor profile slug (memorome folder name). Empty in
+	// tests that don't wire a real memorome.
 	PresenceSlug string
-	// WikiRoot is the wiki volume root used to persist persona-spec.md.
-	WikiRoot string
+	// MemoromeRoot is the memorome volume root used to persist persona-spec.md.
+	MemoromeRoot string
 	Embedder  interface {
 		EmbedText(ctx context.Context, text string) ([]float32, error)
 	}
 	Conversations data.ConversationStore
-	WikiPages     data.WikiPageStore
+	MemoromePages     data.MemoromePageStore
 
 	// Onboarding is nil for sessions/roles that don't drive the onboarding
 	// graph (only the donor/interviewer role does today). Tool handlers and
@@ -56,28 +56,28 @@ func FromContext(ctx context.Context) (SessionContext, bool) {
 	return sc, ok
 }
 
-// ---- wiki_search ------------------------------------------------------------
+// ---- memorome_search ------------------------------------------------------------
 
-type WikiSearchInput struct {
+type MemoromeSearchInput struct {
 	Query string `json:"query"`
 	K     int    `json:"k,omitempty"`
 }
 
-type WikiSearchOutput struct {
-	Results []WikiSearchResult `json:"results"`
+type MemoromeSearchOutput struct {
+	Results []MemoromeSearchResult `json:"results"`
 }
 
-type WikiSearchResult struct {
+type MemoromeSearchResult struct {
 	Path    string  `json:"path"`
 	Title   string  `json:"title"`
 	Excerpt string  `json:"excerpt"`
 	Score   float64 `json:"score"`
 }
 
-func WikiSearch(ctx adkagent.Context, input WikiSearchInput) (WikiSearchOutput, error) {
+func MemoromeSearch(ctx adkagent.Context, input MemoromeSearchInput) (MemoromeSearchOutput, error) {
 	sc, ok := FromContext(ctx)
 	if !ok {
-		return WikiSearchOutput{}, fmt.Errorf("wiki_search: no session context")
+		return MemoromeSearchOutput{}, fmt.Errorf("memorome_search: no session context")
 	}
 	if input.K == 0 {
 		input.K = 5
@@ -87,78 +87,78 @@ func WikiSearch(ctx adkagent.Context, input WikiSearchInput) (WikiSearchOutput, 
 	if sc.Embedder != nil {
 		v, err := sc.Embedder.EmbedText(ctx, input.Query)
 		if err != nil {
-			slog.Warn("wiki_search: embedding failed, using BM25 only", "err", err)
+			slog.Warn("memorome_search: embedding failed, using BM25 only", "err", err)
 		} else {
 			queryVec = v
 		}
 	}
 
-	hits, err := sc.WikiPages.Search(ctx, sc.PresenceID, input.Query, queryVec, input.K)
+	hits, err := sc.MemoromePages.Search(ctx, sc.PresenceID, input.Query, queryVec, input.K)
 	if err != nil {
-		return WikiSearchOutput{}, fmt.Errorf("wiki_search: %w", err)
+		return MemoromeSearchOutput{}, fmt.Errorf("memorome_search: %w", err)
 	}
 
-	out := WikiSearchOutput{Results: make([]WikiSearchResult, 0, len(hits))}
+	out := MemoromeSearchOutput{Results: make([]MemoromeSearchResult, 0, len(hits))}
 	for _, h := range hits {
-		out.Results = append(out.Results, WikiSearchResult{
+		out.Results = append(out.Results, MemoromeSearchResult{
 			Path:    h.Path,
 			Title:   h.Title,
 			Excerpt: h.Excerpt,
 			Score:   h.RRFScore,
 		})
 	}
-	slog.Debug("wiki_search", "query", input.Query, "results", len(out.Results))
+	slog.Debug("memorome_search", "query", input.Query, "results", len(out.Results))
 	return out, nil
 }
 
-// ---- wiki_read -------------------------------------------------------------
+// ---- memorome_read -------------------------------------------------------------
 
-type WikiReadInput struct {
+type MemoromeReadInput struct {
 	Path string `json:"path"`
 }
 
-type WikiReadOutput struct {
+type MemoromeReadOutput struct {
 	Path    string `json:"path"`
 	Title   string `json:"title"`
 	Content string `json:"content"`
 }
 
-func WikiRead(ctx adkagent.Context, input WikiReadInput) (WikiReadOutput, error) {
+func MemoromeRead(ctx adkagent.Context, input MemoromeReadInput) (MemoromeReadOutput, error) {
 	sc, ok := FromContext(ctx)
 	if !ok {
-		return WikiReadOutput{}, fmt.Errorf("wiki_read: no session context")
+		return MemoromeReadOutput{}, fmt.Errorf("memorome_read: no session context")
 	}
-	page, err := sc.WikiPages.Get(ctx, sc.PresenceID, input.Path)
+	page, err := sc.MemoromePages.Get(ctx, sc.PresenceID, input.Path)
 	if err != nil {
-		return WikiReadOutput{}, fmt.Errorf("wiki_read: %w", err)
+		return MemoromeReadOutput{}, fmt.Errorf("memorome_read: %w", err)
 	}
-	return WikiReadOutput{
+	return MemoromeReadOutput{
 		Path:    page.Path,
 		Title:   page.Title,
 		Content: page.Content,
 	}, nil
 }
 
-// ---- wiki_list -------------------------------------------------------------
+// ---- memorome_list -------------------------------------------------------------
 
-type WikiListInput struct {
+type MemoromeListInput struct {
 	Folder string `json:"folder"`
 }
 
-type WikiListOutput struct {
+type MemoromeListOutput struct {
 	Paths []string `json:"paths"`
 }
 
-func WikiList(ctx adkagent.Context, input WikiListInput) (WikiListOutput, error) {
+func MemoromeList(ctx adkagent.Context, input MemoromeListInput) (MemoromeListOutput, error) {
 	sc, ok := FromContext(ctx)
 	if !ok {
-		return WikiListOutput{}, fmt.Errorf("wiki_list: no session context")
+		return MemoromeListOutput{}, fmt.Errorf("memorome_list: no session context")
 	}
-	paths, err := sc.WikiPages.List(ctx, sc.PresenceID, input.Folder)
+	paths, err := sc.MemoromePages.List(ctx, sc.PresenceID, input.Folder)
 	if err != nil {
-		return WikiListOutput{}, fmt.Errorf("wiki_list: %w", err)
+		return MemoromeListOutput{}, fmt.Errorf("memorome_list: %w", err)
 	}
-	return WikiListOutput{Paths: paths}, nil
+	return MemoromeListOutput{Paths: paths}, nil
 }
 
 // ---- recall_listener -------------------------------------------------------
@@ -275,7 +275,7 @@ type AbstractionInput struct {
 
 // ---- JSON schema helpers ---------------------------------------------------
 
-func WikiSearchSchema() []byte {
+func MemoromeSearchSchema() []byte {
 	return mustJSON(map[string]any{
 		"type":     "object",
 		"required": []string{"query"},
@@ -286,22 +286,22 @@ func WikiSearchSchema() []byte {
 	})
 }
 
-func WikiReadSchema() []byte {
+func MemoromeReadSchema() []byte {
 	return mustJSON(map[string]any{
 		"type":     "object",
 		"required": []string{"path"},
 		"properties": map[string]any{
-			"path": map[string]any{"type": "string", "description": "Relative wiki path, e.g. wiki/entities/aino-karvonen.md"},
+			"path": map[string]any{"type": "string", "description": "Relative compiled-memorome path, e.g. compiled/entities/aino-karvonen.md"},
 		},
 	})
 }
 
-func WikiListSchema() []byte {
+func MemoromeListSchema() []byte {
 	return mustJSON(map[string]any{
 		"type":     "object",
 		"required": []string{"folder"},
 		"properties": map[string]any{
-			"folder": map[string]any{"type": "string", "description": "Folder prefix, e.g. wiki/entities/"},
+			"folder": map[string]any{"type": "string", "description": "Folder prefix, e.g. compiled/entities/"},
 		},
 	})
 }
@@ -348,18 +348,18 @@ func AbstainSchema() []byte {
 
 // ---- Maintainer write tools schemas ----------------------------------------
 
-func WikiWriteSchema() []byte {
+func MemoromeWriteSchema() []byte {
 	return mustJSON(map[string]any{
 		"type":     "object",
 		"required": []string{"path", "content"},
 		"properties": map[string]any{
-			"path":    map[string]any{"type": "string", "description": "Relative wiki path to create or overwrite"},
+			"path":    map[string]any{"type": "string", "description": "Relative compiled-memorome path to create or overwrite"},
 			"content": map[string]any{"type": "string"},
 		},
 	})
 }
 
-func WikiAppendSchema() []byte {
+func MemoromeAppendSchema() []byte {
 	return mustJSON(map[string]any{
 		"type":     "object",
 		"required": []string{"path", "content"},

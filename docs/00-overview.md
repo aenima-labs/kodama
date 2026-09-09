@@ -1,15 +1,15 @@
 # Kodama — Overview
 
 > **Status:** Active
-> **Last updated:** 2026-08-31
+> **Last updated:** 2026-09-09
 
 ---
 
 ## What this is
 
-Kodama is a voice-first companion that knows a person's stories and speaks about them to the people who come after. The `kodama` repo is a working voice loop with two Flutter apps, a Go harness on `adk-go` v2, a markdown wiki indexed in SQLite, and a Cloud Run deployment used by TestFlight builds.
+Kodama is a voice-first companion that knows a person's stories and speaks about them to the people who come after. The `kodama` repo is a working voice loop with two Flutter apps, a Go harness on `adk-go` v2, a markdown memorome indexed in SQLite, and a Cloud Run deployment used by TestFlight builds. Vocabulary: [`docs/13-glossary.md`](13-glossary.md).
 
-**Local success criterion:** a listener on macOS asks a question whose answer is in the Elias starter wiki and hears a grounded, cited reply. A donor on macOS is greeted from the onboarding graph, not a blank interviewer.
+**Local success criterion:** a listener on macOS asks a question whose answer is in the Elias starter memorome and hears a grounded, cited reply. A donor on macOS is greeted from the onboarding graph, not a blank interviewer.
 
 **Hosted success criterion:** the same loop against `api.kodama.house` with whatever presences exist on GCP dev (today created at runtime — e.g. Arnold — not the Elias git fixture unless someone bootstrapped him there).
 
@@ -66,8 +66,8 @@ cp config/secrets.example.yaml config/secrets.yaml
 # 3. Start everything
 uv run inv dev.up
 
-# 4. Bootstrap the Elias starter wiki
-uv run inv wiki.bootstrap --donor=donor-elias
+# 4. Bootstrap the Elias starter memorome
+uv run inv memorome.bootstrap --donor=donor-elias
 
 # 5. Launch apps
 uv run inv listener.run --device=macos
@@ -85,6 +85,7 @@ Do not run `corpus.seed` — it is a deprecated no-op. Do not run `mobile.run` �
 | [03-architecture.md](03-architecture.md) | Running architecture |
 | [04-stack.md](04-stack.md) | Concrete tool choices |
 | [06-mvp-scope.md](06-mvp-scope.md) | What works, what doesn't, smoke test |
+| [13-glossary.md](13-glossary.md) | Canonical terms (memorome, presence, donor, listener) |
 | [12-cognition.md](12-cognition.md) | Fast path / backthoughts / memorizer |
 | [11-worklog.md](11-worklog.md) | Active workstreams against the roadmap |
 | [10-gcp-setup.md](10-gcp-setup.md) | Cloud Run + Litestream |

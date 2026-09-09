@@ -1,7 +1,7 @@
-"""Wiki management tasks.
+"""Memorome management tasks.
 
-uv run inv wiki.bootstrap --donor=donor-elias   # initialise wiki volume for a donor
-uv run inv wiki.maintain --session=<uuid>        # trigger memorizer ingest for a session
+uv run inv memorome.bootstrap --donor=donor-elias   # initialise memorome volume for a donor
+uv run inv memorome.maintain --session=<uuid>        # trigger memorizer ingest for a session
 uv run inv queue.dlq                             # inspect dead-letter queues
 """
 
@@ -16,7 +16,7 @@ from tasks._utils import check_prerequisites, error, header, info, success
 
 COMPOSE_FILE = Path(__file__).parent.parent / "infra" / "docker-compose.yml"
 COMPOSE = f"docker compose -f {COMPOSE_FILE}"
-WIKI_STARTER = Path(__file__).parent.parent / "data" / "wiki-starter"
+MEMOROME_STARTER = Path(__file__).parent.parent / "data" / "memorome-starter"
 API_BASE = "http://127.0.0.1:8080"
 DONOR_TOKEN = "dev-donor-token"
 
@@ -24,22 +24,22 @@ DONOR_TOKEN = "dev-donor-token"
 @task(
     help={
         "donor": "Donor slug (e.g. donor-elias)",
-        "force": "Overwrite existing wiki (default: false)",
+        "force": "Overwrite existing memorome (default: false)",
     }
 )
 def bootstrap(c, donor="donor-elias", force=False):
-    """Initialise the wiki volume for a donor presence.
+    """Initialise the memorome volume for a donor presence.
 
-    Copies data/wiki-starter/<donor>/ into the Docker volume at /wikis/<donor>/,
+    Copies data/memorome-starter/<donor>/ into the Docker volume at /memoromes/<donor>/,
     ensures the presence row exists via the API, and restarts kodama so the
-    wiki indexer sweeps the new files.
+    memorome indexer sweeps the new files.
     """
     check_prerequisites(["docker"])
-    header(c, f"Bootstrapping wiki for {donor}...")
+    header(c, f"Bootstrapping memorome for {donor}...")
 
-    starter = WIKI_STARTER / donor
+    starter = MEMOROME_STARTER / donor
     if not starter.exists():
-        error(f"Starter wiki not found: {starter}")
+        error(f"Starter memorome not found: {starter}")
 
     _require_kodama(c)
 
@@ -47,61 +47,61 @@ def bootstrap(c, donor="donor-elias", force=False):
     header(c, "Ensuring presence row exists...")
     _ensure_presence(c, donor)
 
-    # Check if donor wiki already has starter content (heuristic: events dir).
+    # Check if donor memorome already has starter content (heuristic: events dir).
     result = c.run(
         f"{COMPOSE} exec -T kodama sh -c "
-        f"'test -d /wikis/{donor}/wiki/events && "
-        f"ls /wikis/{donor}/wiki/events/*.md >/dev/null 2>&1 && echo exists || echo missing'",
+        f"'test -d /memoromes/{donor}/compiled/events && "
+        f"ls /memoromes/{donor}/compiled/events/*.md >/dev/null 2>&1 && echo exists || echo missing'",
         hide=True,
         warn=True,
     )
     already_exists = result.ok and "exists" in (result.stdout or "")
 
     if already_exists and not force:
-        info(c, f"  Wiki for {donor} already has content. Use --force to overwrite.")
+        info(c, f"  Memorome for {donor} already has content. Use --force to overwrite.")
     else:
         if already_exists and force:
-            info(c, f"  Removing existing wiki for {donor}...")
+            info(c, f"  Removing existing memorome for {donor}...")
             c.run(
-                f"{COMPOSE} exec -T kodama rm -rf /wikis/{donor}",
+                f"{COMPOSE} exec -T kodama rm -rf /memoromes/{donor}",
                 hide=True,
             )
             c.run(
-                f"{COMPOSE} exec -T kodama mkdir -p /wikis/{donor}",
+                f"{COMPOSE} exec -T kodama mkdir -p /memoromes/{donor}",
                 hide=True,
             )
-        info(c, "  Copying starter wiki to volume...")
+        info(c, "  Copying starter memorome to volume...")
         c.run(
-            f"{COMPOSE} exec -T kodama mkdir -p /wikis/{donor}",
+            f"{COMPOSE} exec -T kodama mkdir -p /memoromes/{donor}",
             hide=True,
         )
         # docker compose cp uses the service name; trailing /. copies contents.
         c.run(
-            f"{COMPOSE} cp {starter}/. kodama:/wikis/{donor}/",
+            f"{COMPOSE} cp {starter}/. kodama:/memoromes/{donor}/",
             hide=True,
         )
 
     # docker cp does not reliably fire inotify; restart so indexer fullSweep runs.
-    header(c, "Restarting kodama to reindex wiki...")
+    header(c, "Restarting kodama to reindex memorome...")
     c.run(f"{COMPOSE} restart kodama", hide=True)
     info(c, "  Waiting for API...")
     _wait_api(c)
 
-    success(c, f"Wiki for {donor} is ready.")
+    success(c, f"Memorome for {donor} is ready.")
 
 
 @task(help={"session": "Session UUID to process"})
 def maintain(c, session):
     """Trigger memorizer ingest for a completed session.
 
-    Publishes a wiki.maintain.session message to NATS JetStream with MsgID
+    Publishes a memorome.maintain.session message to NATS JetStream with MsgID
     deduplication. The pipeline worker inside kodama picks it up.
     """
     check_prerequisites(["docker"])
     if not session:
         error("--session is required")
 
-    header(c, f"Publishing wiki.maintain.session for {session}...")
+    header(c, f"Publishing memorome.maintain.session for {session}...")
     _publish_via_python(c, session)
     success(c, f"Maintenance job queued for session {session}.")
 
@@ -116,7 +116,7 @@ def dlq(c):
         "  NATS is embedded in kodama — use nats CLI against localhost:4222 "
         "or inspect via JetStream tooling. Container `nats` was removed.",
     )
-    for subject in ["embeddings.dlq.>", "wiki.maintain.dlq.>"]:
+    for subject in ["embeddings.dlq.>", "memorome.maintain.dlq.>"]:
         info(c, f"\n  Subject: {subject}")
         c.run(
             f"nats sub --count=10 '{subject}'",
@@ -210,7 +210,7 @@ def _publish_via_python(c, session: str):
             nc = await nats.connect(cfg.nats.url)
             js = nc.jetstream()
             await js.publish(
-                "wiki.maintain.session",
+                "memorome.maintain.session",
                 f'{{"session_id":"{session}"}}'.encode(),
                 headers={"Nats-Msg-Id": f"session:{session}"},
             )

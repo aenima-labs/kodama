@@ -69,7 +69,7 @@ facts:
   - key: preferred_name
     type: string
     # profile: true marks crisp identity facts the engine persists immediately
-    # (working memory, display_name, wiki/voice/identity.md) rather than
+    # (working memory, display_name, compiled/voice/identity.md) rather than
     # waiting for the post-session memorizer. A later presence-level profile
     # can lift these keys without a second capture path.
     profile: true

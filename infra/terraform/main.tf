@@ -147,7 +147,7 @@ resource "google_artifact_registry_repository" "kodama" {
 # ---------------------------------------------------------------------------
 
 # App-data bucket: holds the Litestream SQLite replica (db/) and any
-# overflow media that doesn't fit in the wiki FUSE volume.
+# overflow media that doesn't fit in the memorome FUSE volume.
 resource "google_storage_bucket" "appdata" {
   name          = "${var.project_id}-appdata-${var.env}"
   location      = var.region
@@ -161,7 +161,7 @@ resource "google_storage_bucket" "appdata" {
   }
 }
 
-# Legacy media bucket (kept for backward compatibility; new uploads go to /wikis).
+# Legacy media bucket (kept for backward compatibility; new uploads go to /memoromes).
 resource "google_storage_bucket" "media" {
   name          = "${var.project_id}-media-${var.env}"
   location      = var.region
@@ -320,7 +320,7 @@ resource "google_project_iam_member" "run_secret_accessor" {
   member  = "serviceAccount:${google_service_account.cloud_run.email}"
 }
 
-# Allow Cloud Run SA to read+write to the app-data bucket (Litestream + wiki FUSE).
+# Allow Cloud Run SA to read+write to the app-data bucket (Litestream + memorome FUSE).
 resource "google_storage_bucket_iam_member" "run_appdata_rw" {
   bucket = google_storage_bucket.appdata.name
   role   = "roles/storage.objectAdmin"
@@ -573,14 +573,14 @@ resource "google_cloud_run_v2_service" "kodama" {
         value = "true"
       }
       env {
-        name  = "KODAMA_WIKI_ROOT"
-        value = "/wikis"
+        name  = "KODAMA_MEMOROME_ROOT"
+        value = "/memoromes"
       }
 
-      # GCS FUSE volume mount for the wiki/media filesystem.
+      # GCS FUSE volume mount for the memorome/media filesystem.
       volume_mounts {
-        name       = "wikis"
-        mount_path = "/wikis"
+        name       = "memoromes"
+        mount_path = "/memoromes"
       }
 
       resources {
@@ -614,9 +614,9 @@ resource "google_cloud_run_v2_service" "kodama" {
       }
     }
 
-    # GCS FUSE volume — wiki markdown + media files.
+    # GCS FUSE volume — memorome markdown + media files.
     volumes {
-      name = "wikis"
+      name = "memoromes"
       gcs {
         bucket    = google_storage_bucket.appdata.name
         read_only = false
@@ -742,7 +742,7 @@ output "livekit_url" {
 }
 
 output "appdata_bucket" {
-  description = "GCS bucket for SQLite Litestream replica + wiki FUSE volume"
+  description = "GCS bucket for SQLite Litestream replica + memorome FUSE volume"
   value       = google_storage_bucket.appdata.name
 }
 

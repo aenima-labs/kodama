@@ -1,17 +1,17 @@
 import 'package:aenima_brand/aenima_brand.dart';
 import 'package:flutter/material.dart';
 
-import '../../service/wiki_service.dart';
+import '../../service/memorome_service.dart';
 import 'media_browser_screen.dart';
-import 'wiki_browser_screen.dart';
+import 'memorome_browser_screen.dart';
 
 /// Entry point for the Knowledge Base: two large tappable tiles that each
 /// open a dedicated fullscreen surface (file browser or media browser),
 /// replacing the old cramped tabbed master-detail layout.
-class WikiHubScreen extends StatelessWidget {
-  final WikiService wikiService;
+class MemoromeHubScreen extends StatelessWidget {
+  final MemoromeService memoromeService;
 
-  const WikiHubScreen({super.key, required this.wikiService});
+  const MemoromeHubScreen({super.key, required this.memoromeService});
 
   @override
   Widget build(BuildContext context) {
@@ -28,10 +28,10 @@ class WikiHubScreen extends StatelessWidget {
             Expanded(
               child: _HubTile(
                 icon: Icons.folder_open,
-                title: 'Wiki',
-                subtitle: 'Browse the profile\u2019s wiki pages and raw transcripts',
+                title: 'Compiled',
+                subtitle: 'Browse compiled pages and raw transcripts',
                 onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                  builder: (_) => WikiBrowserScreen(wikiService: wikiService),
+                  builder: (_) => MemoromeBrowserScreen(memoromeService: memoromeService),
                 )),
               ),
             ),
@@ -42,7 +42,7 @@ class WikiHubScreen extends StatelessWidget {
                 title: 'Media',
                 subtitle: 'View and upload photos and files',
                 onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                  builder: (_) => MediaBrowserScreen(wikiService: wikiService),
+                  builder: (_) => MediaBrowserScreen(memoromeService: memoromeService),
                 )),
               ),
             ),

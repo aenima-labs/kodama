@@ -20,13 +20,13 @@ Concrete tool choices. Every choice is made replaceable behind an interface.
 | STT (local) | audio sidecar — `faster-whisper` (base.en) | `SttClient` |
 | TTS (local) | audio sidecar — Piper (default) or Higgs Audio v2 (`TTS_ENGINE=higgs`) | `TtsClient` |
 | Embeddings | Ollama `/api/embed` (`nomic-embed-text`) | `Embedder` |
-| Vector + FTS | SQLite FTS5 + embedding BLOB, hybrid RRF in `WikiPages.Search` | `WikiPageStore` |
-| Object / wiki store | Filesystem (local); GCS FUSE + Litestream (cloud) | `MediaStore` |
+| Vector + FTS | SQLite FTS5 + embedding BLOB, hybrid RRF in `MemoromePages.Search` | `MemoromePageStore` |
+| Object / memorome store | Filesystem (local); GCS FUSE + Litestream (cloud) | `MediaStore` |
 | Job queue | NATS JetStream — embedded in `kodama` binary | `Queue` |
 | Relational | SQLite (same file as FTS/embeddings) | `ConversationStore` etc. |
 | Task runner | pyinvoke + uv | — |
 | Configuration | YAML (`config/`) + Viper (Go) + OmegaConf (Python) | — |
-| Internal documents | YAML (wiki frontmatter, WM snapshots, thought records) | — |
+| Internal documents | YAML (compiled-page frontmatter, WM snapshots, thought records) | — |
 
 There is no Postgres, no ParadeDB, no pgvector, no pg_search, and no MinIO in the running stack.
 
@@ -42,7 +42,7 @@ Three services:
 | `audio` | `infra/audio/Dockerfile` | `9001` | Merged Whisper STT + Piper/Higgs TTS sidecar |
 | `kodama` | `backend/Dockerfile` | `8080` | Single Go binary (all subsystems + embedded NATS + SQLite) |
 
-SQLite lives in the `kodama_data` volume (`/data/kodama.db`). Wiki markdown lives in the wiki volume (`/wikis`). Ollama runs on the Mac host.
+SQLite lives in the `kodama_data` volume (`/data/kodama.db`). Memorome markdown lives in the memorome volume (`/memoromes`). Ollama runs on the Mac host.
 
 ```bash
 # Build
@@ -108,19 +108,19 @@ ollama:
 
 One SQLite file. Schema in `backend/internal/data/schema.sql`, applied on open.
 
-Hybrid retrieval (wiki search and `recall_listener`):
+Hybrid retrieval (`memorome_search` and `recall_listener`):
 
 1. **Dense:** cosine similarity over the `embedding BLOB` column (brute-force over the presence's pages; populated asynchronously by the embed worker).
 2. **FTS5:** keyword search on page title + content (external-content virtual table).
 3. **Reciprocal Rank Fusion:** `1/(rank + 60)` fused score.
 
-Markdown remains the canonical wiki; the indexer (`backend/internal/wiki/indexer.go`) keeps `wiki_pages.content` in sync via fsnotify.
+Markdown remains the canonical compiled memorome; the indexer (`backend/internal/memorome/indexer.go`) keeps `memorome_pages.content` in sync via fsnotify.
 
 ---
 
 ## Serialization
 
-Kodama-owned documents are YAML: `config/*.yaml`, wiki frontmatter, the working-memory snapshot injected each turn, and (when W-003 lands) thought-record bodies. See [`docs/12-cognition.md`](12-cognition.md) §7.
+Kodama-owned documents are YAML: `config/*.yaml`, compiled-page frontmatter, the working-memory snapshot injected each turn, and (when W-003 lands) thought-record bodies. See [`docs/12-cognition.md`](12-cognition.md) §7.
 
 JSON is reserved for foreign contracts: HTTP REST, LiveKit data-channel events, third-party model APIs, and LLM tool JSON Schema.
 
@@ -152,5 +152,5 @@ Env-var override: `KODAMA__OLLAMA__MODEL=qwen2.5:7b` (local) or Cloud Run `KODAM
 | TTS | audio sidecar Piper / Higgs | ElevenLabs | `TtsClient` |
 | Queue | Embedded NATS JetStream | Same, in-process on Cloud Run | `nats.embed: true` |
 | DB | Local SQLite volume | SQLite on Cloud Run ephemeral disk, Litestream → GCS | `config/gcp.yaml` `database.path` |
-| Wiki | Docker volume `/wikis` | GCS FUSE mount `/wikis` | `KODAMA_WIKI_ROOT` |
+| Memorome | Docker volume `/memoromes` | GCS FUSE mount `/memoromes` | `KODAMA_MEMOROME_ROOT` |
 | Deployment | docker-compose (3 services) | Cloud Run + Terraform | [`docs/10-gcp-setup.md`](10-gcp-setup.md) |

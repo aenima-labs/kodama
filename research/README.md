@@ -31,7 +31,7 @@ prior decade of work on human episodic memory and continual learning.
 
 | Person | Role | Field | Why it matters for Kodama |
 |---|---|---|---|
-| **Gabriel Kreiman** | Founder | Computational neuroscience of vision and memory; human single-neuron recordings (MTL); neuro-inspired ML. Director of the Brains, Minds & Machines summer school. | Author on almost every paper in the `engramme` area. His lab's boundary-cell, order-cell and consolidation work is the neuroscience Kodama's event/wiki model should cite. |
+| **Gabriel Kreiman** | Founder | Computational neuroscience of vision and memory; human single-neuron recordings (MTL); neuro-inspired ML. Director of the Brains, Minds & Machines summer school. | Author on almost every paper in the `engramme` area. His lab's boundary-cell, order-cell and consolidation work is the neuroscience Kodama's event/compiled-memorome model should cite. |
 | **Spandan Madan** | Co-founder | Out-of-distribution generalization in brains and networks (Harvard PhD 2025, advisors Pfister & Kreiman). | Frames memory as a generalization problem rather than retrieval; co-author of the Turing-test evaluation methodology. |
 | **Will Xiao** | Lead author, position paper | Systems neuroscience (Harvard, Livingstone/Kreiman); memory and vision. | First author of *Memory is Not Search*, the clearest statement of what "proactive recall" has to mean computationally. |
 | **Sanket Deshpande, Guha Mahesh** | Engramme researchers | ML systems / memory benchmarks. | Co-authors of the position paper; the benchmark-saturation analysis is theirs. |
@@ -71,8 +71,8 @@ Read in this order:
 
 1. **Tulving 2002** — episodic vs semantic memory, autonoetic consciousness. Our vocabulary.
 2. **Conway & Pleydell-Pearce 2000** — the Self-Memory System: lifetime periods → general
-   events → event-specific knowledge, retrieved under a "working self". This is a wiki
-   hierarchy waiting to be adopted.
+   events → event-specific knowledge, retrieved under a "working self". This is a
+   compiled-memorome hierarchy waiting to be adopted.
 3. **Zacks et al. 2007** — Event Segmentation Theory. Prediction error chunks continuous
    experience into events; **Zheng et al. 2022** shows the neurons doing it; **Fountas et al.
    2025** (EM-LLM) implements it for token streams. One idea, three levels.
@@ -80,7 +80,7 @@ Read in this order:
    seven systematic ways. Grounds why a presence must say "I remember you telling me…" not
    "this happened", and why the interviewer should not lead.
 5. **Kumaran, Hassabis & McClelland 2016** — Complementary Learning Systems. Fast episodic
-   store + slow semantic store + replay. Kodama's raw transcripts → memorizer → wiki *is* a CLS
+   store + slow semantic store + replay. Kodama's raw transcripts → memorizer → compiled memorome *is* a CLS
    architecture; say so in the paper.
 6. **Bluck et al. 2005; Alea & Bluck 2003; Hirst & Echterhoff 2012** — autobiographical memory
    has *self*, *social* and *directive* functions, and conversations reshape memories.

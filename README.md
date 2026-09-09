@@ -2,7 +2,7 @@
 
 Monorepo for the Kodama prototype — a voice-first companion that knows a person's stories and speaks about them to the people who come after.
 
-**Goal:** voice-in / voice-out conversation between the Flutter apps and a backend — locally via docker-compose, or hosted on Cloud Run (`api.kodama.house`). The only git-shipped donor wiki is Elias (`data/wiki-starter/donor-elias/`). NFC and real auth are still deferred.
+**Goal:** voice-in / voice-out conversation between the Flutter apps and a backend — locally via docker-compose, or hosted on Cloud Run (`api.kodama.house`). The only git-shipped donor memorome is Elias (`data/memorome-starter/donor-elias/`). NFC and real auth are still deferred. Vocabulary: [`docs/13-glossary.md`](docs/13-glossary.md).
 
 ## Quick start
 
@@ -19,8 +19,8 @@ cp config/secrets.example.yaml config/secrets.yaml
 # 3. Start the backend stack + run migrations
 uv run inv dev.up
 
-# 4. Bootstrap the donor wiki (replaces the old corpus.seed step)
-uv run inv wiki.bootstrap --donor=donor-elias
+# 4. Bootstrap the donor memorome (replaces the old corpus.seed step)
+uv run inv memorome.bootstrap --donor=donor-elias
 
 # 5. Launch the listener app (macOS desktop)
 uv run inv listener.run --device=macos
@@ -31,7 +31,7 @@ uv run inv donor.run --device=macos  # macOS target
 ```
 
 The **donor app** (`apps/donor/`) connects as an interviewer — Kodama asks for your name and where you live.
-The **listener app** (`apps/listener/`) connects as a friend — Kodama recalls what you shared and grounds claims about Elias in the wiki.
+The **listener app** (`apps/listener/`) connects as a friend — Kodama recalls what you shared and grounds claims about Elias in the memorome.
 
 Q&A and KDL eval packs live in the sibling [gears](https://github.com/chernov-consulting/gears) repo (Kodama still exposes `kind=eval` trials and `GET /v1/sessions/{id}`).
 
@@ -44,8 +44,8 @@ Q&A and KDL eval packs live in the sibling [gears](https://github.com/chernov-co
 | `listener.*` | Flutter listener app — run, analyze, test, config-gen |
 | `donor.*` | Flutter donor app — run, analyze, test, config-gen |
 | `infra.*` | Low-level docker compose controls |
-| `corpus.*` | Deprecated. Use `wiki.bootstrap` / `dev.reset`. |
-| `wiki.*` | Bootstrap donor wiki, trigger memorizer ingest |
+| `corpus.*` | Deprecated. Use `memorome.bootstrap` / `dev.reset`. |
+| `memorome.*` | Bootstrap donor memorome, trigger memorizer ingest |
 | `llm.*` | Pull models, list, benchmark |
 
 Run `uv run inv --list` for a full list.
@@ -67,6 +67,7 @@ tasks/            Pyinvoke task modules
 
 | Doc | Purpose |
 |-----|---------|
+| [docs/13-glossary.md](docs/13-glossary.md) | Canonical terms (memorome, presence, donor, listener) |
 | [docs/00-overview.md](docs/00-overview.md) | What this prototype does |
 | [docs/01-references.md](docs/01-references.md) | Prior art we lean on |
 | [docs/03-architecture.md](docs/03-architecture.md) | Local stack architecture |

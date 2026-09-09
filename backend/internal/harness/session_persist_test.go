@@ -53,12 +53,12 @@ func TestPersistTurn_WritesOutcomeJSON(t *testing.T) {
 	vs := NewVoiceSession("sess-1", "p1", "l1", "listener", VoiceSessionDeps{Sessions: store})
 	out := TurnOutcome{
 		Reply:         "He worked on the railways.",
-		CitePaths:     []string{"wiki/events/railway-career.md"},
+		CitePaths:     []string{"compiled/events/railway-career.md"},
 		Abstained:     false,
 		Searched:      true,
 		SearchQueries: []string{"Elias railway"},
-		ReadPaths:     []string{"wiki/events/railway-career.md"},
-		ToolCalls:     []ToolCallRecord{{Name: "wiki_search", Args: map[string]any{"query": "Elias railway"}}},
+		ReadPaths:     []string{"compiled/events/railway-career.md"},
+		ToolCalls:     []ToolCallRecord{{Name: "memorome_search", Args: map[string]any{"query": "Elias railway"}}},
 	}
 	if err := vs.persistTurn(context.Background(), "turn-1", "Where did Elias work?", out, ""); err != nil {
 		t.Fatalf("persistTurn: %v", err)
@@ -81,7 +81,7 @@ func TestPersistTurn_WritesOutcomeJSON(t *testing.T) {
 		t.Fatalf("error = %v, want empty", blob["error"])
 	}
 	cites, _ := blob["cite_paths"].([]any)
-	if len(cites) != 1 || cites[0] != "wiki/events/railway-career.md" {
+	if len(cites) != 1 || cites[0] != "compiled/events/railway-career.md" {
 		t.Fatalf("cite_paths = %v", blob["cite_paths"])
 	}
 }

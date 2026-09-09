@@ -13,19 +13,19 @@ import (
 
 // IdentityHooks are the same-turn consumers of profile:true facts. The
 // engine is the source of truth (onboarding_facts); these hooks render
-// that store into the presence row and a mechanical wiki page so the
-// next voice turn and wiki_search see the name without waiting for the
+// that store into the presence row and a mechanical compiled page so the
+// next voice turn and memorome_search see the name without waiting for the
 // memorizer. All fields are optional — tests leave this zero.
 type IdentityHooks struct {
-	WikiRoot          string
+	MemoromeRoot          string
 	ResolveSlug       func(ctx context.Context, presenceID string) (string, error)
 	UpdateDisplayName func(ctx context.Context, presenceID, name string) error
 }
 
 // refreshIdentity pushes profile facts to display_name and
-// wiki/voice/identity.md. Failures are logged, never returned — the fact
+// compiled/voice/identity.md. Failures are logged, never returned — the fact
 // row itself is the source of truth and must not roll back because a
-// wiki write failed (matching RefreshPersonaSpec's warn-and-continue).
+// compiled page write failed (matching RefreshPersonaSpec's warn-and-continue).
 func (e *Engine) refreshIdentity(ctx context.Context, presenceID, changedKey string) {
 	fact, ok := e.def.Facts[changedKey]
 	if !ok || !fact.Profile {
@@ -41,7 +41,7 @@ func (e *Engine) refreshIdentity(ctx context.Context, presenceID, changedKey str
 			slog.Warn("identity refresh: display name", "presence_id", presenceID, "err", err)
 		}
 	}
-	if e.identity.WikiRoot == "" || e.identity.ResolveSlug == nil {
+	if e.identity.MemoromeRoot == "" || e.identity.ResolveSlug == nil {
 		return
 	}
 	slug, err := e.identity.ResolveSlug(ctx, presenceID)
@@ -51,19 +51,19 @@ func (e *Engine) refreshIdentity(ctx context.Context, presenceID, changedKey str
 		}
 		return
 	}
-	if err := WriteIdentityFile(e.identity.WikiRoot, slug, e.def.ProfileFacts(facts)); err != nil {
+	if err := WriteIdentityFile(e.identity.MemoromeRoot, slug, e.def.ProfileFacts(facts)); err != nil {
 		slog.Warn("identity refresh: write identity.md", "presence_id", presenceID, "err", err)
 	}
 }
 
-// WriteIdentityFile writes wiki/voice/identity.md under the presence wiki
+// WriteIdentityFile writes compiled/voice/identity.md under the presence memorome
 // root. The fsnotify indexer picks up the new/changed file. Empty profile
 // maps are a no-op (nothing to persist yet).
-func WriteIdentityFile(wikiRoot, slug string, profile Facts) error {
-	if wikiRoot == "" || slug == "" || len(profile) == 0 {
+func WriteIdentityFile(memoromeRoot, slug string, profile Facts) error {
+	if memoromeRoot == "" || slug == "" || len(profile) == 0 {
 		return nil
 	}
-	dir := filepath.Join(wikiRoot, slug, "wiki", "voice")
+	dir := filepath.Join(memoromeRoot, slug, "compiled", "voice")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("onboarding: mkdir identity: %w", err)
 	}
@@ -75,7 +75,7 @@ func WriteIdentityFile(wikiRoot, slug string, profile Facts) error {
 	return nil
 }
 
-// RenderIdentityMD renders the typed identity list as wiki/voice/identity.md.
+// RenderIdentityMD renders the typed identity list as compiled/voice/identity.md.
 // The memorizer must not overwrite the typed fields (see SCHEMA.md).
 func RenderIdentityMD(profile Facts) string {
 	today := time.Now().Format("2006-01-02")

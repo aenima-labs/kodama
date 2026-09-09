@@ -3,7 +3,7 @@ title: Life Overview — Elias Karvonen
 tags: [synthesis, overview]
 status: verified
 sources: []
-refs: [wiki/entities/aino-karvonen.md, wiki/events/railway-career.md, wiki/themes/honesty.md]
+refs: [compiled/entities/aino-karvonen.md, compiled/events/railway-career.md, compiled/themes/honesty.md]
 updated: 2025-01-01
 ---
 

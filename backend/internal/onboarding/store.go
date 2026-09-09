@@ -39,7 +39,7 @@ type StackStore interface {
 }
 
 // FactStore persists onboarding_facts as an append-only log (matching the
-// wiki_log/conversations convention elsewhere in this codebase) — GetFacts
+// memorome_log/conversations convention elsewhere in this codebase) — GetFacts
 // resolves "current value" as the most recently recorded row per key, but
 // the history is never overwritten, so a full audit of what was recorded
 // when and from what source (voice vs. form) is always available.

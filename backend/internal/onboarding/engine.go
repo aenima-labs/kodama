@@ -37,7 +37,7 @@ func NewEngine(def *Definition, state StateStore, stack StackStore, facts FactSt
 }
 
 // SetIdentityHooks attaches the optional same-turn consumers of profile
-// facts (display_name + wiki/voice/identity.md). Nil-safe — tests that
+// facts (display_name + compiled/voice/identity.md). Nil-safe — tests that
 // don't care about identity leave this unset.
 func (e *Engine) SetIdentityHooks(h IdentityHooks) { e.identity = h }
 

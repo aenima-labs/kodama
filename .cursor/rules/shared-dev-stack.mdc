@@ -7,7 +7,7 @@ alwaysApply: true
 
 [infra/docker-compose.yml](../../infra/docker-compose.yml) pins `name: kodama` with
 fixed host ports (7880, 7881, 8080, 9001) and named volumes (`kodama_data`,
-`kodama_wikis`, `kodama_nats`). Every worktree on this machine resolves to the **same**
+`kodama_memoromes`, `kodama_nats`). Every worktree on this machine resolves to the **same**
 compose project, containers, and data — there is only one dev stack, no matter how
 many agents or worktrees are active.
 
@@ -21,7 +21,7 @@ many agents or worktrees are active.
 
 - `uv run inv dev.down` or `uv run inv dev.reset` against a stack you do not own.
   `dev.reset` runs `compose down -v`, which destroys the shared SQLite DB, NATS
-  JetStream store, and wiki volumes for every worktree, not just yours. Use `--force`
+  JetStream store, and memorome volumes for every worktree, not just yours. Use `--force`
   only with explicit user confirmation.
 - Starting a second host mDNS beacon (`dev.beacon` / the one `dev.up` starts
   automatically) — only one can own `_kodama._tcp` advertisement per machine.

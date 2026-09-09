@@ -37,7 +37,7 @@ func TestTurnRecorder_UncitedTextIsStoredNotSpoken(t *testing.T) {
 func TestTurnRecorder_CiteThenTextIsSpoken(t *testing.T) {
 	t.Parallel()
 	rec := harness.NewTurnRecorder(true, nil)
-	rec.RecordToolCall("cite", "c1", map[string]any{"path": "wiki/events/summer-cottage.md"})
+	rec.RecordToolCall("cite", "c1", map[string]any{"path": "compiled/events/summer-cottage.md"})
 	rec.RecordText("Elias spent every summer from 1980 at the cottage.")
 	out := rec.Outcome()
 
@@ -48,7 +48,7 @@ func TestTurnRecorder_CiteThenTextIsSpoken(t *testing.T) {
 	if len(out.Segments) != 1 || out.Segments[0].Channel != "persona" || out.Segments[0].Text != want {
 		t.Fatalf("segments = %+v", out.Segments)
 	}
-	if len(out.CitePaths) != 1 || out.CitePaths[0] != "wiki/events/summer-cottage.md" {
+	if len(out.CitePaths) != 1 || out.CitePaths[0] != "compiled/events/summer-cottage.md" {
 		t.Fatalf("cite_paths = %v", out.CitePaths)
 	}
 	var text *harness.LoopEvent
@@ -69,11 +69,11 @@ func TestTurnRecorder_CiteThenTextIsSpoken(t *testing.T) {
 func TestTurnRecorder_StreamedSearchCallAndResult(t *testing.T) {
 	t.Parallel()
 	rec := harness.NewTurnRecorder(true, nil)
-	rec.RecordToolCall("wiki_search", "c1", map[string]any{})
-	rec.RecordToolCall("wiki_search", "c1", map[string]any{"query": "Elias summers"})
-	rec.RecordToolResult("wiki_search", "c1", map[string]any{
+	rec.RecordToolCall("memorome_search", "c1", map[string]any{})
+	rec.RecordToolCall("memorome_search", "c1", map[string]any{"query": "Elias summers"})
+	rec.RecordToolResult("memorome_search", "c1", map[string]any{
 		"results": []any{
-			map[string]any{"path": "wiki/events/summer-cottage.md", "score": 0.9},
+			map[string]any{"path": "compiled/events/summer-cottage.md", "score": 0.9},
 		},
 	})
 	out := rec.Outcome()
@@ -87,7 +87,7 @@ func TestTurnRecorder_StreamedSearchCallAndResult(t *testing.T) {
 	if len(out.ToolCalls) != 2 {
 		t.Fatalf("tool_calls = %+v, want both streamed snapshots", out.ToolCalls)
 	}
-	if out.ToolCalls[0].Name != "wiki_search" || len(out.ToolCalls[0].Args) != 0 {
+	if out.ToolCalls[0].Name != "memorome_search" || len(out.ToolCalls[0].Args) != 0 {
 		t.Fatalf("first call = %+v", out.ToolCalls[0])
 	}
 	if out.ToolCalls[1].Args["query"] != "Elias summers" {
@@ -103,7 +103,7 @@ func TestTurnRecorder_StreamedSearchCallAndResult(t *testing.T) {
 	if out.Events[1].Type != "tool.call" || out.Events[1].Args["query"] != "Elias summers" {
 		t.Fatalf("event 1 = %+v", out.Events[1])
 	}
-	if out.Events[2].Type != "tool.result" || out.Events[2].Name != "wiki_search" || out.Events[2].CallID != "c1" {
+	if out.Events[2].Type != "tool.result" || out.Events[2].Name != "memorome_search" || out.Events[2].CallID != "c1" {
 		t.Fatalf("event 2 = %+v", out.Events[2])
 	}
 	results, ok := out.Events[2].Result["results"].([]any)

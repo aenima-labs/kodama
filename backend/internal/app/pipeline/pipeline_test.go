@@ -13,7 +13,7 @@ import (
 // TestWriteTranscript_DonorSessionWritesRawTranscript verifies that a donor
 // (interview) session's turns are written to the immutable raw transcript
 // file, with the donor's role/mode preserved — this is the fix for donor
-// conversations never appearing under raw/transcripts/ in the profile wiki
+// conversations never appearing under raw/transcripts/ in the presence memorome
 // (previously only listener sessions triggered a maintain job at all).
 func TestWriteTranscript_DonorSessionWritesRawTranscript(t *testing.T) {
 	t.Parallel()

@@ -36,7 +36,7 @@ CREATE TABLE IF NOT EXISTS presences (
 
 -- ---- Sessions (written by api.go on POST /v1/sessions) --------------------
 -- maintained_at is set once memorizer ingest has folded this session's turns
--- into the wiki — either via the fast, session-end NATS trigger or the
+-- into the compiled memorome — either via the fast, session-end NATS trigger or the
 -- periodic scanner (see pipeline.go). NULL means "not yet ingested". New
 -- columns added after the initial release are migrated in by migrateAddColumns
 -- in db.go, since SQLite has no `ADD COLUMN IF NOT EXISTS`.
@@ -117,7 +117,7 @@ CREATE TRIGGER IF NOT EXISTS conversations_au AFTER UPDATE ON conversations BEGI
 END;
 
 -- ---- Wiki pages ------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS wiki_pages (
+CREATE TABLE IF NOT EXISTS memorome_pages (
     id          TEXT    NOT NULL PRIMARY KEY,
     presence_id TEXT    NOT NULL,
     path        TEXT    NOT NULL,
@@ -128,35 +128,35 @@ CREATE TABLE IF NOT EXISTS wiki_pages (
     indexed_at  INTEGER NOT NULL DEFAULT (unixepoch('now')),
     UNIQUE (presence_id, path)
 );
-CREATE INDEX IF NOT EXISTS idx_wiki_pages_presence
-    ON wiki_pages (presence_id);
-CREATE INDEX IF NOT EXISTS idx_wiki_pages_embed
-    ON wiki_pages (presence_id) WHERE embedding IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_memorome_pages_presence
+    ON memorome_pages (presence_id);
+CREATE INDEX IF NOT EXISTS idx_memorome_pages_embed
+    ON memorome_pages (presence_id) WHERE embedding IS NOT NULL;
 
--- FTS5 virtual table for wiki_pages (title + content indexed together).
-CREATE VIRTUAL TABLE IF NOT EXISTS wiki_pages_fts USING fts5(
+-- FTS5 virtual table for memorome_pages (title + content indexed together).
+CREATE VIRTUAL TABLE IF NOT EXISTS memorome_pages_fts USING fts5(
     title,
     content,
-    content=wiki_pages,
+    content=memorome_pages,
     content_rowid=rowid
 );
-CREATE TRIGGER IF NOT EXISTS wiki_pages_ai AFTER INSERT ON wiki_pages BEGIN
-    INSERT INTO wiki_pages_fts(rowid, title, content)
+CREATE TRIGGER IF NOT EXISTS memorome_pages_ai AFTER INSERT ON memorome_pages BEGIN
+    INSERT INTO memorome_pages_fts(rowid, title, content)
         VALUES (new.rowid, new.title, new.content);
 END;
-CREATE TRIGGER IF NOT EXISTS wiki_pages_ad AFTER DELETE ON wiki_pages BEGIN
-    INSERT INTO wiki_pages_fts(wiki_pages_fts, rowid, title, content)
+CREATE TRIGGER IF NOT EXISTS memorome_pages_ad AFTER DELETE ON memorome_pages BEGIN
+    INSERT INTO memorome_pages_fts(memorome_pages_fts, rowid, title, content)
         VALUES ('delete', old.rowid, old.title, old.content);
 END;
-CREATE TRIGGER IF NOT EXISTS wiki_pages_au AFTER UPDATE ON wiki_pages BEGIN
-    INSERT INTO wiki_pages_fts(wiki_pages_fts, rowid, title, content)
+CREATE TRIGGER IF NOT EXISTS memorome_pages_au AFTER UPDATE ON memorome_pages BEGIN
+    INSERT INTO memorome_pages_fts(memorome_pages_fts, rowid, title, content)
         VALUES ('delete', old.rowid, old.title, old.content);
-    INSERT INTO wiki_pages_fts(rowid, title, content)
+    INSERT INTO memorome_pages_fts(rowid, title, content)
         VALUES (new.rowid, new.title, new.content);
 END;
 
 -- ---- Wiki log (append-only) ------------------------------------------------
-CREATE TABLE IF NOT EXISTS wiki_log (
+CREATE TABLE IF NOT EXISTS memorome_log (
     id          INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
     presence_id TEXT    NOT NULL,
     session_id  TEXT,
@@ -165,8 +165,8 @@ CREATE TABLE IF NOT EXISTS wiki_log (
     summary     TEXT,
     occurred_at INTEGER NOT NULL DEFAULT (unixepoch('now'))
 );
-CREATE INDEX IF NOT EXISTS idx_wiki_log_presence
-    ON wiki_log (presence_id, occurred_at DESC);
+CREATE INDEX IF NOT EXISTS idx_memorome_log_presence
+    ON memorome_log (presence_id, occurred_at DESC);
 
 -- ---- Onboarding graph state --------------------------------------------------
 -- See backend/internal/onboarding (the graph engine) and kodama/onboarding/

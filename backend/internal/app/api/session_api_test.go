@@ -251,7 +251,7 @@ func TestGetSession_TurnsContract(t *testing.T) {
 		t.Fatalf("Create: %v", err)
 	}
 
-	emptyOutcome := `{"reply":"","cite_paths":[],"abstained":false,"searched":true,"search_queries":["Elias railway"],"read_paths":["wiki/events/railway-career.md"],"tool_calls":[{"name":"wiki_search","args":{"query":"Elias railway"}}],"error":""}`
+	emptyOutcome := `{"reply":"","cite_paths":[],"abstained":false,"searched":true,"search_queries":["Elias railway"],"read_paths":["compiled/events/railway-career.md"],"tool_calls":[{"name":"memorome_search","args":{"query":"Elias railway"}}],"error":""}`
 	if err := sessions.AppendTurn(ctx, "sess-turns", "turn-empty", "Where did Elias work?", emptyOutcome); err != nil {
 		t.Fatalf("AppendTurn empty: %v", err)
 	}
@@ -331,7 +331,7 @@ func TestGetSession_EventsRoundTrip(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
-	blob := `{"reply":"","raw_reply":"Elias spent summers at the cottage.","cite_paths":[],"abstained":false,"searched":true,"search_queries":["Elias summers"],"read_paths":["wiki/events/summer-cottage.md"],"tool_calls":[{"name":"cite","args":{}}],"events":[{"type":"tool.call","t_ms":10,"name":"cite","call_id":"c2","args":{}},{"type":"llm.text","t_ms":20,"text":"Elias spent summers at the cottage.","accepted":false,"drop_reason":"uncited_assertion"}],"error":""}`
+	blob := `{"reply":"","raw_reply":"Elias spent summers at the cottage.","cite_paths":[],"abstained":false,"searched":true,"search_queries":["Elias summers"],"read_paths":["compiled/events/summer-cottage.md"],"tool_calls":[{"name":"cite","args":{}}],"events":[{"type":"tool.call","t_ms":10,"name":"cite","call_id":"c2","args":{}},{"type":"llm.text","t_ms":20,"text":"Elias spent summers at the cottage.","accepted":false,"drop_reason":"uncited_assertion"}],"error":""}`
 	if err := sessions.AppendTurn(ctx, "sess-events", "turn-1", "Where did Elias spend summers?", blob); err != nil {
 		t.Fatalf("AppendTurn: %v", err)
 	}

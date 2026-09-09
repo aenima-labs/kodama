@@ -481,7 +481,7 @@ paths:
       summary: Record crisp facts for the current ask-node
       description: |
         Writes `onboarding_facts` (`source=form`), updates `display_name` and
-        `wiki/voice/identity.md` immediately, and auto-advances the ask-node
+        `compiled/voice/identity.md` immediately, and auto-advances the ask-node
         once its success predicate is met. Voice `onboarding_record` writes
         the same rows. Keys must belong to the current ask-node's `records`.
       security:
@@ -574,7 +574,7 @@ paths:
       summary: Latest mechanical L1 scores
       description: |
         404 until at least one instrument is complete. Scores are also
-        written to `wiki/voice/persona-spec.md` when an instrument finishes.
+        written to `compiled/voice/persona-spec.md` when an instrument finishes.
       security:
         - BearerAuth: []
       parameters:

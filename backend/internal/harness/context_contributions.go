@@ -23,7 +23,7 @@ import (
 // this redesign:
 //   - The session brief (briefContribution, priority 100) rendered first
 //     and could claim the *entire* session-start budget via its optional
-//     wiki excerpt, leaving the onboarding contribution — which is
+//     compiled-page excerpt, leaving the onboarding contribution — which is
 //     operationally load-bearing, not just flavour — with nothing.
 //   - Even when onboarding did get budget, TruncateExcerpt cuts from the
 //     end, so the first thing lost was reliably the "call
@@ -53,7 +53,7 @@ const onboardingReservedBudget = 1200
 
 // briefReservedBudget is briefContribution's guaranteed floor: enough for
 // the header, donor/listener name line, and a short first-session note,
-// but not the full optional wiki excerpt (briefPageChars) or recap — those
+// but not the full optional compiled-page excerpt (briefPageChars) or recap — those
 // are the "richness" this contribution renders if the shared pool (after
 // both floors) has room, not something it's entitled to at the expense of
 // onboarding's floor.

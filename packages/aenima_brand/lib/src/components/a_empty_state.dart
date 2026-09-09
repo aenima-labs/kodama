@@ -12,7 +12,7 @@ import 'a_button.dart';
 /// ```dart
 /// AEmptyState(
 ///   icon: Icons.folder_open,
-///   message: 'No wiki files yet.',
+///   message: 'No compiled pages yet.',
 /// )
 /// AEmptyState(
 ///   icon: Icons.error_outline,

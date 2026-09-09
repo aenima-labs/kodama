@@ -141,12 +141,12 @@ func recordToolSideEffects(out *TurnOutcome, citeSeen map[string]struct{}, prov 
 		if reason, _ := args["reason"].(string); reason != "" {
 			out.AbstainReason = reason
 		}
-	case "wiki_search":
+	case "memorome_search":
 		out.Searched = true
 		if q, _ := args["query"].(string); q != "" {
 			out.SearchQueries = append(out.SearchQueries, q)
 		}
-	case "wiki_read":
+	case "memorome_read":
 		if path, _ := args["path"].(string); path != "" {
 			out.ReadPaths = append(out.ReadPaths, path)
 		}
