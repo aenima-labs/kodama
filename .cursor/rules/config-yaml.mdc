@@ -32,7 +32,7 @@ Use double-underscore path notation with the `KODAMA__` prefix:
 
 ```bash
 KODAMA__DATABASE__URL=postgres://...
-KODAMA__OLLAMA__MODEL=qwen2.5:7b
+KODAMA__OLLAMA__MODEL=gemma4:12b
 KODAMA__LOG__LEVEL=debug
 ```
 

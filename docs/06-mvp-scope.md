@@ -94,7 +94,7 @@ The L3 wiki schema (`SCHEMA.md`: `entities/` `events/` `themes/` `voice/` `liste
 ```bash
 # 1. Start Ollama on the Mac host (GPU inference)
 ollama serve &
-uv run inv llm.pull --model=gemma3:4b
+uv run inv llm.pull --model=gemma4:e4b
 uv run inv llm.pull --model=nomic-embed-text
 
 # 2. Copy and fill in secrets
@@ -128,7 +128,7 @@ GCP-dev smoke test is the same loop against TestFlight + `api.kodama.house`, usi
 
 | Metric | Target | Measured |
 |--------|--------|---------|
-| P50 TTFA (warm cache, gemma3:4b, M-series Mac) | ~1.5–2.5 s | TBD — see `docs/09-latency.md` |
+| P50 TTFA (warm cache, gemma4:e4b, M-series Mac) | ~1.5–2.5 s | TBD — see `docs/09-latency.md` |
 | Citation accuracy on Elias starter wiki | 100% of factual claims cited | TBD |
 | Abstention on out-of-wiki questions | 100% | TBD |
 | Elias bootstrap | Starter copied, presence resolvable | TBD |

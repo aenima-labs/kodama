@@ -35,7 +35,7 @@ func TestProfileSettings_UnmarshalJSON_ThinkerAlias(t *testing.T) {
 
 func TestProfileSettings_UnmarshalJSON_LegacyFlatShape(t *testing.T) {
 	// Pre-4-slot wire shape: flat top-level fields, no "memorizer" concept.
-	raw := `{"stt_provider":"openai","stt_model":"whisper-1","llm_provider":"openai","llm_model":"gpt-4o","llm_temperature":0.7,"tts_provider":"elevenlabs","tts_voice":"adam","vad_end_silence_frames":40}`
+	raw := `{"stt_provider":"openai","stt_model":"whisper-1","llm_provider":"openai","llm_model":"gpt-5.6-terra","llm_temperature":0.7,"tts_provider":"elevenlabs","tts_voice":"adam","vad_end_silence_frames":40}`
 
 	var s ProfileSettings
 	if err := json.Unmarshal([]byte(raw), &s); err != nil {
@@ -44,7 +44,7 @@ func TestProfileSettings_UnmarshalJSON_LegacyFlatShape(t *testing.T) {
 	if s.STT.Provider != "openai" || s.STT.Model != "whisper-1" {
 		t.Fatalf("STT = %+v", s.STT)
 	}
-	if s.Realtime.Provider != "openai" || s.Realtime.Model != "gpt-4o" || s.Realtime.Temperature != 0.7 {
+	if s.Realtime.Provider != "openai" || s.Realtime.Model != "gpt-5.6-terra" || s.Realtime.Temperature != 0.7 {
 		t.Fatalf("Realtime = %+v", s.Realtime)
 	}
 	if s.TTS.Provider != "elevenlabs" || s.TTS.Voice != "adam" {
@@ -61,11 +61,11 @@ func TestProfileSettings_UnmarshalJSON_LegacyFlatShape(t *testing.T) {
 
 func TestProfileSettings_Overlay(t *testing.T) {
 	base := ProfileSettings{
-		Realtime:  LLMSettings{Provider: "local", Model: "gemma3:4b", Temperature: 0.8},
+		Realtime:  LLMSettings{Provider: "local", Model: "gemma4:e4b", Temperature: 0.8},
 		Memorizer: LLMSettings{Provider: "anthropic", Model: "claude-opus-5"},
 	}
 	override := ProfileSettings{
-		Realtime: LLMSettings{Model: "llama3.1"}, // only override the model
+		Realtime: LLMSettings{Model: "gemma4:12b"}, // only override the model
 	}
 
 	got := base.Overlay(override)
@@ -73,8 +73,8 @@ func TestProfileSettings_Overlay(t *testing.T) {
 	if got.Realtime.Provider != "local" {
 		t.Fatalf("Realtime.Provider = %q, want unchanged local", got.Realtime.Provider)
 	}
-	if got.Realtime.Model != "llama3.1" {
-		t.Fatalf("Realtime.Model = %q, want overridden llama3.1", got.Realtime.Model)
+	if got.Realtime.Model != "gemma4:12b" {
+		t.Fatalf("Realtime.Model = %q, want overridden gemma4:12b", got.Realtime.Model)
 	}
 	if got.Realtime.Temperature != 0.8 {
 		t.Fatalf("Realtime.Temperature = %v, want unchanged 0.8", got.Realtime.Temperature)

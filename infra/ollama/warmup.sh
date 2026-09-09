@@ -5,11 +5,11 @@
 #
 # Usage:
 #   bash infra/ollama/warmup.sh
-#   bash infra/ollama/warmup.sh qwen2.5:7b
+#   bash infra/ollama/warmup.sh gemma4:12b
 
 set -euo pipefail
 
-MODEL="${1:-gemma3:4b}"
+MODEL="${1:-gemma4:e4b}"
 OLLAMA_URL="${OLLAMA_URL:-http://localhost:11434}"
 
 echo "Warming up model: $MODEL at $OLLAMA_URL"

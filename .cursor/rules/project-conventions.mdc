@@ -19,7 +19,7 @@ uv run inv backend.test
 uv run inv donor.run --device=macos
 uv run inv listener.run --device=macos
 uv run inv wiki.bootstrap --donor=donor-elias
-uv run inv llm.pull --model=gemma3:4b
+uv run inv llm.pull --model=gemma4:e4b
 
 # Wrong — never run tools directly
 docker compose up

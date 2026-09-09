@@ -17,8 +17,8 @@ import (
 	"github.com/aenimalabs/kodama/internal/model"
 	anthropicmodel "github.com/aenimalabs/kodama/internal/model/anthropic"
 	"github.com/aenimalabs/kodama/internal/model/elevenlabs"
-	openaimodel "github.com/aenimalabs/kodama/internal/model/openai"
 	ollamamodel "github.com/aenimalabs/kodama/internal/model/ollama"
+	openaimodel "github.com/aenimalabs/kodama/internal/model/openai"
 	"github.com/aenimalabs/kodama/internal/model/piper"
 	"github.com/aenimalabs/kodama/internal/model/whisper"
 
@@ -120,7 +120,7 @@ func BuildLLM(cfg *config.Config, overrides LLMSettings) (adkmodel.LLM, error) {
 		}
 		model := cfg.Models.OpenAIModel
 		if model == "" {
-			model = "gpt-4o-mini"
+			model = "gpt-5.6-luna"
 		}
 		slog.Info("provider: using OpenAI for LLM", "base_url", baseURL, "model", model)
 		m := ollamamodel.NewWithAPIKey(baseURL, model, cfg.Models.OpenAIAPIKey, cfg.Ollama.TimeoutMS)
@@ -153,8 +153,25 @@ func BuildLLM(cfg *config.Config, overrides LLMSettings) (adkmodel.LLM, error) {
 			})
 		return m, nil
 
+	case "gemini":
+		baseURL := cfg.Models.GeminiBaseURL
+		if baseURL == "" {
+			baseURL = "https://generativelanguage.googleapis.com/v1beta/openai"
+		}
+		model := cfg.Models.GeminiModel
+		if model == "" {
+			model = "gemini-3.8-flash"
+		}
+		slog.Info("provider: using Gemini for LLM", "base_url", baseURL, "model", model)
+		m := ollamamodel.NewWithAPIKey(baseURL, model, cfg.Models.GeminiAPIKey, cfg.Ollama.TimeoutMS)
+		// Gemini's OpenAI-compat root is .../v1beta/openai, so the path is
+		// /chat/completions (not /v1/chat/completions).
+		m.SetChatPath("/chat/completions")
+		m.SetTemperature(overrides.Temperature)
+		return m, nil
+
 	default:
-		return nil, fmt.Errorf("provider: unknown llm_provider %q (valid: local, openai, anthropic)", p)
+		return nil, fmt.Errorf("provider: unknown llm_provider %q (valid: local, openai, anthropic, gemini)", p)
 	}
 }
 

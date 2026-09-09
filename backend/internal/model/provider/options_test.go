@@ -219,6 +219,54 @@ func TestOptions_DefaultModelAndVoice_FallsBackWhenUnconfigured(t *testing.T) {
 	}
 }
 
+func TestOptions_GeminiAvailableWhenKeyConfigured(t *testing.T) {
+	cfg := baseConfig()
+	cfg.Models.GeminiAPIKey = "test-key"
+
+	opts := Options(context.Background(), cfg)
+	g := findProvider(t, opts.LLM.Providers, "gemini")
+	if !g.Available {
+		t.Errorf("expected Gemini to be available when gemini_api_key is set")
+	}
+	if g.DefaultModel != "gemini-3.8-flash" {
+		t.Errorf("Gemini DefaultModel = %q, want gemini-3.8-flash", g.DefaultModel)
+	}
+}
+
+func TestOptions_CurrentReasoningCatalog(t *testing.T) {
+	cfg := baseConfig()
+	cfg.Models.OpenAIAPIKey = "k"
+	cfg.Models.AnthropicAPIKey = "k"
+	cfg.Models.GeminiAPIKey = "k"
+
+	opts := Options(context.Background(), cfg)
+
+	assertIDs := func(t *testing.T, got []ModelChoice, want ...string) {
+		t.Helper()
+		ids := make([]string, len(got))
+		for i, m := range got {
+			ids[i] = m.ID
+		}
+		if len(ids) != len(want) {
+			t.Fatalf("ids = %v, want %v", ids, want)
+		}
+		for i := range want {
+			if ids[i] != want[i] {
+				t.Fatalf("ids = %v, want %v", ids, want)
+			}
+		}
+	}
+
+	assertIDs(t, findProvider(t, opts.LLM.Providers, "local").Models,
+		"gemma4:e2b", "gemma4:e4b", "gemma4:12b")
+	assertIDs(t, findProvider(t, opts.LLM.Providers, "openai").Models,
+		"gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.6-sol")
+	assertIDs(t, findProvider(t, opts.LLM.Providers, "anthropic").Models,
+		"claude-sonnet-5", "claude-opus-5", "claude-fable-5", "claude-haiku-4-5")
+	assertIDs(t, findProvider(t, opts.LLM.Providers, "gemini").Models,
+		"gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.1-pro-preview")
+}
+
 func TestFallbackDefault(t *testing.T) {
 	providers := []ProviderOption{
 		{ID: "local", Available: false},

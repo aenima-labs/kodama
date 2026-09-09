@@ -45,7 +45,7 @@ from invoke import task
 from tasks._utils import check_prerequisites, header, success
 
 @task(help={"model": "Ollama model tag"})
-def pull(c, model="gemma3:4b"):
+def pull(c, model="gemma4:e4b"):
     """Pull a model into the local Ollama store."""
     check_prerequisites(["ollama"])
     header(c, f"Pulling {model}...")

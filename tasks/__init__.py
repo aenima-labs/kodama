@@ -17,7 +17,7 @@ Run from the repo root:
     uv run inv brand.marks                   # regenerate donor/listener icons & marks
     uv run inv wiki.bootstrap --donor=donor-elias
     uv run inv wiki.maintain --session=<uuid>
-    uv run inv llm.pull --model=gemma3:4b
+    uv run inv llm.pull --model=gemma4:e4b
     uv run inv llm.bench
     uv run inv onboarding.validate           # validate the donor onboarding graph
     uv run inv onboarding.graph              # render it as a mermaid diagram

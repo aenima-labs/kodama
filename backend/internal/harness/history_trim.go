@@ -22,7 +22,7 @@ import (
 //
 // 24000 chars (~6k tokens at a ~4 chars/token rule of thumb) is sized to
 // leave comfortable headroom for the smallest local model in the catalog
-// (Ollama gemma3:4b, ~8k-token context — see docs/03-architecture.md §5)
+// (Ollama gemma4:e4b, 128k-token context — see docs/03-architecture.md §5)
 // once the system prompt, injected session-start/onboarding context, and
 // output budget are all accounted for; it is far smaller than Claude's
 // actual window, but there is no per-provider catalog value to read yet

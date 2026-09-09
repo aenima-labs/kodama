@@ -28,7 +28,7 @@ database:
   url: postgres://u:p@localhost:5432/db
 ollama:
   base_url: http://localhost:11434
-  model: gemma3:4b
+  model: gemma4:e4b
   embed_model: nomic-embed-text
   timeout_ms: 5000
 whisper:
@@ -61,8 +61,8 @@ vad:
 	if cfg.HTTP.Port != 9090 {
 		t.Errorf("HTTP.Port = %d, want 9090", cfg.HTTP.Port)
 	}
-	if cfg.Ollama.Model != "gemma3:4b" {
-		t.Errorf("Ollama.Model = %q, want gemma3:4b", cfg.Ollama.Model)
+	if cfg.Ollama.Model != "gemma4:e4b" {
+		t.Errorf("Ollama.Model = %q, want gemma4:e4b", cfg.Ollama.Model)
 	}
 	if cfg.VAD.StartFrames != 3 {
 		t.Errorf("VAD.StartFrames = %d, want 3", cfg.VAD.StartFrames)
@@ -76,7 +76,7 @@ func TestLoad_EnvVarOverride(t *testing.T) {
 
 	writeYAML(t, dir, "base.yaml", `
 ollama:
-  model: gemma3:4b
+  model: gemma4:e4b
   base_url: http://localhost:11434
   embed_model: nomic-embed-text
   timeout_ms: 5000
@@ -102,15 +102,15 @@ vad:
 
 	t.Setenv("KODAMA_ENV", "test")
 	// The env-var key separator is __ (double underscore).
-	t.Setenv("KODAMA_OLLAMA__MODEL", "qwen2.5:7b")
+	t.Setenv("KODAMA_OLLAMA__MODEL", "gemma4:12b")
 
 	cfg, err := config.Load(dir)
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
 
-	if cfg.Ollama.Model != "qwen2.5:7b" {
-		t.Errorf("Ollama.Model = %q, want qwen2.5:7b after env-var override", cfg.Ollama.Model)
+	if cfg.Ollama.Model != "gemma4:12b" {
+		t.Errorf("Ollama.Model = %q, want gemma4:12b after env-var override", cfg.Ollama.Model)
 	}
 }
 
@@ -125,7 +125,7 @@ log:
   format: json
 ollama:
   base_url: http://localhost:11434
-  model: gemma3:4b
+  model: gemma4:e4b
   embed_model: nomic-embed-text
   timeout_ms: 5000
 whisper:
@@ -198,19 +198,19 @@ func TestLKConfig_ClientURL(t *testing.T) {
 	}
 }
 
-// TestWikiRoot verifies that WikiRoot respects KODAMA_WIKI_ROOT.
+// TestMemoromeRoot verifies that MemoromeRoot respects KODAMA_MEMOROME_ROOT.
 // Note: cannot use t.Parallel() because t.Setenv is not safe in parallel tests.
-func TestWikiRoot(t *testing.T) {
-	t.Setenv("KODAMA_WIKI_ROOT", "/custom/wikis")
-	if got := config.WikiRoot(); got != "/custom/wikis" {
-		t.Errorf("WikiRoot() = %q, want /custom/wikis", got)
+func TestMemoromeRoot(t *testing.T) {
+	t.Setenv("KODAMA_MEMOROME_ROOT", "/custom/memoromes")
+	if got := config.MemoromeRoot(); got != "/custom/memoromes" {
+		t.Errorf("MemoromeRoot() = %q, want /custom/memoromes", got)
 	}
 }
 
-// TestWikiRoot_DefaultFallback verifies the default when env var is absent.
-func TestWikiRoot_DefaultFallback(t *testing.T) {
-	os.Unsetenv("KODAMA_WIKI_ROOT")
-	if got := config.WikiRoot(); got != "/wikis" {
-		t.Errorf("WikiRoot() = %q, want /wikis", got)
+// TestMemoromeRoot_DefaultFallback verifies the default when env var is absent.
+func TestMemoromeRoot_DefaultFallback(t *testing.T) {
+	os.Unsetenv("KODAMA_MEMOROME_ROOT")
+	if got := config.MemoromeRoot(); got != "/memoromes" {
+		t.Errorf("MemoromeRoot() = %q, want /memoromes", got)
 	}
 }
