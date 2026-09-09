@@ -11,7 +11,10 @@ import (
 	"fmt"
 	"io"
 	"iter"
+	"log/slog"
 	"net/http"
+	"strings"
+	"sync/atomic"
 	"time"
 
 	"google.golang.org/genai"
@@ -27,13 +30,21 @@ type Model struct {
 	modelName   string
 	apiKey      string  // optional; set for OpenAI and other authenticated endpoints
 	temperature float64 // 0 = provider default; set via SetTemperature
-	httpClient  *http.Client
+	// chatPath is appended to baseURL for completions. Empty means
+	// "/v1/chat/completions" (Ollama and OpenAI). Gemini's OpenAI-compat
+	// root already includes the openai prefix, so it uses "/chat/completions".
+	chatPath   string
+	httpClient *http.Client
+	// toolsUnsupported is set after the endpoint rejects a tools payload
+	// (e.g. a small Ollama tag: "does not support tools"). Subsequent
+	// calls omit tools so the voice loop can still produce text.
+	toolsUnsupported atomic.Bool
 }
 
 // New creates a new Ollama (or OpenAI-compatible) model.
 // baseURL should be the server root (e.g. "http://localhost:11434" for Ollama,
 // "https://api.openai.com" for OpenAI).
-// modelName is the model identifier (e.g. "gemma3:4b", "gpt-4o-mini").
+// modelName is the model identifier (e.g. "gemma4:e4b", "gpt-5.6-luna").
 func New(baseURL, modelName string, timeoutMS int) *Model {
 	if timeoutMS == 0 {
 		timeoutMS = 30000
@@ -60,6 +71,18 @@ func (m *Model) Name() string { return m.modelName }
 // A value of 0 means "omit the field and let the provider use its default".
 func (m *Model) SetTemperature(t float64) { m.temperature = t }
 
+// SetChatPath overrides the path appended to baseURL for chat completions.
+// Pass a path starting with "/", e.g. "/chat/completions".
+func (m *Model) SetChatPath(path string) { m.chatPath = path }
+
+func (m *Model) chatCompletionsURL() string {
+	path := m.chatPath
+	if path == "" {
+		path = "/v1/chat/completions"
+	}
+	return strings.TrimRight(m.baseURL, "/") + path
+}
+
 // GenerateContent calls the Ollama /v1/chat/completions endpoint and returns
 // adk-go LLMResponse events. stream=false for now (streaming can be added later).
 func (m *Model) GenerateContent(ctx context.Context, req *adkmodel.LLMRequest, stream bool) iter.Seq2[*adkmodel.LLMResponse, error] {
@@ -71,58 +94,19 @@ func (m *Model) GenerateContent(ctx context.Context, req *adkmodel.LLMRequest, s
 		}
 
 		tools := extractToolDecls(req)
-
-		body := map[string]any{
-			"model":    m.modelName,
-			"messages": messages,
-			"stream":   false,
-		}
-		if len(tools) > 0 {
-			body["tools"] = tools
-		}
-		if m.temperature > 0 {
-			body["temperature"] = m.temperature
+		if m.toolsUnsupported.Load() {
+			tools = nil
 		}
 
-		bodyBytes, _ := json.Marshal(body)
-		httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost,
-			m.baseURL+"/v1/chat/completions", bytes.NewReader(bodyBytes))
+		content, err := m.complete(ctx, messages, tools)
+		if err != nil && len(tools) > 0 && isToolsUnsupported(err) {
+			slog.Warn("model does not support tools — retrying without them",
+				"model", m.modelName)
+			m.toolsUnsupported.Store(true)
+			content, err = m.complete(ctx, messages, nil)
+		}
 		if err != nil {
-			yield(nil, fmt.Errorf("building request: %w", err))
-			return
-		}
-		httpReq.Header.Set("Content-Type", "application/json")
-		if m.apiKey != "" {
-			httpReq.Header.Set("Authorization", "Bearer "+m.apiKey)
-		}
-
-		resp, err := m.httpClient.Do(httpReq)
-		if err != nil {
-			yield(nil, fmt.Errorf("ollama request: %w", err))
-			return
-		}
-		defer resp.Body.Close()
-
-		if resp.StatusCode != http.StatusOK {
-			body, _ := io.ReadAll(resp.Body)
-			yield(nil, fmt.Errorf("ollama HTTP %d: %s", resp.StatusCode, body))
-			return
-		}
-
-		var oaiResp openAIResponse
-		if err := json.NewDecoder(resp.Body).Decode(&oaiResp); err != nil {
-			yield(nil, fmt.Errorf("decoding response: %w", err))
-			return
-		}
-
-		if len(oaiResp.Choices) == 0 {
-			yield(nil, fmt.Errorf("no choices in response"))
-			return
-		}
-
-		content, err := choiceToContent(oaiResp.Choices[0].Message)
-		if err != nil {
-			yield(nil, fmt.Errorf("converting choice: %w", err))
+			yield(nil, err)
 			return
 		}
 
@@ -131,6 +115,68 @@ func (m *Model) GenerateContent(ctx context.Context, req *adkmodel.LLMRequest, s
 			TurnComplete: true,
 		}, nil)
 	}
+}
+
+func (m *Model) complete(ctx context.Context, messages []openAIMessage, tools []openAITool) (*genai.Content, error) {
+	body := map[string]any{
+		"model":    m.modelName,
+		"messages": messages,
+		"stream":   false,
+	}
+	if len(tools) > 0 {
+		body["tools"] = tools
+	}
+	if m.temperature > 0 {
+		body["temperature"] = m.temperature
+	}
+
+	bodyBytes, _ := json.Marshal(body)
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost,
+		m.chatCompletionsURL(), bytes.NewReader(bodyBytes))
+	if err != nil {
+		return nil, fmt.Errorf("building request: %w", err)
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	if m.apiKey != "" {
+		httpReq.Header.Set("Authorization", "Bearer "+m.apiKey)
+	}
+
+	resp, err := m.httpClient.Do(httpReq)
+	if err != nil {
+		return nil, fmt.Errorf("ollama request: %w", err)
+	}
+	defer resp.Body.Close()
+
+	respBody, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("reading response: %w", err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("ollama HTTP %d: %s", resp.StatusCode, respBody)
+	}
+
+	var oaiResp openAIResponse
+	if err := json.Unmarshal(respBody, &oaiResp); err != nil {
+		return nil, fmt.Errorf("decoding response: %w", err)
+	}
+	if len(oaiResp.Choices) == 0 {
+		return nil, fmt.Errorf("no choices in response")
+	}
+	content, err := choiceToContent(oaiResp.Choices[0].Message)
+	if err != nil {
+		return nil, fmt.Errorf("converting choice: %w", err)
+	}
+	return content, nil
+}
+
+func isToolsUnsupported(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "does not support tools") ||
+		strings.Contains(msg, "tools are not supported") ||
+		strings.Contains(msg, "does not support function")
 }
 
 // ---- OpenAI JSON types -------------------------------------------------------
@@ -261,14 +307,8 @@ func choiceToContent(msg openAIMessage) (*genai.Content, error) {
 }
 
 // extractToolDecls extracts tool declarations from the adk-go LLMRequest.
-// adk-go stores tools in req.Tools as map[string]any (function declarations).
 func extractToolDecls(req *adkmodel.LLMRequest) []openAITool {
-	if req.Tools == nil {
-		return nil
-	}
-
-	// req.Config may contain genai.Tool entries
-	if req.Config == nil || len(req.Config.Tools) == 0 {
+	if req == nil || req.Config == nil || len(req.Config.Tools) == 0 {
 		return nil
 	}
 

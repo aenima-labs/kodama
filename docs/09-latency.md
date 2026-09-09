@@ -41,7 +41,7 @@ from the listener's perspective.
 | VAD end-of-turn silence | ~600 ms (inherent: 30 frames × 20 ms) | — |
 | Audio upstream (WebRTC) | <50 ms | — |
 | Whisper STT (`base.en`, CPU int8) | 200–400 ms | — |
-| LLM TTFT (Ollama gemma3:4b, M-series) | 300–600 ms | — |
+| LLM TTFT (Ollama gemma4:e4b, M-series) | 300–600 ms | — |
 | LLM total (including tool calls) | 500–1500 ms | — |
 | Piper TTS | 100–200 ms | — |
 | Data-channel delivery | <50 ms | — |
@@ -62,7 +62,7 @@ from the listener's perspective.
    sound much better. Streaming TTS (text → audio chunk by chunk) would reduce
    perceived TTFA dramatically.
 
-3. **Ollama LLM (local)** — `gemma3:4b` on an M-series Mac should reach TTFT of
+3. **Ollama LLM (local)** — `gemma4:e4b` on an M-series Mac should reach TTFT of
    300–600 ms. Gemini / OpenAI cloud models typically return TTFT in 200–400 ms
    with better quality. Switching to a cloud model (M1b) will likely save
    200–400 ms and dramatically improve answer quality.

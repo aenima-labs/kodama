@@ -8,7 +8,7 @@
 
 | Component | Run cost | Notes |
 |-----------|----------|-------|
-| Ollama (gemma3:4b) | $0 | Runs on Mac host GPU; electricity only |
+| Ollama (gemma4:e4b) | $0 | Runs on Mac host GPU; electricity only |
 | whisper.cpp (base.en) | $0 | ARM64 CPU inference in docker |
 | Piper TTS | $0 | ARM64 CPU in docker |
 | LiveKit OSS | $0 | Self-hosted |
@@ -17,7 +17,7 @@
 
 **Latency targets (M-series Mac, warm cache):**
 - Whisper base.en: ~300 ms for a 5s utterance
-- Ollama gemma3:4b TTFT: 400&ndash;700 ms
+- Ollama gemma4:e4b TTFT: 400&ndash;700 ms
 - Piper TTS TTFA: 100&ndash;200 ms
 - **End-to-end (P50):** ~1&ndash;1.5 s
 

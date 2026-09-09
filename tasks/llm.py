@@ -1,6 +1,6 @@
 """Ollama model management tasks.
 
-uv run inv llm.pull gemma3:4b   # pull a model into the local Ollama store
+uv run inv llm.pull gemma4:e4b   # pull a model into the local Ollama store
 uv run inv llm.list              # list models currently installed
 uv run inv llm.bench             # quick latency benchmark against the active model
 """
@@ -19,13 +19,13 @@ def _ollama_base_url() -> str:
 
 
 @task(
-    help={"model": "Model tag to pull, e.g. gemma3:4b or nomic-embed-text"},
+    help={"model": "Model tag to pull, e.g. gemma4:e4b or nomic-embed-text"},
 )
 def pull(c, model=""):
     """Pull a model into the local Ollama store.
 
     Usage:
-        uv run inv llm.pull --model=gemma3:4b
+        uv run inv llm.pull --model=gemma4:e4b
         uv run inv llm.pull --model=nomic-embed-text
     """
     check_prerequisites(["ollama"])

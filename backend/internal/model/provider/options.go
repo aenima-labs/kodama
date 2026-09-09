@@ -186,7 +186,7 @@ type ModelOptions struct {
 	// provider.ProfileSettings.Realtime).
 	LLM StageOptions `json:"llm"`
 	TTS StageOptions `json:"tts"`
-	// Memorizer is the background wiki-ingest catalog (see
+	// Memorizer is the background memorome-ingest catalog (see
 	// provider.ProfileSettings.Memorizer and harness.RunnerForMemorizer). It
 	// currently offers the same providers/models as LLM — a slot being
 	// independently *selectable* doesn't mean the two catalogs must differ —
@@ -194,7 +194,7 @@ type ModelOptions struct {
 	// and so the two catalogs can diverge later (e.g. the memorizer offering
 	// larger/slower models not worth the latency for realtime voice).
 	Memorizer StageOptions `json:"memorizer"`
-	VAD     struct {
+	VAD       struct {
 		EndSilenceFramesDefault int     `json:"end_silence_frames_default"`
 		SpeechThresholdDefault  float64 `json:"speech_threshold_default"`
 	} `json:"vad"`
@@ -209,24 +209,34 @@ type ModelOptions struct {
 func anthropicModels() []ModelChoice {
 	adaptiveEffort := []string{"low", "medium", "high", "xhigh", "max"}
 	return []ModelChoice{
-		// Adaptive-only: thinking is always on, only output_config.effort
-		// is configurable.
-		{ID: "claude-opus-5", Label: "Claude Opus 5", ThinkingMode: "adaptive", ThinkingDefault: true, EffortLevels: adaptiveEffort, MaxOutputTokens: 64000},
-		{ID: "claude-sonnet-5", Label: "Claude Sonnet 5", ThinkingMode: "adaptive", ThinkingDefault: true, EffortLevels: adaptiveEffort, MaxOutputTokens: 64000},
-		{ID: "claude-fable-5", Label: "Claude Fable 5", ThinkingMode: "adaptive", ThinkingDefault: true, EffortLevels: adaptiveEffort, MaxOutputTokens: 64000},
-		{ID: "claude-mythos-5", Label: "Claude Mythos 5", ThinkingMode: "adaptive", ThinkingDefault: true, EffortLevels: adaptiveEffort, MaxOutputTokens: 64000},
-		{ID: "claude-opus-4-8", Label: "Claude Opus 4.8", ThinkingMode: "adaptive", EffortLevels: adaptiveEffort, MaxOutputTokens: 32000},
-		{ID: "claude-opus-4-7", Label: "Claude Opus 4.7", ThinkingMode: "adaptive", EffortLevels: adaptiveEffort, MaxOutputTokens: 32000},
+		{ID: "claude-sonnet-5", Label: "Claude Sonnet 5 — default, balanced", ThinkingMode: "adaptive", ThinkingDefault: true, EffortLevels: adaptiveEffort, MaxOutputTokens: 128000},
+		{ID: "claude-opus-5", Label: "Claude Opus 5 — higher quality", ThinkingMode: "adaptive", ThinkingDefault: true, EffortLevels: adaptiveEffort, MaxOutputTokens: 128000},
+		{ID: "claude-fable-5", Label: "Claude Fable 5 — highest quality", ThinkingMode: "adaptive", ThinkingDefault: true, EffortLevels: adaptiveEffort, MaxOutputTokens: 128000},
+		{ID: "claude-haiku-4-5", Label: "Claude Haiku 4.5 — fastest, cheapest", ThinkingMode: "extended", FixedTemperature: true, MaxOutputTokens: 64000},
+	}
+}
 
-		// Both modes accepted (extended deprecated but functional).
-		{ID: "claude-opus-4-6", Label: "Claude Opus 4.6", ThinkingMode: "both", EffortLevels: adaptiveEffort, MaxOutputTokens: 32000},
-		{ID: "claude-sonnet-4-6", Label: "Claude Sonnet 4.6", ThinkingMode: "both", EffortLevels: adaptiveEffort, MaxOutputTokens: 32000},
+func openaiModels() []ModelChoice {
+	return []ModelChoice{
+		{ID: "gpt-5.6-luna", Label: "GPT-5.6 Luna — fastest, cheapest"},
+		{ID: "gpt-5.6-terra", Label: "GPT-5.6 Terra — balanced"},
+		{ID: "gpt-5.6-sol", Label: "GPT-5.6 Sol — highest quality"},
+	}
+}
 
-		// Extended-only (legacy manual budget_tokens; fixed temperature=1
-		// while thinking is enabled).
-		{ID: "claude-opus-4-5", Label: "Claude Opus 4.5", ThinkingMode: "extended", FixedTemperature: true, MaxOutputTokens: 16000},
-		{ID: "claude-sonnet-4-5", Label: "Claude Sonnet 4.5", ThinkingMode: "extended", FixedTemperature: true, MaxOutputTokens: 16000},
-		{ID: "claude-haiku-4-5", Label: "Claude Haiku 4.5", ThinkingMode: "extended", FixedTemperature: true, MaxOutputTokens: 16000},
+func geminiModels() []ModelChoice {
+	return []ModelChoice{
+		{ID: "gemini-3.5-flash-lite", Label: "Gemini 3.5 Flash-Lite — fastest, cheapest"},
+		{ID: "gemini-3.8-flash", Label: "Gemini 3.8 Flash — latest Flash"},
+		{ID: "gemini-3.1-pro-preview", Label: "Gemini 3.1 Pro — highest quality"},
+	}
+}
+
+func ollamaModels() []ModelChoice {
+	return []ModelChoice{
+		{ID: "gemma4:e2b", Label: "Gemma 4 E2B — smallest, fastest"},
+		{ID: "gemma4:e4b", Label: "Gemma 4 E4B — default laptop size"},
+		{ID: "gemma4:12b", Label: "Gemma 4 12B — higher quality"},
 	}
 }
 
@@ -235,14 +245,12 @@ func anthropicModels() []ModelChoice {
 // configured server-side and local providers unavailable when their sidecar
 // (whisper.cpp, Ollama, Piper) is not reachable — e.g. on hosted deployments
 // like GCP where no such sidecar is running. Model/voice lists are curated
-// defaults (the providers' full catalogs are much larger); "Other future
-// providers" documented in factory.go's package comment are not yet
-// implemented, so they are intentionally omitted here rather than listed as
-// unavailable.
+// defaults (the providers' full catalogs are much larger).
 func Options(ctx context.Context, cfg *config.Config) ModelOptions {
 	hasOpenAI := cfg.Models.OpenAIAPIKey != ""
 	hasElevenLabs := cfg.Models.ElevenLabsAPIKey != ""
 	hasAnthropic := cfg.Models.AnthropicAPIKey != ""
+	hasGemini := cfg.Models.GeminiAPIKey != ""
 	sttLocalAvailable, llmLocalAvailable, ttsLocalAvailable := probeLocalSidecars(ctx, cfg)
 
 	sttDefault := cfg.Models.STTProvider
@@ -288,23 +296,14 @@ func Options(ctx context.Context, cfg *config.Config) ModelOptions {
 			Label:        "Ollama (local)",
 			Available:    llmLocalAvailable,
 			DefaultModel: cfg.Ollama.Model, // no hardcoded fallback — Ollama requires an explicit model
-			Models: []ModelChoice{
-				{ID: "gemma3:4b", Label: "Gemma 3 4B"},
-				{ID: "llama3.1", Label: "Llama 3.1"},
-				{ID: "qwen2.5", Label: "Qwen 2.5"},
-				{ID: "mistral", Label: "Mistral"},
-			},
+			Models:       ollamaModels(),
 		},
 		{
 			ID:           "openai",
 			Label:        "OpenAI",
 			Available:    hasOpenAI,
-			DefaultModel: firstNonEmpty(cfg.Models.OpenAIModel, "gpt-4o-mini"),
-			Models: []ModelChoice{
-				{ID: "gpt-4o-mini", Label: "GPT-4o mini"},
-				{ID: "gpt-4o", Label: "GPT-4o"},
-				{ID: "gpt-4.1", Label: "GPT-4.1"},
-			},
+			DefaultModel: firstNonEmpty(cfg.Models.OpenAIModel, "gpt-5.6-luna"),
+			Models:       openaiModels(),
 		},
 		{
 			ID:           "anthropic",
@@ -312,6 +311,13 @@ func Options(ctx context.Context, cfg *config.Config) ModelOptions {
 			Available:    hasAnthropic,
 			DefaultModel: firstNonEmpty(cfg.Models.AnthropicModel, "claude-sonnet-5"),
 			Models:       anthropicModels(),
+		},
+		{
+			ID:           "gemini",
+			Label:        "Gemini",
+			Available:    hasGemini,
+			DefaultModel: firstNonEmpty(cfg.Models.GeminiModel, "gemini-3.8-flash"),
+			Models:       geminiModels(),
 		},
 	}
 

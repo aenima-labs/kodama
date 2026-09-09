@@ -15,8 +15,8 @@ Concrete tool choices. Every choice is made replaceable behind an interface.
 | Backend language | Go 1.26.x | — |
 | Backend binary | Single `cmd/kodama` binary (API + agent + pipeline + discovery + embedded NATS + SQLite) | — |
 | Agent harness | `google/adk-go` v2.2.0 (`google.golang.org/adk/v2`) | `runner.Runner` |
-| LLM (local) | Ollama on Mac host (`gemma3:4b` default) | `LlmClient` |
-| LLM (cloud) | OpenAI / Anthropic via `provider.BuildLLM` | `LlmClient` |
+| LLM (local) | Ollama on Mac host (`gemma4:e4b` default) | `LlmClient` |
+| LLM (cloud) | OpenAI / Anthropic / Gemini via `provider.BuildLLM` | `LlmClient` |
 | STT (local) | audio sidecar — `faster-whisper` (base.en) | `SttClient` |
 | TTS (local) | audio sidecar — Piper (default) or Higgs Audio v2 (`TTS_ENGINE=higgs`) | `TtsClient` |
 | Embeddings | Ollama `/api/embed` (`nomic-embed-text`) | `Embedder` |
@@ -91,14 +91,14 @@ Ollama wraps llama.cpp + Metal on Apple Silicon and runs **on the Mac host** (no
 brew install ollama
 ollama serve
 
-uv run inv llm.pull --model=gemma3:4b
+uv run inv llm.pull --model=gemma4:e4b
 uv run inv llm.pull --model=nomic-embed-text
 ```
 
 ```yaml
 ollama:
   base_url: http://localhost:11434  # docker containers use host.docker.internal
-  model: gemma3:4b
+  model: gemma4:e4b
   embed_model: nomic-embed-text
 ```
 
@@ -147,7 +147,7 @@ Env-var override: `KODAMA__OLLAMA__MODEL=qwen2.5:7b` (local) or Cloud Run `KODAM
 
 | Slot | Local | Cloud (already running on GCP dev) | How |
 |------|-------|-------------------------------------|-----|
-| LLM | Ollama gemma3:4b | OpenAI / Anthropic | `LlmClient` / `provider.BuildLLM` |
+| LLM | Ollama gemma4:e4b | OpenAI / Anthropic / Gemini | `LlmClient` / `provider.BuildLLM` |
 | STT | audio sidecar whisper | OpenAI Whisper | `SttClient` |
 | TTS | audio sidecar Piper / Higgs | ElevenLabs | `TtsClient` |
 | Queue | Embedded NATS JetStream | Same, in-process on Cloud Run | `nats.embed: true` |

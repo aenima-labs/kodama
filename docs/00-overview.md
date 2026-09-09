@@ -20,7 +20,7 @@ Cognition design (fast path, backthoughts, memorizer): [`docs/12-cognition.md`](
 ## Why local-first still matters
 
 1. **Fastest path to a real conversation.** The product question ("does this feel meaningful?") is answerable on a laptop.
-2. **Model experimentation is cheaper.** Gemma and Qwen run on Apple Silicon via Ollama. Swapping models is a config change; cloud providers are the same `LlmClient` interface.
+2. **Model experimentation is cheaper.** Gemma 4 runs on Apple Silicon via Ollama. Swapping models is a config change; cloud providers are the same `LlmClient` interface.
 3. **The interfaces are identical.** Every `SttClient`, `LlmClient`, `TtsClient`, and data-store call goes through pluggable Go interfaces. GCP dev already swaps several of them.
 
 Local-first is not "no cloud." GCP dev and TestFlight exist. Local is the inner loop; hosted is the outer one.
@@ -57,7 +57,7 @@ flowchart LR
 
 ```bash
 # 1. Pull the LLM (runs on Mac GPU)
-uv run inv llm.pull --model=gemma3:4b
+uv run inv llm.pull --model=gemma4:e4b
 uv run inv llm.pull --model=nomic-embed-text
 
 # 2. Copy secrets template

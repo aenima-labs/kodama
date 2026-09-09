@@ -30,7 +30,7 @@ flowchart TB
     subgraph infra [External services]
         LKServer[LiveKit SFU]
     end
-    OLL[Ollama on Mac host\ngemma3:4b + nomic-embed-text]
+    OLL[Ollama on Mac host\ngemma4:e4b + nomic-embed-text]
 
     Donor --> LKClient
     Listener --> LKClient
@@ -190,7 +190,7 @@ See [`docs/04-stack.md`](04-stack.md) §Configuration.
 | Audio upstream (WebRTC) | <50 ms |
 | Whisper STT (local, base.en) | 200–400 ms |
 | SQLite hybrid retrieval | inside the LLM-tool budget |
-| Ollama TTFT (gemma3:4b, M-series) | 300–600 ms |
+| Ollama TTFT (gemma4:e4b, M-series) | 300–600 ms |
 | Piper TTS TTFA | 100–200 ms |
 | Audio downstream (data channel today) | <50 ms |
 | **End-to-end perceived (warm cache)** | **~1.5–2.5 s** |

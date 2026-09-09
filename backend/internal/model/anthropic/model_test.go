@@ -165,7 +165,7 @@ func TestGenerateContent_ExtendedThinkingClampsBudget(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	m := New(srv.URL, "claude-sonnet-4-5", "test-key", 5000, Options{
+	m := New(srv.URL, "claude-haiku-4-5", "test-key", 5000, Options{
 		MaxTokens:      1000,
 		Temperature:    0.7, // should be dropped under extended thinking
 		ThinkingMode:   ThinkingExtended,
@@ -208,7 +208,7 @@ func TestGenerateContent_ExtendedThinkingEnforcesMinimumBudget(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	m := New(srv.URL, "claude-sonnet-4-5", "test-key", 5000, Options{
+	m := New(srv.URL, "claude-haiku-4-5", "test-key", 5000, Options{
 		MaxTokens:      4096,
 		ThinkingMode:   ThinkingExtended,
 		ThinkingBudget: 200, // below the 1024 floor

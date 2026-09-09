@@ -56,7 +56,7 @@ type DiscoveryConfig struct {
 // Provider options:
 //   STT:  "local" (whisper sidecar), "openai" (Whisper API)
 //   TTS:  "local" (piper sidecar), "elevenlabs", "openai"
-//   LLM:  "local" (ollama), "openai", "anthropic", "gemini" (not yet implemented)
+//   LLM:  "local" (ollama), "openai", "anthropic", "gemini"
 type ModelsConfig struct {
 	// STTProvider selects the speech-to-text backend. Default: "local".
 	STTProvider string `mapstructure:"stt_provider"`
@@ -70,7 +70,7 @@ type ModelsConfig struct {
 	OpenAIBaseURL string `mapstructure:"openai_base_url"`
 	// OpenAIAPIKey is the API key for OpenAI (or compatible) endpoints.
 	OpenAIAPIKey string `mapstructure:"openai_api_key"`
-	// OpenAIModel is the chat-completion model for OpenAI. Default: "gpt-4o-mini".
+	// OpenAIModel is the chat-completion model for OpenAI. Default: "gpt-5.6-luna".
 	OpenAIModel string `mapstructure:"openai_model"`
 	// OpenAISTTModel is the speech-to-text model. Default: "whisper-1".
 	OpenAISTTModel string `mapstructure:"openai_stt_model"`
@@ -87,8 +87,13 @@ type ModelsConfig struct {
 	// ElevenLabsModelID is the ElevenLabs model. Default: "eleven_turbo_v2_5".
 	ElevenLabsModelID string `mapstructure:"elevenlabs_model_id"`
 
-	// GeminiAPIKey is the key for Google Gemini (future).
+	// GeminiBaseURL allows pointing at a custom Gemini OpenAI-compat
+	// endpoint. Default: https://generativelanguage.googleapis.com/v1beta/openai
+	GeminiBaseURL string `mapstructure:"gemini_base_url"`
+	// GeminiAPIKey is the key for Google Gemini (Generative Language API).
 	GeminiAPIKey string `mapstructure:"gemini_api_key"`
+	// GeminiModel is the chat-completion model for Gemini. Default: "gemini-3.8-flash".
+	GeminiModel string `mapstructure:"gemini_model"`
 
 	// AnthropicBaseURL allows pointing at a custom Anthropic-compatible
 	// endpoint. Default: https://api.anthropic.com.

@@ -2,7 +2,7 @@
 
 > GCP project: **`kodama-500509`**
 > Region: `europe-west1`
-> Last updated: 2026-08-13
+> Last updated: 2026-09-09
 
 There is no ParadeDB VM. The hosted backend is Cloud Run running the same `kodama` binary as local, with SQLite on the container disk replicated by Litestream to GCS, and wiki markdown on a GCS FUSE volume.
 
@@ -46,6 +46,7 @@ Presences on GCP dev are runtime state (`POST /v1/presences`), not git fixtures.
 brew install terraform gcloud
 gcloud auth login
 gcloud auth application-default login
+gcloud auth application-default set-quota-project kodama-500509
 gcloud config set project kodama-500509
 ```
 
@@ -99,11 +100,16 @@ uv run inv deploy.set-secret --name=kodama-listener-token --value='<choose_a_sec
 uv run inv deploy.set-secret --name=kodama-openai-api-key     --value='sk-...'
 uv run inv deploy.set-secret --name=kodama-elevenlabs-api-key --value='...'
 uv run inv deploy.set-secret --name=kodama-anthropic-api-key  --value='sk-ant-...'
+
+# Gemini is different: Terraform creates a service-account-bound auth key
+# (google_apikeys_key.gemini) and writes it to kodama-gemini-api-key. Do not
+# paste a Studio key over that secret — a terraform apply will restore it.
+# Enable billing on kodama-500509 if Gemini calls return 429/403.
 ```
 
 There is no `kodama-db-url-*` secret. SQLite is a file at `KODAMA_DATABASE__PATH=/data/kodama.db`; Litestream replicates it to `LITESTREAM_GCS_BUCKET`. Schema is applied by the binary on open (`internal/data/schema.sql` + `migrateAddColumns`).
 
-No `deploy.yml` changes are needed to overlay existing secrets — that workflow only overlays the LiveKit secret and the donor/listener bearer tokens; every other secret's Cloud Run wiring lives in Terraform's `env {}` blocks and persists across deploys (`lifecycle.ignore_changes` on the image only). Adding a brand-new provider key requires a `terraform apply` followed by exactly one `deploy.set-secret` call.
+No `deploy.yml` changes are needed to overlay existing secrets — that workflow only overlays the LiveKit secret and the donor/listener bearer tokens; every other secret's Cloud Run wiring lives in Terraform's `env {}` blocks and persists across deploys (`lifecycle.ignore_changes` on the image only). Adding a brand-new *pasted* provider key (OpenAI, Anthropic, ElevenLabs) requires a `terraform apply` followed by exactly one `deploy.set-secret` call. The Gemini key is created by Terraform itself — `deploy.apply` is enough.
 
 ### 6. Initial deployment
 

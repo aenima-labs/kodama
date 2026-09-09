@@ -33,7 +33,7 @@ type VADSettings struct {
 
 // LLMSettings carries optional overrides for one independently-selectable
 // LLM slot. ProfileSettings has two of these — Realtime (the LiveKit voice
-// agent) and Memorizer (the background wiki-ingest pass; see
+// agent) and Memorizer (the background memorome-ingest pass; see
 // harness.RunnerForMemorizer) — because they have very different
 // latency/quality tradeoffs: realtime favors a fast local/small model,
 // the memorizer can afford a large model with high reasoning effort.
@@ -306,7 +306,7 @@ func mergeTTS(cfg *config.Config, o TTSSettings) *config.Config {
 // mergeLLM returns a shallow copy of cfg with any non-empty LLM override
 // fields from o applied on top of the deployment defaults. Only
 // provider/model selection is written into cfg (Ollama.Model,
-// Models.OpenAIModel, Models.AnthropicModel); the numeric reasoning knobs
+// Models.OpenAIModel, Models.AnthropicModel, Models.GeminiModel); the numeric reasoning knobs
 // (MaxTokens/TopP/ThinkingMode/...) are not part of deployment config and
 // are read directly from o by BuildLLM, mirroring how Temperature already
 // bypasses cfg entirely (see BuildLLM's SetTemperature calls). See BuildLLM.
@@ -319,6 +319,7 @@ func mergeLLM(cfg *config.Config, o LLMSettings) *config.Config {
 		merged.Ollama.Model = o.Model
 		merged.Models.OpenAIModel = o.Model
 		merged.Models.AnthropicModel = o.Model
+		merged.Models.GeminiModel = o.Model
 	}
 	return &merged
 }
