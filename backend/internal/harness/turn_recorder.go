@@ -2,18 +2,26 @@ package harness
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"log/slog"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
+
+	promptctx "github.com/aenimalabs/kodama/internal/harness/context"
 	"github.com/aenimalabs/kodama/internal/harness/guardrails"
 	"github.com/aenimalabs/kodama/internal/harness/provenance"
+	"github.com/aenimalabs/kodama/internal/telemetry"
 )
 
 const (
 	loopEventToolCall    = "tool.call"
 	loopEventToolResult  = "tool.result"
 	loopEventLLMText     = "llm.text"
+	loopEventAssembled   = "context.assembled"
+	loopEventLLMRequest  = "llm.request"
 	dropUncitedAssertion = "uncited_assertion"
 )
 
@@ -21,6 +29,8 @@ const (
 type LoopEvent struct {
 	Type       string         `json:"type"`
 	TMs        int64          `json:"t_ms"`
+	TraceID    string         `json:"trace_id,omitempty"`
+	SpanID     string         `json:"span_id,omitempty"`
 	Name       string         `json:"name,omitempty"`
 	Args       map[string]any `json:"args,omitempty"`
 	CallID     string         `json:"call_id,omitempty"`
@@ -28,12 +38,19 @@ type LoopEvent struct {
 	Text       string         `json:"text,omitempty"`
 	Accepted   *bool          `json:"accepted,omitempty"`
 	DropReason string         `json:"drop_reason,omitempty"`
+	Payload    map[string]any `json:"payload,omitempty"`
 }
 
 func (e LoopEvent) MarshalJSON() ([]byte, error) {
 	m := map[string]any{
 		"type": e.Type,
 		"t_ms": e.TMs,
+	}
+	if e.TraceID != "" {
+		m["trace_id"] = e.TraceID
+	}
+	if e.SpanID != "" {
+		m["span_id"] = e.SpanID
 	}
 	if e.Name != "" {
 		m["name"] = e.Name
@@ -64,6 +81,12 @@ func (e LoopEvent) MarshalJSON() ([]byte, error) {
 		if e.DropReason != "" {
 			m["drop_reason"] = e.DropReason
 		}
+	case loopEventAssembled, loopEventLLMRequest:
+		payload := e.Payload
+		if payload == nil {
+			payload = map[string]any{}
+		}
+		m["payload"] = payload
 	}
 	return json.Marshal(m)
 }
@@ -72,6 +95,8 @@ func (e *LoopEvent) UnmarshalJSON(data []byte) error {
 	var raw struct {
 		Type       string         `json:"type"`
 		TMs        int64          `json:"t_ms"`
+		TraceID    string         `json:"trace_id"`
+		SpanID     string         `json:"span_id"`
 		Name       string         `json:"name"`
 		Args       map[string]any `json:"args"`
 		CallID     string         `json:"call_id"`
@@ -79,12 +104,15 @@ func (e *LoopEvent) UnmarshalJSON(data []byte) error {
 		Text       string         `json:"text"`
 		Accepted   *bool          `json:"accepted"`
 		DropReason string         `json:"drop_reason"`
+		Payload    map[string]any `json:"payload"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
 	}
 	e.Type = raw.Type
 	e.TMs = raw.TMs
+	e.TraceID = raw.TraceID
+	e.SpanID = raw.SpanID
 	e.Name = raw.Name
 	e.Args = raw.Args
 	e.CallID = raw.CallID
@@ -92,19 +120,22 @@ func (e *LoopEvent) UnmarshalJSON(data []byte) error {
 	e.Text = raw.Text
 	e.Accepted = raw.Accepted
 	e.DropReason = raw.DropReason
+	e.Payload = raw.Payload
 	return nil
 }
 
 // TurnRecorder records inner-loop events and derives TurnOutcome.
 type TurnRecorder struct {
-	enforce  bool
-	now      func() time.Time
-	start    time.Time
-	prov     provenance.State
-	citeSeen map[string]struct{}
-	out      TurnOutcome
-	rawBuf   bytes.Buffer
-	replyBuf bytes.Buffer
+	enforce     bool
+	now         func() time.Time
+	start       time.Time
+	prov        provenance.State
+	citeSeen    map[string]struct{}
+	out         TurnOutcome
+	rawBuf      bytes.Buffer
+	replyBuf    bytes.Buffer
+	lastTraceID string
+	lastSpanID  string
 }
 
 // NewTurnRecorder starts a turn clock. now may be nil (time.Now).
@@ -137,16 +168,58 @@ func (r *TurnRecorder) elapsedMs() int64 {
 	return r.now().Sub(r.start).Milliseconds()
 }
 
+func (r *TurnRecorder) NoteLLMSpan(ctx context.Context) {
+	tid, sid := spanIDs(ctx)
+	if tid != "" {
+		r.lastTraceID = tid
+	}
+	if sid != "" {
+		r.lastSpanID = sid
+	}
+}
+
+func (r *TurnRecorder) RecordAssembled(snap promptctx.AssembleSnapshot) {
+	payload := map[string]any{
+		"document_chars": snap.DocumentChars,
+		"contributions":  snap.Contributions,
+	}
+	if snap.Contributions == nil {
+		payload["contributions"] = []promptctx.ContributionRecord{}
+	}
+	r.out.Events = append(r.out.Events, LoopEvent{
+		Type:    loopEventAssembled,
+		TMs:     r.elapsedMs(),
+		TraceID: snap.TraceID,
+		SpanID:  snap.SpanID,
+		Payload: payload,
+	})
+}
+
+func (r *TurnRecorder) RecordLLMRequest(payload map[string]any) {
+	if payload == nil {
+		payload = map[string]any{}
+	}
+	r.out.Events = append(r.out.Events, LoopEvent{
+		Type:    loopEventLLMRequest,
+		TMs:     r.elapsedMs(),
+		TraceID: r.lastTraceID,
+		SpanID:  r.lastSpanID,
+		Payload: payload,
+	})
+}
+
 // RecordToolCall stores a streamed function-call snapshot (empty then filled args).
 func (r *TurnRecorder) RecordToolCall(name, callID string, args map[string]any) {
 	args = copyAnyMap(args)
 	r.out.ToolCalls = append(r.out.ToolCalls, ToolCallRecord{Name: name, Args: args})
 	r.out.Events = append(r.out.Events, LoopEvent{
-		Type:   loopEventToolCall,
-		TMs:    r.elapsedMs(),
-		Name:   name,
-		CallID: callID,
-		Args:   args,
+		Type:    loopEventToolCall,
+		TMs:     r.elapsedMs(),
+		TraceID: r.lastTraceID,
+		SpanID:  r.lastSpanID,
+		Name:    name,
+		CallID:  callID,
+		Args:    args,
 	})
 	recordToolSideEffects(&r.out, r.citeSeen, &r.prov, name, args)
 }
@@ -155,11 +228,13 @@ func (r *TurnRecorder) RecordToolCall(name, callID string, args map[string]any) 
 func (r *TurnRecorder) RecordToolResult(name, callID string, result map[string]any) {
 	result = copyAnyMap(result)
 	r.out.Events = append(r.out.Events, LoopEvent{
-		Type:   loopEventToolResult,
-		TMs:    r.elapsedMs(),
-		Name:   name,
-		CallID: callID,
-		Result: result,
+		Type:    loopEventToolResult,
+		TMs:     r.elapsedMs(),
+		TraceID: r.lastTraceID,
+		SpanID:  r.lastSpanID,
+		Name:    name,
+		CallID:  callID,
+		Result:  result,
 	})
 }
 
@@ -182,9 +257,22 @@ func (r *TurnRecorder) RecordText(text string) {
 			dropReason = dropUncitedAssertion
 		}
 	}
+	_, span := telemetry.Tracer().Start(trace.ContextWithSpanContext(context.Background(),
+		trace.NewSpanContext(trace.SpanContextConfig{
+			TraceID: parseTraceID(r.lastTraceID),
+			SpanID:  parseSpanID(r.lastSpanID),
+			Remote:  true,
+		})), "kodama.provenance")
+	span.SetAttributes(attribute.Bool("accepted", accepted))
+	if dropReason != "" {
+		span.SetAttributes(attribute.String("drop_reason", dropReason))
+	}
+	span.End()
 	r.out.Events = append(r.out.Events, LoopEvent{
 		Type:       loopEventLLMText,
 		TMs:        tMs,
+		TraceID:    r.lastTraceID,
+		SpanID:     r.lastSpanID,
 		Text:       text,
 		Accepted:   boolPtr(accepted),
 		DropReason: dropReason,

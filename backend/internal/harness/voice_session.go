@@ -28,10 +28,13 @@ import (
 	"github.com/aenimalabs/kodama/internal/model"
 	"github.com/aenimalabs/kodama/internal/model/provider"
 	"github.com/aenimalabs/kodama/internal/queue"
+	"github.com/aenimalabs/kodama/internal/telemetry"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 
 	lksdk "github.com/livekit/server-sdk-go/v2"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 )
 
 const (
@@ -270,6 +273,35 @@ func NewVoiceSession(sessionID, presenceID, listenerID, role string, deps VoiceS
 	}
 }
 
+func (vs *VoiceSession) promptRef() PromptRef {
+	if vs.deps.Handler == nil {
+		return PromptRef{}
+	}
+	return vs.deps.Handler.PromptRefForRole(vs.role)
+}
+
+func (vs *VoiceSession) finishTurnTrace(span trace.Span, out *TurnOutcome) {
+	if span == nil || out == nil {
+		return
+	}
+	sc := span.SpanContext()
+	if sc.IsValid() {
+		out.TraceID = sc.TraceID().String()
+		span.SetAttributes(
+			attribute.Int64("kodama.llm.ttft_ms", out.LLTTTFTMs),
+			attribute.Int64("kodama.llm.total_ms", out.LLMTotalMs),
+		)
+	}
+	span.End()
+	if out.TraceID == "" {
+		return
+	}
+	dumps := telemetry.Take(out.TraceID)
+	if len(dumps) > 0 {
+		out.OTEL = &OTELDump{Spans: dumps}
+	}
+}
+
 func (vs *VoiceSession) sessionContext() tools.SessionContext {
 	if vs.deps.Handler == nil {
 		return tools.SessionContext{PresenceID: vs.presenceID, ListenerID: vs.listenerID, SessionID: vs.sessionID, PresenceSlug: vs.deps.PresenceSlug}
@@ -327,6 +359,13 @@ func (vs *VoiceSession) IsPaused() bool {
 // The nudge is a lightweight LLM call that produces a brief conversational
 // prompt. It does NOT apply on the listener side (only donor interviews).
 func (vs *VoiceSession) Run(ctx context.Context) error {
+	ctx, sessionSpan := telemetry.Tracer().Start(ctx, "kodama.session", trace.WithAttributes(
+		attribute.String("session.id", vs.sessionID),
+		attribute.String("role", vs.role),
+		attribute.Bool("text_mode", vs.textMode),
+		attribute.String("presence", vs.presenceID),
+	))
+	defer sessionSpan.End()
 	defer vs.closeSession()
 	if vs.deps.Sessions != nil {
 		if sess, err := vs.deps.Sessions.Get(ctx, vs.sessionID); err == nil && sess.Guardrails != "" {
@@ -361,7 +400,7 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 	}
 	// Working memory is assembled every turn (including speak-first) and
 	// injected by BeforeModelCallback — it is not stored in the adk session.
-	wm := vs.assembleWorkingMemory(ctx, "")
+	wm, _ := vs.assembleWorkingMemory(ctx, "")
 	slog.Info("session context assembled",
 		"session", vs.sessionID, "role", vs.role,
 		"chars", len(wm), "onboarding_injected", strings.Contains(wm, "ONBOARDING STATE"))
@@ -535,7 +574,7 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 	}
 }
 
-func (vs *VoiceSession) assembleWorkingMemory(ctx context.Context, turnText string) string {
+func (vs *VoiceSession) assembleWorkingMemory(ctx context.Context, turnText string) (string, promptctx.AssembleSnapshot) {
 	if vs.deps.Handler != nil {
 		if name, err := vs.deps.Handler.PresenceDisplayName(ctx, vs.presenceID); err == nil && name != "" {
 			vs.donorName = name
@@ -559,7 +598,7 @@ func (vs *VoiceSession) assembleWorkingMemory(ctx context.Context, turnText stri
 // adk session). This turn shares processTurn's adk session key so the
 // greeting itself is in history; the briefing is rebuilt each later turn.
 func (vs *VoiceSession) speakFirst(ctx context.Context, prov *provenance.State) error {
-	wm := vs.assembleWorkingMemory(ctx, "")
+	wm, _ := vs.assembleWorkingMemory(ctx, "")
 	var opening string
 	if strings.Contains(wm, "ONBOARDING STATE") {
 		// An onboarding step is active for this donor — the opening turn
@@ -582,7 +621,7 @@ func (vs *VoiceSession) speakFirst(ctx context.Context, prov *provenance.State) 
 
 // sendIdleNudge sends a gentle conversational prompt after a period of silence.
 func (vs *VoiceSession) sendIdleNudge(ctx context.Context, prov *provenance.State) error {
-	wm := vs.assembleWorkingMemory(ctx, "")
+	wm, _ := vs.assembleWorkingMemory(ctx, "")
 	return vs.runSyntheticTurn(ctx, prov, "idle_nudge", vs.sessionID+"-idle_nudge", "The conversation has been quiet for a moment. Offer a gentle, open-ended prompt to keep the conversation going — one sentence only. Do not be pushy.", wm)
 }
 
@@ -879,6 +918,10 @@ func (vs *VoiceSession) lastTurnView(ctx context.Context) (SessionTurn, error) {
 func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.State, turnStart time.Time, turnText string, sttMs int64) error {
 	prov.Reset()
 	turnID := fmt.Sprintf("%s-%d", vs.sessionID[:8], turnStart.UnixNano())
+	turnCtx, turnSpan := telemetry.Tracer().Start(ctx, "kodama.turn", trace.WithAttributes(
+		attribute.String("turn_id", turnID),
+		attribute.Int("user_chars", len(turnText)),
+	))
 
 	humanRole, mode := turnRoleAndMode(vs.role)
 	vs.saveAndPublishEmbed(ctx, data.Turn{
@@ -892,8 +935,17 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 	vs.publishTranscript("user", turnText)
 	vs.publishTurnStarted(turnID, turnText)
 
+	_, inSpan := telemetry.Tracer().Start(turnCtx, "kodama.guardrail.input")
 	skip, segs, gate, next := guardrails.Input(turnText, vs.guardrails)
+	inSpan.SetAttributes(
+		attribute.String("input", gate.Input),
+		attribute.String("output", gate.Output),
+		attribute.String("kdl_id", gate.KDLID),
+	)
+	inSpan.End()
 	if err := vs.persistGuardrails(ctx, next); err != nil {
+		failed := TurnOutcome{}
+		vs.finishTurnTrace(turnSpan, &failed)
 		slog.Error("persist guardrails", "session", vs.sessionID, "err", err)
 		return err
 	}
@@ -903,6 +955,7 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 			Segments: segs,
 			Gate:     gate,
 		})
+		vs.finishTurnTrace(turnSpan, &out)
 		if perr := vs.persistTurn(ctx, turnID, turnText, out, ""); perr != nil {
 			slog.Error("persist turn.completed", "session", vs.sessionID, "turn_id", turnID, "err", perr)
 			vs.publishTurnFailed(turnID, perr.Error())
@@ -916,18 +969,29 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 	}
 
 	sc := vs.sessionContext()
-	wm := vs.assembleWorkingMemory(ctx, turnText)
+	assembleCtx, assembleSpan := telemetry.Tracer().Start(turnCtx, "kodama.context.assemble")
+	wm, snap := vs.assembleWorkingMemory(assembleCtx, turnText)
+	for i, c := range snap.Contributions {
+		assembleSpan.SetAttributes(
+			attribute.String(fmt.Sprintf("contribution.%d.name", i), c.Name),
+			attribute.Int(fmt.Sprintf("contribution.%d.used", i), c.Used),
+			attribute.Bool(fmt.Sprintf("contribution.%d.truncated", i), c.Truncated),
+		)
+	}
+	snap.TraceID = assembleSpan.SpanContext().TraceID().String()
+	snap.SpanID = assembleSpan.SpanContext().SpanID().String()
+	assembleSpan.End()
 
 	var checkInterrupted func() bool
-	runCtx := ctx
+	runCtx := turnCtx
 	if !vs.textMode {
 		var cancelRun context.CancelFunc
-		runCtx, cancelRun = context.WithTimeout(ctx, runnerTimeout)
+		runCtx, cancelRun = context.WithTimeout(turnCtx, runnerTimeout)
 		defer cancelRun()
 		runCtx, checkInterrupted = vs.withSpeechCancel(runCtx)
 	} else {
 		var cancelRun context.CancelFunc
-		runCtx, cancelRun = context.WithTimeout(ctx, runnerTimeout)
+		runCtx, cancelRun = context.WithTimeout(turnCtx, runnerTimeout)
 		defer cancelRun()
 		checkInterrupted = func() bool { return false }
 	}
@@ -943,9 +1007,13 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 		OnReveal:          vs.sendRevealCard,
 		OnTool:            vs.publishToolCalled,
 		WorkingMemory:     wm,
+		PromptRef:         vs.promptRef(),
+		Assembled:         &snap,
 	})
 	if err != nil {
-		if perr := vs.persistTurn(ctx, turnID, turnText, TurnOutcome{}, err.Error()); perr != nil {
+		failed := TurnOutcome{}
+		vs.finishTurnTrace(turnSpan, &failed)
+		if perr := vs.persistTurn(ctx, turnID, turnText, failed, err.Error()); perr != nil {
 			slog.Error("persist turn.failed", "session", vs.sessionID, "turn_id", turnID, "err", perr)
 			return perr
 		}
@@ -953,11 +1021,19 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 		return err
 	}
 	if checkInterrupted != nil && checkInterrupted() {
+		vs.finishTurnTrace(turnSpan, &out)
 		slog.Info("reply generation interrupted — user started speaking",
 			"session", vs.sessionID, "llm_total_ms", out.LLMTotalMs)
 		return nil
 	}
+	_, outSpan := telemetry.Tracer().Start(turnCtx, "kodama.guardrail.output")
 	out.Segments, out.Gate, out.Reply = guardrails.Output(turnText, out.Segments, out.Reply)
+	outSpan.SetAttributes(
+		attribute.String("output", out.Gate.Output),
+		attribute.String("kdl_id", out.Gate.KDLID),
+	)
+	outSpan.End()
+	vs.finishTurnTrace(turnSpan, &out)
 	if perr := vs.persistTurn(ctx, turnID, turnText, out, ""); perr != nil {
 		slog.Error("persist turn.completed", "session", vs.sessionID, "turn_id", turnID, "err", perr)
 		vs.publishTurnFailed(turnID, perr.Error())

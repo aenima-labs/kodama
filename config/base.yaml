@@ -123,6 +123,15 @@ dev_listener_id: "00000000-0000-0000-0000-00000000d00d"
 #   speaking. Deliberately stricter than speech_threshold/start_frames (no acoustic
 #   echo cancellation in this pipeline, so the agent's own TTS echo must not be
 #   mistaken for the user interrupting). 0 (either) disables barge-in detection.
+# Turn traces: in-process sink always; OTLP only when exporter=otlp or
+# OTEL_EXPORTER_OTLP_ENDPOINT is set. SQLite never stores prompt bodies.
+# capture_message_content=eval|all sets OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT
+# so ADK may emit message logs on the OTLP path; the SQL sink still strips them.
+otel:
+  enabled: true
+  capture_message_content: eval
+  exporter: none
+
 vad:
   speech_threshold: 500
   start_frames: 3

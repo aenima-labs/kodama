@@ -59,6 +59,19 @@ Working memory is a **per-turn snapshot**, not a string frozen into ADK history.
 
 **Today's slots:** `brief` (deterministic `compiled/synthesis/current.md` + recent turns) and `control` (onboarding state, donor role only). `recall.*`, `topics`, `guardrail` are not built.
 
+TODO: Prompt and tool registry. Turn blobs cite template **name + version**
+and tool **names** only; they must not store prompt bodies or JSON Schema.
+Today prompt version is SHA-256 of the go:embed file (`friend`,
+`interviewer`, `schema_default`); tools are `functiontool.New` registrations
+in `session.go` with schemas inferred from Go input structs in
+`harness/tools` (plus a one-line Description). Assembler sources are wiki
+path + content hash. That cannot re-render a brief after the eval wiki is
+deleted (`EVAL_PRESERVE` off), cannot replay a tool schema after the Go
+struct changes, and cannot evolve either independently of the running
+binary. Introduce a registry of immutable named versions for system
+templates, contribution renderers, and tool declarations so reconstruction
+resolves `friend@<version>` and `wiki_search@<version>` from the registry.
+
 ---
 
 ## 3. Memory taxonomy

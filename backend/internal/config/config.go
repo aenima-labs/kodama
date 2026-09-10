@@ -7,8 +7,9 @@
 //  4. Env-var overrides          KODAMA_SECTION__KEY -> section.key
 //
 // Additional env vars (not in YAML):
-//   KODAMA_MEMOROME_ROOT — path to memorome volume root (default: /memoromes)
-//   KODAMA_WIKI_ROOT — deprecated alias for KODAMA_MEMOROME_ROOT (one release)
+//
+//	KODAMA_MEMOROME_ROOT — path to memorome volume root (default: /memoromes)
+//	KODAMA_WIKI_ROOT — deprecated alias for KODAMA_MEMOROME_ROOT (one release)
 //
 // See .cursor/rules/config-yaml.mdc for the full convention.
 package config
@@ -44,6 +45,15 @@ type Config struct {
 	Discovery     DiscoveryConfig `mapstructure:"discovery"`
 	DevListenerID string          `mapstructure:"dev_listener_id"`
 	VAD           VADConfig       `mapstructure:"vad"`
+	OTEL          OTELConfig      `mapstructure:"otel"`
+}
+
+// OTELConfig controls process tracing. The SQLite turn blob stores span
+// identifiers and budgets, never prompt bodies.
+type OTELConfig struct {
+	Enabled               bool   `mapstructure:"enabled"`
+	CaptureMessageContent string `mapstructure:"capture_message_content"` // eval | all | none
+	Exporter              string `mapstructure:"exporter"`                // none | otlp
 }
 
 // DiscoveryConfig controls the in-process mDNS/Bonjour beacon.
@@ -57,9 +67,10 @@ type DiscoveryConfig struct {
 // ModelsConfig selects providers and holds API credentials for cloud model services.
 //
 // Provider options:
-//   STT:  "local" (whisper sidecar), "openai" (Whisper API)
-//   TTS:  "local" (piper sidecar), "elevenlabs", "openai"
-//   LLM:  "local" (ollama), "openai", "anthropic", "gemini"
+//
+//	STT:  "local" (whisper sidecar), "openai" (Whisper API)
+//	TTS:  "local" (piper sidecar), "elevenlabs", "openai"
+//	LLM:  "local" (ollama), "openai", "anthropic", "gemini"
 type ModelsConfig struct {
 	// STTProvider selects the speech-to-text backend. Default: "local".
 	STTProvider string `mapstructure:"stt_provider"`
@@ -124,9 +135,9 @@ type AuthConfig struct {
 }
 
 type HTTPConfig struct {
-	Port           int           `mapstructure:"port"`
-	ReadTimeoutS   int           `mapstructure:"read_timeout_s"`
-	WriteTimeoutS  int           `mapstructure:"write_timeout_s"`
+	Port          int `mapstructure:"port"`
+	ReadTimeoutS  int `mapstructure:"read_timeout_s"`
+	WriteTimeoutS int `mapstructure:"write_timeout_s"`
 }
 
 func (h HTTPConfig) ReadTimeout() time.Duration  { return time.Duration(h.ReadTimeoutS) * time.Second }
@@ -135,7 +146,7 @@ func (h HTTPConfig) WriteTimeout() time.Duration { return time.Duration(h.WriteT
 type DBConfig struct {
 	// Path is the filesystem path to the Labs catalog SQLite file.
 	// Defaults to /data/kodama.db (GCP) or ./data/kodama.db (local).
-	Path    string `mapstructure:"path"`
+	Path string `mapstructure:"path"`
 	// PresencesDir is the directory of per-presence SQLite files.
 	// Empty means <dir(Path)>/presences.
 	PresencesDir string `mapstructure:"presences_dir"`

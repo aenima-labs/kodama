@@ -14,6 +14,7 @@ import (
 	"github.com/aenimalabs/kodama/internal/harness/guardrails"
 	"github.com/aenimalabs/kodama/internal/harness/provenance"
 	"github.com/aenimalabs/kodama/internal/harness/tools"
+	"github.com/aenimalabs/kodama/internal/telemetry"
 )
 
 // ToolCallRecord is one tool invocation observed during a text turn.
@@ -39,6 +40,13 @@ type TurnOutcome struct {
 	Events        []LoopEvent          `json:"events"`
 	LLTTTFTMs     int64                `json:"llm_ttft_ms,omitempty"`
 	LLMTotalMs    int64                `json:"llm_total_ms,omitempty"`
+	TraceID       string               `json:"trace_id,omitempty"`
+	OTEL          *OTELDump            `json:"otel,omitempty"`
+}
+
+// OTELDump is the stripped span list for one turn's trace.
+type OTELDump struct {
+	Spans []telemetry.SpanDump `json:"spans"`
 }
 
 // SessionTurn is TurnView: one turn in GET /v1/sessions/{id} and POST .../turns.
@@ -66,11 +74,16 @@ type TextTurnParams struct {
 	// Injected into the outgoing LLM request by BeforeModelCallback; not
 	// stored in the adk session.
 	WorkingMemory string
+	PromptRef     PromptRef
+	Assembled     *promptctx.AssembleSnapshot
 }
 
 // RunTextTurn executes one LLM+tools turn and returns a provenance-gated Outcome.
 func RunTextTurn(ctx context.Context, p TextTurnParams) (TurnOutcome, error) {
 	rec := NewTurnRecorder(p.EnforceProvenance, nil)
+	if p.Assembled != nil {
+		rec.RecordAssembled(*p.Assembled)
+	}
 	if p.Runner == nil {
 		return rec.Outcome(), fmt.Errorf("text turn: nil runner")
 	}
@@ -86,6 +99,8 @@ func RunTextTurn(ctx context.Context, p TextTurnParams) (TurnOutcome, error) {
 
 	agentCtx := tools.WithSessionContext(runCtx, p.SessionContext)
 	agentCtx = promptctx.WithWorkingMemory(agentCtx, p.WorkingMemory)
+	agentCtx = WithTurnRecorder(agentCtx, rec)
+	agentCtx = WithPromptRef(agentCtx, p.PromptRef)
 	userContent := genai.NewContentFromText(p.UserText, genai.RoleUser)
 
 	for event, err := range p.Runner.Run(agentCtx, p.ADKUserKey, p.ADKSessionKey, userContent, adkagent.RunConfig{}) {

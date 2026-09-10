@@ -72,17 +72,21 @@ const guardrailReservedBudget = 400
 // worklog entry describes is behavioural, not a rewrite: BuildSessionBrief
 // and brief_test.go are untouched, this is purely an adapter.
 type briefContribution struct {
-	sc tools.SessionContext
+	sc      tools.SessionContext
+	sources []promptctx.SourceRef
 }
 
-func (b briefContribution) Name() string         { return "session_brief" }
-func (b briefContribution) Slot() promptctx.Slot { return promptctx.SlotBrief }
-func (b briefContribution) Priority() int        { return 100 }
-func (b briefContribution) Reserved() int        { return briefReservedBudget }
-func (b briefContribution) Render(ctx context.Context, req promptctx.Request, budget int) (string, error) {
+func (b *briefContribution) Name() string         { return "session_brief" }
+func (b *briefContribution) Slot() promptctx.Slot { return promptctx.SlotBrief }
+func (b *briefContribution) Priority() int        { return 100 }
+func (b *briefContribution) Reserved() int        { return briefReservedBudget }
+func (b *briefContribution) Render(ctx context.Context, req promptctx.Request, budget int) (string, error) {
 	text := BuildSessionBrief(ctx, b.sc, req.Role, req.DonorName)
+	b.sources = collectBriefSources(ctx, b.sc, req.Role)
 	return tools.TruncateExcerpt(text, budget), nil
 }
+
+func (b *briefContribution) Sources() []promptctx.SourceRef { return b.sources }
 
 // onboardingContribution renders the donor onboarding graph's current
 // frontier as a compact, non-LLM block — the control slot alongside the
@@ -277,11 +281,11 @@ func onboardingAlreadyCoveredInstruction(n onboarding.Node) string {
 // working_memory.go). Listener role is identical to a brief-only assemble,
 // since onboardingContribution.Render degrades to "" unless Role is
 // "donor".
-func buildWorkingMemory(ctx context.Context, sc tools.SessionContext, req promptctx.Request) string {
+func buildWorkingMemory(ctx context.Context, sc tools.SessionContext, req promptctx.Request) (string, promptctx.AssembleSnapshot) {
 	asm := promptctx.Assembler{Budget: turnAssemblerBudget}
-	text, errs := asm.Assemble(ctx, req, briefContribution{sc: sc}, onboardingContribution{sc: sc})
+	text, recs, errs := asm.Assemble(ctx, req, &briefContribution{sc: sc}, onboardingContribution{sc: sc})
 	logContributionErrors(errs)
-	return text
+	return text, promptctx.AssembleSnapshot{DocumentChars: len(text), Contributions: recs}
 }
 
 func logContributionErrors(errs []error) {

@@ -2,6 +2,7 @@ package harness
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -268,12 +269,35 @@ func TestBuildWorkingMemory_OnboardingSurvivesLargeBrief(t *testing.T) {
 		t.Fatalf("start: %v", err)
 	}
 
-	text := buildWorkingMemory(context.Background(), sc, promptctx.Request{Role: "donor", DonorName: "Elias"})
+	text, _ := buildWorkingMemory(context.Background(), sc, promptctx.Request{Role: "donor", DonorName: "Elias"})
 	if !strings.Contains(text, "ONBOARDING STATE") {
 		t.Fatalf("expected onboarding state to survive a large session brief, got: %q", truncateForLog(text))
 	}
 	if !strings.Contains(text, "node_id: offer_use_cases") {
 		t.Fatalf("expected node_id in assembled session-start context, got: %q", truncateForLog(text))
+	}
+}
+
+func TestBuildWorkingMemory_RecordsPageHashWithoutBody(t *testing.T) {
+	sc := tools.SessionContext{PresenceID: "p1", MemoromePages: fakeMemoromePages{}}
+	_, snap := buildWorkingMemory(context.Background(), sc, promptctx.Request{Role: "listener"})
+	raw, err := json.Marshal(snap)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if strings.Contains(string(raw), "Elias loved sailing") {
+		t.Fatalf("page body in snapshot JSON: %s", raw)
+	}
+	found := false
+	for _, c := range snap.Contributions {
+		for _, src := range c.Sources {
+			if src.Path == "compiled/synthesis/current.md" && src.SHA256 != "" {
+				found = true
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("missing current.md hash: %+v", snap.Contributions)
 	}
 }
 
