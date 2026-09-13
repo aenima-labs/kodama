@@ -2,10 +2,13 @@ package harness
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"strings"
 
 	"github.com/aenimalabs/kodama/internal/data"
+	promptctx "github.com/aenimalabs/kodama/internal/harness/context"
 	"github.com/aenimalabs/kodama/internal/harness/tools"
 )
 
@@ -149,4 +152,40 @@ func summarizeTurns(turns []data.Turn) string {
 		parts[i], parts[j] = parts[j], parts[i]
 	}
 	return tools.TruncateExcerpt(strings.Join(parts, " / "), 400)
+}
+
+func collectBriefSources(ctx context.Context, sc tools.SessionContext, role string) []promptctx.SourceRef {
+	if sc.MemoromePages == nil {
+		return nil
+	}
+	var out []promptctx.SourceRef
+	if role == "donor" {
+		if src, ok := pageSource(ctx, sc, "compiled/voice/identity.md"); ok {
+			out = append(out, src)
+		}
+		if src, ok := pageSource(ctx, sc, "compiled/synthesis/current.md"); ok {
+			out = append(out, src)
+		} else if src, ok := pageSource(ctx, sc, "compiled/synthesis/life-overview.md"); ok {
+			out = append(out, src)
+		}
+		return out
+	}
+	if src, ok := pageSource(ctx, sc, "compiled/synthesis/current.md"); ok {
+		out = append(out, src)
+	}
+	if sc.ListenerID != "" {
+		if src, ok := pageSource(ctx, sc, "compiled/listeners/"+sc.ListenerID+".md"); ok {
+			out = append(out, src)
+		}
+	}
+	return out
+}
+
+func pageSource(ctx context.Context, sc tools.SessionContext, path string) (promptctx.SourceRef, bool) {
+	page, err := sc.MemoromePages.Get(ctx, sc.PresenceID, path)
+	if err != nil || page == nil || strings.TrimSpace(page.Content) == "" {
+		return promptctx.SourceRef{}, false
+	}
+	sum := sha256.Sum256([]byte(page.Content))
+	return promptctx.SourceRef{Path: path, SHA256: hex.EncodeToString(sum[:])}, true
 }

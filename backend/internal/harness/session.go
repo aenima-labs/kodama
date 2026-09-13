@@ -66,10 +66,12 @@ type SessionHandler struct {
 
 	// interviewerPrompt/friendPrompt and the *Tools slices are shared across
 	// every runner set — only the underlying LLM differs per session settings.
-	interviewerPrompt string
-	friendPrompt      string
-	interviewerTools  []adktool.Tool
-	friendTools       []adktool.Tool
+	interviewerPrompt        string
+	friendPrompt             string
+	interviewerPromptVersion string
+	friendPromptVersion      string
+	interviewerTools         []adktool.Tool
+	friendTools              []adktool.Tool
 
 	// runnerCache holds one runnerSet per distinct LLM selection (keyed by
 	// provider.LLMSettings.Key()), built lazily on first use by a
@@ -259,11 +261,13 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 	// interviewer speaks freely; the compiled memorome here is memory aid, not a fact source
 	// it must ground every claim in.
 	h := &SessionHandler{
-		cfg:               cfg,
-		nc:                deps.NATS,
-		js:                deps.JS,
-		interviewerPrompt: strings.TrimSpace(interviewerPromptFS),
-		friendPrompt:      strings.TrimSpace(friendPromptFS),
+		cfg:                      cfg,
+		nc:                       deps.NATS,
+		js:                       deps.JS,
+		interviewerPrompt:        strings.TrimSpace(interviewerPromptFS),
+		friendPrompt:             strings.TrimSpace(friendPromptFS),
+		interviewerPromptVersion: PromptHash(strings.TrimSpace(interviewerPromptFS)),
+		friendPromptVersion:      PromptHash(strings.TrimSpace(friendPromptFS)),
 		interviewerTools: []adktool.Tool{
 			memoromeSearchTool, memoromeReadTool, memoromeListTool,
 			onboardingRecordTool, onboardingCompleteTool, onboardingSkipTool, onboardingAnswerTool,
@@ -286,7 +290,7 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 		sessionSvc:    adksession.InMemoryService(),
 	}
 
-	defaultRunners, err := h.buildRunnerSet(llm)
+	defaultRunners, err := h.buildRunnerSet(llm, provider.LLMSettings{})
 	if err != nil {
 		return nil, fmt.Errorf("building default runner set: %w", err)
 	}
@@ -298,7 +302,8 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 // buildRunnerSet constructs a fresh interviewer + friend adk-go agent/runner
 // pair backed by the given llm. Tool sets and prompts are shared/reused
 // across every runner set — only the LLM differs.
-func (h *SessionHandler) buildRunnerSet(llm adkmodel.LLM) (runnerSet, error) {
+func (h *SessionHandler) buildRunnerSet(llm adkmodel.LLM, o provider.LLMSettings) (runnerSet, error) {
+	llm = h.instrumentLLM(llm, o)
 	interviewerAgent, err := llmagent.New(llmagent.Config{
 		Name:        "kodama-interviewer",
 		Description: "Kodama donor interviewer — collects the donor's life story",
@@ -371,7 +376,7 @@ func (h *SessionHandler) RunnersForSettings(o provider.LLMSettings) (interviewer
 	if err != nil {
 		return nil, nil, fmt.Errorf("runners for settings: build LLM: %w", err)
 	}
-	set, err := h.buildRunnerSet(llm)
+	set, err := h.buildRunnerSet(llm, o)
 	if err != nil {
 		return nil, nil, fmt.Errorf("runners for settings: build runner set: %w", err)
 	}
@@ -387,9 +392,9 @@ func (h *SessionHandler) BuildSessionContext(presenceID, listenerID, sessionID s
 		SessionID:     sessionID,
 		Embedder:      h.embedder,
 		Conversations: h.conversations,
-		MemoromePages:     h.memoromePages,
+		MemoromePages: h.memoromePages,
 		Onboarding:    h.onboarding,
-		MemoromeRoot:      config.MemoromeRoot(),
+		MemoromeRoot:  config.MemoromeRoot(),
 	}
 }
 
@@ -447,6 +452,14 @@ func RunnerForMemorizer(
 	if err != nil {
 		return nil, fmt.Errorf("building memorizer LLM: %w", err)
 	}
+	providerName := overrides.Provider
+	if providerName == "" && cfg != nil && cfg.Models.LLMProvider != "" {
+		providerName = cfg.Models.LLMProvider
+	}
+	if providerName == "" {
+		providerName = "local"
+	}
+	llm = InstrumentLLM(llm, providerName, overrides.Temperature)
 
 	agent, err := llmagent.New(llmagent.Config{
 		Name:        "kodama-memorizer",
@@ -469,6 +482,28 @@ func RunnerForMemorizer(
 		return nil, fmt.Errorf("building memorizer runner: %w", err)
 	}
 	return runner, nil
+}
+
+func (h *SessionHandler) instrumentLLM(llm adkmodel.LLM, o provider.LLMSettings) adkmodel.LLM {
+	providerName := o.Provider
+	if providerName == "" && h.cfg != nil && h.cfg.Models.LLMProvider != "" {
+		providerName = h.cfg.Models.LLMProvider
+	}
+	if providerName == "" {
+		providerName = "local"
+	}
+	return InstrumentLLM(llm, providerName, o.Temperature)
+}
+
+// PromptRefForRole is the system-template identity for a session role.
+func (h *SessionHandler) PromptRefForRole(role string) PromptRef {
+	if h == nil {
+		return PromptRef{}
+	}
+	if role == "donor" {
+		return PromptRef{Name: "interviewer", Version: h.interviewerPromptVersion, Part: "system"}
+	}
+	return PromptRef{Name: "friend", Version: h.friendPromptVersion, Part: "system"}
 }
 
 func min(a, b int) int {

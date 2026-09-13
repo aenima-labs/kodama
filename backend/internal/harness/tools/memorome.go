@@ -331,7 +331,7 @@ func CiteSchema() []byte {
 		"type":     "object",
 		"required": []string{"path"},
 		"properties": map[string]any{
-			"path": map[string]any{"type": "string", "description": "Wiki page path cited as evidence"},
+			"path": map[string]any{"type": "string", "description": "Compiled memorome page path cited as evidence"},
 		},
 	})
 }

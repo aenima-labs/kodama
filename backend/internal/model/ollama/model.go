@@ -92,18 +92,19 @@ func (m *Model) GenerateContent(ctx context.Context, req *adkmodel.LLMRequest, s
 			yield(nil, fmt.Errorf("converting contents: %w", err))
 			return
 		}
+		messages = prependSystemMessage(messages, systemInstructionText(req))
 
 		tools := extractToolDecls(req)
 		if m.toolsUnsupported.Load() {
 			tools = nil
 		}
 
-		content, err := m.complete(ctx, messages, tools)
+		content, usage, err := m.complete(ctx, messages, tools)
 		if err != nil && len(tools) > 0 && isToolsUnsupported(err) {
 			slog.Warn("model does not support tools — retrying without them",
 				"model", m.modelName)
 			m.toolsUnsupported.Store(true)
-			content, err = m.complete(ctx, messages, nil)
+			content, usage, err = m.complete(ctx, messages, nil)
 		}
 		if err != nil {
 			yield(nil, err)
@@ -111,13 +112,14 @@ func (m *Model) GenerateContent(ctx context.Context, req *adkmodel.LLMRequest, s
 		}
 
 		yield(&adkmodel.LLMResponse{
-			Content:      content,
-			TurnComplete: true,
+			Content:       content,
+			TurnComplete:  true,
+			UsageMetadata: usageMetadataFromOpenAI(usage),
 		}, nil)
 	}
 }
 
-func (m *Model) complete(ctx context.Context, messages []openAIMessage, tools []openAITool) (*genai.Content, error) {
+func (m *Model) complete(ctx context.Context, messages []openAIMessage, tools []openAITool) (*genai.Content, *openAIUsage, error) {
 	body := map[string]any{
 		"model":    m.modelName,
 		"messages": messages,
@@ -134,7 +136,7 @@ func (m *Model) complete(ctx context.Context, messages []openAIMessage, tools []
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost,
 		m.chatCompletionsURL(), bytes.NewReader(bodyBytes))
 	if err != nil {
-		return nil, fmt.Errorf("building request: %w", err)
+		return nil, nil, fmt.Errorf("building request: %w", err)
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
 	if m.apiKey != "" {
@@ -143,30 +145,30 @@ func (m *Model) complete(ctx context.Context, messages []openAIMessage, tools []
 
 	resp, err := m.httpClient.Do(httpReq)
 	if err != nil {
-		return nil, fmt.Errorf("ollama request: %w", err)
+		return nil, nil, fmt.Errorf("ollama request: %w", err)
 	}
 	defer resp.Body.Close()
 
 	respBody, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, fmt.Errorf("reading response: %w", err)
+		return nil, nil, fmt.Errorf("reading response: %w", err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("ollama HTTP %d: %s", resp.StatusCode, respBody)
+		return nil, nil, fmt.Errorf("ollama HTTP %d: %s", resp.StatusCode, respBody)
 	}
 
 	var oaiResp openAIResponse
 	if err := json.Unmarshal(respBody, &oaiResp); err != nil {
-		return nil, fmt.Errorf("decoding response: %w", err)
+		return nil, nil, fmt.Errorf("decoding response: %w", err)
 	}
 	if len(oaiResp.Choices) == 0 {
-		return nil, fmt.Errorf("no choices in response")
+		return nil, nil, fmt.Errorf("no choices in response")
 	}
 	content, err := choiceToContent(oaiResp.Choices[0].Message)
 	if err != nil {
-		return nil, fmt.Errorf("converting choice: %w", err)
+		return nil, nil, fmt.Errorf("converting choice: %w", err)
 	}
-	return content, nil
+	return content, oaiResp.Usage, nil
 }
 
 func isToolsUnsupported(err error) bool {
@@ -202,6 +204,13 @@ type openAIToolFunction struct {
 
 type openAIResponse struct {
 	Choices []openAIChoice `json:"choices"`
+	Usage   *openAIUsage   `json:"usage,omitempty"`
+}
+
+type openAIUsage struct {
+	PromptTokens     int `json:"prompt_tokens"`
+	CompletionTokens int `json:"completion_tokens"`
+	TotalTokens      int `json:"total_tokens"`
 }
 
 type openAIChoice struct {
@@ -220,6 +229,43 @@ type openAIFunctionDef struct {
 }
 
 // ---- Conversion helpers -------------------------------------------------------
+
+func systemInstructionText(req *adkmodel.LLMRequest) string {
+	if req == nil || req.Config == nil || req.Config.SystemInstruction == nil {
+		return ""
+	}
+	var b strings.Builder
+	for _, p := range req.Config.SystemInstruction.Parts {
+		if p != nil && p.Text != "" {
+			b.WriteString(p.Text)
+		}
+	}
+	return b.String()
+}
+
+func prependSystemMessage(messages []openAIMessage, sys string) []openAIMessage {
+	if sys == "" {
+		return messages
+	}
+	if len(messages) > 0 && messages[0].Role == "system" {
+		messages[0].Content = sys + "\n\n" + messages[0].Content
+		return messages
+	}
+	out := make([]openAIMessage, 0, len(messages)+1)
+	out = append(out, openAIMessage{Role: "system", Content: sys})
+	return append(out, messages...)
+}
+
+func usageMetadataFromOpenAI(u *openAIUsage) *genai.GenerateContentResponseUsageMetadata {
+	if u == nil {
+		return nil
+	}
+	return &genai.GenerateContentResponseUsageMetadata{
+		PromptTokenCount:     int32(u.PromptTokens),
+		CandidatesTokenCount: int32(u.CompletionTokens),
+		TotalTokenCount:      int32(u.TotalTokens),
+	}
+}
 
 // contentsToMessages converts genai.Content slices into OpenAI message format.
 func contentsToMessages(contents []*genai.Content) ([]openAIMessage, error) {

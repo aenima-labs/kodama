@@ -25,6 +25,7 @@ import (
 	"io"
 	"iter"
 	"net/http"
+	"strings"
 	"time"
 
 	"google.golang.org/genai"
@@ -121,6 +122,13 @@ func (m *Model) GenerateContent(ctx context.Context, req *adkmodel.LLMRequest, s
 			yield(nil, fmt.Errorf("converting contents: %w", err))
 			return
 		}
+		if instr := systemInstructionText(req); instr != "" {
+			if system != "" {
+				system = instr + "\n\n" + system
+			} else {
+				system = instr
+			}
+		}
 
 		tools := extractToolDecls(req)
 
@@ -208,8 +216,9 @@ func (m *Model) GenerateContent(ctx context.Context, req *adkmodel.LLMRequest, s
 		}
 
 		yield(&adkmodel.LLMResponse{
-			Content:      content,
-			TurnComplete: true,
+			Content:       content,
+			TurnComplete:  true,
+			UsageMetadata: usageMetadataFromAnthropic(msgResp.Usage),
 		}, nil)
 	}
 }
@@ -254,6 +263,14 @@ type anthropicTool struct {
 type messagesResponse struct {
 	Content    []anthropicBlock `json:"content"`
 	StopReason string           `json:"stop_reason"`
+	Usage      *anthropicUsage  `json:"usage,omitempty"`
+}
+
+type anthropicUsage struct {
+	InputTokens              int `json:"input_tokens"`
+	OutputTokens             int `json:"output_tokens"`
+	CacheReadInputTokens     int `json:"cache_read_input_tokens"`
+	CacheCreationInputTokens int `json:"cache_creation_input_tokens"`
 }
 
 // ---- Conversion helpers ------------------------------------------------------
@@ -328,6 +345,31 @@ func joinSystemParts(parts []string) string {
 		out += p
 	}
 	return out
+}
+
+func systemInstructionText(req *adkmodel.LLMRequest) string {
+	if req == nil || req.Config == nil || req.Config.SystemInstruction == nil {
+		return ""
+	}
+	var b strings.Builder
+	for _, p := range req.Config.SystemInstruction.Parts {
+		if p != nil && p.Text != "" {
+			b.WriteString(p.Text)
+		}
+	}
+	return b.String()
+}
+
+func usageMetadataFromAnthropic(u *anthropicUsage) *genai.GenerateContentResponseUsageMetadata {
+	if u == nil {
+		return nil
+	}
+	return &genai.GenerateContentResponseUsageMetadata{
+		PromptTokenCount:        int32(u.InputTokens),
+		CandidatesTokenCount:    int32(u.OutputTokens),
+		CachedContentTokenCount: int32(u.CacheReadInputTokens),
+		TotalTokenCount:         int32(u.InputTokens + u.OutputTokens),
+	}
 }
 
 // responseToContent converts an Anthropic Messages API response into a

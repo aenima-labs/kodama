@@ -106,6 +106,39 @@ type Contribution interface {
 	Render(ctx context.Context, req Request, budget int) (string, error)
 }
 
+// SourceRef is a memorome page a contribution read. Path plus content hash;
+// the rendered excerpt is not stored.
+type SourceRef struct {
+	Path   string `json:"path"`
+	SHA256 string `json:"sha256"`
+}
+
+// ContributionRecord is the durable assembler snapshot for one contribution.
+// It has no rendered text.
+type ContributionRecord struct {
+	Name      string      `json:"name"`
+	Slot      string      `json:"slot"`
+	Priority  int         `json:"priority"`
+	Reserved  int         `json:"reserved"`
+	Budget    int         `json:"budget"`
+	Used      int         `json:"used"`
+	Truncated bool        `json:"truncated"`
+	Sources   []SourceRef `json:"sources,omitempty"`
+}
+
+// AssembleSnapshot is document length plus per-contribution records.
+type AssembleSnapshot struct {
+	DocumentChars int                  `json:"document_chars"`
+	Contributions []ContributionRecord `json:"contributions"`
+	TraceID       string               `json:"-"`
+	SpanID        string               `json:"-"`
+}
+
+// SourceReporter is an optional Contribution that reports memorome pages it read.
+type SourceReporter interface {
+	Sources() []SourceRef
+}
+
 // Assembler merges Contributions under a total character budget.
 type Assembler struct {
 	// Budget is the total character budget across all contributions in one
@@ -119,7 +152,8 @@ type Assembler struct {
 
 // Assemble renders contributions in descending Priority order (stable for
 // equal priorities), groups non-empty results by Slot, and returns a YAML
-// working-memory document (or "" if nothing rendered).
+// working-memory document (or "" if nothing rendered) plus contribution
+// records without rendered text.
 //
 // Budget allocation is two-pass so a contribution's Reserved() floor is
 // never starved by another contribution's optional richness, regardless of
@@ -140,7 +174,7 @@ type Assembler struct {
 // discretion — Assemble itself skips a failing contribution and continues
 // with the others, since one contribution failing (e.g. a store read timing
 // out) should never take down the whole turn.
-func (a Assembler) Assemble(ctx context.Context, req Request, contributions ...Contribution) (string, []error) {
+func (a Assembler) Assemble(ctx context.Context, req Request, contributions ...Contribution) (string, []ContributionRecord, []error) {
 	ordered := make([]Contribution, len(contributions))
 	copy(ordered, contributions)
 	stableSortByPriorityDesc(ordered)
@@ -161,6 +195,7 @@ func (a Assembler) Assemble(ctx context.Context, req Request, contributions ...C
 
 	remainingContributors := len(ordered)
 	slots := map[Slot][]string{}
+	var records []ContributionRecord
 	var errs []error
 	for i, c := range ordered {
 		// Each still-unrendered contribution gets an equal share of
@@ -202,8 +237,21 @@ func (a Assembler) Assemble(ctx context.Context, req Request, contributions ...C
 			slot = SlotBrief
 		}
 		slots[slot] = append(slots[slot], text)
+		rec := ContributionRecord{
+			Name:      c.Name(),
+			Slot:      string(slot),
+			Priority:  c.Priority(),
+			Reserved:  c.Reserved(),
+			Budget:    budget,
+			Used:      used,
+			Truncated: used == budget,
+		}
+		if sr, ok := c.(SourceReporter); ok {
+			rec.Sources = sr.Sources()
+		}
+		records = append(records, rec)
 	}
-	return FormatWorkingMemory(slots), errs
+	return FormatWorkingMemory(slots), records, errs
 }
 
 // FormatWorkingMemory encodes filled slots as a YAML document prefixed

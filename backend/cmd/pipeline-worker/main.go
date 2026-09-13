@@ -112,7 +112,7 @@ func run(ctx context.Context) error {
 			})
 	})
 
-	// Wiki memorizer consumer (serial)
+	// Memorizer consumer (serial)
 	g.Go(func() error {
 		return runMemorizerConsumer(ctx, js, cfg, memoromeRoot,
 			convRepo, memoromeRepo, memoromeLogRepo, presenceRepo, embedder)

@@ -2,6 +2,7 @@ package promptctx
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -42,7 +43,7 @@ func (f fakeContribution) Render(_ context.Context, _ Request, budget int) (stri
 func assemble(t *testing.T, budget int, cs ...Contribution) string {
 	t.Helper()
 	asm := Assembler{Budget: budget}
-	text, errs := asm.Assemble(context.Background(), Request{}, cs...)
+	text, _, errs := asm.Assemble(context.Background(), Request{}, cs...)
 	if len(errs) != 0 {
 		t.Fatalf("unexpected errors: %v", errs)
 	}
@@ -117,7 +118,7 @@ func TestAssemble_ErrorFromOneContributionDoesNotBlockOthers(t *testing.T) {
 	ok := fakeContribution{name: "ok", slot: SlotControl, priority: 90, want: "still here"}
 
 	asm := Assembler{Budget: 1000}
-	text, errs := asm.Assemble(context.Background(), Request{}, failing, ok)
+	text, _, errs := asm.Assemble(context.Background(), Request{}, failing, ok)
 	if len(errs) != 1 {
 		t.Fatalf("expected exactly one error, got %v", errs)
 	}
@@ -140,6 +141,38 @@ func TestAssemble_ReservedNeverExceedsBudget(t *testing.T) {
 	body := strings.TrimPrefix(text, WorkingMemorySentinel+"\n")
 	if len(body) > 500+80 {
 		t.Fatalf("assembled text exceeds budget plus envelope: %d chars: %q", len(text), truncateForTest(text))
+	}
+}
+
+func TestAssemble_TruncatedContributionSetsFlag(t *testing.T) {
+	long := fakeContribution{
+		name:     "session_brief",
+		slot:     SlotBrief,
+		priority: 100,
+		reserved: 10,
+		want:     strings.Repeat("x", 500),
+	}
+	asm := Assembler{Budget: 100}
+	_, recs, errs := asm.Assemble(context.Background(), Request{}, long)
+	if len(errs) != 0 {
+		t.Fatalf("errs = %v", errs)
+	}
+	if len(recs) != 1 {
+		t.Fatalf("records = %d, want 1", len(recs))
+	}
+	r := recs[0]
+	if !r.Truncated {
+		t.Fatalf("truncated = false, used=%d budget=%d", r.Used, r.Budget)
+	}
+	if r.Used > r.Budget {
+		t.Fatalf("used %d > budget %d", r.Used, r.Budget)
+	}
+	body, err := json.Marshal(recs)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if strings.Contains(string(body), strings.Repeat("x", 20)) {
+		t.Fatalf("record JSON contains rendered text: %s", body)
 	}
 }
 

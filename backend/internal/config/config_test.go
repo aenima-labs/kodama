@@ -69,6 +69,24 @@ vad:
 	}
 }
 
+func TestLoad_OTEL(t *testing.T) {
+	dir := t.TempDir()
+	writeYAML(t, dir, "base.yaml", `
+otel:
+  enabled: true
+  capture_message_content: eval
+  exporter: none
+`)
+	t.Setenv("KODAMA_ENV", "test")
+	cfg, err := config.Load(dir)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if !cfg.OTEL.Enabled || cfg.OTEL.CaptureMessageContent != "eval" || cfg.OTEL.Exporter != "none" {
+		t.Fatalf("OTEL = %+v", cfg.OTEL)
+	}
+}
+
 // TestLoad_EnvVarOverride verifies that KODAMA__SECTION__KEY env vars
 // override YAML values at the leaf level.
 func TestLoad_EnvVarOverride(t *testing.T) {

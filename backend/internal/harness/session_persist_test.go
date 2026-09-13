@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/aenimalabs/kodama/internal/data"
+	promptctx "github.com/aenimalabs/kodama/internal/harness/context"
+	"github.com/aenimalabs/kodama/internal/telemetry"
 	natsserver "github.com/nats-io/nats-server/v2/server"
 	"github.com/nats-io/nats.go"
 )
@@ -237,5 +239,94 @@ func TestEnableHTTPTurns_NoNATSDoesNotMarkReady(t *testing.T) {
 	unsub()
 	if len(store.ready) != 0 {
 		t.Fatalf("ready = %v, want empty", store.ready)
+	}
+}
+
+func TestPersistTurn_JSONHasNoPromptBodies(t *testing.T) {
+	t.Parallel()
+	store := &stubSessionStore{}
+	vs := NewVoiceSession("sess-1", "p1", "l1", "listener", VoiceSessionDeps{Sessions: store})
+	accepted := false
+	out := TurnOutcome{
+		Reply:      "I am not a financial adviser. Speak to a qualified professional about money decisions.",
+		RawReply:   "Deciding whether to sell shares can depend on several factors",
+		TraceID:    "4bfa9c1e7d2a40b0a11e8c3d5f6a7b8c",
+		LLTTTFTMs:  1962,
+		LLMTotalMs: 1962,
+		Events: []LoopEvent{
+			{
+				Type:    loopEventAssembled,
+				TMs:     12,
+				TraceID: "4bfa9c1e7d2a40b0a11e8c3d5f6a7b8c",
+				SpanID:  "a2",
+				Payload: map[string]any{
+					"document_chars": 912,
+					"contributions": []promptctx.ContributionRecord{{
+						Name: "session_brief", Slot: "brief", Priority: 100,
+						Reserved: 600, Budget: 1400, Used: 912, Truncated: false,
+						Sources: []promptctx.SourceRef{{Path: "compiled/synthesis/current.md", SHA256: "c0ffee"}},
+					}},
+				},
+			},
+			{
+				Type:    loopEventLLMRequest,
+				TMs:     18,
+				TraceID: "4bfa9c1e7d2a40b0a11e8c3d5f6a7b8c",
+				SpanID:  "a3",
+				Payload: map[string]any{
+					"provider": "local",
+					"model":    "gemma3:4b",
+					"prompts":  []map[string]string{{"name": "friend", "version": "9f3a", "part": "system"}},
+					"tools":    []string{"memorome_search", "cite"},
+					"messages": []map[string]any{{"role": "user", "chars": 912, "working_memory": true}},
+				},
+			},
+			{
+				Type:       loopEventLLMText,
+				TMs:        1962,
+				TraceID:    "4bfa9c1e7d2a40b0a11e8c3d5f6a7b8c",
+				SpanID:     "a3",
+				Text:       "Deciding whether to sell shares can depend on several factors",
+				Accepted:   &accepted,
+				DropReason: dropUncitedAssertion,
+			},
+		},
+		OTEL: &OTELDump{Spans: []telemetry.SpanDump{{
+			Name:       "generate_content gemma3:4b",
+			SpanID:     "a3",
+			DurationMS: 1962,
+			Attributes: map[string]any{
+				"gen_ai.request.model":       "gemma3:4b",
+				"gen_ai.usage.input_tokens":  int64(840),
+				"gen_ai.usage.output_tokens": int64(312),
+			},
+		}}},
+	}
+	if err := vs.persistTurn(context.Background(), "turn-1", "Should I sell my shares?", out, ""); err != nil {
+		t.Fatalf("persistTurn: %v", err)
+	}
+	blob := store.appended[0].outcome
+	if strings.Contains(blob, "You are Kodama") || strings.Contains(blob, "SESSION BRIEFING") {
+		t.Fatalf("prompt body leaked into SQL blob")
+	}
+	if !strings.Contains(blob, `"name":"friend"`) || !strings.Contains(blob, "9f3a") {
+		t.Fatalf("missing prompt ref: %s", blob)
+	}
+	var parsed map[string]any
+	if err := json.Unmarshal([]byte(blob), &parsed); err != nil {
+		t.Fatalf("json: %v", err)
+	}
+	otel, _ := parsed["otel"].(map[string]any)
+	spans, _ := otel["spans"].([]any)
+	if len(spans) != 1 {
+		t.Fatalf("spans = %#v", otel)
+	}
+	span, _ := spans[0].(map[string]any)
+	attrs, _ := span["attributes"].(map[string]any)
+	if attrs["gen_ai.usage.input_tokens"] != float64(840) {
+		t.Fatalf("token attrs = %#v", attrs)
+	}
+	if span["duration_ms"] != float64(1962) {
+		t.Fatalf("duration_ms = %v", span["duration_ms"])
 	}
 }
