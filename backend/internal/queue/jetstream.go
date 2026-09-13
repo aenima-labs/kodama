@@ -29,7 +29,7 @@ const (
 	EmbedMemoromeConsumer  = "embed-memorome-page"
 	EmbedDLQSubject    = "embeddings.dlq"
 
-	// Wiki maintain stream (NATS names kept; the Go caller is memorizer ingest)
+	// Memorome maintain stream (durable consumer name `maintainer` is historical)
 	MaintainStream    = "KODAMA_MEMOROME_MAINTAIN"
 	MaintainSubject   = "memorome.maintain.session"
 	MaintainConsumer  = "maintainer" // historical durable name; do not rename

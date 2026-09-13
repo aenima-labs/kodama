@@ -90,7 +90,7 @@ class MemoromeService {
     final uri = Uri.parse('$baseUrl/v1/memoromes/$presenceSlug/tree');
     final resp = await http.get(uri, headers: _headers);
     if (resp.statusCode != 200) {
-      throw Exception('Wiki tree failed: ${resp.statusCode}');
+      throw Exception('Memorome tree failed: ${resp.statusCode}');
     }
     final list = jsonDecode(resp.body) as List<dynamic>;
     return list

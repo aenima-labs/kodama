@@ -106,7 +106,7 @@ type Contribution interface {
 	Render(ctx context.Context, req Request, budget int) (string, error)
 }
 
-// SourceRef is a wiki page a contribution read. Path plus content hash;
+// SourceRef is a memorome page a contribution read. Path plus content hash;
 // the rendered excerpt is not stored.
 type SourceRef struct {
 	Path   string `json:"path"`
@@ -134,7 +134,7 @@ type AssembleSnapshot struct {
 	SpanID        string               `json:"-"`
 }
 
-// SourceReporter is an optional Contribution that reports wiki pages it read.
+// SourceReporter is an optional Contribution that reports memorome pages it read.
 type SourceReporter interface {
 	Sources() []SourceRef
 }

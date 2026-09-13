@@ -67,7 +67,7 @@ Bind a compiled page to the current assertion. **Must be called before every non
     "type": "object",
     "required": ["path"],
     "properties": {
-      "path": { "type": "string", "description": "Wiki page path cited as evidence" }
+      "path": { "type": "string", "description": "Compiled memorome page path cited as evidence" }
     }
   }
 }

@@ -43,7 +43,7 @@
 
 ### R-004 — Zero-vector embeddings in the corpus seed
 
-**Status:** Closed. `corpus.seed` is a deprecated no-op; there is no evidence-chunk corpus. Wiki and conversation embeddings are `BLOB` columns filled asynchronously by the pipeline embed workers. A page with a NULL embedding is skipped by the dense half of hybrid RRF and still searchable via FTS5.
+**Status:** Closed. `corpus.seed` is a deprecated no-op; there is no evidence-chunk corpus. Memorome and conversation embeddings are `BLOB` columns filled asynchronously by the pipeline embed workers. A page with a NULL embedding is skipped by the dense half of hybrid RRF and still searchable via FTS5.
 
 ---
 

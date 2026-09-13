@@ -9,7 +9,7 @@ import 'memorome_reader_screen.dart';
 
 /// Fullscreen folder/file browser for the memorome.
 ///
-/// Presents "Wiki" and "Raw / Transcripts" as top-level folders, then lets
+/// Presents "Compiled" and "Raw / Transcripts" as top-level folders, then lets
 /// the donor drill down through nested folders with breadcrumbs to jump back
 /// up, mirroring a typical mobile "Files" browsing experience rather than a
 /// cramped sidebar tree.

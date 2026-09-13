@@ -1,4 +1,4 @@
-# Elias Karvonen — Wiki Log
+# Elias Karvonen — Change Log
 
 Append-only. Format: `## [YYYY-MM-DD] op | path | summary`
 
