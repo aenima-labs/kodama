@@ -139,7 +139,7 @@ func run(ctx context.Context) error {
 	}
 	defer sub.Unsubscribe()
 
-	// Wiki indexer
+	// Memorome indexer
 	indexer := memorome.NewIndexer(memoromeRoot, memoromeRepo, presenceRepo, js)
 
 	g, gCtx := errgroup.WithContext(ctx)

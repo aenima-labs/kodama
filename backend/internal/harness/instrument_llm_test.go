@@ -1,0 +1,89 @@
+package harness
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	adkmodel "google.golang.org/adk/v2/model"
+	"google.golang.org/genai"
+
+	promptctx "github.com/aenimalabs/kodama/internal/harness/context"
+	"go.opentelemetry.io/otel/sdk/trace"
+)
+
+func TestInstrumentLLM_RequestPayloadHasNoPromptBodies(t *testing.T) {
+	version := PromptHash("friend-body")
+	rec := NewTurnRecorder(false, nil)
+	tp := trace.NewTracerProvider()
+	t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
+	ctx, span := tp.Tracer("test").Start(context.Background(), "generate_content gemma3:4b")
+	ctx = WithTurnRecorder(ctx, rec)
+	ctx = WithPromptRef(ctx, PromptRef{Name: "friend", Version: version, Part: "system"})
+
+	wm := promptctx.WorkingMemorySentinel + "\nbrief: SESSION BRIEFING hidden\n"
+	req := &adkmodel.LLMRequest{
+		Model: "gemma3:4b",
+		Config: &genai.GenerateContentConfig{
+			SystemInstruction: genai.NewContentFromText("You are Kodama, a warm and grounded companion", genai.RoleUser),
+			Tools: []*genai.Tool{{
+				FunctionDeclarations: []*genai.FunctionDeclaration{
+					{Name: "memorome_search"},
+					{Name: "cite"},
+				},
+			}},
+		},
+		Contents: []*genai.Content{
+			genai.NewContentFromText(wm, genai.RoleUser),
+			genai.NewContentFromText("Should I sell my shares?", genai.RoleUser),
+		},
+	}
+
+	inner := stubLLM{}
+	llm := InstrumentLLM(inner, "local", 0)
+	for _, err := range llm.GenerateContent(ctx, req, false) {
+		if err != nil {
+			t.Fatalf("GenerateContent: %v", err)
+		}
+	}
+	span.End()
+
+	out := rec.Outcome()
+	var reqEv *LoopEvent
+	for i := range out.Events {
+		if out.Events[i].Type == loopEventLLMRequest {
+			reqEv = &out.Events[i]
+			break
+		}
+	}
+	if reqEv == nil {
+		t.Fatal("missing llm.request")
+	}
+	if reqEv.SpanID != span.SpanContext().SpanID().String() {
+		t.Fatalf("span_id = %q, want generate span", reqEv.SpanID)
+	}
+	raw, err := json.Marshal(reqEv.Payload)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	body := string(raw)
+	if strings.Contains(body, "You are Kodama") || strings.Contains(body, "SESSION BRIEFING") || strings.Contains(body, "friend-body") {
+		t.Fatalf("payload leaked prompt text: %s", body)
+	}
+	prompts, _ := reqEv.Payload["prompts"].([]map[string]string)
+	if len(prompts) != 1 || prompts[0]["name"] != "friend" || prompts[0]["version"] != version {
+		t.Fatalf("prompts = %#v", reqEv.Payload["prompts"])
+	}
+	tools, _ := reqEv.Payload["tools"].([]string)
+	if len(tools) != 2 || tools[0] != "memorome_search" {
+		t.Fatalf("tools = %#v", reqEv.Payload["tools"])
+	}
+	msgs, _ := reqEv.Payload["messages"].([]map[string]any)
+	if len(msgs) != 2 {
+		t.Fatalf("messages = %#v", reqEv.Payload["messages"])
+	}
+	if msgs[0]["working_memory"] != true {
+		t.Fatalf("first message not marked working_memory: %#v", msgs[0])
+	}
+}

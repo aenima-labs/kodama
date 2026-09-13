@@ -116,7 +116,7 @@ CREATE TRIGGER IF NOT EXISTS conversations_au AFTER UPDATE ON conversations BEGI
         VALUES (new.rowid, new.content_text);
 END;
 
--- ---- Wiki pages ------------------------------------------------------------
+-- ---- Memorome pages ------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS memorome_pages (
     id          TEXT    NOT NULL PRIMARY KEY,
     presence_id TEXT    NOT NULL,
@@ -155,7 +155,7 @@ CREATE TRIGGER IF NOT EXISTS memorome_pages_au AFTER UPDATE ON memorome_pages BE
         VALUES (new.rowid, new.title, new.content);
 END;
 
--- ---- Wiki log (append-only) ------------------------------------------------
+-- ---- Memorome log (append-only) ------------------------------------------------
 CREATE TABLE IF NOT EXISTS memorome_log (
     id          INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
     presence_id TEXT    NOT NULL,

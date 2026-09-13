@@ -2,13 +2,14 @@
 
 > **Status:** Active
 > **Owner:** Anton Chernov
-> **Last updated:** 2026-09-09
-> **Version:** 1.7
+> **Last updated:** 2026-09-10
+> **Version:** 1.8
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 1.8     | 2026-09-10 | Anton  | W-009: turn pipeline traces (OTEL GenAI spans, template name+version on the SQLite blob, system instruction on the Ollama/Anthropic wire). |
 | 1.7     | 2026-09-09 | Anton  | W-008: memorome glossary and full rename of the wiki family (on-disk `compiled/`, SQLite, NATS, tools). |
 | 1.6     | 2026-09-02 | Anton  | W-005 extension: native ask-node forms + immediate identity persistence (`compiled/voice/identity.md`, display_name, WM `known:`). |
 | 1.5     | 2026-08-31 | Anton  | Cognition contract (`docs/12-cognition.md`) restored. Working memory is rebuilt every turn and injected via `BeforeModelCallback` (YAML slots); not frozen into ADK history. W-003 no longer blocked on ADK workflow graphs. YAML is the default for Kodama-owned documents. |
@@ -158,6 +159,13 @@ Architecture: [`docs/12-cognition.md`](12-cognition.md). Roadmap: Drive file int
 - **Status:** Landed (2026-09-09).
 - **What:** Canonical glossary ([`13-glossary.md`](13-glossary.md)). On-disk `wiki/` → `compiled/`; tools `memorome_*`; package `internal/memorome`; SQLite `memorome_pages`; NATS `KODAMA_MEMOROME_MAINTAIN`. Layout + table migration at startup. Gears `Isolation.memorome`. Open decisions OD-010 (L0 first-person vs friend.md third-person) and OD-011 (donor UI label).
 - **Key files:** `docs/13-glossary.md`, `backend/internal/memorome/migrate.go`, `backend/internal/data/db.go`, `tasks/memorome.py`, `data/memorome-starter/`, gears packs.
+
+### W-009 — Turn pipeline traces
+
+- **Roadmap phases:** Cross-cutting eval/debug. Makes one inner-loop turn reconstructable from the SQLite blob without storing prompt bodies.
+- **Status:** Landed (2026-09-10).
+- **What:** Process `TracerProvider`/`LoggerProvider` plus an in-process turn sink. Kodama spans (`session`/`turn`/`assemble`/`guardrail`/`provenance`) nest with ADK `generate_content` / `execute_tool`. `Assemble` returns contribution records (budgets, memorome path+hash). `InstrumentLLM` writes `llm.request` with template name+SHA-256 of the embed, tool names from the ADK request, and message shape (chars, working-memory flag). Ollama/Anthropic copy `Config.SystemInstruction` onto the wire and fill `UsageMetadata` from provider `usage`. Gears maps `trace_id` / `otel` / `llm_*_ms` / `payload.prompts` and renders `friend@sha256:…`. Prompt/tool registry is documented only ([`docs/12-cognition.md`](12-cognition.md) §2).
+- **Key files:** `backend/internal/telemetry/`, `backend/cmd/kodama/main.go`, `backend/internal/harness/{instrument_llm.go,turn_recorder.go,context/assembler.go}`, `backend/internal/model/{ollama,anthropic}/model.go`, gears `core/models.py` + `subjects/kodama/document.py`.
 
 ---
 

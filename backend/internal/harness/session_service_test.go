@@ -7,6 +7,7 @@ import (
 
 	"google.golang.org/genai"
 
+	"github.com/aenimalabs/kodama/internal/model/provider"
 	adkagent "google.golang.org/adk/v2/agent"
 	adkmodel "google.golang.org/adk/v2/model"
 	adksession "google.golang.org/adk/v2/session"
@@ -30,11 +31,11 @@ func TestBuildRunnerSet_SharesSessionService(t *testing.T) {
 		friendPrompt:      "friend",
 		sessionSvc:        adksession.InMemoryService(),
 	}
-	set1, err := h.buildRunnerSet(stubLLM{})
+	set1, err := h.buildRunnerSet(stubLLM{}, provider.LLMSettings{})
 	if err != nil {
 		t.Fatalf("buildRunnerSet set1: %v", err)
 	}
-	set2, err := h.buildRunnerSet(stubLLM{})
+	set2, err := h.buildRunnerSet(stubLLM{}, provider.LLMSettings{})
 	if err != nil {
 		t.Fatalf("buildRunnerSet set2: %v", err)
 	}

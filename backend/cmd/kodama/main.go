@@ -31,8 +31,9 @@ import (
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/internal/queue"
-	"github.com/nats-io/nats.go"
+	"github.com/aenimalabs/kodama/internal/telemetry"
 	natsserver "github.com/nats-io/nats-server/v2/server"
+	"github.com/nats-io/nats.go"
 )
 
 func main() {
@@ -58,6 +59,20 @@ func run(ctx context.Context) error {
 		"nats_embed", cfg.NATS.Embed,
 		"db_path", cfg.DB.Path,
 	)
+
+	otelShutdown, err := telemetry.Install(ctx, telemetry.Config{
+		Enabled:               cfg.OTEL.Enabled,
+		CaptureMessageContent: cfg.OTEL.CaptureMessageContent,
+		Exporter:              cfg.OTEL.Exporter,
+	})
+	if err != nil {
+		return fmt.Errorf("installing otel: %w", err)
+	}
+	defer func() {
+		if err := otelShutdown(context.Background()); err != nil {
+			slog.Warn("otel shutdown", "err", err)
+		}
+	}()
 
 	// ---- Embedded NATS (optional) ----
 	if cfg.NATS.Embed {

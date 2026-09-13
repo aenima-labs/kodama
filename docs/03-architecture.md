@@ -105,7 +105,7 @@ All four previous binaries (`cmd/api`, `cmd/agent-worker`, `cmd/pipeline-worker`
 
 - Rebuilt every turn (including speak-first) — no LLM call. `promptctx.Request` carries role, turn text, and ids so later recall contributions can be conversation-conditioned.
 - Contributions go through `promptctx.Assembler`: `briefContribution` (`compiled/synthesis/current.md` + recent turns) and, for the donor role, `onboardingContribution` (current frontier node). Two-pass `Reserved` / `Priority` budgeting; output is a YAML document keyed by slot.
-- A `BeforeModelCallback` injects that document into the outgoing LLM request after history trim. It is not written into the adk in-memory session, so previous assemblies cannot accumulate or go stale.
+- A `BeforeModelCallback` injects that document into the outgoing LLM request after history trim. It is not written into the adk in-memory session, so previous assemblies cannot accumulate or go stale. Turn blobs store template name+version and contribution path hashes, not prompt text; see the prompt/tool registry TODO in [`docs/12-cognition.md`](12-cognition.md) §2.
 - Donor sessions: `compiled/synthesis/current.md` (falling back to `life-overview.md`) plus the donor's most recent donation-mode turns, plus onboarding state.
 - Listener sessions: the same `current.md` plus the listener's own `compiled/listeners/<uuid>.md` page (prescribed, not yet populated) and recent turns with that listener.
 
