@@ -35,12 +35,13 @@ jobs:
     uses: ./.github/workflows/ci.yml
 
   # ---- Terraform: own the infra shell (scaling, SA, volumes, env) ----------
-  # Runs after the platform and gears-run images exist: Cloud Run refuses to
-  # create a service or job whose :latest image is missing, so first-time
-  # apply of platform.tf needs them pushed already.
+  # Runs after the platform image exists: Cloud Run refuses to create a
+  # service whose :latest image is missing, so first-time apply of
+  # platform.tf needs it pushed already. The gears-run job image is published
+  # by the gears repo's own workflow (chernov-consulting/gears publish.yml).
   terraform:
     name: Terraform apply
-    needs: [ci, build-platform, build-gears-run]
+    needs: [ci, build-platform]
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -155,13 +156,34 @@ jobs:
           workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
           service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
 
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v9.0.0
+        with:
+          enable-cache: true
+          cache-suffix: platform-web
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.44.9"
+          channel: stable
+          cache: true
+
+      - name: Build desk web bundle (same-origin, no baked token)
+        run: uv run inv admin.build-web
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
       - name: Configure Docker for Artifact Registry
         run: gcloud auth configure-docker ${{ env.REGION }}-docker.pkg.dev --quiet
 
-      - name: Build and push platform image (Flutter web + Go)
+      - name: Build and push platform image
         id: build
         env:
           IMAGE: ${{ env.REGISTRY }}/platform:${{ github.sha }}
@@ -170,55 +192,6 @@ jobs:
             --file backend/Dockerfile.platform \
             --tag "$IMAGE" \
             --tag "${{ env.REGISTRY }}/platform:latest" \
-            --push \
-            .
-          echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
-
-  # ---- Build & push gears-run job image ------------------------------------
-  # The gears repo is a sibling checkout (chernov-consulting/gears); the job
-  # image is built from its Dockerfile so eval packs and the runner ship
-  # together. GEARS_REF pins the commit.
-  build-gears-run:
-    name: Build & push gears-run image
-    needs: ci
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-
-    permissions:
-      contents: read
-      id-token: write
-
-    outputs:
-      image: ${{ steps.build.outputs.image }}
-
-    steps:
-      - name: Check out gears
-        uses: actions/checkout@v5
-        with:
-          repository: chernov-consulting/gears
-          ref: ${{ vars.GEARS_REF || 'main' }}
-          token: ${{ secrets.GEARS_REPO_TOKEN || github.token }}
-
-      - name: Authenticate to GCP via Workload Identity Federation
-        uses: google-github-actions/auth@v2
-        with:
-          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
-          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Configure Docker for Artifact Registry
-        run: gcloud auth configure-docker ${{ env.REGION }}-docker.pkg.dev --quiet
-
-      - name: Build and push gears-run image
-        id: build
-        env:
-          IMAGE: ${{ env.REGISTRY }}/gears-run:${{ github.sha }}
-        run: |
-          docker buildx build \
-            --tag "$IMAGE" \
-            --tag "${{ env.REGISTRY }}/gears-run:latest" \
             --push \
             .
           echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
@@ -302,7 +275,7 @@ jobs:
   # ---- Deploy kodama-platform + gears-run to dev ----------------------------
   deploy-platform-dev:
     name: Deploy platform to dev
-    needs: [terraform, build-platform, build-gears-run]
+    needs: [terraform, build-platform]
     runs-on: ubuntu-latest
     environment: dev
     timeout-minutes: 15
@@ -329,11 +302,11 @@ jobs:
           region: ${{ env.REGION }}
           image: ${{ needs.build-platform.outputs.image }}
 
-      - name: Update gears-run job image (dev)
+      - name: Roll gears-run job to the latest published image (dev)
         run: |
           gcloud run jobs update gears-run-dev \
             --region=${{ env.REGION }} \
-            --image=${{ needs.build-gears-run.outputs.image }} \
+            --image=${{ env.REGISTRY }}/gears-run:latest \
             --project=${{ env.PROJECT_ID }}
 
       - name: Smoke test platform dev

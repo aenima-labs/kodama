@@ -363,7 +363,8 @@ resource "google_iam_workload_identity_pool_provider" "github" {
     "attribute.repository" = "assertion.repository"
   }
 
-  attribute_condition = "assertion.repository == 'chernov-consulting/kodama'"
+  # gears publishes the gears-run job image into this project's registry.
+  attribute_condition = "assertion.repository == 'chernov-consulting/kodama' || assertion.repository == 'chernov-consulting/gears'"
 }
 
 resource "google_service_account" "github_actions" {
@@ -375,6 +376,12 @@ resource "google_service_account_iam_member" "wif_binding" {
   service_account_id = google_service_account.github_actions.name
   role               = "roles/iam.workloadIdentityUser"
   member             = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}/attribute.repository/chernov-consulting/kodama"
+}
+
+resource "google_service_account_iam_member" "wif_binding_gears" {
+  service_account_id = google_service_account.github_actions.name
+  role               = "roles/iam.workloadIdentityUser"
+  member             = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}/attribute.repository/chernov-consulting/gears"
 }
 
 # Permissions needed for GitHub Actions deployer:
