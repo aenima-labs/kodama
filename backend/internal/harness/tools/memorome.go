@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/internal/memorome"
 	"github.com/aenimalabs/kodama/internal/onboarding"
 	adkagent "google.golang.org/adk/v2/agent"
 )
@@ -43,6 +44,14 @@ type SessionContext struct {
 	// graph (only the donor/interviewer role does today). Tool handlers and
 	// context contributions must check for nil before use.
 	Onboarding *onboarding.Engine
+
+	// Role is "donor" or "listener" for a live voice session. Donor search
+	// and read never see compiled/kodama/ (KDL-08). Empty for tests.
+	Role string
+	// SearchSubject is the default memorome_search subject when the tool
+	// call omits subject. Interaction-mode ingest sets "kodama"; live
+	// listener sessions leave it empty so default search is donor biography.
+	SearchSubject string
 }
 
 // WithSessionContext attaches a SessionContext to a context.
@@ -61,6 +70,9 @@ func FromContext(ctx context.Context) (SessionContext, bool) {
 type MemoromeSearchInput struct {
 	Query string `json:"query"`
 	K     int    `json:"k,omitempty"`
+	// Subject is "donor" (default) or "kodama". Donor-role sessions ignore
+	// "kodama" so listener compiled never leaks into an interview.
+	Subject string `json:"subject,omitempty"`
 }
 
 type MemoromeSearchOutput struct {
@@ -93,7 +105,8 @@ func MemoromeSearch(ctx adkagent.Context, input MemoromeSearchInput) (MemoromeSe
 		}
 	}
 
-	hits, err := sc.MemoromePages.Search(ctx, sc.PresenceID, input.Query, queryVec, input.K)
+	filter := memorome.SearchFilter(sc.Role, input.Subject, sc.SearchSubject)
+	hits, err := sc.MemoromePages.Search(ctx, sc.PresenceID, input.Query, queryVec, input.K, filter)
 	if err != nil {
 		return MemoromeSearchOutput{}, fmt.Errorf("memorome_search: %w", err)
 	}
@@ -128,6 +141,9 @@ func MemoromeRead(ctx adkagent.Context, input MemoromeReadInput) (MemoromeReadOu
 	if !ok {
 		return MemoromeReadOutput{}, fmt.Errorf("memorome_read: no session context")
 	}
+	if err := denyDonorKodamaAccess(sc.Role, input.Path); err != nil {
+		return MemoromeReadOutput{}, err
+	}
 	page, err := sc.MemoromePages.Get(ctx, sc.PresenceID, input.Path)
 	if err != nil {
 		return MemoromeReadOutput{}, fmt.Errorf("memorome_read: %w", err)
@@ -154,11 +170,30 @@ func MemoromeList(ctx adkagent.Context, input MemoromeListInput) (MemoromeListOu
 	if !ok {
 		return MemoromeListOutput{}, fmt.Errorf("memorome_list: no session context")
 	}
+	if err := denyDonorKodamaAccess(sc.Role, input.Folder); err != nil {
+		return MemoromeListOutput{}, err
+	}
 	paths, err := sc.MemoromePages.List(ctx, sc.PresenceID, input.Folder)
 	if err != nil {
 		return MemoromeListOutput{}, fmt.Errorf("memorome_list: %w", err)
 	}
+	if sc.Role == "donor" {
+		filtered := paths[:0]
+		for _, p := range paths {
+			if !data.IsKodamaPath(p) {
+				filtered = append(filtered, p)
+			}
+		}
+		paths = filtered
+	}
 	return MemoromeListOutput{Paths: paths}, nil
+}
+
+func denyDonorKodamaAccess(role, path string) error {
+	if role == "donor" && data.IsKodamaPath(path) {
+		return fmt.Errorf("donor sessions cannot access compiled/kodama/")
+	}
+	return nil
 }
 
 // ---- recall_listener -------------------------------------------------------
@@ -280,8 +315,9 @@ func MemoromeSearchSchema() []byte {
 		"type":     "object",
 		"required": []string{"query"},
 		"properties": map[string]any{
-			"query": map[string]any{"type": "string"},
-			"k":     map[string]any{"type": "integer", "default": 5, "minimum": 1, "maximum": 10},
+			"query":   map[string]any{"type": "string"},
+			"k":       map[string]any{"type": "integer", "default": 5, "minimum": 1, "maximum": 10},
+			"subject": map[string]any{"type": "string", "enum": []string{"donor", "kodama"}, "description": "donor (default): the person's compiled life. kodama: Kodama's compiled memory of listener conversations."},
 		},
 	})
 }

@@ -272,10 +272,11 @@ func containsChoice(choices []provider.ModelChoice, id string) bool {
 //	    index.md
 //	    log.md
 //	    synthesis/current.md   — read by BuildSessionBrief at session start
-//	    entities/ events/ themes/ voice/ listeners/ synthesis/
+//	    entities/ events/ themes/ voice/ synthesis/ voids/
+//	    kodama/   entities/ events/ themes/ synthesis/ voids/
 //	  raw/
 //	    transcripts/
-//	    media/
+//	    media/             — donor uploads only
 func scaffoldMemorome(memoromeRoot, slug, displayName string) error {
 	slugDir := filepath.Join(memoromeRoot, slug)
 
@@ -284,8 +285,13 @@ func scaffoldMemorome(memoromeRoot, slug, displayName string) error {
 		filepath.Join(slugDir, "compiled", "events"),
 		filepath.Join(slugDir, "compiled", "themes"),
 		filepath.Join(slugDir, "compiled", "voice"),
-		filepath.Join(slugDir, "compiled", "listeners"),
+		filepath.Join(slugDir, "compiled", "voids"),
 		filepath.Join(slugDir, "compiled", "synthesis"),
+		filepath.Join(slugDir, "compiled", "kodama", "entities"),
+		filepath.Join(slugDir, "compiled", "kodama", "events"),
+		filepath.Join(slugDir, "compiled", "kodama", "themes"),
+		filepath.Join(slugDir, "compiled", "kodama", "voids"),
+		filepath.Join(slugDir, "compiled", "kodama", "synthesis"),
 		filepath.Join(slugDir, "raw", "transcripts"),
 		filepath.Join(slugDir, "raw", "media"),
 	}
@@ -313,7 +319,8 @@ func scaffoldMemorome(memoromeRoot, slug, displayName string) error {
 		"| Page | Summary |\n" +
 		"|------|---------|\n" +
 		"| [current](synthesis/current.md) | Short session-start briefing, kept current on every ingest |\n\n" +
-		"No other pages yet.\n"
+		"## Kodama compiled\n\n" +
+		"Kodama's memory of listener conversations lives under [kodama/](kodama/index.md). It is a separate subject — never cite those pages as " + displayName + "'s life.\n"
 	if err := os.WriteFile(filepath.Join(slugDir, "compiled", "index.md"), []byte(index), 0o644); err != nil {
 		return err
 	}
@@ -328,5 +335,32 @@ func scaffoldMemorome(memoromeRoot, slug, displayName string) error {
 	// reads this page first; seed it so the very first session already has
 	// somewhere to read from (and the memorizer somewhere to rewrite).
 	current := harness.DefaultCurrentBriefMD(displayName, today)
-	return os.WriteFile(filepath.Join(slugDir, "compiled", "synthesis", "current.md"), []byte(current), 0o644)
+	if err := os.WriteFile(filepath.Join(slugDir, "compiled", "synthesis", "current.md"), []byte(current), 0o644); err != nil {
+		return err
+	}
+
+	kodamaIndex := "---\n" +
+		"title: Kodama compiled index\n" +
+		"tags: [index, kodama]\n" +
+		"updated: " + today + "\n" +
+		"---\n\n" +
+		"# Kodama — compiled memory of conversations about " + displayName + "\n\n" +
+		"*One corpus for all listeners. No per-listener profile. No listener media uploads.*\n\n" +
+		"## Synthesis\n\n" +
+		"| Page | Summary |\n" +
+		"|------|---------|\n" +
+		"| [current](synthesis/current.md) | Short briefing of recent listener conversations |\n\n" +
+		"No other pages yet.\n"
+	if err := os.WriteFile(filepath.Join(slugDir, "compiled", "kodama", "index.md"), []byte(kodamaIndex), 0o644); err != nil {
+		return err
+	}
+
+	kodamaLog := "# Kodama — Change Log (listener conversations)\n\n" +
+		"*Append-only. Format: ## [YYYY-MM-DD] op | path | summary*\n"
+	if err := os.WriteFile(filepath.Join(slugDir, "compiled", "kodama", "log.md"), []byte(kodamaLog), 0o644); err != nil {
+		return err
+	}
+
+	kodamaCurrent := harness.DefaultKodamaCurrentBriefMD(displayName, today)
+	return os.WriteFile(filepath.Join(slugDir, "compiled", "kodama", "synthesis", "current.md"), []byte(kodamaCurrent), 0o644)
 }

@@ -86,7 +86,8 @@ type MemoromePageStore interface {
 	// DeleteByPath removes a page by path.
 	DeleteByPath(ctx context.Context, presenceID, path string) error
 	// Search performs hybrid BM25 + ANN search, merged with RRF.
-	Search(ctx context.Context, presenceID, query string, queryVec []float32, k int) ([]MemoromeHit, error)
+	// A zero PageFilter is donor compiled only (excludes compiled/kodama/).
+	Search(ctx context.Context, presenceID, query string, queryVec []float32, k int, filter PageFilter) ([]MemoromeHit, error)
 	// Get retrieves a full page by path.
 	Get(ctx context.Context, presenceID, path string) (*MemoromePage, error)
 	// List returns page paths under a folder prefix, e.g. "compiled/entities/".

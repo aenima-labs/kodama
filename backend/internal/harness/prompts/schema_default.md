@@ -17,11 +17,13 @@ memorizer-owned compiled memorome, one schema.)
 - **`raw/`** — immutable. Session transcripts (`raw/transcripts/session-<id>.md`)
   and uploaded media (`raw/media/`). Never edit or delete a file here once
   written; it is the permanent source of truth for everything in `compiled/`.
-- **`compiled/`** — your output. Markdown pages you create, update, and
-  cross-reference. This is what Kodama reads from at conversation time (via
+- **`compiled/`** — your output. Two subjects share this tree: the donor
+  subject (`compiled/` excluding `kodama/`) and Kodama's compiled memory of
+  listener conversations (`compiled/kodama/`). Same page shape; do not mix
+  them. This is what Kodama reads from at conversation time (via
   memorome_search / memorome_read / memorome_list) and what the session-start brief reads
   first — it should never need to re-derive anything the transcripts already
-  established.
+  established. `raw/media/` is donor uploads only.
 - **`SCHEMA.md`** (this file) — the convention layer. Update it yourself when
   you notice a filing rule that would have prevented a mistake.
 
@@ -29,31 +31,48 @@ memorizer-owned compiled memorome, one schema.)
 
 ```
 compiled/
-  index.md               — master catalog: one line per page, grouped by
-                            section below, updated every ingest.
-  log.md                 — append-only changelog. Format:
-                            ## [YYYY-MM-DD] op | path | summary
-  open-questions.md      — contradictions, gaps, and stale claims found
-                            during lint; not auto-resolved, just surfaced.
+  index.md               — master catalog of the *donor* subject
+  log.md                 — append-only changelog for donor pages
+  open-questions.md      — contradictions and stale claims found during lint;
+                            not auto-resolved. Coverage gaps live in voids/, not here.
   entities/               — named people, places, organisations {{DONOR_NAME}} mentions (semantic)
   events/                 — specific life events (slug filenames, e.g. meeting-aino.md) (episodic)
   themes/                 — recurring values, beliefs, ways of life (semantic)
   implications/           — inferred conclusions, never stated as fact (see below)
+  voids/                  — named coverage gaps in {{DONOR_NAME}}'s life
   voice/                  — how {{DONOR_NAME}} speaks: mannerisms, phrases, vocabulary
                             plus two engine-owned pages you must not overwrite:
                             `voice/persona-spec.md` (mechanical L1 scores) and
                             `voice/identity.md` (typed onboarding facts: name,
                             pronouns, locale, safety contact)
-  listeners/              — one page per listener UUID
+  listeners/              — DEPRECATED. Do not create new pages here. Kodama's
+                            compiled memory of conversations is compiled/kodama/
+                            (one corpus for all listeners; no per-listener profile).
+  kodama/                 — Kodama's compiled memory of *listener* conversations
+                            (same inner taxonomy; see "Two compiled subjects")
+    index.md
+    log.md
+    entities/ events/ themes/ voids/
+    synthesis/current.md
   synthesis/
-    life-overview.md      — the running narrative synthesis
-    current.md            — the SHORT session-start working-memory brief
-                             (see below) — always current, never appended to
+    life-overview.md      — the running narrative synthesis of {{DONOR_NAME}}
+    current.md            — the SHORT donor session-start working-memory brief
 
 raw/
-  transcripts/            — immutable session transcripts, never edited
-  media/                  — uploaded photos and files
+  transcripts/            — immutable session transcripts (donation *and* interaction)
+  media/                  — donor-uploaded photos and files only (no listener uploads)
 ```
+
+## Two compiled subjects
+
+One presence, two compiled subjects, one SCHEMA, one indexer, one tool family:
+
+| Subject | Path prefix | Written from | Who searches it by default |
+|---------|-------------|--------------|----------------------------|
+| Donor | `compiled/` excluding `compiled/kodama/` | donation-mode sessions | interviewer; friend cite-or-abstain |
+| Kodama | `compiled/kodama/` | interaction-mode sessions | `memorome_search(subject=kodama)` |
+
+Do **not** file listener-said facts as if {{DONOR_NAME}} said them. Do **not** cite `compiled/kodama/` as {{DONOR_NAME}}'s biography. There is no per-listener compiled profile and no listener media. Existing `compiled/listeners/<uuid>.md` pages may remain until ingest migrates their content into `compiled/kodama/`.
 
 ## Page frontmatter
 
@@ -63,18 +82,76 @@ Every compiled page (except index.md and log.md) begins with:
 ---
 title: <human-readable title>
 tags: [<comma-separated tags>]
-status: unverified            # or "verified" once a human confirms it
+status: unverified            # verified | inferred | superseded
+importance: medium           # low | medium | high — donor-weighted, not search rank
+importance_context: ""       # why this page matters to {{DONOR_NAME}}, if known
+asserted: <YYYY-MM-DD>       # when they said the current body (session date)
+valid_from: <YYYY-MM-DD>     # when it held in their life (optional)
+valid_to: <YYYY-MM-DD>       # omit if still current
 sources: [<raw/transcripts/session-*.md paths this page draws from>]
-refs: [<other compiled/ paths this page depends on or should stay consistent with>]
+links: []                    # typed associations — see below; replaces refs
+revisions: []                # compact belief/fact change history — see below
 updated: <YYYY-MM-DD>
 ---
 ```
 
 `status` starts `unverified` for anything filed straight from a session —
 there is no separate human-review step yet, so treat `unverified` as
-"grounded in a transcript but not double-checked." `refs` records what else
-might need a second look when this page changes — the more of these you fill
-in honestly, the easier a future lint pass can catch drift.
+"grounded in a transcript but not double-checked." `inferred` is for
+implications. `superseded` means a later page replaced this one; default
+recall skips it. Do not use `refs:` — that field is deprecated; put
+associations in `links:`.
+
+**Relevance** (FTS/cosine) is computed at search time. **Importance** is
+stored: how much this matters to {{DONOR_NAME}}, with `importance_context`
+and, on each link, `stated_by: donor | inferred`.
+
+### `links:`
+
+```yaml
+links:
+  - to: compiled/events/other.md
+    kind: recalled_with          # see kinds below
+    importance: high             # low | medium | high
+    importance_context: "why this link matters"
+    stated_by: donor             # or inferred
+    cues: [kitchen radio, smell of coffee]
+    sources: [raw/transcripts/session-12.md]
+```
+
+Kinds (use these; do not invent near-synonyms):
+
+- chronology: `before`, `after`, `during`
+- causal: `led_to`, `because_of`
+- narrative: `chapter_of`, `turning_point_for`, `contrasts_with`
+- entity: `involves`, `about`, `same_as`
+- association (flashbulb — no shared words or entities required): `recalled_with`, `reminds_of`
+- revision: `supersedes`, `contradicts`
+
+`cues` are {{DONOR_NAME}}'s personal triggers. Record them whenever they name
+one ("whenever I hear…", "that reminds me of", a smell, a place, a song).
+`sources` on a link is the provenance of the *association*, not only of the pages.
+
+### `revisions:`
+
+Current belief lives in the page body. History is one compact entry per
+change — a pointer plus one line, not a diff. Raw transcripts stay the
+fine-grained record. **Never silently overwrite** a stated belief.
+
+```yaml
+revisions:
+  - date: 2026-03-15
+    session: raw/transcripts/session-31.md
+    from: "old claim, one line"
+    to: "new claim, one line"
+    why: "if they said why"
+```
+
+When a whole page is replaced: set the old page `status: superseded`, add
+`kind: supersedes` from the new page to the old, and a `supersedes` /
+`to:` reverse is not required — a `links` entry `kind: supersedes` on the
+new page is enough. Historical questions ("what did you used to think")
+may still read superseded pages and must date them.
 
 ## New page vs. edit-in-place
 
@@ -98,18 +175,27 @@ in honestly, the easier a future lint pass can catch drift.
    `compiled/voice/persona-spec.md`: those are mechanical renders of structured
    stores (onboarding facts / L1 scores). Narrative about the person goes in
    `entities/` and `synthesis/`.
-3. Update `compiled/synthesis/life-overview.md` if the overall narrative shifted,
+3. Record associations {{DONOR_NAME}} makes ("that reminds me of", unrelated
+   co-mentions, "whenever I…") as `recalled_with` / `reminds_of` links with
+   `cues`. If a stated belief or fact changes, append a `revisions:` entry
+   and rewrite the body — never a silent overwrite.
+4. Create or close voids (see voids section) on deferrals, "I don't know" /
+   "I never knew", and entities mentioned without a page.
+5. Update `compiled/synthesis/life-overview.md` if the overall narrative shifted,
    and always refresh `compiled/synthesis/current.md` (rewrite it, don't append).
-4. Update `compiled/index.md` to reflect any page you created.
-5. Append one line to `compiled/log.md`.
+6. Update `compiled/index.md` to reflect any page you created (including voids).
+7. Append one line to `compiled/log.md`.
 
 ### Lint (runs periodically, independent of any single session)
 
-When asked to lint: look for contradictions between pages, `unverified` pages
-that later sessions should have corroborated but didn't, orphan pages with no
-inbound `refs`, and entities mentioned in transcripts but missing their own
-page. Write findings to `open-questions.md` rather than silently guessing or
-resolving them yourself.
+When asked to lint: look for contradictions between pages (those become
+revision candidates in `open-questions.md`, not automatic overwrites),
+`unverified` pages that later sessions should have corroborated but didn't,
+orphan pages with no inbound `links`, and entities mentioned in transcripts
+but missing their own page (those become `compiled/voids/` pages with
+`origin: orphan`, not only a line in `open-questions.md`). Write unresolved
+contradictions and stale claims to `open-questions.md` rather than silently
+guessing. Coverage gaps live in `voids/`.
 
 ## `compiled/synthesis/current.md` — the session-start brief
 
@@ -125,7 +211,8 @@ title: Current briefing
 tags: [synthesis, brief]
 status: verified
 sources: []
-refs: []
+links: []
+revisions: []
 updated: YYYY-MM-DD
 ---
 
@@ -144,47 +231,36 @@ updated: YYYY-MM-DD
 
 ### New session in **interaction mode** (a listener talks to Kodama about {{DONOR_NAME}})
 
-1. Find or create `compiled/listeners/<listener-uuid>.md`. Record the listener's
-   name, age, relationship to {{DONOR_NAME}}, and anything else they shared.
-   Note the session date in the Sessions table.
-2. Update any entity or event pages the conversation touched.
-3. Refresh `compiled/synthesis/current.md` and `compiled/index.md`; append to `compiled/log.md`.
+1. Write only under `compiled/kodama/` (entities, events, themes, voids, synthesis).
+   Same page shape as the donor subject: frontmatter, `links:`, `revisions:`, voids.
+   One corpus for all listeners — do not create `compiled/listeners/<uuid>.md`.
+2. You may read donor compiled pages to know what is already known about
+   {{DONOR_NAME}}. Never copy listener-said facts into donor compiled as if
+   {{DONOR_NAME}} said them. Never write under `compiled/entities/` etc.
+3. If the listener asked something with no coverage and the session
+   abstained, file `compiled/kodama/voids/<slug>.md` with `origin: listener_miss`
+   (do not invent an answer). Do not file that void on the donor subject until
+   product decides (OD-015).
+4. Refresh `compiled/kodama/synthesis/current.md` and `compiled/kodama/index.md`;
+   append to `compiled/kodama/log.md`.
 
 ### New session in **donation mode** ({{DONOR_NAME}} tells their own stories)
 
 1. Extract new facts into the relevant `entities/`, `events/`, `themes/`,
    `voice/` pages. Create new pages per the new-page-vs-edit heuristic above.
+   Do not write under `compiled/kodama/`.
 2. Update `compiled/synthesis/life-overview.md` if the narrative shifted.
 3. Refresh `compiled/synthesis/current.md` and `compiled/index.md`; append to `compiled/log.md`.
 
-### Listener page format (`compiled/listeners/<uuid>.md`)
+### Kodama compiled page shape
 
-```markdown
----
-title: Listener <short-name or uuid>
-tags: [listener]
-status: unverified
-sources: []
-refs: []
-updated: YYYY-MM-DD
----
+Pages under `compiled/kodama/` use the same frontmatter as donor pages. Sources
+are interaction-mode transcripts (`raw/transcripts/session-*.md` with
+`mode: interaction`). `stated_by` on links is the listener (or `inferred`),
+never the donor.
 
-# <Name if known, else "Unknown Listener">
-
-**First contact**: YYYY-MM-DD
-**Relationship to {{DONOR_NAME}}**: <e.g. grandson, friend, researcher>
-
-## What they have shared
-
-- Name: <name>
-- Age: <age>
-- <other facts>
-
-## Sessions
-
-| Date | Session ID | Notes |
-|------|-----------|-------|
-```
+The deprecated listener page format (`compiled/listeners/<uuid>.md`) is not
+used for new ingest.
 
 ## `compiled/implications/` — inferred, not stated
 
@@ -197,12 +273,52 @@ tags: [implication]
 status: inferred
 confidence: low          # or medium / high
 sources: [<raw/transcripts/session-*.md>]
-refs: [<compiled/events/ and compiled/entities/ pages this rests on>]
+links:
+  - to: compiled/events/…     # pages this rests on
+    kind: because_of
+    stated_by: inferred
 updated: YYYY-MM-DD
 ---
 ```
 
-If you cannot cite at least two independent `sources` or `refs`, do not create the page — leave a line in `open-questions.md` instead.
+If you cannot cite at least two independent `sources` or `links`, do not create the page — leave a line in `open-questions.md` instead.
+
+## `compiled/voids/` — expected coverage that is missing
+
+A void is a named area the memorome should cover but does not (or covers
+thinly). Citeable: "that was never a subject they spoke about." Origins:
+
+- `template` — seeded from the onboarding template (you do not create these)
+- `orphan` — mentioned, no page
+- `deferral` — "{{DONOR_NAME}} said they would tell this another time"
+- `listener_miss` — a listener asked; there was nothing to cite
+- `donor_unknown` — they said they never knew / never cared (**negative
+  knowledge**). Keep the void so world knowledge cannot fill the hole.
+
+Lifecycle: `open` → `scheduled` → `filled` | `declined` | `unknown_to_donor`.
+When filled, set `filled_by` to the new page paths and leave the void in place
+as a record.
+
+```yaml
+---
+title: <short gap, e.g. Siblings>
+tags: [void]
+status: unverified
+origin: deferral              # template | orphan | deferral | listener_miss | donor_unknown
+lifecycle: open               # open | scheduled | filled | declined | unknown_to_donor
+priority: medium              # low | medium | high
+covers: [family, childhood]
+filled_by: []
+cues: []
+sources: [<raw/transcripts/session-*.md if they deferred or declined>]
+updated: YYYY-MM-DD
+---
+```
+
+Create a void when they defer, say they do not know, or mention someone with
+no page. Close it (`lifecycle: filled`) when a later session produces the
+pages. `donor_unknown` is terminal — do not keep asking, and do not let
+general knowledge stand in.
 
 ## Cite-or-abstain enforcement
 
@@ -212,4 +328,5 @@ trace to a `sources` entry. World knowledge from the model's weights is not
 part of the memorome and must never be cited or presented as something the
 donor said or believed. Never write speculative content as fact — if
 something is inferred rather than stated, say so in the page text and leave
-`status: unverified`.
+`status: unverified`. A `donor_unknown` void is the correct filing when they
+said they never knew a thing; do not fill that hole from the model's weights.

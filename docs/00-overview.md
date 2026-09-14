@@ -1,7 +1,7 @@
 # Kodama — Overview
 
 > **Status:** Active
-> **Last updated:** 2026-09-09
+> **Last updated:** 2026-09-10
 
 ---
 
@@ -13,7 +13,7 @@ Kodama is a voice-first companion that knows a person's stories and speaks about
 
 **Hosted success criterion:** the same loop against `api.kodama.house` with whatever presences exist on GCP dev (today created at runtime — e.g. Arnold — not the Elias git fixture unless someone bootstrapped him there).
 
-Cognition design (fast path, backthoughts, memorizer): [`docs/12-cognition.md`](12-cognition.md). Honest working/not-working split: [`docs/06-mvp-scope.md`](06-mvp-scope.md).
+Cognition design (fast path, backthoughts, memorizer): [`docs/12-cognition.md`](12-cognition.md). Memorome data contract (associations, revisions, voids): [`docs/14-memorome.md`](14-memorome.md). Honest working/not-working split: [`docs/06-mvp-scope.md`](06-mvp-scope.md).
 
 ---
 
@@ -85,8 +85,9 @@ Do not run `corpus.seed` — it is a deprecated no-op. Do not run `mobile.run` �
 | [03-architecture.md](03-architecture.md) | Running architecture |
 | [04-stack.md](04-stack.md) | Concrete tool choices |
 | [06-mvp-scope.md](06-mvp-scope.md) | What works, what doesn't, smoke test |
-| [13-glossary.md](13-glossary.md) | Canonical terms (memorome, presence, donor, listener) |
+| [13-glossary.md](13-glossary.md) | Canonical terms (memorome, presence, donor, listener, association, void) |
 | [12-cognition.md](12-cognition.md) | Fast path / backthoughts / memorizer |
+| [14-memorome.md](14-memorome.md) | Memorome data contract: links, cues, revisions, voids |
 | [11-worklog.md](11-worklog.md) | Active workstreams against the roadmap |
 | [10-gcp-setup.md](10-gcp-setup.md) | Cloud Run + Litestream |
 | [archive/](archive/) | Historical v1 cloud architecture |

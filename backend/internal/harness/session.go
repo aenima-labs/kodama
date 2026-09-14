@@ -120,7 +120,7 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 	memoromeSearchTool, err := functiontool.New(
 		functiontool.Config{
 			Name:        "memorome_search",
-			Description: "Search the compiled memorome for pages relevant to a query. Returns path, title, excerpt, and relevance score. Always call this before making a factual claim about the person's life.",
+			Description: "Search compiled memorome pages. Default subject is the donor's life (never compiled/kodama/). Pass subject=kodama to search Kodama's compiled memory of listener conversations. Returns path, title, excerpt, and relevance score. Always call this (donor subject) before making a factual claim about the person's life.",
 		},
 		tools.MemoromeSearch,
 	)
@@ -178,6 +178,13 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 			Description: "Record that you are grounding your next statement in a specific compiled memorome page. Call before speaking any factual claim about the person's life.",
 		},
 		func(_ adkagent.Context, args tools.CiteInput) (map[string]string, error) {
+			if data.IsKodamaPath(args.Path) {
+				return map[string]string{
+					"status": "rejected",
+					"path":   args.Path,
+					"reason": "cite donor compiled pages for the person's life; compiled/kodama/ is Kodama's conversation memory, not biography",
+				}, nil
+			}
 			slog.Debug("cite() called", "path", args.Path)
 			return map[string]string{"status": "cited", "path": args.Path}, nil
 		},
@@ -385,11 +392,12 @@ func (h *SessionHandler) RunnersForSettings(o provider.LLMSettings) (interviewer
 }
 
 // BuildSessionContext creates a SessionContext for a given session, for injection into tool calls.
-func (h *SessionHandler) BuildSessionContext(presenceID, listenerID, sessionID string) tools.SessionContext {
+func (h *SessionHandler) BuildSessionContext(presenceID, listenerID, sessionID, role string) tools.SessionContext {
 	return tools.SessionContext{
 		PresenceID:    presenceID,
 		ListenerID:    listenerID,
 		SessionID:     sessionID,
+		Role:          role,
 		Embedder:      h.embedder,
 		Conversations: h.conversations,
 		MemoromePages: h.memoromePages,

@@ -19,6 +19,7 @@ import (
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/internal/harness"
 	"github.com/aenimalabs/kodama/internal/harness/tools"
+	"github.com/aenimalabs/kodama/internal/memorome"
 	ollamamodel "github.com/aenimalabs/kodama/internal/model/ollama"
 	"github.com/aenimalabs/kodama/internal/model/provider"
 	"github.com/aenimalabs/kodama/internal/queue"
@@ -341,17 +342,23 @@ func memorizerIngest(
 		slog.Warn("memorizer: SCHEMA.md not found, using generic prompt", "err", err)
 		schemaBytes = []byte("Maintain the compiled memorome by updating relevant pages based on the session transcript.")
 	}
-	systemPrompt := string(schemaBytes) + "\n\n## Your task\n\nYou have just received a session transcript. Read it, then update the appropriate compiled memorome pages."
+	mode := ""
+	if len(turns) > 0 {
+		mode = turns[0].Mode
+	}
+	systemPrompt := string(schemaBytes) + "\n\n## Your task\n\nYou have just received a session transcript. Read it, then update the appropriate compiled memorome pages.\n\n" + ingestTaskForMode(mode)
 
 	// Build memorizer tool set
 	sc := tools.SessionContext{
 		PresenceID:    presenceID,
 		Embedder:      embedder,
 		Conversations: convRepo,
-		MemoromePages:     memoromeRepo,
+		MemoromePages: memoromeRepo,
+		Role:          ingestRole(mode),
+		SearchSubject: ingestSearchSubject(mode),
 	}
 
-	toolset, err := buildMemorizerTools(ctx, sc, donorMemoromeRoot, presenceID, sessionID, memoromeRepo, memoromeLogRepo, js)
+	toolset, err := buildMemorizerTools(ctx, sc, donorMemoromeRoot, presenceID, sessionID, mode, memoromeRepo, memoromeLogRepo, js)
 	if err != nil {
 		return fmt.Errorf("build memorizer tools: %w", err)
 	}
@@ -378,10 +385,31 @@ func memorizerIngest(
 	return nil
 }
 
+func ingestRole(mode string) string {
+	if mode == "interaction" {
+		return "listener"
+	}
+	return "donor"
+}
+
+func ingestSearchSubject(mode string) string {
+	if mode == "interaction" {
+		return "kodama"
+	}
+	return ""
+}
+
+func ingestTaskForMode(mode string) string {
+	if mode == "interaction" {
+		return "This session is **interaction mode** (a listener talking with Kodama). Write only under `compiled/kodama/` (same inner taxonomy: entities, events, themes, synthesis, voids). Use `memorome_search` with `subject=kodama` (that is the default for this pass). You may `memorome_search` with `subject=donor` to see what is already known about the person — never copy listener-said facts into donor compiled pages. There is no per-listener profile and no listener media. Refresh `compiled/kodama/synthesis/current.md` and `compiled/kodama/index.md`; append to `compiled/kodama/log.md`."
+	}
+	return "This session is **donation mode**. Write into the donor compiled memorome (`compiled/entities/`, `events/`, `themes/`, `voice/`, `voids/`, `synthesis/`). Do not write under `compiled/kodama/`."
+}
+
 func buildMemorizerTools(
 	ctx context.Context,
 	sc tools.SessionContext,
-	donorMemoromeRoot, presenceID, sessionID string,
+	donorMemoromeRoot, presenceID, sessionID, sessionMode string,
 	memoromeRepo *data.MemoromePageRepo,
 	memoromeLogRepo *data.MemoromeLogRepo,
 	js jetstream.JetStream,
@@ -414,11 +442,14 @@ func buildMemorizerTools(
 	// Write tools — closures use adkagent.Context which embeds context.Context
 	memoromeWriteTool, err := functiontool.New(functiontool.Config{
 		Name:        "memorome_write",
-		Description: "Create or overwrite a compiled memorome page. Use for new pages or complete rewrites. Prefix path with 'compiled/' (e.g. compiled/listeners/some-uuid.md).",
+		Description: "Create or overwrite a compiled memorome page. Prefix path with compiled/ (donor pages) or compiled/kodama/ (listener-conversation memory). Do not mix subjects.",
 	}, func(ctx adkagent.Context, args struct {
 		Path    string `json:"path"`
 		Content string `json:"content"`
 	}) (map[string]string, error) {
+		if err := memorome.AssertWriteForMode(args.Path, sessionMode); err != nil {
+			return nil, err
+		}
 		absPath := filepath.Join(donorMemoromeRoot, args.Path)
 		if err := atomicWrite(absPath, []byte(args.Content)); err != nil {
 			return nil, err
@@ -439,6 +470,9 @@ func buildMemorizerTools(
 		Path    string `json:"path"`
 		Content string `json:"content"`
 	}) (map[string]string, error) {
+		if err := memorome.AssertWriteForMode(args.Path, sessionMode); err != nil {
+			return nil, err
+		}
 		absPath := filepath.Join(donorMemoromeRoot, args.Path)
 		if err := appendFile(absPath, []byte(args.Content)); err != nil {
 			return nil, err
@@ -461,6 +495,9 @@ func buildMemorizerTools(
 		Path    string `json:"path"`
 		Summary string `json:"summary"`
 	}) (map[string]string, error) {
+		if err := memorome.AssertWriteForMode(args.Path, sessionMode); err != nil {
+			return nil, err
+		}
 		_ = memoromeLogRepo.Append(ctx, presenceID, sessionID, args.Op, args.Path, args.Summary)
 		_ = appendLogMD(donorMemoromeRoot, args.Op, args.Path, args.Summary)
 		return map[string]string{"status": "ok"}, nil
@@ -525,7 +562,7 @@ func appendFile(path string, data []byte) error {
 }
 
 func appendLogMD(donorMemoromeRoot, op, path, summary string) error {
-	logPath := filepath.Join(donorMemoromeRoot, "compiled", "log.md")
+	logPath := filepath.Join(donorMemoromeRoot, memorome.LogMDRelPath(path))
 	entry := fmt.Sprintf("## [%s] %s | %s | %s\n",
 		time.Now().Format("2006-01-02"), op, path, summary)
 	return appendFile(logPath, []byte(entry))
@@ -534,10 +571,18 @@ func appendLogMD(donorMemoromeRoot, op, path, summary string) error {
 func formatTranscriptPrompt(sessionID string, turns []data.Turn) string {
 	var sb strings.Builder
 	sb.WriteString(fmt.Sprintf("Session ID: %s\n\n", sessionID))
+	mode := ""
+	if len(turns) > 0 {
+		mode = turns[0].Mode
+	}
+	if mode != "" {
+		sb.WriteString(fmt.Sprintf("Mode: %s\n\n", mode))
+	}
 	sb.WriteString("Transcript:\n\n")
 	for _, t := range turns {
 		sb.WriteString(fmt.Sprintf("[%s] %s: %s\n\n", t.CreatedAt.Format("15:04:05"), strings.ToUpper(t.Role), t.ContentText))
 	}
-	sb.WriteString("\nBased on this transcript, update the appropriate compiled memorome pages. Follow the SCHEMA.md conventions.")
+	sb.WriteString("\nBased on this transcript, update the appropriate compiled memorome pages. Follow the SCHEMA.md conventions.\n")
+	sb.WriteString(ingestTaskForMode(mode))
 	return sb.String()
 }

@@ -31,6 +31,12 @@ Auto-maintained catalog. Updated by the maintainer agent after each session.
 | [railway-career](events/railway-career.md) | 34-year railway career |
 | [summer-cottage](events/summer-cottage.md) | Annual summer cottage tradition |
 
+## Voids
+
+| Page | Summary |
+|------|---------|
+| [children](voids/children.md) | Children and grandchildren — not yet covered |
+
 ## Themes
 
 | Page | Summary |
@@ -44,6 +50,6 @@ Auto-maintained catalog. Updated by the maintainer agent after each session.
 |------|---------|
 | [mannerisms](voice/mannerisms.md) | How Elias speaks |
 
-## Listeners
+## Kodama compiled
 
-*(populated by the maintainer agent after interaction sessions)*
+Kodama's memory of listener conversations lives under [kodama/](kodama/index.md). Separate subject — never cite those pages as Elias's life.

@@ -30,25 +30,35 @@ https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f.)
 
 ```
 compiled/
-  index.md              — master catalog, auto-updated on every ingest
-  log.md                — append-only changelog (format: ## [YYYY-MM-DD] op | path | summary)
-  open-questions.md      — contradictions, gaps, and stale claims found during lint
+  index.md              — master catalog of the *donor* subject
+  log.md                — append-only changelog for donor pages
+  open-questions.md      — contradictions and stale claims found during lint
   entities/             — named people, places, organisations (semantic)
   events/                — specific life events (named with slug, e.g. meeting-aino.md) (episodic)
   themes/                — recurring values, beliefs, ways of life (semantic)
   implications/          — inferred conclusions, never stated as fact
+  voids/                 — named coverage gaps in Elias's life
   voice/                 — how Elias speaks: mannerisms, phrases, vocabulary
                             (`voice/persona-spec.md` and `voice/identity.md` are
                             engine-owned; do not overwrite their typed fields)
-  listeners/             — one page per listener UUID
+  listeners/             — DEPRECATED. Do not create new pages here.
+  kodama/                — Kodama's compiled memory of listener conversations
+    index.md
+    log.md
+    entities/ events/ themes/ voids/
+    synthesis/current.md
   synthesis/
-    life-overview.md     — the running narrative synthesis
-    current.md           — the SHORT session-start working-memory brief
-                            (see below) — always current, never appended to
+    life-overview.md     — the running narrative synthesis of Elias
+    current.md           — the SHORT donor session-start working-memory brief
 
 raw/
-  transcripts/          — immutable session transcripts (never edited)
+  transcripts/          — immutable session transcripts (donation and interaction)
 ```
+
+One presence, two compiled subjects. Donation-mode ingest writes donor compiled
+(not `compiled/kodama/`). Interaction-mode ingest writes only `compiled/kodama/`.
+Never file listener-said facts as if Elias said them. Never cite `compiled/kodama/`
+as Elias's biography. No per-listener profile; no listener media.
 
 ## Page frontmatter
 
@@ -58,15 +68,56 @@ Every compiled page (except index.md and log.md) begins with:
 ---
 title: <human-readable title>
 tags: [<comma-separated tags>]
-status: unverified            # or "verified" once a human confirms it
+status: unverified            # verified | inferred | superseded
+importance: medium           # low | medium | high — donor-weighted, not search rank
+importance_context: ""
+asserted: <YYYY-MM-DD>       # when Elias said the current body
+valid_from: <YYYY-MM-DD>     # when it held in his life (optional)
+valid_to: <YYYY-MM-DD>       # omit if still current
 sources: [<list of raw/transcripts/session-*.md paths this page was built from>]
-refs: [<other compiled/ paths this page depends on or should stay consistent with>]
+links: []                    # typed associations; do not use refs
+revisions: []                # compact belief/fact change history
 updated: <YYYY-MM-DD>
 ---
 ```
 
 `status` starts `unverified` for anything filed straight from a session.
-`refs` records what else might need a second look when this page changes.
+`inferred` is for implications. `superseded` pages are skipped in default
+recall. Do not use `refs:`.
+
+### `links:`
+
+```yaml
+links:
+  - to: compiled/events/meeting-aino.md
+    kind: recalled_with          # chronology: before|after|during
+    importance: high             # causal: led_to|because_of
+    importance_context: "…"      # narrative: chapter_of|turning_point_for|contrasts_with
+    stated_by: donor             # entity: involves|about|same_as
+    cues: [kitchen radio]        # association: recalled_with|reminds_of
+    sources: [raw/transcripts/session-12.md]  # revision: supersedes|contradicts
+```
+
+`cues` are Elias's personal triggers. `sources` on a link is the provenance
+of the *association*. Flashbulb links (`recalled_with`, `reminds_of`)
+need no shared words or entities.
+
+### `revisions:`
+
+Current belief lives in the page body. One compact entry per change — not a
+diff. **Never silently overwrite** a stated belief.
+
+```yaml
+revisions:
+  - date: 2026-03-15
+    session: raw/transcripts/session-31.md
+    from: "old claim, one line"
+    to: "new claim, one line"
+    why: "if he said why"
+```
+
+When a whole page is replaced: old page `status: superseded`, new page
+`links` entry `kind: supersedes`.
 
 ## New page vs. edit-in-place
 
@@ -85,15 +136,22 @@ updated: <YYYY-MM-DD>
 2. Extract new facts → update relevant `entities/`, `events/`, `themes/` pages
    (donation mode) or the listener page (interaction mode) — see below.
 3. Create new pages if an entity or event is mentioned for the first time.
-4. Update `compiled/synthesis/life-overview.md` if the overall narrative shifts,
+4. Record associations Elias makes ("that reminds me of", "whenever I…") as
+   `recalled_with` / `reminds_of` links with `cues`. If a stated belief
+   changes, append a `revisions:` entry and rewrite the body.
+5. Create or close voids on deferrals, "I don't know" / "I never knew", and
+   entities with no page. Listener-session abstains become `origin: listener_miss`.
+6. Update `compiled/synthesis/life-overview.md` if the overall narrative shifts,
    and always rewrite `compiled/synthesis/current.md`.
-5. Update `compiled/index.md` and append to `compiled/log.md`.
+7. Update `compiled/index.md` and append to `compiled/log.md`.
 
 ### Lint (runs periodically, independent of any single session)
 
-Look for contradictions between pages, `unverified` pages that should have
+Look for contradictions between pages (revision candidates in
+`open-questions.md`, not automatic overwrites), `unverified` pages that should have
 been corroborated by now, orphan pages, and entities mentioned but missing a
-page. Write findings to `open-questions.md`.
+page (file as `compiled/voids/` with `origin: orphan`). Coverage gaps live in
+`voids/`; contradictions and stale claims in `open-questions.md`.
 
 ## `compiled/synthesis/current.md` — the session-start brief
 
@@ -102,56 +160,38 @@ Kodama reads this via a fast, deterministic lookup at the start of the next
 session — see `harness.BuildSessionBrief` — so it opens already knowing who
 it is talking to and what has been covered.
 
-### New session in **interaction mode** (listener talks to Elias)
+### New session in **interaction mode** (listener talks to Kodama about Elias)
 
-1. Find or create `compiled/listeners/<listener-uuid>.md`. Record the listener's
-   name, age, relationship to Elias, and any other facts they shared. Note
-   the session date.
-2. Update any entity or event pages that Elias mentioned.
-3. Refresh `compiled/synthesis/current.md` and `compiled/index.md`; append to `compiled/log.md`.
+1. Write only under `compiled/kodama/` (same inner taxonomy). One corpus for all
+   listeners — do not create `compiled/listeners/<uuid>.md`.
+2. You may read donor compiled to know what is already known about Elias.
+   Never copy listener-said facts into donor compiled. Never write under
+   `compiled/entities/` etc.
+3. Refresh `compiled/kodama/synthesis/current.md` and `compiled/kodama/index.md`;
+   append to `compiled/kodama/log.md`.
 
 ### New session in **donation mode** (Elias tells his stories)
 
 1. Write the full transcript to `raw/transcripts/session-<id>.md` (immutable).
 2. Extract new facts → update relevant `compiled/entities/`, `compiled/events/`, `compiled/themes/` pages.
 3. Create new pages if an entity or event is mentioned for the first time.
+   Do not write under `compiled/kodama/`.
 4. Update `compiled/synthesis/life-overview.md` if the overall narrative shifts.
 5. Refresh `compiled/synthesis/current.md` and `compiled/index.md`; append to `compiled/log.md`.
-
-### Listener page format (`compiled/listeners/<uuid>.md`)
-
-```markdown
----
-title: Listener <short-name or uuid>
-tags: [listener]
-status: unverified
-sources: []
-refs: []
-updated: YYYY-MM-DD
----
-
-# <Name if known, else "Unknown Listener">
-
-**First contact**: YYYY-MM-DD
-**Relationship to Elias**: <e.g. grandson, friend, researcher>
-
-## What they have shared
-
-- Name: <name>
-- Age: <age>
-- <other facts>
-
-## Sessions
-
-| Date | Session ID | Notes |
-|------|-----------|-------|
-```
 
 ## `compiled/implications/` — inferred, not stated
 
 Written by a later rumination pass, not by ingest. Stay `status: inferred`
 until a human verifies. Do not create a page without at least two
-independent `sources` or `refs`.
+independent `sources` or `links`.
+
+## `compiled/voids/` — expected coverage that is missing
+
+Named gaps, citeable ("Elias never spoke about that"). Origins: `template`
+(onboarding seed), `orphan`, `deferral`, `listener_miss`, `donor_unknown`
+(negative knowledge — he said he never knew; do not fill from world
+knowledge). Lifecycle: `open` → `scheduled` → `filled` | `declined` |
+`unknown_to_donor`. When filled, set `filled_by` and leave the void.
 
 ## Cite-or-abstain enforcement
 
@@ -161,4 +201,5 @@ the model's weights is not part of the memorome and must never be cited or
 presented as something Elias said or believed. If a page contains a
 claim, note which transcript it came from in the `sources` frontmatter
 field. Never write speculative content as fact. Implication pages are
-inference, not fact.
+inference, not fact. A `donor_unknown` void is the correct filing when he
+said he never knew a thing.

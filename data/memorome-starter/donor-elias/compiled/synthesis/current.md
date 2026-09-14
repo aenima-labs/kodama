@@ -3,7 +3,11 @@ title: Current briefing
 tags: [synthesis, brief]
 status: verified
 sources: []
-refs: [compiled/synthesis/life-overview.md]
+links:
+  - to: compiled/synthesis/life-overview.md
+    kind: about
+    stated_by: inferred
+revisions: []
 updated: 2025-01-01
 ---
 

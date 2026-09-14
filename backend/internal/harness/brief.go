@@ -10,6 +10,7 @@ import (
 	"github.com/aenimalabs/kodama/internal/data"
 	promptctx "github.com/aenimalabs/kodama/internal/harness/context"
 	"github.com/aenimalabs/kodama/internal/harness/tools"
+	"github.com/aenimalabs/kodama/internal/memorome"
 )
 
 // briefRecentK is how many recent turns are considered when building the
@@ -80,15 +81,15 @@ func buildListenerBrief(ctx context.Context, sc tools.SessionContext, donorName 
 		b.WriteString("- What you can ground claims in:\n  " + excerpt + "\n")
 	}
 
-	if sc.ListenerID != "" {
-		if excerpt := readPageExcerpt(ctx, sc, "compiled/listeners/"+sc.ListenerID+".md", 500); excerpt != "" {
-			b.WriteString("- What you know about this listener from before:\n  " + excerpt + "\n")
-		} else {
-			b.WriteString("- You have not spoken with this listener before — this is a first meeting.\n")
-		}
+	if excerpt := readPageExcerpt(ctx, sc, memorome.KodamaCurrentMD, briefPageChars); excerpt != "" {
+		b.WriteString("- What you remember from conversations (Kodama compiled — not the person's biography):\n  " + excerpt + "\n")
+	}
 
+	if sc.ListenerID != "" {
 		if recap := recentListenerRecap(ctx, sc); recap != "" {
 			b.WriteString("- Last time, this listener told you: " + recap + "\n")
+		} else {
+			b.WriteString("- You have not spoken with this listener before — this is a first meeting.\n")
 		}
 	}
 

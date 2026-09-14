@@ -1,11 +1,11 @@
 # Kodama — Cognition
 
 > **Status:** Active contract
-> **Last updated:** 2026-09-02
+> **Last updated:** 2026-09-10
 
 This is the architecture for how Kodama thinks, remembers, and what it puts in front of the realtime model. Implementation status is called out per section; do not treat planned kinds as shipped.
 
-Related: assembler code in `backend/internal/harness/context/`, hot path in `backend/internal/harness/voice_session.go`, memorizer ingest in `backend/internal/app/pipeline/pipeline.go`, workstreams in [`11-worklog.md`](11-worklog.md).
+Related: assembler code in `backend/internal/harness/context/`, hot path in `backend/internal/harness/voice_session.go`, memorizer ingest in `backend/internal/app/pipeline/pipeline.go`, workstreams in [`11-worklog.md`](11-worklog.md). Memorome data contract (associations, revisions, voids): [`14-memorome.md`](14-memorome.md).
 
 ---
 
@@ -28,7 +28,8 @@ fast path (VoiceSession.processTurn)
         │ writes
         ▼
   L3 compiled memorome (sole writer: memorizer)
-    raw/  compiled/ (entities events themes voice implications synthesis)
+    raw/  compiled/ (donor: entities events themes voice implications voids synthesis)
+          compiled/kodama/ (Kodama subject: same inner taxonomy, from listener transcripts)
     SQLite index (rebuildable)
 ```
 
@@ -81,12 +82,14 @@ resolves `friend@<version>` and `memorome_search@<version>` from the registry.
 | Short-term | What are we talking about *right now*? | Compacted session history + `now` slot | Deterministic; W-002 compaction fills the hole left by drop-oldest |
 | Episodic LTM | What *happened*? (dated, situated) | `compiled/events/`, `raw/transcripts/` | `recall.episodic` backthought (W-003) |
 | Semantic LTM | What *is true*? (people, roles, values) | `compiled/entities/`, `themes/`, `voice/` | `recall.semantic` backthought (W-003) |
+| Associative | What *brings what else to mind*? (no shared words required) | `links:` + `cues` on pages | Graph expansion inside `recall.*` (W-009) |
 | Implications | What *follows* if we believe these facts/events? | `compiled/implications/` | Memorizer `ruminate` pass writes; `recall` selects for this turn |
+| Voids | What is *missing or unknown*? | `compiled/voids/` | `control` slot (interviewer elicitation); cite-or-abstain for listeners |
 | Procedural | How to interview / speak / stay safe | Prompts, onboarding graph, later L0 | `control` slot |
 
-Retrieval engine stays hybrid FTS5 + cosine RRF. Typing is a **filter and packing policy** over the compiled memorome, not a second database.
+Retrieval engine stays hybrid FTS5 + cosine RRF. Typing is a **filter and packing policy** over the compiled memorome, not a second database. Planned extra legs (cue match, metadata filter, 1-hop graph expansion) are in [`14-memorome.md`](14-memorome.md); they do not add a second store.
 
-Implications are durable compiled pages (`status: inferred`, `sources`, `refs`, optional `confidence`). They are not conversation-scoped blackboard entries. Cite-or-abstain must treat them as inference, never as stated fact.
+Implications are durable compiled pages (`status: inferred`, `sources`, `links`, optional `confidence`). They are not conversation-scoped blackboard entries. Cite-or-abstain must treat them as inference, never as stated fact.
 
 ---
 
@@ -128,10 +131,10 @@ The memorizer is the only **LLM** process that writes `compiled/` (and `raw/tran
 
 | Pass | Status | Job |
 |------|--------|-----|
-| `ingest` | Shipped | Transcript → entities/events/themes; rewrite `synthesis/current.md` |
+| `ingest` | Shipped | Transcript → the matching compiled subject (donation → donor compiled; interaction → `compiled/kodama/` only); rewrite that subject's `synthesis/current.md` |
 | `ruminate` | Not started | When enough evidence exists, write `compiled/implications/` (inferred, sourced). Presence-scoped; may run after ingest and on a slow periodic scanner |
 | `synthesize` | Not started | Narrative coherence (`life-overview.md`), recency/importance tags |
-| `lint` | Not started (W-004) | Contradictions, orphans, frontmatter; `open-questions.md` |
+| `lint` | Not started (W-004) | Contradictions (revision candidates), orphans → voids, frontmatter (`links` / `revisions` / `status`); `open-questions.md` |
 | `exemplars` / `index` | Not started | Verbatim quotes; index hygiene |
 
 Rumination is **not** a backthought. It is presence-scoped, durable, and slow. The conversation-scoped piece is whichever recall kind selects implication pages for *this* turn.
@@ -154,7 +157,7 @@ Ingest remains dual-path: `memorome.maintain.session` JetStream consumer + scann
 
 When Kodama serializes **its own** documents, prefer YAML:
 
-- Compiled memorome page frontmatter (already YAML)
+- Compiled page frontmatter (already YAML; `links:` / `revisions:` — [`14-memorome.md`](14-memorome.md))
 - Config (`config/*.yaml`)
 - Working-memory snapshot presented to the model
 - Thought-record bodies (when W-003 lands)
@@ -185,3 +188,4 @@ Numeric split among `recall.*` / `topics` / `guardrail` is still open. Defaults 
 - Per-kind `max_turn_lag`: OD-008.
 - Embedding-model mixing: OD-004.
 - ADK compaction / isolation scopes: W-002 (STM quality, not the blackboard).
+- Associations, revisions, voids (data contract): [`14-memorome.md`](14-memorome.md); OD-012–015.

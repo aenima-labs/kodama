@@ -207,7 +207,7 @@ func TestMemoromePageRepo_UpsertAndSearch(t *testing.T) {
 	}
 
 	// FTS search.
-	hits, err := memoromeRepo.Search(ctx, presenceID, "Welcome", nil, 5)
+	hits, err := memoromeRepo.Search(ctx, presenceID, "Welcome", nil, 5, data.PageFilter{})
 	if err != nil {
 		t.Fatalf("Search: %v", err)
 	}
@@ -239,6 +239,49 @@ func TestMemoromePageRepo_UpsertAndSearch(t *testing.T) {
 	}
 	if page2.Title != "Home Updated" {
 		t.Fatalf("title not updated: %q", page2.Title)
+	}
+}
+
+func TestMemoromePageRepo_SearchSubjectIsolation(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+
+	presenceRepo := data.NewPresenceRepo(db)
+	presenceID, err := presenceRepo.Create(ctx, "Isol", "isol")
+	if err != nil {
+		t.Fatalf("Create presence: %v", err)
+	}
+	repo := data.NewMemoromePageRepo(db)
+	now := time.Now()
+	if _, err := repo.Upsert(ctx, presenceID, "compiled/events/lake.md", "Lake", "the smell of the lake", now); err != nil {
+		t.Fatalf("upsert donor: %v", err)
+	}
+	if _, err := repo.Upsert(ctx, presenceID, "compiled/kodama/themes/lake.md", "Listener lake", "the smell of the lake as a listener told it", now); err != nil {
+		t.Fatalf("upsert kodama: %v", err)
+	}
+
+	donorHits, err := repo.Search(ctx, presenceID, "lake", nil, 10, data.DonorCompiledFilter())
+	if err != nil {
+		t.Fatalf("donor search: %v", err)
+	}
+	if len(donorHits) != 1 || donorHits[0].Path != "compiled/events/lake.md" {
+		t.Fatalf("donor search should exclude kodama pages, got %+v", donorHits)
+	}
+
+	kodamaHits, err := repo.Search(ctx, presenceID, "lake", nil, 10, data.KodamaCompiledFilter())
+	if err != nil {
+		t.Fatalf("kodama search: %v", err)
+	}
+	if len(kodamaHits) != 1 || kodamaHits[0].Path != "compiled/kodama/themes/lake.md" {
+		t.Fatalf("kodama search should only hit kodama pages, got %+v", kodamaHits)
+	}
+
+	defaultHits, err := repo.Search(ctx, presenceID, "lake", nil, 10, data.PageFilter{})
+	if err != nil {
+		t.Fatalf("zero filter search: %v", err)
+	}
+	if len(defaultHits) != 1 || defaultHits[0].Path != "compiled/events/lake.md" {
+		t.Fatalf("zero PageFilter must default to donor, got %+v", defaultHits)
 	}
 }
 
@@ -283,7 +326,7 @@ func TestEmbeddingRoundTrip(t *testing.T) {
 	}
 
 	// ANN search (brute-force cosine) should return the page.
-	hits, err := memoromeRepo.Search(ctx, presenceID, "", vec, 5)
+	hits, err := memoromeRepo.Search(ctx, presenceID, "", vec, 5, data.PageFilter{})
 	if err != nil {
 		t.Fatalf("Search with vec: %v", err)
 	}

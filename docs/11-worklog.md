@@ -3,13 +3,15 @@
 > **Status:** Active
 > **Owner:** Anton Chernov
 > **Last updated:** 2026-09-10
-> **Version:** 1.8
+> **Version:** 1.10
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
-| 1.8     | 2026-09-10 | Anton  | W-009: turn pipeline traces (OTEL GenAI spans, template name+version on the SQLite blob, system instruction on the Ollama/Anthropic wire). |
+| 1.10    | 2026-09-10 | Anton  | W-011: turn pipeline traces (OTEL GenAI spans, template name+version on the SQLite blob, system instruction on the Ollama/Anthropic wire). |
+| 1.9     | 2026-09-10 | Anton  | Kodama compiled subject (`compiled/kodama/`): listener-conversation memory sharing donor architecture; search/ingest isolation. OD-016 closed. [`14-memorome.md`](14-memorome.md) v1.1. |
+| 1.8     | 2026-09-09 | Anton  | W-009: memorome associations, compact revisions, coverage voids (design + SCHEMA.md; no Go). Data contract [`14-memorome.md`](14-memorome.md). OD-012–015. |
 | 1.7     | 2026-09-09 | Anton  | W-008: memorome glossary and full rename of the wiki family (on-disk `compiled/`, SQLite, NATS, tools). |
 | 1.6     | 2026-09-02 | Anton  | W-005 extension: native ask-node forms + immediate identity persistence (`compiled/voice/identity.md`, display_name, WM `known:`). |
 | 1.5     | 2026-08-31 | Anton  | Cognition contract (`docs/12-cognition.md`) restored. Working memory is rebuilt every turn and injected via `BeforeModelCallback` (YAML slots); not frozen into ADK history. W-003 no longer blocked on ADK workflow graphs. YAML is the default for Kodama-owned documents. |
@@ -23,7 +25,7 @@
 
 ## Purpose
 
-`docs/06-mvp-scope.md` tracks the honest working/not-working split; `docs/05-open-decisions.md` tracks unresolved architectural questions; `docs/12-cognition.md` is the cognition architecture. This document tracks **progress against the Product Roadmap's phased plan** over time: one section per active workstream, tagged with the roadmap phase, status, and files. Update it as work lands — this is a living log, not a spec.
+`docs/06-mvp-scope.md` tracks the honest working/not-working split; `docs/05-open-decisions.md` tracks unresolved architectural questions; `docs/12-cognition.md` is the cognition architecture; [`14-memorome.md`](14-memorome.md) is the memorome data contract. This document tracks **progress against the Product Roadmap's phased plan** over time: one section per active workstream, tagged with the roadmap phase, status, and files. Update it as work lands — this is a living log, not a spec.
 
 ---
 
@@ -32,13 +34,13 @@
 | Phase | Name | Status |
 |-------|------|--------|
 | 1 | Working basics | Largely done (voice loop works: inbound RTP + barge-in, `sessions.start`, embed worker). Remaining gaps in `06-mvp-scope.md` §"Known gaps" — outbound TTS is still a data channel. |
-| 2 | L3 output schema and retrieval | Substantially implemented (markdown + SQLite FTS5/embedding BLOB, hybrid RRF). Chunking / recency-importance tags / exemplar extraction not started. SCHEMA.md is prompted, not enforced (W-004). |
+| 2 | L3 output schema and retrieval | Substantially implemented (markdown + SQLite FTS5/embedding BLOB, hybrid RRF, compiled-subject filter). Chunking / recency-importance tags / exemplar extraction not started. SCHEMA.md is prompted, not enforced (W-004). Typed links, cue index, graph expansion: design landed (W-009), not built. |
 | 3 | App functional baseline | Partially done; no formal baseline doc written yet |
 | 4 | Guardrail and onboarding foundations | **In progress, re-sequenced.** Context assembler landed (W-001). Guardrail backthought deferred until after 4.5 and 4.6. |
 | 4.5 | Harness on ADK v2 | **Next harness work** — see W-002. Mechanical v2.2.0 bump has landed; compaction / isolation / workflow graphs not started. |
 | 4.6 | Backthought runtime | **Not started** — see W-003. Runtime is Go workers (not ADK graphs); WM injection prerequisite landed 2026-08-31. |
 | 5 | Donor onboarding | **In progress** — W-001 graph/engine + W-005 L1 form/REST/Persona Spec landed; L2 interview is Phase 6. |
-| 6 | Depth and the memorizer | Not started (L2 modules exist as reference content only). Ingest pass exists; remaining passes are W-004. |
+| 6 | Depth and the memorizer | Not started (L2 modules exist as reference content only). Ingest pass exists; remaining passes are W-004. Void lifecycle, revision ingest, interviewer elicitation from voids: W-009. |
 | 7 | Listener experience | Not started (`topics` backthought depends on W-003 + Phase 2 tags) |
 | 8 | Production hardening | Not started |
 
@@ -58,7 +60,7 @@
 
 **Kept historical (W-008):** NATS durable consumer `maintainer`; HTTP `/v1/wikis/...` aliases until the next TestFlight. `KODAMA_WIKI_ROOT` env fallback with a startup warning for one release.
 
-Architecture: [`docs/12-cognition.md`](12-cognition.md). Roadmap: Drive file internally **v1.7**.
+Architecture: [`docs/12-cognition.md`](12-cognition.md). Memorome data: [`14-memorome.md`](14-memorome.md). Roadmap: Drive file internally **v1.8**.
 
 ---
 
@@ -123,7 +125,7 @@ Architecture: [`docs/12-cognition.md`](12-cognition.md). Roadmap: Drive file int
   - Docs: `12-cognition.md`; truth-up of `00`/`02`/`03`/`04`/`05`/`06`/`08`/`10`; Drive roadmap v1.6.
 - **Still to do (after W-003):**
   1. Split `ingest` from unimplemented `lint` (and later `synthesize` / `ruminate` / `exemplars`).
-  2. Enforce `SCHEMA.md` rather than only prompting it: create and maintain `compiled/open-questions.md`, validate page frontmatter (`status` / `sources` / `refs`), populate `compiled/listeners/<uuid>.md`. Rumination writes `compiled/implications/` only when evidence crosses the SCHEMA threshold.
+  2. Enforce `SCHEMA.md` rather than only prompting it: create and maintain `compiled/open-questions.md`, validate page frontmatter (`status` / `sources` / `links` / `revisions`). Rumination writes `compiled/implications/` only when evidence crosses the SCHEMA threshold. Orphans become voids (W-009 schema; this workstream writes them). Interaction ingest already targets `compiled/kodama/` rather than per-listener pages.
 - **Not in this workstream:** renaming `memorome.maintain.session` / `KODAMA_MEMOROME_MAINTAIN` / `sessions.maintained_at` / `pipeline.maintain_*` (see Terminology).
 
 ### W-005 — L1 questionnaire (form path + Persona Spec)
@@ -160,7 +162,20 @@ Architecture: [`docs/12-cognition.md`](12-cognition.md). Roadmap: Drive file int
 - **What:** Canonical glossary ([`13-glossary.md`](13-glossary.md)). On-disk `wiki/` → `compiled/`; tools `memorome_*`; package `internal/memorome`; SQLite `memorome_pages`; NATS `KODAMA_MEMOROME_MAINTAIN`. Layout + table migration at startup. Gears `Isolation.memorome`. Open decisions OD-010 (L0 first-person vs friend.md third-person) and OD-011 (donor UI label).
 - **Key files:** `docs/13-glossary.md`, `backend/internal/memorome/migrate.go`, `backend/internal/data/db.go`, `tasks/memorome.py`, `data/memorome-starter/`, gears packs.
 
-### W-009 — Turn pipeline traces
+### W-009 — Memorome associations, revisions, voids
+
+- **Roadmap phases:** Phase 2 (derived tables, `memorome_search` expansion, `memorome_neighbors`); Phase 6 (revision ingest, void lifecycle, listener-miss, interviewer elicitation); Phase 7 (graph-aware `recall.*` / `topics`). Depends on W-004 frontmatter enforcement for a real parser, and on W-003 for ambient consumers.
+- **Status:** Design + schema **landed** (2026-09-09). Two compiled subjects + search/ingest isolation **landed** (2026-09-10). Derived tables, cue/graph tools, and engine void wiring **not started**.
+- **Landed:** Data contract [`14-memorome.md`](14-memorome.md) v1.1 (two subjects). SCHEMA.md (`links:`, `revisions:`, `compiled/kodama/`). Elias fixture includes an empty Kodama compiled tree. `PageFilter` / `memorome.Subject`; default search excludes Kodama compiled; interaction ingest writes only `compiled/kodama/`. Glossary v1.2; OD-012–015 open; OD-016 closed.
+- **Still to do:**
+  1. Indexer parses YAML frontmatter into `memorome_links`, `memorome_cues`, `memorome_revisions`, `memorome_voids` (rebuildable).
+  2. `memorome_search`: metadata filters, cue-match seed, 1-hop importance-weighted expansion; `memorome_neighbors` tool.
+  3. Void scaffold from `voids.yaml` at presence create; `voids` contribution in the `control` slot; `on_request` growth nodes.
+  4. Ingest/lint: no silent overwrites; listener `abstain` → `listener_miss` under `compiled/kodama/voids/` (OD-015 if that ever surfaces to the donor).
+- **Open decisions:** OD-012 (kind taxonomy), OD-013 (importance assignment/decay), OD-014 (revision compaction), OD-015 (`listener_miss` privacy). OD-016 closed (shared Kodama corpus, no per-listener profile).
+- **Key files:** `docs/14-memorome.md`, `backend/internal/memorome/subject.go`, `backend/internal/data/page_filter.go`, `backend/internal/harness/prompts/schema_default.md`, `data/memorome-starter/donor-elias/`.
+
+### W-011 — Turn pipeline traces
 
 - **Roadmap phases:** Cross-cutting eval/debug. Makes one inner-loop turn reconstructable from the SQLite blob without storing prompt bodies.
 - **Status:** Landed (2026-09-10).
@@ -171,7 +186,7 @@ Architecture: [`docs/12-cognition.md`](12-cognition.md). Roadmap: Drive file int
 
 ## Deferred / designed-not-built
 
-Design intent for each of these is captured in the onboarding-graph plan or in `docs/12-cognition.md`; none of the rows below are implemented yet. Listed here so they aren't lost between sessions:
+Design intent for each of these is captured in [`14-memorome.md`](14-memorome.md), the onboarding-graph plan, or [`12-cognition.md`](12-cognition.md); none of the rows below are implemented yet. Listed here so they aren't lost between sessions:
 
 | Item | Depends on | Notes |
 |------|------------|-------|
@@ -188,6 +203,11 @@ Design intent for each of these is captured in the onboarding-graph plan or in `
 | Onboarding engine as an ADK workflow graph | W-001 shipped | W-002 item 3b; keep YAML as content source. |
 | NATS durable consumer name `maintainer` | none (historical) | Stream subjects renamed in W-008; durable name kept. |
 | Connecting local Elias starter and GCP-dev runtime presences (Arnold) | product | Two bootstrap paths today (`memorome.bootstrap` vs `POST /v1/presences`). See `06-mvp-scope.md`. |
+| Frontmatter parser + `memorome_links` / `memorome_cues` / `memorome_revisions` / `memorome_voids` | W-004 parser, W-009 | Rebuildable indexes from `links:` / `revisions:` / `compiled/voids/`. Phase 2. [`14-memorome.md`](14-memorome.md). |
+| Metadata filters + graph expansion in `memorome_search`; `memorome_neighbors` | W-009 tables | Phase 2. Skip `status: superseded` in default recall. |
+| Void scaffold + `voids` control contribution + `on_request` growth | W-009, Phase 6 | Engine does not load `onboarding/voids.yaml` yet. |
+| `listener_miss` from `abstain` | Phase 6; OD-015 | SCHEMA rule written; tool does not write pages. |
+| Graph-aware `recall.*` / `topics` | W-003 + W-009 | Phase 7. Ambience → cue match + 1-hop expansion. |
 
 ---
 

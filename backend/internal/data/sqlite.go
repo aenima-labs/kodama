@@ -362,7 +362,7 @@ func (r *MemoromePageRepo) GetMtime(ctx context.Context, presenceID, path string
 // cosine). Both legs are safe for corpora in the hundreds-to-low-thousands
 // range typical of a single donor's memorome.
 func (r *MemoromePageRepo) Search(
-	ctx context.Context, presenceID, query string, queryVec []float32, k int,
+	ctx context.Context, presenceID, query string, queryVec []float32, k int, filter PageFilter,
 ) ([]MemoromeHit, error) {
 	rrfScores := make(map[string]float64)
 	excerpts := make(map[string]string)
@@ -370,9 +370,13 @@ func (r *MemoromePageRepo) Search(
 	paths := make(map[string]string)
 
 	const rrfK = 60
+	pathClauseW, filterArgs := PathFilterSQL(filter, "w.path")
+	pathClause, _ := PathFilterSQL(filter, "path")
 
 	// BM25 leg via FTS5 — subquery pattern avoids issues with mixed FTS/non-FTS WHEREs.
 	if query != "" {
+		bm25Args := append([]any{query, presenceID}, filterArgs...)
+		bm25Args = append(bm25Args, k*2)
 		rows, err := r.d.Query(ctx, `
 			SELECT w.id, w.path, w.title,
 			       SUBSTR(w.content, 1, 300) AS excerpt
@@ -380,12 +384,12 @@ func (r *MemoromePageRepo) Search(
 			    SELECT rowid, rank
 			    FROM memorome_pages_fts
 			    WHERE memorome_pages_fts MATCH ?
-			    LIMIT ?
 			) AS fts
 			JOIN memorome_pages w ON w.rowid = fts.rowid
-			WHERE w.presence_id = ?
-			ORDER BY fts.rank`,
-			query, k*2, presenceID,
+			WHERE w.presence_id = ?`+pathClauseW+`
+			ORDER BY fts.rank
+			LIMIT ?`,
+			bm25Args...,
 		)
 		if err == nil {
 			defer rows.Close()
@@ -405,11 +409,12 @@ func (r *MemoromePageRepo) Search(
 
 	// ANN leg: brute-force cosine over rows with embeddings
 	if len(queryVec) > 0 {
+		annArgs := append([]any{presenceID}, filterArgs...)
 		rows, err := r.d.Query(ctx, `
 			SELECT id, path, title, SUBSTR(content, 1, 300) AS excerpt, embedding
 			FROM memorome_pages
-			WHERE presence_id = ? AND embedding IS NOT NULL`,
-			presenceID,
+			WHERE presence_id = ? AND embedding IS NOT NULL`+pathClause,
+			annArgs...,
 		)
 		if err == nil {
 			defer rows.Close()

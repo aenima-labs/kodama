@@ -1,7 +1,19 @@
 ---
 title: Summer Cottage Tradition (1980–2005)
 tags: [event, family, tradition, cottage]
+status: unverified
+importance: high
+importance_context: "Twenty-five summers; the rhythm that anchored the family year"
 sources: []
+links:
+  - to: compiled/events/meeting-aino.md
+    kind: recalled_with
+    importance: high
+    importance_context: "Cottage kitchen radio playing a waltz brings back the Tampere dance"
+    stated_by: donor
+    cues: [kitchen radio, waltz, smell of the lake]
+    sources: []
+revisions: []
 updated: 2025-01-01
 ---
 

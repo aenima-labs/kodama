@@ -1,6 +1,6 @@
 # Kodama — Architecture
 
-> **Last updated:** 2026-08-31
+> **Last updated:** 2026-09-10
 
 Cognition (fast path, backthoughts, memorizer, synchronization): see [`docs/12-cognition.md`](12-cognition.md).
 
@@ -107,7 +107,7 @@ All four previous binaries (`cmd/api`, `cmd/agent-worker`, `cmd/pipeline-worker`
 - Contributions go through `promptctx.Assembler`: `briefContribution` (`compiled/synthesis/current.md` + recent turns) and, for the donor role, `onboardingContribution` (current frontier node). Two-pass `Reserved` / `Priority` budgeting; output is a YAML document keyed by slot.
 - A `BeforeModelCallback` injects that document into the outgoing LLM request after history trim. It is not written into the adk in-memory session, so previous assemblies cannot accumulate or go stale. Turn blobs store template name+version and contribution path hashes, not prompt text; see the prompt/tool registry TODO in [`docs/12-cognition.md`](12-cognition.md) §2.
 - Donor sessions: `compiled/synthesis/current.md` (falling back to `life-overview.md`) plus the donor's most recent donation-mode turns, plus onboarding state.
-- Listener sessions: the same `current.md` plus the listener's own `compiled/listeners/<uuid>.md` page (prescribed, not yet populated) and recent turns with that listener.
+- Listener sessions: donor `compiled/synthesis/current.md` (what claims can be grounded in) plus `compiled/kodama/synthesis/current.md` (Kodama's compiled conversation memory, one corpus for all listeners) and recent turns with that listener. There is no per-listener compiled profile.
 
 ### Discovery goroutine (`internal/app/discovery`)
 
@@ -167,13 +167,14 @@ Memorome layout (per presence slug, under the memorome root):
 ```
 <slug>/
   SCHEMA.md
-  compiled/   entities/ events/ themes/ voice/ listeners/ synthesis/
-  raw/        transcripts/ media/
+  compiled/          donor subject: entities/ events/ themes/ voice/ voids/ synthesis/
+  compiled/kodama/   Kodama subject: same inner taxonomy, from listener transcripts
+  raw/               transcripts/ (both roles)  media/ (donor uploads only)
 ```
 
 Starter content for the only repo-shipped donor is `data/memorome-starter/donor-elias/`. New presences (including Arnold on GCP dev) are scaffolded at `POST /v1/presences` time from `harness.DefaultSchemaMD`.
 
-Retrieval tools on the live agents: `memorome_search`, `memorome_read`, `memorome_list`. Listener/friend additionally has `cite` / `abstain` with token-level provenance enforcement (`enforceProvenance = vs.role != "donor"`). There is no `retrieve_evidence` tool.
+Retrieval tools on the live agents: `memorome_search` (optional `subject=donor|kodama`; default and interviewer always donor), `memorome_read`, `memorome_list`. Listener/friend additionally has `cite` / `abstain` with token-level provenance enforcement (`enforceProvenance = vs.role != "donor"`). `cite` rejects `compiled/kodama/` paths. There is no `retrieve_evidence` tool.
 
 ---
 
