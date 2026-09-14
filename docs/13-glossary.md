@@ -2,13 +2,15 @@
 
 > **Status:** Active
 > **Owner:** Anton Chernov
-> **Last updated:** 2026-09-09
-> **Version:** 1.0
+> **Last updated:** 2026-09-10
+> **Version:** 1.2
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 1.2     | 2026-09-10 | Anton  | Two compiled subjects: donor compiled vs Kodama compiled (`compiled/kodama/`). No per-listener profile or listener uploads. [`14-memorome.md`](14-memorome.md) §1a. |
+| 1.1     | 2026-09-09 | Anton  | Associations, cues, importance vs relevance, revision, superseded, void, negative knowledge. [`14-memorome.md`](14-memorome.md). |
 | 1.0     | 2026-09-09 | Anton  | Canonical vocabulary: memorome (paper-faithful), presence, raw/compiled strata, world knowledge, dark matter of memory. Replaces the "wiki" family. |
 
 This is the canonical glossary for Kodama and gears. Each entry is one sentence of definition, what the term is *not*, the identifiers that carry it, and deprecated synonyms. Historical Drive review notes and `docs/archive/` keep their original wording.
@@ -55,11 +57,11 @@ The person whose life is preserved. Also the session role, the Flutter app, and 
 
 ### listener
 
-The person conversing with a presence. Also the session role, the Flutter app, and the bearer token for that role.
+The person conversing with a presence. Also the session role, the Flutter app, and the bearer token for that role. There is **no per-listener presence** and no listener material upload; Kodama's compiled memory of conversations is one shared corpus (`compiled/kodama/`).
 
-- **Not:** the donor; not a "user" in the abstract.
-- **Identifiers:** `role=listener`, `apps/listener`, `dev-listener-token`.
-- **Deprecated:** recipient, service interactant, user, customer (when they meant the person talking to a presence).
+- **Not:** the donor; not a "user" in the abstract; not a second donor-style profile.
+- **Identifiers:** `role=listener`, `apps/listener`, `dev-listener-token`, `mode=interaction`.
+- **Deprecated:** recipient, service interactant, user, customer (when they meant the person talking to a presence); `compiled/listeners/<uuid>.md` as the store of listener memory.
 
 ---
 
@@ -67,7 +69,7 @@ The person conversing with a presence. Also the session role, the Flutter app, a
 
 ### memorome
 
-The entire individual-specific memory corpus of one donor (Xiao et al. 2026, *Memory is Not Search*: conversations, media, documents). It is **individual-specific and excludes world knowledge**. If the donor never knew a fact — the paper's Cambodia-prime-minister example — it is not in the memorome even if it is on the internet. Dynamic: new sessions and media grow it. Two strata on disk (`raw/` and `compiled/`) plus a rebuildable SQLite index (FTS5 + embeddings).
+The entire individual-specific memory corpus of one **presence** (Xiao et al. 2026, *Memory is Not Search*: conversations, media, documents). It is **individual-specific and excludes world knowledge**. If the donor never knew a fact — the paper's Cambodia-prime-minister example — it is not in the memorome even if it is on the internet. Dynamic: new sessions and media grow it. Two strata on disk (`raw/` and `compiled/`) plus a rebuildable SQLite index (FTS5 + embeddings). Compiled memory has **two subjects** (donor biography vs Kodama's compiled memory of listener conversations); they share architecture, not pages.
 
 Consequence for Kodama: cite-or-abstain must never let world knowledge from the model's weights pose as a memory. Gears' LoCoMo-style "world knowledge" questions are out of scope for memory grading.
 
@@ -85,11 +87,27 @@ Immutable captured material: session transcripts, uploaded media, questionnaire 
 
 ### compiled memorome
 
-Memorizer-authored markdown pages: entities, events, themes, implications, voice, listeners, synthesis. Formerly the on-disk `wiki/` directory. L3 "structured knowledge" **is** the compiled memorome. L1 renders into `compiled/voice/persona-spec.md` and `compiled/voice/identity.md` (engine-owned). L2 interview output feeds the raw memorome.
+Memorizer-authored markdown pages under `compiled/`. Two **compiled subjects** share this stratum: **donor compiled** (the person's life — `compiled/` excluding `compiled/kodama/`) and **Kodama compiled** (`compiled/kodama/`, from listener transcripts). Same SCHEMA, indexer, and tools; isolated at search and write time. Formerly the on-disk `wiki/` directory. L3 "structured knowledge" **is** the compiled memorome. L1 renders into `compiled/voice/persona-spec.md` and `compiled/voice/identity.md` (engine-owned). L2 interview output feeds the raw memorome.
 
-- **Not:** the whole memorome (that includes `raw/` and the index).
-- **Identifiers:** `{slug}/compiled/`, indexer (indexes `compiled/` only), `MemoromePage` rows.
-- **Deprecated:** wiki, `wiki/` path prefix.
+- **Not:** the whole memorome (that includes `raw/` and the index); not a per-listener profile.
+- **Identifiers:** `{slug}/compiled/`, `compiled/kodama/`, indexer (indexes all of `compiled/`), `MemoromePage` rows, `PageFilter`.
+- **Deprecated:** wiki, `wiki/` path prefix; `compiled/listeners/` as the listener-memory store.
+
+### compiled subject
+
+Which compiled tree a page belongs to: **donor** or **kodama**. One presence has both. Default `memorome_search` is the donor subject. `subject=kodama` searches Kodama compiled. The interviewer role never searches or reads Kodama compiled (KDL-08).
+
+- **Not:** a second presence; not a per-listener folder.
+- **Identifiers:** `data.DonorCompiledFilter`, `data.KodamaCompiledFilter`, `memorome.Subject`, tool arg `subject`.
+- **Deprecated:** none.
+
+### Kodama compiled
+
+Kodama's own compiled memory of listener conversations, filed under `compiled/kodama/` with the same inner taxonomy as donor compiled (entities, events, themes, voids, synthesis). Grown from `mode: interaction` transcripts. Not cite-able as the donor's biography.
+
+- **Not:** raw turns (`recall_listener`); not the donor's life; not listener-uploaded media (there is none).
+- **Identifiers:** `compiled/kodama/`, `compiled/kodama/synthesis/current.md`.
+- **Deprecated:** `compiled/listeners/<uuid>.md`.
 
 ### world knowledge
 
@@ -109,9 +127,65 @@ Related paper terms: **ambience** (the current holistic context a backthought re
 - **Identifiers:** none (design term). Runtime hooks: `recall.semantic`, `recall.episodic`, `topics`.
 - **Deprecated:** none.
 
+### association / link
+
+A typed edge between two compiled pages, stored in `links:` frontmatter (kinds: chronology, causal, narrative, entity, association, revision). The flashbulb kinds are `recalled_with` and `reminds_of`: no lexical, semantic, or entity overlap is required. Each link can carry `cues`, `importance`, `stated_by`, and its own `sources`. Data contract: [`14-memorome.md`](14-memorome.md).
+
+- **Not:** search relevance (computed); not a markdown wikilink; not the deprecated `refs:` field.
+- **Identifiers:** `links:` in SCHEMA.md; planned table `memorome_links`.
+- **Deprecated:** `refs:`.
+
+### cue
+
+A donor-personal trigger for an association ("kitchen radio", "smell of tar"). Stored on the link. A future `memorome_cues` FTS index matches cue text to the current ambience so dark matter can surface without a query.
+
+- **Not:** a search query; not a tag.
+- **Identifiers:** `links[].cues`; planned `memorome_cues`.
+- **Deprecated:** none.
+
+### importance
+
+Donor-weighted salience of a page or a link (`low | medium | high`), with `importance_context` explaining why and `stated_by: donor | inferred`. Distinct from **relevance**, which is computed at query time from FTS/cosine (culturally shared similarity). Assignment and decay: OD-013.
+
+- **Not:** RRF rank; not recency.
+- **Identifiers:** page/link `importance`, `importance_context`.
+- **Deprecated:** none.
+
+### revision
+
+A compact record of a belief or fact changing: `from` / `to` / `why` / session pointer, not a diff. Current claim stays in the page body. Bi-temporal: `asserted` (when they said it) vs `valid_from` / `valid_to` (when it held in their life).
+
+- **Not:** `memorome_log` (that records *that* a path changed); not a git history of the file.
+- **Identifiers:** `revisions:` in SCHEMA.md; planned `memorome_revisions`.
+- **Deprecated:** none.
+
+### superseded
+
+A page `status` meaning a later page replaced this one (`links` kind `supersedes`). Excluded from default recall; included for dated "what did you used to think" questions (KDL-02).
+
+- **Not:** deleted; not `inferred`.
+- **Identifiers:** `status: superseded`.
+- **Deprecated:** none.
+
+### void
+
+A named area the memorome is expected to cover but does not (or covers thinly). Origins: `template`, `orphan`, `deferral`, `listener_miss`, `donor_unknown`. Pages under `compiled/voids/`. The onboarding graph is a template (`onboarding/voids.yaml`) that seeds voids; the real memorome grows as they are filled. [`14-memorome.md`](14-memorome.md) §5.
+
+- **Not:** a missing file in `raw/`; not `open-questions.md` (that file is contradictions and stale claims).
+- **Identifiers:** `compiled/voids/`, `onboarding/voids.yaml`; planned `memorome_voids`.
+- **Deprecated:** `TopicCoverage` in the stale OpenAPI sketch.
+
+### negative knowledge
+
+A `donor_unknown` void: the donor said they never knew or never cared. Kept so **world knowledge** cannot fill the hole (KDL-03; pending KDL-23). Individual-specific absence, not a retrieval miss.
+
+- **Not:** an open void the interviewer should still ask about (`declined` / `unknown_to_donor` are terminal).
+- **Identifiers:** `origin: donor_unknown`, `lifecycle: unknown_to_donor`.
+- **Deprecated:** none.
+
 ### page
 
-One markdown file in the compiled memorome, with YAML frontmatter (`title`, `tags`, `status`, `sources`, `refs`).
+One markdown file in the compiled memorome, with YAML frontmatter (`title`, `tags`, `status`, `sources`, `links`, `revisions`, `importance`).
 
 - **Not:** a raw transcript.
 - **Identifiers:** `MemoromePage.path`, tools `memorome_read` / `memorome_write` / `memorome_append`.
@@ -286,6 +360,6 @@ A named on-disk memorome (today: Elias) cloned into a `kind=eval` presence for a
 | recipient / service interactant | listener | none | this glossary |
 | Anima / The Ark | aenima labs / Kodama | Drive folder title "Codename The Ark" (historical) | Drive `02 - Naming/project-names.md` |
 | `Isolation.source_presence` | `Isolation.memorome` | none | gears |
-| `WikiPatch` / `PatchView.wiki_path` | `MemoromePatch` / `PatchView.path` | none | gears |
+| `refs:` | `links:` | none after SCHEMA.md this version; old pages may still have `refs` until ingest rewrites them | [`14-memorome.md`](14-memorome.md) |
 
 Out of scope (kept historical): Drive `06 - Reviews`, `docs/archive/v1-*`, Wikipedia/Wiktionary URLs, the Karpathy **LLM-wiki** prior-art citation.

@@ -1,6 +1,6 @@
 # Kodama — Current scope
 
-> **Last updated:** 2026-08-31
+> **Last updated:** 2026-09-09
 
 This document is the working definition of done for the voice loop and the donor corpus as they exist today — not the April 2026 prototype checklist. Roadmap phasing and workstreams live in [docs/11-worklog.md](11-worklog.md) and the Drive Product Roadmap. Cognition architecture lives in [docs/12-cognition.md](12-cognition.md).
 
@@ -28,7 +28,7 @@ There are not "2 fictional donors, 2 languages."
 
 New local presences are created the same way as Arnold: donor-app "new profile" → `POST /v1/presences` → empty memorome scaffold. They are not well-connected to the Elias starter; bootstrapping Elias and creating a presence are two different paths.
 
-The compiled-memorome schema (`SCHEMA.md`: `entities/` `events/` `themes/` `voice/` `listeners/` `synthesis/`, YAML frontmatter, cite-or-abstain) **is** the memorizer ingest prompt. It is **not** enforced: `open-questions.md` is never written, listener pages are never populated, frontmatter is never validated. That gap is W-004.
+The compiled-memorome schema (`SCHEMA.md`: donor compiled `entities/` `events/` `themes/` `voice/` `synthesis/` `voids/` plus Kodama compiled under `compiled/kodama/`, YAML frontmatter including `links:` / `revisions:`, cite-or-abstain) **is** the memorizer ingest prompt. It is **not** fully enforced: `open-questions.md` is never written, frontmatter is never parsed or validated. Search and ingest **are** subject-isolated (donation cannot write `compiled/kodama/`; default search excludes it). Typed links, revisions, and voids are prompted (W-009 design); the indexer does not read them. That gap is W-004 (enforcement) and W-009 (derived tables and tools).
 
 ---
 
@@ -139,7 +139,7 @@ GCP-dev smoke test is the same loop against TestFlight + `api.kodama.house`, usi
 
 1. **Outbound TTS is a data channel, not an RTP track** — `voice_session.go` still has a TODO to replace `tts.audio` chunking with an outbound WebRTC audio track. Inbound RTP is done. This is the surviving audio-path item; barge-in already cancels the data-channel send.
 2. **Donors are not one connected set** — local Elias (git starter) and GCP-dev Arnold (runtime presence) do not share a bootstrap path, and creating a new profile does not load Elias's life. Closing that is product work, not a missing publish.
-3. **Compiled-memorome schema is prompted, not enforced** — memorizer ingest reads `SCHEMA.md` as its system prompt but does not lint, does not write `open-questions.md`, does not populate listener pages. W-004.
+3. **Compiled-memorome schema is prompted, not enforced** — memorizer ingest reads `SCHEMA.md` as its system prompt but does not lint, does not write `open-questions.md`, does not populate listener pages, does not parse `links:` / `revisions:` / voids. W-004 (enforcement) and W-009 (derived tables, search expansion, void wiring). See [`14-memorome.md`](14-memorome.md).
 4. **No backthought runtime** — working memory is rebuilt every turn from the session brief + onboarding state and injected ephemerally. `recall.episodic` / `recall.semantic` / `topics` / `guardrail` and rumination are design (see `12-cognition.md`), not code. W-003 / W-004.
 5. **History trim is drop-oldest** — `history_trim.go` is a 24k-char ceiling, not summarization. W-002.
 6. **Local wipe** — `corpus.wipe` is a deprecated no-op. Use `uv run inv dev.reset` to wipe SQLite + NATS volumes.

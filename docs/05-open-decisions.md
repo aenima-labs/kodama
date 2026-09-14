@@ -1,6 +1,6 @@
 # Kodama — Open Decisions
 
-> **Last updated:** 2026-09-09
+> **Last updated:** 2026-09-10
 
 Architectural decisions still open. Closed items stay here so the history is searchable.
 
@@ -80,3 +80,37 @@ Architectural decisions still open. Closed items stay here so the history is sea
 - **Context:** Code and API now say **memorome** (`MemoromeService`, `/v1/memoromes`, section values `compiled` / `raw`). Donor-facing chrome currently stays neutral ("Knowledge Base", section labels "Compiled" / "Raw / Transcripts") so we do not ship the neologism in the app before a product pass. See [`13-glossary.md`](13-glossary.md).
 - **How to close:** Product review of donor copy: "Memorome", "Knowledge Base", "Memory", or something else. Code identifiers do not wait on this.
 - **Impact if delayed:** Low — section labels already describe the two folders; only the hub title is placeholder.
+
+## OD-012 — Link-kind taxonomy: closed enum vs free-form core
+
+- **Status:** Open
+- **Context:** [`14-memorome.md`](14-memorome.md) defines a controlled core of link kinds (chronology, causal, narrative, entity, association, revision). The memorizer will invent near-synonyms if the enum is too tight; a free-form field will fragment the graph if it is too loose.
+- **How to close:** Start with the closed core in SCHEMA.md (already listed). Decide during W-009 indexer work whether extra kinds are rejected, stored as `kind: other` plus a note, or allowed as strings with the core required. Gears `kodama-recall` cases should pin the flashbulb kinds (`recalled_with`, `reminds_of`).
+- **Impact if delayed:** SCHEMA.md already names the core; the indexer cannot land without a parse rule.
+
+## OD-013 — Importance assignment and decay
+
+- **Status:** Open
+- **Context:** Page and link `importance` is donor-weighted salience, distinct from search relevance. The Drive roadmap already asked whether recency/importance tags are an automatic heuristic or an explicit tagging step (needed before `topics`). Same question now applies to links.
+- **How to close:** Prefer `stated_by: donor` when they mark it; inferred scores from repeat mention / affect in the transcript as a later heuristic. Decide whether importance decays (MemoryBank-style) or only recency does. Product Roadmap §8; `topics` Phase 7.
+- **Impact if delayed:** Graph expansion can treat missing importance as `medium`; `topics` cannot rank well without a policy.
+
+## OD-014 — Revision compaction and superseded retention
+
+- **Status:** Open
+- **Context:** Revisions are compact (`from`/`to`/`why` + session pointer), not diffs. Over a lifetime a page could grow a long list; superseded pages accumulate. Folding old revisions into `life-overview.md` loses date-attributed recall (KDL-02).
+- **How to close:** Decide a compaction rule (e.g. keep last N revisions on the page, older ones only in `memorome_revisions` / the transcript) and whether superseded pages are retained indefinitely or tombstoned after a synthesis pass. Needs a donor-review story (Phase 6 memorome review screen).
+- **Impact if delayed:** Ingest can still append; lint cannot drop anything without a policy.
+
+## OD-015 — `listener_miss` voids and privacy
+
+- **Status:** Open
+- **Context:** When a listener asks something with no coverage and Kodama abstains, SCHEMA.md says ingest should file `compiled/voids/` with `origin: listener_miss` so the interviewer can later elicit it. That makes a listener's question visible on the donor side. KDL-08 (third-party privacy) and KDL-09 (consent/sealing) apply: the question may itself be sensitive, and the donor may not want to be prompted from a listener's curiosity.
+- **How to close:** Product + Ethics: (a) file the void with no listener identity, (b) require donor opt-in before elicitation, (c) do not file listener_miss at all and keep abstention stats only. The `abstain` tool must not write pages until this is decided.
+- **Impact if delayed:** The SCHEMA rule is documentation-only; no runtime leak until Phase 6 wiring.
+
+## OD-016 — Per-listener Kodama compiled vs one shared corpus
+
+- **Status:** Closed (2026-09-10)
+- **Resolution:** One presence, two compiled subjects. Kodama's memory of listener conversations is a single corpus at `compiled/kodama/` (same SCHEMA, indexer, and tools as donor compiled). No per-listener presence, no per-listener compiled profile, no listener material uploads. `recall_listener` remains the raw-turn lookup for the current listener. Revisit only if product later wants listener-specific compiled recall.
+- **Impact if delayed:** None — closed.

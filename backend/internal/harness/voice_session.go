@@ -304,9 +304,9 @@ func (vs *VoiceSession) finishTurnTrace(span trace.Span, out *TurnOutcome) {
 
 func (vs *VoiceSession) sessionContext() tools.SessionContext {
 	if vs.deps.Handler == nil {
-		return tools.SessionContext{PresenceID: vs.presenceID, ListenerID: vs.listenerID, SessionID: vs.sessionID, PresenceSlug: vs.deps.PresenceSlug}
+		return tools.SessionContext{PresenceID: vs.presenceID, ListenerID: vs.listenerID, SessionID: vs.sessionID, PresenceSlug: vs.deps.PresenceSlug, Role: vs.role}
 	}
-	sc := vs.deps.Handler.BuildSessionContext(vs.presenceID, vs.listenerID, vs.sessionID)
+	sc := vs.deps.Handler.BuildSessionContext(vs.presenceID, vs.listenerID, vs.sessionID, vs.role)
 	sc.PresenceSlug = vs.deps.PresenceSlug
 	return sc
 }

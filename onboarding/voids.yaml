@@ -1,0 +1,81 @@
+# Template voids for a new presence's compiled memorome.
+#
+# This is DATA, not loaded by the onboarding engine yet. Scaffold →
+# compiled/voids/, the `voids` contribution in the control slot, and
+# on_request growth nodes are worklog W-009 / Product Roadmap Phase 6.
+# See docs/14-memorome.md and onboarding.yaml's header comment.
+#
+# One seed per L2 module plus cross-cutting gaps the Wisdom Protocol cannot
+# anticipate. `module` matches onboarding.yaml `modules[].id`. `covers` are
+# tags the memorizer can match to pages. `elicitation` is what the interviewer
+# should ask when this void is open.
+voids:
+  - id: childhood-rooms
+    title: Childhood rooms and sensory texture
+    covers: [childhood, childhood-home, family]
+    module: life-chapters
+    priority: high
+    elicitation: "Take me to a room from your childhood you can still walk through."
+
+  - id: hinge-year
+    title: The hinge year
+    covers: [turning-point, biography]
+    module: life-chapters
+    priority: high
+    elicitation: "Which year was the hinge of your life — the year after which nothing was the same?"
+
+  - id: formative-decisions
+    title: Decisions that still cost something
+    covers: [decisions, work, family]
+    module: decision-archive
+    priority: medium
+    elicitation: "A decision you still argue with yourself about — what did it cost, and what did it spare?"
+
+  - id: unprovable-beliefs
+    title: Beliefs held without proof
+    covers: [beliefs, faith, values]
+    module: belief-architecture
+    priority: high
+    elicitation: "What do you believe that you cannot prove — and have stopped needing to?"
+
+  - id: children-and-grandchildren
+    title: Children and grandchildren
+    covers: [family, relational-maps]
+    module: relational-maps
+    priority: high
+    elicitation: "Who comes after you — children, grandchildren — and what do you hope they keep?"
+
+  - id: letters-unsaid
+    title: Things never said to someone who mattered
+    covers: [letters, relationships]
+    module: letters-never-sent
+    priority: medium
+    elicitation: "Is there a letter you never sent — or a conversation you still owe someone?"
+
+  - id: after-you
+    title: Hypotheticals they would want considered
+    covers: [projection, values]
+    module: hypothetical-projection
+    priority: medium
+    elicitation: "If they asked you something you never lived to answer — what would you want considered first?"
+
+  - id: unprofiled-people
+    title: People mentioned but unprofiled
+    covers: [entities, family, work]
+    module: relational-maps
+    priority: medium
+    elicitation: "You named someone we have no page for — who are they to you?"
+
+  - id: places
+    title: Places that still have a smell
+    covers: [places, childhood, work]
+    module: life-chapters
+    priority: low
+    elicitation: "Is there a place we have not walked through yet — a station, a kitchen, a stretch of track?"
+
+  - id: unfinished-threads
+    title: Stories started and not finished
+    covers: [open-threads]
+    module: life-chapters
+    priority: medium
+    elicitation: "Last time you started something and we moved on — do you want to finish it?"
