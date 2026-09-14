@@ -31,6 +31,9 @@ resource "google_sql_database_instance" "catalog" {
   region           = var.region
 
   settings {
+    # Shared-core tiers only exist in the Enterprise edition; the default
+    # (Enterprise Plus) rejects db-f1-micro.
+    edition           = "ENTERPRISE"
     tier              = "db-f1-micro"
     availability_type = "ZONAL"
     disk_size         = 10

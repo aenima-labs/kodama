@@ -35,9 +35,12 @@ jobs:
     uses: ./.github/workflows/ci.yml
 
   # ---- Terraform: own the infra shell (scaling, SA, volumes, env) ----------
+  # Runs after the platform and gears-run images exist: Cloud Run refuses to
+  # create a service or job whose :latest image is missing, so first-time
+  # apply of platform.tf needs them pushed already.
   terraform:
     name: Terraform apply
-    needs: ci
+    needs: [ci, build-platform, build-gears-run]
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -132,7 +135,7 @@ jobs:
   # ---- Build & push kodama-platform image ----------------------------------
   build-platform:
     name: Build & push platform image
-    needs: terraform
+    needs: ci
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -177,7 +180,7 @@ jobs:
   # together. GEARS_REF pins the commit.
   build-gears-run:
     name: Build & push gears-run image
-    needs: terraform
+    needs: ci
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -299,7 +302,7 @@ jobs:
   # ---- Deploy kodama-platform + gears-run to dev ----------------------------
   deploy-platform-dev:
     name: Deploy platform to dev
-    needs: [build-platform, build-gears-run]
+    needs: [terraform, build-platform, build-gears-run]
     runs-on: ubuntu-latest
     environment: dev
     timeout-minutes: 15
