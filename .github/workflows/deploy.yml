@@ -299,7 +299,7 @@ jobs:
         # Terraform owns env/secrets/volumes; this only moves the image.
         uses: google-github-actions/deploy-cloudrun@v2
         with:
-          service: ${{ env.SERVICE_NAME }}-platform-dev
+          service: kodama-platform-dev
           region: ${{ env.REGION }}
           image: ${{ needs.build-platform.outputs.image }}
 
@@ -312,7 +312,7 @@ jobs:
 
       - name: Smoke test platform dev
         run: |
-          URL=$(gcloud run services describe ${{ env.SERVICE_NAME }}-platform-dev \
+          URL=$(gcloud run services describe kodama-platform-dev \
             --region=${{ env.REGION }} \
             --format='value(status.url)')
           echo "Platform at $URL"
