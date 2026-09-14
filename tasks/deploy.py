@@ -267,6 +267,9 @@ def build_platform(c, tag="latest"):
         f"docker login -u oauth2accesstoken -p {token} https://{REGION}-docker.pkg.dev",
         hide=True,
     )
+    from tasks import admin as admin_mod
+
+    admin_mod.build_web(c)
     header(c, "Building and pushing kodama-platform image...")
     image = f"{REGISTRY}/platform:{tag}"
     c.run(
