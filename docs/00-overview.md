@@ -82,7 +82,8 @@ Do not run `corpus.seed` â€” it is a deprecated no-op. Do not run `mobile.run` â
 
 | Doc | What it is |
 |-----|------------|
-| [03-architecture.md](03-architecture.md) | Running architecture |
+| [03-architecture.md](03-architecture.md) | Running architecture; component map [img/kodama-components.svg](img/kodama-components.svg) (`inv docs.architecture`) |
+| [02-product-surfaces.md](02-product-surfaces.md) | Listener, donor, and the operator platform surfaces |
 | [04-stack.md](04-stack.md) | Concrete tool choices |
 | [06-mvp-scope.md](06-mvp-scope.md) | What works, what doesn't, smoke test |
 | [13-glossary.md](13-glossary.md) | Canonical terms (memorome, presence, donor, listener, association, void) |

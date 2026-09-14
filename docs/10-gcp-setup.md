@@ -20,8 +20,18 @@ Cloud Run (kodama-api-dev / kodama-api-prod)
   └─ single Go binary (API + agent + pipeline + embedded NATS + SQLite)
   └─ ephemeral disk: /data/kodama.db  (Litestream → GCS)
   └─ GCS FUSE: /memoromes                 (markdown memorome + media)
+  └─ Cloud SQL socket: /cloudsql          (presence catalog, read + mirror)
   └─ Secret Manager for all secrets
   └─ no VPC connector — nothing private to reach
+
+Cloud Run (kodama-platform-dev / kodama-platform-prod)   platform.kodama.house
+  └─ Flutter web desk + platform API + Google OAuth (cmd/platform)
+  └─ Cloud SQL socket: /cloudsql  (owns the catalog)
+  └─ GCS FUSE: /memoromes          (scaffolds new presences)
+  └─ starts Cloud Run Job gears-run-{env} per eval run
+
+Cloud SQL Postgres (kodama-catalog-{env})
+  └─ presences, operators, invites, nfc_keys, device_tokens, eval_runs
 
 Artifact Registry (europe-west1-docker.pkg.dev/kodama-500509/kodama)
   └─ backend:latest + backend:<sha> tags
@@ -133,12 +143,42 @@ Custom domain: `https://api.kodama.house` (Cloud Run domain mapping).
 
 ---
 
+## Kodama platform (operator desk)
+
+`kodama-platform-{env}` is a second Cloud Run service (`backend/Dockerfile.platform`: Flutter web build + `cmd/platform`) at `platform.kodama.house` / `dev.platform.kodama.house`. It owns the **Postgres catalog** (Cloud SQL `kodama-catalog-{env}`, db-f1-micro) that both services read for presences; kodama-api keeps sessions and the memorome index in SQLite. Terraform: `infra/terraform/platform.tf`.
+
+Terraform creates and fills: `kodama-catalog-url-{env}` (DSN over the Cloud SQL Unix socket), `kodama-platform-session-secret-{env}`, `kodama-platform-job-token-{env}`, `kodama-eval-token-{env}` (kodama-api now requires it; the old `dev-eval-token` fallback is gone on GCP). Two secrets are **pasted once** per project:
+
+```bash
+# Google OAuth web client: GCP console → APIs & Services → Credentials →
+# OAuth client ID (Web). Authorized redirect URIs:
+#   https://platform.kodama.house/auth/google/callback
+#   https://dev.platform.kodama.house/auth/google/callback
+#   http://localhost:8090/auth/google/callback          (Compose)
+uv run inv deploy.set-secret --name=kodama-platform-oauth-client-id     --value='....apps.googleusercontent.com'
+uv run inv deploy.set-secret --name=kodama-platform-oauth-client-secret --value='GOCSPX-...'
+```
+
+Until they are set, `/auth/google` answers 501 and the desk shows the sign-in card without a working button; `/ready` (catalog ping) still passes. Operators auto-register on first sign-in from `@kodama.house` or `@aenimalabs.com`; nothing else is accepted (`platform.allowed_domains`). The static `auth.admin_token` is empty on GCP (`config/gcp.yaml`).
+
+Evals: the desk starts Cloud Run Job `gears-run-{env}` (image built from the sibling `gears` repo by `deploy.yml` / `inv deploy.build-gears-run`) with `GEARS_*` overrides; the job runs `gears platform-run` against `api.kodama.house` and posts results back to `/v1/eval-runs/{id}/results`.
+
+```bash
+uv run inv deploy.build-platform && uv run inv deploy.build-gears-run
+uv run inv deploy.run-platform --env=dev
+gcloud secrets versions access latest --secret=kodama-eval-token-dev   # for a local `gears run` against dev
+```
+
+---
+
 ## Day-to-day operations
 
 | Task | Command |
 |---|---|
 | Tail logs | `uv run inv deploy.logs --env=dev` |
 | Deploy a specific SHA | `uv run inv deploy.run --env=dev --image=.../backend:<sha>` |
+| Deploy the platform | `uv run inv deploy.run-platform --env=dev` |
+| Inspect the catalog | `gcloud sql connect kodama-catalog-dev --user=kodama --database=kodama` (password: `kodama-catalog-url-dev` secret) |
 | Promote to prod | GitHub Actions → Deploy → Run workflow → env=prod |
 | Terraform diff | `uv run inv deploy.plan` |
 | Update a secret | `uv run inv deploy.set-secret --name=... --value=...` |

@@ -42,6 +42,7 @@ jobs:
               - '.github/workflows/ci.yml'
             flutter:
               - 'apps/**'
+              - 'packages/**'
               - 'tasks/**'
               - 'pyproject.toml'
               - 'uv.lock'
@@ -59,6 +60,26 @@ jobs:
     if: needs.changes.outputs.backend == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+
+    # Platform catalog tests (internal/data/catalog, internal/app/platform,
+    # the SQLite mirror) run against a real Postgres and skip without it.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: kodama
+          POSTGRES_PASSWORD: kodama
+          POSTGRES_DB: kodama
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U kodama -d kodama"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      KODAMA_TEST_POSTGRES_URL: postgres://kodama:kodama@localhost:5432/kodama?sslmode=disable
 
     steps:
       - uses: actions/checkout@v5
@@ -99,7 +120,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [donor, listener]
+        app: [donor, listener, admin]
 
     steps:
       - uses: actions/checkout@v5
@@ -155,6 +176,13 @@ jobs:
       - name: Flutter test
         working-directory: apps/${{ matrix.app }}
         run: flutter test
+
+      # kodama_core is the shared client/UI package the admin desk depends on;
+      # its own tests run once, alongside the admin matrix leg.
+      - name: kodama_core tests
+        if: matrix.app == 'admin'
+        working-directory: packages/kodama_core
+        run: flutter pub get && flutter analyze && flutter test
 
   # ---- Python (audio sidecar) ------------------------------------------------
 

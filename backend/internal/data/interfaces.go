@@ -212,11 +212,15 @@ type PresenceStore interface {
 }
 
 // Presence is a summary of a presence row (used for listing / profile switching).
+// Status and Notes come from the platform catalog and are empty when the
+// store is SQLite-only.
 type Presence struct {
 	ID          string
 	Slug        string
 	DisplayName string
 	Kind        string
+	Status      string `json:",omitempty"`
+	Notes       string `json:",omitempty"`
 	CreatedAt   time.Time
 }
 

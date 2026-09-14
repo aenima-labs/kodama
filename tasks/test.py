@@ -24,6 +24,8 @@ REPO = Path(__file__).parent.parent
 BACKEND = REPO / "backend"
 DONOR = REPO / "apps" / "donor"
 LISTENER = REPO / "apps" / "listener"
+ADMIN = REPO / "apps" / "admin"
+KODAMA_CORE = REPO / "packages" / "kodama_core"
 AUDIO_DIR = REPO / "infra" / "audio"
 COMPOSE_FILE = REPO / "infra" / "docker-compose.yml"
 COMPOSE = f"docker compose -f {COMPOSE_FILE}"
@@ -63,9 +65,19 @@ def go(c, run="", pkg="./..."):
 
     Slow tests (those that require external services) are skipped via -short.
     Use 'test.integration' to run the full suite.
+
+    Platform catalog tests need Postgres: with `inv dev.up` running they use
+    the Compose instance automatically (KODAMA_TEST_POSTGRES_URL), otherwise
+    they skip.
     """
+    import os
+
     check_prerequisites(["go"])
     header(c, "Running Go unit tests...")
+    if "KODAMA_TEST_POSTGRES_URL" not in os.environ:
+        os.environ["KODAMA_TEST_POSTGRES_URL"] = (
+            "postgres://kodama:kodama@localhost:5432/kodama?sslmode=disable"
+        )
     flags = ["-short", "-race", "-timeout", "120s", "-count=1"]
     if run:
         flags += ["-run", run]
@@ -76,17 +88,27 @@ def go(c, run="", pkg="./..."):
 
 @task
 def flutter(c):
-    """Run Flutter widget and unit tests for both apps.
+    """Run Flutter widget and unit tests for the family apps, the platform
+    desk, and the shared kodama_core package.
 
     Usage:
         uv run inv test.flutter
     """
+    from tasks import admin as admin_mod
+
     check_prerequisites(["flutter"])
     header(c, "Running Flutter tests (donor)...")
     with c.cd(str(DONOR)):
         c.run("flutter test", pty=True)
     header(c, "Running Flutter tests (listener)...")
     with c.cd(str(LISTENER)):
+        c.run("flutter test", pty=True)
+    header(c, "Running Flutter tests (platform desk)...")
+    admin_mod.config_gen(c)
+    with c.cd(str(ADMIN)):
+        c.run("flutter test", pty=True)
+    header(c, "Running Flutter tests (kodama_core)...")
+    with c.cd(str(KODAMA_CORE)):
         c.run("flutter test", pty=True)
     success(c, "Flutter tests passed.")
 

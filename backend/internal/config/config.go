@@ -46,6 +46,7 @@ type Config struct {
 	DevListenerID string          `mapstructure:"dev_listener_id"`
 	VAD           VADConfig       `mapstructure:"vad"`
 	OTEL          OTELConfig      `mapstructure:"otel"`
+	Platform      PlatformConfig  `mapstructure:"platform"`
 }
 
 // OTELConfig controls process tracing. The SQLite turn blob stores span
@@ -54,6 +55,69 @@ type OTELConfig struct {
 	Enabled               bool   `mapstructure:"enabled"`
 	CaptureMessageContent string `mapstructure:"capture_message_content"` // eval | all | none
 	Exporter              string `mapstructure:"exporter"`                // none | otlp
+}
+
+// PlatformConfig configures kodama-platform (cmd/platform): the operator desk
+// web build, Google OAuth sign-in, and the gears eval runner. The catalog
+// connection is database.url.
+type PlatformConfig struct {
+	// Port the platform listens on. Default 8090.
+	Port int `mapstructure:"port"`
+	// PublicURL is the externally visible origin (OAuth redirect base and
+	// cookie Secure flag), e.g. https://platform.kodama.house.
+	PublicURL string `mapstructure:"public_url"`
+	// APIBaseURL is kodama-api as seen from the eval job (KODAMA_API_URL).
+	APIBaseURL string `mapstructure:"api_base_url"`
+	// WebDir is the Flutter web build to serve; empty disables static serving.
+	WebDir string `mapstructure:"web_dir"`
+	// AllowedDomains is a comma-separated list of email domains whose Google
+	// accounts auto-register as operators.
+	AllowedDomains string `mapstructure:"allowed_domains"`
+	// OAuthClientID / OAuthClientSecret are the Google OAuth web client.
+	OAuthClientID     string `mapstructure:"oauth_client_id"`
+	OAuthClientSecret string `mapstructure:"oauth_client_secret"`
+	// SessionSecret signs the session cookie. Empty generates a random key at
+	// boot (sessions do not survive restarts).
+	SessionSecret string `mapstructure:"session_secret"`
+	// DevAllowAny skips the domain allowlist. Never set outside local dev.
+	DevAllowAny bool `mapstructure:"dev_allow_any"`
+	// JobToken authenticates the gears job posting run results back.
+	JobToken string `mapstructure:"job_token"`
+	// EvalRunner selects how runs execute: "none" (record only), "exec"
+	// (EvalExecCommand on this host), or "cloudrun" (Cloud Run Job).
+	EvalRunner string `mapstructure:"eval_runner"`
+	// EvalExecCommand is the shell command for eval_runner=exec; it receives
+	// the GEARS_* / KODAMA_* env vars documented in internal/app/platform/evals.go.
+	EvalExecCommand string `mapstructure:"eval_exec_command"`
+	// Cloud Run Job coordinates for eval_runner=cloudrun.
+	EvalJobProject string `mapstructure:"eval_job_project"`
+	EvalJobRegion  string `mapstructure:"eval_job_region"`
+	EvalJobName    string `mapstructure:"eval_job_name"`
+	// Packs lists the gears packs the desk offers, comma-separated ids.
+	Packs string `mapstructure:"packs"`
+}
+
+// AllowedDomainList splits AllowedDomains into lowercase domains.
+func (p PlatformConfig) AllowedDomainList() []string {
+	var out []string
+	for _, d := range strings.Split(p.AllowedDomains, ",") {
+		d = strings.ToLower(strings.TrimSpace(d))
+		if d != "" {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// PackList splits Packs into ids.
+func (p PlatformConfig) PackList() []string {
+	var out []string
+	for _, id := range strings.Split(p.Packs, ",") {
+		if id = strings.TrimSpace(id); id != "" {
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 // DiscoveryConfig controls the in-process mDNS/Bonjour beacon.
@@ -144,9 +208,14 @@ func (h HTTPConfig) ReadTimeout() time.Duration  { return time.Duration(h.ReadTi
 func (h HTTPConfig) WriteTimeout() time.Duration { return time.Duration(h.WriteTimeoutS) * time.Second }
 
 type DBConfig struct {
-	// Path is the filesystem path to the Labs catalog SQLite file.
+	// Path is the filesystem path to the SQLite file that holds sessions,
+	// turns, onboarding, and the memorome index.
 	// Defaults to /data/kodama.db (GCP) or ./data/kodama.db (local).
 	Path string `mapstructure:"path"`
+	// URL is the Postgres DSN of the platform catalog (presences, operators,
+	// invites, NFC keys, eval runs). Empty keeps presences in SQLite only;
+	// kodama-platform requires it.
+	URL string `mapstructure:"url"`
 	// PresencesDir is the directory of per-presence SQLite files.
 	// Empty means <dir(Path)>/presences.
 	PresencesDir string `mapstructure:"presences_dir"`

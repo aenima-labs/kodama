@@ -1,0 +1,262 @@
+package catalog_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/aenimalabs/kodama/internal/data/catalog"
+	"github.com/google/uuid"
+)
+
+// TestURL returns the Postgres DSN for integration tests or skips.
+// Local: uv run inv dev.up (Compose publishes 5432) then
+//
+//	KODAMA_TEST_POSTGRES_URL=postgres://kodama:kodama@localhost:5432/kodama?sslmode=disable go test ./internal/data/catalog/
+func testURL(t *testing.T) string {
+	t.Helper()
+	url := os.Getenv("KODAMA_TEST_POSTGRES_URL")
+	if url == "" {
+		t.Skip("KODAMA_TEST_POSTGRES_URL not set")
+	}
+	return url
+}
+
+func openStore(t *testing.T) *catalog.Store {
+	t.Helper()
+	ctx := context.Background()
+	s, err := catalog.Open(ctx, testURL(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	return s
+}
+
+func TestPresenceLifecycle(t *testing.T) {
+	s := openStore(t)
+	ctx := context.Background()
+	slug := "test-" + uuid.NewString()[:8]
+
+	p := catalog.Presence{ID: uuid.NewString(), Slug: slug, DisplayName: "Test", Notes: "kit"}
+	if err := s.InsertPresence(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.DeletePresence(ctx, p.ID) })
+
+	dup := catalog.Presence{ID: uuid.NewString(), Slug: slug, DisplayName: "Dup"}
+	if err := s.InsertPresence(ctx, dup); !catalog.IsUniqueViolation(err) {
+		t.Fatalf("expected unique violation, got %v", err)
+	}
+
+	got, err := s.GetPresenceBySlug(ctx, slug)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != catalog.StatusProvisioning || got.Kind != catalog.KindReal || got.Notes != "kit" {
+		t.Fatalf("unexpected row %+v", got)
+	}
+
+	if err := s.SetPresenceStatus(ctx, p.ID, "bogus"); err == nil {
+		t.Fatal("expected invalid status error")
+	}
+	if err := s.SetPresenceStatus(ctx, p.ID, catalog.StatusActive); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetPresenceSettings(ctx, p.ID, `{"tts":{"provider":"openai"}}`); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = s.GetPresence(ctx, p.ID)
+	if got.Status != catalog.StatusActive || got.Settings == "" {
+		t.Fatalf("update not applied: %+v", got)
+	}
+
+	list, err := s.ListPresences(ctx, catalog.KindReal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, row := range list {
+		if row.ID == p.ID {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("presence missing from list")
+	}
+
+	if err := s.DeletePresence(ctx, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.GetPresence(ctx, p.ID); !errors.Is(err, catalog.ErrNotFound) {
+		t.Fatalf("expected not found, got %v", err)
+	}
+}
+
+func TestInviteConsumeMintsScopedToken(t *testing.T) {
+	s := openStore(t)
+	ctx := context.Background()
+	p := catalog.Presence{ID: uuid.NewString(), Slug: "inv-" + uuid.NewString()[:8], DisplayName: "Inv"}
+	if err := s.InsertPresence(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.DeletePresence(ctx, p.ID) })
+
+	if _, err := s.CreateInvite(ctx, p.ID, "admin", "op@kodama.house", time.Hour); err == nil {
+		t.Fatal("expected role validation error")
+	}
+	inv, err := s.CreateInvite(ctx, p.ID, "donor", "op@kodama.house", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(inv.Code) != 8 {
+		t.Fatalf("code %q should be 8 hex chars", inv.Code)
+	}
+
+	raw, role, presenceID, err := s.ConsumeInvite(ctx, inv.Code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if role != "donor" || presenceID != p.ID || raw == "" {
+		t.Fatalf("unexpected consume result role=%s presence=%s", role, presenceID)
+	}
+	if _, _, _, err := s.ConsumeInvite(ctx, inv.Code); !errors.Is(err, catalog.ErrNotFound) {
+		t.Fatalf("second consume should fail with not found, got %v", err)
+	}
+
+	tok, err := s.LookupDeviceToken(ctx, raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tok.Role != "donor" || tok.PresenceID != p.ID {
+		t.Fatalf("token not scoped: %+v", tok)
+	}
+	if _, err := s.LookupDeviceToken(ctx, "nope"); !errors.Is(err, catalog.ErrNotFound) {
+		t.Fatalf("expected not found, got %v", err)
+	}
+
+	got, _ := s.GetPresence(ctx, p.ID)
+	if got.Status != catalog.StatusActive {
+		t.Fatalf("donor invite should activate presence, status=%s", got.Status)
+	}
+
+	invites, err := s.ListInvites(ctx, p.ID)
+	if err != nil || len(invites) != 1 || invites[0].Status != catalog.InviteConsumed {
+		t.Fatalf("list invites: %v %+v", err, invites)
+	}
+}
+
+func TestNFCKeys(t *testing.T) {
+	s := openStore(t)
+	ctx := context.Background()
+	p := catalog.Presence{ID: uuid.NewString(), Slug: "nfc-" + uuid.NewString()[:8], DisplayName: "NFC"}
+	if err := s.InsertPresence(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.DeletePresence(ctx, p.ID) })
+
+	uid := "04:" + uuid.NewString()[:11]
+	pub := uuid.NewString()[:12]
+	k, err := s.InsertNFCKey(ctx, uid, pub, p.ID, "kitchen")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.InsertNFCKey(ctx, uid, "other", p.ID, ""); !catalog.IsUniqueViolation(err) {
+		t.Fatalf("expected unique violation on uid, got %v", err)
+	}
+	byUID, err := s.GetNFCKeyByUID(ctx, uid)
+	if err != nil || byUID.ID != k.ID {
+		t.Fatalf("get by uid: %v", err)
+	}
+	byPub, err := s.GetNFCKeyByPublicID(ctx, pub)
+	if err != nil || byPub.PresenceID != p.ID {
+		t.Fatalf("get by public id: %v", err)
+	}
+	if err := s.RelabelNFCKey(ctx, k.ID, "hall"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.TouchNFCKey(ctx, k.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RevokeNFCKey(ctx, k.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RevokeNFCKey(ctx, k.ID); !errors.Is(err, catalog.ErrNotFound) {
+		t.Fatalf("second revoke should be not found, got %v", err)
+	}
+	keys, _ := s.ListNFCKeys(ctx, p.ID)
+	if len(keys) != 1 || keys[0].Label != "hall" || keys[0].RevokedAt == nil || keys[0].LastSeenAt == nil {
+		t.Fatalf("unexpected keys %+v", keys)
+	}
+}
+
+func TestEvalRunsAndOperators(t *testing.T) {
+	s := openStore(t)
+	ctx := context.Background()
+	p := catalog.Presence{ID: uuid.NewString(), Slug: "eval-" + uuid.NewString()[:8], DisplayName: "Eval"}
+	if err := s.InsertPresence(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.DeletePresence(ctx, p.ID) })
+
+	op, err := s.UpsertOperator(ctx, "Anton@Kodama.House", "Anton", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if op.Email != "anton@kodama.house" || op.Role != "admin" {
+		t.Fatalf("operator %+v", op)
+	}
+	again, _ := s.UpsertOperator(ctx, "anton@kodama.house", "", "pic")
+	if again.ID != op.ID || again.Name != "Anton" || again.Picture != "pic" {
+		t.Fatalf("upsert should keep id and merge fields: %+v", again)
+	}
+
+	run, err := s.CreateEvalRun(ctx, p.ID, "kodama-qa", []string{"qa-chitchat-001"}, "smoke", op.Email)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.Status != catalog.RunQueued || len(run.CaseIDs) != 1 {
+		t.Fatalf("run %+v", run)
+	}
+	if err := s.MarkEvalRunStarted(ctx, run.ID, "exec-1"); err != nil {
+		t.Fatal(err)
+	}
+	cases := []catalog.EvalRunCase{
+		{CaseID: "qa-chitchat-001", Passed: true, ElapsedSec: 1.5, Transcript: json.RawMessage(`{"turns":[]}`)},
+		{CaseID: "qa-elias-work-001", Passed: false, FailedChecks: []string{"cite_paths"}, Grades: json.RawMessage(`{"grades":[]}`)},
+	}
+	if err := s.FinishEvalRun(ctx, run.ID, "0.3.0", cases); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetEvalRun(ctx, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != catalog.RunFailed || got.NPass != 1 || got.NCases != 2 || got.PackVersion != "0.3.0" || got.FinishedAt == nil {
+		t.Fatalf("finished run %+v", got)
+	}
+	list, _ := s.ListEvalRuns(ctx, p.ID, 10)
+	if len(list) != 1 {
+		t.Fatalf("expected one run, got %d", len(list))
+	}
+	rows, err := s.ListEvalRunCases(ctx, run.ID)
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("cases: %v %d", err, len(rows))
+	}
+	c, err := s.GetEvalRunCase(ctx, run.ID, "qa-chitchat-001")
+	if err != nil || string(c.Transcript) != `{"turns": []}` && string(c.Transcript) != `{"turns":[]}` {
+		t.Fatalf("case transcript: %v %s", err, c.Transcript)
+	}
+
+	other, _ := s.CreateEvalRun(ctx, p.ID, "kodama-qa", nil, "", op.Email)
+	if err := s.MarkEvalRunError(ctx, other.ID, "job failed"); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = s.GetEvalRun(ctx, other.ID)
+	if got.Status != catalog.RunError || got.Error != "job failed" {
+		t.Fatalf("error run %+v", got)
+	}
+}

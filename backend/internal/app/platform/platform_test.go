@@ -1,0 +1,249 @@
+package platform
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/aenimalabs/kodama/internal/config"
+	"github.com/aenimalabs/kodama/internal/data/catalog"
+	"github.com/google/uuid"
+)
+
+func TestAllowlist(t *testing.T) {
+	g := newGoogleOAuth(config.PlatformConfig{AllowedDomains: "kodama.house, aenimalabs.com"})
+	cases := []struct {
+		u    googleUser
+		want bool
+	}{
+		{googleUser{Email: "anton@kodama.house", EmailVerified: true}, true},
+		{googleUser{Email: "Anton@AenimaLabs.com", EmailVerified: true}, true},
+		{googleUser{Email: "anton@gmail.com", EmailVerified: true}, false},
+		{googleUser{Email: "anton@kodama.house", EmailVerified: false}, false},
+		{googleUser{Email: "alias@other.org", EmailVerified: true, HD: "kodama.house"}, true},
+		{googleUser{Email: "evil@kodama.house.attacker.com", EmailVerified: true}, false},
+	}
+	for _, c := range cases {
+		if got := g.allowed(c.u); got != c.want {
+			t.Errorf("allowed(%+v) = %v, want %v", c.u, got, c.want)
+		}
+	}
+	any := newGoogleOAuth(config.PlatformConfig{DevAllowAny: true})
+	if !any.allowed(googleUser{Email: "x@gmail.com", EmailVerified: true}) {
+		t.Fatal("dev_allow_any should allow any verified account")
+	}
+}
+
+func TestSessionCookieRoundTrip(t *testing.T) {
+	m, err := newSessionManager("secret", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	m.issue(rec, "op-1")
+	req := httptest.NewRequest(http.MethodGet, "/v1/me", nil)
+	for _, c := range rec.Result().Cookies() {
+		req.AddCookie(c)
+	}
+	if got := m.operatorID(req); got != "op-1" {
+		t.Fatalf("operatorID = %q", got)
+	}
+	// Tampered signature is rejected.
+	bad := httptest.NewRequest(http.MethodGet, "/", nil)
+	bad.AddCookie(&http.Cookie{Name: sessionCookie, Value: "op-2.9999999999.AAAA"})
+	if m.operatorID(bad) != "" {
+		t.Fatal("tampered cookie accepted")
+	}
+}
+
+var memoromeRoot string
+
+func newTestServer(t *testing.T) (*httptest.Server, *catalog.Store) {
+	t.Helper()
+	url := os.Getenv("KODAMA_TEST_POSTGRES_URL")
+	if url == "" {
+		t.Skip("KODAMA_TEST_POSTGRES_URL not set")
+	}
+	cat, err := catalog.Open(context.Background(), url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cat.Close() })
+	cfg := &config.Config{
+		Auth: config.AuthConfig{AdminToken: "test-admin", EvalToken: "dev-eval-token"},
+		Platform: config.PlatformConfig{
+			PublicURL: "http://localhost:8090", APIBaseURL: "http://localhost:8080",
+			AllowedDomains: "kodama.house", JobToken: "job-secret", EvalRunner: "none",
+			Packs: "kodama-qa,kodama-kdl", SessionSecret: "s",
+		},
+	}
+	s, err := NewServer(cfg, cat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	memoromeRoot = t.TempDir()
+	s.memoromeRoot = memoromeRoot
+	srv := httptest.NewServer(s.Handler())
+	t.Cleanup(srv.Close)
+	return srv, cat
+}
+
+func do(t *testing.T, method, url, token string, body any) (*http.Response, map[string]any) {
+	t.Helper()
+	var buf bytes.Buffer
+	if body != nil {
+		_ = json.NewEncoder(&buf).Encode(body)
+	}
+	req, _ := http.NewRequest(method, url, &buf)
+	req.Header.Set("Content-Type", "application/json")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out map[string]any
+	if resp.Header.Get("Content-Type") == "application/json" {
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+	}
+	resp.Body.Close()
+	return resp, out
+}
+
+func TestAdminFlowInviteNFCAndEvals(t *testing.T) {
+	srv, cat := newTestServer(t)
+	ctx := context.Background()
+
+	resp, _ := do(t, http.MethodGet, srv.URL+"/v1/admin/presences", "", nil)
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated list: %d", resp.StatusCode)
+	}
+
+	slug := "desk-" + uuid.NewString()[:8]
+	resp, created := do(t, http.MethodPost, srv.URL+"/v1/admin/presences", "test-admin",
+		map[string]string{"slug": slug, "display_name": "Desk", "notes": "kit"})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create: %d %v", resp.StatusCode, created)
+	}
+	id := created["id"].(string)
+	t.Cleanup(func() { _ = cat.DeletePresence(ctx, id) })
+	if created["status"] != catalog.StatusProvisioning {
+		t.Fatalf("status %v", created["status"])
+	}
+	resp, _ = do(t, http.MethodPost, srv.URL+"/v1/admin/presences", "test-admin",
+		map[string]string{"slug": slug, "display_name": "Dup"})
+	if resp.StatusCode != http.StatusConflict {
+		t.Fatalf("duplicate slug: %d", resp.StatusCode)
+	}
+
+	resp, inv := do(t, http.MethodPost, srv.URL+"/v1/admin/presences/"+id+"/invites", "test-admin",
+		map[string]string{"role": "donor"})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("invite: %d %v", resp.StatusCode, inv)
+	}
+	resp, consumed := do(t, http.MethodPost, srv.URL+"/v1/invites/"+inv["code"].(string)+"/consume", "", nil)
+	if resp.StatusCode != http.StatusOK || consumed["token"] == "" {
+		t.Fatalf("consume: %d %v", resp.StatusCode, consumed)
+	}
+	deviceToken := consumed["token"].(string)
+
+	resp, key := do(t, http.MethodPost, srv.URL+"/v1/admin/presences/"+id+"/keys", "test-admin",
+		map[string]string{"uid": "04:" + uuid.NewString()[:8], "public_id": uuid.NewString()[:10], "label": "hall"})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("bind key: %d %v", resp.StatusCode, key)
+	}
+	resp, resolved := do(t, http.MethodPost, srv.URL+"/v1/nfc/resolve", deviceToken,
+		map[string]string{"public_id": key["public_id"].(string)})
+	if resp.StatusCode != http.StatusOK || resolved["presence_slug"] != slug {
+		t.Fatalf("resolve: %d %v", resp.StatusCode, resolved)
+	}
+	resp, _ = do(t, http.MethodPost, srv.URL+"/v1/nfc/resolve", "bogus",
+		map[string]string{"public_id": key["public_id"].(string)})
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("resolve with bad token: %d", resp.StatusCode)
+	}
+
+	resp, detail := do(t, http.MethodGet, srv.URL+"/v1/admin/presences/"+id, "test-admin", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("detail: %d", resp.StatusCode)
+	}
+	if detail["presence"].(map[string]any)["status"] != catalog.StatusActive {
+		t.Fatalf("donor invite should activate: %v", detail["presence"])
+	}
+
+	// Eval run with runner=none is recorded as error, then the job callbacks
+	// still work for a run marked queued by hand.
+	resp, run := do(t, http.MethodPost, srv.URL+"/v1/admin/presences/"+id+"/eval-runs", "test-admin",
+		map[string]any{"pack_id": "kodama-qa", "case_ids": []string{"qa-chitchat-001"}})
+	if resp.StatusCode != http.StatusAccepted || run["status"] != catalog.RunError {
+		t.Fatalf("run with no runner: %d %v", resp.StatusCode, run)
+	}
+	resp, _ = do(t, http.MethodPost, srv.URL+"/v1/admin/presences/"+id+"/eval-runs", "test-admin",
+		map[string]any{"pack_id": "nope"})
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("unknown pack: %d", resp.StatusCode)
+	}
+
+	runA, _ := cat.CreateEvalRun(ctx, id, "kodama-qa", nil, "", "test")
+	runB, _ := cat.CreateEvalRun(ctx, id, "kodama-qa", nil, "", "test")
+	resp, _ = do(t, http.MethodPost, srv.URL+"/v1/eval-runs/"+runA.ID+"/results", "wrong", nil)
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("results with bad job token: %d", resp.StatusCode)
+	}
+	post := func(runID string, cases []map[string]any) {
+		resp, body := do(t, http.MethodPost, srv.URL+"/v1/eval-runs/"+runID+"/results", "job-secret",
+			map[string]any{"pack_version": "0.1.0", "cases": cases})
+		if resp.StatusCode != http.StatusNoContent {
+			t.Fatalf("results: %d %v", resp.StatusCode, body)
+		}
+	}
+	post(runA.ID, []map[string]any{
+		{"case_id": "c1", "passed": true},
+		{"case_id": "c2", "passed": false, "failed_checks": []string{"cite_paths"}},
+		{"case_id": "c3", "passed": false, "failed_checks": []string{"abstain"}},
+	})
+	post(runB.ID, []map[string]any{
+		{"case_id": "c1", "passed": false, "failed_checks": []string{"no_first_person"}},
+		{"case_id": "c2", "passed": true},
+		{"case_id": "c3", "passed": false, "failed_checks": []string{"abstain", "cite_paths"}},
+		{"case_id": "c4", "passed": true},
+	})
+
+	resp, cmp := do(t, http.MethodGet, srv.URL+"/v1/admin/eval-runs/compare?a="+runA.ID+"&b="+runB.ID, "test-admin", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("compare: %d %v", resp.StatusCode, cmp)
+	}
+	summary := cmp["summary"].(map[string]any)
+	if summary["fixed"].(float64) != 1 || summary["regressed"].(float64) != 1 || summary["same"].(float64) != 1 || summary["only_b"].(float64) != 1 {
+		t.Fatalf("summary %v", summary)
+	}
+	for _, c := range cmp["cases"].([]any) {
+		d := c.(map[string]any)
+		if d["case_id"] == "c3" {
+			nf := d["new_failures"].([]any)
+			if len(nf) != 1 || nf[0] != "cite_paths" {
+				t.Fatalf("c3 new failures %v", nf)
+			}
+		}
+	}
+
+	resp, one := do(t, http.MethodGet, srv.URL+"/v1/admin/eval-runs/"+runB.ID, "test-admin", nil)
+	if resp.StatusCode != http.StatusOK || one["run"].(map[string]any)["n_pass"].(float64) != 2 {
+		t.Fatalf("run detail %v", one)
+	}
+	resp, _ = do(t, http.MethodGet, srv.URL+"/v1/admin/presences/"+id+"/eval-runs", "test-admin", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("list runs: %d", resp.StatusCode)
+	}
+
+	// Registering scaffolded the memorome skeleton on the shared volume.
+	if _, err := os.Stat(filepath.Join(memoromeRoot, slug, "compiled", "synthesis", "current.md")); err != nil {
+		t.Fatalf("memorome not scaffolded: %v", err)
+	}
+}

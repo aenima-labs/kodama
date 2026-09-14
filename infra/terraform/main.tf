@@ -10,6 +10,10 @@ terraform {
       source  = "hashicorp/aws"
       version = "~> 5.0"
     }
+    random = {
+      source  = "hashicorp/random"
+      version = "~> 3.6"
+    }
   }
 
   # Remote state: GCS bucket created by the bootstrap script (infra/terraform/bootstrap.sh).
@@ -522,6 +526,25 @@ resource "google_cloud_run_v2_service" "kodama" {
           }
         }
       }
+      # Platform catalog (Postgres): presences and invite-minted device tokens.
+      env {
+        name = "KODAMA_DATABASE__URL"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.catalog_url.secret_id
+            version = "latest"
+          }
+        }
+      }
+      env {
+        name = "KODAMA_AUTH__EVAL_TOKEN"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.platform_generated["kodama-eval-token-${var.env}"].secret_id
+            version = "latest"
+          }
+        }
+      }
 
       # Non-secret config via plain env vars.
       env {
@@ -582,6 +605,11 @@ resource "google_cloud_run_v2_service" "kodama" {
         name       = "memoromes"
         mount_path = "/memoromes"
       }
+      # Cloud SQL Unix socket for the platform catalog.
+      volume_mounts {
+        name       = "cloudsql"
+        mount_path = "/cloudsql"
+      }
 
       resources {
         limits = {
@@ -620,6 +648,12 @@ resource "google_cloud_run_v2_service" "kodama" {
       gcs {
         bucket    = google_storage_bucket.appdata.name
         read_only = false
+      }
+    }
+    volumes {
+      name = "cloudsql"
+      cloud_sql_instance {
+        instances = [google_sql_database_instance.catalog.connection_name]
       }
     }
 

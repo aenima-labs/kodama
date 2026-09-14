@@ -7,6 +7,23 @@
 database:
   # Cloud Run ephemeral disk; Litestream replicates to GCS for durability.
   path: /data/kodama.db
+  # Cloud SQL Postgres catalog DSN comes from Secret Manager
+  # (KODAMA_DATABASE__URL) over the Cloud SQL Unix socket.
+
+auth:
+  # Hosted platform: Google sign-in only. Empty disables the static admin bearer.
+  admin_token: ""
+
+# kodama-platform on Cloud Run. Secrets (oauth client, session secret, job
+# token) are Secret Manager env vars; public_url is set per environment by
+# Terraform (KODAMA_PLATFORM__PUBLIC_URL).
+platform:
+  port: 8090
+  web_dir: /web
+  eval_runner: cloudrun
+  eval_job_project: kodama-500509
+  eval_job_region: europe-west1
+  eval_job_name: gears-run
 
 discovery:
   enabled: false   # no LAN Bonjour on Cloud Run

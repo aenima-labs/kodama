@@ -21,7 +21,7 @@ func TestHandoffQRLoginFlow(t *testing.T) {
 
 	cfg := &config.Config{Auth: config.AuthConfig{DonorToken: "dev-donor-token"}}
 	prev := requestAuth
-	bindRequestAuth(cfg, db)
+	bindRequestAuth(cfg, db, nil)
 	t.Cleanup(func() { requestAuth = prev })
 
 	mux := http.NewServeMux()

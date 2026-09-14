@@ -1,11 +1,13 @@
 # Kodama local development stack
 # Usage: uv run inv dev.up
 #
-# 3 services:
+# 5 services:
 #   livekit    — WebRTC SFU
 #   audio      — merged STT (Whisper) + TTS (Piper or Higgs) sidecar
+#   postgres   — platform catalog (presences, operators, invites, NFC keys, eval runs)
 #   kodama     — Go binary (API + workers + embedded NATS + SQLite).
 #                In-container mDNS is off; `uv run inv dev.up` runs discoveryd on the host.
+#   platform   — kodama-platform: operator desk (Flutter web) + platform API + Google OAuth.
 #
 # SQLite DB is stored in the kodama_data volume (auto-initialised on first start).
 # Ollama runs on the Mac host for GPU access; containers reach it via host.docker.internal:11434.
@@ -13,6 +15,23 @@
 name: kodama
 
 services:
+
+  # ---- Postgres platform catalog ------------------------------------------
+  postgres:
+    image: postgres:16-alpine
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: kodama
+      POSTGRES_PASSWORD: kodama
+      POSTGRES_DB: kodama
+    volumes:
+      - kodama_postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kodama -d kodama"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
 
   # ---- LiveKit SFU (OSS, dev mode) ----------------------------------------
   livekit:
@@ -63,6 +82,7 @@ services:
       KODAMA_CONFIG_DIR: /config
       KODAMA_MEMOROME_ROOT: /memoromes
       KODAMA_DATABASE__PATH: /data/kodama.db
+      KODAMA_DATABASE__URL: postgres://kodama:kodama@postgres:5432/kodama?sslmode=disable
       # NATS is embedded in-process; nats.embed=true in base.yaml handles it.
       # Keep url pointing at localhost since the embedded server binds to default port 4222.
       KODAMA_NATS__URL: nats://localhost:4222
@@ -96,12 +116,45 @@ services:
         condition: service_healthy
       audio:
         condition: service_healthy
+      postgres:
+        condition: service_healthy
     restart: unless-stopped
     extra_hosts:
       - "host.docker.internal:host-gateway"
+
+  # ---- kodama-platform (operator desk + platform API + OAuth) -------------
+  # Shares the memorome volume with kodama so registering a presence can
+  # scaffold its memorome directory. Google OAuth needs a client id/secret
+  # from config/secrets.yaml (platform.oauth_client_id / oauth_client_secret)
+  # with http://localhost:8090/auth/google/callback as an authorized redirect.
+  platform:
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile.platform
+    ports:
+      - "8090:8090"
+    environment:
+      KODAMA_ENV: local
+      KODAMA_CONFIG_DIR: /config
+      KODAMA_MEMOROME_ROOT: /memoromes
+      KODAMA_DATABASE__URL: postgres://kodama:kodama@postgres:5432/kodama?sslmode=disable
+      KODAMA_PLATFORM__PORT: "8090"
+      KODAMA_PLATFORM__PUBLIC_URL: http://localhost:8090
+      KODAMA_PLATFORM__API_BASE_URL: http://kodama:8080
+      KODAMA_PLATFORM__EVAL_RUNNER: none
+      KODAMA_LOG__FORMAT: text
+      KODAMA_LOG__LEVEL: debug
+    volumes:
+      - ../config:/config:ro
+      - kodama_memoromes:/memoromes
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
 
 volumes:
   audio_models:
   kodama_memoromes:
   kodama_data:
   kodama_nats:
+  kodama_postgres:

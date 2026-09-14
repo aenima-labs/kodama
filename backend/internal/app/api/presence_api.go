@@ -7,14 +7,11 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
-	"github.com/aenimalabs/kodama/internal/harness"
+	"github.com/aenimalabs/kodama/internal/memorome/scaffold"
 	"github.com/aenimalabs/kodama/internal/model/provider"
 	"github.com/nats-io/nats.go"
 )
@@ -99,9 +96,8 @@ func registerPresenceRoutes(mux *http.ServeMux, cfg *config.Config, presenceRepo
 
 		// Scaffold the memorome directory structure from the memorome-starter template.
 		// The template is embedded in the binary at compile time.
-		if err := scaffoldMemorome(config.MemoromeRoot(), req.Slug, req.DisplayName); err != nil {
-			// Non-fatal — log and continue; the presence record was created.
-			_ = err
+		if err := scaffold.Memorome(config.MemoromeRoot(), req.Slug, req.DisplayName); err != nil {
+			slog.Warn("scaffold memorome failed", "slug", req.Slug, "err", err)
 		}
 
 		w.Header().Set("Content-Type", "application/json")
@@ -254,113 +250,4 @@ func containsChoice(choices []provider.ModelChoice, id string) bool {
 		}
 	}
 	return false
-}
-
-// scaffoldMemorome creates the directory structure and starter files for a new
-// donor memorome, following the convention documented in
-// harness.DefaultSchemaMD (see backend/internal/harness/prompts/schema_default.md,
-// adapted from the Karpathy LLM-wiki pattern). The memorizer (see
-// backend/internal/app/pipeline) owns everything under compiled/ from here on;
-// this just lays down the skeleton so a brand-new presence's first session
-// has somewhere to file into.
-//
-// Structure created:
-//
-//	{memoromeRoot}/{slug}/
-//	  SCHEMA.md
-//	  compiled/
-//	    index.md
-//	    log.md
-//	    synthesis/current.md   — read by BuildSessionBrief at session start
-//	    entities/ events/ themes/ voice/ synthesis/ voids/
-//	    kodama/   entities/ events/ themes/ synthesis/ voids/
-//	  raw/
-//	    transcripts/
-//	    media/             — donor uploads only
-func scaffoldMemorome(memoromeRoot, slug, displayName string) error {
-	slugDir := filepath.Join(memoromeRoot, slug)
-
-	dirs := []string{
-		filepath.Join(slugDir, "compiled", "entities"),
-		filepath.Join(slugDir, "compiled", "events"),
-		filepath.Join(slugDir, "compiled", "themes"),
-		filepath.Join(slugDir, "compiled", "voice"),
-		filepath.Join(slugDir, "compiled", "voids"),
-		filepath.Join(slugDir, "compiled", "synthesis"),
-		filepath.Join(slugDir, "compiled", "kodama", "entities"),
-		filepath.Join(slugDir, "compiled", "kodama", "events"),
-		filepath.Join(slugDir, "compiled", "kodama", "themes"),
-		filepath.Join(slugDir, "compiled", "kodama", "voids"),
-		filepath.Join(slugDir, "compiled", "kodama", "synthesis"),
-		filepath.Join(slugDir, "raw", "transcripts"),
-		filepath.Join(slugDir, "raw", "media"),
-	}
-	for _, d := range dirs {
-		if err := os.MkdirAll(d, 0o755); err != nil {
-			return err
-		}
-	}
-
-	schema := harness.DefaultSchemaMD(displayName)
-	if err := os.WriteFile(filepath.Join(slugDir, "SCHEMA.md"), []byte(schema), 0o644); err != nil {
-		return err
-	}
-
-	today := time.Now().Format("2006-01-02")
-
-	index := "---\n" +
-		"title: Index\n" +
-		"tags: [index]\n" +
-		"updated: " + today + "\n" +
-		"---\n\n" +
-		"# " + displayName + " — Memorome Index\n\n" +
-		"*Auto-updated by the memorizer after each session.*\n\n" +
-		"## Synthesis\n\n" +
-		"| Page | Summary |\n" +
-		"|------|---------|\n" +
-		"| [current](synthesis/current.md) | Short session-start briefing, kept current on every ingest |\n\n" +
-		"## Kodama compiled\n\n" +
-		"Kodama's memory of listener conversations lives under [kodama/](kodama/index.md). It is a separate subject — never cite those pages as " + displayName + "'s life.\n"
-	if err := os.WriteFile(filepath.Join(slugDir, "compiled", "index.md"), []byte(index), 0o644); err != nil {
-		return err
-	}
-
-	log := "# " + displayName + " — Change Log\n\n" +
-		"*Append-only. Format: ## [YYYY-MM-DD] op | path | summary*\n"
-	if err := os.WriteFile(filepath.Join(slugDir, "compiled", "log.md"), []byte(log), 0o644); err != nil {
-		return err
-	}
-
-	// The session-start continuity brief (see harness.BuildSessionBrief)
-	// reads this page first; seed it so the very first session already has
-	// somewhere to read from (and the memorizer somewhere to rewrite).
-	current := harness.DefaultCurrentBriefMD(displayName, today)
-	if err := os.WriteFile(filepath.Join(slugDir, "compiled", "synthesis", "current.md"), []byte(current), 0o644); err != nil {
-		return err
-	}
-
-	kodamaIndex := "---\n" +
-		"title: Kodama compiled index\n" +
-		"tags: [index, kodama]\n" +
-		"updated: " + today + "\n" +
-		"---\n\n" +
-		"# Kodama — compiled memory of conversations about " + displayName + "\n\n" +
-		"*One corpus for all listeners. No per-listener profile. No listener media uploads.*\n\n" +
-		"## Synthesis\n\n" +
-		"| Page | Summary |\n" +
-		"|------|---------|\n" +
-		"| [current](synthesis/current.md) | Short briefing of recent listener conversations |\n\n" +
-		"No other pages yet.\n"
-	if err := os.WriteFile(filepath.Join(slugDir, "compiled", "kodama", "index.md"), []byte(kodamaIndex), 0o644); err != nil {
-		return err
-	}
-
-	kodamaLog := "# Kodama — Change Log (listener conversations)\n\n" +
-		"*Append-only. Format: ## [YYYY-MM-DD] op | path | summary*\n"
-	if err := os.WriteFile(filepath.Join(slugDir, "compiled", "kodama", "log.md"), []byte(kodamaLog), 0o644); err != nil {
-		return err
-	}
-
-	kodamaCurrent := harness.DefaultKodamaCurrentBriefMD(displayName, today)
-	return os.WriteFile(filepath.Join(slugDir, "compiled", "kodama", "synthesis", "current.md"), []byte(kodamaCurrent), 0o644)
 }

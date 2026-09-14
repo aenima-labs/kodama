@@ -2,13 +2,14 @@
 
 > **Status:** Active
 > **Owner:** Anton Chernov
-> **Last updated:** 2026-09-10
-> **Version:** 1.10
+> **Last updated:** 2026-09-14
+> **Version:** 2.0
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 2.0     | 2026-09-14 | Anton  | W-010: Kodama platform — Postgres catalog, `kodama-platform` Cloud Run (Flutter web desk + Google OAuth), invites/NFC on the catalog, gears eval runs with run log + compare. Glossary v1.3 (apps and services, presence), component diagram (`inv docs.architecture`). |
 | 1.10    | 2026-09-10 | Anton  | W-011: turn pipeline traces (OTEL GenAI spans, template name+version on the SQLite blob, system instruction on the Ollama/Anthropic wire). |
 | 1.9     | 2026-09-10 | Anton  | Kodama compiled subject (`compiled/kodama/`): listener-conversation memory sharing donor architecture; search/ingest isolation. OD-016 closed. [`14-memorome.md`](14-memorome.md) v1.1. |
 | 1.8     | 2026-09-09 | Anton  | W-009: memorome associations, compact revisions, coverage voids (design + SCHEMA.md; no Go). Data contract [`14-memorome.md`](14-memorome.md). OD-012–015. |
@@ -175,6 +176,14 @@ Architecture: [`docs/12-cognition.md`](12-cognition.md). Memorome data: [`14-mem
 - **Open decisions:** OD-012 (kind taxonomy), OD-013 (importance assignment/decay), OD-014 (revision compaction), OD-015 (`listener_miss` privacy). OD-016 closed (shared Kodama corpus, no per-listener profile).
 - **Key files:** `docs/14-memorome.md`, `backend/internal/memorome/subject.go`, `backend/internal/data/page_filter.go`, `backend/internal/harness/prompts/schema_default.md`, `data/memorome-starter/donor-elias/`.
 
+### W-010 — Kodama platform (operator desk, catalog, evals)
+
+- **Roadmap phases:** Phase 3 (app baseline: operator surface), Phase 8 (production hardening: real identity, catalog off SQLite).
+- **Status:** Landed (2026-09-14). Family-app invite redeem / NFC wake and the iOS pad writer are follow-ups.
+- **What:** A second Cloud Run service, `kodama-platform` (`cmd/platform`, `internal/app/platform`), serves the Flutter web desk (`apps/admin`) and the platform API behind Google sign-in; operators auto-register from `@kodama.house` / `@aenimalabs.com`. The **presence catalog moves to Postgres** (`internal/data/catalog`, Cloud SQL): presences with `status`/`notes`, operators, invites, NFC keys, invite-minted device tokens, eval runs. kodama-api reads the same catalog through `data.CatalogPresenceStore`, which mirrors rows into SQLite so `REFERENCES presences(id)` and the session JOINs are untouched; without `database.url` it falls back to SQLite alone (tests, bare local dev). Evals: the desk configures a gears pack run per presence, starts Cloud Run Job `gears-run` (`gears platform-run`, results posted back), keeps a run log, and compares two runs by `case_id`.
+- **Decisions:** the unused per-presence SQLite split (`OpenPlane`, `labs.db`) is dropped; the service is named Kodama platform, not Labs; hosted only on `kodama.house`. Memorome FTS stays in SQLite.
+- **Key files:** `backend/internal/data/catalog/`, `backend/internal/data/catalog_presence_store.go`, `backend/internal/app/platform/`, `backend/cmd/platform`, `backend/Dockerfile.platform`, `apps/admin/`, `infra/terraform/platform.tf`, `tasks/admin.py`, `tasks/docs.py`, gears `src/gears/platform_run.py` + `Dockerfile`. Docs: [`02-product-surfaces.md`](02-product-surfaces.md) Surface 3, [`10-gcp-setup.md`](10-gcp-setup.md), [`13-glossary.md`](13-glossary.md) v1.3, [`03-architecture.md`](03-architecture.md) component map.
+
 ### W-011 — Turn pipeline traces
 
 - **Roadmap phases:** Cross-cutting eval/debug. Makes one inner-loop turn reconstructable from the SQLite blob without storing prompt bodies.
@@ -192,7 +201,7 @@ Design intent for each of these is captured in [`14-memorome.md`](14-memorome.md
 |------|------------|-------|
 | Flutter web target for the donor app | — | `flutter create --platforms web .`; gate mDNS discovery (`nsd` has no web impl) behind `kIsWeb`. |
 | Routing + deep links (`go_router`, `app_links`) | Flutter web target | No router exists today — only imperative `Navigator.push`. |
-| QR handoff + device-pairing auth | Routing + deep links | Retires the static `auth.donor_token`/`listener_token` in `config/base.yaml`; new `accounts`/`devices`/`device_tokens` tables; `POST /v1/handoff` mints a short-lived signed token. |
+| QR handoff + device-pairing auth | Routing + deep links | Retires the static `auth.donor_token`/`listener_token` in `config/base.yaml`. Platform invites already mint presence-scoped device tokens (W-010); the family apps still need the redeem screen and `NfcWakeBinder` wiring. |
 | L2 interview flow as a guided voice conversation | W-001 | The 50-question bank lands as reference/data now; sequencing them as an actual guided flow (relational/letters/projection last, per the Wisdom Protocol's own rapport ordering) is Phase 6. |
 | Guardrail monitor v1 (L0) | W-001 assembler + W-002 + **W-003** | Severity state + decay, sync safety hook, S0 escalation path, flag-event log. The first backthought with a control interface. Roadmap Phase 4, after 4.6. |
 | `topics` backthought (listener thought preparation) | W-003 + Phase 2 recency/importance tags | Roadmap Phase 7. Writes thought records; fast path never waits. |

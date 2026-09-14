@@ -1,0 +1,514 @@
+# kodama-platform: Postgres catalog (Cloud SQL), the operator desk Cloud Run
+# service at platform.kodama.house, and the gears-run Cloud Run Job the desk
+# triggers for evals. kodama-api reads the same catalog for presences.
+
+locals {
+  platform_domain  = var.env == "prod" ? "platform.kodama.house" : "dev.platform.kodama.house"
+  catalog_instance = "kodama-catalog-${var.env}"
+}
+
+resource "google_project_service" "platform_apis" {
+  for_each = toset([
+    "sqladmin.googleapis.com",
+    "sql-component.googleapis.com",
+  ])
+  service            = each.key
+  disable_on_destroy = false
+}
+
+# ---------------------------------------------------------------------------
+# Cloud SQL Postgres — the platform catalog
+# ---------------------------------------------------------------------------
+# Catalog-sized: presences, operators, invites, NFC keys, eval runs. Sessions
+# and the memorome index stay in kodama-api's SQLite. Public IP with no
+# authorized networks: Cloud Run connects through the built-in Cloud SQL
+# proxy (Unix socket under /cloudsql), authorised by IAM, so nothing else
+# can reach it.
+
+resource "google_sql_database_instance" "catalog" {
+  name             = local.catalog_instance
+  database_version = "POSTGRES_16"
+  region           = var.region
+
+  settings {
+    tier              = "db-f1-micro"
+    availability_type = "ZONAL"
+    disk_size         = 10
+    disk_autoresize   = true
+
+    ip_configuration {
+      ipv4_enabled = true
+    }
+
+    backup_configuration {
+      enabled                        = true
+      point_in_time_recovery_enabled = true
+      start_time                     = "03:00"
+    }
+
+    insights_config {
+      query_insights_enabled = false
+    }
+  }
+
+  deletion_protection = var.env == "prod"
+
+  depends_on = [google_project_service.platform_apis]
+}
+
+resource "google_sql_database" "catalog" {
+  name     = "kodama"
+  instance = google_sql_database_instance.catalog.name
+}
+
+resource "random_password" "catalog_db" {
+  length  = 32
+  special = false
+}
+
+resource "google_sql_user" "catalog" {
+  name     = "kodama"
+  instance = google_sql_database_instance.catalog.name
+  password = random_password.catalog_db.result
+}
+
+# DSN both services read as KODAMA_DATABASE__URL. pgx understands the
+# `host=/cloudsql/<connection>` Unix-socket form.
+locals {
+  catalog_url = "postgres://${google_sql_user.catalog.name}:${random_password.catalog_db.result}@/${google_sql_database.catalog.name}?host=/cloudsql/${google_sql_database_instance.catalog.connection_name}&sslmode=disable"
+}
+
+resource "google_secret_manager_secret" "catalog_url" {
+  secret_id = "kodama-catalog-url-${var.env}"
+  replication {
+    auto {}
+  }
+  depends_on = [google_project_service.apis]
+}
+
+resource "google_secret_manager_secret_version" "catalog_url" {
+  secret      = google_secret_manager_secret.catalog_url.id
+  secret_data = local.catalog_url
+}
+
+# ---------------------------------------------------------------------------
+# Platform secrets
+# ---------------------------------------------------------------------------
+# OAuth client id/secret are pasted once per project with
+#   uv run inv deploy.set-secret --name=kodama-platform-oauth-client-id --value=...
+#   uv run inv deploy.set-secret --name=kodama-platform-oauth-client-secret --value=...
+# Session secret, job token, and eval token are generated here.
+
+locals {
+  platform_pasted_secrets = {
+    "kodama-platform-oauth-client-id"     = "placeholder-set-via-deploy.set-secret"
+    "kodama-platform-oauth-client-secret" = "placeholder-set-via-deploy.set-secret"
+  }
+}
+
+resource "google_secret_manager_secret" "platform_pasted" {
+  for_each  = local.platform_pasted_secrets
+  secret_id = each.key
+  replication {
+    auto {}
+  }
+  depends_on = [google_project_service.apis]
+}
+
+resource "google_secret_manager_secret_version" "platform_pasted" {
+  for_each    = local.platform_pasted_secrets
+  secret      = google_secret_manager_secret.platform_pasted[each.key].id
+  secret_data = each.value
+  lifecycle {
+    ignore_changes = [secret_data]
+  }
+}
+
+resource "random_password" "platform_session" {
+  length  = 48
+  special = false
+}
+
+resource "random_password" "platform_job_token" {
+  length  = 48
+  special = false
+}
+
+# Eval token shared by kodama-api (accepts it) and the gears job (presents it).
+# Previously kodama-api on GCP fell back to base.yaml's dev-eval-token.
+resource "random_password" "eval_token" {
+  length  = 48
+  special = false
+}
+
+locals {
+  platform_generated_secrets = {
+    "kodama-platform-session-secret-${var.env}" = random_password.platform_session.result
+    "kodama-platform-job-token-${var.env}"      = random_password.platform_job_token.result
+    "kodama-eval-token-${var.env}"              = random_password.eval_token.result
+  }
+}
+
+resource "google_secret_manager_secret" "platform_generated" {
+  for_each  = local.platform_generated_secrets
+  secret_id = each.key
+  replication {
+    auto {}
+  }
+  depends_on = [google_project_service.apis]
+}
+
+resource "google_secret_manager_secret_version" "platform_generated" {
+  for_each    = local.platform_generated_secrets
+  secret      = google_secret_manager_secret.platform_generated[each.key].id
+  secret_data = each.value
+}
+
+# ---------------------------------------------------------------------------
+# Service account
+# ---------------------------------------------------------------------------
+
+resource "google_service_account" "platform" {
+  account_id   = "kodama-platform-${var.env}"
+  display_name = "Kodama platform Cloud Run SA (${var.env})"
+}
+
+resource "google_project_iam_member" "platform_secret_accessor" {
+  project = var.project_id
+  role    = "roles/secretmanager.secretAccessor"
+  member  = "serviceAccount:${google_service_account.platform.email}"
+}
+
+resource "google_project_iam_member" "platform_cloudsql_client" {
+  project = var.project_id
+  role    = "roles/cloudsql.client"
+  member  = "serviceAccount:${google_service_account.platform.email}"
+}
+
+# kodama-api's SA also needs the socket to read the catalog.
+resource "google_project_iam_member" "run_cloudsql_client" {
+  project = var.project_id
+  role    = "roles/cloudsql.client"
+  member  = "serviceAccount:${google_service_account.cloud_run.email}"
+}
+
+# Scaffolding a memorome writes to the shared appdata bucket (GCS FUSE).
+resource "google_storage_bucket_iam_member" "platform_appdata_rw" {
+  bucket = google_storage_bucket.appdata.name
+  role   = "roles/storage.objectAdmin"
+  member = "serviceAccount:${google_service_account.platform.email}"
+}
+
+# Starting the gears-run job (jobs.run) and acting as its runtime SA.
+resource "google_project_iam_member" "platform_run_developer" {
+  project = var.project_id
+  role    = "roles/run.developer"
+  member  = "serviceAccount:${google_service_account.platform.email}"
+}
+
+resource "google_service_account_iam_member" "platform_acts_as_self" {
+  service_account_id = google_service_account.platform.name
+  role               = "roles/iam.serviceAccountUser"
+  member             = "serviceAccount:${google_service_account.platform.email}"
+}
+
+# GitHub Actions applies this file, so it needs Cloud SQL admin.
+resource "google_project_iam_member" "ga_cloudsql_admin" {
+  project = var.project_id
+  role    = "roles/cloudsql.admin"
+  member  = "serviceAccount:${google_service_account.github_actions.email}"
+}
+
+# ---------------------------------------------------------------------------
+# Cloud Run — kodama-platform
+# ---------------------------------------------------------------------------
+
+resource "google_cloud_run_v2_service" "platform" {
+  name                = "${var.service_name_prefix}-platform-${var.env}"
+  location            = var.region
+  ingress             = "INGRESS_TRAFFIC_ALL"
+  deletion_protection = false
+
+  template {
+    service_account = google_service_account.platform.email
+
+    containers {
+      image = "${var.region}-docker.pkg.dev/${var.project_id}/kodama/platform:latest"
+
+      ports {
+        container_port = 8090
+      }
+
+      env {
+        name = "KODAMA_DATABASE__URL"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.catalog_url.secret_id
+            version = "latest"
+          }
+        }
+      }
+      env {
+        name = "KODAMA_PLATFORM__OAUTH_CLIENT_ID"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.platform_pasted["kodama-platform-oauth-client-id"].secret_id
+            version = "latest"
+          }
+        }
+      }
+      env {
+        name = "KODAMA_PLATFORM__OAUTH_CLIENT_SECRET"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.platform_pasted["kodama-platform-oauth-client-secret"].secret_id
+            version = "latest"
+          }
+        }
+      }
+      env {
+        name = "KODAMA_PLATFORM__SESSION_SECRET"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.platform_generated["kodama-platform-session-secret-${var.env}"].secret_id
+            version = "latest"
+          }
+        }
+      }
+      env {
+        name = "KODAMA_PLATFORM__JOB_TOKEN"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.platform_generated["kodama-platform-job-token-${var.env}"].secret_id
+            version = "latest"
+          }
+        }
+      }
+      env {
+        name = "KODAMA_AUTH__EVAL_TOKEN"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.platform_generated["kodama-eval-token-${var.env}"].secret_id
+            version = "latest"
+          }
+        }
+      }
+
+      env {
+        name  = "KODAMA_ENV"
+        value = "gcp"
+      }
+      env {
+        name  = "KODAMA_PLATFORM__PUBLIC_URL"
+        value = "https://${local.platform_domain}"
+      }
+      env {
+        name  = "KODAMA_PLATFORM__API_BASE_URL"
+        value = "https://${local.backend_domain}"
+      }
+      env {
+        name  = "KODAMA_PLATFORM__EVAL_JOB_NAME"
+        value = google_cloud_run_v2_job.gears_run.name
+      }
+      env {
+        name  = "KODAMA_MEMOROME_ROOT"
+        value = "/memoromes"
+      }
+
+      volume_mounts {
+        name       = "cloudsql"
+        mount_path = "/cloudsql"
+      }
+      volume_mounts {
+        name       = "memoromes"
+        mount_path = "/memoromes"
+      }
+
+      resources {
+        limits = {
+          cpu    = "1"
+          memory = "512Mi"
+        }
+      }
+
+      startup_probe {
+        http_get {
+          path = "/healthz"
+        }
+        initial_delay_seconds = 3
+        failure_threshold     = 12
+        period_seconds        = 5
+      }
+      liveness_probe {
+        http_get {
+          path = "/healthz"
+        }
+        period_seconds = 30
+      }
+    }
+
+    volumes {
+      name = "cloudsql"
+      cloud_sql_instance {
+        instances = [google_sql_database_instance.catalog.connection_name]
+      }
+    }
+    volumes {
+      name = "memoromes"
+      gcs {
+        bucket    = google_storage_bucket.appdata.name
+        read_only = false
+      }
+    }
+
+    scaling {
+      min_instance_count = 0
+      max_instance_count = 2
+    }
+  }
+
+  lifecycle {
+    ignore_changes = [
+      client,
+      client_version,
+      labels,
+      scaling,
+      template[0].containers[0].image,
+      template[0].labels,
+    ]
+  }
+
+  depends_on = [
+    google_project_service.apis,
+    google_secret_manager_secret_version.catalog_url,
+    google_secret_manager_secret_version.platform_pasted,
+    google_secret_manager_secret_version.platform_generated,
+  ]
+}
+
+resource "google_cloud_run_v2_service_iam_member" "platform_public" {
+  name     = google_cloud_run_v2_service.platform.name
+  location = var.region
+  role     = "roles/run.invoker"
+  member   = "allUsers"
+}
+
+resource "google_cloud_run_domain_mapping" "platform" {
+  location = var.region
+  name     = local.platform_domain
+
+  metadata {
+    namespace = var.project_id
+  }
+  spec {
+    route_name = google_cloud_run_v2_service.platform.name
+  }
+
+  depends_on = [google_cloud_run_v2_service_iam_member.platform_public]
+}
+
+resource "aws_route53_record" "platform" {
+  zone_id = data.aws_route53_zone.kodama_house.zone_id
+  name    = local.platform_domain
+  type    = "CNAME"
+  ttl     = 300
+  records = ["ghs.googlehosted.com"]
+}
+
+# ---------------------------------------------------------------------------
+# Cloud Run Job — gears-run
+# ---------------------------------------------------------------------------
+# One execution per eval run. The platform overrides GEARS_RUN_ID, GEARS_PACK,
+# GEARS_CASE_IDS, and GEARS_MEMOROME at jobs.run time; the rest is fixed here.
+
+resource "google_cloud_run_v2_job" "gears_run" {
+  name                = "gears-run-${var.env}"
+  location            = var.region
+  deletion_protection = false
+
+  template {
+    task_count = 1
+    template {
+      service_account = google_service_account.platform.email
+      max_retries     = 0
+      timeout         = "3600s"
+
+      containers {
+        image = "${var.region}-docker.pkg.dev/${var.project_id}/kodama/gears-run:latest"
+
+        env {
+          name  = "KODAMA_API_URL"
+          value = "https://${local.backend_domain}"
+        }
+        env {
+          name = "KODAMA_EVAL_TOKEN"
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.platform_generated["kodama-eval-token-${var.env}"].secret_id
+              version = "latest"
+            }
+          }
+        }
+        env {
+          name  = "GEARS_PLATFORM_URL"
+          value = "https://${local.platform_domain}"
+        }
+        env {
+          name = "GEARS_PLATFORM_JOB_TOKEN"
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.platform_generated["kodama-platform-job-token-${var.env}"].secret_id
+              version = "latest"
+            }
+          }
+        }
+        # Overridden per execution by the platform.
+        env {
+          name  = "GEARS_RUN_ID"
+          value = ""
+        }
+        env {
+          name  = "GEARS_PACK"
+          value = "kodama-qa"
+        }
+        env {
+          name  = "GEARS_CASE_IDS"
+          value = ""
+        }
+        env {
+          name  = "GEARS_MEMOROME"
+          value = ""
+        }
+
+        resources {
+          limits = {
+            cpu    = "1"
+            memory = "1Gi"
+          }
+        }
+      }
+    }
+  }
+
+  lifecycle {
+    ignore_changes = [
+      client,
+      client_version,
+      labels,
+      template[0].template[0].containers[0].image,
+      template[0].labels,
+    ]
+  }
+
+  depends_on = [google_secret_manager_secret_version.platform_generated]
+}
+
+output "platform_url" {
+  description = "Kodama platform desk"
+  value       = "https://${local.platform_domain}"
+}
+
+output "catalog_connection_name" {
+  description = "Cloud SQL connection name for the platform catalog"
+  value       = google_sql_database_instance.catalog.connection_name
+}

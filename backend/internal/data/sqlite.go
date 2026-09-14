@@ -651,31 +651,86 @@ func (r *PresenceRepo) List(ctx context.Context) ([]Presence, error) {
 }
 
 func (r *PresenceRepo) createWithKind(ctx context.Context, displayName, slug, kind string) (string, error) {
-	const systemUserID = "00000000-0000-0000-0000-000000000001"
+	id := uuid.NewString()
+	if err := r.insertRow(ctx, id, displayName, slug, kind, "", false); err != nil {
+		return "", err
+	}
+	return id, nil
+}
+
+const systemUserID = "00000000-0000-0000-0000-000000000001"
+
+// insertRow writes a presence row with a caller-chosen id. With upsert set it
+// refreshes an existing row instead of failing, which is how the platform
+// catalog keeps a SQLite mirror for the foreign keys in this file.
+func (r *PresenceRepo) insertRow(ctx context.Context, id, displayName, slug, kind, settings string, upsert bool) error {
 	_, err := r.d.Exec(ctx,
 		`INSERT INTO users (id, display_name) VALUES (?, 'system') ON CONFLICT (id) DO NOTHING`,
 		systemUserID,
 	)
 	if err != nil {
-		return "", fmt.Errorf("ensure system user: %w", err)
+		return fmt.Errorf("ensure system user: %w", err)
 	}
 	_, err = r.d.Exec(ctx,
 		`INSERT INTO donors (id, user_id) VALUES (?, ?) ON CONFLICT (id) DO NOTHING`,
 		systemUserID, systemUserID,
 	)
 	if err != nil {
-		return "", fmt.Errorf("ensure system donor: %w", err)
+		return fmt.Errorf("ensure system donor: %w", err)
 	}
 
-	id := uuid.NewString()
-	_, err = r.d.Exec(ctx, `
-		INSERT INTO presences (id, donor_id, display_name, slug, kind) VALUES (?, ?, ?, ?, ?)`,
-		id, systemUserID, displayName, slug, kind,
-	)
-	if err != nil {
-		return "", fmt.Errorf("create presence: %w", err)
+	q := `INSERT INTO presences (id, donor_id, display_name, slug, kind, settings) VALUES (?, ?, ?, ?, ?, ?)`
+	if upsert {
+		q += ` ON CONFLICT (id) DO UPDATE SET display_name = excluded.display_name,
+		       slug = excluded.slug, kind = excluded.kind, settings = excluded.settings`
 	}
-	return id, nil
+	if _, err = r.d.Exec(ctx, q, id, systemUserID, displayName, nullIfEmpty(slug), kind, settings); err != nil {
+		return fmt.Errorf("create presence: %w", err)
+	}
+	return nil
+}
+
+func nullIfEmpty(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}
+
+// UpsertMirror writes or refreshes the SQLite copy of a catalog presence.
+func (r *PresenceRepo) UpsertMirror(ctx context.Context, id, displayName, slug, kind, settings string) error {
+	return r.insertRow(ctx, id, displayName, slug, kind, settings, true)
+}
+
+// DeleteByID removes a presence row by id; missing rows are not an error.
+func (r *PresenceRepo) DeleteByID(ctx context.Context, id string) error {
+	if _, err := r.d.Exec(ctx, `DELETE FROM presences WHERE id = ?`, id); err != nil {
+		return fmt.Errorf("delete presence: %w", err)
+	}
+	return nil
+}
+
+// ListAll returns every presence row regardless of kind (used to seed the
+// platform catalog from an existing SQLite file).
+func (r *PresenceRepo) ListAll(ctx context.Context) ([]Presence, error) {
+	rows, err := r.d.Query(ctx,
+		`SELECT id, COALESCE(slug,''), display_name, COALESCE(kind,'real'), created_at
+		 FROM presences ORDER BY created_at`)
+	if err != nil {
+		return nil, fmt.Errorf("list all presences: %w", err)
+	}
+	defer rows.Close()
+	var out []Presence
+	for rows.Next() {
+		var p Presence
+		var createdAt int64
+		if err := rows.Scan(&p.ID, &p.Slug, &p.DisplayName, &p.Kind, &createdAt); err != nil {
+			return nil, err
+		}
+		p.CreatedAt = unixToTime(createdAt)
+		out = append(out, p)
+	}
+	return out, rows.Err()
 }
 
 func (r *PresenceRepo) Create(ctx context.Context, displayName, slug string) (string, error) {

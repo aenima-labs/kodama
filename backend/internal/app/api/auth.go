@@ -6,6 +6,7 @@ import (
 
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/internal/data/catalog"
 )
 
 // requestAuth is set once in Run so donor-gated handlers (presences,
@@ -17,10 +18,13 @@ var requestAuth *requestAuthenticator
 type requestAuthenticator struct {
 	cfg *config.Config
 	db  *data.DB
+	// cat is the platform catalog; nil when kodama-api runs without Postgres.
+	// Device tokens minted by platform invites live there.
+	cat *catalog.Store
 }
 
-func bindRequestAuth(cfg *config.Config, db *data.DB) {
-	requestAuth = &requestAuthenticator{cfg: cfg, db: db}
+func bindRequestAuth(cfg *config.Config, db *data.DB, cat *catalog.Store) {
+	requestAuth = &requestAuthenticator{cfg: cfg, db: db, cat: cat}
 }
 
 func bearerToken(r *http.Request) string {
@@ -51,14 +55,20 @@ func hasValidDonorToken(r *http.Request, cfg *config.Config) bool {
 }
 
 func lookupDeviceRole(ctx context.Context, token string) (string, bool) {
-	if requestAuth == nil || requestAuth.db == nil {
+	if requestAuth == nil {
 		return "", false
 	}
-	role, err := data.LookupDeviceTokenRole(ctx, requestAuth.db, token)
-	if err != nil {
-		return "", false
+	if requestAuth.db != nil {
+		if role, err := data.LookupDeviceTokenRole(ctx, requestAuth.db, token); err == nil {
+			return role, true
+		}
 	}
-	return role, true
+	if requestAuth.cat != nil {
+		if t, err := requestAuth.cat.LookupDeviceToken(ctx, token); err == nil {
+			return t.Role, true
+		}
+	}
+	return "", false
 }
 
 func resolveRole(cfg *config.Config, db *data.DB, ctx context.Context, token string) (role string, isEval bool, ok bool) {
@@ -73,12 +83,13 @@ func resolveRole(cfg *config.Config, db *data.DB, ctx context.Context, token str
 		}
 		return "listener", true, true
 	}
-	if db == nil {
-		return "", false, false
+	if db != nil {
+		if role, err := data.LookupDeviceTokenRole(ctx, db, token); err == nil && role != "" {
+			return role, false, true
+		}
 	}
-	role, err := data.LookupDeviceTokenRole(ctx, db, token)
-	if err != nil || role == "" {
-		return "", false, false
+	if role, ok := lookupDeviceRole(ctx, token); ok && role != "" {
+		return role, false, true
 	}
-	return role, false, true
+	return "", false, false
 }

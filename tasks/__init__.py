@@ -25,15 +25,19 @@ Run from the repo root:
     uv run inv research.bib                  # regenerate research/bibliography.bib
     uv run inv worktree.add --name=hotfix    # new sibling worktree, bootstrapped
     uv run inv worktree.list                 # list worktrees + dev-stack owner
+    uv run inv docs.architecture             # render docs/img/kodama-components.{svg,png}
+    uv run inv admin.run --device=chrome     # platform desk (Flutter web)
 """
 
 from invoke import Collection
 
+from tasks import admin as admin_mod
 from tasks import backend as backend_mod
 from tasks import brand as brand_mod
 from tasks import corpus as corpus_mod
 from tasks import deploy as deploy_mod
 from tasks import dev as dev_mod
+from tasks import docs as docs_mod
 from tasks import donor as donor_mod
 from tasks import infra as infra_mod
 from tasks import listener as listener_mod
@@ -47,6 +51,8 @@ from tasks import worktree as worktree_mod
 
 ns = Collection()
 ns.add_collection(Collection.from_module(dev_mod), name="dev")
+ns.add_collection(Collection.from_module(admin_mod), name="admin")
+ns.add_collection(Collection.from_module(docs_mod), name="docs")
 ns.add_collection(Collection.from_module(backend_mod), name="backend")
 ns.add_collection(Collection.from_module(brand_mod), name="brand")
 ns.add_collection(Collection.from_module(listener_mod), name="listener")
