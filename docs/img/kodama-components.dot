@@ -1,0 +1,193 @@
+digraph kodama {
+	graph [bgcolor=white,
+		fontcolor="#1F2418",
+		fontname=Helvetica,
+		fontsize=18,
+		label=<<b>Kodama components</b>>,
+		labelloc=t,
+		newrank=true,
+		nodesep=0.3,
+		pad=0.4,
+		rankdir=TB,
+		ranksep=0.75,
+		splines=spline
+	];
+	node [color="#8A6F3F",
+		fillcolor=white,
+		fontcolor="#2B2B2B",
+		fontname=Helvetica,
+		fontsize=11,
+		label="\N",
+		margin="0.18,0.10",
+		shape=box,
+		style="rounded,filled"
+	];
+	edge [arrowsize=0.7,
+		color="#6B7280",
+		fontcolor="#6B7280",
+		fontname=Helvetica,
+		fontsize=9,
+		penwidth=1.1
+	];
+	subgraph cluster_family {
+		graph [color="#E8E2D4",
+			fillcolor="#E8E2D4",
+			fontcolor="#1F2418",
+			fontname=Helvetica,
+			fontsize=12,
+			label=<<b>Family apps (Flutter)</b>>,
+			labeljust=l,
+			margin=14,
+			style="rounded,filled"
+		];
+		donor_app	[label=<<table border="0" cellborder="0" cellspacing="0"><tr><td align="left"><b>donor app</b></td></tr><tr><td align="left"><font point-size="9" color="#6B7280">apps/donor<br align="left"/>iOS · macOS · web</font></td></tr></table>>];
+		listener_app	[label=<<table border="0" cellborder="0" cellspacing="0"><tr><td align="left"><b>listener app</b></td></tr><tr><td align="left"><font point-size="9" color="#6B7280">apps/listener<br align="left"/>iOS · macOS</font></td></tr></table>>];
+	}
+	subgraph cluster_operator {
+		graph [color="#E8E2D4",
+			fillcolor="#E8E2D4",
+			fontcolor="#1F2418",
+			fontname=Helvetica,
+			fontsize=12,
+			label=<<b>Operator</b>>,
+			labeljust=l,
+			margin=14,
+			style="rounded,filled"
+		];
+		desk	[label=<<table border="0" cellborder="0" cellspacing="0"><tr><td align="left"><b>platform desk</b></td></tr><tr><td align="left"><font point-size="9" color="#6B7280">apps/admin<br align="left"/>Flutter web · iOS (NFC)</font></td></tr></table>>];
+	}
+	subgraph cluster_platform {
+		graph [color="#F4EDE0",
+			fillcolor="#F4EDE0",
+			fontcolor="#1F2418",
+			fontname=Helvetica,
+			fontsize=12,
+			label=<<b>kodama-platform  ·  Cloud Run</b><br/><font point-size="9" color="#6B7280">platform.kodama.house</font>>,
+			labeljust=l,
+			margin=14,
+			style="rounded,filled"
+		];
+		platform_web	[label=<<table border="0" cellborder="0" cellspacing="0"><tr><td align="left"><b>Flutter web build</b></td></tr><tr><td align="left"><font point-size="9" color="#6B7280">embedded static</font></td></tr></table>>];
+		platform_api	[label=<<table border="0" cellborder="0" cellspacing="0"><tr><td align="left"><b>platform API</b></td></tr><tr><td align="left"><font point-size="9" color="#6B7280">cmd/platform<br align="left"/>/v1/admin · /v1/eval-runs</font></td></tr></table>>];
+		oauth	[label=<<table border="0" cellborder="0" cellspacing="0"><tr><td align="left"><b>Google OAuth</b></td></tr><tr><td align="left"><font point-size="9" color="#6B7280">@kodama.house<br align="left"/>@aenimalabs.com</font></td></tr></table>>];
+		orchestrator	[label=<<table border="0" cellborder="0" cellspacing="0"><tr><td align="left"><b>eval orchestrator</b></td></tr><tr><td align="left"><font point-size="9" color="#6B7280">starts gears-run</font></td></tr></table>>];
+	}
+	subgraph cluster_api {
+		graph [color="#F4EDE0",
+			fillcolor="#F4EDE0",
+			fontcolor="#1F2418",
+			fontname=Helvetica,
+			fontsize=12,
+			label=<<b>kodama-api  ·  Cloud Run</b><br/><font point-size="9" color="#6B7280">api.kodama.house</font>>,
+			labeljust=l,
+			margin=14,
+			style="rounded,filled"
+		];
+		rest	[label=<<table border="0" cellborder="0" cellspacing="0"><tr><td align="left"><b>session REST</b></td></tr><tr><td align="left"><font point-size="9" color="#6B7280">/v1/sessions · /v1/presences<br align="left"/>/v1/eval/trials</font></td></tr></table>>];
+		agent	[label=<<table border="0" cellborder="0" cellspacing="0"><tr><td align="left"><b>agent worker</b></td></tr><tr><td align="left"><font point-size="9" color="#6B7280">adk-go harness<br align="left"/>fast path · tools</font></td></tr></table>>];
+		pipeline	[label=<<table border="0" cellborder="0" cellspacing="0"><tr><td align="left"><b>pipeline worker</b></td></tr><tr><td align="left"><font point-size="9" color="#6B7280">embeddings · memorizer</font></td></tr></table>>];
+		nats	[label=<<table border="0" cellborder="0" cellspacing="0"><tr><td align="left"><b>embedded NATS</b></td></tr><tr><td align="left"><font point-size="9" color="#6B7280">JetStream</font></td></tr></table>>];
+	}
+	subgraph cluster_jobs {
+		graph [color="#E8E2D4",
+			fillcolor="#E8E2D4",
+			fontcolor="#1F2418",
+			fontname=Helvetica,
+			fontsize=12,
+			label=<<b>Jobs</b>>,
+			labeljust=l,
+			margin=14,
+			style="rounded,filled"
+		];
+		gears_run	[label=<<table border="0" cellborder="0" cellspacing="0"><tr><td align="left"><b>gears-run</b></td></tr><tr><td align="left"><font point-size="9" color="#6B7280">Cloud Run Job<br align="left"/>python gears</font></td></tr></table>>];
+	}
+	subgraph cluster_stores {
+		graph [color="#B7BFA3",
+			fillcolor="#B7BFA3",
+			fontcolor="#1F2418",
+			fontname=Helvetica,
+			fontsize=12,
+			label=<<b>Stores</b>>,
+			labeljust=l,
+			margin=14,
+			style="rounded,filled"
+		];
+		postgres	[label=<<table border="0" cellborder="0" cellspacing="0"><tr><td align="left"><b>Postgres catalog</b></td></tr><tr><td align="left"><font point-size="9" color="#6B7280">Cloud SQL<br align="left"/>presences · operators · invites<br align="left"/>nfc_keys · eval_runs</font></td></tr></table>>];
+		sqlite	[label=<<table border="0" cellborder="0" cellspacing="0"><tr><td align="left"><b>SQLite</b></td></tr><tr><td align="left"><font point-size="9" color="#6B7280">sessions · turns · onboarding<br align="left"/>memorome index (FTS5 + embeddings)<br align="left"/>Litestream → GCS</font></td></tr></table>>];
+		memorome_fs	[label=<<table border="0" cellborder="0" cellspacing="0"><tr><td align="left"><b>memorome files</b></td></tr><tr><td align="left"><font point-size="9" color="#6B7280">GCS FUSE<br align="left"/>{slug}/raw · {slug}/compiled</font></td></tr></table>>];
+	}
+	subgraph cluster_external {
+		graph [color="#E8E2D4",
+			fillcolor="#E8E2D4",
+			fontcolor="#1F2418",
+			fontname=Helvetica,
+			fontsize=12,
+			label=<<b>External</b>>,
+			labeljust=l,
+			margin=14,
+			style="rounded,filled"
+		];
+		livekit	[label=<<table border="0" cellborder="0" cellspacing="0"><tr><td align="left"><b>LiveKit Cloud</b></td></tr><tr><td align="left"><font point-size="9" color="#6B7280">WebRTC SFU</font></td></tr></table>>];
+		providers	[label=<<table border="0" cellborder="0" cellspacing="0"><tr><td align="left"><b>STT · LLM · TTS</b></td></tr><tr><td align="left"><font point-size="9" color="#6B7280">OpenAI · Anthropic · Gemini<br align="left"/>ElevenLabs · Ollama (local)</font></td></tr></table>>];
+		google	[label=<<table border="0" cellborder="0" cellspacing="0"><tr><td align="left"><b>Google Identity</b></td></tr><tr><td align="left"><font point-size="9" color="#6B7280">OIDC</font></td></tr></table>>];
+	}
+	subgraph cluster_legend {
+		graph [label="",
+			style=invis
+		];
+		legend	[label=<<table border="0" cellborder="0" cellspacing="0"><tr><td align="left"><font point-size="9" color="#6B7280">solid: request / data path</font></td></tr><tr><td align="left"><font point-size="9" color="#6B7280">dashed: control / identity</font></td></tr></table>>,
+			shape=plaintext];
+	}
+	donor_app -> rest	[label=HTTPS,
+		style=solid];
+	donor_app -> livekit	[dir=both,
+		label=WebRTC,
+		style=solid];
+	listener_app -> rest	[label=HTTPS,
+		style=solid];
+	listener_app -> livekit	[dir=both,
+		label=WebRTC,
+		style=solid];
+	desk -> platform_web	[label=HTTPS,
+		style=solid];
+	platform_web -> platform_api	[label="same origin",
+		style=solid];
+	platform_api -> oauth	[label="session cookie",
+		style=solid];
+	platform_api -> orchestrator	[style=solid];
+	platform_api -> postgres	[label=SQL,
+		style=solid];
+	oauth -> google	[label=OIDC,
+		style=dashed];
+	orchestrator -> gears_run	[label="run job",
+		style=dashed];
+	rest -> nats	[label=publish,
+		style=solid];
+	rest -> postgres	[label=SQL,
+		style=solid];
+	rest -> sqlite	[label=SQL,
+		style=solid];
+	agent -> sqlite	[label=SQL,
+		style=solid];
+	agent -> memorome_fs	[label=files,
+		style=solid];
+	agent -> providers	[label=HTTPS,
+		style=solid];
+	pipeline -> sqlite	[label=SQL,
+		style=solid];
+	pipeline -> memorome_fs	[label=files,
+		style=solid];
+	pipeline -> providers	[label=HTTPS,
+		style=solid];
+	nats -> agent	[label="sessions.start",
+		style=solid];
+	nats -> pipeline	[label="memorome.maintain",
+		style=solid];
+	gears_run -> rest	[label="eval trials",
+		style=solid];
+	gears_run -> postgres	[label=results,
+		style=solid];
+	livekit -> agent	[dir=both,
+		label=WebRTC,
+		style=solid];
+}

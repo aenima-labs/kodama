@@ -1,0 +1,263 @@
+package catalog
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// Invite statuses.
+const (
+	InvitePending  = "pending"
+	InviteConsumed = "consumed"
+)
+
+// Invite is a one-shot code an operator hands to a donor or listener. Consuming
+// it mints a presence-scoped device token.
+type Invite struct {
+	ID         string     `json:"id"`
+	PresenceID string     `json:"presence_id"`
+	Role       string     `json:"role"`
+	Code       string     `json:"code"`
+	Status     string     `json:"status"`
+	CreatedBy  string     `json:"created_by"`
+	ExpiresAt  time.Time  `json:"expires_at"`
+	ConsumedAt *time.Time `json:"consumed_at,omitempty"`
+	CreatedAt  time.Time  `json:"created_at"`
+}
+
+// NFCKey binds a physical NTAG pad (factory UID + URL public id) to a presence.
+type NFCKey struct {
+	ID         string     `json:"id"`
+	UID        string     `json:"uid"`
+	PublicID   string     `json:"public_id"`
+	PresenceID string     `json:"presence_id"`
+	Label      string     `json:"label"`
+	RevokedAt  *time.Time `json:"revoked_at,omitempty"`
+	LastSeenAt *time.Time `json:"last_seen_at,omitempty"`
+	CreatedAt  time.Time  `json:"created_at"`
+}
+
+// DeviceToken is the hashed bearer a family app holds after consuming an invite.
+type DeviceToken struct {
+	ID         string
+	Role       string
+	PresenceID string
+}
+
+func HashToken(raw string) string {
+	sum := sha256.Sum256([]byte(raw))
+	return hex.EncodeToString(sum[:])
+}
+
+func randomHex(n int) (string, error) {
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
+}
+
+// CreateInvite mints an 8-hex-char code for role on presenceID.
+func (s *Store) CreateInvite(ctx context.Context, presenceID, role, createdBy string, ttl time.Duration) (Invite, error) {
+	if role != "donor" && role != "listener" {
+		return Invite{}, fmt.Errorf("catalog: invite role must be donor or listener, got %q", role)
+	}
+	code, err := randomHex(4)
+	if err != nil {
+		return Invite{}, err
+	}
+	inv := Invite{
+		ID: uuid.NewString(), PresenceID: presenceID, Role: role, Code: code,
+		Status: InvitePending, CreatedBy: createdBy, ExpiresAt: time.Now().Add(ttl),
+	}
+	err = s.db.QueryRowContext(ctx, `
+		INSERT INTO invites (id, presence_id, role, code, status, created_by, expires_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING created_at`,
+		inv.ID, inv.PresenceID, inv.Role, inv.Code, inv.Status, inv.CreatedBy, inv.ExpiresAt).Scan(&inv.CreatedAt)
+	if err != nil {
+		return Invite{}, fmt.Errorf("catalog: create invite: %w", err)
+	}
+	return inv, nil
+}
+
+func (s *Store) ListInvites(ctx context.Context, presenceID string) ([]Invite, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT id, presence_id, role, code, status, created_by, expires_at, consumed_at, created_at
+		FROM invites WHERE presence_id = $1 ORDER BY created_at DESC`, presenceID)
+	if err != nil {
+		return nil, fmt.Errorf("catalog: list invites: %w", err)
+	}
+	defer rows.Close()
+	var out []Invite
+	for rows.Next() {
+		var inv Invite
+		var consumed sql.NullTime
+		if err := rows.Scan(&inv.ID, &inv.PresenceID, &inv.Role, &inv.Code, &inv.Status, &inv.CreatedBy,
+			&inv.ExpiresAt, &consumed, &inv.CreatedAt); err != nil {
+			return nil, err
+		}
+		inv.ConsumedAt = nullTime(consumed)
+		out = append(out, inv)
+	}
+	return out, rows.Err()
+}
+
+// ConsumeInvite marks a pending, unexpired invite consumed and mints a device
+// token bound to its presence. Returns the raw token (shown once), role, and
+// presence id. ErrNotFound covers unknown, expired, and already-used codes.
+func (s *Store) ConsumeInvite(ctx context.Context, code string) (rawToken, role, presenceID string, err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", "", "", err
+	}
+	defer tx.Rollback()
+
+	var id string
+	err = tx.QueryRowContext(ctx, `
+		SELECT id, role, presence_id FROM invites
+		WHERE code = $1 AND status = $2 AND expires_at > now()
+		FOR UPDATE`, code, InvitePending).Scan(&id, &role, &presenceID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", "", "", ErrNotFound
+	}
+	if err != nil {
+		return "", "", "", fmt.Errorf("catalog: consume invite: %w", err)
+	}
+	raw, err := randomHex(32)
+	if err != nil {
+		return "", "", "", err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO device_tokens (id, token_hash, role, presence_id) VALUES ($1, $2, $3, $4)`,
+		uuid.NewString(), HashToken(raw), role, presenceID); err != nil {
+		return "", "", "", fmt.Errorf("catalog: mint device token: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE invites SET status = $1, consumed_at = now() WHERE id = $2`, InviteConsumed, id); err != nil {
+		return "", "", "", fmt.Errorf("catalog: mark invite consumed: %w", err)
+	}
+	// First consumed donor invite activates a provisioning presence.
+	if role == "donor" {
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE presences SET status = $1, updated_at = now()
+			WHERE id = $2 AND status = $3`, StatusActive, presenceID, StatusProvisioning); err != nil {
+			return "", "", "", fmt.Errorf("catalog: activate presence: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return "", "", "", err
+	}
+	return raw, role, presenceID, nil
+}
+
+// LookupDeviceToken resolves a raw bearer to its role and presence scope and
+// stamps last_used.
+func (s *Store) LookupDeviceToken(ctx context.Context, raw string) (DeviceToken, error) {
+	var t DeviceToken
+	var presence sql.NullString
+	err := s.db.QueryRowContext(ctx, `
+		UPDATE device_tokens SET last_used = now() WHERE token_hash = $1
+		RETURNING id, role, presence_id`, HashToken(raw)).Scan(&t.ID, &t.Role, &presence)
+	if errors.Is(err, sql.ErrNoRows) {
+		return DeviceToken{}, ErrNotFound
+	}
+	if err != nil {
+		return DeviceToken{}, fmt.Errorf("catalog: lookup device token: %w", err)
+	}
+	t.PresenceID = presence.String
+	return t, nil
+}
+
+// InsertNFCKey binds uid/publicID to a presence.
+func (s *Store) InsertNFCKey(ctx context.Context, uid, publicID, presenceID, label string) (NFCKey, error) {
+	if uid == "" || publicID == "" {
+		return NFCKey{}, errors.New("catalog: nfc key needs uid and public_id")
+	}
+	k := NFCKey{ID: uuid.NewString(), UID: uid, PublicID: publicID, PresenceID: presenceID, Label: label}
+	err := s.db.QueryRowContext(ctx, `
+		INSERT INTO nfc_keys (id, uid, public_id, presence_id, label)
+		VALUES ($1, $2, $3, $4, $5) RETURNING created_at`,
+		k.ID, k.UID, k.PublicID, k.PresenceID, k.Label).Scan(&k.CreatedAt)
+	if err != nil {
+		return NFCKey{}, fmt.Errorf("catalog: insert nfc key: %w", err)
+	}
+	return k, nil
+}
+
+const nfcCols = `id, uid, public_id, presence_id, label, revoked_at, last_seen_at, created_at`
+
+func scanNFC(row interface{ Scan(...any) error }) (NFCKey, error) {
+	var k NFCKey
+	var revoked, seen sql.NullTime
+	err := row.Scan(&k.ID, &k.UID, &k.PublicID, &k.PresenceID, &k.Label, &revoked, &seen, &k.CreatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return NFCKey{}, ErrNotFound
+	}
+	if err != nil {
+		return NFCKey{}, err
+	}
+	k.RevokedAt = nullTime(revoked)
+	k.LastSeenAt = nullTime(seen)
+	return k, nil
+}
+
+func (s *Store) ListNFCKeys(ctx context.Context, presenceID string) ([]NFCKey, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT `+nfcCols+` FROM nfc_keys WHERE presence_id = $1 ORDER BY created_at`, presenceID)
+	if err != nil {
+		return nil, fmt.Errorf("catalog: list nfc keys: %w", err)
+	}
+	defer rows.Close()
+	var out []NFCKey
+	for rows.Next() {
+		k, err := scanNFC(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, k)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) GetNFCKeyByUID(ctx context.Context, uid string) (NFCKey, error) {
+	return scanNFC(s.db.QueryRowContext(ctx, `SELECT `+nfcCols+` FROM nfc_keys WHERE uid = $1`, uid))
+}
+
+func (s *Store) GetNFCKeyByPublicID(ctx context.Context, publicID string) (NFCKey, error) {
+	return scanNFC(s.db.QueryRowContext(ctx, `SELECT `+nfcCols+` FROM nfc_keys WHERE public_id = $1`, publicID))
+}
+
+func (s *Store) RevokeNFCKey(ctx context.Context, id string) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE nfc_keys SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL`, id)
+	if err != nil {
+		return fmt.Errorf("catalog: revoke nfc key: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *Store) TouchNFCKey(ctx context.Context, id string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE nfc_keys SET last_seen_at = now() WHERE id = $1`, id)
+	return err
+}
+
+func (s *Store) RelabelNFCKey(ctx context.Context, id, label string) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE nfc_keys SET label = $1 WHERE id = $2`, label, id)
+	if err != nil {
+		return fmt.Errorf("catalog: relabel nfc key: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}

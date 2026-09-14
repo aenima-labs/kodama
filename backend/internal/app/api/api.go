@@ -20,8 +20,17 @@ import (
 
 // Run starts the HTTP API server. It blocks until ctx is cancelled.
 func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) error {
-	bindRequestAuth(cfg, db)
-	presenceRepo := data.NewPresenceRepo(db)
+	// Presences come from the Postgres platform catalog when database.url is
+	// set (with a SQLite mirror for this file's foreign keys); otherwise from
+	// SQLite alone, which is how local dev without Compose and the tests run.
+	presenceRepo, cat, err := data.OpenPresenceStore(ctx, cfg.DB.URL, db)
+	if err != nil {
+		return fmt.Errorf("api: presence store: %w", err)
+	}
+	if cat != nil {
+		defer cat.Close()
+	}
+	bindRequestAuth(cfg, db, cat)
 	mediaStore := data.NewFilesystemMediaStore(db, config.MemoromeRoot())
 
 	mux := http.NewServeMux()

@@ -1,0 +1,97 @@
+-- Kodama platform catalog (Postgres). Source of truth for presences,
+-- operators, invites, NFC keys, device tokens minted by invites, and gears
+-- eval runs. Sessions, turns, onboarding, and the memorome index stay in
+-- kodama-api's SQLite (see internal/data/schema.sql).
+--
+-- Applied idempotently by catalog.Open. Add columns with
+-- ALTER TABLE ... ADD COLUMN IF NOT EXISTS below the table they belong to.
+
+CREATE TABLE IF NOT EXISTS operators (
+    id            UUID        PRIMARY KEY,
+    email         TEXT        NOT NULL UNIQUE,
+    name          TEXT        NOT NULL DEFAULT '',
+    picture       TEXT        NOT NULL DEFAULT '',
+    role          TEXT        NOT NULL DEFAULT 'admin',
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_login_at TIMESTAMPTZ
+);
+
+CREATE TABLE IF NOT EXISTS presences (
+    id           UUID        PRIMARY KEY,
+    slug         TEXT        UNIQUE,
+    display_name TEXT        NOT NULL DEFAULT '',
+    kind         TEXT        NOT NULL DEFAULT 'real',
+    status       TEXT        NOT NULL DEFAULT 'provisioning',
+    notes        TEXT        NOT NULL DEFAULT '',
+    settings     TEXT        NOT NULL DEFAULT '',
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_presences_kind ON presences (kind);
+
+CREATE TABLE IF NOT EXISTS invites (
+    id          UUID        PRIMARY KEY,
+    presence_id UUID        NOT NULL REFERENCES presences(id) ON DELETE CASCADE,
+    role        TEXT        NOT NULL,
+    code        TEXT        NOT NULL UNIQUE,
+    status      TEXT        NOT NULL DEFAULT 'pending',
+    created_by  TEXT        NOT NULL DEFAULT '',
+    expires_at  TIMESTAMPTZ NOT NULL,
+    consumed_at TIMESTAMPTZ,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_invites_presence ON invites (presence_id);
+
+CREATE TABLE IF NOT EXISTS nfc_keys (
+    id           UUID        PRIMARY KEY,
+    uid          TEXT        NOT NULL UNIQUE,
+    public_id    TEXT        NOT NULL UNIQUE,
+    presence_id  UUID        NOT NULL REFERENCES presences(id) ON DELETE CASCADE,
+    label        TEXT        NOT NULL DEFAULT '',
+    revoked_at   TIMESTAMPTZ,
+    last_seen_at TIMESTAMPTZ,
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_nfc_keys_presence ON nfc_keys (presence_id);
+
+-- Device tokens minted by invite consume. kodama-api also checks these when
+-- authenticating family apps, so a token from the platform works there.
+CREATE TABLE IF NOT EXISTS device_tokens (
+    id          UUID        PRIMARY KEY,
+    token_hash  TEXT        NOT NULL UNIQUE,
+    role        TEXT        NOT NULL,
+    presence_id UUID        REFERENCES presences(id) ON DELETE CASCADE,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_used   TIMESTAMPTZ
+);
+
+CREATE TABLE IF NOT EXISTS eval_runs (
+    id            UUID        PRIMARY KEY,
+    presence_id   UUID        NOT NULL REFERENCES presences(id) ON DELETE CASCADE,
+    pack_id       TEXT        NOT NULL,
+    pack_version  TEXT        NOT NULL DEFAULT '',
+    case_ids      JSONB       NOT NULL DEFAULT '[]',
+    notes         TEXT        NOT NULL DEFAULT '',
+    status        TEXT        NOT NULL DEFAULT 'queued',
+    requested_by  TEXT        NOT NULL DEFAULT '',
+    job_execution TEXT        NOT NULL DEFAULT '',
+    n_pass        INTEGER     NOT NULL DEFAULT 0,
+    n_cases       INTEGER     NOT NULL DEFAULT 0,
+    error         TEXT        NOT NULL DEFAULT '',
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    started_at    TIMESTAMPTZ,
+    finished_at   TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_eval_runs_presence ON eval_runs (presence_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS eval_run_cases (
+    run_id        UUID    NOT NULL REFERENCES eval_runs(id) ON DELETE CASCADE,
+    case_id       TEXT    NOT NULL,
+    passed        BOOLEAN NOT NULL,
+    failed_checks JSONB   NOT NULL DEFAULT '[]',
+    error         TEXT    NOT NULL DEFAULT '',
+    elapsed_sec   DOUBLE PRECISION NOT NULL DEFAULT 0,
+    transcript    JSONB,
+    grades        JSONB,
+    PRIMARY KEY (run_id, case_id)
+);

@@ -1,8 +1,8 @@
 # Kodama — Product Surfaces (current)
 
-> **Last updated:** 2026-08-17
+> **Last updated:** 2026-09-14
 
-Two surfaces are active. Donation is no longer "seed-file only": the donor app creates presences and runs the onboarding graph over voice. The listener app talks to a presence's memorome. See [`docs/06-mvp-scope.md`](06-mvp-scope.md) for the honest working/not-working split.
+Two family surfaces are active, plus the operator platform (Surface 3). Donation is no longer "seed-file only": the donor app creates presences and runs the onboarding graph over voice. The listener app talks to a presence's memorome. See [`docs/06-mvp-scope.md`](06-mvp-scope.md) for the honest working/not-working split.
 
 ---
 
@@ -71,3 +71,28 @@ The Elias starter memorome (`data/memorome-starter/donor-elias/`) is a hand-auth
 | SCHEMA.md enforcement | Prompted, not validated (W-004) |
 
 The longer donation-surface design remains in [`docs/archive/v1-product-surfaces.md`](archive/v1-product-surfaces.md) as historical context.
+
+---
+
+## Surface 3 — Kodama platform (operator desk)
+
+Operator-only. Not a family product; donors and listeners never see it. Hosted as Flutter web by the `kodama-platform` Cloud Run service at `platform.kodama.house`, behind Google sign-in (`@kodama.house` / `@aenimalabs.com` operators auto-register). Vocabulary: [`13-glossary.md`](13-glossary.md) "Apps and services".
+
+### In
+
+| Feature | Status |
+|---------|--------|
+| Presence catalog (register, status, notes, activate) | Working (Postgres catalog; `kodama-api` reads the same rows) |
+| Donor / listener invite codes as QR | Working (`POST /v1/admin/presences/{id}/invites`, `POST /v1/invites/{code}/consume`) |
+| NFC pad binding (`https://kodama.house/t/{public_id}`) | API working; writing pads needs the iOS build of `apps/admin` |
+| Gears eval runs per presence: configure pack, run, log, results | Working (Cloud Run Job `gears-run`; results in `eval_runs` / `eval_run_cases`) |
+| Two-run comparison by `case_id` | Working |
+
+### Out
+
+| Feature | Why |
+|---------|-----|
+| Donor / listener apps redeeming invites | Family apps still use static tokens; follow-up |
+| NFC tap-to-wake in family apps | `NfcWakeBinder` exists in `kodama_core`, not wired |
+| Hosting the gears Python report UI | The desk is the UI; gears stays the runner |
+| Memorome search on Postgres | FTS/embeddings stay in SQLite |

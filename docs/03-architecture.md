@@ -1,12 +1,18 @@
 # Kodama — Architecture
 
-> **Last updated:** 2026-09-10
+> **Last updated:** 2026-09-14
 
 Cognition (fast path, backthoughts, memorizer, synchronization): see [`docs/12-cognition.md`](12-cognition.md).
 
 ---
 
-## Layer map
+## Component map
+
+![Kodama components](img/kodama-components.svg)
+
+Generated: `uv run inv docs.architecture` renders `docs/img/kodama-components.{dot,svg,png}` from the component model in `tasks/_architecture.py`; `--check` fails CI when the committed `.dot` is stale. Two Cloud Run services: `kodama-api` (family apps, voice, memorome) and `kodama-platform` (operator desk, OAuth, gears runs). The presence catalog is Postgres; sessions and the memorome index stay in SQLite. Vocabulary: [`13-glossary.md`](13-glossary.md) "Apps and services".
+
+## Layer map (kodama-api process)
 
 ```mermaid
 flowchart TB

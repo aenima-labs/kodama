@@ -1,0 +1,165 @@
+// Package platform runs kodama-platform: the operator desk (Flutter web
+// build), the platform API over the Postgres catalog, Google OAuth sign-in
+// with auto-registration for allowed email domains, and the gears eval
+// orchestrator. It never touches kodama-api's SQLite.
+package platform
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/aenimalabs/kodama/internal/config"
+	"github.com/aenimalabs/kodama/internal/data/catalog"
+)
+
+// Server holds the platform's dependencies.
+type Server struct {
+	cfg          *config.Config
+	cat          *catalog.Store
+	sessions     *sessionManager
+	oauth        *googleOAuth
+	runner       evalRunner
+	memoromeRoot string
+}
+
+// Run starts kodama-platform and blocks until ctx is cancelled.
+func Run(ctx context.Context, cfg *config.Config) error {
+	if cfg.DB.URL == "" {
+		return errors.New("platform: database.url (Postgres catalog) is required")
+	}
+	cat, err := catalog.Open(ctx, cfg.DB.URL)
+	if err != nil {
+		return err
+	}
+	defer cat.Close()
+
+	srv, err := NewServer(cfg, cat)
+	if err != nil {
+		return err
+	}
+	port := cfg.Platform.Port
+	if port == 0 {
+		port = 8090
+	}
+	addr := fmt.Sprintf(":%d", port)
+	httpSrv := &http.Server{
+		Addr:         addr,
+		Handler:      srv.Handler(),
+		ReadTimeout:  15 * time.Second,
+		WriteTimeout: 60 * time.Second,
+	}
+	errCh := make(chan error, 1)
+	go func() {
+		slog.Info("platform server starting", "addr", addr, "public_url", cfg.Platform.PublicURL,
+			"web_dir", cfg.Platform.WebDir, "eval_runner", cfg.Platform.EvalRunner)
+		if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+	}()
+	select {
+	case err := <-errCh:
+		return fmt.Errorf("platform server: %w", err)
+	case <-ctx.Done():
+	}
+	shutCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return httpSrv.Shutdown(shutCtx)
+}
+
+// NewServer wires the platform without listening (tests use Handler()).
+func NewServer(cfg *config.Config, cat *catalog.Store) (*Server, error) {
+	sessions, err := newSessionManager(cfg.Platform.SessionSecret, strings.HasPrefix(cfg.Platform.PublicURL, "https://"))
+	if err != nil {
+		return nil, err
+	}
+	s := &Server{
+		cfg:          cfg,
+		cat:          cat,
+		sessions:     sessions,
+		memoromeRoot: config.MemoromeRoot(),
+	}
+	s.oauth = newGoogleOAuth(cfg.Platform)
+	s.runner = newEvalRunner(cfg)
+	return s, nil
+}
+
+// Handler builds the full route table.
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+
+	mux.HandleFunc("GET /health", s.handleHealth)
+	mux.HandleFunc("GET /healthz", s.handleHealth)
+	mux.HandleFunc("GET /ready", s.handleReady)
+	mux.HandleFunc("GET /readyz", s.handleReady)
+
+	s.registerAuthRoutes(mux)
+	s.registerAdminRoutes(mux)
+	s.registerPublicRoutes(mux)
+	s.registerEvalRoutes(mux)
+
+	if s.cfg.Platform.WebDir != "" {
+		mux.Handle("/", spaHandler(s.cfg.Platform.WebDir))
+	} else {
+		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/" {
+				http.NotFound(w, r)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]string{"service": "kodama-platform"})
+		})
+	}
+	return withCORS(s.cfg.Platform.PublicURL, mux)
+}
+
+func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+func (s *Server) handleReady(w http.ResponseWriter, r *http.Request) {
+	if err := s.cat.Ping(r.Context()); err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "catalog unavailable"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeError(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]string{"error": msg})
+}
+
+func decodeJSON(r *http.Request, v any) error {
+	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 32<<20))
+	return dec.Decode(v)
+}
+
+// withCORS allows the Flutter dev server (flutter run -d chrome uses a random
+// port) and the public origin to call the API with credentials.
+func withCORS(publicURL string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		origin := r.Header.Get("Origin")
+		if origin != "" && (origin == publicURL || strings.HasPrefix(origin, "http://localhost:") || strings.HasPrefix(origin, "http://127.0.0.1:")) {
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Set("Access-Control-Allow-Credentials", "true")
+			w.Header().Set("Vary", "Origin")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+		}
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}

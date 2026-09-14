@@ -1,0 +1,483 @@
+package platform
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/exec"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/aenimalabs/kodama/internal/config"
+	"github.com/aenimalabs/kodama/internal/data/catalog"
+	"golang.org/x/oauth2/google"
+)
+
+// runRequest is what the platform hands a gears job. The job (`gears
+// platform-run`) reads these as environment variables:
+//
+//	GEARS_RUN_ID, GEARS_PACK, GEARS_CASE_IDS (comma), GEARS_MEMOROME (slug),
+//	GEARS_PLATFORM_URL, GEARS_PLATFORM_JOB_TOKEN,
+//	KODAMA_API_URL, KODAMA_EVAL_TOKEN
+//
+// and posts results back to /v1/eval-runs/{id}/results.
+type runRequest struct {
+	RunID        string
+	PackID       string
+	CaseIDs      []string
+	PresenceSlug string
+}
+
+func (s *Server) jobEnv(req runRequest) []string {
+	return []string{
+		"GEARS_RUN_ID=" + req.RunID,
+		"GEARS_PACK=" + req.PackID,
+		"GEARS_CASE_IDS=" + strings.Join(req.CaseIDs, ","),
+		"GEARS_MEMOROME=" + req.PresenceSlug,
+		"GEARS_PLATFORM_URL=" + strings.TrimRight(s.cfg.Platform.PublicURL, "/"),
+		"GEARS_PLATFORM_JOB_TOKEN=" + s.cfg.Platform.JobToken,
+		"KODAMA_API_URL=" + s.cfg.Platform.APIBaseURL,
+		"KODAMA_EVAL_TOKEN=" + s.cfg.Auth.EvalToken,
+	}
+}
+
+// evalRunner starts a gears run somewhere and returns an execution handle.
+type evalRunner interface {
+	Name() string
+	Start(ctx context.Context, env []string) (execution string, err error)
+}
+
+func newEvalRunner(cfg *config.Config) evalRunner {
+	switch cfg.Platform.EvalRunner {
+	case "exec":
+		return &execRunner{command: cfg.Platform.EvalExecCommand}
+	case "cloudrun":
+		return &cloudRunJobRunner{
+			project: cfg.Platform.EvalJobProject,
+			region:  cfg.Platform.EvalJobRegion,
+			job:     cfg.Platform.EvalJobName,
+		}
+	default:
+		return noRunner{}
+	}
+}
+
+// noRunner records runs but never executes them (eval_runner=none).
+type noRunner struct{}
+
+func (noRunner) Name() string { return "none" }
+func (noRunner) Start(context.Context, []string) (string, error) {
+	return "", errors.New("no eval runner configured (platform.eval_runner)")
+}
+
+// execRunner shells out on the platform host — local development against a
+// sibling gears checkout. Output goes to the platform log.
+type execRunner struct{ command string }
+
+func (r *execRunner) Name() string { return "exec" }
+func (r *execRunner) Start(ctx context.Context, env []string) (string, error) {
+	if r.command == "" {
+		return "", errors.New("platform.eval_exec_command is empty")
+	}
+	cmd := exec.Command("/bin/sh", "-c", r.command)
+	cmd.Env = append(os.Environ(), env...)
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	if err := cmd.Start(); err != nil {
+		return "", err
+	}
+	go func() {
+		if err := cmd.Wait(); err != nil {
+			slog.Warn("gears exec runner exited", "err", err)
+		}
+	}()
+	return fmt.Sprintf("pid:%d", cmd.Process.Pid), nil
+}
+
+// cloudRunJobRunner triggers a Cloud Run Job execution with env overrides via
+// the REST API, authenticated with Application Default Credentials (the
+// platform service account on Cloud Run).
+type cloudRunJobRunner struct {
+	project, region, job string
+	client               *http.Client
+}
+
+func (r *cloudRunJobRunner) Name() string { return "cloudrun" }
+
+func (r *cloudRunJobRunner) Start(ctx context.Context, env []string) (string, error) {
+	if r.project == "" || r.region == "" || r.job == "" {
+		return "", errors.New("platform.eval_job_project/region/name must be set for eval_runner=cloudrun")
+	}
+	if r.client == nil {
+		c, err := google.DefaultClient(ctx, "https://www.googleapis.com/auth/cloud-platform")
+		if err != nil {
+			return "", fmt.Errorf("cloud run credentials: %w", err)
+		}
+		r.client = c
+	}
+	type kv struct {
+		Name  string `json:"name"`
+		Value string `json:"value"`
+	}
+	var vars []kv
+	for _, e := range env {
+		k, v, _ := strings.Cut(e, "=")
+		vars = append(vars, kv{Name: k, Value: v})
+	}
+	body, _ := json.Marshal(map[string]any{
+		"overrides": map[string]any{
+			"containerOverrides": []map[string]any{{"env": vars}},
+		},
+	})
+	url := fmt.Sprintf("https://run.googleapis.com/v2/projects/%s/locations/%s/jobs/%s:run", r.project, r.region, r.job)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := r.client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("cloud run jobs.run: %w", err)
+	}
+	defer resp.Body.Close()
+	payload, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode/100 != 2 {
+		return "", fmt.Errorf("cloud run jobs.run: status %d: %s", resp.StatusCode, string(payload))
+	}
+	var op struct {
+		Name     string `json:"name"`
+		Metadata struct {
+			Name string `json:"name"`
+		} `json:"metadata"`
+	}
+	_ = json.Unmarshal(payload, &op)
+	if op.Metadata.Name != "" {
+		return op.Metadata.Name, nil
+	}
+	return op.Name, nil
+}
+
+// ---- API ----------------------------------------------------------------------
+
+// registerEvalRoutes wires eval configuration, run log, results, compare, and
+// the job callbacks.
+//
+//	GET  /v1/admin/packs
+//	POST /v1/admin/presences/{id}/eval-runs         — {pack_id, case_ids, notes}
+//	GET  /v1/admin/presences/{id}/eval-runs
+//	GET  /v1/admin/eval-runs/{id}                   — run + cases
+//	GET  /v1/admin/eval-runs/{id}/cases/{case}      — transcript + grades
+//	GET  /v1/admin/eval-runs/compare?a=&b=
+//	POST /v1/eval-runs/{id}/started                 — job token
+//	POST /v1/eval-runs/{id}/results                 — job token
+//	POST /v1/eval-runs/{id}/error                   — job token
+func (s *Server) registerEvalRoutes(mux *http.ServeMux) {
+	require := s.requireOperator
+
+	mux.HandleFunc("GET /v1/admin/packs", require(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"packs":  s.cfg.Platform.PackList(),
+			"runner": s.runner.Name(),
+		})
+	}))
+
+	mux.HandleFunc("POST /v1/admin/presences/{id}/eval-runs", require(func(w http.ResponseWriter, r *http.Request) {
+		presenceID := r.PathValue("id")
+		var req struct {
+			PackID  string   `json:"pack_id"`
+			CaseIDs []string `json:"case_ids"`
+			Notes   string   `json:"notes"`
+		}
+		if err := decodeJSON(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON")
+			return
+		}
+		if !containsString(s.cfg.Platform.PackList(), req.PackID) {
+			writeError(w, http.StatusBadRequest, "unknown pack_id; see GET /v1/admin/packs")
+			return
+		}
+		p, err := s.cat.GetPresence(r.Context(), presenceID)
+		if errors.Is(err, catalog.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "presence not found")
+			return
+		}
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		run, err := s.cat.CreateEvalRun(r.Context(), presenceID, req.PackID, req.CaseIDs, req.Notes, operatorFrom(r).Email)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		execution, err := s.runner.Start(r.Context(), s.jobEnv(runRequest{
+			RunID: run.ID, PackID: req.PackID, CaseIDs: req.CaseIDs, PresenceSlug: p.Slug,
+		}))
+		if err != nil {
+			_ = s.cat.MarkEvalRunError(r.Context(), run.ID, err.Error())
+			run, _ = s.cat.GetEvalRun(r.Context(), run.ID)
+			writeJSON(w, http.StatusAccepted, run)
+			return
+		}
+		if err := s.cat.MarkEvalRunStarted(r.Context(), run.ID, execution); err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		run, _ = s.cat.GetEvalRun(r.Context(), run.ID)
+		slog.Info("eval run started", "run", run.ID, "pack", req.PackID, "presence", p.Slug, "execution", execution)
+		writeJSON(w, http.StatusAccepted, run)
+	}))
+
+	mux.HandleFunc("GET /v1/admin/presences/{id}/eval-runs", require(func(w http.ResponseWriter, r *http.Request) {
+		runs, err := s.cat.ListEvalRuns(r.Context(), r.PathValue("id"), 200)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if runs == nil {
+			runs = []catalog.EvalRun{}
+		}
+		writeJSON(w, http.StatusOK, runs)
+	}))
+
+	// Registered before /v1/admin/eval-runs/{id} so "compare" is not taken as an id.
+	mux.HandleFunc("GET /v1/admin/eval-runs/compare", require(func(w http.ResponseWriter, r *http.Request) {
+		a, b := r.URL.Query().Get("a"), r.URL.Query().Get("b")
+		if a == "" || b == "" {
+			writeError(w, http.StatusBadRequest, "a and b run ids are required")
+			return
+		}
+		cmp, err := s.compareRuns(r.Context(), a, b)
+		if errors.Is(err, catalog.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "run not found")
+			return
+		}
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, cmp)
+	}))
+
+	mux.HandleFunc("GET /v1/admin/eval-runs/{id}", require(func(w http.ResponseWriter, r *http.Request) {
+		run, err := s.cat.GetEvalRun(r.Context(), r.PathValue("id"))
+		if errors.Is(err, catalog.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "run not found")
+			return
+		}
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		cases, err := s.cat.ListEvalRunCases(r.Context(), run.ID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if cases == nil {
+			cases = []catalog.EvalRunCase{}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"run": run, "cases": cases})
+	}))
+
+	mux.HandleFunc("GET /v1/admin/eval-runs/{id}/cases/{case}", require(func(w http.ResponseWriter, r *http.Request) {
+		c, err := s.cat.GetEvalRunCase(r.Context(), r.PathValue("id"), r.PathValue("case"))
+		if errors.Is(err, catalog.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "case not found")
+			return
+		}
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, c)
+	}))
+
+	// ---- Job callbacks --------------------------------------------------------
+
+	mux.HandleFunc("POST /v1/eval-runs/{id}/started", s.requireJobToken(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Execution string `json:"execution"`
+		}
+		_ = decodeJSON(r, &req)
+		run, err := s.cat.GetEvalRun(r.Context(), r.PathValue("id"))
+		if err != nil {
+			writeError(w, http.StatusNotFound, "run not found")
+			return
+		}
+		exec := run.JobExecution
+		if req.Execution != "" {
+			exec = req.Execution
+		}
+		if err := s.cat.MarkEvalRunStarted(r.Context(), run.ID, exec); err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+
+	mux.HandleFunc("POST /v1/eval-runs/{id}/results", s.requireJobToken(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			PackVersion string                `json:"pack_version"`
+			Cases       []catalog.EvalRunCase `json:"cases"`
+		}
+		if err := decodeJSON(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+			return
+		}
+		err := s.cat.FinishEvalRun(r.Context(), r.PathValue("id"), req.PackVersion, req.Cases)
+		if errors.Is(err, catalog.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "run not found")
+			return
+		}
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		slog.Info("eval run finished", "run", r.PathValue("id"), "cases", len(req.Cases))
+		w.WriteHeader(http.StatusNoContent)
+	}))
+
+	mux.HandleFunc("POST /v1/eval-runs/{id}/error", s.requireJobToken(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Error string `json:"error"`
+		}
+		_ = decodeJSON(r, &req)
+		if req.Error == "" {
+			req.Error = "job failed"
+		}
+		err := s.cat.MarkEvalRunError(r.Context(), r.PathValue("id"), req.Error)
+		if errors.Is(err, catalog.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "run not found")
+			return
+		}
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+}
+
+// ---- Compare ------------------------------------------------------------------
+
+// caseDiff is one case_id across two runs.
+type caseDiff struct {
+	CaseID   string   `json:"case_id"`
+	InA      bool     `json:"in_a"`
+	InB      bool     `json:"in_b"`
+	PassedA  *bool    `json:"passed_a,omitempty"`
+	PassedB  *bool    `json:"passed_b,omitempty"`
+	FailedA  []string `json:"failed_a"`
+	FailedB  []string `json:"failed_b"`
+	Change   string   `json:"change"` // fixed | regressed | same | only_a | only_b
+	NewFails []string `json:"new_failures"`
+	Resolved []string `json:"resolved_failures"`
+}
+
+type runComparison struct {
+	A       catalog.EvalRun `json:"a"`
+	B       catalog.EvalRun `json:"b"`
+	Cases   []caseDiff      `json:"cases"`
+	Summary struct {
+		Fixed     int `json:"fixed"`
+		Regressed int `json:"regressed"`
+		Same      int `json:"same"`
+		OnlyA     int `json:"only_a"`
+		OnlyB     int `json:"only_b"`
+	} `json:"summary"`
+}
+
+func (s *Server) compareRuns(ctx context.Context, aID, bID string) (runComparison, error) {
+	var out runComparison
+	a, err := s.cat.GetEvalRun(ctx, aID)
+	if err != nil {
+		return out, err
+	}
+	b, err := s.cat.GetEvalRun(ctx, bID)
+	if err != nil {
+		return out, err
+	}
+	out.A, out.B = a, b
+	casesA, err := s.cat.ListEvalRunCases(ctx, aID)
+	if err != nil {
+		return out, err
+	}
+	casesB, err := s.cat.ListEvalRunCases(ctx, bID)
+	if err != nil {
+		return out, err
+	}
+	byID := map[string]*caseDiff{}
+	for _, c := range casesA {
+		passed := c.Passed
+		byID[c.CaseID] = &caseDiff{CaseID: c.CaseID, InA: true, PassedA: &passed, FailedA: c.FailedChecks, FailedB: []string{}}
+	}
+	for _, c := range casesB {
+		passed := c.Passed
+		d, ok := byID[c.CaseID]
+		if !ok {
+			d = &caseDiff{CaseID: c.CaseID, FailedA: []string{}}
+			byID[c.CaseID] = d
+		}
+		d.InB = true
+		d.PassedB = &passed
+		d.FailedB = c.FailedChecks
+	}
+	for _, d := range byID {
+		d.NewFails = difference(d.FailedB, d.FailedA)
+		d.Resolved = difference(d.FailedA, d.FailedB)
+		switch {
+		case d.InA && !d.InB:
+			d.Change = "only_a"
+			out.Summary.OnlyA++
+		case d.InB && !d.InA:
+			d.Change = "only_b"
+			out.Summary.OnlyB++
+		case !*d.PassedA && *d.PassedB:
+			d.Change = "fixed"
+			out.Summary.Fixed++
+		case *d.PassedA && !*d.PassedB:
+			d.Change = "regressed"
+			out.Summary.Regressed++
+		default:
+			d.Change = "same"
+			out.Summary.Same++
+		}
+		out.Cases = append(out.Cases, *d)
+	}
+	sort.Slice(out.Cases, func(i, j int) bool { return out.Cases[i].CaseID < out.Cases[j].CaseID })
+	if out.Cases == nil {
+		out.Cases = []caseDiff{}
+	}
+	return out, nil
+}
+
+func difference(a, b []string) []string {
+	out := []string{}
+	seen := map[string]bool{}
+	for _, x := range b {
+		seen[x] = true
+	}
+	for _, x := range a {
+		if !seen[x] {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+func containsString(list []string, v string) bool {
+	for _, x := range list {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
+
+// unused guard so the time import stays meaningful if TTLs move here later.
+var _ = time.Second

@@ -2,13 +2,14 @@
 
 > **Status:** Active
 > **Owner:** Anton Chernov
-> **Last updated:** 2026-09-10
-> **Version:** 1.2
+> **Last updated:** 2026-09-14
+> **Version:** 1.3
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 1.3     | 2026-09-14 | Anton  | Apps and services: donor app, listener app, platform desk, `kodama-api`, `kodama-platform`. Presence rewritten around the Postgres catalog and status lifecycle. aenima labs is company/brand only; "Labs" as a service name deprecated. |
 | 1.2     | 2026-09-10 | Anton  | Two compiled subjects: donor compiled vs Kodama compiled (`compiled/kodama/`). No per-listener profile or listener uploads. [`14-memorome.md`](14-memorome.md) §1a. |
 | 1.1     | 2026-09-09 | Anton  | Associations, cues, importance vs relevance, revision, superseded, void, negative knowledge. [`14-memorome.md`](14-memorome.md). |
 | 1.0     | 2026-09-09 | Anton  | Canonical vocabulary: memorome (paper-faithful), presence, raw/compiled strata, world knowledge, dark matter of memory. Replaces the "wiki" family. |
@@ -21,11 +22,11 @@ This is the canonical glossary for Kodama and gears. Each entry is one sentence 
 
 ### aenima labs
 
-The company (stylised lowercase per Drive `02 - Naming/project-names.md`). Also names the admin app, `labs.db`, and `packages/aenima_brand`.
+The company and the brand (stylised lowercase per Drive `02 - Naming/project-names.md`). Owns the public site `aenimalabs.com` and the shared visual identity in `packages/aenima_brand`. It names no running service: the operator surface is the **Kodama platform**, not a Labs app.
 
-- **Not:** a product a listener talks to; that is Kodama.
-- **Identifiers:** `packages/aenima_brand`, admin `labs.db`.
-- **Deprecated:** Anima, Ænima/AENIMA casing, Codename The Ark (workspace/codename history only).
+- **Not:** a product a listener talks to; not a hostname the platform runs on; not a database.
+- **Identifiers:** `packages/aenima_brand`, `aenimalabs.com`, operator sign-in domain `@aenimalabs.com`.
+- **Deprecated:** Anima, Ænima/AENIMA casing, Codename The Ark (workspace/codename history only); "Labs", "Aenima Labs app", `labs.db` as the name of the operator desk, its service, or its catalog.
 
 ### Kodama
 
@@ -37,11 +38,55 @@ The product and the companion's spoken name. Also the repo, the `cmd/kodama` bin
 
 ### gears
 
-The eval runner for model–harness pairs. Packs, cases, trials, and the Kodama HTTP subject live here; Kodama itself only exposes `kind=eval` trial APIs.
+The eval runner for model–harness pairs. Packs, cases, trials, and the Kodama HTTP subject live here; Kodama itself only exposes `kind=eval` trial APIs. The **platform desk** orchestrates hosted runs (Cloud Run Job `gears-run`) and stores their results in the catalog; the runner stays the gears package.
 
-- **Not:** the product a donor or listener uses.
-- **Identifiers:** sibling `gears` repo, `uv run gears`.
+- **Not:** the product a donor or listener uses; not the platform (which only starts runs and shows results).
+- **Identifiers:** sibling `gears` repo, `uv run gears`, Cloud Run Job `gears-run`, catalog tables `eval_runs` / `eval_run_cases`.
 - **Deprecated:** none.
+
+---
+
+## Apps and services
+
+### donor app
+
+The Flutter family app a donor uses to create their presence, run onboarding over voice, fill the L1 self-portrait, and review their memorome. Ships as iOS (TestFlight), macOS, and web (`donor.kodama.house`).
+
+- **Not:** the platform desk; not the listener app.
+- **Identifiers:** `apps/donor`, `inv donor.run`, `donor.kodama.house`, role `donor`.
+- **Deprecated:** none.
+
+### listener app
+
+The Flutter family app a listener uses to hold a voice conversation with a presence. Ships as iOS and macOS; no web target yet.
+
+- **Not:** a second donor-style profile; not the platform desk.
+- **Identifiers:** `apps/listener`, `inv listener.run`, role `listener`.
+- **Deprecated:** none.
+
+### platform desk
+
+The operator Flutter app: presence catalog, status and notes, donor/listener invite codes (QR), NFC pad binding, and gears eval runs with a per-presence run log and two-run comparison. Hosted as Flutter web by `kodama-platform`; the iOS build is the only surface that can write NTAG215 pads.
+
+- **Not:** a family product; not something a donor or listener ever sees; not `kodama-api`.
+- **Identifiers:** `apps/admin` (path kept), `inv admin.run`, `platform.kodama.house`.
+- **Deprecated:** admin app, Labs desk, Aenima Labs app.
+
+### kodama-api
+
+The product Cloud Run service (`cmd/kodama`): session REST, LiveKit agent worker, pipeline worker, memorome HTTP, embedded NATS, and the `kind=eval` trial APIs gears calls. Reads the presence catalog from Postgres; keeps sessions, turns, onboarding, and the memorome index in SQLite replicated by Litestream.
+
+- **Not:** the operator surface; not where OAuth lives.
+- **Identifiers:** Cloud Run `kodama-api-dev` / `kodama-api-prod`, `api.kodama.house`, `cmd/kodama`.
+- **Deprecated:** "the backend" when the platform is meant.
+
+### kodama-platform
+
+The operator Cloud Run service (`cmd/platform`): serves the platform desk web build, the platform API (`/v1/admin/*`, `/v1/eval-runs/*`), and Google OAuth sign-in. Operators auto-register on first sign-in from `@kodama.house` or `@aenimalabs.com`; every other account is rejected. Owns the Postgres catalog.
+
+- **Not:** `kodama-api`; not hosted on `aenimalabs.com`.
+- **Identifiers:** Cloud Run `kodama-platform-dev` / `kodama-platform-prod`, `platform.kodama.house`, `cmd/platform`, `internal/app/platform`, `internal/data/catalog`.
+- **Deprecated:** kodama-labs, Labs API.
 
 ---
 
@@ -262,11 +307,13 @@ A per-turn YAML snapshot assembled from cheap reads (brief, onboarding control, 
 
 ### presence
 
-The runtime entity a listener meets: exactly one memorome + identity (`slug`, `kind=real|eval`, display name, NFC keys, tokens, model settings) + the Kodama harness reading it. Presence is the actor; memorome is the data.
+The runtime entity a listener meets: one catalog row + exactly one memorome + the Kodama harness reading it. Presence is the actor; memorome is the data. The row lives in the **platform catalog** (Postgres `presences`: `slug`, `display_name`, `kind=real|eval`, `status`, `notes`, `settings`) with its invites and NFC keys alongside; the memorome lives on disk under `{slug}/` with its SQLite index. Creating a presence — from the donor app or the platform desk — scaffolds an empty memorome.
 
-- **Not:** the Flutter `PresenceVisual` animation (keep that name out of prose); not the memorome; not the donor-the-person.
-- **Identifiers:** `presences` table, `PresenceStore`, `/v1/presences`, `kind=real|eval`.
-- **Deprecated:** donor wiki (when used for the whole runtime entity), profile (ambiguous).
+**Status lifecycle:** `provisioning` (registered, no donor yet) → `active` (invite consumed or activated by an operator) → later `paused` / `retired`. `kind=eval` presences are clones made by gears trials from a memorome fixture and purged when the trial ends; they never appear in family app lists.
+
+- **Not:** the Flutter `PresenceVisual` animation (keep that name out of prose); not the memorome; not the donor-the-person; not an operator account.
+- **Identifiers:** Postgres `presences`, `PresenceStore`, `/v1/presences` (kodama-api), `/v1/admin/presences` (platform), `kind=real|eval`, `status`.
+- **Deprecated:** donor wiki (when used for the whole runtime entity), profile (ambiguous), SQLite `presences` as the source of truth.
 
 ### persona
 
@@ -359,6 +406,8 @@ A named on-disk memorome (today: Elias) cloned into a `kind=eval` presence for a
 | Fast Talker | fast path | none | [`12-cognition.md`](12-cognition.md) |
 | recipient / service interactant | listener | none | this glossary |
 | Anima / The Ark | aenima labs / Kodama | Drive folder title "Codename The Ark" (historical) | Drive `02 - Naming/project-names.md` |
+| Labs / Aenima Labs app / admin app / kodama-labs | platform desk / `kodama-platform` | `apps/admin` path, `inv admin.*` task names | this glossary |
+| `labs.db` / per-presence SQLite files | Postgres catalog (`internal/data/catalog`) | `data.Plane` / `OpenPlane` scaffolding, unused | this glossary |
 | `Isolation.source_presence` | `Isolation.memorome` | none | gears |
 | `refs:` | `links:` | none after SCHEMA.md this version; old pages may still have `refs` until ingest rewrites them | [`14-memorome.md`](14-memorome.md) |
 

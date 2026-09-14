@@ -1,0 +1,318 @@
+package platform
+
+import (
+	"errors"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"github.com/aenimalabs/kodama/internal/data/catalog"
+	"github.com/aenimalabs/kodama/internal/memorome/scaffold"
+)
+
+const inviteTTL = 7 * 24 * time.Hour
+
+func isValidSlug(slug string) bool {
+	if len(slug) == 0 || len(slug) > 100 {
+		return false
+	}
+	for _, ch := range slug {
+		if !((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+			(ch >= '0' && ch <= '9') || ch == '-' || ch == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+// registerAdminRoutes wires the operator-only catalog API.
+//
+//	GET    /v1/admin/presences                  — real presences with status/notes
+//	POST   /v1/admin/presences                  — register {slug, display_name, notes}
+//	GET    /v1/admin/presences/{id}             — presence + invites + keys + recent runs
+//	PATCH  /v1/admin/presences/{id}             — {display_name?, status?, notes?}
+//	POST   /v1/admin/presences/{id}/activate
+//	DELETE /v1/admin/presences/{id}
+//	GET    /v1/admin/presences/{id}/invites
+//	POST   /v1/admin/presences/{id}/invites     — {role}
+//	GET    /v1/admin/presences/{id}/keys
+//	POST   /v1/admin/presences/{id}/keys        — {uid, public_id, label}
+//	POST   /v1/admin/keys/{id}/revoke
+//	PATCH  /v1/admin/keys/{id}                  — {label}
+//	GET    /v1/admin/operators
+func (s *Server) registerAdminRoutes(mux *http.ServeMux) {
+	require := s.requireOperator
+
+	mux.HandleFunc("GET /v1/admin/presences", require(func(w http.ResponseWriter, r *http.Request) {
+		kind := r.URL.Query().Get("kind")
+		if kind == "" {
+			kind = catalog.KindReal
+		}
+		if kind == "all" {
+			kind = ""
+		}
+		list, err := s.cat.ListPresences(r.Context(), kind)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if list == nil {
+			list = []catalog.Presence{}
+		}
+		writeJSON(w, http.StatusOK, list)
+	}))
+
+	mux.HandleFunc("POST /v1/admin/presences", require(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Slug        string `json:"slug"`
+			DisplayName string `json:"display_name"`
+			Notes       string `json:"notes"`
+		}
+		if err := decodeJSON(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON")
+			return
+		}
+		if !isValidSlug(req.Slug) || req.DisplayName == "" {
+			writeError(w, http.StatusBadRequest, "slug and display_name are required")
+			return
+		}
+		p := catalog.Presence{Slug: req.Slug, DisplayName: req.DisplayName, Notes: req.Notes}
+		if err := s.cat.InsertPresence(r.Context(), p); err != nil {
+			if catalog.IsUniqueViolation(err) {
+				writeError(w, http.StatusConflict, "slug already exists")
+				return
+			}
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		created, err := s.cat.GetPresenceBySlug(r.Context(), req.Slug)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if err := scaffold.Memorome(s.memoromeRoot, req.Slug, req.DisplayName); err != nil {
+			slog.Warn("scaffold memorome failed", "slug", req.Slug, "root", s.memoromeRoot, "err", err)
+		}
+		slog.Info("presence registered", "slug", req.Slug, "by", operatorFrom(r).Email)
+		writeJSON(w, http.StatusCreated, created)
+	}))
+
+	mux.HandleFunc("GET /v1/admin/presences/{id}", require(func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		p, err := s.cat.GetPresence(r.Context(), id)
+		if errors.Is(err, catalog.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "presence not found")
+			return
+		}
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		invites, _ := s.cat.ListInvites(r.Context(), id)
+		keys, _ := s.cat.ListNFCKeys(r.Context(), id)
+		runs, _ := s.cat.ListEvalRuns(r.Context(), id, 20)
+		if invites == nil {
+			invites = []catalog.Invite{}
+		}
+		if keys == nil {
+			keys = []catalog.NFCKey{}
+		}
+		if runs == nil {
+			runs = []catalog.EvalRun{}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"presence": p, "invites": invites, "keys": keys, "eval_runs": runs,
+		})
+	}))
+
+	mux.HandleFunc("PATCH /v1/admin/presences/{id}", require(func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		var req struct {
+			DisplayName *string `json:"display_name"`
+			Status      *string `json:"status"`
+			Notes       *string `json:"notes"`
+		}
+		if err := decodeJSON(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON")
+			return
+		}
+		apply := func(err error) bool {
+			if errors.Is(err, catalog.ErrNotFound) {
+				writeError(w, http.StatusNotFound, "presence not found")
+				return false
+			}
+			if err != nil {
+				writeError(w, http.StatusBadRequest, err.Error())
+				return false
+			}
+			return true
+		}
+		if req.DisplayName != nil {
+			if *req.DisplayName == "" {
+				writeError(w, http.StatusBadRequest, "display_name cannot be empty")
+				return
+			}
+			if !apply(s.cat.SetPresenceDisplayName(r.Context(), id, *req.DisplayName)) {
+				return
+			}
+		}
+		if req.Status != nil && !apply(s.cat.SetPresenceStatus(r.Context(), id, *req.Status)) {
+			return
+		}
+		if req.Notes != nil && !apply(s.cat.SetPresenceNotes(r.Context(), id, *req.Notes)) {
+			return
+		}
+		p, err := s.cat.GetPresence(r.Context(), id)
+		if !apply(err) {
+			return
+		}
+		writeJSON(w, http.StatusOK, p)
+	}))
+
+	mux.HandleFunc("POST /v1/admin/presences/{id}/activate", require(func(w http.ResponseWriter, r *http.Request) {
+		err := s.cat.SetPresenceStatus(r.Context(), r.PathValue("id"), catalog.StatusActive)
+		if errors.Is(err, catalog.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "presence not found")
+			return
+		}
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+
+	mux.HandleFunc("DELETE /v1/admin/presences/{id}", require(func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		p, err := s.cat.GetPresence(r.Context(), id)
+		if errors.Is(err, catalog.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "presence not found")
+			return
+		}
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		// Sessions live in kodama-api's SQLite; the desk only removes catalog
+		// rows for presences that never went live.
+		if p.Status == catalog.StatusActive {
+			writeError(w, http.StatusConflict, "retire the presence before deleting it")
+			return
+		}
+		if err := s.cat.DeletePresence(r.Context(), id); err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		slog.Info("presence deleted", "slug", p.Slug, "by", operatorFrom(r).Email)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+
+	mux.HandleFunc("GET /v1/admin/presences/{id}/invites", require(func(w http.ResponseWriter, r *http.Request) {
+		list, err := s.cat.ListInvites(r.Context(), r.PathValue("id"))
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if list == nil {
+			list = []catalog.Invite{}
+		}
+		writeJSON(w, http.StatusOK, list)
+	}))
+
+	mux.HandleFunc("POST /v1/admin/presences/{id}/invites", require(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Role string `json:"role"`
+		}
+		_ = decodeJSON(r, &req)
+		id := r.PathValue("id")
+		if _, err := s.cat.GetPresence(r.Context(), id); err != nil {
+			writeError(w, http.StatusNotFound, "presence not found")
+			return
+		}
+		inv, err := s.cat.CreateInvite(r.Context(), id, req.Role, operatorFrom(r).Email, inviteTTL)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusCreated, inv)
+	}))
+
+	mux.HandleFunc("GET /v1/admin/presences/{id}/keys", require(func(w http.ResponseWriter, r *http.Request) {
+		keys, err := s.cat.ListNFCKeys(r.Context(), r.PathValue("id"))
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if keys == nil {
+			keys = []catalog.NFCKey{}
+		}
+		writeJSON(w, http.StatusOK, keys)
+	}))
+
+	mux.HandleFunc("POST /v1/admin/presences/{id}/keys", require(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			UID      string `json:"uid"`
+			PublicID string `json:"public_id"`
+			Label    string `json:"label"`
+		}
+		if err := decodeJSON(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON")
+			return
+		}
+		key, err := s.cat.InsertNFCKey(r.Context(), req.UID, req.PublicID, r.PathValue("id"), req.Label)
+		if err != nil {
+			if catalog.IsUniqueViolation(err) {
+				writeError(w, http.StatusConflict, "pad already bound")
+				return
+			}
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusCreated, key)
+	}))
+
+	mux.HandleFunc("POST /v1/admin/keys/{id}/revoke", require(func(w http.ResponseWriter, r *http.Request) {
+		err := s.cat.RevokeNFCKey(r.Context(), r.PathValue("id"))
+		if errors.Is(err, catalog.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "key not found or already revoked")
+			return
+		}
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+
+	mux.HandleFunc("PATCH /v1/admin/keys/{id}", require(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Label string `json:"label"`
+		}
+		if err := decodeJSON(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON")
+			return
+		}
+		err := s.cat.RelabelNFCKey(r.Context(), r.PathValue("id"), req.Label)
+		if errors.Is(err, catalog.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "key not found")
+			return
+		}
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+
+	mux.HandleFunc("GET /v1/admin/operators", require(func(w http.ResponseWriter, r *http.Request) {
+		ops, err := s.cat.ListOperators(r.Context())
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if ops == nil {
+			ops = []catalog.Operator{}
+		}
+		writeJSON(w, http.StatusOK, ops)
+	}))
+}

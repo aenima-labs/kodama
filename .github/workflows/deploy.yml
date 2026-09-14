@@ -129,6 +129,97 @@ jobs:
             .
           echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
 
+  # ---- Build & push kodama-platform image ----------------------------------
+  build-platform:
+    name: Build & push platform image
+    needs: terraform
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    permissions:
+      contents: read
+      id-token: write
+
+    outputs:
+      image: ${{ steps.build.outputs.image }}
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Authenticate to GCP via Workload Identity Federation
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Configure Docker for Artifact Registry
+        run: gcloud auth configure-docker ${{ env.REGION }}-docker.pkg.dev --quiet
+
+      - name: Build and push platform image (Flutter web + Go)
+        id: build
+        env:
+          IMAGE: ${{ env.REGISTRY }}/platform:${{ github.sha }}
+        run: |
+          docker buildx build \
+            --file backend/Dockerfile.platform \
+            --tag "$IMAGE" \
+            --tag "${{ env.REGISTRY }}/platform:latest" \
+            --push \
+            .
+          echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
+
+  # ---- Build & push gears-run job image ------------------------------------
+  # The gears repo is a sibling checkout (chernov-consulting/gears); the job
+  # image is built from its Dockerfile so eval packs and the runner ship
+  # together. GEARS_REF pins the commit.
+  build-gears-run:
+    name: Build & push gears-run image
+    needs: terraform
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    permissions:
+      contents: read
+      id-token: write
+
+    outputs:
+      image: ${{ steps.build.outputs.image }}
+
+    steps:
+      - name: Check out gears
+        uses: actions/checkout@v5
+        with:
+          repository: chernov-consulting/gears
+          ref: ${{ vars.GEARS_REF || 'main' }}
+          token: ${{ secrets.GEARS_REPO_TOKEN || github.token }}
+
+      - name: Authenticate to GCP via Workload Identity Federation
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Configure Docker for Artifact Registry
+        run: gcloud auth configure-docker ${{ env.REGION }}-docker.pkg.dev --quiet
+
+      - name: Build and push gears-run image
+        id: build
+        env:
+          IMAGE: ${{ env.REGISTRY }}/gears-run:${{ github.sha }}
+        run: |
+          docker buildx build \
+            --tag "$IMAGE" \
+            --tag "${{ env.REGISTRY }}/gears-run:latest" \
+            --push \
+            .
+          echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
+
   # ---- Deploy to dev --------------------------------------------------------
   deploy-dev:
     name: Deploy to dev
@@ -163,6 +254,8 @@ jobs:
             KODAMA_LIVEKIT__API_SECRET=kodama-livekit-secret:latest
             KODAMA_AUTH__DONOR_TOKEN=kodama-donor-token-dev:latest
             KODAMA_AUTH__LISTENER_TOKEN=kodama-listener-token:latest
+            KODAMA_AUTH__EVAL_TOKEN=kodama-eval-token-dev:latest
+            KODAMA_DATABASE__URL=kodama-catalog-url-dev:latest
 
       - name: Dump container logs on deploy failure
         # deploy-cloudrun's own error only says "failed the configured
@@ -202,6 +295,61 @@ jobs:
             exit 1
           fi
           echo "Health check passed."
+
+  # ---- Deploy kodama-platform + gears-run to dev ----------------------------
+  deploy-platform-dev:
+    name: Deploy platform to dev
+    needs: [build-platform, build-gears-run]
+    runs-on: ubuntu-latest
+    environment: dev
+    timeout-minutes: 15
+
+    permissions:
+      contents: read
+      id-token: write
+
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'dev')
+
+    steps:
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Deploy platform image to Cloud Run (dev)
+        # Terraform owns env/secrets/volumes; this only moves the image.
+        uses: google-github-actions/deploy-cloudrun@v2
+        with:
+          service: ${{ env.SERVICE_NAME }}-platform-dev
+          region: ${{ env.REGION }}
+          image: ${{ needs.build-platform.outputs.image }}
+
+      - name: Update gears-run job image (dev)
+        run: |
+          gcloud run jobs update gears-run-dev \
+            --region=${{ env.REGION }} \
+            --image=${{ needs.build-gears-run.outputs.image }} \
+            --project=${{ env.PROJECT_ID }}
+
+      - name: Smoke test platform dev
+        run: |
+          URL=$(gcloud run services describe ${{ env.SERVICE_NAME }}-platform-dev \
+            --region=${{ env.REGION }} \
+            --format='value(status.url)')
+          echo "Platform at $URL"
+          STATUS=$(curl -sf "$URL/ready" | jq -r '.status' 2>/dev/null || echo "error")
+          if [ "$STATUS" != "ok" ]; then
+            echo "Readiness (catalog) check failed: $STATUS"
+            exit 1
+          fi
+          CODE=$(curl -s -o /dev/null -w '%{http_code}' "$URL/v1/admin/presences")
+          if [ "$CODE" != "401" ]; then
+            echo "Expected 401 for anonymous admin call, got $CODE"
+            exit 1
+          fi
+          echo "Platform healthy; admin API gated."
 
   # ---- Donor Flutter web static site ---------------------------------------
   donor-web-dev:
@@ -357,3 +505,5 @@ jobs:
             KODAMA_LIVEKIT__API_SECRET=kodama-livekit-secret:latest
             KODAMA_AUTH__DONOR_TOKEN=kodama-donor-token-prod:latest
             KODAMA_AUTH__LISTENER_TOKEN=kodama-listener-token:latest
+            KODAMA_AUTH__EVAL_TOKEN=kodama-eval-token-prod:latest
+            KODAMA_DATABASE__URL=kodama-catalog-url-prod:latest

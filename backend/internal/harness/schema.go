@@ -10,7 +10,7 @@ var schemaDefaultFS string
 
 // DefaultSchemaMD returns the default SCHEMA.md content for a donor,
 // with the donor's name filled in. Used (a) to scaffold a brand-new
-// presence's memorome (see api.scaffoldMemorome) and (b) as the memorizer's
+// presence's memorome (see scaffold.Memorome) and (b) as the memorizer's
 // fallback system prompt when a presence has no SCHEMA.md yet (see
 // pipeline.memorizerIngest). See prompts/schema_default.md for the full
 // convention, adapted from the Karpathy LLM-wiki pattern:
