@@ -105,6 +105,7 @@ func (m *sessionManager) operatorID(r *http.Request) string {
 type googleOAuth struct {
 	cfg            *oauth2.Config
 	allowedDomains []string
+	allowedEmails  []string
 	allowAny       bool
 	// userinfo is overridable in tests.
 	userinfo func(ctx context.Context, tok *oauth2.Token) (googleUser, error)
@@ -121,6 +122,7 @@ type googleUser struct {
 func newGoogleOAuth(p config.PlatformConfig) *googleOAuth {
 	g := &googleOAuth{
 		allowedDomains: p.AllowedDomainList(),
+		allowedEmails:  p.AllowedEmailList(),
 		allowAny:       p.DevAllowAny,
 	}
 	if p.OAuthClientID != "" {
@@ -156,9 +158,12 @@ func fetchGoogleUserinfo(ctx context.Context, tok *oauth2.Token) (googleUser, er
 	return u, nil
 }
 
-// allowed applies the auto-registration rule: verified email whose domain is
-// in the allowlist. The Workspace `hd` claim is accepted as an equivalent
-// signal so a Workspace user with an alias still passes.
+// allowed applies the auto-registration rule: a verified Google primary whose
+// email is listed, or whose domain (or Workspace `hd`) is on the domain
+// allowlist. `hd` covers Workspace directory aliases after a successful
+// primary login; Gmail send-as aliases never reach this check — Google
+// rejects them at account lookup — so those operators must be listed by
+// primary email.
 func (g *googleOAuth) allowed(u googleUser) bool {
 	if !u.EmailVerified {
 		return false
@@ -167,6 +172,11 @@ func (g *googleOAuth) allowed(u googleUser) bool {
 		return true
 	}
 	email := strings.ToLower(u.Email)
+	for _, e := range g.allowedEmails {
+		if email == e {
+			return true
+		}
+	}
 	at := strings.LastIndex(email, "@")
 	if at < 0 {
 		return false
@@ -268,7 +278,8 @@ func (s *Server) signIn(ctx context.Context, u googleUser) (catalog.Operator, in
 	if !s.oauth.allowed(u) {
 		slog.Warn("platform sign-in refused", "email", u.Email, "hd", u.HD, "verified", u.EmailVerified)
 		return catalog.Operator{}, http.StatusForbidden,
-			"this Google account is not on an allowed domain (" + strings.Join(s.oauth.allowedDomains, ", ") + ")"
+			"this Google account is not on an allowed domain (" + strings.Join(s.oauth.allowedDomains, ", ") +
+				") or allowed email list"
 	}
 	op, err := s.cat.UpsertOperator(ctx, u.Email, u.Name, u.Picture)
 	if err != nil {

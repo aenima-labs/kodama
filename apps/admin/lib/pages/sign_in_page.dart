@@ -31,7 +31,8 @@ class SignInPage extends StatelessWidget {
                 Text('Kodama platform', style: text.headlineMedium),
                 const SizedBox(height: 8),
                 Text(
-                  'Operator desk. Sign in with a @kodama.house or @aenimalabs.com Google account.',
+                  'Operator desk. Sign in with your Google primary account — '
+                  'send-as aliases (@kodama.house, @aenimalabs.com) are not Google logins.',
                   style: text.bodyMedium,
                 ),
                 if (message != null) ...[

@@ -241,3 +241,17 @@ func TestMemoromeRoot_DeprecatedWikiRoot(t *testing.T) {
 		t.Errorf("MemoromeRoot() = %q, want /legacy/wikis", got)
 	}
 }
+
+func TestPlatformAllowlists(t *testing.T) {
+	t.Parallel()
+	p := config.PlatformConfig{
+		AllowedDomains: "kodama.house, AenimaLabs.com, ",
+		AllowedEmails:  "Anton@Chernov.io, other@example.com",
+	}
+	if got := p.AllowedDomainList(); len(got) != 2 || got[0] != "kodama.house" || got[1] != "aenimalabs.com" {
+		t.Fatalf("AllowedDomainList = %v", got)
+	}
+	if got := p.AllowedEmailList(); len(got) != 2 || got[0] != "anton@chernov.io" || got[1] != "other@example.com" {
+		t.Fatalf("AllowedEmailList = %v", got)
+	}
+}

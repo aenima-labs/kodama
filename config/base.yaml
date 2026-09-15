@@ -34,6 +34,7 @@ platform:
   api_base_url: http://localhost:8080
   web_dir: ""                       # path to `flutter build web` output; empty = API only
   allowed_domains: "kodama.house,aenimalabs.com"
+  allowed_emails: "anton@chernov.io"   # Google primaries; send-as aliases cannot sign in
   oauth_client_id: ""
   oauth_client_secret: ""
   session_secret: ""

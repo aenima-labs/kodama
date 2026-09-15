@@ -16,7 +16,10 @@ import (
 )
 
 func TestAllowlist(t *testing.T) {
-	g := newGoogleOAuth(config.PlatformConfig{AllowedDomains: "kodama.house, aenimalabs.com"})
+	g := newGoogleOAuth(config.PlatformConfig{
+		AllowedDomains: "kodama.house, aenimalabs.com",
+		AllowedEmails:  "anton@chernov.io",
+	})
 	cases := []struct {
 		u    googleUser
 		want bool
@@ -27,6 +30,10 @@ func TestAllowlist(t *testing.T) {
 		{googleUser{Email: "anton@kodama.house", EmailVerified: false}, false},
 		{googleUser{Email: "alias@other.org", EmailVerified: true, HD: "kodama.house"}, true},
 		{googleUser{Email: "evil@kodama.house.attacker.com", EmailVerified: true}, false},
+		{googleUser{Email: "anton@chernov.io", EmailVerified: true}, true},
+		{googleUser{Email: "Anton@Chernov.io", EmailVerified: true}, true},
+		{googleUser{Email: "anton@chernov.io", EmailVerified: false}, false},
+		{googleUser{Email: "other@chernov.io", EmailVerified: true}, false},
 	}
 	for _, c := range cases {
 		if got := g.allowed(c.u); got != c.want {
