@@ -1,3 +1,5 @@
+//go:build sqlite_fts5
+
 package pipeline
 
 import (
@@ -6,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
 )
 
@@ -101,5 +104,60 @@ func TestReleaseSessionClaim_AllowsReclaim(t *testing.T) {
 	claimed, err := claimSessionForMemorizer(ctx, db, "retry")
 	if err != nil || !claimed {
 		t.Errorf("claim after release = (%v, %v), want (true, nil)", claimed, err)
+	}
+}
+
+func TestMemorizerIngest_MissingSlugReleasesClaim(t *testing.T) {
+	db := newTestDB(t)
+	ctx := context.Background()
+	const sessionID = "no-slug"
+	const presenceID = "11111111-1111-1111-1111-111111111111"
+	const donorID = "00000000-0000-0000-0000-000000000001"
+
+	if _, err := db.Exec(ctx, `INSERT INTO users (id, display_name) VALUES (?, 'system') ON CONFLICT (id) DO NOTHING`, donorID); err != nil {
+		t.Fatalf("seed user: %v", err)
+	}
+	if _, err := db.Exec(ctx, `INSERT INTO donors (id, user_id) VALUES (?, ?) ON CONFLICT (id) DO NOTHING`, donorID, donorID); err != nil {
+		t.Fatalf("seed donor: %v", err)
+	}
+	if _, err := db.Exec(ctx, `INSERT INTO presences (id, donor_id, display_name, slug) VALUES (?, ?, 'Test Donor', '')`, presenceID, donorID); err != nil {
+		t.Fatalf("seed presence: %v", err)
+	}
+	if _, err := db.Exec(ctx, `INSERT INTO sessions (id, presence_id) VALUES (?, ?)`, sessionID, presenceID); err != nil {
+		t.Fatalf("seed session: %v", err)
+	}
+	createdAt := time.Now().Add(-time.Minute).Unix()
+	if _, err := db.Exec(ctx,
+		`INSERT INTO conversations (id, session_id, presence_id, mode, role, content_text, created_at) VALUES (?, ?, ?, 'donation', 'donor', 'hello', ?)`,
+		sessionID+"-turn", sessionID, presenceID, createdAt,
+	); err != nil {
+		t.Fatalf("seed turn: %v", err)
+	}
+
+	err := memorizerIngest(ctx, sessionID, &config.Config{}, t.TempDir(),
+		data.NewConversationRepo(db),
+		data.NewMemoromePageRepo(db),
+		data.NewMemoromeLogRepo(db),
+		data.NewPresenceRepo(db),
+		nil,
+		nil,
+	)
+	if err == nil {
+		t.Fatal("expected error when presence has no slug")
+	}
+
+	ids, err := sessionsNeedingMemorizer(ctx, db, 30*time.Second)
+	if err != nil {
+		t.Fatalf("sessionsNeedingMemorizer: %v", err)
+	}
+	found := false
+	for _, id := range ids {
+		if id == sessionID {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Errorf("failed ingest left session un-retryable; sessionsNeedingMemorizer() = %v, want %q present", ids, sessionID)
 	}
 }

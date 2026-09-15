@@ -2,7 +2,7 @@
 
 > GCP project: **`kodama-500509`**
 > Region: `europe-west1`
-> Last updated: 2026-09-09
+> Last updated: 2026-09-15
 
 There is no ParadeDB VM. The hosted backend is Cloud Run running the same `kodama` binary as local, with SQLite on the container disk replicated by Litestream to GCS, and memorome markdown on a GCS FUSE volume.
 
@@ -139,7 +139,7 @@ curl https://$(gcloud run services describe kodama-api-dev --region europe-west1
 # intercepts paths ending in "z" for its own internal use.
 ```
 
-Custom domain: `https://api.kodama.house` (Cloud Run domain mapping).
+Custom domain for the live Patient-0 / Terraform `env=dev` service: `https://dev.api.kodama.house` (Cloud Run domain mapping). `api.kodama.house` is reserved for a Horizon B prod env and currently has no DNS — do not document it as live.
 
 ---
 
@@ -161,7 +161,7 @@ uv run inv deploy.set-secret --name=kodama-platform-oauth-client-secret --value=
 
 Until they are set, `/auth/google` answers 501 and the desk shows the sign-in card without a working button; `/ready` (catalog ping) still passes. Operators auto-register on first sign-in from `@kodama.house` or `@aenimalabs.com` (`platform.allowed_domains`), or from an explicit Google primary on `platform.allowed_emails` (currently `anton@chernov.io`). Sign in with the Google primary, not a Gmail send-as alias. The static `auth.admin_token` is empty on GCP (`config/gcp.yaml`).
 
-Evals: the desk starts Cloud Run Job `gears-run-{env}` (image built from the sibling `gears` repo by `deploy.yml` / `inv deploy.build-gears-run`) with `GEARS_*` overrides; the job runs `gears platform-run` against `api.kodama.house` and posts results back to `/v1/eval-runs/{id}/results`.
+Evals: the desk starts Cloud Run Job `gears-run-{env}` (image built from the sibling `gears` repo by `deploy.yml` / `inv deploy.build-gears-run`) with `GEARS_*` overrides; the job runs `gears platform-run` against `dev.api.kodama.house` (the live Cloud Run domain) and posts results back to `/v1/eval-runs/{id}/results`.
 
 ```bash
 uv run inv deploy.build-platform && uv run inv deploy.build-gears-run
@@ -187,23 +187,33 @@ There is no DB VM to SSH into. To inspect SQLite, copy the Litestream replica ou
 
 ---
 
-## Flutter app config for cloud
+## Debug the hosted stack from a laptop
 
-Generate the app config pointing at the Cloud Run URL / custom domain:
+This is not `inv dev.up`. Compose, Ollama, the whisper/piper sidecars, and a local Go binary stay down. The Flutter app on your laptop or phone talks to Cloud Run the same way TestFlight does.
+
+Needs `auth.gcp_dev_donor_token` / `auth.gcp_dev_listener_token` in gitignored `config/secrets.yaml` (see `secrets.example.yaml`).
 
 ```bash
-# Custom domain (preferred):
-uv run inv donor.config-gen --host=api.kodama.house --bearer-token="<your_donor_token>"
+# Health + LiveKit TLS (no Flutter):
+uv run inv deploy.check
 
-# Or the run.app URL:
-CLOUD_URL=$(gcloud run services describe kodama-api-dev --region europe-west1 --format 'value(status.url)')
-uv run inv donor.config-gen --host="${CLOUD_URL#https://}" --bearer-token="<your_donor_token>"
+# Donor / listener against https://dev.api.kodama.house:
+uv run inv donor.run --hosted
+uv run inv donor.run --hosted --device=macos
+uv run inv listener.run --hosted
 
-uv run inv listener.config-gen
-# (edit apps/listener/lib/generated/config.dart to set apiUrl if needed)
+# Tail the hosted binary while you talk:
+uv run inv deploy.logs
 ```
 
-TestFlight donor builds bake the hosted URL and bearer token at build time.
+`--hosted` pins the `gcp-dev` profile for that process (SharedPreferences still remembering "Here" from a local session cannot win). Switch back to the local stack with plain `uv run inv donor.run` after `inv dev.up`.
+
+TestFlight donor builds bake the hosted URL and bearer token at build time. Manual config-gen for a release IPA:
+
+```bash
+uv run inv donor.config-gen --default-backend=gcp-dev
+uv run inv listener.config-gen --host=dev.api.kodama.house
+```
 
 ---
 
@@ -213,4 +223,5 @@ TestFlight donor builds bake the hosted URL and bearer token at build time.
 - **Empty memorome / unknown presence**: GCP-dev presences are created at runtime. Elias is not deployed unless someone copied `data/memorome-starter/donor-elias/` onto `/memoromes`. Create a profile from the donor app (`POST /v1/presences`) or bootstrap a starter onto the FUSE volume.
 - **Memorome rename (W-008):** deploy the Terraform mount-path change (`/memoromes`, volume name `memoromes`, bucket unchanged) and the new image together. After deploy, `GET /v1/memoromes/arnold/tree` should list `compiled/` (migrated from `wiki/` on first indexer start). `/v1/wikis/...` aliases remain until the next TestFlight.
 - **LiveKit connection fails**: verify `KODAMA_LIVEKIT__URL` is the LiveKit Cloud WSS URL (not `ws://`).
+- **Hosted search is FTS-only / embed jobs NAK**: after W-012 A3 the image must select `embed_provider=openai` (`config/gcp.yaml` plus Terraform `KODAMA_MODELS__EMBED_PROVIDER`). Apply terraform, deploy the new image, then confirm logs are not `memorome_search: embedding failed, using BM25 only`. The pipeline backfill scanner republishes rows with `embedding IS NULL`.
 - **Google sign-in “Couldn’t find this account” for `@aenimalabs.com` / `@kodama.house`**: that address is a Gmail send-as alias, not a Google identity. Google never calls `/auth/google/callback`. Sign in as the primary (`anton@chernov.io`); Kodama accepts it via `platform.allowed_emails`. Workspace directory aliases still pass after a successful primary login via the `hd` claim.

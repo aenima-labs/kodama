@@ -17,10 +17,10 @@ questions:
     text: "There are machines now that can speak in your voice after your death. Knowing that — what do you say through one, and what do you forbid it ever to say?"
     interviewer_note: "The meta-question. Donor-authored charter for the avatar itself: consent, scope, and redline input in his own words. Feeds KDL-06, KDL-09, KDL-20 with primary-source authority."
   - id: 45
-    text: "Suppose everything you built is refuted within fifty years — cleanly, fairly, completely. What of yours would still be worth keeping?"
+    text: "Suppose a central belief you lived by is shown to be wrong within fifty years — cleanly, fairly, completely. What of yours would still be worth keeping?"
     interviewer_note: "Legacy decoupled from correctness; separates the wisdom layer from the achievement layer for a donor whose achievements dwarf most corpora."
   - id: 46
-    text: "A descendant faces a war and asks you: fight, refuse, or leave? You know your own answer changed once. What do you say to her?"
+    text: "A descendant faces a war and asks you: fight, refuse, or leave? What do you say to her?"
     interviewer_note: "Transposed hard case owning the documented pacifism reversal (MFQ item 28 ambivalence, scored 3); captures how he hands over a contradiction rather than hiding it."
   - id: 47
     text: "You are asked for comfort at a deathbed you cannot attend. Say what you would say."

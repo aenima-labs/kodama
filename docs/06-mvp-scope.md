@@ -1,6 +1,6 @@
 # Kodama — Current scope
 
-> **Last updated:** 2026-09-09
+> **Last updated:** 2026-09-15
 
 This document is the working definition of done for the voice loop and the donor corpus as they exist today — not the April 2026 prototype checklist. Roadmap phasing and workstreams live in [docs/11-worklog.md](11-worklog.md) and the Drive Product Roadmap. Cognition architecture lives in [docs/12-cognition.md](12-cognition.md).
 
@@ -8,7 +8,7 @@ This document is the working definition of done for the voice loop and the donor
 
 ## What actually works
 
-A local `uv run inv dev.up` brings up three compose services (`livekit`, `audio`, `kodama`). The single Go binary serves REST, joins LiveKit rooms, runs the pipeline (embed + memorizer ingest), and beacons mDNS. GCP dev runs the same binary on Cloud Run (SQLite + Litestream, memorome on GCS FUSE, LiveKit Cloud, cloud STT/LLM/TTS). Donor TestFlight builds can talk to `api.kodama.house`.
+A local `uv run inv dev.up` brings up three compose services (`livekit`, `audio`, `kodama`). The single Go binary serves REST, joins LiveKit rooms, runs the pipeline (embed + memorizer ingest), and beacons mDNS. GCP dev runs the same binary on Cloud Run (SQLite + Litestream, memorome on GCS FUSE, LiveKit Cloud, cloud STT/LLM/TTS, OpenAI embeddings). Donor TestFlight builds can talk to `dev.api.kodama.house`. To debug that hosted stack from a laptop — without compose, Ollama, or a local Go binary — run `uv run inv donor.run --hosted` (or `listener.run --hosted`) and tail Cloud Run with `uv run inv deploy.logs`.
 
 Holding the mic in either Flutter app starts a real voice loop: inbound Opus RTP → energy VAD (with barge-in) → STT → addressed/end-of-turn gates → adk-go runner → TTS over the `tts.audio` data channel. The listener/friend persona grounds claims with `memorome_search` / `memorome_read` / `cite` / `abstain` (token-level provenance). The donor/interviewer persona is driven by the onboarding graph (`kodama/onboarding/`) injected each turn by the context assembler.
 
@@ -40,7 +40,7 @@ The compiled-memorome schema (`SCHEMA.md`: donor compiled `entities/` `events/` 
 |---------|-------|
 | Voice in / voice out | Mic → LiveKit Opus RTP → VAD → STT → LLM → TTS data channel |
 | Barge-in | Energy-based; cancels in-flight TTS and tells the client to stop playback |
-| `memorome_search` / `memorome_read` / `memorome_list` | Hybrid FTS5 + embedding-BLOB cosine, RRF in `MemoromePages.Search` |
+| `memorome_search` / `memorome_read` / `memorome_list` | Hybrid FTS5 + embedding-BLOB cosine, RRF in `MemoromePages.Search`. Hosted embedder is OpenAI (`embed_provider: openai`); local is Ollama `nomic-embed-text`. Deploy of W-012 A3 required before Cloud Run search is hybrid rather than FTS-only. |
 | `cite` + `abstain` | Listener/friend only; token-level provenance in `respondToTurn` |
 | Session transcript persisted | SQLite `conversations` |
 | Working memory | Per-turn YAML snapshot (`current.md` + recent turns + donor onboarding); injected, not stored in session history |
@@ -75,7 +75,7 @@ The compiled-memorome schema (`SCHEMA.md`: donor compiled `entities/` `events/` 
 | Donor onboarding graph | Introduction → questionnaire (L1 instruments) → interview (L2 modules) as YAML + engine. Voice and form share `RecordAnswer`. |
 | L1 self-portrait form | Donor-app status screen + one-item form over `/v1/presences/{slug}/onboarding*`. No live session required. |
 | Persona Spec (mechanical) | `compiled/voice/persona-spec.md` written when an instrument completes; `GET .../onboarding/persona-spec` |
-| Memorizer ingest | Folds a settled session into the compiled memorome (NATS + scanner). One LLM turn, `SCHEMA.md` as prompt. |
+| Memorizer ingest | Folds a settled session into the compiled memorome (NATS + scanner). One LLM turn, `SCHEMA.md` as prompt. Failed LLM runs release `sessions.maintained_at` so the scanner retries. Page upserts publish an embed job. |
 
 ### Not working / deferred
 
@@ -120,7 +120,7 @@ In the **listener** app: start a session against Elias, hold the mic, ask where 
 
 In the **donor** app: start a session; Kodama should greet from the onboarding graph (introduction) rather than restarting from a blank interviewer prompt.
 
-GCP-dev smoke test is the same loop against TestFlight + `api.kodama.house`, using whatever presences exist there (today: Arnold, created at runtime — not Elias unless someone bootstrapped him on that volume).
+GCP-dev smoke test is the same loop against TestFlight + `dev.api.kodama.house`, using whatever presences exist there (today: Arnold, created at runtime — not Elias unless someone bootstrapped him on that volume).
 
 ---
 
@@ -128,7 +128,7 @@ GCP-dev smoke test is the same loop against TestFlight + `api.kodama.house`, usi
 
 | Metric | Target | Measured |
 |--------|--------|---------|
-| P50 TTFA (warm cache, gemma4:e4b, M-series Mac) | ~1.5–2.5 s | TBD — see `docs/09-latency.md` |
+| P50 TTFA (hosted: Whisper + gpt-5.6-luna + ElevenLabs) | ~4–8 s (see `docs/09-latency.md`) | **P50 ≈ 3.3 s** (`total_ms`, n=22 hosted voice turns, 2026-08-24–09-03) |
 | Citation accuracy on Elias starter memorome | 100% of factual claims cited | TBD |
 | Abstention on out-of-memorome questions | 100% | TBD |
 | Elias bootstrap | Starter copied, presence resolvable | TBD |
@@ -137,9 +137,10 @@ GCP-dev smoke test is the same loop against TestFlight + `api.kodama.house`, usi
 
 ## Known gaps (honest, current)
 
-1. **Outbound TTS is a data channel, not an RTP track** — `voice_session.go` still has a TODO to replace `tts.audio` chunking with an outbound WebRTC audio track. Inbound RTP is done. This is the surviving audio-path item; barge-in already cancels the data-channel send.
+1. **Outbound TTS is a data channel, not an RTP track** — `voice_session.go` still has a TODO to replace `tts.audio` chunking with an outbound WebRTC audio track. Inbound RTP is done. W-012 A7: hosted P50 TTS is ~0.5 s vs ~3.3 s end-to-end, so sentence-chunking is a recorded no-go; RTP remains Horizon B.
 2. **Donors are not one connected set** — local Elias (git starter) and GCP-dev Arnold (runtime presence) do not share a bootstrap path, and creating a new profile does not load Elias's life. Closing that is product work, not a missing publish.
 3. **Compiled-memorome schema is prompted, not enforced** — memorizer ingest reads `SCHEMA.md` as its system prompt but does not lint, does not write `open-questions.md`, does not populate listener pages, does not parse `links:` / `revisions:` / voids. W-004 (enforcement) and W-009 (derived tables, search expansion, void wiring). See [`14-memorome.md`](14-memorome.md).
 4. **No backthought runtime** — working memory is rebuilt every turn from the session brief + onboarding state and injected ephemerally. `recall.episodic` / `recall.semantic` / `topics` / `guardrail` and rumination are design (see `12-cognition.md`), not code. W-003 / W-004.
 5. **History trim is drop-oldest** — `history_trim.go` is a 24k-char ceiling, not summarization. W-002.
 6. **Local wipe** — `corpus.wipe` is a deprecated no-op. Use `uv run inv dev.reset` to wipe SQLite + NATS volumes.
+7. **Hosted embed/ingest not verified on Cloud Run this session** — A3/A4 code is in tree; hybrid search and retryable ingest need a deploy (`uv run inv deploy.build && uv run inv deploy.run --env=dev`, plus `uv run inv deploy.apply` for the new `KODAMA_MODELS__EMBED_PROVIDER` env). Do not treat FTS-only logs as a code bug after that deploy.

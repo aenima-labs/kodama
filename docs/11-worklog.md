@@ -2,13 +2,15 @@
 
 > **Status:** Active
 > **Owner:** Anton Chernov
-> **Last updated:** 2026-09-14
-> **Version:** 2.0
+> **Last updated:** 2026-09-15
+> **Version:** 2.2
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 2.2     | 2026-09-15 | Anton  | W-012 A1–A7: shelve pane-shell; one hosted URL (`dev.api.kodama.house`); OpenAI embedder + retryable memorizer ingest; de-Einsteinise L2 text; L1 form-primary voice; hosted latency baseline (sentence-chunk TTS no-go). |
+| 2.1     | 2026-09-15 | Anton  | Roadmap v2.0: swimlanes replace the 8-phase table; W-012 Patient-0 sprint is the active workstream. |
 | 2.0     | 2026-09-14 | Anton  | W-010: Kodama platform — Postgres catalog, `kodama-platform` Cloud Run (Flutter web desk + Google OAuth), invites/NFC on the catalog, gears eval runs with run log + compare. Glossary v1.3 (apps and services, presence), component diagram (`inv docs.architecture`). |
 | 1.10    | 2026-09-10 | Anton  | W-011: turn pipeline traces (OTEL GenAI spans, template name+version on the SQLite blob, system instruction on the Ollama/Anthropic wire). |
 | 1.9     | 2026-09-10 | Anton  | Kodama compiled subject (`compiled/kodama/`): listener-conversation memory sharing donor architecture; search/ingest isolation. OD-016 closed. [`14-memorome.md`](14-memorome.md) v1.1. |
@@ -26,24 +28,33 @@
 
 ## Purpose
 
-`docs/06-mvp-scope.md` tracks the honest working/not-working split; `docs/05-open-decisions.md` tracks unresolved architectural questions; `docs/12-cognition.md` is the cognition architecture; [`14-memorome.md`](14-memorome.md) is the memorome data contract. This document tracks **progress against the Product Roadmap's phased plan** over time: one section per active workstream, tagged with the roadmap phase, status, and files. Update it as work lands — this is a living log, not a spec.
+`docs/06-mvp-scope.md` tracks the honest working/not-working split; `docs/05-open-decisions.md` tracks unresolved architectural questions; `docs/12-cognition.md` is the cognition architecture; [`14-memorome.md`](14-memorome.md) is the memorome data contract. This document tracks **progress against the Product Roadmap** over time: one section per active workstream, tagged with swimlane, status, and files. Update it as work lands — this is a living log, not a spec.
+
+Authoritative plan: [Kodama Product Roadmap v2.0](../../../../Library/CloudStorage/GoogleDrive-anton@chernov.io/My%20Drive/projects/aenima/02%20-%20Concept/2026-07-21_Kodama_Product_Roadmap_v1.md) (Drive). v1.9 archive: same folder `archive/`.
 
 ---
 
-## Roadmap phase status at a glance
+## Swimlane and milestone status
 
-| Phase | Name | Status |
-|-------|------|--------|
-| 1 | Working basics | Largely done (voice loop works: inbound RTP + barge-in, `sessions.start`, embed worker). Remaining gaps in `06-mvp-scope.md` §"Known gaps" — outbound TTS is still a data channel. |
-| 2 | L3 output schema and retrieval | Substantially implemented (markdown + SQLite FTS5/embedding BLOB, hybrid RRF, compiled-subject filter). Chunking / recency-importance tags / exemplar extraction not started. SCHEMA.md is prompted, not enforced (W-004). Typed links, cue index, graph expansion: design landed (W-009), not built. |
-| 3 | App functional baseline | Partially done; no formal baseline doc written yet |
-| 4 | Guardrail and onboarding foundations | **In progress, re-sequenced.** Context assembler landed (W-001). Guardrail backthought deferred until after 4.5 and 4.6. |
-| 4.5 | Harness on ADK v2 | **Next harness work** — see W-002. Mechanical v2.2.0 bump has landed; compaction / isolation / workflow graphs not started. |
-| 4.6 | Backthought runtime | **Not started** — see W-003. Runtime is Go workers (not ADK graphs); WM injection prerequisite landed 2026-08-31. |
-| 5 | Donor onboarding | **In progress** — W-001 graph/engine + W-005 L1 form/REST/Persona Spec landed; L2 interview is Phase 6. |
-| 6 | Depth and the memorizer | Not started (L2 modules exist as reference content only). Ingest pass exists; remaining passes are W-004. Void lifecycle, revision ingest, interviewer elicitation from voids: W-009. |
-| 7 | Listener experience | Not started (`topics` backthought depends on W-003 + Phase 2 tags) |
-| 8 | Production hardening | Not started |
+| Lane | Name | Status |
+|------|------|--------|
+| S1 | Voice pipeline & harness | Working (hosted STT/LLM/TTS, barge-in, WM). Hosted P50 `total_ms` ≈ 3.3 s (A7). Outbound TTS remains data-channel WAV; sentence-chunk no-go; RTP deferred. Horizon A remaining: A11. |
+| S2 | Donor experience | In progress — W-001/W-005 landed; L2 spoken text de-Einsteinised (A5); L1 form is primary (A6); pane-shell shelved (A1). **W-012** is the Patient-0 workstream. Horizon A remaining: A8. |
+| S3 | Listener experience | Thin app (session + chooser). Cite-or-abstain works; hosted hybrid search needs the A3 deploy. Horizon A: A10, A12. |
+| S4 | Memorome & memorizer | Ingest releases `maintained_at` on LLM failure (A4). Hosted embedder is OpenAI in tree (A3) — deploy + terraform apply required. W-004 remainder / W-009 engine not started. |
+| S5 | Cognition & safety | Assembler + WM landed. W-003 / guardrail monitor not started. Horizon A: A16 (minimal S0 only). |
+| S6 | Platform & operations | W-010 landed (desk, catalog, OAuth, gears jobs). Only `dev` Terraform. Patient-0 URL is `dev.api.kodama.house` (A2). Horizon A remaining: A13. |
+| S7 | Evals (gears) | Runner + packs + viewer + `platform-run` landed; live runs 0%. Horizon A stretch A15; M2 in Horizon B. |
+| S8 | Design & brand | Two themes; runtime fonts; debug dot in release. Horizon A: A8, A9. |
+| S9 | Research, docs, governance | W-007 landed. This version aligns the worklog with Roadmap v2.0. |
+
+| Milestone | Target | Status |
+|-----------|--------|--------|
+| M0 Patient 0 first hosted session | 6 Oct 2026 | **Active — W-012** |
+| M1 L1 + L2 sitting 1, weekly listener | 23 Oct 2026 | Planned |
+| M2 kodama-qa green; KDL S0/S1 | 6 Nov 2026 | Planned |
+| M3 Concierge MVP | 4 Dec 2026 | Planned |
+| M4 Pilot captures | 21 Dec 2026 | Planned |
 
 ---
 
@@ -61,11 +72,26 @@
 
 **Kept historical (W-008):** NATS durable consumer `maintainer`; HTTP `/v1/wikis/...` aliases until the next TestFlight. `KODAMA_WIKI_ROOT` env fallback with a startup warning for one release.
 
-Architecture: [`docs/12-cognition.md`](12-cognition.md). Memorome data: [`14-memorome.md`](14-memorome.md). Roadmap: Drive file internally **v1.8**.
+Architecture: [`docs/12-cognition.md`](12-cognition.md). Memorome data: [`14-memorome.md`](14-memorome.md). Roadmap: Drive file **v2.0**.
 
 ---
 
 ## Active workstreams
+
+### W-012 — Patient-0 sprint (Horizon A)
+
+- **Roadmap:** Horizon A of v2.0. Swimlanes S1–S8. Exit: **M0** (6 Oct 2026) — first hosted session with an external donor and a listener.
+- **Status:** Active (started 2026-09-15). Week 1 A1–A7 in tree 2026-09-15.
+- **Week 1 (A1–A7) landed:**
+  - **A1 shelved** — deleted untracked pane-shell (`donor_pane_shell.dart`, `transcript_screen.dart`, `listening_screen.dart`, `donor_pane.dart`). Donor `flutter analyze` clean. No `kodama_core` in donor.
+  - **A2** — Patient-0 URL is `https://dev.api.kodama.house` (`api.kodama.house` is NXDOMAIN). Apps keep the debug Prod chip (A9 hides it). Laptop-against-hosted: `uv run inv donor.run --hosted` / `listener.run --hosted` (no `dev.up`). Docs: `10-gcp-setup.md`, `06-mvp-scope.md`.
+  - **A3** — `embed_provider` / OpenAI `text-embedding-3-small` on GCP; Ollama local. Factory used by pipeline + agent. OD-004 updated. Backfill scanner republishes `embedding IS NULL`. **Not verified on Cloud Run** — needs image deploy + `terraform apply` for `KODAMA_MODELS__EMBED_PROVIDER`.
+  - **A4** — runner/slug failure returns `err` so `releaseSessionClaim` fires; memorizer upsert publishes embed jobs. `TestMemorizerIngest_MissingSlugReleasesClaim`.
+  - **A5** — L2 spoken `text` de-Einsteinised (q04, q08, q12, q45, q46); ids/modules kept. Notes may still mention Albert (not injected).
+  - **A6** — L1 instrument form is primary: no item inject on speak-first/idle or while `questionnaire.focus`; interviewer prompt yields to the slider.
+  - **A7** — hosted P50 `total_ms` ≈ 3.3 s (n=22). Sentence-chunk TTS **no-go** (TTS P50 ≈ 0.5 s). `docs/09-latency.md`.
+- **Explicitly deferred:** RTP track, W-002, W-003, W-004 remainder, W-009 engine, invite redeem/NFC, donor web/QR, offline, gears phases 2–6, sibling L0/onboarding repos, hardware, voice cloning, A8–A17.
+- **Hosted verify (Anton):** `uv run inv deploy.apply` then `uv run inv deploy.build && uv run inv deploy.run --env=dev` (or GitHub Deploy). Confirm embed jobs Ack and `memorome_search` is not “BM25 only”. One-shot re-embed: the backfill scanner republishes NULL BLOBs; no extra command unless a presence must be forced immediately.
 
 ### W-001 — Donor onboarding graph + harness context assembler
 
