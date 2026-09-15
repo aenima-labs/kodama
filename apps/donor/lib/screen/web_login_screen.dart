@@ -42,7 +42,7 @@ class _WebLoginScreenState extends ConsumerState<WebLoginScreen> {
     if (backend.kind == BackendKind.fixed && backend.baseUrl.isNotEmpty) {
       return backend.baseUrl;
     }
-    return 'https://dev.api.kodama.house';
+    return hostedApiBaseUrl;
   }
 
   Future<void> _begin() async {

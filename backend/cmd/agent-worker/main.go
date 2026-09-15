@@ -19,12 +19,11 @@ import (
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/internal/harness"
 	kodamalivekit "github.com/aenimalabs/kodama/internal/livekit"
-	ollamamodel "github.com/aenimalabs/kodama/internal/model/ollama"
+	"github.com/aenimalabs/kodama/internal/memorome"
 	"github.com/aenimalabs/kodama/internal/model/piper"
 	"github.com/aenimalabs/kodama/internal/model/provider"
 	"github.com/aenimalabs/kodama/internal/model/whisper"
 	"github.com/aenimalabs/kodama/internal/queue"
-	"github.com/aenimalabs/kodama/internal/memorome"
 	lksdk "github.com/livekit/server-sdk-go/v2"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
@@ -71,7 +70,10 @@ func run(ctx context.Context) error {
 	presenceRepo := data.NewPresenceRepo(db)
 
 	// Embedder
-	embedder := ollamamodel.NewEmbedder(cfg.Ollama.BaseURL, cfg.Ollama.EmbedModel)
+	embedder, err := provider.BuildEmbedder(cfg)
+	if err != nil {
+		return fmt.Errorf("build embedder: %w", err)
+	}
 
 	// NATS + JetStream
 	nc, err := nats.Connect(cfg.NATS.URL)
@@ -103,7 +105,7 @@ func run(ctx context.Context) error {
 		JS:            js,
 		Conversations: convRepo,
 		Sessions:      sessionRepo,
-		MemoromePages:     memoromeRepo,
+		MemoromePages: memoromeRepo,
 		MemoromeLog:   memoromeLogRepo,
 		Embedder:      embedder,
 	})

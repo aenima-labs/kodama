@@ -600,7 +600,15 @@ func (vs *VoiceSession) assembleWorkingMemory(ctx context.Context, turnText stri
 func (vs *VoiceSession) speakFirst(ctx context.Context, prov *provenance.State) error {
 	wm, _ := vs.assembleWorkingMemory(ctx, "")
 	var opening string
-	if strings.Contains(wm, "ONBOARDING STATE") {
+	if vs.onboardingInstrumentForm(ctx) {
+		// L1 questionnaires live on the native form. Opening by reading the
+		// next HEXACO item raced the hub auto-open and turned 247 Likert
+		// items into a voice quiz.
+		opening = "Using the working memory above (never read it aloud or mention it), greet the person warmly and briefly — one or two sentences. " +
+			"They have a form on screen for the self-portrait questions; do not read those items aloud. If they speak, be a companion. " +
+			"If the briefing shows you have spoken with this person before, weave that in naturally rather than starting cold. " +
+			"Do not wait; just begin."
+	} else if strings.Contains(wm, "ONBOARDING STATE") {
 		// An onboarding step is active for this donor — the opening turn
 		// *is* that step (e.g. the AI-disclosure greeting in
 		// introduction.yaml's `greet` node), not a separate generic hello
@@ -617,6 +625,21 @@ func (vs *VoiceSession) speakFirst(ctx context.Context, prov *provenance.State) 
 			"Do not wait; just begin."
 	}
 	return vs.runSyntheticTurn(ctx, prov, "session_start", vs.sessionID, opening, wm)
+}
+
+func (vs *VoiceSession) onboardingInstrumentForm(ctx context.Context) bool {
+	if vs.role != "donor" {
+		return false
+	}
+	sc := vs.sessionContext()
+	if sc.Onboarding == nil {
+		return false
+	}
+	fr, _, ok, err := sc.Onboarding.Frontier(ctx, vs.presenceID)
+	if err != nil || !ok {
+		return false
+	}
+	return fr.Top.Type == "form" && fr.Top.Bank == "instrument"
 }
 
 // sendIdleNudge sends a gentle conversational prompt after a period of silence.

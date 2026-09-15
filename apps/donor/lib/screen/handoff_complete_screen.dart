@@ -33,7 +33,7 @@ class _HandoffCompleteScreenState extends ConsumerState<HandoffCompleteScreen> {
     if (backend.kind == BackendKind.fixed && backend.baseUrl.isNotEmpty) {
       return backend.baseUrl;
     }
-    return sess.apiUrl ?? 'https://dev.api.kodama.house';
+    return sess.apiUrl ?? hostedApiBaseUrl;
   }
 
   Future<void> _complete() async {

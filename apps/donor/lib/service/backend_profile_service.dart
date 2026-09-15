@@ -80,6 +80,25 @@ String resolvedBearerToken(BackendProfile? profile, String? deviceToken) {
 const localBackendId = 'local';
 const localhostBackendId = 'localhost';
 
+/// Resolves which backend this run should talk to.
+///
+/// [forceBackendId] wins so `donor.run --hosted` can pin Cloud Run even
+/// when SharedPreferences still says "Local network" from a previous
+/// `dev.up` session.
+String effectiveSelectedBackendId({
+  required String forceBackendId,
+  required String? persistedId,
+  required String fallback,
+}) {
+  if (forceBackendId.isNotEmpty) return forceBackendId;
+  if (persistedId != null && persistedId.isNotEmpty) return persistedId;
+  return fallback;
+}
+
+/// Live hosted Cloud Run domain (Patient-0 / Terraform env=dev).
+/// `api.kodama.house` is reserved for Horizon B and currently has no DNS.
+const hostedApiBaseUrl = 'https://dev.api.kodama.house';
+
 List<BackendProfile> _builtinProfiles() {
   if (kIsWeb && isWebHosted) {
     return const [
@@ -87,7 +106,7 @@ List<BackendProfile> _builtinProfiles() {
         id: 'gcp-dev',
         name: 'GCP — dev',
         kind: BackendKind.fixed,
-        baseUrl: 'https://dev.api.kodama.house',
+        baseUrl: hostedApiBaseUrl,
         builtin: true,
       ),
       BackendProfile(
@@ -113,7 +132,7 @@ List<BackendProfile> _builtinProfiles() {
         id: 'gcp-dev',
         name: 'GCP — dev',
         kind: BackendKind.fixed,
-        baseUrl: 'https://dev.api.kodama.house',
+        baseUrl: hostedApiBaseUrl,
         bearerToken: KodamaConfig.gcpDevBearerToken,
         builtin: true,
       ),
@@ -138,7 +157,7 @@ List<BackendProfile> _builtinProfiles() {
       id: 'gcp-dev',
       name: 'GCP — dev',
       kind: BackendKind.fixed,
-      baseUrl: 'https://dev.api.kodama.house',
+      baseUrl: hostedApiBaseUrl,
       bearerToken: KodamaConfig.gcpDevBearerToken,
       builtin: true,
     ),
@@ -200,14 +219,20 @@ class BackendProfileStore {
 
   /// The id of the currently-selected backend. Fresh installs use
   /// [KodamaConfig.defaultBackendId] (local for `donor.run`, gcp-dev for
-  /// TestFlight); a persisted choice always wins. On web the local-network
-  /// id does not exist, so we fall through to the first builtin.
+  /// TestFlight); a persisted choice always wins unless
+  /// [KodamaConfig.forceBackendId] is set (`donor.run --hosted`).
+  /// On web the local-network id does not exist, so we fall through to
+  /// the first builtin.
   Future<String> selectedId() async {
     final prefs = await SharedPreferences.getInstance();
     final fallback = KodamaConfig.defaultBackendId.isNotEmpty
         ? KodamaConfig.defaultBackendId
         : localBackendId;
-    return prefs.getString(_selectedIdKey) ?? fallback;
+    return effectiveSelectedBackendId(
+      forceBackendId: KodamaConfig.forceBackendId,
+      persistedId: prefs.getString(_selectedIdKey),
+      fallback: fallback,
+    );
   }
 
   /// The currently-selected backend profile (falls back to "Local network"

@@ -145,7 +145,7 @@ func (o onboardingContribution) Render(ctx context.Context, req promptctx.Reques
 	if known := o.knownFactsLine(facts); known != "" {
 		b.WriteString(known)
 	}
-	if line := o.formItemLine(ctx, fr.Top); line != "" {
+	if line := o.formItemLine(ctx, fr.Top, req); line != "" {
 		b.WriteString(line)
 	}
 	if !already {
@@ -198,6 +198,8 @@ func clientFocusLine(req promptctx.Request) string {
 // call is expected.
 func onboardingAdvanceInstruction(n onboarding.Node) string {
 	switch {
+	case n.Type == "form" && n.Bank == "instrument":
+		return fmt.Sprintf("- The donor answers this instrument on the on-screen form (bank=%q, ref=%q); it completes itself once every item is answered. Do not read items aloud unless they ask you to. If they dictate an answer by voice, call onboarding_answer for that one item and wait.\n", n.Bank, n.Ref)
 	case n.Type == "form":
 		return fmt.Sprintf("- Administer this step's items one at a time via onboarding_answer (bank=%q, ref=%q); it completes itself once every item is answered.\n", n.Bank, n.Ref)
 	case n.Type == "ask" && len(n.Records) > 0:
@@ -212,8 +214,17 @@ func onboardingAdvanceInstruction(n onboarding.Node) string {
 	}
 }
 
-func (o onboardingContribution) formItemLine(ctx context.Context, n onboarding.Node) string {
+func (o onboardingContribution) formItemLine(ctx context.Context, n onboarding.Node, req promptctx.Request) string {
 	if n.Type != "form" || o.sc.Onboarding == nil {
+		return ""
+	}
+	// The native form is the primary L1 path. Do not inject the next Likert
+	// item while the donor is looking at the slider, or on speak-first/idle
+	// (empty TurnText) — that was the race that started HEXACO as a voice quiz.
+	if req.ClientFocusActive {
+		return ""
+	}
+	if n.Bank == "instrument" && strings.TrimSpace(req.TurnText) == "" {
 		return ""
 	}
 	item, ok, err := o.sc.Onboarding.NextUnansweredItem(ctx, o.sc.PresenceID, n.Bank, n.Ref)
@@ -264,6 +275,8 @@ func (o onboardingContribution) knownFactsLine(facts onboarding.Facts) string {
 // AI-disclosure repeat every turn.
 func onboardingAlreadyCoveredInstruction(n onboarding.Node) string {
 	switch {
+	case n.Type == "form" && n.Bank == "instrument":
+		return fmt.Sprintf("- You already started this instrument this session. The on-screen form is primary. Do not re-introduce it or read the next item unless the donor asks. If they dictate an answer by voice, record it via onboarding_answer (bank=%q, ref=%q).\n", n.Bank, n.Ref)
 	case n.Type == "form":
 		return fmt.Sprintf("- You already started this step this session. Do not re-introduce it. Listen for the donor's answer; record items via onboarding_answer (bank=%q, ref=%q). Do not ask the same question again unless they did not answer.\n", n.Bank, n.Ref)
 	case len(n.Records) > 0:

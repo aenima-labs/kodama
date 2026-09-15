@@ -39,11 +39,13 @@ models:
   stt_provider: openai
   tts_provider: elevenlabs
   llm_provider: openai
+  embed_provider: openai
   openai_model: "gpt-5.6-luna"
   gemini_model: "gemini-3.8-flash"
   openai_stt_model: "whisper-1"
   openai_tts_model: "tts-1"
   openai_tts_voice: "onyx"
+  openai_embed_model: "text-embedding-3-small"
   elevenlabs_model_id: "eleven_turbo_v2_5"
 
 storage:

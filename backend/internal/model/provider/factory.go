@@ -4,8 +4,8 @@
 // BatchSttClient, BatchTtsClient, and adk-go LLM for the configured provider.
 //
 // Adding a new provider:
-//  1. Implement model.BatchSttClient / model.BatchTtsClient in its own package.
-//  2. Add a case to BuildSTT / BuildTTS.
+//  1. Implement model.BatchSttClient / model.BatchTtsClient / model.Embedder in its own package.
+//  2. Add a case to BuildSTT / BuildTTS / BuildEmbedder.
 //  3. Add the provider name to the config docs in config/base.yaml.
 package provider
 
@@ -175,9 +175,38 @@ func BuildLLM(cfg *config.Config, overrides LLMSettings) (adkmodel.LLM, error) {
 	}
 }
 
-// BuildEmbedder returns an Ollama Embedder (always local for now; cloud embedders deferred).
-func BuildEmbedder(cfg *config.Config) *ollamamodel.Embedder {
-	slog.Info("provider: using Ollama for embeddings",
-		"base_url", cfg.Ollama.BaseURL, "model", cfg.Ollama.EmbedModel)
-	return ollamamodel.NewEmbedder(cfg.Ollama.BaseURL, cfg.Ollama.EmbedModel)
+// BuildEmbedder returns an Embedder for the configured embed_provider.
+// Default is local Ollama (nomic-embed-text). Hosted GCP uses OpenAI
+// (text-embedding-3-small). Mixing models across environments breaks
+// cosine comparability — see OD-004.
+func BuildEmbedder(cfg *config.Config) (model.Embedder, error) {
+	p := cfg.Models.EmbedProvider
+	if p == "" {
+		p = "local"
+	}
+	switch p {
+	case "local":
+		slog.Info("provider: using Ollama for embeddings",
+			"base_url", cfg.Ollama.BaseURL, "model", cfg.Ollama.EmbedModel)
+		return ollamamodel.NewEmbedder(cfg.Ollama.BaseURL, cfg.Ollama.EmbedModel), nil
+
+	case "openai":
+		if cfg.Models.OpenAIAPIKey == "" {
+			return nil, fmt.Errorf("provider: embed_provider=openai requires openai_api_key")
+		}
+		modelName := cfg.Models.OpenAIEmbedModel
+		if modelName == "" {
+			modelName = "text-embedding-3-small"
+		}
+		slog.Info("provider: using OpenAI for embeddings",
+			"base_url", cfg.Models.OpenAIBaseURL, "model", modelName)
+		return openaimodel.NewEmbedder(
+			cfg.Models.OpenAIBaseURL,
+			cfg.Models.OpenAIAPIKey,
+			modelName,
+		), nil
+
+	default:
+		return nil, fmt.Errorf("provider: unknown embed_provider %q (valid: local, openai)", p)
+	}
 }

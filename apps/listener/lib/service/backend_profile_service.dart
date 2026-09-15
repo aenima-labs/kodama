@@ -65,6 +65,24 @@ class BackendProfile {
 /// without anyone opening the selector.
 const buildDefaultBackendId = 'build-default';
 
+/// Resolves which backend this run should talk to.
+///
+/// [forceBackendId] wins so `listener.run --hosted` can pin Cloud Run even
+/// when SharedPreferences still points at the local stack.
+String effectiveSelectedBackendId({
+  required String forceBackendId,
+  required String? persistedId,
+  required String fallback,
+}) {
+  if (forceBackendId.isNotEmpty) return forceBackendId;
+  if (persistedId != null && persistedId.isNotEmpty) return persistedId;
+  return fallback;
+}
+
+/// Live hosted Cloud Run domain (Patient-0 / Terraform env=dev).
+/// `api.kodama.house` is reserved for Horizon B and currently has no DNS.
+const hostedApiBaseUrl = 'https://dev.api.kodama.house';
+
 /// Built-in backend catalog, seeded on first run and always merged back in so
 /// updates to these presets (e.g. a domain change, or a rebuild pointing the
 /// default somewhere else) reach existing installs.
@@ -84,7 +102,7 @@ List<BackendProfile> _builtinProfiles() => const [
       BackendProfile(
         id: 'gcp-dev',
         name: 'GCP — dev',
-        baseUrl: 'https://dev.api.kodama.house',
+        baseUrl: hostedApiBaseUrl,
         bearerToken: KodamaConfig.gcpDevBearerToken,
         builtin: true,
       ),
@@ -141,10 +159,16 @@ class BackendProfileStore {
   Future<List<BackendProfile>> list() async =>
       List<BackendProfile>.of(_builtinProfiles());
 
-  /// The id of the currently-selected backend, defaulting to the build default.
+  /// The id of the currently-selected backend, defaulting to the build
+  /// default unless [KodamaConfig.forceBackendId] is set
+  /// (`listener.run --hosted` pins GCP-dev).
   Future<String> selectedId() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_selectedIdKey) ?? buildDefaultBackendId;
+    return effectiveSelectedBackendId(
+      forceBackendId: KodamaConfig.forceBackendId,
+      persistedId: prefs.getString(_selectedIdKey),
+      fallback: buildDefaultBackendId,
+    );
   }
 
   /// The currently-selected backend profile (falls back to the build default

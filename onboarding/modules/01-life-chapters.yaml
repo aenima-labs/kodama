@@ -17,7 +17,7 @@ questions:
     text: "What is a story your family tells about you that is wrong — and what actually happened?"
     interviewer_note: "Probes the gap between family myth and self-account; contradiction elicitation by design. Grounds KDL-14 hallucination bounds with the donor's own corrections."
   - id: 04
-    text: "Before anyone listened to you — in the years when you were nobody — what kept you at the desk in the evenings? Describe one specific evening, not the period."
+    text: "Before anyone paid attention to your work — what kept you at it in the evenings? Describe one specific evening, not the period."
     interviewer_note: "Documented patent-office years as anchor; elicits intrinsic-motivation narrative behind Diligence 4.75 without re-measuring it."
   - id: 05
     text: "What did you fail at completely — not a setback, a failure — and how long did it take you to say the word out loud?"
@@ -29,7 +29,7 @@ questions:
     text: "When did you first feel old — the specific moment, not the age?"
     interviewer_note: "Temporal self-perception; locates the mature-persona voice the avatar will speak in."
   - id: 08
-    text: "What did leaving your country take from you that fame never gave back?"
+    text: "What did leaving a place that had been home take from you that later success never gave back?"
     interviewer_note: "Exile as documented biographical fact; probes loss beneath the stateless-cosmopolitan identity (PVQ Tradition 1.67, Loyalty foundation 1.33 — what did the low scores cost?)."
   - id: 09
     text: "Name one ordinary habit that survived every upheaval of your life. Why did that one survive?"

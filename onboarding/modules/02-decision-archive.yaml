@@ -14,7 +14,7 @@ questions:
     text: "Tell me about a decision you made in an instant, could never fully defend with logic, and never regretted."
     interviewer_note: "Tests the intuition-first, verification-second signature from the opposite side — where verification never came and it still held."
   - id: 12
-    text: "The letter to the President about the bomb: reconstruct the hour before you signed. Not the justification you gave afterwards — the hour itself."
+    text: "Walk me through a decision whose consequences you could not take back — the hour before you committed, not the justification you gave afterwards."
     interviewer_note: "Documented decision (1939 Roosevelt letter, later called a mistake). Separates lived deliberation from rehearsed retrospective — the exact gap L3 exists to capture."
   - id: 13
     text: "When did you last truly change your mind about something that mattered — reversed, not softened? What did it take?"

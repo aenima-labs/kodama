@@ -1,6 +1,6 @@
 # Kodama — Open Decisions
 
-> **Last updated:** 2026-09-10
+> **Last updated:** 2026-09-15
 
 Architectural decisions still open. Closed items stay here so the history is searchable.
 
@@ -16,7 +16,7 @@ Architectural decisions still open. Closed items stay here so the history is sea
 ## OD-002 — Audio format on the Flutter Mac client
 
 - **Status:** Closed (2026-08)
-- **Resolution:** Inbound audio is a LiveKit Opus 48 kHz track. The agent worker decodes RTP → PCM 16 kHz in `internal/livekit/room.go` (option 1 of the original write-up) and runs energy-based VAD with barge-in. Outbound TTS is still a data channel (`tts.audio`), not an RTP track — that remaining gap is tracked in `docs/06-mvp-scope.md` known-gaps item 1, not as an open architectural decision.
+- **Resolution:** Inbound audio is a LiveKit Opus 48 kHz track. The agent worker decodes RTP → PCM 16 kHz in `internal/livekit/room.go` (option 1 of the original write-up) and runs energy-based VAD with barge-in. Outbound TTS is still a data channel (`tts.audio`), not an RTP track — that remaining gap is tracked in `docs/06-mvp-scope.md` known-gaps item 1, not as an open architectural decision. W-012 A7: sentence-chunking on the existing data channel is a small follow-on **after** hosted P50 is measured; recorded as no-go until then. RTP stays Horizon B.
 - **Impact if delayed:** None for inbound. Outbound RTP is a quality/latency improvement, not a blocker for the voice loop.
 
 ## OD-003 — Session history persistence
@@ -26,10 +26,11 @@ Architectural decisions still open. Closed items stay here so the history is sea
 
 ## OD-004 — Embedding model for the vector index
 
-- **Status:** Open
-- **Context:** Local uses Ollama `nomic-embed-text` (768 dim) stored as an SQLite `embedding BLOB`. Cloud may use a different embedder. Mixing models breaks cosine comparability if a memorome is ever synced between environments. There is no pgvector HNSW index; dimension is an application concern, not a DDL one.
-- **How to close:** Pick one embedding model per environment and refuse to mix; or store the model id next to the blob and skip cross-model cosine.
-- **Default:** `nomic-embed-text` locally.
+- **Status:** Open (hosted default picked 2026-09-15; local/hosted still incompatible)
+- **Context:** Local uses Ollama `nomic-embed-text` (768 dim) stored as an SQLite `embedding BLOB`. Hosted Cloud Run now uses OpenAI `text-embedding-3-small` (1536 dim) via `embed_provider` (`config/gcp.yaml`, Terraform `KODAMA_MODELS__EMBED_PROVIDER`). Mixing models breaks cosine comparability if a memorome is ever synced between environments. There is no pgvector HNSW index; dimension is an application concern, not a DDL one. The blob does not yet store a model id.
+- **How to close:** Pick one embedding model per environment and refuse to mix (current practice); or store the model id next to the blob and skip cross-model cosine. A full close would also mean a one-shot re-embed of any presence that already has nomic vectors on GCP (none should, because hosted embed jobs were failing).
+- **Default:** `nomic-embed-text` locally; `text-embedding-3-small` on GCP. Do not copy a memorome SQLite between local and hosted and expect hybrid search to work.
+- **Impact if delayed:** Low for Patient 0 as long as each environment stays on its own model. High if anyone bootstraps Elias locally and rsyncs the DB to Cloud Run.
 
 ## OD-005 — Guardrail monitor severity-decay policy
 
