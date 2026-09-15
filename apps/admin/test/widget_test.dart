@@ -10,7 +10,9 @@ void main() {
       home: SignInPage(onSignIn: () {}, onRetry: () {}, canRedirect: true),
     ));
     expect(find.text('Kodama platform'), findsOneWidget);
+    expect(find.textContaining('Google primary'), findsOneWidget);
     expect(find.textContaining('@kodama.house'), findsOneWidget);
+    expect(find.textContaining('send-as aliases'), findsOneWidget);
     expect(find.text('Sign in with Google'), findsOneWidget);
   });
 

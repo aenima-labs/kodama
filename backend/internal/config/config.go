@@ -73,6 +73,10 @@ type PlatformConfig struct {
 	// AllowedDomains is a comma-separated list of email domains whose Google
 	// accounts auto-register as operators.
 	AllowedDomains string `mapstructure:"allowed_domains"`
+	// AllowedEmails is a comma-separated list of Google primary emails that
+	// auto-register even when the domain is not in AllowedDomains. Use this
+	// for operators whose company address is a Gmail send-as alias.
+	AllowedEmails string `mapstructure:"allowed_emails"`
 	// OAuthClientID / OAuthClientSecret are the Google OAuth web client.
 	OAuthClientID     string `mapstructure:"oauth_client_id"`
 	OAuthClientSecret string `mapstructure:"oauth_client_secret"`
@@ -99,11 +103,20 @@ type PlatformConfig struct {
 
 // AllowedDomainList splits AllowedDomains into lowercase domains.
 func (p PlatformConfig) AllowedDomainList() []string {
+	return splitCommaLower(p.AllowedDomains)
+}
+
+// AllowedEmailList splits AllowedEmails into lowercase addresses.
+func (p PlatformConfig) AllowedEmailList() []string {
+	return splitCommaLower(p.AllowedEmails)
+}
+
+func splitCommaLower(s string) []string {
 	var out []string
-	for _, d := range strings.Split(p.AllowedDomains, ",") {
-		d = strings.ToLower(strings.TrimSpace(d))
-		if d != "" {
-			out = append(out, d)
+	for _, part := range strings.Split(s, ",") {
+		part = strings.ToLower(strings.TrimSpace(part))
+		if part != "" {
+			out = append(out, part)
 		}
 	}
 	return out
