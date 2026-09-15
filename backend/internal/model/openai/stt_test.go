@@ -67,6 +67,55 @@ func TestOpenAITTS_HappyPath(t *testing.T) {
 	}
 }
 
+func TestOpenAIEmbedder_HappyPath(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/embeddings" {
+			t.Errorf("path = %q, want /v1/embeddings", r.URL.Path)
+		}
+		if r.Header.Get("Authorization") != "Bearer embed-key" {
+			t.Errorf("missing or wrong auth header: %q", r.Header.Get("Authorization"))
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{
+			"data": []map[string]any{
+				{"embedding": []float32{0.1, 0.2, 0.3}, "index": 0},
+			},
+		})
+	}))
+	defer srv.Close()
+
+	c := openaimodel.NewEmbedder(srv.URL, "embed-key", "text-embedding-3-small")
+	got, err := c.EmbedText(context.Background(), "hello")
+	if err != nil {
+		t.Fatalf("EmbedText: %v", err)
+	}
+	if len(got) != 3 || got[0] != 0.1 {
+		t.Errorf("embedding = %v, want [0.1 0.2 0.3]", got)
+	}
+}
+
+func TestOpenAIEmbedder_EmptyText(t *testing.T) {
+	t.Parallel()
+	c := openaimodel.NewEmbedder("http://example.invalid", "key", "")
+	if _, err := c.EmbedText(context.Background(), ""); err == nil {
+		t.Fatal("expected error on empty text")
+	}
+}
+
+func TestOpenAIEmbedder_ServerError(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "rate limited", http.StatusTooManyRequests)
+	}))
+	defer srv.Close()
+
+	c := openaimodel.NewEmbedder(srv.URL, "key", "")
+	if _, err := c.EmbedText(context.Background(), "hello"); err == nil {
+		t.Fatal("expected error on 429 response")
+	}
+}
+
 func TestOpenAITTS_ServerError(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

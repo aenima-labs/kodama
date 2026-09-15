@@ -15,9 +15,9 @@ import (
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/internal/harness"
 	kodamalivekit "github.com/aenimalabs/kodama/internal/livekit"
+	"github.com/aenimalabs/kodama/internal/memorome"
 	"github.com/aenimalabs/kodama/internal/model/provider"
 	"github.com/aenimalabs/kodama/internal/onboarding"
-	"github.com/aenimalabs/kodama/internal/memorome"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 )
@@ -30,7 +30,10 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, js
 	memoromeLogRepo := data.NewMemoromeLogRepo(db)
 	presenceRepo := data.NewPresenceRepo(db)
 
-	embedder := provider.BuildEmbedder(cfg)
+	embedder, err := provider.BuildEmbedder(cfg)
+	if err != nil {
+		return fmt.Errorf("agent: build embedder: %w", err)
+	}
 
 	memoromeRoot := config.MemoromeRoot()
 
@@ -52,7 +55,7 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, js
 		data.NewOnboardingStateRepo(db), data.NewOnboardingStackRepo(db),
 		data.NewOnboardingFactRepo(db), data.NewOnboardingVisitRepo(db), data.NewOnboardingResponseRepo(db))
 	onboardingEngine.SetIdentityHooks(onboarding.IdentityHooks{
-		MemoromeRoot:          memoromeRoot,
+		MemoromeRoot:      memoromeRoot,
 		ResolveSlug:       presenceRepo.GetSlug,
 		UpdateDisplayName: presenceRepo.UpdateDisplayName,
 	})
@@ -62,6 +65,7 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, js
 		"stt_provider", cfg.Models.STTProvider,
 		"tts_provider", cfg.Models.TTSProvider,
 		"llm_provider", cfg.Models.LLMProvider,
+		"embed_provider", cfg.Models.EmbedProvider,
 		"memorome_root", memoromeRoot,
 		"onboarding_root", onboardingRoot,
 		"onboarding_version", onboardingDef.Version,
@@ -73,7 +77,7 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, js
 		JS:            js,
 		Conversations: convRepo,
 		Sessions:      sessionRepo,
-		MemoromePages:     memoromeRepo,
+		MemoromePages: memoromeRepo,
 		MemoromeLog:   memoromeLogRepo,
 		Presences:     presenceRepo,
 		Embedder:      embedder,

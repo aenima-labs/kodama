@@ -229,8 +229,24 @@ func TestOnboardingContribution_FormNodeIncludesBankAndRef(t *testing.T) {
 	if strings.Contains(text, "onboarding_record") {
 		t.Fatalf("form nodes should not instruct onboarding_record (they're answered via onboarding_answer), got: %q", text)
 	}
-	if !strings.Contains(text, "item_id 1") || !strings.Contains(text, "I wouldn't flatter") {
-		t.Fatalf("expected next unanswered item injected, got: %q", text)
+	if strings.Contains(text, "item_id 1") || strings.Contains(text, "I wouldn't flatter") {
+		t.Fatalf("L1 instruments must not inject the next item on speak-first (empty TurnText), got: %q", text)
+	}
+
+	spoken, err := c.Render(context.Background(), promptctx.Request{Role: "donor", TurnText: "I am ready"}, 5000)
+	if err != nil {
+		t.Fatalf("unexpected error on spoken turn: %v", err)
+	}
+	if !strings.Contains(spoken, "item_id 1") || !strings.Contains(spoken, "I wouldn't flatter") {
+		t.Fatalf("expected next unanswered item when the donor speaks and the form is not focused, got: %q", spoken)
+	}
+
+	focused, err := c.Render(context.Background(), promptctx.Request{Role: "donor", TurnText: "hmm", ClientFocusActive: true, ClientFocusText: "I wouldn't flatter someone important just to get ahead."}, 5000)
+	if err != nil {
+		t.Fatalf("unexpected error on focused turn: %v", err)
+	}
+	if strings.Contains(focused, "item_id 1") {
+		t.Fatalf("must not inject next item while the form is focused, got: %q", focused)
 	}
 }
 

@@ -591,6 +591,14 @@ resource "google_cloud_run_v2_service" "kodama" {
         value = "openai"
       }
       env {
+        name  = "KODAMA_MODELS__EMBED_PROVIDER"
+        value = "openai"
+      }
+      env {
+        name  = "KODAMA_MODELS__OPENAI_EMBED_MODEL"
+        value = "text-embedding-3-small"
+      }
+      env {
         name  = "KODAMA_STORAGE__ENDPOINT"
         value = ""
       }

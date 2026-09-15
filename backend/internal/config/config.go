@@ -145,9 +145,10 @@ type DiscoveryConfig struct {
 //
 // Provider options:
 //
-//	STT:  "local" (whisper sidecar), "openai" (Whisper API)
-//	TTS:  "local" (piper sidecar), "elevenlabs", "openai"
-//	LLM:  "local" (ollama), "openai", "anthropic", "gemini"
+//	STT:   "local" (whisper sidecar), "openai" (Whisper API)
+//	TTS:   "local" (piper sidecar), "elevenlabs", "openai"
+//	LLM:   "local" (ollama), "openai", "anthropic", "gemini"
+//	Embed: "local" (ollama nomic-embed-text), "openai" (text-embedding-3-small)
 type ModelsConfig struct {
 	// STTProvider selects the speech-to-text backend. Default: "local".
 	STTProvider string `mapstructure:"stt_provider"`
@@ -155,6 +156,8 @@ type ModelsConfig struct {
 	TTSProvider string `mapstructure:"tts_provider"`
 	// LLMProvider selects the language model backend. Default: "local".
 	LLMProvider string `mapstructure:"llm_provider"`
+	// EmbedProvider selects the embedding backend. Default: "local" (Ollama).
+	EmbedProvider string `mapstructure:"embed_provider"`
 
 	// OpenAIBaseURL allows pointing at a custom OpenAI-compatible endpoint
 	// (e.g. Azure OpenAI, an OpenAI-compatible local proxy). Default: https://api.openai.com.
@@ -169,6 +172,8 @@ type ModelsConfig struct {
 	OpenAITTSModel string `mapstructure:"openai_tts_model"`
 	// OpenAITTSVoice is the voice used for OpenAI TTS. Default: "onyx".
 	OpenAITTSVoice string `mapstructure:"openai_tts_voice"`
+	// OpenAIEmbedModel is the embeddings model. Default: "text-embedding-3-small".
+	OpenAIEmbedModel string `mapstructure:"openai_embed_model"`
 
 	// ElevenLabsAPIKey is the API key for ElevenLabs.
 	ElevenLabsAPIKey string `mapstructure:"elevenlabs_api_key"`

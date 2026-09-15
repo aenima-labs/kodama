@@ -20,7 +20,7 @@ import (
 	"github.com/aenimalabs/kodama/internal/harness"
 	"github.com/aenimalabs/kodama/internal/harness/tools"
 	"github.com/aenimalabs/kodama/internal/memorome"
-	ollamamodel "github.com/aenimalabs/kodama/internal/model/ollama"
+	"github.com/aenimalabs/kodama/internal/model"
 	"github.com/aenimalabs/kodama/internal/model/provider"
 	"github.com/aenimalabs/kodama/internal/queue"
 	"github.com/nats-io/nats.go"
@@ -72,7 +72,10 @@ func run(ctx context.Context) error {
 	presenceRepo := data.NewPresenceRepo(db)
 
 	// Embedder
-	embedder := ollamamodel.NewEmbedder(cfg.Ollama.BaseURL, cfg.Ollama.EmbedModel)
+	embedder, err := provider.BuildEmbedder(cfg)
+	if err != nil {
+		return fmt.Errorf("build embedder: %w", err)
+	}
 
 	// NATS + JetStream
 	nc, err := nats.Connect(cfg.NATS.URL)
@@ -182,7 +185,7 @@ func runEmbedConsumer(
 	}
 }
 
-func embedConversation(ctx context.Context, id string, repo *data.ConversationRepo, emb *ollamamodel.Embedder) error {
+func embedConversation(ctx context.Context, id string, repo *data.ConversationRepo, emb model.Embedder) error {
 	var text string
 	err := repo.DB().QueryRow(ctx,
 		`SELECT content_text FROM conversations WHERE id = ? AND embedding IS NULL`, id,
@@ -197,7 +200,7 @@ func embedConversation(ctx context.Context, id string, repo *data.ConversationRe
 	return repo.UpdateEmbedding(ctx, id, vec)
 }
 
-func embedMemoromePage(ctx context.Context, id string, repo *data.MemoromePageRepo, emb *ollamamodel.Embedder) error {
+func embedMemoromePage(ctx context.Context, id string, repo *data.MemoromePageRepo, emb model.Embedder) error {
 	var content string
 	err := repo.DB().QueryRow(ctx,
 		`SELECT content FROM memorome_pages WHERE id = ? AND embedding IS NULL`, id,
@@ -223,7 +226,7 @@ func runMemorizerConsumer(
 	memoromeRepo *data.MemoromePageRepo,
 	memoromeLogRepo *data.MemoromeLogRepo,
 	presenceRepo *data.PresenceRepo,
-	embedder *ollamamodel.Embedder,
+	embedder model.Embedder,
 ) error {
 	cons, err := js.Consumer(ctx, queue.MaintainStream, queue.MaintainConsumer)
 	if err != nil {
@@ -286,7 +289,7 @@ func memorizerIngest(
 	memoromeRepo *data.MemoromePageRepo,
 	memoromeLogRepo *data.MemoromeLogRepo,
 	presenceRepo *data.PresenceRepo,
-	embedder *ollamamodel.Embedder,
+	embedder model.Embedder,
 	js jetstream.JetStream,
 ) error {
 	slog.Info("memorizer: starting session maintenance", "session_id", sessionID)

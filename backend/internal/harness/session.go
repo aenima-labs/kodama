@@ -12,7 +12,7 @@ import (
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/internal/harness/tools"
-	ollamamodel "github.com/aenimalabs/kodama/internal/model/ollama"
+	"github.com/aenimalabs/kodama/internal/model"
 	"github.com/aenimalabs/kodama/internal/model/provider"
 	"github.com/aenimalabs/kodama/internal/onboarding"
 	"github.com/nats-io/nats.go"
@@ -43,7 +43,7 @@ type Deps struct {
 	MemoromePages data.MemoromePageStore
 	MemoromeLog   data.MemoromeLogStore
 	Presences     data.PresenceStore
-	Embedder      *ollamamodel.Embedder
+	Embedder      model.Embedder
 	// Onboarding is nil in deployments/tests that haven't wired the
 	// donor onboarding graph — SessionHandler and VoiceSession degrade
 	// gracefully (no onboarding tools, no onboarding context contribution)
@@ -93,7 +93,7 @@ type SessionHandler struct {
 	memoromePages data.MemoromePageStore
 	memoromeLog   data.MemoromeLogStore
 	presences     data.PresenceStore
-	embedder      *ollamamodel.Embedder
+	embedder      model.Embedder
 	onboarding    *onboarding.Engine
 }
 

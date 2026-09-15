@@ -80,6 +80,30 @@ void main() {
     });
   });
 
+  group('effectiveSelectedBackendId', () {
+    test('forceBackendId wins over a persisted local house', () {
+      expect(
+        effectiveSelectedBackendId(
+          forceBackendId: 'gcp-dev',
+          persistedId: buildDefaultBackendId,
+          fallback: buildDefaultBackendId,
+        ),
+        'gcp-dev',
+      );
+    });
+
+    test('persisted id wins when force is empty', () {
+      expect(
+        effectiveSelectedBackendId(
+          forceBackendId: '',
+          persistedId: 'gcp-prod',
+          fallback: buildDefaultBackendId,
+        ),
+        'gcp-prod',
+      );
+    });
+  });
+
   group('BackendProfileStore list', () {
     test('ignores leftover custom profiles in SharedPreferences', () async {
       SharedPreferences.setMockInitialValues({

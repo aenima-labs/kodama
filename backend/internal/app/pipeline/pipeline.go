@@ -23,7 +23,7 @@ import (
 	"github.com/aenimalabs/kodama/internal/harness"
 	"github.com/aenimalabs/kodama/internal/harness/tools"
 	"github.com/aenimalabs/kodama/internal/memorome"
-	ollamamodel "github.com/aenimalabs/kodama/internal/model/ollama"
+	"github.com/aenimalabs/kodama/internal/model"
 	"github.com/aenimalabs/kodama/internal/model/provider"
 	"github.com/aenimalabs/kodama/internal/queue"
 	"github.com/nats-io/nats.go"
@@ -37,12 +37,22 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, _ *nats.Conn, js 
 	memoromeLogRepo := data.NewMemoromeLogRepo(db)
 	presenceRepo := data.NewPresenceRepo(db)
 
-	embedder := ollamamodel.NewEmbedder(cfg.Ollama.BaseURL, cfg.Ollama.EmbedModel)
+	embedder, err := provider.BuildEmbedder(cfg)
+	if err != nil {
+		return fmt.Errorf("pipeline: build embedder: %w", err)
+	}
 	memoromeRoot := config.MemoromeRoot()
 
+	embedModel := cfg.Ollama.EmbedModel
+	if cfg.Models.EmbedProvider == "openai" {
+		embedModel = cfg.Models.OpenAIEmbedModel
+		if embedModel == "" {
+			embedModel = "text-embedding-3-small"
+		}
+	}
 	slog.Info("pipeline worker starting",
-		"ollama", cfg.Ollama.BaseURL,
-		"embed_model", cfg.Ollama.EmbedModel,
+		"embed_provider", cfg.Models.EmbedProvider,
+		"embed_model", embedModel,
 		"memorome_root", memoromeRoot,
 	)
 
@@ -75,6 +85,13 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, _ *nats.Conn, js 
 	g.Go(func() error {
 		return runMemorizerScanner(ctx, cfg, memoromeRoot,
 			convRepo, memoromeRepo, memoromeLogRepo, presenceRepo, embedder, js)
+	})
+
+	// Backfill: pages/turns whose embedding BLOB is still NULL (failed
+	// jobs, pre-cloud-embedder writes). Publishes the same embed subjects
+	// the live writers use; not a full historical re-embed.
+	g.Go(func() error {
+		return runEmbedBackfillScanner(ctx, cfg, convRepo, memoromeRepo, js)
 	})
 
 	slog.Info("pipeline worker ready")
@@ -132,7 +149,15 @@ func runEmbedConsumer(
 		cancel()
 
 		if err != nil {
-			slog.Warn("embed consumer: handler error", "consumer", consumerName, "id", payload.ID, "err", err)
+			delivered := embedDeliveryCount(msg)
+			if delivered >= embedMaxDeliver {
+				slog.Error("embed consumer: dropping after MaxDeliver",
+					"consumer", consumerName, "id", payload.ID,
+					"delivered", delivered, "err", err)
+			} else {
+				slog.Warn("embed consumer: handler error",
+					"consumer", consumerName, "id", payload.ID, "err", err)
+			}
 			_ = msg.Nak()
 			continue
 		}
@@ -140,7 +165,7 @@ func runEmbedConsumer(
 	}
 }
 
-func embedConversation(ctx context.Context, id string, repo *data.ConversationRepo, emb *ollamamodel.Embedder) error {
+func embedConversation(ctx context.Context, id string, repo *data.ConversationRepo, emb model.Embedder) error {
 	var text string
 	err := repo.DB().QueryRow(ctx,
 		`SELECT content_text FROM conversations WHERE id = ? AND embedding IS NULL`, id,
@@ -155,7 +180,7 @@ func embedConversation(ctx context.Context, id string, repo *data.ConversationRe
 	return repo.UpdateEmbedding(ctx, id, vec)
 }
 
-func embedMemoromePage(ctx context.Context, id string, repo *data.MemoromePageRepo, emb *ollamamodel.Embedder) error {
+func embedMemoromePage(ctx context.Context, id string, repo *data.MemoromePageRepo, emb model.Embedder) error {
 	var content string
 	err := repo.DB().QueryRow(ctx,
 		`SELECT content FROM memorome_pages WHERE id = ? AND embedding IS NULL`, id,
@@ -170,6 +195,16 @@ func embedMemoromePage(ctx context.Context, id string, repo *data.MemoromePageRe
 	return repo.UpdateEmbedding(ctx, id, vec)
 }
 
+const embedMaxDeliver = 5
+
+func embedDeliveryCount(msg jetstream.Msg) uint64 {
+	meta, err := msg.Metadata()
+	if err != nil {
+		return 0
+	}
+	return meta.NumDelivered
+}
+
 // ---- Maintainer consumer ----------------------------------------------------
 
 func runMemorizerConsumer(
@@ -181,7 +216,7 @@ func runMemorizerConsumer(
 	memoromeRepo *data.MemoromePageRepo,
 	memoromeLogRepo *data.MemoromeLogRepo,
 	presenceRepo *data.PresenceRepo,
-	embedder *ollamamodel.Embedder,
+	embedder model.Embedder,
 ) error {
 	cons, err := js.Consumer(ctx, queue.MaintainStream, queue.MaintainConsumer)
 	if err != nil {
@@ -254,7 +289,7 @@ func runMemorizerScanner(
 	memoromeRepo *data.MemoromePageRepo,
 	memoromeLogRepo *data.MemoromeLogRepo,
 	presenceRepo *data.PresenceRepo,
-	embedder *ollamamodel.Embedder,
+	embedder model.Embedder,
 	js jetstream.JetStream,
 ) error {
 	interval := cfg.Pipeline.MaintainInterval()
@@ -284,6 +319,87 @@ func runMemorizerScanner(
 			}
 		}
 	}
+}
+
+// runEmbedBackfillScanner republishes embed jobs for conversation turns and
+// memorome pages whose embedding BLOB is still NULL. Live writers publish
+// on upsert; this catches jobs that NAK'd before a working cloud embedder,
+// or pages written before embed-on-write. Bounded per tick so it cannot
+// flood JetStream.
+func runEmbedBackfillScanner(
+	ctx context.Context,
+	cfg *config.Config,
+	convRepo *data.ConversationRepo,
+	memoromeRepo *data.MemoromePageRepo,
+	js jetstream.JetStream,
+) error {
+	interval := cfg.Pipeline.MaintainInterval()
+	slog.Info("embed backfill scanner running", "interval", interval)
+
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-ticker.C:
+			n, err := publishNullEmbeddings(ctx, convRepo.DB(), js)
+			if err != nil {
+				slog.Warn("embed backfill: scan error", "err", err)
+				continue
+			}
+			if n > 0 {
+				slog.Info("embed backfill: republished", "jobs", n)
+			}
+		}
+	}
+}
+
+const embedBackfillBatch = 32
+
+func publishNullEmbeddings(ctx context.Context, db *data.DB, js jetstream.JetStream) (int, error) {
+	n := 0
+	convIDs, err := listNullEmbeddingIDs(ctx, db, `SELECT id FROM conversations WHERE embedding IS NULL LIMIT ?`)
+	if err != nil {
+		return 0, err
+	}
+	for _, id := range convIDs {
+		if err := queue.PublishEmbed(ctx, js, queue.EmbedConvSubject, id); err != nil {
+			slog.Warn("embed backfill: publish conversation", "id", id, "err", err)
+			continue
+		}
+		n++
+	}
+	pageIDs, err := listNullEmbeddingIDs(ctx, db, `SELECT id FROM memorome_pages WHERE embedding IS NULL LIMIT ?`)
+	if err != nil {
+		return n, err
+	}
+	for _, id := range pageIDs {
+		if err := queue.PublishEmbed(ctx, js, queue.EmbedMemoromeSubject, id); err != nil {
+			slog.Warn("embed backfill: publish page", "id", id, "err", err)
+			continue
+		}
+		n++
+	}
+	return n, nil
+}
+
+func listNullEmbeddingIDs(ctx context.Context, db *data.DB, q string) ([]string, error) {
+	rows, err := db.Query(ctx, q, embedBackfillBatch)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
 
 // sessionsNeedingMemorizer returns session IDs that have conversation
@@ -362,7 +478,7 @@ func memorizerIngest(
 	memoromeRepo *data.MemoromePageRepo,
 	memoromeLogRepo *data.MemoromeLogRepo,
 	presenceRepo *data.PresenceRepo,
-	embedder *ollamamodel.Embedder,
+	embedder model.Embedder,
 	js jetstream.JetStream,
 ) (err error) {
 	slog.Info("memorizer: starting session maintenance", "session_id", sessionID)
@@ -399,8 +515,7 @@ func memorizerIngest(
 		`SELECT COALESCE(slug,''), COALESCE(display_name,'') FROM presences WHERE id = ?`, presenceID,
 	).Scan(&slug, &displayName)
 	if slug == "" {
-		slog.Warn("memorizer: no slug for presence, skipping", "presence_id", presenceID)
-		return nil
+		return fmt.Errorf("memorizer: no slug for presence %s", presenceID)
 	}
 
 	// The memorizer uses its own independently-selected
@@ -467,10 +582,15 @@ func memorizerIngest(
 	userContent := genai.NewContentFromText(prompt, genai.RoleUser)
 	agentCtx := tools.WithSessionContext(ctx, sc)
 
+	var runFailed error
 	for _, runErr := range runner.Run(agentCtx, "memorizer", sessionID, userContent, adkagent.RunConfig{}) {
 		if runErr != nil {
 			slog.Warn("memorizer: runner event error", "err", runErr)
+			runFailed = runErr
 		}
+	}
+	if runFailed != nil {
+		return fmt.Errorf("memorizer runner: %w", runFailed)
 	}
 
 	slog.Info("memorizer: session maintenance complete", "session_id", sessionID, "slug", slug)
@@ -544,9 +664,19 @@ func buildMemorizerTools(
 		if err := atomicWrite(absPath, []byte(args.Content)); err != nil {
 			return nil, err
 		}
-		_ = memoromeLogRepo.Append(ctx, presenceID, sessionID, "update", args.Path, "memorizer wrote")
-		_ = appendLogMD(donorMemoromeRoot, "update", args.Path, "memorizer wrote")
-		_, _ = memoromeRepo.Upsert(ctx, presenceID, args.Path, tools.ExtractTitle(args.Content, args.Path), args.Content, time.Now())
+		if err := memoromeLogRepo.Append(ctx, presenceID, sessionID, "update", args.Path, "memorizer wrote"); err != nil {
+			return nil, err
+		}
+		if err := appendLogMD(donorMemoromeRoot, "update", args.Path, "memorizer wrote"); err != nil {
+			return nil, err
+		}
+		pageID, err := memoromeRepo.Upsert(ctx, presenceID, args.Path, tools.ExtractTitle(args.Content, args.Path), args.Content, time.Now())
+		if err != nil {
+			return nil, err
+		}
+		if err := queue.PublishEmbed(ctx, js, queue.EmbedMemoromeSubject, pageID); err != nil {
+			return nil, fmt.Errorf("publish embed job: %w", err)
+		}
 		return map[string]string{"status": "ok", "path": args.Path}, nil
 	})
 	if err != nil {
@@ -567,10 +697,23 @@ func buildMemorizerTools(
 		if err := appendFileBytes(absPath, []byte(args.Content)); err != nil {
 			return nil, err
 		}
-		_ = memoromeLogRepo.Append(ctx, presenceID, sessionID, "append", args.Path, "memorizer appended")
-		_ = appendLogMD(donorMemoromeRoot, "append", args.Path, "memorizer appended")
-		contentBytes, _ := os.ReadFile(absPath)
-		_, _ = memoromeRepo.Upsert(ctx, presenceID, args.Path, tools.ExtractTitle(string(contentBytes), args.Path), string(contentBytes), time.Now())
+		if err := memoromeLogRepo.Append(ctx, presenceID, sessionID, "append", args.Path, "memorizer appended"); err != nil {
+			return nil, err
+		}
+		if err := appendLogMD(donorMemoromeRoot, "append", args.Path, "memorizer appended"); err != nil {
+			return nil, err
+		}
+		contentBytes, err := os.ReadFile(absPath)
+		if err != nil {
+			return nil, err
+		}
+		pageID, err := memoromeRepo.Upsert(ctx, presenceID, args.Path, tools.ExtractTitle(string(contentBytes), args.Path), string(contentBytes), time.Now())
+		if err != nil {
+			return nil, err
+		}
+		if err := queue.PublishEmbed(ctx, js, queue.EmbedMemoromeSubject, pageID); err != nil {
+			return nil, fmt.Errorf("publish embed job: %w", err)
+		}
 		return map[string]string{"status": "ok", "path": args.Path}, nil
 	})
 	if err != nil {

@@ -114,6 +114,41 @@ void main() {
     });
   });
 
+  group('effectiveSelectedBackendId', () {
+    test('forceBackendId wins over a persisted local house', () {
+      expect(
+        effectiveSelectedBackendId(
+          forceBackendId: 'gcp-dev',
+          persistedId: localBackendId,
+          fallback: localBackendId,
+        ),
+        'gcp-dev',
+      );
+    });
+
+    test('persisted id wins when force is empty', () {
+      expect(
+        effectiveSelectedBackendId(
+          forceBackendId: '',
+          persistedId: 'gcp-prod',
+          fallback: localBackendId,
+        ),
+        'gcp-prod',
+      );
+    });
+
+    test('falls back when nothing is persisted', () {
+      expect(
+        effectiveSelectedBackendId(
+          forceBackendId: '',
+          persistedId: null,
+          fallback: 'gcp-dev',
+        ),
+        'gcp-dev',
+      );
+    });
+  });
+
   group('BackendProfileStore last presence', () {
     setUp(() {
       SharedPreferences.setMockInitialValues({});
