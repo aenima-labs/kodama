@@ -16,6 +16,7 @@ Run from the repo root:
     uv run inv donor.run    --device=macos   # donor app
     uv run inv brand.marks                   # regenerate donor/listener icons & marks
     uv run inv memorome.bootstrap --donor=donor-elias
+uv run inv memorome.bootstrap --donor=donor-elias --url=https://dev.api.kodama.house
     uv run inv memorome.maintain --session=<uuid>
     uv run inv llm.pull --model=gemma4:e4b
     uv run inv llm.bench

@@ -1,11 +1,20 @@
 package harness_test
 
 import (
+	"context"
 	"testing"
 
 	"github.com/aenimalabs/kodama/internal/harness"
 	"github.com/aenimalabs/kodama/internal/harness/provenance"
 )
+
+func TestRunTextTurn_NilRunnerFailsLoud(t *testing.T) {
+	t.Parallel()
+	_, err := harness.RunTextTurn(context.Background(), harness.TextTurnParams{UserText: "Where did Elias work?"})
+	if err == nil {
+		t.Fatal("expected text turn: nil runner")
+	}
+}
 
 func TestRecordToolSideEffects_citeAbstainSearch(t *testing.T) {
 	t.Parallel()
@@ -49,5 +58,21 @@ func TestTurnOutcomeJSONShape(t *testing.T) {
 	}
 	if out.Reply == "" || len(out.CitePaths) == 0 {
 		t.Fatal("expected populated outcome")
+	}
+}
+
+func TestRecordToolCall_ReadBindsCiteForProvenance(t *testing.T) {
+	t.Parallel()
+	rec := harness.NewTurnRecorder(true, nil)
+	rec.RecordToolCall("memorome_read", "call-1", map[string]any{
+		"path": "compiled/events/railway-career.md",
+	})
+	rec.RecordText("Elias spent thirty-four years with the Finnish State Railways.")
+	out := rec.Outcome()
+	if out.Reply == "" {
+		t.Fatal("spoken reply stripped; memorome_read should bind cite")
+	}
+	if len(out.CitePaths) != 1 || out.CitePaths[0] != "compiled/events/railway-career.md" {
+		t.Fatalf("cite_paths = %#v", out.CitePaths)
 	}
 }

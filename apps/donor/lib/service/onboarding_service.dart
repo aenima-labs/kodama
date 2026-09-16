@@ -346,6 +346,7 @@ class OnboardingProgress {
       );
 
   bool get isAsk => nodeType == 'ask';
+  bool get isForm => nodeType == 'form';
 }
 
 class OnboardingService {

@@ -374,7 +374,7 @@ def marks(c):
             _save_maskable_web_icon(donor_fg, maskable_path, icon_size)
             info(c, f"  Wrote {maskable_path}")
 
-    # The donor app's lock screen (apps/donor/lib/screen/lock_screen.dart)
+    # The donor lock screen (kodama_core LockScreen, D-lockup asset)
     # shows this same mark — it gets the "D" too, so the unlock gesture
     # reads as donor-specific from the very first frame, not just the
     # home-screen icon.

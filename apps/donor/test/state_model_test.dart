@@ -3,8 +3,8 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:kodama_core/client.dart';
 import 'package:kodama_donor/screen/donor_screen.dart';
-import 'package:kodama_donor/service/activity_log.dart';
 
 void main() {
   group('DonorState enum', () {
@@ -309,6 +309,30 @@ void main() {
       expect(shouldIgnoreDataMessage(type: 'transcript'), isFalse);
       expect(shouldIgnoreDataMessage(type: 'agent.state'), isFalse);
       expect(shouldIgnoreDataMessage(type: 'session.pause'), isFalse);
+      expect(shouldIgnoreDataMessage(type: 'agent.error'), isFalse);
+    });
+  });
+
+  group('shouldReconnectAfterDrop', () {
+    test('reconnects live conversation states', () {
+      expect(shouldReconnectAfterDrop(DonorState.listening), isTrue);
+      expect(shouldReconnectAfterDrop(DonorState.speaking), isTrue);
+      expect(shouldReconnectAfterDrop(DonorState.thinking), isTrue);
+      expect(shouldReconnectAfterDrop(DonorState.interrupted), isTrue);
+    });
+
+    test('does not reconnect idle, connecting, or error', () {
+      expect(shouldReconnectAfterDrop(DonorState.idle), isFalse);
+      expect(shouldReconnectAfterDrop(DonorState.discovering), isFalse);
+      expect(shouldReconnectAfterDrop(DonorState.connecting), isFalse);
+      expect(shouldReconnectAfterDrop(DonorState.error), isFalse);
+    });
+  });
+
+  group('isAgentParticipant', () {
+    test('matches agent- prefix', () {
+      expect(isAgentParticipant('agent-398abd02'), isTrue);
+      expect(isAgentParticipant('repro-speakfirst'), isFalse);
     });
   });
 }

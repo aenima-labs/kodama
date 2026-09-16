@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/aenimalabs/kodama/internal/config"
@@ -376,15 +377,36 @@ func registerSessionRoutesJoinTimeout(
 			return
 		}
 
-		var req struct {
-			User string `json:"user"`
-		}
+		var req map[string]any
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "bad request: "+err.Error(), http.StatusBadRequest)
 			return
 		}
-		if req.User == "" {
-			http.Error(w, "user required", http.StatusBadRequest)
+		turnKind, _ := req["kind"].(string)
+		if turnKind == "" {
+			turnKind = "user"
+			req["kind"] = turnKind
+		}
+		user, _ := req["user"].(string)
+		waitUntil, _ := req["wait_until"].(string)
+		switch turnKind {
+		case "user":
+			if strings.TrimSpace(user) == "" {
+				http.Error(w, "user required", http.StatusBadRequest)
+				return
+			}
+		case "ambient":
+			if strings.TrimSpace(user) == "" {
+				http.Error(w, "user required", http.StatusBadRequest)
+				return
+			}
+		case "wait":
+			if waitUntil != "idle_nudge" {
+				http.Error(w, "wait_until=idle_nudge required", http.StatusBadRequest)
+				return
+			}
+		default:
+			http.Error(w, "kind must be user, ambient, or wait", http.StatusBadRequest)
 			return
 		}
 		if nc == nil {
@@ -398,7 +420,7 @@ func registerSessionRoutesJoinTimeout(
 			return
 		}
 
-		payload, err := json.Marshal(map[string]string{"user": req.User})
+		payload, err := json.Marshal(req)
 		if err != nil {
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return

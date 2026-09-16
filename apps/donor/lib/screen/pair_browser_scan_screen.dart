@@ -5,11 +5,15 @@ import 'package:go_router/go_router.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../service/web_runtime.dart';
+import '../ui/kodama_onboarding_scaffold.dart';
 
 /// In-app QR scanner so a donor can pair a browser without using the
 /// system Camera app.
 class PairBrowserScanScreen extends StatefulWidget {
-  const PairBrowserScanScreen({super.key});
+  const PairBrowserScanScreen({super.key, this.showCloseButton = true});
+
+  /// False when hosted inside [DonorPaneShell] — leaving is a rail switch.
+  final bool showCloseButton;
 
   @override
   State<PairBrowserScanScreen> createState() => _PairBrowserScanScreenState();
@@ -36,8 +40,9 @@ class _PairBrowserScanScreenState extends State<PairBrowserScanScreen> {
   @override
   Widget build(BuildContext context) {
     if (kIsWeb) {
-      return Scaffold(
-        appBar: AppBar(title: const Text('Scan')),
+      return KodamaOnboardingScaffold(
+        title: 'Pair a browser',
+        showCloseButton: widget.showCloseButton,
         body: const Center(
           child: Padding(
             padding: EdgeInsets.all(24),
@@ -49,8 +54,9 @@ class _PairBrowserScanScreenState extends State<PairBrowserScanScreen> {
         ),
       );
     }
-    return Scaffold(
-      appBar: AppBar(title: const Text('Scan to pair a browser')),
+    return KodamaOnboardingScaffold(
+      title: 'Pair a browser',
+      showCloseButton: widget.showCloseButton,
       body: Column(
         children: [
           Expanded(

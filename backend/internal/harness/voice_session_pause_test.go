@@ -1,6 +1,8 @@
 package harness
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -34,4 +36,18 @@ func TestVoiceSession_IsPausedNil(t *testing.T) {
 		t.Fatal("nil session must not report paused")
 	}
 	vs.SetPaused(true) // must not panic
+}
+
+func TestShortAgentError(t *testing.T) {
+	if got := shortAgentError("TTS synthesis failed", nil); got != "TTS synthesis failed" {
+		t.Fatalf("nil err = %q", got)
+	}
+	err := fmt.Errorf("elevenlabs tts HTTP 401: quota_exceeded\nmore")
+	got := shortAgentError("TTS synthesis failed", err)
+	if !strings.Contains(got, "TTS synthesis failed") || !strings.Contains(got, "quota_exceeded") {
+		t.Fatalf("got %q", got)
+	}
+	if strings.Contains(got, "\n") {
+		t.Fatalf("should strip newline: %q", got)
+	}
 }

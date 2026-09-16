@@ -25,6 +25,9 @@ platform:
   eval_job_region: europe-west1
   eval_job_name: gears-run
 
+memorome:
+  starter_root: /memorome-starter
+
 discovery:
   enabled: false   # no LAN Bonjour on Cloud Run
 

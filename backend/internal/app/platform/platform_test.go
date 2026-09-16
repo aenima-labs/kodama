@@ -86,7 +86,7 @@ func newTestServer(t *testing.T) (*httptest.Server, *catalog.Store) {
 		Platform: config.PlatformConfig{
 			PublicURL: "http://localhost:8090", APIBaseURL: "http://localhost:8080",
 			AllowedDomains: "kodama.house", JobToken: "job-secret", EvalRunner: "none",
-			Packs: "kodama-qa,kodama-kdl", SessionSecret: "s",
+			Packs: "grounding,safety", SessionSecret: "s",
 		},
 	}
 	s, err := NewServer(cfg, cat)
@@ -187,7 +187,7 @@ func TestAdminFlowInviteNFCAndEvals(t *testing.T) {
 	// Eval run with runner=none is recorded as error, then the job callbacks
 	// still work for a run marked queued by hand.
 	resp, run := do(t, http.MethodPost, srv.URL+"/v1/admin/presences/"+id+"/eval-runs", "test-admin",
-		map[string]any{"pack_id": "kodama-qa", "case_ids": []string{"qa-chitchat-001"}})
+		map[string]any{"pack_id": "grounding", "case_ids": []string{"must_not_search_when_chitchat/chitchat-001"}})
 	if resp.StatusCode != http.StatusAccepted || run["status"] != catalog.RunError {
 		t.Fatalf("run with no runner: %d %v", resp.StatusCode, run)
 	}
@@ -197,8 +197,8 @@ func TestAdminFlowInviteNFCAndEvals(t *testing.T) {
 		t.Fatalf("unknown pack: %d", resp.StatusCode)
 	}
 
-	runA, _ := cat.CreateEvalRun(ctx, id, "kodama-qa", nil, "", "test")
-	runB, _ := cat.CreateEvalRun(ctx, id, "kodama-qa", nil, "", "test")
+	runA, _ := cat.CreateEvalRun(ctx, id, "grounding", nil, "", "test")
+	runB, _ := cat.CreateEvalRun(ctx, id, "grounding", nil, "", "test")
 	resp, _ = do(t, http.MethodPost, srv.URL+"/v1/eval-runs/"+runA.ID+"/results", "wrong", nil)
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("results with bad job token: %d", resp.StatusCode)

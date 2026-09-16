@@ -1,8 +1,8 @@
 """Listener app tasks (apps/listener/).
 
-uv run inv listener.run           # local stack (localhost)
+uv run inv listener.run           # laptop stack (localhost)
 uv run inv listener.run --device=macos
-uv run inv listener.run --hosted  # Cloud Run (dev.api.kodama.house); no docker
+uv run inv listener.run --hosted  # laptop client against GCP-dev; no docker
 uv run inv listener.analyze       # flutter analyze
 uv run inv listener.test          # flutter test
 uv run inv listener.config-gen    # regenerate apps/listener/lib/generated/config.dart
@@ -22,10 +22,11 @@ FLUTTER = "flutter"
 def run(c, device="", hosted=False):
     """Run the listener Flutter app.
 
-    Local stack (default): bakes localhost into the generated config.
+    Laptop stack (default): bakes localhost into the generated config.
 
-    Hosted Cloud Run: pass --hosted to pin `gcp-dev` (dev.api.kodama.house)
-    without docker. Uses auth.gcp_dev_listener_token from secrets.yaml.
+    Laptop client against GCP-dev: pass --hosted to pin `gcp-dev`
+    (dev.api.kodama.house) without docker. Uses auth.gcp_dev_listener_token
+    from secrets.yaml. This is not a local stack.
 
     Usage:
         uv run inv listener.run

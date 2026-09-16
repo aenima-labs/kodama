@@ -164,6 +164,20 @@ func TestOptions_ElevenLabsVoiceCatalog(t *testing.T) {
 	}
 }
 
+func TestOptions_TTSFallbackDefault(t *testing.T) {
+	cfg := baseConfig()
+	opts := Options(context.Background(), cfg)
+	if opts.TTSFallbackDefault != "" {
+		t.Errorf("TTSFallbackDefault = %q, want empty (off) by default", opts.TTSFallbackDefault)
+	}
+
+	cfg.Models.TTSFallbackProvider = "openai"
+	opts = Options(context.Background(), cfg)
+	if opts.TTSFallbackDefault != "openai" {
+		t.Errorf("TTSFallbackDefault = %q, want openai", opts.TTSFallbackDefault)
+	}
+}
+
 func TestOptions_DefaultModelAndVoice(t *testing.T) {
 	cfg := baseConfig()
 	cfg.Models.OpenAIAPIKey = "test-key"

@@ -95,6 +95,8 @@ services:
       KODAMA_OLLAMA__BASE_URL: http://host.docker.internal:11434
       KODAMA_OLLAMA__MODEL: gemma4:e4b
       KODAMA_OLLAMA__EMBED_MODEL: nomic-embed-text
+      KODAMA_OLLAMA__TIMEOUT_MS: "120000"
+      KODAMA_HTTP__WRITE_TIMEOUT_S: "120"
       KODAMA_WHISPER__BASE_URL: http://audio:9001
       KODAMA_PIPER__BASE_URL: http://audio:9001
       KODAMA_HTTP__PORT: "8080"
@@ -105,9 +107,11 @@ services:
       KODAMA_LOG__LEVEL: debug
       # Onboarding graphs live at repo-root/onboarding/ (not go:embed).
       KODAMA_ONBOARDING_ROOT: /onboarding
+      KODAMA_MEMOROME__STARTER_ROOT: /memorome-starter
     volumes:
       - ../config:/config:ro
       - ../onboarding:/onboarding:ro
+      - ../data/memorome-starter:/memorome-starter:ro
       - kodama_memoromes:/memoromes
       - kodama_data:/data         # SQLite DB file
       - kodama_nats:/data/nats  # JetStream file store

@@ -38,26 +38,46 @@ class TtsSettings {
   final String model;
   final String voice;
 
-  const TtsSettings({this.provider = '', this.model = '', this.voice = ''});
+  /// Secondary TTS used only when the primary fails with quota/auth/rate-limit.
+  /// Empty inherits the deployment default (off unless yaml sets one).
+  /// `"off"` disables fallback even if the deployment default is set.
+  final String fallbackProvider;
 
-  bool get isEmpty => provider.isEmpty && model.isEmpty && voice.isEmpty;
+  const TtsSettings({
+    this.provider = '',
+    this.model = '',
+    this.voice = '',
+    this.fallbackProvider = '',
+  });
 
-  TtsSettings copyWith({String? provider, String? model, String? voice}) => TtsSettings(
+  bool get isEmpty =>
+      provider.isEmpty && model.isEmpty && voice.isEmpty && fallbackProvider.isEmpty;
+
+  TtsSettings copyWith({
+    String? provider,
+    String? model,
+    String? voice,
+    String? fallbackProvider,
+  }) =>
+      TtsSettings(
         provider: provider ?? this.provider,
         model: model ?? this.model,
         voice: voice ?? this.voice,
+        fallbackProvider: fallbackProvider ?? this.fallbackProvider,
       );
 
   Map<String, dynamic> toJson() => {
         if (provider.isNotEmpty) 'provider': provider,
         if (model.isNotEmpty) 'model': model,
         if (voice.isNotEmpty) 'voice': voice,
+        if (fallbackProvider.isNotEmpty) 'fallback_provider': fallbackProvider,
       };
 
   factory TtsSettings.fromJson(Map<String, dynamic>? j) => TtsSettings(
         provider: j?['provider'] as String? ?? '',
         model: j?['model'] as String? ?? '',
         voice: j?['voice'] as String? ?? '',
+        fallbackProvider: j?['fallback_provider'] as String? ?? '',
       );
 }
 
@@ -355,6 +375,9 @@ class ModelOptions {
   final StageOptions llm;
   final StageOptions tts;
 
+  /// Deployment `tts_fallback_provider`. Empty means fallback is off.
+  final String ttsFallbackDefault;
+
   /// The background memorizer catalog (see
   /// `provider.ProfileSettings.memorizer`). Currently offers the same
   /// providers/models as [llm], but is kept separate since a slot being
@@ -368,6 +391,7 @@ class ModelOptions {
     this.stt = const StageOptions(),
     this.llm = const StageOptions(),
     this.tts = const StageOptions(),
+    this.ttsFallbackDefault = '',
     this.memorizer = const StageOptions(),
     this.vadEndSilenceFramesDefault = 0,
     this.vadSpeechThresholdDefault = 0,
@@ -377,6 +401,7 @@ class ModelOptions {
         stt: StageOptions.fromJson(j['stt'] as Map<String, dynamic>? ?? {}),
         llm: StageOptions.fromJson(j['llm'] as Map<String, dynamic>? ?? {}),
         tts: StageOptions.fromJson(j['tts'] as Map<String, dynamic>? ?? {}),
+        ttsFallbackDefault: j['tts_fallback_default'] as String? ?? '',
         memorizer: StageOptions.fromJson(
           j['memorizer'] as Map<String, dynamic>? ??
               j['thinker'] as Map<String, dynamic>? ??

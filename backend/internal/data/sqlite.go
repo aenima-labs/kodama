@@ -690,6 +690,35 @@ func (r *PresenceRepo) insertRow(ctx context.Context, id, displayName, slug, kin
 	return nil
 }
 
+func isUniqueConstraint(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed")
+}
+
+// yieldSlug renames another row that currently owns slug so the catalog
+// mirror can take it. Laptop-stack SQLite often has a pre-catalog donor-elias
+// id that collides with the Postgres row of the same slug.
+func (r *PresenceRepo) yieldSlug(ctx context.Context, slug, keepID string) error {
+	if slug == "" {
+		return nil
+	}
+	var oldID string
+	err := r.d.QueryRow(ctx, `SELECT id FROM presences WHERE slug = ?`, slug).Scan(&oldID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("lookup slug %s: %w", slug, err)
+	}
+	if oldID == keepID {
+		return nil
+	}
+	orphan := slug + "-orphan-" + strings.ReplaceAll(oldID, "-", "")
+	if _, err := r.d.Exec(ctx, `UPDATE presences SET slug = ? WHERE id = ?`, orphan, oldID); err != nil {
+		return fmt.Errorf("yield slug %s: %w", slug, err)
+	}
+	return nil
+}
+
 func nullIfEmpty(s string) any {
 	if s == "" {
 		return nil
@@ -698,7 +727,16 @@ func nullIfEmpty(s string) any {
 }
 
 // UpsertMirror writes or refreshes the SQLite copy of a catalog presence.
+// If slug is already owned by a different id, that row is renamed so catalog
+// ids stay the source of truth (see CatalogPresenceStore.Sync).
 func (r *PresenceRepo) UpsertMirror(ctx context.Context, id, displayName, slug, kind, settings string) error {
+	err := r.insertRow(ctx, id, displayName, slug, kind, settings, true)
+	if err == nil || !isUniqueConstraint(err) {
+		return err
+	}
+	if err := r.yieldSlug(ctx, slug, id); err != nil {
+		return err
+	}
 	return r.insertRow(ctx, id, displayName, slug, kind, settings, true)
 }
 

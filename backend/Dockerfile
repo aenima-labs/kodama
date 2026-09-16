@@ -43,6 +43,10 @@ COPY config/ /config/
 # the HTTP port.
 COPY onboarding/ /onboarding/
 
+# Elias (and future) git-shipped memorome fixtures. Seeded by
+# PUT /v1/eval/fixtures/{slug}; same disk pattern as onboarding/.
+COPY data/memorome-starter/ /memorome-starter/
+
 COPY --from=builder      /bin/kodama          /kodama
 COPY --from=litestream   /usr/local/bin/litestream /usr/local/bin/litestream
 COPY backend/litestream.yml /etc/litestream.yml

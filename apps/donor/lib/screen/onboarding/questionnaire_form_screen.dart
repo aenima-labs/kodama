@@ -1,12 +1,12 @@
 import 'package:aenima_brand/aenima_brand.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:kodama_core/ui.dart';
 
 import '../../service/onboarding_labels.dart';
 import '../../service/onboarding_screen_tracker.dart';
 import '../../service/onboarding_service.dart';
 import '../../ui/kodama_onboarding_scaffold.dart';
-import '../../ui/listen_button.dart';
 import '../donor_screen.dart' show donorProvider;
 
 /// A scrollable self-portrait transcript: every item already answered in
@@ -29,15 +29,19 @@ class QuestionnaireFormScreen extends ConsumerStatefulWidget {
   final String? ref;
 
   /// When set, called instead of `Navigator.pop()` once the form reports
-  /// `complete` — used by `OnboardingHubScreen` to switch back to the
-  /// Overview tab in place rather than popping the whole self-portrait flow.
+  /// `complete` — used by [DonorPaneShell] to switch back to the
+  /// self-portrait overview in place rather than popping the session.
   final VoidCallback? onComplete;
+
+  /// False when hosted inside [DonorPaneShell].
+  final bool showCloseButton;
 
   const QuestionnaireFormScreen({
     super.key,
     required this.service,
     this.ref,
     this.onComplete,
+    this.showCloseButton = true,
   });
 
   @override
@@ -251,6 +255,7 @@ class _QuestionnaireFormScreenState extends ConsumerState<QuestionnaireFormScree
     final form = _form;
     return KodamaOnboardingScaffold(
       title: form != null && form.ref.isNotEmpty ? friendlyFormTitle(form.ref) : 'Self-portrait',
+      showCloseButton: widget.showCloseButton,
       body: Builder(builder: _body),
     );
   }

@@ -1,12 +1,28 @@
 import 'package:aenima_brand/aenima_brand.dart';
 import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
 
-/// Shared shell for the self-portrait screens (status list, questionnaire,
-/// ask form) — installs [KodamaTheme.dark] so every themed component below
-/// it (AButton, ACard, AEmptyState, text fields, the Likert slider, …)
-/// automatically renders in the same forest/parchment register as the main
-/// conversation screen, and replaces the stock [AppBar] with a minimal
-/// transparent header matching `DonorScreen`'s corner-icon treatment.
+/// Cinzel, all-caps page title used by self-portrait, transcript, and
+/// knowledge-base panes — larger and more spaced than body `titleLarge`.
+TextStyle kodamaPageTitleStyle(Color color) => GoogleFonts.cinzel(
+      color: color,
+      fontSize: 28,
+      fontWeight: FontWeight.w600,
+      letterSpacing: 2.4,
+      height: 36 / 28,
+    );
+
+String kodamaPageTitleText(String title) => title.toUpperCase();
+
+/// Extra space below the status bar / Dynamic Island before a page title.
+/// The right-rail handle sits higher than this; titles sit lower so the
+/// island does not crowd them.
+const double kodamaPageTitleTopGap = ASpacing.lg;
+
+/// Shared shell for Kodama pages (self-portrait, transcript, debug) —
+/// installs [KodamaTheme.dark] so every themed component below it renders
+/// in the forest/parchment register, with a transparent header whose title
+/// uses [kodamaPageTitleStyle].
 class KodamaOnboardingScaffold extends StatelessWidget {
   const KodamaOnboardingScaffold({
     super.key,
@@ -20,12 +36,8 @@ class KodamaOnboardingScaffold extends StatelessWidget {
   final Widget body;
   final List<Widget> actions;
 
-  /// Shows a close (×) icon that leaves the self-portrait flow entirely.
-  /// Renamed from the old "back" button: with the hub screen swapping
-  /// panes in place (see `OnboardingHubScreen`) rather than pushing a new
-  /// route per step, `Navigator.maybePop()` from any pane now always means
-  /// "leave the flow," never "go to the previous step" — that's handled by
-  /// the hub's own corner tab buttons instead.
+  /// Shows a close (×) icon that pops the nearest navigator. Pane-hosted
+  /// screens pass false — leaving a page is switching the rail, not a pop.
   final bool showCloseButton;
 
   @override
@@ -44,7 +56,7 @@ class KodamaOnboardingScaffold extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.fromLTRB(
                       ASpacing.sm,
-                      ASpacing.sm,
+                      kodamaPageTitleTopGap,
                       ASpacing.lg,
                       ASpacing.sm,
                     ),
@@ -60,12 +72,9 @@ class KodamaOnboardingScaffold extends StatelessWidget {
                           const SizedBox(width: ASpacing.sm),
                         Expanded(
                           child: Text(
-                            title,
-                            style: context.aText.titleLarge?.copyWith(
-                              color: colors.textPrimary,
-                              fontWeight: FontWeight.w600,
-                            ),
-                            maxLines: 1,
+                            kodamaPageTitleText(title),
+                            style: kodamaPageTitleStyle(colors.textPrimary),
+                            maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),

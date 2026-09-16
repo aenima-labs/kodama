@@ -1,12 +1,12 @@
 import 'package:aenima_brand/aenima_brand.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:kodama_core/ui.dart';
 
 import '../../service/onboarding_labels.dart';
 import '../../service/onboarding_screen_tracker.dart';
 import '../../service/onboarding_service.dart';
 import '../../ui/kodama_onboarding_scaffold.dart';
-import '../../ui/listen_button.dart';
 
 /// Native form for onboarding `ask` nodes (preferred name, pronouns,
 /// safety contact). Submits the whole field set in one POST so optional
@@ -15,11 +15,19 @@ class AskFormScreen extends ConsumerStatefulWidget {
   final OnboardingService service;
 
   /// When set, called instead of `Navigator.pop(true)` after a successful
-  /// save — used by `OnboardingHubScreen` to switch back to the Overview
-  /// tab in place rather than popping the whole self-portrait flow.
+  /// save — used by [DonorPaneShell] to switch back to the self-portrait
+  /// overview in place rather than popping the session.
   final VoidCallback? onComplete;
 
-  const AskFormScreen({super.key, required this.service, this.onComplete});
+  /// False when hosted inside [DonorPaneShell].
+  final bool showCloseButton;
+
+  const AskFormScreen({
+    super.key,
+    required this.service,
+    this.onComplete,
+    this.showCloseButton = true,
+  });
 
   @override
   ConsumerState<AskFormScreen> createState() => _AskFormScreenState();
@@ -123,6 +131,7 @@ class _AskFormScreenState extends ConsumerState<AskFormScreen> {
     final ask = _ask;
     return KodamaOnboardingScaffold(
       title: ask != null ? friendlyAskTitle(ask.nodeId) : 'A few details',
+      showCloseButton: widget.showCloseButton,
       body: Builder(builder: _body),
     );
   }

@@ -45,7 +45,7 @@ platform:
   eval_job_project: ""
   eval_job_region: europe-west1
   eval_job_name: gears-run
-  packs: "kodama-qa,kodama-kdl"
+  packs: "grounding,safety"
 
 nats:
   url: nats://localhost:4222
@@ -110,6 +110,7 @@ pipeline:
 models:
   stt_provider: local      # "local" uses the whisper sidecar
   tts_provider: local      # "local" uses the piper sidecar
+  tts_fallback_provider: ""  # empty = off; "openai" = fall back on quota/auth/rate-limit
   llm_provider: local      # "local" uses ollama on the Mac host
   embed_provider: local    # "local" uses ollama nomic-embed-text
   openai_base_url: ""      # empty = https://api.openai.com
@@ -129,6 +130,11 @@ models:
   anthropic_api_key: ""
   anthropic_model: "claude-sonnet-5"
   anthropic_max_tokens: 4096  # Anthropic requires max_tokens on every request
+
+# Git-shipped memorome fixtures (Elias). Empty walks up from cwd; the
+# image and compose set /memorome-starter.
+memorome:
+  starter_root: ""
 
 auth:
   donor_token: "dev-donor-token"

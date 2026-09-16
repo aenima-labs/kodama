@@ -187,9 +187,9 @@ There is no DB VM to SSH into. To inspect SQLite, copy the Litestream replica ou
 
 ---
 
-## Debug the hosted stack from a laptop
+## Debug GCP-dev from a laptop
 
-This is not `inv dev.up`. Compose, Ollama, the whisper/piper sidecars, and a local Go binary stay down. The Flutter app on your laptop or phone talks to Cloud Run the same way TestFlight does.
+This is not `inv dev.up` and not a "local hosted stack." Compose, Ollama, the whisper/piper sidecars, and a local Go binary stay down. The Flutter app on your laptop or phone talks to Cloud Run the same way TestFlight does (**laptop client against GCP-dev**).
 
 Needs `auth.gcp_dev_donor_token` / `auth.gcp_dev_listener_token` in gitignored `config/secrets.yaml` (see `secrets.example.yaml`).
 
@@ -202,11 +202,15 @@ uv run inv donor.run --hosted
 uv run inv donor.run --hosted --device=macos
 uv run inv listener.run --hosted
 
+# Seed Elias (eval fixture) onto GCP-dev:
+export KODAMA_EVAL_TOKEN=$(gcloud secrets versions access latest --secret=kodama-eval-token-dev --project=kodama-500509)
+uv run inv memorome.bootstrap --donor=donor-elias --url=https://dev.api.kodama.house
+
 # Tail the hosted binary while you talk:
 uv run inv deploy.logs
 ```
 
-`--hosted` pins the `gcp-dev` profile for that process (SharedPreferences still remembering "Here" from a local session cannot win). Switch back to the local stack with plain `uv run inv donor.run` after `inv dev.up`.
+`--hosted` pins the `gcp-dev` profile for that process (SharedPreferences still remembering "Here" from the laptop stack cannot win). Switch back to the laptop stack with plain `uv run inv donor.run` after `inv dev.up`.
 
 TestFlight donor builds bake the hosted URL and bearer token at build time. Manual config-gen for a release IPA:
 
@@ -220,7 +224,7 @@ uv run inv listener.config-gen --host=dev.api.kodama.house
 ## Troubleshooting
 
 - **Cloud Run fails to start**: check logs via `uv run inv deploy.logs`. Common causes: secret not populated, Dockerfile build error, Litestream/FUSE misconfig.
-- **Empty memorome / unknown presence**: GCP-dev presences are created at runtime. Elias is not deployed unless someone copied `data/memorome-starter/donor-elias/` onto `/memoromes`. Create a profile from the donor app (`POST /v1/presences`) or bootstrap a starter onto the FUSE volume.
+- **Empty memorome / unknown presence**: GCP-dev presences are created at runtime. Seed Elias with `uv run inv memorome.bootstrap --donor=donor-elias --url=https://dev.api.kodama.house` (eval token from Secret Manager). `POST /v1/presences` alone leaves an empty scaffold (Arnold).
 - **Memorome rename (W-008):** deploy the Terraform mount-path change (`/memoromes`, volume name `memoromes`, bucket unchanged) and the new image together. After deploy, `GET /v1/memoromes/arnold/tree` should list `compiled/` (migrated from `wiki/` on first indexer start). `/v1/wikis/...` aliases remain until the next TestFlight.
 - **LiveKit connection fails**: verify `KODAMA_LIVEKIT__URL` is the LiveKit Cloud WSS URL (not `ws://`).
 - **Hosted search is FTS-only / embed jobs NAK**: after W-012 A3 the image must select `embed_provider=openai` (`config/gcp.yaml` plus Terraform `KODAMA_MODELS__EMBED_PROVIDER`). Apply terraform, deploy the new image, then confirm logs are not `memorome_search: embedding failed, using BM25 only`. The pipeline backfill scanner republishes rows with `embedding IS NULL`.

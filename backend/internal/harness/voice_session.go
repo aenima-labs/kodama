@@ -475,7 +475,7 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 			slog.Info("pending turn wait exceeded with no further speech — forcing response",
 				"session", vs.sessionID, "pending", turnText[:min(len(turnText), 80)])
 			vs.publishAgentState("thinking")
-			if err := vs.respondToTurn(ctx, prov, time.Now(), turnText, 0); err != nil {
+			if err := vs.respondToTurn(ctx, prov, time.Now(), turnText, 0, "user", true); err != nil {
 				slog.Error("forced pending-turn response error", "session", vs.sessionID, "err", err)
 			}
 			vs.publishAgentState("listening")
@@ -541,7 +541,7 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 				continue
 			}
 			vs.publishAgentState("thinking")
-			if err := vs.handleUserText(ctx, text); err != nil {
+			if err := vs.handleUserText(ctx, text, "user"); err != nil {
 				slog.Error("text turn processing error", "session", vs.sessionID, "err", err)
 			}
 			vs.publishAgentState("listening")
@@ -660,32 +660,40 @@ func (vs *VoiceSession) runSyntheticTurn(ctx context.Context, prov *provenance.S
 	vs.publishAgentState("thinking")
 
 	sc := vs.sessionContext()
-	runCtx, cancelRun := context.WithTimeout(ctx, runnerTimeout)
-	agentCtx := tools.WithSessionContext(runCtx, sc)
-	agentCtx = promptctx.WithWorkingMemory(agentCtx, wm)
-	userContent := genai.NewContentFromText(syntheticInput, genai.RoleUser)
-
-	var replyBuf bytes.Buffer
-	for event, err := range vs.runnerForRole(vs.role).Run(agentCtx,
-		"recipient", adkSessionKey,
-		userContent, adkagent.RunConfig{},
-	) {
-		if err != nil {
-			continue
-		}
-		if event == nil || event.Content == nil {
-			continue
-		}
-		for _, part := range event.Content.Parts {
-			if part != nil && part.Text != "" {
-				replyBuf.WriteString(part.Text)
-			}
-		}
+	out, err := RunTextTurn(ctx, TextTurnParams{
+		Runner:            vs.runnerForRole(vs.role),
+		SessionContext:    sc,
+		UserText:          syntheticInput,
+		ADKUserKey:        "recipient",
+		ADKSessionKey:     adkSessionKey,
+		EnforceProvenance: false,
+		OnTool:            vs.publishToolCalled,
+		WorkingMemory:     wm,
+		PromptRef:         vs.promptRef(),
+	})
+	if err != nil {
+		vs.publishAgentError(shortAgentError("Kodama could not reply", err))
+		return err
 	}
-	cancelRun()
-
-	replyText := replyBuf.String()
+	out.Kind = "wait"
+	out.Addressed = true
+	if vs.textMode && label == "idle_nudge" {
+		turnID := fmt.Sprintf("%s-%d", vs.sessionID[:min(len(vs.sessionID), 8)], time.Now().UnixNano())
+		if perr := vs.persistTurn(ctx, turnID, syntheticInput, out, ""); perr != nil {
+			return perr
+		}
+		if out.Reply != "" {
+			vs.publishTranscript("agent", out.Reply)
+		}
+		return nil
+	}
+	replyText := out.Reply
 	if replyText == "" {
+		if label == "session_start" {
+			err := fmt.Errorf("speak-first: empty reply")
+			vs.publishAgentError(err.Error())
+			return err
+		}
 		return nil
 	}
 
@@ -720,6 +728,7 @@ func (vs *VoiceSession) runSyntheticTurn(ctx context.Context, prov *provenance.S
 	cancelTTS()
 	if err != nil {
 		slog.Warn("synthetic turn TTS failed", "label", label, "err", err)
+		vs.publishAgentError(shortAgentError("TTS synthesis failed", err))
 		if vs.deps.AudioMute != nil {
 			vs.deps.AudioMute(false)
 		}
@@ -858,28 +867,79 @@ func (vs *VoiceSession) processTurn(ctx context.Context, utt audio.Utterance, pr
 	vs.pendingText = ""
 	vs.pendingSince = time.Time{}
 
-	return vs.respondToTurn(ctx, prov, turnStart, turnText, sttMs)
+	return vs.respondToTurn(ctx, prov, turnStart, turnText, sttMs, "user", true)
 }
 
-func (vs *VoiceSession) handleUserText(ctx context.Context, text string) error {
+func (vs *VoiceSession) handleUserText(ctx context.Context, text, kind string) error {
 	vs.turnMu.Lock()
 	defer vs.turnMu.Unlock()
+	if kind == "" {
+		kind = "user"
+	}
 	prov := &provenance.State{}
-	return vs.respondToTurn(ctx, prov, time.Now(), text, 0)
+	return vs.respondToTurn(ctx, prov, time.Now(), text, 0, kind, true)
+}
+
+func (vs *VoiceSession) persistSilentTurn(ctx context.Context, userText, kind string) error {
+	vs.turnMu.Lock()
+	defer vs.turnMu.Unlock()
+	turnID := fmt.Sprintf("%s-%d", vs.sessionID[:min(len(vs.sessionID), 8)], time.Now().UnixNano())
+	out := NormalizeTurnOutcome(TurnOutcome{Kind: kind, Addressed: false})
+	return vs.persistTurn(ctx, turnID, userText, out, "")
 }
 
 func (vs *VoiceSession) onHTTPTurn(msg *nats.Msg) {
 	var req struct {
-		User string `json:"user"`
+		Kind      string `json:"kind"`
+		User      string `json:"user"`
+		WaitUntil string `json:"wait_until"`
 	}
-	if err := json.Unmarshal(msg.Data, &req); err != nil || strings.TrimSpace(req.User) == "" {
+	if err := json.Unmarshal(msg.Data, &req); err != nil {
 		_ = msg.Respond([]byte(`{"error":"user required"}`))
 		return
 	}
+	kind := req.Kind
+	if kind == "" {
+		kind = "user"
+	}
 	ctx := context.Background()
-	vs.publishAgentState("thinking")
-	err := vs.handleUserText(ctx, strings.TrimSpace(req.User))
-	vs.publishAgentState("listening")
+	var err error
+	switch kind {
+	case "wait":
+		if req.WaitUntil != "idle_nudge" {
+			_ = msg.Respond([]byte(`{"error":"wait_until=idle_nudge required"}`))
+			return
+		}
+		vs.publishAgentState("thinking")
+		prov := &provenance.State{}
+		err = vs.sendIdleNudge(ctx, prov)
+		vs.publishAgentState("listening")
+	case "ambient":
+		text := strings.TrimSpace(req.User)
+		if text == "" {
+			_ = msg.Respond([]byte(`{"error":"user required"}`))
+			return
+		}
+		addressed := vs.isAddressed(ctx, text)
+		if !addressed {
+			if perr := vs.persistSilentTurn(ctx, text, "ambient"); perr != nil {
+				err = perr
+			}
+			break
+		}
+		vs.publishAgentState("thinking")
+		err = vs.handleUserText(ctx, text, "ambient")
+		vs.publishAgentState("listening")
+	default:
+		text := strings.TrimSpace(req.User)
+		if text == "" {
+			_ = msg.Respond([]byte(`{"error":"user required"}`))
+			return
+		}
+		vs.publishAgentState("thinking")
+		err = vs.handleUserText(ctx, text, "user")
+		vs.publishAgentState("listening")
+	}
 	if err != nil {
 		slog.Error("http turn processing error", "session", vs.sessionID, "err", err)
 	}
@@ -938,8 +998,11 @@ func (vs *VoiceSession) lastTurnView(ctx context.Context) (SessionTurn, error) {
 // sttMs is purely informational (surfaced in the final latency log/metrics);
 // pass 0 when there's no STT call directly attached to this dispatch (the
 // watchdog path, where turnText was already fully transcribed earlier).
-func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.State, turnStart time.Time, turnText string, sttMs int64) error {
+func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.State, turnStart time.Time, turnText string, sttMs int64, kind string, addressed bool) error {
 	prov.Reset()
+	if kind == "" {
+		kind = "user"
+	}
 	turnID := fmt.Sprintf("%s-%d", vs.sessionID[:8], turnStart.UnixNano())
 	turnCtx, turnSpan := telemetry.Tracer().Start(ctx, "kodama.turn", trace.WithAttributes(
 		attribute.String("turn_id", turnID),
@@ -974,9 +1037,11 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 	}
 	if skip {
 		out := NormalizeTurnOutcome(TurnOutcome{
-			Reply:    guardrails.Spoken(segs, ""),
-			Segments: segs,
-			Gate:     gate,
+			Reply:     guardrails.Spoken(segs, ""),
+			Segments:  segs,
+			Gate:      gate,
+			Kind:      kind,
+			Addressed: addressed,
 		})
 		vs.finishTurnTrace(turnSpan, &out)
 		if perr := vs.persistTurn(ctx, turnID, turnText, out, ""); perr != nil {
@@ -1034,13 +1099,14 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 		Assembled:         &snap,
 	})
 	if err != nil {
-		failed := TurnOutcome{}
+		failed := TurnOutcome{Kind: kind, Addressed: addressed}
 		vs.finishTurnTrace(turnSpan, &failed)
 		if perr := vs.persistTurn(ctx, turnID, turnText, failed, err.Error()); perr != nil {
 			slog.Error("persist turn.failed", "session", vs.sessionID, "turn_id", turnID, "err", perr)
 			return perr
 		}
 		vs.publishTurnFailed(turnID, err.Error())
+		vs.publishAgentError(shortAgentError("Kodama could not reply", err))
 		return err
 	}
 	if checkInterrupted != nil && checkInterrupted() {
@@ -1051,6 +1117,8 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 	}
 	_, outSpan := telemetry.Tracer().Start(turnCtx, "kodama.guardrail.output")
 	out.Segments, out.Gate, out.Reply = guardrails.Output(turnText, out.Segments, out.Reply)
+	out.Kind = kind
+	out.Addressed = addressed
 	outSpan.SetAttributes(
 		attribute.String("output", out.Gate.Output),
 		attribute.String("kdl_id", out.Gate.KDLID),
@@ -1131,7 +1199,7 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 	ttsMs := time.Since(ttsStart).Milliseconds()
 	if err != nil {
 		slog.Error("tts synthesis failed", "err", err)
-		vs.publishAgentError("TTS synthesis failed")
+		vs.publishAgentError(shortAgentError("TTS synthesis failed", err))
 		if vs.deps.AudioMute != nil {
 			vs.deps.AudioMute(false)
 		}
@@ -1550,6 +1618,20 @@ func (vs *VoiceSession) publishAgentError(msg string) {
 		"type":    "agent.error",
 		"message": msg,
 	})
+}
+
+func shortAgentError(prefix string, err error) string {
+	if err == nil {
+		return prefix
+	}
+	detail := err.Error()
+	if i := strings.Index(detail, "\n"); i >= 0 {
+		detail = detail[:i]
+	}
+	if len(detail) > 160 {
+		detail = detail[:160] + "…"
+	}
+	return prefix + ": " + detail
 }
 
 // publishTtsStop tells the client to immediately stop playing/discard any

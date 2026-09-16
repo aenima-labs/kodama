@@ -8,10 +8,11 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import 'package:kodama_donor/screen/onboarding/ask_form_screen.dart';
-import 'package:kodama_donor/screen/onboarding/onboarding_hub_screen.dart';
 import 'package:kodama_donor/screen/onboarding/onboarding_status_screen.dart';
 import 'package:kodama_donor/screen/onboarding/questionnaire_form_screen.dart';
+import 'package:kodama_donor/service/donor_pane.dart';
 import 'package:kodama_donor/service/onboarding_service.dart';
+import 'package:kodama_donor/ui/donor_pane_shell.dart';
 
 const _statusFixture = {
   'complete': false,
@@ -140,7 +141,7 @@ void main() {
       await tester.pump();
       await tester.pump();
 
-      expect(find.text('Self-portrait'), findsOneWidget);
+      expect(find.text('SELF-PORTRAIT'), findsOneWidget);
       expect(find.text('Self-portrait sessions'), findsOneWidget);
       expect(find.text('Session 1 · traits'), findsOneWidget);
       expect(find.text('12 of 100'), findsOneWidget);
@@ -256,7 +257,14 @@ void main() {
     });
   });
 
-  group('OnboardingHubScreen', () {
+  group('DonorPaneShell onboarding', () {
+    const formProgress = OnboardingProgress(
+      complete: false,
+      nodeId: 'hexaco_form',
+      nodeType: 'form',
+      ref: 'hexaco-pi-r',
+    );
+
     http.Client statusAndFormClient() => MockClient((request) async {
           if (request.url.path.endsWith('/onboarding')) {
             return http.Response(jsonEncode(_statusFixture), 200);
@@ -267,40 +275,46 @@ void main() {
           return http.Response('unexpected ${request.method} ${request.url}', 404);
         });
 
-    testWidgets('defaults to the active questionnaire tab, not Overview', (tester) async {
+    Future<void> pumpFormPane(WidgetTester tester) async {
       await tester.pumpWidget(_wrap(
-        OnboardingHubScreen(service: _service(statusAndFormClient())),
+        DonorPaneShell(
+          presence: const SizedBox.shrink(),
+          onboardingService: _service(statusAndFormClient()),
+          liveProgress: formProgress,
+        ),
       ));
       await tester.pumpAndSettle();
+      ProviderScope.containerOf(tester.element(find.byType(DonorPaneShell)))
+          .read(donorPaneProvider.notifier)
+          .showForProgress(formProgress);
+      await tester.pumpAndSettle();
+    }
 
-      // The fixture's active node (`hexaco_form`) is a form, so the hub
-      // should land straight on the Questionnaire tab and its first
-      // question rather than the Overview task list.
+    testWidgets('showForProgress lands on the questionnaire, not Overview', (tester) async {
+      await pumpFormPane(tester);
+
       expect(find.text('I enjoy being around other people.'), findsOneWidget);
       expect(find.text('Self-portrait sessions'), findsNothing);
 
-      // Overview and Questionnaire tabs are relevant; there's no active
-      // ask right now, so that corner button stays hidden.
-      expect(find.byTooltip('Overview'), findsOneWidget);
+      await tester.tap(find.byTooltip('Pages'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Self-portrait'), findsOneWidget);
       expect(find.byTooltip('Questionnaire'), findsOneWidget);
-      expect(find.byTooltip('Ask'), findsNothing);
+      expect(find.byTooltip('Details'), findsNothing);
     });
 
-    testWidgets('tapping the Overview corner button switches tabs in place', (tester) async {
-      await tester.pumpWidget(_wrap(
-        OnboardingHubScreen(service: _service(statusAndFormClient())),
-      ));
-      await tester.pumpAndSettle();
+    testWidgets('Self-portrait rail tab switches in place without a Close control', (tester) async {
+      await pumpFormPane(tester);
       expect(find.text('I enjoy being around other people.'), findsOneWidget);
 
-      await tester.tap(find.byTooltip('Overview'));
+      await tester.tap(find.byTooltip('Pages'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Self-portrait'));
       await tester.pumpAndSettle();
 
       expect(find.text('Self-portrait sessions'), findsOneWidget);
       expect(find.text('Session 1 · traits'), findsOneWidget);
-      // No navigation stack was pushed — leaving the hub's own close (×)
-      // as the only way back to the conversation screen.
-      expect(find.byTooltip('Close'), findsOneWidget);
+      expect(find.byTooltip('Close'), findsNothing);
     });
   });
 }

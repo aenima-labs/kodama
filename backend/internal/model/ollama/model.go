@@ -14,7 +14,6 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"google.golang.org/genai"
@@ -35,10 +34,6 @@ type Model struct {
 	// root already includes the openai prefix, so it uses "/chat/completions".
 	chatPath   string
 	httpClient *http.Client
-	// toolsUnsupported is set after the endpoint rejects a tools payload
-	// (e.g. a small Ollama tag: "does not support tools"). Subsequent
-	// calls omit tools so the voice loop can still produce text.
-	toolsUnsupported atomic.Bool
 }
 
 // New creates a new Ollama (or OpenAI-compatible) model.
@@ -95,16 +90,12 @@ func (m *Model) GenerateContent(ctx context.Context, req *adkmodel.LLMRequest, s
 		messages = prependSystemMessage(messages, systemInstructionText(req))
 
 		tools := extractToolDecls(req)
-		if m.toolsUnsupported.Load() {
-			tools = nil
-		}
-
 		content, usage, err := m.complete(ctx, messages, tools)
 		if err != nil && len(tools) > 0 && isToolsUnsupported(err) {
-			slog.Warn("model does not support tools — retrying without them",
+			slog.Error("model does not support tools; cite/search cannot run",
 				"model", m.modelName)
-			m.toolsUnsupported.Store(true)
-			content, usage, err = m.complete(ctx, messages, nil)
+			yield(nil, fmt.Errorf("model %s does not support tools: %w", m.modelName, err))
+			return
 		}
 		if err != nil {
 			yield(nil, err)
@@ -127,6 +118,12 @@ func (m *Model) complete(ctx context.Context, messages []openAIMessage, tools []
 	}
 	if len(tools) > 0 {
 		body["tools"] = tools
+		// gpt-5.x chat/completions rejects function tools unless reasoning
+		// is off. Local Ollama ignores unknown fields; only send this when
+		// talking to an authenticated OpenAI-compatible host.
+		if m.apiKey != "" {
+			body["reasoning_effort"] = "none"
+		}
 	}
 	if m.temperature > 0 {
 		body["temperature"] = m.temperature

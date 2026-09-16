@@ -212,10 +212,13 @@ func (idx *Indexer) indexFileForPresence(ctx context.Context, presenceID, slug, 
 		return fmt.Errorf("upsert page: %w", err)
 	}
 
-	// Publish embed job
+	// Publish embed job. Nil JetStream (API tests, process without NATS)
+	// still leaves the FTS row; hybrid search degrades to BM25.
 	msgID := fmt.Sprintf("memorome:%s:%s", slug, pageID)
-	if err := queue.PublishEmbed(ctx, idx.js, queue.EmbedMemoromeSubject, pageID); err != nil {
-		slog.Warn("memorome indexer: publish embed job", "page", relPath, "err", err)
+	if idx.js != nil {
+		if err := queue.PublishEmbed(ctx, idx.js, queue.EmbedMemoromeSubject, pageID); err != nil {
+			slog.Warn("memorome indexer: publish embed job", "page", relPath, "err", err)
+		}
 	}
 
 	slog.Debug("memorome indexer: indexed", "path", relPath, "msg_id", msgID)

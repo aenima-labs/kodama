@@ -2,7 +2,7 @@
 
 Monorepo for the Kodama prototype — a voice-first companion that knows a person's stories and speaks about them to the people who come after.
 
-**Goal:** voice-in / voice-out conversation between the Flutter apps and a backend — locally via docker-compose, or hosted on Cloud Run (`api.kodama.house`). The only git-shipped donor memorome is Elias (`data/memorome-starter/donor-elias/`). NFC and real auth are still deferred. Vocabulary: [`docs/13-glossary.md`](docs/13-glossary.md).
+**Goal:** voice-in / voice-out conversation between the Flutter apps and a backend — laptop stack (compose) or GCP-dev (`dev.api.kodama.house`). The only git-shipped donor memorome is Elias (`data/memorome-starter/donor-elias/`). NFC and real auth are still deferred. Vocabulary: [`docs/13-glossary.md`](docs/13-glossary.md).
 
 ## Quick start
 

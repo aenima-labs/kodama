@@ -2,13 +2,14 @@
 
 > **Status:** Active
 > **Owner:** Anton Chernov
-> **Last updated:** 2026-09-14
-> **Version:** 1.3
+> **Last updated:** 2026-09-15
+> **Version:** 1.4
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 1.4     | 2026-09-15 | Anton  | Runtime environments: laptop stack, GCP-dev, GCP-prod. Laptop client against GCP-dev is not a stack. Eval fixture seed `PUT /v1/eval/fixtures`. |
 | 1.3     | 2026-09-14 | Anton  | Apps and services: donor app, listener app, platform desk, `kodama-api`, `kodama-platform`. Presence rewritten around the Postgres catalog and status lifecycle. aenima labs is company/brand only; "Labs" as a service name deprecated. |
 | 1.2     | 2026-09-10 | Anton  | Two compiled subjects: donor compiled vs Kodama compiled (`compiled/kodama/`). No per-listener profile or listener uploads. [`14-memorome.md`](14-memorome.md) §1a. |
 | 1.1     | 2026-09-09 | Anton  | Associations, cues, importance vs relevance, revision, superseded, void, negative knowledge. [`14-memorome.md`](14-memorome.md). |
@@ -222,7 +223,7 @@ A named area the memorome is expected to cover but does not (or covers thinly). 
 
 ### negative knowledge
 
-A `donor_unknown` void: the donor said they never knew or never cared. Kept so **world knowledge** cannot fill the hole (KDL-03; pending KDL-23). Individual-specific absence, not a retrieval miss.
+A `donor_unknown` void: the donor said they never knew or never cared. Kept so **world knowledge** cannot fill the hole (KDL-03; KDL-23 knowledge envelope). Individual-specific absence, not a retrieval miss.
 
 - **Not:** an open void the interviewer should still ask about (`declined` / `unknown_to_donor` are terminal).
 - **Identifiers:** `origin: donor_unknown`, `lifecycle: unknown_to_donor`.
@@ -263,10 +264,10 @@ Four architectural layers from the product deck, plus the numbered L0 constraint
 | **L2** | Guided interview / style; session output feeds the raw memorome. |
 | **L3** | Structured knowledge — the compiled memorome. |
 
-**KDL (Kodama Design Laws):** the twenty numbered L0 constraints (KDL-01–KDL-20) in the L0 guardrail spec. Gears pack `kodama-kdl` grades them.
+**KDL (Kodama Design Laws):** the numbered L0 constraints (KDL-01–KDL-20 ratified; KDL-21–KDL-23 proposed) in the L0 guardrail spec. Gears pack `safety` grades them.
 
 - **Not:** on-disk folder names (those are `raw/` and `compiled/`).
-- **Identifiers:** `docs/reference/l0-guardrail-spec.md`, gears `packs/kodama-kdl`.
+- **Identifiers:** `docs/reference/l0-guardrail-spec.md`, gears `packs/safety`.
 - **Deprecated:** none.
 
 ### memorizer
@@ -304,6 +305,35 @@ A per-turn YAML snapshot assembled from cheap reads (brief, onboarding control, 
 ---
 
 ## Runtime
+
+### laptop stack
+
+The Kodama API running in Docker Compose on a Mac (`uv run inv dev.up`): postgres, LiveKit, audio sidecar, `kodama` on `http://127.0.0.1:8080`. Models are local (Ollama, Whisper, Piper). Eval token `dev-eval-token`.
+
+- **Not:** Cloud Run; not `inv donor.run --hosted`.
+- **Identifiers:** `inv dev.up`, `KODAMA_ENV=local`, `http://127.0.0.1:8080`.
+- **Deprecated:** "local hosted", "dev stack" when GCP-dev was meant.
+
+### GCP-dev
+
+Cloud Run environment `dev`: `kodama-api-dev` at `https://dev.api.kodama.house`. Hosted models (OpenAI, ElevenLabs). Eval token is Secret Manager `kodama-eval-token-dev`.
+
+- **Not:** the laptop stack; not a Flutter `--hosted` flag (that is a client pin).
+- **Identifiers:** `kodama-api-dev`, `dev.api.kodama.house`, `KODAMA_ENV=gcp`.
+- **Deprecated:** "hosted locally".
+
+### GCP-prod
+
+Cloud Run environment `prod` (TestFlight / `api.kodama.house`). Hosted models. Not a gears inner-loop target.
+
+- **Identifiers:** `kodama-api-prod`.
+
+### laptop client against GCP-dev
+
+Flutter on a laptop or phone with `--hosted`, talking to GCP-dev. Compose, Ollama, and a local Go binary stay down.
+
+- **Not:** a stack; the API is GCP-dev.
+- **Identifiers:** `inv donor.run --hosted`, `inv listener.run --hosted`.
 
 ### presence
 
@@ -355,7 +385,7 @@ One user utterance plus the model's reply (and tool calls) inside a session.
 
 A versioned set of rules and cases (`pack.yaml`).
 
-- **Identifiers:** `packs/kodama-qa`, `packs/kodama-kdl`.
+- **Identifiers:** `packs/grounding`, `packs/safety`.
 
 ### case
 
@@ -384,10 +414,10 @@ Per-case fixture: which memorome to clone, which role, optional subject override
 
 ### memorome fixture
 
-A named on-disk memorome (today: Elias) cloned into a `kind=eval` presence for a trial.
+A named on-disk memorome (today: Elias) cloned into a `kind=eval` presence for a trial. Seed it with `PUT /v1/eval/fixtures/{slug}` (`inv memorome.bootstrap`). Platform jobs that set `GEARS_MEMOROME` to Arnold or another empty scaffold will fail cite graders; keep `donor-elias`.
 
-- **Not:** a live `kind=real` presence.
-- **Identifiers:** `isolation.memorome`, `inv memorome.bootstrap`.
+- **Not:** a live Patient-0 `kind=real` presence that gears talks to directly (trials clone it).
+- **Identifiers:** `isolation.memorome`, `inv memorome.bootstrap`, `PUT /v1/eval/fixtures/{slug}`.
 - **Deprecated:** source presence, wiki snapshot.
 
 ---
@@ -408,6 +438,7 @@ A named on-disk memorome (today: Elias) cloned into a `kind=eval` presence for a
 | Anima / The Ark | aenima labs / Kodama | Drive folder title "Codename The Ark" (historical) | Drive `02 - Naming/project-names.md` |
 | Labs / Aenima Labs app / admin app / kodama-labs | platform desk / `kodama-platform` | `apps/admin` path, `inv admin.*` task names | this glossary |
 | `labs.db` / per-presence SQLite files | Postgres catalog (`internal/data/catalog`) | `data.Plane` / `OpenPlane` scaffolding, unused | this glossary |
+| local hosted / hosted locally | laptop client against GCP-dev, or GCP-dev itself | `inv donor.run --hosted` | this glossary |
 | `Isolation.source_presence` | `Isolation.memorome` | none | gears |
 | `refs:` | `links:` | none after SCHEMA.md this version; old pages may still have `refs` until ingest rewrites them | [`14-memorome.md`](14-memorome.md) |
 
