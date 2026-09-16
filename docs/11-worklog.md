@@ -3,12 +3,13 @@
 > **Status:** Active
 > **Owner:** Anton Chernov
 > **Last updated:** 2026-09-15
-> **Version:** 2.2
+> **Version:** 2.3
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 2.3     | 2026-09-15 | Anton  | Restored donor right-edge pane-shell (A1 un-shelved): rail navigation, Cinzel titles, transcript as a main page; donor still uses local UI copies rather than `kodama_core`. |
 | 2.2     | 2026-09-15 | Anton  | W-012 A1–A7: shelve pane-shell; one hosted URL (`dev.api.kodama.house`); OpenAI embedder + retryable memorizer ingest; de-Einsteinise L2 text; L1 form-primary voice; hosted latency baseline (sentence-chunk TTS no-go). |
 | 2.1     | 2026-09-15 | Anton  | Roadmap v2.0: swimlanes replace the 8-phase table; W-012 Patient-0 sprint is the active workstream. |
 | 2.0     | 2026-09-14 | Anton  | W-010: Kodama platform — Postgres catalog, `kodama-platform` Cloud Run (Flutter web desk + Google OAuth), invites/NFC on the catalog, gears eval runs with run log + compare. Glossary v1.3 (apps and services, presence), component diagram (`inv docs.architecture`). |
@@ -39,12 +40,12 @@ Authoritative plan: [Kodama Product Roadmap v2.0](../../../../Library/CloudStora
 | Lane | Name | Status |
 |------|------|--------|
 | S1 | Voice pipeline & harness | Working (hosted STT/LLM/TTS, barge-in, WM). Hosted P50 `total_ms` ≈ 3.3 s (A7). Outbound TTS remains data-channel WAV; sentence-chunk no-go; RTP deferred. Horizon A remaining: A11. |
-| S2 | Donor experience | In progress — W-001/W-005 landed; L2 spoken text de-Einsteinised (A5); L1 form is primary (A6); pane-shell shelved (A1). **W-012** is the Patient-0 workstream. Horizon A remaining: A8. |
+| S2 | Donor experience | In progress — W-001/W-005 landed; L2 spoken text de-Einsteinised (A5); L1 form is primary (A6); pane-shell restored (right-edge rail). **W-012** is the Patient-0 workstream. Horizon A remaining: A8. |
 | S3 | Listener experience | Thin app (session + chooser). Cite-or-abstain works; hosted hybrid search needs the A3 deploy. Horizon A: A10, A12. |
 | S4 | Memorome & memorizer | Ingest releases `maintained_at` on LLM failure (A4). Hosted embedder is OpenAI in tree (A3) — deploy + terraform apply required. W-004 remainder / W-009 engine not started. |
 | S5 | Cognition & safety | Assembler + WM landed. W-003 / guardrail monitor not started. Horizon A: A16 (minimal S0 only). |
 | S6 | Platform & operations | W-010 landed (desk, catalog, OAuth, gears jobs). Only `dev` Terraform. Patient-0 URL is `dev.api.kodama.house` (A2). Horizon A remaining: A13. |
-| S7 | Evals (gears) | Runner + packs + viewer + `platform-run` landed; live runs 0%. Horizon A stretch A15; M2 in Horizon B. |
+| S7 | Evals (gears) | Schema v2 packs `grounding` + `safety`; lint-pack + pytest are the gate. Live green of old cases is not a gate of this pass. Horizon A stretch A15; M2 in Horizon B. |
 | S8 | Design & brand | Two themes; runtime fonts; debug dot in release. Horizon A: A8, A9. |
 | S9 | Research, docs, governance | W-007 landed. This version aligns the worklog with Roadmap v2.0. |
 
@@ -52,7 +53,7 @@ Authoritative plan: [Kodama Product Roadmap v2.0](../../../../Library/CloudStora
 |-----------|--------|--------|
 | M0 Patient 0 first hosted session | 6 Oct 2026 | **Active — W-012** |
 | M1 L1 + L2 sitting 1, weekly listener | 23 Oct 2026 | Planned |
-| M2 kodama-qa green; KDL S0/S1 | 6 Nov 2026 | Planned |
+| M2 grounding regression + KDL S0/S1 | 6 Nov 2026 | Planned (not a gate of the packs-v2 pass) |
 | M3 Concierge MVP | 4 Dec 2026 | Planned |
 | M4 Pilot captures | 21 Dec 2026 | Planned |
 
@@ -83,7 +84,7 @@ Architecture: [`docs/12-cognition.md`](12-cognition.md). Memorome data: [`14-mem
 - **Roadmap:** Horizon A of v2.0. Swimlanes S1–S8. Exit: **M0** (6 Oct 2026) — first hosted session with an external donor and a listener.
 - **Status:** Active (started 2026-09-15). Week 1 A1–A7 in tree 2026-09-15.
 - **Week 1 (A1–A7) landed:**
-  - **A1 shelved** — deleted untracked pane-shell (`donor_pane_shell.dart`, `transcript_screen.dart`, `listening_screen.dart`, `donor_pane.dart`). Donor `flutter analyze` clean. No `kodama_core` in donor.
+  - **A1 restored** — right-edge pane-shell is wired again (`donor_pane_shell.dart`, `donor_pane.dart`, transcript + listening pages). Cinzel all-caps titles. Overlay auto-opens the matching pane. Hub deleted; donor session UI (lock, presence, listen, activity models) comes from `kodama_core`. Model settings and pair-browser use `KodamaOnboardingScaffold`.
   - **A2** — Patient-0 URL is `https://dev.api.kodama.house` (`api.kodama.house` is NXDOMAIN). Apps keep the debug Prod chip (A9 hides it). Laptop-against-hosted: `uv run inv donor.run --hosted` / `listener.run --hosted` (no `dev.up`). Docs: `10-gcp-setup.md`, `06-mvp-scope.md`.
   - **A3** — `embed_provider` / OpenAI `text-embedding-3-small` on GCP; Ollama local. Factory used by pipeline + agent. OD-004 updated. Backfill scanner republishes `embedding IS NULL`. **Not verified on Cloud Run** — needs image deploy + `terraform apply` for `KODAMA_MODELS__EMBED_PROVIDER`.
   - **A4** — runner/slug failure returns `err` so `releaseSessionClaim` fires; memorizer upsert publishes embed jobs. `TestMemorizerIngest_MissingSlugReleasesClaim`.

@@ -47,6 +47,15 @@ type Config struct {
 	VAD           VADConfig       `mapstructure:"vad"`
 	OTEL          OTELConfig      `mapstructure:"otel"`
 	Platform      PlatformConfig  `mapstructure:"platform"`
+	Memorome      MemoromeConfig  `mapstructure:"memorome"`
+}
+
+// MemoromeConfig is volume layout for memorome markdown (not the SQLite index).
+type MemoromeConfig struct {
+	// StarterRoot is the directory of git-shipped fixtures (donor-elias/…).
+	// Empty walks up from cwd then falls back to /memorome-starter (the
+	// path the Kodama image copies the starter to).
+	StarterRoot string `mapstructure:"starter_root"`
 }
 
 // OTELConfig controls process tracing. The SQLite turn blob stores span
@@ -154,6 +163,11 @@ type ModelsConfig struct {
 	STTProvider string `mapstructure:"stt_provider"`
 	// TTSProvider selects the text-to-speech backend. Default: "local".
 	TTSProvider string `mapstructure:"tts_provider"`
+	// TTSFallbackProvider is an optional secondary TTS used only when the
+	// primary fails with quota, auth, or rate-limit errors. Empty (the
+	// default) means no fallback — primary failures stay loud. "openai"
+	// is the only supported value today.
+	TTSFallbackProvider string `mapstructure:"tts_fallback_provider"`
 	// LLMProvider selects the language model backend. Default: "local".
 	LLMProvider string `mapstructure:"llm_provider"`
 	// EmbedProvider selects the embedding backend. Default: "local" (Ollama).
@@ -209,8 +223,8 @@ type ModelsConfig struct {
 type AuthConfig struct {
 	DonorToken    string `mapstructure:"donor_token"`
 	ListenerToken string `mapstructure:"listener_token"`
-	// EvalToken authenticates the Python eval runner for /v1/eval/trials and
-	// text-mode sessions against kind=eval presences.
+	// EvalToken authenticates the Python eval runner for /v1/eval/trials,
+	// /v1/eval/fixtures, and text-mode sessions against kind=eval presences.
 	EvalToken string `mapstructure:"eval_token"`
 	// AdminToken authenticates Labs admin routes (presence catalog, invites, NFC).
 	AdminToken string `mapstructure:"admin_token"`
@@ -379,6 +393,29 @@ func MemoromeRoot() string {
 		return v
 	}
 	return "/memoromes"
+}
+
+// StarterRoot is the on-disk tree of named fixtures (donor-elias/…).
+func (c *Config) StarterRoot() string {
+	if c != nil && c.Memorome.StarterRoot != "" {
+		return c.Memorome.StarterRoot
+	}
+	return defaultStarterRoot()
+}
+
+func defaultStarterRoot() string {
+	candidates := []string{
+		"data/memorome-starter",
+		"../data/memorome-starter",
+		"../../data/memorome-starter",
+		"/memorome-starter",
+	}
+	for _, dir := range candidates {
+		if _, err := os.Stat(filepath.Join(dir, "donor-elias", "SCHEMA.md")); err == nil {
+			return dir
+		}
+	}
+	return "/memorome-starter"
 }
 
 // Load merges config files and env-var overrides into a Config struct.

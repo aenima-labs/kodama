@@ -115,6 +115,18 @@ func TestPersistTurn_FailedTurnAndEmptySlices(t *testing.T) {
 	}
 }
 
+func TestNormalizeTurnOutcome_DefaultsKind(t *testing.T) {
+	t.Parallel()
+	out := NormalizeTurnOutcome(TurnOutcome{Addressed: true})
+	if out.Kind != "user" {
+		t.Fatalf("kind = %q", out.Kind)
+	}
+	ambient := NormalizeTurnOutcome(TurnOutcome{Kind: "ambient", Addressed: false})
+	if ambient.Kind != "ambient" || ambient.Addressed {
+		t.Fatalf("ambient = %+v", ambient)
+	}
+}
+
 func TestPersistTurn_WritesEventsAndRawReply(t *testing.T) {
 	t.Parallel()
 	store := &stubSessionStore{}

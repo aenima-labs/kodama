@@ -186,6 +186,10 @@ type ModelOptions struct {
 	// provider.ProfileSettings.Realtime).
 	LLM StageOptions `json:"llm"`
 	TTS StageOptions `json:"tts"`
+	// TTSFallbackDefault is the deployment tts_fallback_provider value the
+	// profile inherits when TTSSettings.FallbackProvider is left unset.
+	// Empty means fallback is off.
+	TTSFallbackDefault string `json:"tts_fallback_default,omitempty"`
 	// Memorizer is the background memorome-ingest catalog (see
 	// provider.ProfileSettings.Memorizer and harness.RunnerForMemorizer). It
 	// currently offers the same providers/models as LLM — a slot being
@@ -388,6 +392,7 @@ func Options(ctx context.Context, cfg *config.Config) ModelOptions {
 			Default:   fallbackDefault(ttsDefault, ttsProviders),
 			Providers: ttsProviders,
 		},
+		TTSFallbackDefault: cfg.Models.TTSFallbackProvider,
 		// The memorizer slot shares the LLM catalog — see the ModelOptions.Memorizer
 		// doc comment for why this is a separate field rather than clients
 		// reusing LLM for both.

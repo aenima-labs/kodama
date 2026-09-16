@@ -42,6 +42,8 @@ type TurnOutcome struct {
 	LLMTotalMs    int64                `json:"llm_total_ms,omitempty"`
 	TraceID       string               `json:"trace_id,omitempty"`
 	OTEL          *OTELDump            `json:"otel,omitempty"`
+	Addressed     bool                 `json:"addressed"`
+	Kind          string               `json:"kind"`
 }
 
 // OTELDump is the stripped span list for one turn's trace.
@@ -103,10 +105,12 @@ func RunTextTurn(ctx context.Context, p TextTurnParams) (TurnOutcome, error) {
 	agentCtx = WithPromptRef(agentCtx, p.PromptRef)
 	userContent := genai.NewContentFromText(p.UserText, genai.RoleUser)
 
+	var runErr error
 	for event, err := range p.Runner.Run(agentCtx, p.ADKUserKey, p.ADKSessionKey, userContent, adkagent.RunConfig{}) {
 		if err != nil {
 			slog.Error("runner event error", "err", err)
-			continue
+			runErr = err
+			break
 		}
 		if event == nil || event.Content == nil {
 			continue
@@ -138,6 +142,9 @@ func RunTextTurn(ctx context.Context, p TextTurnParams) (TurnOutcome, error) {
 		}
 	}
 
+	if runErr != nil {
+		return rec.Outcome(), fmt.Errorf("text turn: %w", runErr)
+	}
 	return rec.Outcome(), nil
 }
 
@@ -164,6 +171,14 @@ func recordToolSideEffects(out *TurnOutcome, citeSeen map[string]struct{}, prov 
 	case "memorome_read":
 		if path, _ := args["path"].(string); path != "" {
 			out.ReadPaths = append(out.ReadPaths, path)
+			// Reading a page binds that evidence for provenance. Local
+			// models often search+read and then speak without a separate
+			// cite() call; without this the spoken reply is stripped.
+			prov.RecordCite(path)
+			if _, ok := citeSeen[path]; !ok {
+				citeSeen[path] = struct{}{}
+				out.CitePaths = append(out.CitePaths, path)
+			}
 		}
 	}
 }

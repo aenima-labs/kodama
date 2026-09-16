@@ -1,12 +1,12 @@
 import 'package:aenima_brand/aenima_brand.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:kodama_core/ui.dart';
 
 import '../../service/onboarding_labels.dart';
 import '../../service/onboarding_screen_tracker.dart';
 import '../../service/onboarding_service.dart';
 import '../../ui/kodama_onboarding_scaffold.dart';
-import '../../ui/listen_button.dart';
 import 'ask_form_screen.dart';
 import 'questionnaire_form_screen.dart';
 
@@ -19,20 +19,22 @@ class OnboardingStatusScreen extends ConsumerStatefulWidget {
   final OnboardingProgress? liveProgress;
 
   /// Called every time a fresh [OnboardingStatus] is loaded (initial fetch,
-  /// manual refresh, or after a skip), so a host like `OnboardingHubScreen`
-  /// can track `nodeId`/tasks (e.g. to pick a default tab) without a second
-  /// fetch of its own.
+  /// manual refresh, or after a skip), so [DonorPaneShell] can track
+  /// `nodeId`/tasks without a second fetch of its own.
   final ValueChanged<OnboardingStatus>? onStatusLoaded;
 
   /// When set, tapping a form task calls this instead of pushing
-  /// [QuestionnaireFormScreen] as a new route — used by `OnboardingHubScreen`
-  /// to switch its own "questionnaire" tab in place.
+  /// [QuestionnaireFormScreen] as a new route — used by [DonorPaneShell]
+  /// to switch the questionnaire pane in place.
   final void Function(OnboardingTask task)? onOpenForm;
 
   /// When set, tapping the current ask task calls this instead of pushing
-  /// [AskFormScreen] as a new route — used by `OnboardingHubScreen` to
-  /// switch its own "ask" tab in place.
+  /// [AskFormScreen] as a new route — used by [DonorPaneShell] to switch
+  /// the ask pane in place.
   final VoidCallback? onOpenAsk;
+
+  /// False when hosted inside [DonorPaneShell] — leaving is a rail switch.
+  final bool showCloseButton;
 
   const OnboardingStatusScreen({
     super.key,
@@ -41,6 +43,7 @@ class OnboardingStatusScreen extends ConsumerStatefulWidget {
     this.onStatusLoaded,
     this.onOpenForm,
     this.onOpenAsk,
+    this.showCloseButton = true,
   });
 
   @override
@@ -148,6 +151,7 @@ class _OnboardingStatusScreenState extends ConsumerState<OnboardingStatusScreen>
   Widget build(BuildContext context) {
     return KodamaOnboardingScaffold(
       title: 'Self-portrait',
+      showCloseButton: widget.showCloseButton,
       // A nested Builder so `context.aColors`/`Theme.of(context)` inside
       // `_buildBody` resolve against KodamaTheme.dark (installed by
       // KodamaOnboardingScaffold around its `body` slot), not whatever

@@ -33,6 +33,8 @@ dependencies:
 
   aenima_brand:
     path: ../../packages/aenima_brand
+  kodama_core:
+    path: ../../packages/kodama_core
   kodama_permissions:
     path: ../../packages/kodama_permissions
   google_fonts: ^6.2.1

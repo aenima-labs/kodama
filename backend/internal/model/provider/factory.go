@@ -55,41 +55,47 @@ func BuildSTT(cfg *config.Config, overrides STTSettings) (model.BatchSttClient, 
 
 // BuildTTS returns a BatchTtsClient for the configured tts_provider, with any
 // per-session overrides layered on top of the deployment defaults.
+//
+// Fallback to a secondary TTS (today: OpenAI) is opt-in via
+// models.tts_fallback_provider / TTSSettings.FallbackProvider. Empty means
+// primary failures stay loud.
 func BuildTTS(cfg *config.Config, overrides TTSSettings) (model.BatchTtsClient, error) {
 	cfg = mergeTTS(cfg, overrides)
 	p := cfg.Models.TTSProvider
 	if p == "" {
 		p = "local"
 	}
+	var primary model.BatchTtsClient
 	switch p {
 	case "local":
 		slog.Info("provider: using local Piper sidecar for TTS",
 			"base_url", cfg.Piper.BaseURL, "voice", cfg.Piper.Voice)
-		return piper.New(cfg.Piper.BaseURL, cfg.Piper.Voice), nil
+		primary = piper.New(cfg.Piper.BaseURL, cfg.Piper.Voice)
 
 	case "openai":
 		slog.Info("provider: using OpenAI TTS",
 			"model", cfg.Models.OpenAITTSModel, "voice", cfg.Models.OpenAITTSVoice)
-		return openaimodel.NewTTS(
+		primary = openaimodel.NewTTS(
 			cfg.Models.OpenAIBaseURL,
 			cfg.Models.OpenAIAPIKey,
 			cfg.Models.OpenAITTSModel,
 			cfg.Models.OpenAITTSVoice,
-		), nil
+		)
 
 	case "elevenlabs":
 		slog.Info("provider: using ElevenLabs TTS",
 			"voice_id", cfg.Models.ElevenLabsVoiceID,
 			"model_id", cfg.Models.ElevenLabsModelID)
-		return elevenlabs.New(
+		primary = elevenlabs.New(
 			cfg.Models.ElevenLabsAPIKey,
 			cfg.Models.ElevenLabsVoiceID,
 			cfg.Models.ElevenLabsModelID,
-		), nil
+		)
 
 	default:
 		return nil, fmt.Errorf("provider: unknown tts_provider %q (valid: local, openai, elevenlabs)", p)
 	}
+	return wrapTTSFallback(cfg, p, primary), nil
 }
 
 // BuildLLM returns an adk-go model.LLM for the configured llm_provider, with

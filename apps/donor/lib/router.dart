@@ -15,6 +15,7 @@ import 'service/model_settings_service.dart';
 import 'service/session_token_store.dart';
 import 'service/web_runtime.dart';
 import 'ui/global_session_overlay.dart';
+import 'ui/kodama_onboarding_scaffold.dart';
 
 /// The root navigator, exposed so widgets outside the routed subtree (e.g.
 /// [GlobalSessionOverlay], which wraps the whole [Router] via
@@ -70,8 +71,12 @@ GoRouter createDonorRouter({
               (backend?.kind == BackendKind.fixed ? backend!.baseUrl : null);
           final token = resolvedBearerToken(backend, container.read(sessionTokenProvider));
           if (baseUrl == null || baseUrl.isEmpty) {
-            return const Scaffold(
-              body: Center(child: Text('Connect to a backend first.')),
+            return const KodamaOnboardingScaffold(
+              title: 'Model settings',
+              body: AEmptyState(
+                icon: Icons.tune,
+                message: 'Connect to a backend first.',
+              ),
             );
           }
           return ModelSettingsScreen(

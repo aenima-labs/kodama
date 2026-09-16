@@ -1,16 +1,15 @@
 import 'package:aenima_brand/aenima_brand.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:kodama_core/client.dart';
+import 'package:kodama_core/ui.dart';
 
-import '../router.dart' show rootNavigatorKey;
 import '../screen/donor_screen.dart';
-import '../screen/onboarding/onboarding_hub_screen.dart';
-import '../service/listen_button_position.dart';
-import '../service/listen_mode_service.dart';
+import '../service/donor_pane.dart';
 import '../service/onboarding_labels.dart';
 import '../service/onboarding_screen_tracker.dart';
 import '../service/onboarding_service.dart';
-import 'listen_button.dart';
+import 'donor_pane_shell.dart';
 
 /// Counts [PopupRoute]s on the root navigator (debug drawer, dialogs).
 ///
@@ -52,19 +51,10 @@ class _PopupRouteObserver extends NavigatorObserver {
 /// - The listen button (mic hold/tap gate) is now visible everywhere a
 ///   voice session is live, not just on the conversation screen.
 /// - A small progress pill surfaces the live onboarding node (ask or
-///   questionnaire form) directly on top of whatever screen is showing —
-///   including the conversation screen itself. It hides itself while a
-///   self-portrait screen is already open, to avoid saying the same thing
-///   twice.
-/// - The self-portrait flow now opens *automatically* the first time a new
-///   onboarding step goes live (rather than requiring a tap on the pill —
-///   see [_maybeAutoNavigate]), so the donor is shown the corresponding
-///   page by default instead of having to go find it.
-///
-/// Both the listen button and the pill used to live inside `DonorScreen`
-/// and only ever rendered there; moving the listen-mode publish/armed-state
-/// glue here too means it keeps working correctly even while `DonorScreen`
-/// is not the active route.
+///   questionnaire form) on top of the presence pane. It hides itself
+///   while a self-portrait pane is already showing.
+/// - The matching self-portrait pane opens automatically the first time a new
+///   onboarding step goes live (see [_maybeAutoNavigate]).
 class GlobalSessionOverlay extends ConsumerStatefulWidget {
   const GlobalSessionOverlay({super.key, required this.child});
 
@@ -75,11 +65,11 @@ class GlobalSessionOverlay extends ConsumerStatefulWidget {
 }
 
 class _GlobalSessionOverlayState extends ConsumerState<GlobalSessionOverlay> {
-  /// The last live progress `nodeId` we auto-opened the hub for, so a donor
-  /// who deliberately leaves the hub while the same step is still active
-  /// isn't yanked back into it on every `onboarding.progress` tick (e.g. an
-  /// answered-count update for the same question). Cleared whenever live
-  /// progress goes away (session ends/disconnects), so the same node
+  /// The last live progress `nodeId` we auto-opened a pane for, so a donor
+  /// who deliberately leaves that pane while the same step is still
+  /// active isn't yanked back into it on every `onboarding.progress` tick
+  /// (e.g. an answered-count update for the same question). Cleared whenever
+  /// live progress goes away (session ends/disconnects), so the same node
   /// reappearing in a later session still auto-opens.
   String? _lastAutoNavigatedNodeId;
 
@@ -129,8 +119,9 @@ class _GlobalSessionOverlayState extends ConsumerState<GlobalSessionOverlay> {
     );
 
     final progress = sess.onboardingProgress;
+    final onboardingPane = ref.watch(donorPaneProvider).pane.isOnboarding;
     final showProgressPill =
-        progress != null && !progress.complete && !onboardingScreenOpen;
+        progress != null && !progress.complete && !onboardingScreenOpen && !onboardingPane;
 
     final showListenButton = listenMode.isManual &&
         sess.donorState != DonorState.idle &&
@@ -148,14 +139,14 @@ class _GlobalSessionOverlayState extends ConsumerState<GlobalSessionOverlay> {
           Positioned(
             top: 0,
             left: 8,
-            right: 64,
+            right: DonorPaneShell.collapsedHitWidth + 8,
             child: SafeArea(
               bottom: false,
               child: Padding(
                 padding: const EdgeInsets.only(top: 8),
                 child: _OnboardingProgressPill(
                   progress: progress,
-                  onTap: () => _openProgressTarget(context, ref, sess, progress),
+                  onTap: () => _openProgressTarget(ref, progress),
                 ),
               ),
             ),
@@ -182,28 +173,14 @@ class _GlobalSessionOverlayState extends ConsumerState<GlobalSessionOverlay> {
     );
   }
 
-  Future<void> _openProgressTarget(
-    BuildContext context,
-    WidgetRef ref,
-    DonorSessionState sess,
-    OnboardingProgress progress,
-  ) async {
-    final service = buildOnboardingService(sess, ref);
-    if (service == null) return;
-    final nav = rootNavigatorKey.currentState;
-    if (nav == null) return;
+  void _openProgressTarget(WidgetRef ref, OnboardingProgress progress) {
     _lastAutoNavigatedNodeId = progress.nodeId.isNotEmpty ? progress.nodeId : null;
-    await nav.push(MaterialPageRoute(
-      builder: (_) => OnboardingHubScreen(service: service, initialProgress: progress),
-    ));
+    ref.read(donorPaneProvider.notifier).showForProgress(progress);
   }
 
-  /// Auto-opens the self-portrait hub the first time a *new* onboarding
-  /// step goes live, so the donor is shown the corresponding page by
-  /// default instead of needing to tap the progress pill. No-ops while a
-  /// self-portrait screen is already open (the hub itself will pick up the
-  /// new step — see `OnboardingHubScreen._handleStatus`), or if this same
-  /// node was already auto-opened once.
+  /// Auto-opens the matching self-portrait pane the first time a *new*
+  /// onboarding step goes live. No-ops while that pane is already showing,
+  /// or if this same node was already auto-opened once.
   void _maybeAutoNavigate(BuildContext context, OnboardingProgress? progress) {
     if (progress == null) {
       _lastAutoNavigatedNodeId = null;
@@ -211,18 +188,11 @@ class _GlobalSessionOverlayState extends ConsumerState<GlobalSessionOverlay> {
     }
     if (progress.complete) return;
     if (ref.read(onboardingScreenOpenCountProvider) > 0) return;
+    if (ref.read(donorPaneProvider).pane.isOnboarding) return;
     final nodeId = progress.nodeId;
     if (nodeId.isEmpty || nodeId == _lastAutoNavigatedNodeId) return;
     _lastAutoNavigatedNodeId = nodeId;
-
-    final sess = ref.read(donorProvider);
-    final service = buildOnboardingService(sess, ref);
-    if (service == null) return;
-    final nav = rootNavigatorKey.currentState;
-    if (nav == null) return;
-    nav.push(MaterialPageRoute(
-      builder: (_) => OnboardingHubScreen(service: service, initialProgress: progress),
-    ));
+    ref.read(donorPaneProvider.notifier).showForProgress(progress);
   }
 }
 

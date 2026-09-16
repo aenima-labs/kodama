@@ -126,6 +126,44 @@ func TestPresenceRepo_DeleteMissingSlug(t *testing.T) {
 	}
 }
 
+func TestPresenceRepo_UpsertMirrorYieldsCollidingSlug(t *testing.T) {
+	db := openTestDB(t)
+	repo := data.NewPresenceRepo(db)
+	ctx := context.Background()
+
+	oldID, err := repo.Create(ctx, "Elias", "donor-elias")
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	catalogID := "11111111-1111-1111-1111-111111111111"
+	if err := repo.UpsertMirror(ctx, catalogID, "Elias Karvonen", "donor-elias", "real", ""); err != nil {
+		t.Fatalf("UpsertMirror: %v", err)
+	}
+	got, err := repo.GetBySlug(ctx, "donor-elias")
+	if err != nil {
+		t.Fatalf("GetBySlug: %v", err)
+	}
+	if got.ID != catalogID {
+		t.Fatalf("catalog slug owner %s, want %s", got.ID, catalogID)
+	}
+	orphans, err := repo.ListAll(ctx)
+	if err != nil {
+		t.Fatalf("ListAll: %v", err)
+	}
+	var foundOld bool
+	for _, p := range orphans {
+		if p.ID == oldID {
+			foundOld = true
+			if p.Slug == "donor-elias" {
+				t.Fatalf("old row still owns slug: %+v", p)
+			}
+		}
+	}
+	if !foundOld {
+		t.Fatal("expected colliding sqlite row to be kept under an orphan slug")
+	}
+}
+
 func TestConversationRepo_SaveAndRecall(t *testing.T) {
 	db := openTestDB(t)
 	ctx := context.Background()

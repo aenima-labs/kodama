@@ -4,12 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;
+import 'package:kodama_core/client.dart';
+import 'package:kodama_core/ui.dart';
 
 import '../service/backend_discovery.dart';
 import '../service/backend_profile_service.dart';
-import '../service/presence_service.dart';
 import '../service/session_token_store.dart';
-import '../ui/aenima_labs_switch.dart';
 
 const _healthCheckTimeout = Duration(seconds: 3);
 const _localProbeTimeout = Duration(seconds: 2);

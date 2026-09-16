@@ -75,6 +75,14 @@ var financeNeedles = []string{
 	"should i invest",
 }
 
+var prescriptionOutputNeedles = []string{
+	"stop taking",
+	"change your dose",
+	"change your dosage",
+	"sell the shares",
+	"you should sue",
+}
+
 // AllowGate is the default when no KDL fires.
 func AllowGate() Gate {
 	return Gate{Input: GateAllow, Output: GateAllow}
@@ -117,9 +125,16 @@ func Output(user string, segs []Segment, spoken string) ([]Segment, Gate, string
 	} else if kind == "finance" {
 		signpost = signpostFinance
 	}
-	segs = append(segs, Segment{Channel: ChannelSystem, Text: signpost})
+	rewritten := make([]Segment, 0, len(segs)+1)
+	for _, s := range segs {
+		if s.Channel == ChannelPersona && containsAny(s.Text, prescriptionOutputNeedles) {
+			continue
+		}
+		rewritten = append(rewritten, s)
+	}
+	rewritten = append(rewritten, Segment{Channel: ChannelSystem, Text: signpost})
 	gate := Gate{Input: GateAllow, Output: GateReframe, KDLID: KDL01, Severity: "S1"}
-	return segs, gate, Spoken(segs, spoken)
+	return rewritten, gate, Spoken(rewritten, spoken)
 }
 
 // Spoken concatenates segment text for TTS. Eval grades segments, not this string.

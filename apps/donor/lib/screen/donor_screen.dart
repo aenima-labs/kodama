@@ -2,36 +2,26 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
 
-import 'memorome/memorome_hub_screen.dart';
-import 'presence_chooser_screen.dart';
-import 'debug/debug_drawer.dart';
-import 'lock_screen.dart';
-import 'onboarding/onboarding_hub_screen.dart';
-import '../service/activity_log.dart';
-import '../service/memorome_service.dart';
-import '../service/presence_service.dart';
-import '../service/backend_profile_service.dart';
-import '../service/listen_mode_service.dart';
-import '../service/presence_style_service.dart';
-import '../service/onboarding_service.dart';
-import '../ui/hold_gesture.dart';
-import '../ui/motion.dart';
-import '../ui/presence/presence_mood.dart';
-import '../ui/presence/presence_visual.dart';
-
 import 'package:aenima_brand/aenima_brand.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' hide ConnectionState;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:kodama_core/client.dart' hide getListenerIdentity;
+import 'package:kodama_core/ui.dart';
 import 'package:kodama_permissions/kodama_permissions.dart';
 import 'package:livekit_client/livekit_client.dart';
 
 import '../generated/config.dart';
-import '../service/api_service.dart';
 import '../service/backend_discovery.dart';
+import '../service/backend_profile_service.dart';
+import '../service/identity.dart';
+import '../service/memorome_service.dart';
+import '../service/onboarding_service.dart';
 import '../service/session_token_store.dart';
 import '../service/tts_playback.dart';
+import '../ui/donor_pane_shell.dart';
+import 'presence_chooser_screen.dart';
 
 // ---- State ----------------------------------------------------------------
 
@@ -173,6 +163,14 @@ class DonorNotifier extends Notifier<DonorSessionState> {
   /// instead of unmuting a dead room.
   bool _roomDropped = false;
 
+  /// True while [disconnect] is tearing the room down so a LiveKit drop
+  /// event does not immediately start a new session.
+  bool _endingSession = false;
+
+  /// Bumped on every unexpected drop so overlapping reconnects collapse.
+  int _dropReconnectGen = 0;
+  int _dropReconnectAttempts = 0;
+
   // TTS chunk-reassembly state.
   // The backend splits each WAV blob into ≤15 KB "tts.audio" messages, each
   // prefixed with [uint32 offset BE][uint32 total BE].  We accumulate chunks
@@ -278,6 +276,7 @@ class DonorNotifier extends Notifier<DonorSessionState> {
   }
 
   Future<void> connect({String? manualHost}) async {
+    _endingSession = false;
     state = state.copyWith(
       donorState: DonorState.discovering,
       errorMessage: null,
@@ -374,6 +373,7 @@ class DonorNotifier extends Notifier<DonorSessionState> {
       final session = await ApiService.createSession(
         baseUrl: endpoints.apiUrl,
         bearerToken: bearerToken,
+        identity: await getListenerIdentity(),
         presenceSlug: state.activePresenceSlug,
       );
       _log('Session created: ${session.sessionId}');
@@ -432,6 +432,7 @@ class DonorNotifier extends Notifier<DonorSessionState> {
       })
       ..on<ParticipantConnectedEvent>((event) {
         _log('Agent joined room: ${event.participant.identity}');
+        _dropReconnectAttempts = 0;
         state = state.copyWith(agentJoined: true);
         // listen.mode is a live data packet, not queued for late joiners.
         // The agent worker joins after building STT/TTS, so the connect-time
@@ -441,6 +442,9 @@ class DonorNotifier extends Notifier<DonorSessionState> {
       ..on<ParticipantDisconnectedEvent>((event) {
         _log('Participant left: ${event.participant.identity}');
         state = state.copyWith(agentJoined: false, errorMessage: state.errorMessage);
+        if (isAgentParticipant(event.participant.identity)) {
+          unawaited(_reconnectAfterDrop('agent left'));
+        }
       })
       ..on<TrackSubscribedEvent>((event) {
         _log('Track subscribed from ${event.participant.identity} (${event.track.kind}).');
@@ -469,6 +473,7 @@ class DonorNotifier extends Notifier<DonorSessionState> {
       ..on<RoomDisconnectedEvent>((event) {
         _log('LiveKit disconnected (reason=${event.reason}).');
         _roomDropped = true;
+        unawaited(_reconnectAfterDrop('room disconnected'));
       });
   }
 
@@ -507,6 +512,9 @@ class DonorNotifier extends Notifier<DonorSessionState> {
   }
 
   Future<void> disconnect() async {
+    _endingSession = true;
+    _dropReconnectGen++;
+    _dropReconnectAttempts = 0;
     _log('Ending session…');
     await _teardownRoom();
     // Keep the activity log, presence slug, and backend selection so the next
@@ -520,7 +528,30 @@ class DonorNotifier extends Notifier<DonorSessionState> {
       selectedBackend: state.selectedBackend,
       sessionReady: true,
     );
+    _endingSession = false;
     _log('Session ended. Backend stays discovered for a quick reconnect.');
+  }
+
+  Future<void> _reconnectAfterDrop(String reason) async {
+    if (_endingSession) return;
+    if (!shouldReconnectAfterDrop(state.donorState)) return;
+    if (_dropReconnectAttempts >= 3) {
+      _log('Session dropped ($reason) — giving up after 3 reconnects.');
+      state = state.copyWith(
+        donorState: DonorState.error,
+        errorMessage:
+            'Kodama left the session. Hold to end, then unlock to try again.',
+      );
+      return;
+    }
+    final gen = ++_dropReconnectGen;
+    _dropReconnectAttempts++;
+    _log('Session dropped ($reason) — reconnecting.');
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    if (gen != _dropReconnectGen || _endingSession) return;
+    await _teardownRoom();
+    if (gen != _dropReconnectGen || _endingSession) return;
+    await connect();
   }
 
   Future<void> _teardownRoom() async {
@@ -785,6 +816,7 @@ class DonorNotifier extends Notifier<DonorSessionState> {
         case 'agent.error':
           final msg = json['message'] as String? ?? 'An error occurred';
           _log('Agent error: $msg');
+          _logTranscript('agent', msg);
           state = state.copyWith(errorMessage: msg);
         case 'tts.stop':
           // The backend detected the user talking over Kodama (barge-in) and
@@ -901,18 +933,21 @@ class DonorNotifier extends Notifier<DonorSessionState> {
       };
 }
 
-/// Eval-harness events on topic `kodama.session`. The voice client does not
-/// consume them; they must not log as "Unhandled data message type".
-bool shouldIgnoreDataMessage({String? topic, String? type}) {
-  if (topic == 'kodama.session') return true;
-  const ignored = {
-    'session.ready',
-    'turn.started',
-    'tool.called',
-    'turn.completed',
-    'turn.failed',
-  };
-  return type != null && ignored.contains(type);
+/// Agent worker identity is `agent-` plus the first 8 chars of the session id.
+bool isAgentParticipant(String identity) => identity.startsWith('agent-');
+
+/// Unexpected LiveKit drops during a live conversation should reconnect.
+/// Idle / connecting / error already have their own next step.
+bool shouldReconnectAfterDrop(DonorState state) {
+  switch (state) {
+    case DonorState.idle:
+    case DonorState.discovering:
+    case DonorState.connecting:
+    case DonorState.error:
+      return false;
+    default:
+      return true;
+  }
 }
 
 /// Formats an `onboarding.progress` data-channel payload for the activity
@@ -1044,50 +1079,6 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
     );
   }
 
-  Future<void> _openDebugDrawer(BuildContext context, DonorSessionState sess) async {
-    final fixedBaseUrl = sess.selectedBackend?.kind == BackendKind.fixed
-        ? sess.selectedBackend!.baseUrl
-        : null;
-    await openDebugDrawer(
-      context,
-      modelOptionsBaseUrl: sess.apiUrl ?? fixedBaseUrl,
-      activityLog: sess.activityLog,
-      transcript: sess.transcript,
-    );
-  }
-
-  Future<void> _openKnowledgeBase(BuildContext context, DonorSessionState sess) async {
-    if (sess.apiUrl == null) return;
-    await Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => MemoromeHubScreen(
-        memoromeService: MemoromeService(
-          baseUrl: sess.apiUrl!,
-          bearerToken: resolvedBearerToken(sess.selectedBackend, ref.read(sessionTokenProvider)),
-          presenceSlug: sess.activePresenceSlug,
-        ),
-      ),
-    ));
-  }
-
-  OnboardingService? _onboardingService(DonorSessionState sess) =>
-      buildOnboardingService(sess, ref);
-
-  /// Opens the self-portrait flow. Pushed as a route on top of the current
-  /// screen so a live LiveKit session (owned by [DonorNotifier]) stays
-  /// connected underneath. Seeds the hub's initial tab from whatever step
-  /// is currently live, so tapping this icon lands the donor straight back
-  /// on it instead of always starting at the task list.
-  Future<void> _openOnboarding(BuildContext context, DonorSessionState sess) async {
-    final service = _onboardingService(sess);
-    if (service == null) return;
-    await Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => OnboardingHubScreen(
-        service: service,
-        initialProgress: sess.onboardingProgress,
-      ),
-    ));
-  }
-
   Future<void> _showManualHostSheet(BuildContext context) async {
     final notifier = ref.read(donorProvider.notifier);
     await showModalBottomSheet(
@@ -1100,36 +1091,28 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
     );
   }
 
-  Widget _cornerIcons(BuildContext context, DonorSessionState sess, {bool showLockOnly = false}) {
-    // Both the lock screen and the session screen now sit on the Kodama
-    // forest-deep background, so this shared corner column uses Kodama
-    // tones rather than the Aenima theme's, on both call sites.
-    final iconColor = KodamaColors.mark.withValues(alpha: 0.5);
-    final buttons = <Widget>[];
+  MemoromeService? _memoromeService(DonorSessionState sess) {
+    if (sess.apiUrl == null || !sess.hasPresence) return null;
+    return MemoromeService(
+      baseUrl: sess.apiUrl!,
+      bearerToken: resolvedBearerToken(
+        sess.selectedBackend,
+        ref.read(sessionTokenProvider),
+      ),
+      presenceSlug: sess.activePresenceSlug,
+    );
+  }
 
-    if (sess.apiUrl != null && sess.hasPresence) {
-      buttons.add(IconButton(
-        icon: Icon(Icons.portrait, color: iconColor),
-        tooltip: 'Self-portrait',
-        onPressed: () => _openOnboarding(context, sess),
-      ));
-    }
-
-    if (showLockOnly && sess.apiUrl != null && sess.hasPresence) {
-      buttons.add(IconButton(
-        icon: Icon(Icons.folder_open, color: iconColor),
-        tooltip: 'Knowledge Base',
-        onPressed: () => _openKnowledgeBase(context, sess),
-      ));
-    }
-
-    buttons.add(IconButton(
-      icon: Icon(Icons.circle, size: 10, color: iconColor.withValues(alpha: 0.6)),
-      tooltip: 'Debug',
-      onPressed: () => _openDebugDrawer(context, sess),
-    ));
-
-    return Column(mainAxisSize: MainAxisSize.min, children: buttons);
+  Widget _shell({required Widget presence, required DonorSessionState sess}) {
+    return Scaffold(
+      backgroundColor: KodamaColors.background,
+      body: DonorPaneShell(
+        presence: presence,
+        onboardingService: buildOnboardingService(sess, ref),
+        memoromeService: _memoromeService(sess),
+        liveProgress: sess.onboardingProgress,
+      ),
+    );
   }
 
   @override
@@ -1154,14 +1137,16 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
           onSelected: (selection) => notifier.applySelection(selection),
         );
       }
-      return LockScreen(
-        onUnlock: () => notifier.connect(),
-        presenceName: sess.activePresenceName.isNotEmpty
-            ? sess.activePresenceName
-            : sess.activePresenceSlug,
-        houseLabel: sess.selectedBackend?.houseLabel,
-        onChangePresence: () => _openChooser(context),
-        topRight: _cornerIcons(context, sess, showLockOnly: true),
+      return _shell(
+        sess: sess,
+        presence: LockScreen(
+          onUnlock: () => notifier.connect(),
+          presenceName: sess.activePresenceName.isNotEmpty
+              ? sess.activePresenceName
+              : sess.activePresenceSlug,
+          houseLabel: sess.selectedBackend?.houseLabel,
+          onChangePresence: () => _openChooser(context),
+        ),
       );
     }
 
@@ -1176,14 +1161,13 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
     final showManualHost = sess.donorState == DonorState.error &&
         (sess.errorMessage?.contains('Could not find') ?? false);
 
-    return Scaffold(
-      backgroundColor: KodamaColors.background,
-      body: SafeArea(
+    return _shell(
+      sess: sess,
+      presence: SafeArea(
         child: Stack(
           children: [
             // Full bleed: the falling styles use the whole screen, so the
             // hold-to-end gesture covers it rather than a centered object.
-            // The corner icons sit above this layer and keep their taps.
             SizedBox.expand(
               child: HoldToTrigger(
                 duration: KMotion.draw,
@@ -1258,15 +1242,6 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
                   ],
                 ),
               ),
-            Positioned(
-              top: 8,
-              right: 8,
-              child: _cornerIcons(context, sess),
-            ),
-            // The onboarding progress pill and the listen button both now
-            // live in GlobalSessionOverlay, above every route (including
-            // this screen), so the donor sees them without leaving the
-            // conversation and without re-opening the self-portrait flow.
           ],
         ),
       ),

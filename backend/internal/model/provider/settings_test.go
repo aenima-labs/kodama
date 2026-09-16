@@ -3,6 +3,8 @@ package provider
 import (
 	"encoding/json"
 	"testing"
+
+	"github.com/aenimalabs/kodama/internal/config"
 )
 
 func TestProfileSettings_UnmarshalJSON_NestedShape(t *testing.T) {
@@ -81,5 +83,33 @@ func TestProfileSettings_Overlay(t *testing.T) {
 	}
 	if got.Memorizer != base.Memorizer {
 		t.Fatalf("Memorizer = %+v, want unchanged %+v (override left it zero)", got.Memorizer, base.Memorizer)
+	}
+}
+
+func TestOverlayTTS_FallbackProvider(t *testing.T) {
+	base := TTSSettings{Provider: "elevenlabs"}
+	got := overlayTTS(base, TTSSettings{FallbackProvider: "openai"})
+	if got.Provider != "elevenlabs" || got.FallbackProvider != "openai" {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestMergeTTS_FallbackProvider(t *testing.T) {
+	cfg := &config.Config{}
+	cfg.Models.TTSFallbackProvider = "openai"
+
+	off := mergeTTS(cfg, TTSSettings{FallbackProvider: TTSFallbackOff})
+	if off.Models.TTSFallbackProvider != "" {
+		t.Fatalf("off sentinel left fallback %q", off.Models.TTSFallbackProvider)
+	}
+
+	on := mergeTTS(cfg, TTSSettings{FallbackProvider: "openai"})
+	if on.Models.TTSFallbackProvider != "openai" {
+		t.Fatalf("explicit openai left fallback %q", on.Models.TTSFallbackProvider)
+	}
+
+	inherit := mergeTTS(cfg, TTSSettings{})
+	if inherit.Models.TTSFallbackProvider != "openai" {
+		t.Fatalf("empty overlay dropped yaml default %q", inherit.Models.TTSFallbackProvider)
 	}
 }

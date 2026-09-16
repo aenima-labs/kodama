@@ -29,3 +29,11 @@ storage:
 livekit:
   url: ws://localhost:7880
   api_key: devkey
+
+# Eval text turns on the laptop stack wait on local Ollama (gemma4:e4b
+# cold load can exceed 30s). Keep these aligned with POST /v1/sessions/{id}/turns.
+http:
+  write_timeout_s: 120
+
+ollama:
+  timeout_ms: 120000

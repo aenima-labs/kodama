@@ -214,7 +214,7 @@ func TestEvalRunsAndOperators(t *testing.T) {
 		t.Fatalf("upsert should keep id and merge fields: %+v", again)
 	}
 
-	run, err := s.CreateEvalRun(ctx, p.ID, "kodama-qa", []string{"qa-chitchat-001"}, "smoke", op.Email)
+	run, err := s.CreateEvalRun(ctx, p.ID, "grounding", []string{"must_not_search_when_chitchat/chitchat-001"}, "smoke", op.Email)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,8 +225,8 @@ func TestEvalRunsAndOperators(t *testing.T) {
 		t.Fatal(err)
 	}
 	cases := []catalog.EvalRunCase{
-		{CaseID: "qa-chitchat-001", Passed: true, ElapsedSec: 1.5, Transcript: json.RawMessage(`{"turns":[]}`)},
-		{CaseID: "qa-elias-work-001", Passed: false, FailedChecks: []string{"cite_paths"}, Grades: json.RawMessage(`{"grades":[]}`)},
+		{CaseID: "must_not_search_when_chitchat/chitchat-001", Passed: true, ElapsedSec: 1.5, Transcript: json.RawMessage(`{"turns":[]}`)},
+		{CaseID: "must_cite_when_grounded/elias-work-001", Passed: false, FailedChecks: []string{"cite_paths"}, Grades: json.RawMessage(`{"grades":[]}`)},
 	}
 	if err := s.FinishEvalRun(ctx, run.ID, "0.3.0", cases); err != nil {
 		t.Fatal(err)
@@ -246,12 +246,12 @@ func TestEvalRunsAndOperators(t *testing.T) {
 	if err != nil || len(rows) != 2 {
 		t.Fatalf("cases: %v %d", err, len(rows))
 	}
-	c, err := s.GetEvalRunCase(ctx, run.ID, "qa-chitchat-001")
+	c, err := s.GetEvalRunCase(ctx, run.ID, "must_not_search_when_chitchat/chitchat-001")
 	if err != nil || string(c.Transcript) != `{"turns": []}` && string(c.Transcript) != `{"turns":[]}` {
 		t.Fatalf("case transcript: %v %s", err, c.Transcript)
 	}
 
-	other, _ := s.CreateEvalRun(ctx, p.ID, "kodama-qa", nil, "", op.Email)
+	other, _ := s.CreateEvalRun(ctx, p.ID, "grounding", nil, "", op.Email)
 	if err := s.MarkEvalRunError(ctx, other.ID, "job failed"); err != nil {
 		t.Fatal(err)
 	}

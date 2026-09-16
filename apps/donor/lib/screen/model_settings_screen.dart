@@ -2,26 +2,28 @@ import 'package:aenima_brand/aenima_brand.dart';
 import 'package:flutter/material.dart';
 
 import '../service/model_settings_service.dart';
+import '../ui/kodama_onboarding_scaffold.dart';
 
-/// Screen for picking a profile's STT / Realtime reasoning / TTS /
-/// Memorizer providers, models, and voices, plus the VAD
-/// end-silence tuning knob and per-model reasoning-effort controls.
+/// Profile STT / Realtime reasoning / TTS / Memorizer providers, models,
+/// and voices, plus VAD end-silence and per-model reasoning-effort.
 ///
-/// Pushed from the debug drawer in `donor_screen.dart`, alongside the
-/// backend/profile selector, in every build mode including release.
-/// Settings are read from and saved to the backend via
-/// [ProfileSettingsService] — the backend is the source of truth for a
-/// profile's settings (see `PresenceStore.GetSettings`/`SetSettings`), not
-/// device-local storage, so the listener app automatically inherits whatever
-/// is configured here without any settings UI of its own.
+/// Hosted on the donor pane rail (and the `/settings` route). Settings are
+/// read from and saved to the backend via [ProfileSettingsService] — the
+/// backend is the source of truth (see `PresenceStore.GetSettings` /
+/// `SetSettings`), not device-local storage, so the listener app inherits
+/// whatever is configured here.
 class ModelSettingsScreen extends StatefulWidget {
   final ModelOptionsService optionsService;
   final ProfileSettingsService settingsService;
+
+  /// False when hosted inside [DonorPaneShell] — leaving is a rail switch.
+  final bool showCloseButton;
 
   const ModelSettingsScreen({
     super.key,
     required this.optionsService,
     required this.settingsService,
+    this.showCloseButton = true,
   });
 
   @override
@@ -88,28 +90,27 @@ class _ModelSettingsScreenState extends State<ModelSettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Profile model settings'),
-        actions: [
-          if (_saving)
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 16),
-              child: Center(
-                child: SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
+    return KodamaOnboardingScaffold(
+      title: 'Model settings',
+      showCloseButton: widget.showCloseButton,
+      actions: [
+        if (_saving)
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 16),
+            child: Center(
+              child: SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(strokeWidth: 2),
               ),
             ),
-          IconButton(
-            icon: const Icon(Icons.restart_alt),
-            tooltip: 'Reset to deployment defaults',
-            onPressed: _loading ? null : _resetAll,
           ),
-        ],
-      ),
+        IconButton(
+          icon: const Icon(Icons.restart_alt),
+          tooltip: 'Reset to deployment defaults',
+          onPressed: _loading ? null : _resetAll,
+        ),
+      ],
       body: _loading
           ? const ALoadingView(label: 'Loading model settings…')
           : _error != null
@@ -182,6 +183,36 @@ class _ModelSettingsScreenState extends State<ModelSettingsScreen> {
           onVoiceChanged: (v) => _update((s) => s.copyWith(tts: s.tts.copyWith(voice: v))),
           modelLabel: 'Model',
         ),
+        const SizedBox(height: 8),
+        Text(
+          'If the primary TTS provider is unavailable (quota, auth, or rate '
+          'limit), Kodama can switch to a fallback. Off unless you pick one.',
+          style: context.aText.bodySmall?.copyWith(color: colors.textTertiary),
+        ),
+        const SizedBox(height: 8),
+        _Dropdown<String>(
+          label: 'TTS fallback',
+          value: _settings.tts.fallbackProvider,
+          items: [
+            DropdownMenuItem(
+              value: '',
+              child: Text(
+                'Default (${_ttsFallbackLabel(options.ttsFallbackDefault)})',
+              ),
+            ),
+            const DropdownMenuItem(value: 'off', child: Text('Off')),
+            DropdownMenuItem(
+              value: 'openai',
+              enabled: _openaiTtsAvailable(options),
+              child: Text(
+                _openaiTtsAvailable(options) ? 'OpenAI' : 'OpenAI (unavailable)',
+              ),
+            ),
+          ],
+          onChanged: (v) => _update((s) => s.copyWith(
+                tts: s.tts.copyWith(fallbackProvider: v ?? ''),
+              )),
+        ),
         const Divider(height: 32),
         Text(
           'Voice detection (cut-off tuning)',
@@ -203,6 +234,19 @@ class _ModelSettingsScreenState extends State<ModelSettingsScreen> {
       ],
     );
   }
+}
+
+String _ttsFallbackLabel(String id) {
+  if (id.isEmpty || id == 'off') return 'Off';
+  if (id == 'openai') return 'OpenAI';
+  return id;
+}
+
+bool _openaiTtsAvailable(ModelOptions options) {
+  for (final p in options.tts.providers) {
+    if (p.id == 'openai') return p.available;
+  }
+  return false;
 }
 
 class _ErrorView extends StatelessWidget {

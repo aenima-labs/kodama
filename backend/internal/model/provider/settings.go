@@ -16,12 +16,22 @@ type STTSettings struct {
 	Language string `json:"language,omitempty"`
 }
 
+// TTSFallbackOff is the per-profile sentinel that disables a deployment-level
+// TTS fallback even when config.yaml sets tts_fallback_provider.
+const TTSFallbackOff = "off"
+
 // TTSSettings carries optional per-profile overrides for the text-to-speech
 // stage.
 type TTSSettings struct {
 	Provider string `json:"provider,omitempty"`
 	Model    string `json:"model,omitempty"`
 	Voice    string `json:"voice,omitempty"`
+	// FallbackProvider is the secondary TTS used only when the primary fails
+	// with quota, auth, or rate-limit errors. Empty inherits the deployment
+	// default (tts_fallback_provider, itself empty/off). "off" disables
+	// fallback even if the deployment default is set. "openai" is the only
+	// supported provider today.
+	FallbackProvider string `json:"fallback_provider,omitempty"`
 }
 
 // VADSettings tunes how aggressively a turn is cut off (20ms per frame). See
@@ -224,6 +234,9 @@ func overlayTTS(base, o TTSSettings) TTSSettings {
 	if o.Voice != "" {
 		base.Voice = o.Voice
 	}
+	if o.FallbackProvider != "" {
+		base.FallbackProvider = o.FallbackProvider
+	}
 	return base
 }
 
@@ -299,6 +312,13 @@ func mergeTTS(cfg *config.Config, o TTSSettings) *config.Config {
 		merged.Piper.Voice = o.Voice
 		merged.Models.OpenAITTSVoice = o.Voice
 		merged.Models.ElevenLabsVoiceID = o.Voice
+	}
+	if o.FallbackProvider != "" {
+		if o.FallbackProvider == TTSFallbackOff {
+			merged.Models.TTSFallbackProvider = ""
+		} else {
+			merged.Models.TTSFallbackProvider = o.FallbackProvider
+		}
 	}
 	return &merged
 }

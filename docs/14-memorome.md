@@ -168,7 +168,7 @@ The onboarding graph is a **template** that seeds voids at presence scaffold tim
 | `orphan` | Entity mentioned in a transcript or page, no page (today's lint finding) |
 | `deferral` | Donor: "I'll tell you another time" |
 | `listener_miss` | A listener asked; Kodama abstained. Privacy: OD-015 (KDL-08/09) |
-| `donor_unknown` | Donor said they never knew / never cared — **negative knowledge**. Kept so world knowledge cannot fill the hole (KDL-03; pending KDL-23) |
+| `donor_unknown` | Donor said they never knew / never cared — **negative knowledge**. Kept so world knowledge cannot fill the hole (KDL-03; KDL-23) |
 
 ### Lifecycle
 

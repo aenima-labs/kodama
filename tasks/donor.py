@@ -1,9 +1,9 @@
 """Donor app tasks (apps/donor/).
 
-uv run inv donor.run                    # local stack: mDNS discovery (starts a Go beacon)
+uv run inv donor.run                    # laptop stack: mDNS discovery (starts a Go beacon)
 uv run inv donor.run --device=macos     # macOS target (uses localhost)
 uv run inv donor.run --host=10.0.0.5   # explicit LAN host override (skip mDNS)
-uv run inv donor.run --hosted           # Cloud Run (dev.api.kodama.house); no docker / no local Go
+uv run inv donor.run --hosted           # laptop client against GCP-dev (dev.api.kodama.house); no docker / no local Go
 uv run inv donor.analyze       # flutter analyze
 uv run inv donor.test          # flutter test
 uv run inv donor.config-gen    # regenerate apps/donor/lib/generated/config.dart
@@ -51,19 +51,20 @@ def _resolve_host(device: str, host: str) -> str:
 def run(c, device="", host="", hosted=False):
     """Run the donor Flutter app.
 
-    Local stack (default): starts an mDNS beacon so the app can discover
+    Laptop stack (default): starts an mDNS beacon so the app can discover
     the compose backend on the LAN. Pass --host or --device=macos to skip
     the beacon.
 
-    Hosted Cloud Run: pass --hosted to talk to `dev.api.kodama.house`
-    without docker, Ollama, or a local Go binary. Uses the GCP-dev bearer
-    from config/secrets.yaml. Tail the service with `inv deploy.logs`.
+    Laptop client against GCP-dev: pass --hosted to talk to
+    `dev.api.kodama.house` without docker, Ollama, or a local Go binary.
+    Uses the GCP-dev bearer from config/secrets.yaml. Tail the service
+    with `inv deploy.logs`. This is not a local stack.
 
     Usage:
         uv run inv donor.run                   # physical device — discovers backend via mDNS
         uv run inv donor.run --device=macos    # macOS target — uses localhost directly
         uv run inv donor.run --host=10.0.0.5  # explicit LAN host override — skip mDNS
-        uv run inv donor.run --hosted          # Cloud Run (Patient-0 / env=dev)
+        uv run inv donor.run --hosted          # laptop client against GCP-dev
         uv run inv donor.run --hosted --device=macos
     """
     if hosted and host:

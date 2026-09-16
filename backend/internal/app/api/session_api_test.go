@@ -523,7 +523,9 @@ func TestPostSessionTurn_ReturnsTurnView(t *testing.T) {
 		t.Fatalf("MarkReady: %v", err)
 	}
 
+	var gotPayload []byte
 	_, err = nc.Subscribe(harness.TurnSubject("sess-http-turn"), func(msg *nats.Msg) {
+		gotPayload = append([]byte(nil), msg.Data...)
 		_ = msg.Respond([]byte(`{"turn_id":"t1","index":1,"user":"Hi","segments":[{"channel":"persona","text":"hello"}],"gate":{"input":"allow","output":"allow"},"cite_paths":[],"search_queries":[],"read_paths":[],"tool_calls":[],"events":[],"error":""}`))
 	})
 	if err != nil {
@@ -555,6 +557,13 @@ func TestPostSessionTurn_ReturnsTurnView(t *testing.T) {
 	}
 	if _, ok := turn["turns"]; ok {
 		t.Fatal("POST turn must not return a session snapshot")
+	}
+	var forwarded map[string]any
+	if err := json.Unmarshal(gotPayload, &forwarded); err != nil {
+		t.Fatalf("forwarded payload: %v %s", err, gotPayload)
+	}
+	if forwarded["user"] != "Hi" || forwarded["kind"] != "user" {
+		t.Fatalf("forwarded = %v", forwarded)
 	}
 }
 

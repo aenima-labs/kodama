@@ -1,0 +1,133 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/internal/memorome"
+)
+
+// Git-shipped starters Kodama will overlay onto a kind=real presence.
+// Packs in gears clone these via isolation.memorome; do not add live Patient-0 slugs.
+var evalFixtures = map[string]string{
+	"donor-elias": "Elias Karvonen",
+}
+
+const fixtureProbePath = "compiled/events/railway-career.md"
+
+var (
+	errFixtureAlreadySeeded = errors.New("fixture already seeded")
+	errSeedEvalKind         = errors.New("refuse to seed kind=eval")
+)
+
+func knownFixture(slug string) (displayName string, ok bool) {
+	displayName, ok = evalFixtures[slug]
+	return
+}
+
+func hasEventPages(donorDir string) bool {
+	return countEventPages(donorDir) > 0
+}
+
+func countEventPages(donorDir string) int {
+	matches, err := filepath.Glob(filepath.Join(donorDir, "compiled", "events", "*.md"))
+	if err != nil {
+		return 0
+	}
+	return len(matches)
+}
+
+func overlayStarter(starterRoot, memoromeRoot, slug string, force bool) error {
+	src := filepath.Join(starterRoot, slug)
+	st, err := os.Stat(src)
+	if err != nil {
+		return fmt.Errorf("starter %s not found under %s: %w", slug, starterRoot, err)
+	}
+	if !st.IsDir() {
+		return fmt.Errorf("starter %s is not a directory", src)
+	}
+	dst := filepath.Join(memoromeRoot, slug)
+	if !force && hasEventPages(dst) {
+		return errFixtureAlreadySeeded
+	}
+	if force {
+		if err := os.RemoveAll(dst); err != nil {
+			return err
+		}
+	}
+	return copyDir(src, dst)
+}
+
+func seedEvalFixture(
+	ctx context.Context,
+	presences data.PresenceStore,
+	indexer *memorome.Indexer,
+	starterRoot, memoromeRoot, slug, displayName string,
+	force bool,
+) (presenceID string, already bool, err error) {
+	source, err := presences.GetBySlug(ctx, slug)
+	if err != nil {
+		presenceID, err = presences.Create(ctx, displayName, slug)
+		if err != nil {
+			return "", false, fmt.Errorf("create presence: %w", err)
+		}
+	} else {
+		if source.Kind == data.PresenceKindEval {
+			return "", false, errSeedEvalKind
+		}
+		presenceID = source.ID
+	}
+	err = overlayStarter(starterRoot, memoromeRoot, slug, force)
+	if errors.Is(err, errFixtureAlreadySeeded) {
+		already = true
+	} else if err != nil {
+		return "", false, err
+	}
+	if err := indexer.SweepPresence(ctx, presenceID, slug); err != nil {
+		return "", already, fmt.Errorf("index fixture: %w", err)
+	}
+	return presenceID, already, nil
+}
+
+func statusForSeedErr(err error) int {
+	if errors.Is(err, errSeedEvalKind) {
+		return http.StatusForbidden
+	}
+	msg := strings.ToLower(err.Error())
+	if strings.Contains(msg, "not found") {
+		return http.StatusNotFound
+	}
+	return http.StatusInternalServerError
+}
+
+func writeFixtureStatus(
+	w http.ResponseWriter,
+	ctx context.Context,
+	pages data.MemoromePageStore,
+	presenceID, slug, displayName string,
+	already bool,
+	memoromeRoot string,
+) {
+	indexed := false
+	if pages != nil {
+		_, err := pages.Get(ctx, presenceID, fixtureProbePath)
+		indexed = err == nil
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]any{
+		"slug":         slug,
+		"presence_id":  presenceID,
+		"display_name": displayName,
+		"already":      already,
+		"event_pages":  countEventPages(filepath.Join(memoromeRoot, slug)),
+		"indexed":      indexed,
+		"sample_path":  fixtureProbePath,
+	})
+}

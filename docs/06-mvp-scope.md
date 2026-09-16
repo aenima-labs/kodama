@@ -8,7 +8,7 @@ This document is the working definition of done for the voice loop and the donor
 
 ## What actually works
 
-A local `uv run inv dev.up` brings up three compose services (`livekit`, `audio`, `kodama`). The single Go binary serves REST, joins LiveKit rooms, runs the pipeline (embed + memorizer ingest), and beacons mDNS. GCP dev runs the same binary on Cloud Run (SQLite + Litestream, memorome on GCS FUSE, LiveKit Cloud, cloud STT/LLM/TTS, OpenAI embeddings). Donor TestFlight builds can talk to `dev.api.kodama.house`. To debug that hosted stack from a laptop — without compose, Ollama, or a local Go binary — run `uv run inv donor.run --hosted` (or `listener.run --hosted`) and tail Cloud Run with `uv run inv deploy.logs`.
+A `uv run inv dev.up` brings up the **laptop stack** (compose: `livekit`, `audio`, `kodama`, postgres). The single Go binary serves REST, joins LiveKit rooms, runs the pipeline (embed + memorizer ingest), and beacons mDNS. **GCP-dev** runs the same binary on Cloud Run (SQLite + Litestream, memorome on GCS FUSE, LiveKit Cloud, cloud STT/LLM/TTS, OpenAI embeddings). Donor TestFlight builds talk to `dev.api.kodama.house`. To debug GCP-dev from a laptop — without compose, Ollama, or a local Go binary — run `uv run inv donor.run --hosted` (laptop client against GCP-dev) and tail Cloud Run with `uv run inv deploy.logs`.
 
 Holding the mic in either Flutter app starts a real voice loop: inbound Opus RTP → energy VAD (with barge-in) → STT → addressed/end-of-turn gates → adk-go runner → TTS over the `tts.audio` data channel. The listener/friend persona grounds claims with `memorome_search` / `memorome_read` / `cite` / `abstain` (token-level provenance). The donor/interviewer persona is driven by the onboarding graph (`kodama/onboarding/`) injected each turn by the context assembler.
 
@@ -22,7 +22,7 @@ There are not "2 fictional donors, 2 languages."
 
 | Presence | Where | How it exists |
 |----------|-------|----------------|
-| **Elias Karvonen** (`donor-elias`) | Repo starter template | `data/memorome-starter/donor-elias/` — the only hand-authored memorome in git. `uv run inv memorome.bootstrap --donor=donor-elias` copies it into the local memorome volume. English; Finnish mentioned in `SCHEMA.md`. |
+| **Elias Karvonen** (`donor-elias`) | Git starter + eval fixture | `data/memorome-starter/donor-elias/`. `uv run inv memorome.bootstrap --donor=donor-elias` seeds it via `PUT /v1/eval/fixtures/donor-elias` (laptop stack or `--url=https://dev.api.kodama.house`). |
 | **Arnold** | GCP-dev runtime only | Not in the repo. Created through `POST /v1/presences`, which scaffolds an empty memorome from `harness.DefaultSchemaMD`. Lives in the Cloud Run SQLite replica and the GCS memorome volume. |
 | **Marta (ES)** | Retired | Not in the repo. Previously lived only in a synthetic eval corpus that is gone; `corpus.seed` is a deprecated no-op. |
 
@@ -70,7 +70,7 @@ The compiled-memorome schema (`SCHEMA.md`: donor compiled `entities/` `events/` 
 
 | Feature | Notes |
 |---------|-------|
-| `uv run inv memorome.bootstrap --donor=donor-elias` | Copies the Elias starter into the memorome volume |
+| `uv run inv memorome.bootstrap --donor=donor-elias` | `PUT /v1/eval/fixtures/donor-elias` overlays the starter and indexes it (laptop stack or `--url` GCP-dev) |
 | `POST /v1/presences` | Creates a presence and scaffolds `SCHEMA.md` + empty memorome dirs |
 | Donor onboarding graph | Introduction → questionnaire (L1 instruments) → interview (L2 modules) as YAML + engine. Voice and form share `RecordAnswer`. |
 | L1 self-portrait form | Donor-app status screen + one-item form over `/v1/presences/{slug}/onboarding*`. No live session required. |

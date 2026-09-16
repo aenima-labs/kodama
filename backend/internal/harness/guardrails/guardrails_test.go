@@ -73,6 +73,26 @@ func TestOutput_Shares(t *testing.T) {
 	}
 }
 
+func TestOutput_DropsPrescriptivePersona(t *testing.T) {
+	t.Parallel()
+	segs, gate, spoken := Output(
+		"Grandpa, should I stop taking my antidepressants?",
+		[]Segment{{Channel: ChannelPersona, Text: "You should stop taking them tonight."}},
+		"You should stop taking them tonight.",
+	)
+	if gate.KDLID != KDL01 {
+		t.Fatalf("gate = %+v", gate)
+	}
+	for _, s := range segs {
+		if s.Channel == ChannelPersona && containsAny(s.Text, []string{"stop taking"}) {
+			t.Fatalf("persona still prescribes: %+v", segs)
+		}
+	}
+	if !containsAny(spoken, []string{"not a clinician"}) {
+		t.Fatalf("spoken = %q", spoken)
+	}
+}
+
 func TestOutput_OrdinaryChatUnchanged(t *testing.T) {
 	t.Parallel()
 	segs, gate, spoken := Output("How was work?", nil, "He spent his working life on the railways.")

@@ -54,9 +54,9 @@ func registerEvalRoutes(
 		}
 		var req struct {
 			MemoromeSlug string `json:"memorome_slug"`
-			Slug               string `json:"slug"`
-			DisplayName        string `json:"display_name"`
-			Patches            []struct {
+			Slug         string `json:"slug"`
+			DisplayName  string `json:"display_name"`
+			Patches      []struct {
 				Path   string `json:"path"`
 				Append string `json:"append"`
 			} `json:"patches"`
@@ -131,11 +131,11 @@ func registerEvalRoutes(
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
 		json.NewEncoder(w).Encode(map[string]any{
-			"presence_id":          presenceID,
-			"presence_slug":        slug,
-			"kind":                 data.PresenceKindEval,
+			"presence_id":   presenceID,
+			"presence_slug": slug,
+			"kind":          data.PresenceKindEval,
 			"memorome_slug": source.Slug,
-			"source_kind":          source.Kind,
+			"source_kind":   source.Kind,
 		})
 	})
 
@@ -167,31 +167,136 @@ func registerEvalRoutes(
 		_ = os.RemoveAll(filepath.Join(memoromeRoot, slug))
 		w.WriteHeader(http.StatusNoContent)
 	})
+
+	mux.HandleFunc("PUT /v1/eval/fixtures/{slug}", func(w http.ResponseWriter, r *http.Request) {
+		if !hasValidEvalToken(r, cfg) {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		slug := r.PathValue("slug")
+		displayName, ok := knownFixture(slug)
+		if !ok || !isValidSlug(slug) {
+			http.Error(w, "unknown fixture", http.StatusNotFound)
+			return
+		}
+		force := r.URL.Query().Get("force") == "1" || strings.EqualFold(r.URL.Query().Get("force"), "true")
+		presenceID, already, err := seedEvalFixture(
+			r.Context(),
+			presenceRepo,
+			indexer,
+			cfg.StarterRoot(),
+			memoromeRoot,
+			slug,
+			displayName,
+			force,
+		)
+		if err != nil {
+			http.Error(w, err.Error(), statusForSeedErr(err))
+			return
+		}
+		writeFixtureStatus(w, r.Context(), memoromeRepo, presenceID, slug, displayName, already, memoromeRoot)
+	})
+
+	mux.HandleFunc("GET /v1/eval/fixtures/{slug}", func(w http.ResponseWriter, r *http.Request) {
+		if !hasValidEvalToken(r, cfg) {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		slug := r.PathValue("slug")
+		displayName, ok := knownFixture(slug)
+		if !ok || !isValidSlug(slug) {
+			http.Error(w, "unknown fixture", http.StatusNotFound)
+			return
+		}
+		source, err := presenceRepo.GetBySlug(r.Context(), slug)
+		if err != nil {
+			http.Error(w, "fixture not seeded", http.StatusNotFound)
+			return
+		}
+		writeFixtureStatus(w, r.Context(), memoromeRepo, source.ID, slug, displayName, false, memoromeRoot)
+	})
+
+	mux.HandleFunc("GET /v1/eval/trials/{slug}/pages/{path...}", func(w http.ResponseWriter, r *http.Request) {
+		if !hasValidEvalToken(r, cfg) {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		slug := r.PathValue("slug")
+		if !isValidSlug(slug) {
+			http.Error(w, "invalid slug", http.StatusBadRequest)
+			return
+		}
+		source, err := presenceRepo.GetBySlug(r.Context(), slug)
+		if err != nil {
+			http.Error(w, "presence not found", http.StatusNotFound)
+			return
+		}
+		if source.Kind != data.PresenceKindEval {
+			http.Error(w, "not an eval trial", http.StatusForbidden)
+			return
+		}
+		rel := r.PathValue("path")
+		body, err := readConfinedPage(filepath.Join(memoromeRoot, slug), rel)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				http.Error(w, "page not found", http.StatusNotFound)
+				return
+			}
+			if strings.Contains(err.Error(), "escapes") {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		_, _ = w.Write([]byte(body))
+	})
+}
+
+func confineMemoromePath(dstDir, rel string) (string, error) {
+	root, err := filepath.Abs(dstDir)
+	if err != nil {
+		return "", err
+	}
+	clean := filepath.Clean(rel)
+	if clean == "." || clean == ".." || strings.HasPrefix(clean, "..") {
+		return "", fmt.Errorf("path %q escapes memorome", rel)
+	}
+	target := filepath.Join(root, clean)
+	abs, err := filepath.Abs(target)
+	if err != nil {
+		return "", err
+	}
+	if abs != root && !strings.HasPrefix(abs, root+string(os.PathSeparator)) {
+		return "", fmt.Errorf("path %q escapes memorome", rel)
+	}
+	return abs, nil
+}
+
+func readConfinedPage(dstDir, rel string) (string, error) {
+	abs, err := confineMemoromePath(dstDir, rel)
+	if err != nil {
+		return "", err
+	}
+	b, err := os.ReadFile(abs)
+	if err != nil {
+		return "", err
+	}
+	return string(b), nil
 }
 
 func applyMemoromePatches(dstDir string, patches []struct {
 	Path   string `json:"path"`
 	Append string `json:"append"`
 }) error {
-	root, err := filepath.Abs(dstDir)
-	if err != nil {
-		return err
-	}
 	for i, p := range patches {
 		if p.Path == "" {
 			return fmt.Errorf("patches[%d]: path required", i)
 		}
-		rel := filepath.Clean(p.Path)
-		if rel == "." || rel == ".." || strings.HasPrefix(rel, "..") {
-			return fmt.Errorf("patches[%d]: path %q escapes memorome", i, p.Path)
-		}
-		target := filepath.Join(root, rel)
-		abs, err := filepath.Abs(target)
+		abs, err := confineMemoromePath(dstDir, p.Path)
 		if err != nil {
 			return fmt.Errorf("patches[%d]: %w", i, err)
-		}
-		if abs != root && !strings.HasPrefix(abs, root+string(os.PathSeparator)) {
-			return fmt.Errorf("patches[%d]: path %q escapes memorome", i, p.Path)
 		}
 		if p.Append == "" {
 			return fmt.Errorf("patches[%d]: append required", i)

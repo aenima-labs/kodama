@@ -25,7 +25,7 @@ void main() {
     final run = EvalRun.fromJson({
       'id': 'r1',
       'presence_id': 'p1',
-      'pack_id': 'kodama-qa',
+      'pack_id': 'grounding',
       'case_ids': ['a', 'b'],
       'status': 'failed',
       'n_pass': 1,
@@ -37,8 +37,8 @@ void main() {
     expect(run.createdAt, isNotNull);
 
     final cmp = RunComparison.fromJson({
-      'a': {'id': 'r1', 'pack_id': 'kodama-qa', 'status': 'failed'},
-      'b': {'id': 'r2', 'pack_id': 'kodama-qa', 'status': 'passed'},
+      'a': {'id': 'r1', 'pack_id': 'grounding', 'status': 'failed'},
+      'b': {'id': 'r2', 'pack_id': 'grounding', 'status': 'passed'},
       'cases': [
         {'case_id': 'c1', 'change': 'fixed', 'passed_a': false, 'passed_b': true, 'new_failures': [], 'resolved_failures': ['x']},
       ],

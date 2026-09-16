@@ -472,7 +472,7 @@ resource "google_cloud_run_v2_job" "gears_run" {
         }
         env {
           name  = "GEARS_PACK"
-          value = "kodama-qa"
+          value = "grounding"
         }
         env {
           name  = "GEARS_CASE_IDS"

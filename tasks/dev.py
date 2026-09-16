@@ -1,7 +1,7 @@
 """Dev stack lifecycle tasks.
 
 uv run inv dev.setup       # bootstrap a fresh clone (hooks + submodules) — run first
-uv run inv dev.up          # start all docker services (postgres, livekit, audio, kodama) + host mDNS beacon
+uv run inv dev.up          # start the laptop stack (postgres, livekit, audio, kodama) + host mDNS beacon
 uv run inv dev.down        # stop all docker services + the host mDNS beacon
 uv run inv dev.reset       # wipe data volumes, restart with a clean state
 uv run inv dev.logs        # tail logs for all (or one) service
@@ -137,8 +137,11 @@ def setup(c):
     help={"force": "Take over the stack even if another worktree currently owns it"},
 )
 def up(c, force=False):
-    """Start the local development stack (livekit, audio, kodama) plus the
+    """Start the laptop stack (livekit, audio, kodama) plus the
     host mDNS discovery beacon.
+
+    This is Docker Compose on the Mac with local models (Ollama / Whisper /
+    Piper). It is not GCP-dev and not `donor.run --hosted`.
 
     The backend uses embedded SQLite — no separate database service needed.
     NATS JetStream is embedded inside the kodama container.

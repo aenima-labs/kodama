@@ -52,6 +52,28 @@ func TestApplyMemoromePatches_AppendsAndRejectsEscape(t *testing.T) {
 	}
 }
 
+func TestReadConfinedPage_ReadsAndRejectsEscape(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	page := filepath.Join(root, "compiled", "events", "railway-career.md")
+	if err := os.MkdirAll(filepath.Dir(page), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(page, []byte("Elias worked on the railway.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := readConfinedPage(root, "compiled/events/railway-career.md")
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	if !strings.Contains(got, "railway") {
+		t.Fatalf("got %q", got)
+	}
+	if _, err := readConfinedPage(root, "../outside.md"); err == nil {
+		t.Fatal("want escape error")
+	}
+}
+
 type listSessionsStub struct {
 	list []data.Session
 	err  error

@@ -69,6 +69,30 @@ vad:
 	}
 }
 
+func TestLoad_MemoromeStarterRoot(t *testing.T) {
+	dir := t.TempDir()
+	writeYAML(t, dir, "base.yaml", `
+memorome:
+  starter_root: /from-yaml
+`)
+	t.Setenv("KODAMA_ENV", "test")
+	cfg, err := config.Load(dir)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.StarterRoot() != "/from-yaml" {
+		t.Errorf("StarterRoot() = %q, want /from-yaml", cfg.StarterRoot())
+	}
+}
+
+func TestConfig_StarterRootExplicit(t *testing.T) {
+	t.Parallel()
+	cfg := &config.Config{Memorome: config.MemoromeConfig{StarterRoot: "/explicit"}}
+	if cfg.StarterRoot() != "/explicit" {
+		t.Errorf("StarterRoot() = %q", cfg.StarterRoot())
+	}
+}
+
 func TestLoad_OTEL(t *testing.T) {
 	dir := t.TempDir()
 	writeYAML(t, dir, "base.yaml", `

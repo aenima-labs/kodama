@@ -40,6 +40,9 @@ func NormalizeTurnOutcome(out TurnOutcome) TurnOutcome {
 	if len(out.Segments) == 0 && out.Reply != "" {
 		out.Segments = []guardrails.Segment{{Channel: guardrails.ChannelPersona, Text: out.Reply}}
 	}
+	if out.Kind == "" {
+		out.Kind = "user"
+	}
 	return out
 }
 
