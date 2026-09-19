@@ -550,7 +550,11 @@ func memorizerIngest(
 		if name == "" {
 			name = slug
 		}
-		schemaBytes = []byte(harness.DefaultSchemaMD(name))
+		md, serr := harness.SchemaMD(ctx, data.NewPromptRepo(convRepo.DB()), name)
+		if serr != nil {
+			return fmt.Errorf("load schema_default: %w", serr)
+		}
+		schemaBytes = []byte(md)
 	}
 	mode := ""
 	if len(turns) > 0 {

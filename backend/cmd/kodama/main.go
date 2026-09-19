@@ -103,6 +103,10 @@ func run(ctx context.Context) error {
 	}
 	defer db.Close()
 
+	if err := data.MaybeMirrorLatest(ctx, db, cfg.Prompts.FileSync, cfg.DB.Path, cfg.Prompts.MirrorDir); err != nil {
+		return fmt.Errorf("prompt mirror: %w", err)
+	}
+
 	// ---- Launch all subsystems via errgroup ----
 	g, gCtx := errgroup.WithContext(ctx)
 

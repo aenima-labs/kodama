@@ -48,6 +48,15 @@ type Config struct {
 	OTEL          OTELConfig      `mapstructure:"otel"`
 	Platform      PlatformConfig  `mapstructure:"platform"`
 	Memorome      MemoromeConfig  `mapstructure:"memorome"`
+	Prompts       PromptsConfig   `mapstructure:"prompts"`
+}
+
+// PromptsConfig controls the scratch dump of the SQLite prompt registry.
+// The table is the source of truth; file_sync only writes latest bodies
+// to disk for review and never reads them back.
+type PromptsConfig struct {
+	FileSync  bool   `mapstructure:"file_sync"`
+	MirrorDir string `mapstructure:"mirror_dir"` // empty = <dir(database.path)>/prompts
 }
 
 // MemoromeConfig is volume layout for memorome markdown (not the SQLite index).

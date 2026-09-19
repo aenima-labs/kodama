@@ -191,6 +191,7 @@ jobs:
         run: |
           docker buildx build \
             --file backend/Dockerfile.platform \
+            --build-arg WEB_DIR=apps/admin/build/web \
             --tag "$IMAGE" \
             --tag "${{ env.REGISTRY }}/platform:latest" \
             --push \

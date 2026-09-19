@@ -29,7 +29,7 @@ const briefPageChars = 900
 // This is intentionally NOT an LLM call: it reads directly from the compiled memorome and
 // conversation stores so it adds no latency before the opening greeting and
 // is fully predictable. It follows the compiled/synthesis/current.md convention
-// documented in SCHEMA.md (see prompts/schema_default.md) — that page is the
+// documented in SCHEMA.md (see data/prompts/schema_default.md) — that page is the
 // memorizer's own running summary, kept short and current on every ingest,
 // which this reads first before falling back to life-overview.md.
 //

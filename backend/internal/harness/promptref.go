@@ -12,13 +12,14 @@ type promptRefKey struct{}
 type recorderKey struct{}
 
 // PromptRef identifies a system template without storing its body.
+// Version is the registry integer as a decimal string (e.g. "1").
 type PromptRef struct {
 	Name    string `json:"name"`
 	Version string `json:"version"`
 	Part    string `json:"part"`
 }
 
-// PromptHash is SHA-256 hex of the go:embed (or SCHEMA.md) bytes actually loaded.
+// PromptHash is SHA-256 hex of loaded prompt or SCHEMA.md bytes.
 func PromptHash(body string) string {
 	sum := sha256.Sum256([]byte(body))
 	return hex.EncodeToString(sum[:])

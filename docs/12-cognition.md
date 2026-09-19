@@ -1,7 +1,7 @@
 # Kodama — Cognition
 
 > **Status:** Active contract
-> **Last updated:** 2026-09-10
+> **Last updated:** 2026-09-19
 
 This is the architecture for how Kodama thinks, remembers, and what it puts in front of the realtime model. Implementation status is called out per section; do not treat planned kinds as shipped.
 
@@ -60,18 +60,9 @@ Working memory is a **per-turn snapshot**, not a string frozen into ADK history.
 
 **Today's slots:** `brief` (deterministic `compiled/synthesis/current.md` + recent turns) and `control` (onboarding state, donor role only). `recall.*`, `topics`, `guardrail` are not built.
 
-TODO: Prompt and tool registry. Turn blobs cite template **name + version**
-and tool **names** only; they must not store prompt bodies or JSON Schema.
-Today prompt version is SHA-256 of the go:embed file (`friend`,
-`interviewer`, `schema_default`); tools are `functiontool.New` registrations
-in `session.go` with schemas inferred from Go input structs in
-`harness/tools` (plus a one-line Description). Assembler sources are memorome
-path + content hash. That cannot re-render a brief after the eval memorome is
-deleted (`EVAL_PRESERVE` off), cannot replay a tool schema after the Go
-struct changes, and cannot evolve either independently of the running
-binary. Introduce a registry of immutable named versions for system
-templates, contribution renderers, and tool declarations so reconstruction
-resolves `friend@<version>` and `memorome_search@<version>` from the registry.
+Prompt registry: SQLite `prompts` is the source of truth (name + integer version, PK `(name, version)`). `OpenSQLite` seeds factory v1 with `INSERT OR IGNORE` from the go:embed of `internal/data/prompts/{friend,interviewer,schema_default}.md`. Existing DBs keep operator versions `>= 2`; embed edits after v1 exists do not insert a new row. `SessionHandler` loads `Latest("interviewer")` / `Latest("friend")` at init; `llm.request` pins `{name, version:"1", part:"system"}` (decimal string of the integer). Bodies never enter `session_turns`. `GET /v1/prompts` (eval or admin token) lists versions or returns a body; `POST /v1/admin/prompts` inserts `MAX(version)+1` (same body returns the current latest). `prompts.file_sync: true` dumps latest `{name}.md` into `<dir(database.path)>/prompts/` at startup for review; the files are not read back. Tool schemas stay inferred from Go structs in `harness/tools` — not in this table.
+
+TODO: Tool registry. Turn blobs cite tool **names** only; they must not store JSON Schema. Assembler sources are memorome path + content hash. That cannot replay a tool schema after the Go struct changes. A registry of immutable named tool declarations would let reconstruction resolve `memorome_search@<version>`.
 
 ---
 

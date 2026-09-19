@@ -1,27 +1,39 @@
 package harness
 
 import (
-	_ "embed"
+	"context"
 	"strings"
+
+	"github.com/aenimalabs/kodama/internal/data"
 )
 
-//go:embed prompts/schema_default.md
-var schemaDefaultFS string
-
-// DefaultSchemaMD returns the default SCHEMA.md content for a donor,
-// with the donor's name filled in. Used (a) to scaffold a brand-new
-// presence's memorome (see scaffold.Memorome) and (b) as the memorizer's
-// fallback system prompt when a presence has no SCHEMA.md yet (see
-// pipeline.memorizerIngest). See prompts/schema_default.md for the full
-// convention, adapted from the Karpathy LLM-wiki pattern:
-// https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f
-func DefaultSchemaMD(donorName string) string {
-	s := strings.TrimSpace(schemaDefaultFS)
+// FillSchemaMD substitutes {{DONOR_NAME}} in a schema_default body.
+func FillSchemaMD(body, donorName string) string {
 	name := donorName
 	if name == "" {
 		name = "this person"
 	}
-	return strings.ReplaceAll(s, "{{DONOR_NAME}}", name)
+	return strings.ReplaceAll(strings.TrimSpace(body), "{{DONOR_NAME}}", name)
+}
+
+// DefaultSchemaMD returns factory schema_default with the donor's name filled
+// in. Used when no PromptStore is available (tests, platform catalog create).
+// Runtime paths with a DB call SchemaMD instead.
+func DefaultSchemaMD(donorName string) string {
+	return FillSchemaMD(data.FactoryPrompt(data.PromptSchemaDefault), donorName)
+}
+
+// SchemaMD loads Latest("schema_default") and fills {{DONOR_NAME}}.
+// A nil store uses DefaultSchemaMD.
+func SchemaMD(ctx context.Context, store data.PromptStore, donorName string) (string, error) {
+	if store == nil {
+		return DefaultSchemaMD(donorName), nil
+	}
+	p, err := store.Latest(ctx, data.PromptSchemaDefault)
+	if err != nil {
+		return "", err
+	}
+	return FillSchemaMD(p.Prompt, donorName), nil
 }
 
 // DefaultCurrentBriefMD returns the initial compiled/synthesis/current.md

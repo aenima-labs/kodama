@@ -39,7 +39,7 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 	registerMemoromeRoutes(mux, cfg, presenceRepo, mediaStore)
 
 	// Presences list + create routes (M4).
-	registerPresenceRoutes(mux, cfg, presenceRepo, nc)
+	registerPresenceRoutes(mux, cfg, presenceRepo, nc, data.NewPromptRepo(db))
 
 	onboardingRoot := onboarding.DefaultRoot()
 	onboardingDef, err := onboarding.Load(onboardingRoot)
@@ -53,7 +53,7 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 		data.NewOnboardingStateRepo(db), data.NewOnboardingStackRepo(db),
 		data.NewOnboardingFactRepo(db), data.NewOnboardingVisitRepo(db), data.NewOnboardingResponseRepo(db))
 	onboardingEngine.SetIdentityHooks(onboarding.IdentityHooks{
-		MemoromeRoot:          config.MemoromeRoot(),
+		MemoromeRoot:      config.MemoromeRoot(),
 		ResolveSlug:       presenceRepo.GetSlug,
 		UpdateDisplayName: presenceRepo.UpdateDisplayName,
 	})
@@ -69,7 +69,7 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 		}
 	}
 	registerEvalRoutes(mux, cfg, db, presenceRepo, js, nc)
-
+	registerPromptRoutes(mux, cfg, data.NewPromptRepo(db))
 	registerHandoffRoutes(mux, cfg, db)
 
 	sessionRepo := data.NewSessionRepo(db)

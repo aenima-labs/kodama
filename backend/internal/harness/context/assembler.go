@@ -257,7 +257,7 @@ func (a Assembler) Assemble(ctx context.Context, req Request, contributions ...C
 // FormatWorkingMemory encodes filled slots as a YAML document prefixed
 // with WorkingMemorySentinel. Empty input returns "". Slot keys are the
 // contract the model (and later recall kinds) see; do not rename them
-// without updating prompts/interviewer.md and prompts/friend.md.
+// without updating data/prompts/interviewer.md and data/prompts/friend.md.
 func FormatWorkingMemory(slots map[Slot][]string) string {
 	doc := workingMemoryDoc{
 		Control:  joinSlot(slots[SlotControl]),

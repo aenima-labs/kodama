@@ -3,10 +3,9 @@ package harness
 
 import (
 	"context"
-	_ "embed"
 	"fmt"
 	"log/slog"
-	"strings"
+	"strconv"
 	"sync"
 
 	"github.com/aenimalabs/kodama/internal/config"
@@ -27,12 +26,6 @@ import (
 	"google.golang.org/adk/v2/tool/functiontool"
 )
 
-//go:embed prompts/interviewer.md
-var interviewerPromptFS string
-
-//go:embed prompts/friend.md
-var friendPromptFS string
-
 // Deps holds the external dependencies for the SessionHandler.
 type Deps struct {
 	Config        *config.Config
@@ -43,6 +36,7 @@ type Deps struct {
 	MemoromePages data.MemoromePageStore
 	MemoromeLog   data.MemoromeLogStore
 	Presences     data.PresenceStore
+	Prompts       data.PromptStore
 	Embedder      model.Embedder
 	// Onboarding is nil in deployments/tests that haven't wired the
 	// donor onboarding graph — SessionHandler and VoiceSession degrade
@@ -107,8 +101,19 @@ type sessionStartMsg struct {
 }
 
 // NewSessionHandler builds the adk-go runners for both Kodama roles.
-func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
+func NewSessionHandler(ctx context.Context, deps Deps) (*SessionHandler, error) {
 	cfg := deps.Config
+	if deps.Prompts == nil {
+		return nil, fmt.Errorf("session handler: prompt store required")
+	}
+	interviewer, err := deps.Prompts.Latest(ctx, data.PromptInterviewer)
+	if err != nil {
+		return nil, fmt.Errorf("session handler: load interviewer prompt: %w", err)
+	}
+	friend, err := deps.Prompts.Latest(ctx, data.PromptFriend)
+	if err != nil {
+		return nil, fmt.Errorf("session handler: load friend prompt: %w", err)
+	}
 
 	llm, err := provider.BuildLLM(cfg, provider.LLMSettings{})
 	if err != nil {
@@ -262,7 +267,7 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 	// Kodama acts as a warm interviewer collecting the donor's story.
 	// Turns are automatically persisted to conversations — no write tools needed.
 	// It does get read-only memorome tools so it can recall what this same person
-	// shared in earlier sessions (see prompts/interviewer.md) and avoid asking
+	// shared in earlier sessions (see data/prompts/interviewer.md) and avoid asking
 	// the same thing twice. Provenance/cite enforcement is intentionally NOT
 	// applied to this role (see enforceProvenance in voice_session.go) — the
 	// interviewer speaks freely; the compiled memorome here is memory aid, not a fact source
@@ -271,10 +276,10 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 		cfg:                      cfg,
 		nc:                       deps.NATS,
 		js:                       deps.JS,
-		interviewerPrompt:        strings.TrimSpace(interviewerPromptFS),
-		friendPrompt:             strings.TrimSpace(friendPromptFS),
-		interviewerPromptVersion: PromptHash(strings.TrimSpace(interviewerPromptFS)),
-		friendPromptVersion:      PromptHash(strings.TrimSpace(friendPromptFS)),
+		interviewerPrompt:        interviewer.Prompt,
+		friendPrompt:             friend.Prompt,
+		interviewerPromptVersion: strconv.Itoa(interviewer.Version),
+		friendPromptVersion:      strconv.Itoa(friend.Version),
 		interviewerTools: []adktool.Tool{
 			memoromeSearchTool, memoromeReadTool, memoromeListTool,
 			onboardingRecordTool, onboardingCompleteTool, onboardingSkipTool, onboardingAnswerTool,

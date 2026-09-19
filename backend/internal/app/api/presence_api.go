@@ -11,6 +11,7 @@ import (
 
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/internal/harness"
 	"github.com/aenimalabs/kodama/internal/memorome/scaffold"
 	"github.com/aenimalabs/kodama/internal/model/provider"
 	"github.com/nats-io/nats.go"
@@ -24,7 +25,7 @@ import (
 //	DELETE /v1/presences/{slug}            — delete a presence profile
 //	GET    /v1/presences/{slug}/settings   — read a profile's model settings
 //	PUT    /v1/presences/{slug}/settings   — write a profile's model settings
-func registerPresenceRoutes(mux *http.ServeMux, cfg *config.Config, presenceRepo data.PresenceStore, nc *nats.Conn) {
+func registerPresenceRoutes(mux *http.ServeMux, cfg *config.Config, presenceRepo data.PresenceStore, nc *nats.Conn, prompts data.PromptStore) {
 	mux.HandleFunc("GET /v1/presences", func(w http.ResponseWriter, r *http.Request) {
 		list, err := presenceRepo.List(r.Context())
 		if err != nil {
@@ -96,7 +97,12 @@ func registerPresenceRoutes(mux *http.ServeMux, cfg *config.Config, presenceRepo
 
 		// Scaffold the memorome directory structure from the memorome-starter template.
 		// The template is embedded in the binary at compile time.
-		if err := scaffold.Memorome(config.MemoromeRoot(), req.Slug, req.DisplayName); err != nil {
+		schemaMD, serr := harness.SchemaMD(r.Context(), prompts, req.DisplayName)
+		if serr != nil {
+			slog.Warn("schema_default load failed, using factory", "err", serr)
+			schemaMD = harness.DefaultSchemaMD(req.DisplayName)
+		}
+		if err := scaffold.Memorome(config.MemoromeRoot(), req.Slug, req.DisplayName, schemaMD); err != nil {
 			slog.Warn("scaffold memorome failed", "slug", req.Slug, "err", err)
 		}
 

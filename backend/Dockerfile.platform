@@ -1,10 +1,10 @@
 # kodama-platform: operator desk (Flutter web) + platform API + Google OAuth.
 # Build context is the repo root (kodama/).
 #
-# The Flutter web bundle is built *before* docker (`uv run inv admin.build-web`
-# locally, the Flutter action in deploy.yml) and copied from
-# apps/admin/build/web: the hosted build is same-origin with cookie auth, so
-# it carries neither a base URL nor a token.
+# WEB_DIR is the static tree copied to /web.
+# Local compose uses the stub (no Flutter web build required). CI and
+# `uv run inv deploy.build-platform` pass apps/admin/build/web after
+# `admin.build-web` (same-origin, cookie auth, no baked token).
 
 # ---- Go build ---------------------------------------------------------------
 FROM golang:1.26.5-alpine AS builder
@@ -20,7 +20,8 @@ FROM alpine:3.20
 RUN apk add --no-cache ca-certificates
 COPY config/ /config/
 COPY --from=builder /bin/platform /platform
-COPY apps/admin/build/web /web
+ARG WEB_DIR=backend/platform-web-stub
+COPY ${WEB_DIR} /web
 # /memoromes is the shared memorome volume (GCS FUSE on Cloud Run) so
 # registering a presence can scaffold its directory.
 RUN mkdir -p /memoromes

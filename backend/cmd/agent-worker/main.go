@@ -62,6 +62,9 @@ func run(ctx context.Context) error {
 		return fmt.Errorf("db connect: %w", err)
 	}
 	defer db.Close()
+	if err := data.MaybeMirrorLatest(ctx, db, cfg.Prompts.FileSync, cfg.DB.Path, cfg.Prompts.MirrorDir); err != nil {
+		return fmt.Errorf("prompt mirror: %w", err)
+	}
 
 	convRepo := data.NewConversationRepo(db)
 	sessionRepo := data.NewSessionRepo(db)
@@ -107,6 +110,7 @@ func run(ctx context.Context) error {
 		Sessions:      sessionRepo,
 		MemoromePages: memoromeRepo,
 		MemoromeLog:   memoromeLogRepo,
+		Prompts:       data.NewPromptRepo(db),
 		Embedder:      embedder,
 	})
 	if err != nil {

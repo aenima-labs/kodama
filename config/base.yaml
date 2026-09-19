@@ -25,6 +25,12 @@ database:
   # requires it. Compose: postgres://kodama:kodama@postgres:5432/kodama?sslmode=disable
   url: ""
 
+# Prompt registry. SQLite prompts is canonical. file_sync dumps latest
+# bodies to <dir(database.path)>/prompts/{name}.md for local review only.
+prompts:
+  file_sync: false
+  mirror_dir: ""
+
 # kodama-platform (cmd/platform): operator desk + platform API + Google OAuth.
 # Secrets (oauth_client_secret, session_secret, job_token) come from
 # secrets.yaml or KODAMA_PLATFORM__* env vars.
