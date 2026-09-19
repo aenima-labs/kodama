@@ -266,6 +266,30 @@ func TestMemoromeRoot_DeprecatedWikiRoot(t *testing.T) {
 	}
 }
 
+func TestLoad_Prompts(t *testing.T) {
+	dir := t.TempDir()
+	writeYAML(t, dir, "base.yaml", `
+prompts:
+  file_sync: false
+  mirror_dir: /tmp/prompts
+`)
+	writeYAML(t, dir, "testing.yaml", `
+prompts:
+  file_sync: true
+`)
+	t.Setenv("KODAMA_ENV", "testing")
+	cfg, err := config.Load(dir)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if !cfg.Prompts.FileSync {
+		t.Fatal("FileSync = false, want overlay true")
+	}
+	if cfg.Prompts.MirrorDir != "/tmp/prompts" {
+		t.Fatalf("MirrorDir = %q", cfg.Prompts.MirrorDir)
+	}
+}
+
 func TestPlatformAllowlists(t *testing.T) {
 	t.Parallel()
 	p := config.PlatformConfig{

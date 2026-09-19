@@ -10,6 +10,9 @@ database:
   # Cloud SQL Postgres catalog DSN comes from Secret Manager
   # (KODAMA_DATABASE__URL) over the Cloud SQL Unix socket.
 
+prompts:
+  file_sync: false
+
 auth:
   # Hosted platform: Google sign-in only. Empty disables the static admin bearer.
   admin_token: ""

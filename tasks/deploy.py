@@ -276,6 +276,7 @@ def build_platform(c, tag="latest"):
         f"docker buildx build "
         f"--platform linux/amd64 "
         f"--file {BACKEND_DIR}/Dockerfile.platform "
+        f"--build-arg WEB_DIR=apps/admin/build/web "
         f"--tag {image} "
         f"--push "
         f"{REPO}",

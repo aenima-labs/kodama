@@ -235,6 +235,34 @@ type MediaItem struct {
 	CreatedAt  time.Time
 }
 
+// Prompt names seeded as factory version 1.
+const (
+	PromptFriend        = "friend"
+	PromptInterviewer   = "interviewer"
+	PromptSchemaDefault = "schema_default"
+)
+
+// Prompt is one immutable (name, version) row in the prompt registry.
+type Prompt struct {
+	Name    string
+	Version int
+	Prompt  string
+}
+
+// PromptName is a registry listing: a name and the versions stored for it.
+type PromptName struct {
+	Name     string `json:"name"`
+	Versions []int  `json:"versions"`
+}
+
+// PromptStore is the name + integer-version registry of system templates.
+type PromptStore interface {
+	Get(ctx context.Context, name string, version int) (Prompt, error)
+	Latest(ctx context.Context, name string) (Prompt, error)
+	List(ctx context.Context) ([]PromptName, error)
+	Insert(ctx context.Context, name, body string) (Prompt, error)
+}
+
 // MediaStore stores and retrieves uploaded media files.
 type MediaStore interface {
 	// Save writes content to storage and records the item in the DB.

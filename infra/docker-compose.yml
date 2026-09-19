@@ -135,6 +135,9 @@ services:
     build:
       context: ..
       dockerfile: backend/Dockerfile.platform
+      args:
+        # Stub only — local desk is `uv run inv admin.run --device=chrome`.
+        WEB_DIR: backend/platform-web-stub
     ports:
       - "8090:8090"
     environment:

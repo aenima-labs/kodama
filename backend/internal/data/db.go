@@ -70,6 +70,11 @@ func OpenSQLite(path string) (*DB, error) {
 		return nil, fmt.Errorf("rewrite compiled paths: %w", err)
 	}
 
+	if err := seedDefaultPrompts(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("seed prompts: %w", err)
+	}
+
 	return &DB{db: db, path: path}, nil
 }
 

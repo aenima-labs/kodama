@@ -53,6 +53,9 @@ func run(ctx context.Context) error {
 		return fmt.Errorf("db connect: %w", err)
 	}
 	defer db.Close()
+	if err := data.MaybeMirrorLatest(ctx, db, cfg.Prompts.FileSync, cfg.DB.Path, cfg.Prompts.MirrorDir); err != nil {
+		return fmt.Errorf("prompt mirror: %w", err)
+	}
 	presenceRepo := data.NewPresenceRepo(db)
 
 	// NATS

@@ -20,7 +20,7 @@ uv run inv admin.build-web               # hosted build (same-origin, cookie aut
 uv run inv admin.config-gen              # regenerate lib/generated/config.dart
 ```
 
-The generated `lib/generated/config.dart` is gitignored. The Docker image (`backend/Dockerfile.platform`) writes the hosted variant itself.
+The generated `lib/generated/config.dart` is gitignored. Hosted images copy `apps/admin/build/web` after `admin.build-web`. Local compose copies a stub so the platform API starts without a Flutter web build.
 
 ## Backend
 

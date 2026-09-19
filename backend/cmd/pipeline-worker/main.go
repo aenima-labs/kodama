@@ -65,6 +65,9 @@ func run(ctx context.Context) error {
 		return fmt.Errorf("db open: %w", err)
 	}
 	defer db.Close()
+	if err := data.MaybeMirrorLatest(ctx, db, cfg.Prompts.FileSync, cfg.DB.Path, cfg.Prompts.MirrorDir); err != nil {
+		return fmt.Errorf("prompt mirror: %w", err)
+	}
 
 	convRepo := data.NewConversationRepo(db)
 	memoromeRepo := data.NewMemoromePageRepo(db)

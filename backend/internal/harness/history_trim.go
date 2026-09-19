@@ -36,7 +36,7 @@ const realtimeMaxInputChars = 24000
 // the model to actually produce a reply rather than the entire window
 // being consumed by input. Rough chars-per-token-independent buffer —
 // generous enough for the interviewer/friend roles' short, conversational
-// turn length (see prompts/interviewer.md's "keep your own contributions
+// turn length (see data/prompts/interviewer.md's "keep your own contributions
 // short" instruction).
 const realtimeOutputReserveChars = 2000
 

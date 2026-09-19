@@ -42,6 +42,11 @@ research/papers/
 *.swo
 .vscode/settings.json
 
+# ---- Local SQLite + prompt scratch mirror ----
+data/kodama.db
+data/kodama.db-*
+data/prompts/
+
 # ---- Docker volumes baked in by mistake ----
 *.pid
 .dev-discoveryd.log

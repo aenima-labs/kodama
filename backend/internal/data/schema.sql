@@ -293,3 +293,16 @@ CREATE TABLE IF NOT EXISTS device_tokens (
 );
 CREATE INDEX IF NOT EXISTS idx_device_tokens_hash ON device_tokens (token_hash);
 
+-- Prompt registry (name + integer version). Bodies live here, never on
+-- session_turns. Factory rows are inserted after this file is applied
+-- (see seedDefaultPrompts in db.go), not as SQL literals — the markdown
+-- is the go:embed of friend.md, interviewer.md, schema_default.md
+-- next to the seed in internal/data/prompts/.
+CREATE TABLE IF NOT EXISTS prompts (
+    name       TEXT    NOT NULL,
+    version    INTEGER NOT NULL,
+    prompt     TEXT    NOT NULL,
+    created_at INTEGER NOT NULL DEFAULT (unixepoch('now')),
+    PRIMARY KEY (name, version)
+);
+

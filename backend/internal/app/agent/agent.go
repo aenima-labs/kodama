@@ -80,6 +80,7 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, js
 		MemoromePages: memoromeRepo,
 		MemoromeLog:   memoromeLogRepo,
 		Presences:     presenceRepo,
+		Prompts:       data.NewPromptRepo(db),
 		Embedder:      embedder,
 		Onboarding:    onboardingEngine,
 	})

@@ -49,6 +49,22 @@ func (s *stubSessionStore) AppendTurn(_ context.Context, sessionID, turnID, user
 	return nil
 }
 
+func TestPromptRefForRole_IntegerVersion(t *testing.T) {
+	t.Parallel()
+	h := &SessionHandler{
+		interviewerPromptVersion: "1",
+		friendPromptVersion:      "2",
+	}
+	got := h.PromptRefForRole("donor")
+	if got.Name != "interviewer" || got.Version != "1" || got.Part != "system" {
+		t.Fatalf("donor ref = %+v", got)
+	}
+	got = h.PromptRefForRole("listener")
+	if got.Name != "friend" || got.Version != "2" || got.Part != "system" {
+		t.Fatalf("listener ref = %+v", got)
+	}
+}
+
 func TestPersistTurn_WritesOutcomeJSON(t *testing.T) {
 	t.Parallel()
 	store := &stubSessionStore{}

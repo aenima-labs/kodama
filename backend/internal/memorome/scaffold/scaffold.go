@@ -31,7 +31,7 @@ import (
 //	  raw/
 //	    transcripts/
 //	    media/             — donor uploads only
-func Memorome(memoromeRoot, slug, displayName string) error {
+func Memorome(memoromeRoot, slug, displayName, schemaMD string) error {
 	slugDir := filepath.Join(memoromeRoot, slug)
 
 	dirs := []string{
@@ -61,8 +61,10 @@ func Memorome(memoromeRoot, slug, displayName string) error {
 		return nil
 	}
 
-	schema := harness.DefaultSchemaMD(displayName)
-	if err := os.WriteFile(filepath.Join(slugDir, "SCHEMA.md"), []byte(schema), 0o644); err != nil {
+	if schemaMD == "" {
+		schemaMD = harness.DefaultSchemaMD(displayName)
+	}
+	if err := os.WriteFile(filepath.Join(slugDir, "SCHEMA.md"), []byte(schemaMD), 0o644); err != nil {
 		return err
 	}
 
