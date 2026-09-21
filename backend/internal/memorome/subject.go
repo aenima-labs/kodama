@@ -22,8 +22,17 @@ const (
 	KodamaLogMD     = "compiled/kodama/log.md"
 	DonorCurrentMD  = "compiled/synthesis/current.md"
 	KodamaCurrentMD = "compiled/kodama/synthesis/current.md"
+	DonorIndexMD    = "compiled/index.md"
 	KodamaIndexMD   = "compiled/kodama/index.md"
 )
+
+// SubjectForMode is the compiled subject an ingest pass of [mode] writes.
+func SubjectForMode(mode string) Subject {
+	if mode == "interaction" {
+		return SubjectKodama
+	}
+	return SubjectDonor
+}
 
 // SubjectOf classifies a relative compiled path. Anything not under
 // compiled/kodama/ is the donor subject (including compiled/listeners/,

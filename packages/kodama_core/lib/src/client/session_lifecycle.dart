@@ -7,19 +7,14 @@ import 'package:flutter/widgets.dart';
 /// [hidden]/[paused]/[detached] interrupt immediately so the work runs
 /// before the UI isolate sleeps (otherwise the LiveKit mic and TTS keep
 /// running in the native layer).
-enum SessionLifecycleAction {
-  debounceInterrupt,
-  interruptNow,
-  resume,
-}
+enum SessionLifecycleAction { debounceInterrupt, interruptNow, resume }
 
 SessionLifecycleAction sessionLifecycleAction(AppLifecycleState state) {
   return switch (state) {
     AppLifecycleState.inactive => SessionLifecycleAction.debounceInterrupt,
     AppLifecycleState.hidden ||
     AppLifecycleState.paused ||
-    AppLifecycleState.detached =>
-      SessionLifecycleAction.interruptNow,
+    AppLifecycleState.detached => SessionLifecycleAction.interruptNow,
     AppLifecycleState.resumed => SessionLifecycleAction.resume,
   };
 }

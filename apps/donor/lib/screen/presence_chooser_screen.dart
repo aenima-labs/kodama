@@ -51,8 +51,7 @@ class PresenceChooserScreen extends ConsumerStatefulWidget {
       _PresenceChooserScreenState();
 }
 
-class _PresenceChooserScreenState
-    extends ConsumerState<PresenceChooserScreen> {
+class _PresenceChooserScreenState extends ConsumerState<PresenceChooserScreen> {
   final _store = const BackendProfileStore();
 
   List<BackendProfile> _houses = [];
@@ -90,9 +89,9 @@ class _PresenceChooserScreenState
     visible.sort(_houseOrder);
     final selectedId = await _store.selectedId();
     final highlighted = visible.cast<BackendProfile?>().firstWhere(
-          (p) => p!.id == selectedId,
-          orElse: () => visible.isEmpty ? null : visible.first,
-        );
+      (p) => p!.id == selectedId,
+      orElse: () => visible.isEmpty ? null : visible.first,
+    );
     final last = highlighted == null
         ? null
         : await _store.lastPresence(highlighted.id);
@@ -130,12 +129,14 @@ class _PresenceChooserScreenState
   Future<Map<String, bool>> _probeAvailability(
     List<BackendProfile> houses,
   ) async {
-    final entries = await Future.wait(houses.map((house) async {
-      final available = house.kind == BackendKind.local
-          ? await isLocalBackendAdvertising(timeout: _localProbeTimeout)
-          : await _isReachable(house.baseUrl);
-      return MapEntry(house.id, available);
-    }));
+    final entries = await Future.wait(
+      houses.map((house) async {
+        final available = house.kind == BackendKind.local
+            ? await isLocalBackendAdvertising(timeout: _localProbeTimeout)
+            : await _isReachable(house.baseUrl);
+        return MapEntry(house.id, available);
+      }),
+    );
     return Map.fromEntries(entries);
   }
 
@@ -195,10 +196,7 @@ class _PresenceChooserScreenState
     }
 
     try {
-      final token = resolvedBearerToken(
-        house,
-        ref.read(sessionTokenProvider),
-      );
+      final token = resolvedBearerToken(house, ref.read(sessionTokenProvider));
       final people = await PresenceService(
         baseUrl: url,
         bearerToken: token,
@@ -224,23 +222,23 @@ class _PresenceChooserScreenState
   void _commit(PresenceProfile person) {
     final house = _house;
     if (house == null) return;
-    widget.onSelected(BackendSelection(
-      backend: house,
-      profile: person,
-      apiUrl: _resolvedUrl ??
-          (house.kind == BackendKind.fixed ? house.baseUrl : null),
-      endpoints: _localEndpoints,
-    ));
+    widget.onSelected(
+      BackendSelection(
+        backend: house,
+        profile: person,
+        apiUrl:
+            _resolvedUrl ??
+            (house.kind == BackendKind.fixed ? house.baseUrl : null),
+        endpoints: _localEndpoints,
+      ),
+    );
   }
 
   Future<void> _createPerson(String name, String slug) async {
     final url = _resolvedUrl;
     final house = _house;
     if (house == null || url == null) return;
-    final token = resolvedBearerToken(
-      house,
-      ref.read(sessionTokenProvider),
-    );
+    final token = resolvedBearerToken(house, ref.read(sessionTokenProvider));
     final person = await PresenceService(
       baseUrl: url,
       bearerToken: token,
@@ -274,7 +272,10 @@ class _PresenceChooserScreenState
                 children: [
                   if (widget.allowDismiss)
                     IconButton(
-                      icon: Icon(Icons.close, color: mark.withValues(alpha: 0.55)),
+                      icon: Icon(
+                        Icons.close,
+                        color: mark.withValues(alpha: 0.55),
+                      ),
                       tooltip: 'Keep current presence',
                       onPressed: () => Navigator.of(context).maybePop(),
                     )
@@ -282,7 +283,10 @@ class _PresenceChooserScreenState
                     const SizedBox(width: 48),
                   const Spacer(),
                   IconButton(
-                    icon: Icon(Icons.refresh, color: mark.withValues(alpha: 0.45)),
+                    icon: Icon(
+                      Icons.refresh,
+                      color: mark.withValues(alpha: 0.45),
+                    ),
                     tooltip: 'Re-check',
                     onPressed: _housesLoading
                         ? null
@@ -350,7 +354,8 @@ class _PresenceChooserScreenState
         HouseSwitchOption(
           id: here.id,
           label: here.houseLabel,
-          enabled: here.kind == BackendKind.local ||
+          enabled:
+              here.kind == BackendKind.local ||
               (_availability[here.id] ?? false),
         ),
       if (dev != null)
@@ -498,7 +503,11 @@ class _PresenceChooserScreenState
               ),
             ),
             if (last)
-              Icon(Icons.check, size: 18, color: KodamaColors.accent.withValues(alpha: 0.8)),
+              Icon(
+                Icons.check,
+                size: 18,
+                color: KodamaColors.accent.withValues(alpha: 0.8),
+              ),
           ],
         ),
       ),
@@ -542,9 +551,9 @@ class _CreatePresencePaneState extends State<_CreatePresencePane> {
     } catch (_) {
       if (!mounted) return;
       setState(() => _creating = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not create $name')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Could not create $name')));
     }
   }
 

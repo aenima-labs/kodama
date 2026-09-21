@@ -15,7 +15,8 @@ class HandoffCompleteScreen extends ConsumerStatefulWidget {
   const HandoffCompleteScreen({super.key, required this.code});
 
   @override
-  ConsumerState<HandoffCompleteScreen> createState() => _HandoffCompleteScreenState();
+  ConsumerState<HandoffCompleteScreen> createState() =>
+      _HandoffCompleteScreenState();
 }
 
 class _HandoffCompleteScreenState extends ConsumerState<HandoffCompleteScreen> {
@@ -29,7 +30,8 @@ class _HandoffCompleteScreenState extends ConsumerState<HandoffCompleteScreen> {
   }
 
   Future<String> _apiBase(DonorSessionState sess) async {
-    final backend = sess.selectedBackend ?? await const BackendProfileStore().selected();
+    final backend =
+        sess.selectedBackend ?? await const BackendProfileStore().selected();
     if (backend.kind == BackendKind.fixed && backend.baseUrl.isNotEmpty) {
       return backend.baseUrl;
     }
@@ -43,13 +45,21 @@ class _HandoffCompleteScreenState extends ConsumerState<HandoffCompleteScreen> {
     });
     try {
       final sess = ref.read(donorProvider);
-      final backend = sess.selectedBackend ?? await const BackendProfileStore().selected();
-      final token = resolvedBearerToken(backend, ref.read(sessionTokenProvider));
+      final backend =
+          sess.selectedBackend ?? await const BackendProfileStore().selected();
+      final token = resolvedBearerToken(
+        backend,
+        ref.read(sessionTokenProvider),
+      );
       if (token.isEmpty) {
-        throw Exception('This device has no donor token to authorize a browser.');
+        throw Exception(
+          'This device has no donor token to authorize a browser.',
+        );
       }
       final api = await _apiBase(sess);
-      await HandoffService(baseUrl: api).complete(code: widget.code, bearerToken: token);
+      await HandoffService(
+        baseUrl: api,
+      ).complete(code: widget.code, bearerToken: token);
       if (!mounted) return;
       setState(() => _busy = false);
     } catch (e) {
@@ -75,7 +85,9 @@ class _HandoffCompleteScreenState extends ConsumerState<HandoffCompleteScreen> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(
-                      _error == null ? Icons.check_circle_outline : Icons.error_outline,
+                      _error == null
+                          ? Icons.check_circle_outline
+                          : Icons.error_outline,
                       size: 48,
                       color: _error == null ? colors.accent : colors.error,
                     ),
@@ -87,10 +99,7 @@ class _HandoffCompleteScreenState extends ConsumerState<HandoffCompleteScreen> {
                       textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: 16),
-                    AButton(
-                      label: 'Back',
-                      onPressed: () => context.go('/'),
-                    ),
+                    AButton(label: 'Back', onPressed: () => context.go('/')),
                     if (_error != null) ...[
                       const SizedBox(height: 8),
                       AButton(label: 'Retry', onPressed: _complete),

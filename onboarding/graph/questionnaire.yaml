@@ -31,9 +31,9 @@ nodes:
     bank: instrument
     ref: hexaco-pi-r
     goal: >
-      Administer the HEXACO-PI-R items conversationally, one at a time, in
-      the donor's own words if they prefer to react rather than recite a
-      number — capture the closest matching scale point either way.
+      The donor answers HEXACO-PI-R on the on-screen form. Stay silent.
+      Do not offer help, comment, or read items. Speak only if they ask a
+      direct question or explicitly dictate an answer.
     success: { fact: instrument.hexaco-pi-r.complete, op: is_set }
     next:
       - to: l1_session_1_complete
@@ -59,8 +59,9 @@ nodes:
     bank: instrument
     ref: pvq-rr
     goal: >
-      Administer the PVQ-RR items — each describes a hypothetical person;
-      ask how much that person is like the donor.
+      The donor answers PVQ-RR on the on-screen form (each item describes a
+      hypothetical person). Stay silent. Do not offer help or read items.
+      Speak only if they ask a direct question or explicitly dictate an answer.
     success: { fact: instrument.pvq-rr.complete, op: is_set }
     next:
       - to: mfq_form
@@ -70,9 +71,10 @@ nodes:
     bank: instrument
     ref: mfq-30
     goal: >
-      Administer the MFQ-30 items. This instrument's results are
-      internal-only — never characterise this as "your moral profile" back
-      to the donor; frame it simply as more self-portrait questions.
+      The donor answers MFQ-30 on the on-screen form. Stay silent. Do not
+      offer help or read items. If they ask about results, never characterise
+      this as "your moral profile"; frame it simply as more self-portrait
+      questions.
     success: { fact: instrument.mfq-30.complete, op: is_set }
     next:
       - to: l1_session_2_complete
@@ -99,9 +101,10 @@ nodes:
     bank: instrument
     ref: crt-2
     goal: >
-      Administer the four CRT-2 puzzles while the donor is fresh. Accept
-      their first answer; do not hint or re-ask if they self-correct
-      unprompted, just record what they actually said.
+      The donor answers the four CRT-2 puzzles on the on-screen form while
+      they are fresh. Stay silent. Do not offer help or hint. If they
+      explicitly dictate an answer, accept their first answer; do not re-ask
+      if they self-correct unprompted, just record what they actually said.
     success: { fact: instrument.crt-2.complete, op: is_set }
     next:
       - to: nfc_form
@@ -110,7 +113,10 @@ nodes:
     type: form
     bank: instrument
     ref: nfc-18
-    goal: Administer the NFC-18 items.
+    goal: >
+      The donor answers NFC-18 on the on-screen form. Stay silent. Do not
+      offer help or read items. Speak only if they ask a direct question or
+      explicitly dictate an answer.
     success: { fact: instrument.nfc-18.complete, op: is_set }
     next:
       - to: ecrr_form
@@ -120,9 +126,10 @@ nodes:
     bank: instrument
     ref: ecr-r
     goal: >
-      Administer the ECR-R items last, once rapport is established — this is
-      the most intimate instrument in the battery. Use the close-others
-      framing ("people close to me") throughout, not a named partner.
+      The donor answers ECR-R on the on-screen form last, once rapport is
+      established — this is the most intimate instrument in the battery.
+      Stay silent. Do not offer help or read items. If they ask, use the
+      close-others framing ("people close to me"), not a named partner.
     success: { fact: instrument.ecr-r.complete, op: is_set }
     next:
       - to: l1_debrief

@@ -17,7 +17,7 @@ updated: 2025-01-01
 
 # Railway Career (1967–2001)
 
-Elias worked at the Finnish State Railways for thirty-four years.
+Elias worked at the [Finnish State Railways](../entities/finnish-state-railways.md) for thirty-four years.
 
 - **Start**: 1967, as a locomotive fireman
 - **End**: approximately 2001 (34 years after 1967)

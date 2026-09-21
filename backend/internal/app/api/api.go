@@ -32,11 +32,20 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 	}
 	bindRequestAuth(cfg, db, cat)
 	mediaStore := data.NewFilesystemMediaStore(db, config.MemoromeRoot())
+	stagingStore := data.NewFilesystemMediaStagingStore(db, config.MemoromeRoot())
+
+	// JetStream may be nil when API runs without an embed publisher.
+	var js jetstream.JetStream
+	if nc != nil {
+		if j, err := jetstream.New(nc); err == nil {
+			js = j
+		}
+	}
 
 	mux := http.NewServeMux()
 
 	// Memorome + media routes (tree, file serve, media upload/list).
-	registerMemoromeRoutes(mux, cfg, presenceRepo, mediaStore)
+	registerMemoromeRoutes(mux, cfg, presenceRepo, mediaStore, stagingStore, js)
 
 	// Presences list + create routes (M4).
 	registerPresenceRoutes(mux, cfg, presenceRepo, nc)
@@ -53,21 +62,13 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 		data.NewOnboardingStateRepo(db), data.NewOnboardingStackRepo(db),
 		data.NewOnboardingFactRepo(db), data.NewOnboardingVisitRepo(db), data.NewOnboardingResponseRepo(db))
 	onboardingEngine.SetIdentityHooks(onboarding.IdentityHooks{
-		MemoromeRoot:          config.MemoromeRoot(),
+		MemoromeRoot:      config.MemoromeRoot(),
 		ResolveSlug:       presenceRepo.GetSlug,
 		UpdateDisplayName: presenceRepo.UpdateDisplayName,
 	})
 	registerOnboardingRoutes(mux, cfg, presenceRepo, onboardingEngine, config.MemoromeRoot())
 	slog.Info("onboarding api ready", "root", onboardingRoot, "version", onboardingDef.Version)
 
-	// Eval trials (clone/purge). JetStream may be nil when API runs without
-	// an embed publisher — indexer still writes memorome_pages rows.
-	var js jetstream.JetStream
-	if nc != nil {
-		if j, err := jetstream.New(nc); err == nil {
-			js = j
-		}
-	}
 	registerEvalRoutes(mux, cfg, db, presenceRepo, js, nc)
 
 	registerHandoffRoutes(mux, cfg, db)

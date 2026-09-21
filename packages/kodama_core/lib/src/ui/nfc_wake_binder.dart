@@ -45,7 +45,8 @@ class _NfcWakeBinderState extends State<NfcWakeBinder> {
   }
 
   void _sync() {
-    final ready = widget.enabled &&
+    final ready =
+        widget.enabled &&
         !kIsWeb &&
         (widget.baseUrl ?? '').isNotEmpty &&
         widget.bearerToken.isNotEmpty;

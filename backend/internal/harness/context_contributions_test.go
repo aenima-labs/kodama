@@ -230,15 +230,21 @@ func TestOnboardingContribution_FormNodeIncludesBankAndRef(t *testing.T) {
 		t.Fatalf("form nodes should not instruct onboarding_record (they're answered via onboarding_answer), got: %q", text)
 	}
 	if strings.Contains(text, "item_id 1") || strings.Contains(text, "I wouldn't flatter") {
-		t.Fatalf("L1 instruments must not inject the next item on speak-first (empty TurnText), got: %q", text)
+		t.Fatalf("L1 instruments must not inject the next item, got: %q", text)
+	}
+	if strings.Contains(text, "Current step goal:") || strings.Contains(text, "Administer the HEXACO") {
+		t.Fatalf("instrument form must not inject a step goal to pursue, got: %q", text)
+	}
+	if !strings.Contains(text, "Stay silent") {
+		t.Fatalf("instrument form must instruct silence, got: %q", text)
 	}
 
 	spoken, err := c.Render(context.Background(), promptctx.Request{Role: "donor", TurnText: "I am ready"}, 5000)
 	if err != nil {
 		t.Fatalf("unexpected error on spoken turn: %v", err)
 	}
-	if !strings.Contains(spoken, "item_id 1") || !strings.Contains(spoken, "I wouldn't flatter") {
-		t.Fatalf("expected next unanswered item when the donor speaks and the form is not focused, got: %q", spoken)
+	if strings.Contains(spoken, "item_id 1") || strings.Contains(spoken, "I wouldn't flatter") {
+		t.Fatalf("L1 instruments must not inject the next item when the donor speaks, got: %q", spoken)
 	}
 
 	focused, err := c.Render(context.Background(), promptctx.Request{Role: "donor", TurnText: "hmm", ClientFocusActive: true, ClientFocusText: "I wouldn't flatter someone important just to get ahead."}, 5000)
@@ -247,6 +253,12 @@ func TestOnboardingContribution_FormNodeIncludesBankAndRef(t *testing.T) {
 	}
 	if strings.Contains(focused, "item_id 1") {
 		t.Fatalf("must not inject next item while the form is focused, got: %q", focused)
+	}
+	if !strings.Contains(focused, "node_id: hexaco_form") || !strings.Contains(focused, `bank="instrument"`) {
+		t.Fatalf("focused form must still carry node_id and tool-call shape, got: %q", focused)
+	}
+	if strings.Contains(focused, "Current step goal:") || strings.Contains(focused, "Administer the HEXACO") {
+		t.Fatalf("must not inject administer-goal while the form is focused, got: %q", focused)
 	}
 }
 
@@ -269,6 +281,37 @@ func TestOnboardingContribution_KnownProfileFacts(t *testing.T) {
 	}
 	if !strings.Contains(text, "known:") || !strings.Contains(text, "preferred_name: Anton") {
 		t.Fatalf("expected known profile facts in WM, got: %q", text)
+	}
+}
+
+func TestOnboardingContribution_MediaFocusPausesGoal(t *testing.T) {
+	eng := newMemEngine(introTestDefinition())
+	sc := tools.SessionContext{PresenceID: "p1", Onboarding: eng}
+	if err := eng.Start(context.Background(), "p1", "s1"); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	c := onboardingContribution{sc: sc}
+	text, err := c.Render(context.Background(), promptctx.Request{
+		Role:                "donor",
+		ClientFocusActive:   true,
+		ClientFocusKind:     "media",
+		ClientFocusText:     "picnic.jpg",
+		ClientFocusAnalysis: "a family picnic",
+	}, 5000)
+	if err != nil {
+		t.Fatalf("render: %v", err)
+	}
+	if !strings.Contains(text, "photos or videos") {
+		t.Fatalf("expected media overlay line, got: %q", text)
+	}
+	if !strings.Contains(text, "a family picnic") || !strings.Contains(text, "picnic.jpg") {
+		t.Fatalf("expected analysis and note, got: %q", text)
+	}
+	if strings.Contains(text, "Current step goal:") {
+		t.Fatalf("must not pursue onboarding goal during media overlay, got: %q", text)
+	}
+	if !strings.Contains(text, "node_id: offer_use_cases") {
+		t.Fatalf("underlying node should stay on the stack, got: %q", text)
 	}
 }
 

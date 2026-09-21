@@ -1,9 +1,12 @@
 package harness
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/aenimalabs/kodama/internal/onboarding"
 )
 
 func TestVoiceSession_SetPaused(t *testing.T) {
@@ -49,5 +52,152 @@ func TestShortAgentError(t *testing.T) {
 	}
 	if strings.Contains(got, "\n") {
 		t.Fatalf("should strip newline: %q", got)
+	}
+}
+
+func TestVoiceSession_ShouldIdleNudge(t *testing.T) {
+	ctx := context.Background()
+	vs := NewVoiceSession("s1", "p1", "l1", "donor", VoiceSessionDeps{})
+	if !vs.shouldIdleNudge(ctx) {
+		t.Fatal("donor with no focus should idle-nudge")
+	}
+
+	vs.clientFocus.Active = true
+	if vs.shouldIdleNudge(ctx) {
+		t.Fatal("focused form must not idle-nudge")
+	}
+	vs.clientFocus.Active = false
+
+	vs.SetTextMode(true)
+	if vs.shouldIdleNudge(ctx) {
+		t.Fatal("text mode must not idle-nudge")
+	}
+	vs.SetTextMode(false)
+
+	vs.SetPaused(true)
+	if vs.shouldIdleNudge(ctx) {
+		t.Fatal("paused must not idle-nudge")
+	}
+	vs.SetPaused(false)
+
+	listener := NewVoiceSession("s1", "p1", "l1", "listener", VoiceSessionDeps{})
+	if listener.shouldIdleNudge(ctx) {
+		t.Fatal("listener must not idle-nudge")
+	}
+
+	eng := newMemEngine(instrumentFormTestDefinition())
+	if err := eng.Start(ctx, "p1", "s1"); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	formVS := NewVoiceSession("s1", "p1", "l1", "donor", VoiceSessionDeps{
+		Handler: &SessionHandler{onboarding: eng},
+	})
+	if formVS.shouldIdleNudge(ctx) {
+		t.Fatal("L1 instrument frontier must not idle-nudge even without focus")
+	}
+}
+
+func TestVoiceSession_ShouldSpeakFirst(t *testing.T) {
+	ctx := context.Background()
+	vs := NewVoiceSession("s1", "p1", "l1", "donor", VoiceSessionDeps{})
+	if !vs.shouldSpeakFirst(ctx) {
+		t.Fatal("default should speak first")
+	}
+	vs.SetQuiet(true)
+	if vs.shouldSpeakFirst(ctx) {
+		t.Fatal("quiet start must skip speak-first")
+	}
+	vs.SetQuiet(false)
+	vs.SetTextMode(true)
+	if vs.shouldSpeakFirst(ctx) {
+		t.Fatal("text mode must skip speak-first")
+	}
+}
+
+func TestVoiceSession_InstrumentFormDoesNotSpeakFirst(t *testing.T) {
+	ctx := context.Background()
+	eng := newMemEngine(instrumentFormTestDefinition())
+	if err := eng.Start(ctx, "p1", "s1"); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	vs := NewVoiceSession("s1", "p1", "l1", "donor", VoiceSessionDeps{
+		Handler: &SessionHandler{onboarding: eng},
+	})
+	if vs.shouldSpeakFirst(ctx) {
+		t.Fatal("instrument-form session must not speak first")
+	}
+	if vs.shouldIdleNudge(ctx) {
+		t.Fatal("instrument-form session must not idle-nudge")
+	}
+	if !vs.shouldHoldQuestionnaireSilence(ctx) {
+		t.Fatal("instrument-form session must hold silence unless addressed")
+	}
+}
+
+func TestVoiceSession_QuestionnaireSayNodeDoesNotIdleNudge(t *testing.T) {
+	ctx := context.Background()
+	eng := newMemEngine(&onboarding.Definition{
+		Version:    1,
+		SectionIDs: []string{"questionnaire"},
+		Sections: map[string]*onboarding.SectionGraph{
+			"questionnaire": {
+				ID:    "questionnaire",
+				Entry: "l1_session_1_intro",
+				Nodes: []onboarding.Node{
+					{ID: "l1_session_1_intro", Type: "say", Skippable: true, Goal: "Introduce the form."},
+				},
+			},
+		},
+	})
+	if err := eng.Start(ctx, "p1", "s1"); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	vs := NewVoiceSession("s1", "p1", "l1", "donor", VoiceSessionDeps{
+		Handler: &SessionHandler{onboarding: eng},
+	})
+	if vs.shouldIdleNudge(ctx) {
+		t.Fatal("questionnaire say-node must not idle-nudge")
+	}
+	if vs.shouldHoldQuestionnaireSilence(ctx) {
+		t.Fatal("say-node without the form focused may still answer the donor")
+	}
+	if !vs.shouldSpeakFirst(ctx) {
+		t.Fatal("questionnaire intro may still be spoken once at session start")
+	}
+}
+
+func TestQuestionnaireClassifierWantsReply(t *testing.T) {
+	if questionnaireClassifierWantsReply("") || questionnaireClassifierWantsReply("silent") || questionnaireClassifierWantsReply("unsure") {
+		t.Fatal("blank or non-respond classifications must stay silent")
+	}
+	if !questionnaireClassifierWantsReply("respond") || !questionnaireClassifierWantsReply("Respond, they asked a question") {
+		t.Fatal("explicit respond must allow a reply")
+	}
+}
+
+func instrumentFormTestDefinition() *onboarding.Definition {
+	return &onboarding.Definition{
+		Version:    1,
+		SectionIDs: []string{"questionnaire"},
+		Sections: map[string]*onboarding.SectionGraph{
+			"questionnaire": {
+				ID:    "questionnaire",
+				Entry: "hexaco_form",
+				Nodes: []onboarding.Node{
+					{ID: "hexaco_form", Type: "form", Bank: "instrument", Ref: "hexaco-pi-r", Goal: "Administer the HEXACO items.",
+						Success: &onboarding.Predicate{Fact: "instrument.hexaco-pi-r.complete", Op: "is_set"}},
+				},
+			},
+		},
+		Facts: map[string]onboarding.Fact{
+			"instrument.hexaco-pi-r.complete": {Key: "instrument.hexaco-pi-r.complete", Type: "bool"},
+		},
+		Instruments: map[string]*onboarding.Instrument{
+			"hexaco-pi-r": {
+				ID:    "hexaco-pi-r",
+				Scale: &onboarding.Scale{Min: 1, Max: 5, Labels: []string{"strongly disagree", "strongly agree"}},
+				Items: []onboarding.InstrumentItem{{ID: 1, Text: "I wouldn't flatter someone important just to get ahead."}},
+			},
+		},
 	}
 }

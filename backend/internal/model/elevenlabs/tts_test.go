@@ -17,8 +17,8 @@ func TestElevenLabsTTS_ReturnsWAVWrappedPCM(t *testing.T) {
 		if r.Header.Get("xi-api-key") != "test-el-key" {
 			t.Errorf("missing xi-api-key header")
 		}
-		if r.URL.Query().Get("output_format") != "pcm_16000" {
-			t.Errorf("expected output_format=pcm_16000, got %q", r.URL.Query().Get("output_format"))
+		if r.URL.Query().Get("output_format") != "mp3_44100_128" {
+			t.Errorf("expected output_format=mp3_44100_128, got %q", r.URL.Query().Get("output_format"))
 		}
 		w.Header().Set("Content-Type", "audio/x-pcm")
 		w.Write(rawPCM)

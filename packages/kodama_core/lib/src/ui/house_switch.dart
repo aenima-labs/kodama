@@ -111,7 +111,8 @@ class _HouseSwitchState extends State<HouseSwitch> {
           height: _captionHeight,
           child: Row(
             children: [
-              if (_hereCount > 0) Expanded(flex: _hereCount, child: const SizedBox()),
+              if (_hereCount > 0)
+                Expanded(flex: _hereCount, child: const SizedBox()),
               if (_labsCount > 0)
                 Expanded(
                   flex: _labsCount,
@@ -190,15 +191,17 @@ class _HouseSwitchState extends State<HouseSwitch> {
                             Expanded(
                               child: GestureDetector(
                                 behavior: HitTestBehavior.opaque,
-                                onTap: option.enabled ? () => _tap(option) : null,
+                                onTap: option.enabled
+                                    ? () => _tap(option)
+                                    : null,
                                 child: Center(
                                   child: Text(
                                     option.label,
                                     style: GoogleFonts.sourceSans3(
                                       color: option.enabled
                                           ? mark.withValues(
-                                              alpha: option.id ==
-                                                      widget.selectedId
+                                              alpha:
+                                                  option.id == widget.selectedId
                                                   ? 0.95
                                                   : 0.7,
                                             )

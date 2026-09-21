@@ -260,14 +260,43 @@ CREATE TABLE IF NOT EXISTS questionnaire_responses (
 
 -- ---- Media -----------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS media (
-    id          TEXT    NOT NULL PRIMARY KEY,
-    presence_id TEXT    NOT NULL,
-    gcs_uri     TEXT    NOT NULL DEFAULT '',
-    mime_type   TEXT    NOT NULL DEFAULT '',
-    created_at  INTEGER NOT NULL DEFAULT (unixepoch('now'))
+    id                 TEXT    NOT NULL PRIMARY KEY,
+    presence_id        TEXT    NOT NULL,
+    gcs_uri            TEXT    NOT NULL DEFAULT '',
+    mime_type          TEXT    NOT NULL DEFAULT '',
+    original_filename  TEXT    NOT NULL DEFAULT '',
+    description        TEXT    NOT NULL DEFAULT '',
+    created_at         INTEGER NOT NULL DEFAULT (unixepoch('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_media_presence
     ON media (presence_id, created_at DESC);
+
+-- Staging batches live under {slug}/staging/{batch_id}/ until the donor
+-- confirms ingest (then files move to raw/media/). Analysis JSON is the
+-- background vision pass, not the interviewer turn.
+CREATE TABLE IF NOT EXISTS media_staging_batches (
+    id          TEXT    NOT NULL PRIMARY KEY,
+    presence_id TEXT    NOT NULL,
+    status      TEXT    NOT NULL DEFAULT 'analyzing',
+    description TEXT    NOT NULL DEFAULT '',
+    analysis    TEXT    NOT NULL DEFAULT '',
+    created_at  INTEGER NOT NULL DEFAULT (unixepoch('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_media_staging_batches_presence
+    ON media_staging_batches (presence_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS media_staging_items (
+    id          TEXT    NOT NULL PRIMARY KEY,
+    batch_id    TEXT    NOT NULL,
+    filename    TEXT    NOT NULL DEFAULT '',
+    mime_type   TEXT    NOT NULL DEFAULT '',
+    rel_path    TEXT    NOT NULL DEFAULT '',
+    size_bytes  INTEGER NOT NULL DEFAULT 0,
+    created_at  INTEGER NOT NULL DEFAULT (unixepoch('now')),
+    FOREIGN KEY (batch_id) REFERENCES media_staging_batches(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_media_staging_items_batch
+    ON media_staging_items (batch_id);
 
 -- ---- Device pairing (QR handoff from the donor web app) --------------------
 -- The phone (static donor_token) completes a short-lived handoff; the browser

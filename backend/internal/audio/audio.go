@@ -165,6 +165,30 @@ func ParseWAV(wavBytes []byte) ([]int16, int, error) {
 	return samples, sampleRate, nil
 }
 
+// mp3BitRate is the constant bitrate of ElevenLabs output_format=mp3_44100_128.
+const mp3BitRate = 128000
+
+// PlaybackDuration is how long the client will take to play a TTS body.
+// WAV (Piper, OpenAI) is read from the RIFF header. MP3 (ElevenLabs
+// mp3_44100_128) is estimated from the 128 kbit/s constant bitrate, which
+// is what unmuteAfterPlayback needs so the mic stays closed for the reply.
+func PlaybackDuration(b []byte) time.Duration {
+	if len(b) >= 12 && string(b[0:4]) == "RIFF" {
+		return WavDuration(b)
+	}
+	if isMP3(b) {
+		return time.Duration(float64(len(b)*8) / float64(mp3BitRate) * float64(time.Second))
+	}
+	return 0
+}
+
+func isMP3(b []byte) bool {
+	if len(b) >= 3 && b[0] == 'I' && b[1] == 'D' && b[2] == '3' {
+		return true
+	}
+	return len(b) >= 2 && b[0] == 0xFF && b[1]&0xE0 == 0xE0
+}
+
 // WavDuration returns the playback duration of a PCM WAV blob, derived from
 // its RIFF header (dataSize / byteRate). Returns 0 for malformed input.
 func WavDuration(wav []byte) time.Duration {

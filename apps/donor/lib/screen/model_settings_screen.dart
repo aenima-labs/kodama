@@ -76,9 +76,9 @@ class _ModelSettingsScreenState extends State<ModelSettingsScreen> {
       await widget.settingsService.save(next);
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Failed to save: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Failed to save: $e')));
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -114,8 +114,8 @@ class _ModelSettingsScreenState extends State<ModelSettingsScreen> {
       body: _loading
           ? const ALoadingView(label: 'Loading model settings…')
           : _error != null
-              ? _ErrorView(message: _error!, onRetry: _load)
-              : _buildForm(context),
+          ? _ErrorView(message: _error!, onRetry: _load)
+          : _buildForm(context),
     );
   }
 
@@ -141,20 +141,28 @@ class _ModelSettingsScreenState extends State<ModelSettingsScreen> {
           stage: options.stt,
           selectedProvider: _settings.stt.provider,
           selectedModel: _settings.stt.model,
-          onProviderChanged: (v) => _update((s) => s.copyWith(
-                stt: s.stt.copyWith(provider: v, model: ''), // provider changed — model choice no longer valid
-              )),
-          onModelChanged: (v) => _update((s) => s.copyWith(stt: s.stt.copyWith(model: v))),
+          onProviderChanged: (v) => _update(
+            (s) => s.copyWith(
+              stt: s.stt.copyWith(
+                provider: v,
+                model: '',
+              ), // provider changed — model choice no longer valid
+            ),
+          ),
+          onModelChanged: (v) =>
+              _update((s) => s.copyWith(stt: s.stt.copyWith(model: v))),
           modelLabel: 'Model',
         ),
         const Divider(height: 32),
         _LlmSlotSection(
           title: 'Realtime reasoning (LiveKit voice)',
-          subtitle: 'Used live during a donor/listener session — favors low latency.',
+          subtitle:
+              'Used live during a donor/listener session — favors low latency.',
           icon: Icons.psychology,
           stage: options.llm,
           settings: _settings.realtime,
-          onChanged: (fn) => _update((s) => s.copyWith(realtime: fn(s.realtime))),
+          onChanged: (fn) =>
+              _update((s) => s.copyWith(realtime: fn(s.realtime))),
         ),
         const Divider(height: 32),
         _LlmSlotSection(
@@ -166,7 +174,8 @@ class _ModelSettingsScreenState extends State<ModelSettingsScreen> {
           icon: Icons.auto_awesome,
           stage: options.memorizer,
           settings: _settings.memorizer,
-          onChanged: (fn) => _update((s) => s.copyWith(memorizer: fn(s.memorizer))),
+          onChanged: (fn) =>
+              _update((s) => s.copyWith(memorizer: fn(s.memorizer))),
         ),
         const Divider(height: 32),
         _StageSection(
@@ -176,11 +185,15 @@ class _ModelSettingsScreenState extends State<ModelSettingsScreen> {
           selectedProvider: _settings.tts.provider,
           selectedModel: _settings.tts.model,
           selectedVoice: _settings.tts.voice,
-          onProviderChanged: (v) => _update((s) => s.copyWith(
-                tts: s.tts.copyWith(provider: v, model: '', voice: ''),
-              )),
-          onModelChanged: (v) => _update((s) => s.copyWith(tts: s.tts.copyWith(model: v))),
-          onVoiceChanged: (v) => _update((s) => s.copyWith(tts: s.tts.copyWith(voice: v))),
+          onProviderChanged: (v) => _update(
+            (s) => s.copyWith(
+              tts: s.tts.copyWith(provider: v, model: '', voice: ''),
+            ),
+          ),
+          onModelChanged: (v) =>
+              _update((s) => s.copyWith(tts: s.tts.copyWith(model: v))),
+          onVoiceChanged: (v) =>
+              _update((s) => s.copyWith(tts: s.tts.copyWith(voice: v))),
           modelLabel: 'Model',
         ),
         const SizedBox(height: 8),
@@ -205,18 +218,22 @@ class _ModelSettingsScreenState extends State<ModelSettingsScreen> {
               value: 'openai',
               enabled: _openaiTtsAvailable(options),
               child: Text(
-                _openaiTtsAvailable(options) ? 'OpenAI' : 'OpenAI (unavailable)',
+                _openaiTtsAvailable(options)
+                    ? 'OpenAI'
+                    : 'OpenAI (unavailable)',
               ),
             ),
           ],
-          onChanged: (v) => _update((s) => s.copyWith(
-                tts: s.tts.copyWith(fallbackProvider: v ?? ''),
-              )),
+          onChanged: (v) => _update(
+            (s) => s.copyWith(tts: s.tts.copyWith(fallbackProvider: v ?? '')),
+          ),
         ),
         const Divider(height: 32),
         Text(
           'Voice detection (cut-off tuning)',
-          style: context.aText.titleSmall?.copyWith(color: colors.textSecondary),
+          style: context.aText.titleSmall?.copyWith(
+            color: colors.textSecondary,
+          ),
         ),
         const SizedBox(height: 8),
         Text(
@@ -229,7 +246,9 @@ class _ModelSettingsScreenState extends State<ModelSettingsScreen> {
         _EndSilenceSlider(
           frames: _settings.vad.endSilenceFrames,
           defaultFrames: options.vadEndSilenceFramesDefault,
-          onChanged: (v) => _update((s) => s.copyWith(vad: s.vad.copyWith(endSilenceFrames: v))),
+          onChanged: (v) => _update(
+            (s) => s.copyWith(vad: s.vad.copyWith(endSilenceFrames: v)),
+          ),
         ),
       ],
     );
@@ -264,7 +283,11 @@ class _ErrorView extends StatelessWidget {
           children: [
             Text(message, textAlign: TextAlign.center),
             const SizedBox(height: 12),
-            AButton(label: 'Retry', size: AButtonSize.medium, onPressed: onRetry),
+            AButton(
+              label: 'Retry',
+              size: AButtonSize.medium,
+              onPressed: onRetry,
+            ),
           ],
         ),
       ),
@@ -295,13 +318,20 @@ class _LlmSlotSection extends StatelessWidget {
   });
 
   ModelChoice? _selectedModelChoice() {
-    final effectiveProviderId =
-        settings.provider.isNotEmpty ? settings.provider : stage.defaultProvider;
-    final provider = _findById(stage.providers, effectiveProviderId, (p) => p.id);
+    final effectiveProviderId = settings.provider.isNotEmpty
+        ? settings.provider
+        : stage.defaultProvider;
+    final provider = _findById(
+      stage.providers,
+      effectiveProviderId,
+      (p) => p.id,
+    );
     if (provider == null || provider.models.isEmpty) return null;
     final effectiveModelId = settings.model.isNotEmpty
         ? settings.model
-        : (provider.defaultModel.isNotEmpty ? provider.defaultModel : provider.models.first.id);
+        : (provider.defaultModel.isNotEmpty
+              ? provider.defaultModel
+              : provider.models.first.id);
     return _findById(provider.models, effectiveModelId, (m) => m.id);
   }
 
@@ -326,12 +356,16 @@ class _LlmSlotSection extends StatelessWidget {
           stage: stage,
           selectedProvider: settings.provider,
           selectedModel: settings.model,
-          onProviderChanged: (v) => onChanged((s) => s.copyWith(provider: v, model: '')),
+          onProviderChanged: (v) =>
+              onChanged((s) => s.copyWith(provider: v, model: '')),
           onModelChanged: (v) => onChanged((s) => s.copyWith(model: v)),
           modelLabel: 'Model',
         ),
         const SizedBox(height: 4),
-        Text(subtitle, style: context.aText.bodySmall?.copyWith(color: colors.textTertiary)),
+        Text(
+          subtitle,
+          style: context.aText.bodySmall?.copyWith(color: colors.textTertiary),
+        ),
         const SizedBox(height: 8),
         _TemperatureSlider(
           value: settings.temperature,
@@ -343,7 +377,9 @@ class _LlmSlotSection extends StatelessWidget {
             padding: const EdgeInsets.only(top: 4),
             child: Text(
               'This model fixes temperature while thinking is enabled — override ignored.',
-              style: context.aText.bodySmall?.copyWith(color: colors.textTertiary),
+              style: context.aText.bodySmall?.copyWith(
+                color: colors.textTertiary,
+              ),
             ),
           ),
         const SizedBox(height: 8),
@@ -381,8 +417,10 @@ class _ThinkingControl extends StatelessWidget {
     required this.onChanged,
   });
 
-  bool get _supportsAdaptive => model.thinkingMode == 'adaptive' || model.thinkingMode == 'both';
-  bool get _supportsExtended => model.thinkingMode == 'extended' || model.thinkingMode == 'both';
+  bool get _supportsAdaptive =>
+      model.thinkingMode == 'adaptive' || model.thinkingMode == 'both';
+  bool get _supportsExtended =>
+      model.thinkingMode == 'extended' || model.thinkingMode == 'both';
 
   @override
   Widget build(BuildContext context) {
@@ -397,7 +435,9 @@ class _ThinkingControl extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          model.thinkingDefault ? 'Thinking (always on for this model)' : 'Thinking',
+          model.thinkingDefault
+              ? 'Thinking (always on for this model)'
+              : 'Thinking',
           style: context.aText.bodySmall?.copyWith(color: colors.textSecondary),
         ),
         const SizedBox(height: 4),
@@ -411,19 +451,20 @@ class _ThinkingControl extends StatelessWidget {
                 (e) => DropdownMenuItem(value: e, child: Text(e)),
               ),
             ],
-            onChanged: (v) => onChanged((s) => s.copyWith(
-                  thinkingMode: 'adaptive',
-                  thinkingEffort: v ?? '',
-                )),
+            onChanged: (v) => onChanged(
+              (s) =>
+                  s.copyWith(thinkingMode: 'adaptive', thinkingEffort: v ?? ''),
+            ),
           )
         else if (showExtended)
           _ThinkingBudgetSlider(
             budget: settings.thinkingBudget,
-            maxTokens: settings.maxTokens > 0 ? settings.maxTokens : model.maxOutputTokens,
-            onChanged: (v) => onChanged((s) => s.copyWith(
-                  thinkingMode: 'extended',
-                  thinkingBudget: v,
-                )),
+            maxTokens: settings.maxTokens > 0
+                ? settings.maxTokens
+                : model.maxOutputTokens,
+            onChanged: (v) => onChanged(
+              (s) => s.copyWith(thinkingMode: 'extended', thinkingBudget: v),
+            ),
           ),
       ],
     );
@@ -448,7 +489,10 @@ class _ThinkingBudgetSlider extends StatelessWidget {
     final effective = budget > 0 ? budget.clamp(0, cap) : (cap / 2).round();
     return Row(
       children: [
-        Text('Thinking budget', style: context.aText.bodySmall?.copyWith(color: colors.textSecondary)),
+        Text(
+          'Thinking budget',
+          style: context.aText.bodySmall?.copyWith(color: colors.textSecondary),
+        ),
         Expanded(
           child: Slider(
             value: effective.toDouble(),
@@ -464,7 +508,9 @@ class _ThinkingBudgetSlider extends StatelessWidget {
           child: Text(
             budget == 0 ? 'Default' : '$effective tok',
             textAlign: TextAlign.end,
-            style: context.aText.bodySmall?.copyWith(color: colors.textTertiary),
+            style: context.aText.bodySmall?.copyWith(
+              color: colors.textTertiary,
+            ),
           ),
         ),
       ],
@@ -477,7 +523,11 @@ class _MaxTokensField extends StatefulWidget {
   final int maxAllowed; // 0 = no known cap
   final ValueChanged<int> onChanged;
 
-  const _MaxTokensField({required this.value, required this.maxAllowed, required this.onChanged});
+  const _MaxTokensField({
+    required this.value,
+    required this.maxAllowed,
+    required this.onChanged,
+  });
 
   @override
   State<_MaxTokensField> createState() => _MaxTokensFieldState();
@@ -489,7 +539,9 @@ class _MaxTokensFieldState extends State<_MaxTokensField> {
   @override
   void initState() {
     super.initState();
-    _controller = TextEditingController(text: widget.value == 0 ? '' : '${widget.value}');
+    _controller = TextEditingController(
+      text: widget.value == 0 ? '' : '${widget.value}',
+    );
   }
 
   @override
@@ -507,7 +559,9 @@ class _MaxTokensFieldState extends State<_MaxTokensField> {
 
   @override
   Widget build(BuildContext context) {
-    final hint = widget.maxAllowed > 0 ? 'Default (max ${widget.maxAllowed})' : 'Default';
+    final hint = widget.maxAllowed > 0
+        ? 'Default (max ${widget.maxAllowed})'
+        : 'Default';
     return TextField(
       controller: _controller,
       keyboardType: TextInputType.number,
@@ -551,15 +605,19 @@ class _StageSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.aColors;
-    final effectiveProviderId =
-        selectedProvider.isNotEmpty ? selectedProvider : stage.defaultProvider;
+    final effectiveProviderId = selectedProvider.isNotEmpty
+        ? selectedProvider
+        : stage.defaultProvider;
     final provider = stage.providers.firstWhere(
       (p) => p.id == effectiveProviderId,
       orElse: () => stage.providers.isNotEmpty
           ? stage.providers.first
           : const ProviderOption(id: '', label: 'None'),
     );
-    final defaultProviderLabel = _labelForProvider(stage.providers, stage.defaultProvider);
+    final defaultProviderLabel = _labelForProvider(
+      stage.providers,
+      stage.defaultProvider,
+    );
     final modelDefaultLabel = provider.defaultModelLabel;
     final voiceDefaultLabel = provider.defaultVoiceLabel;
 
@@ -570,7 +628,12 @@ class _StageSection extends StatelessWidget {
           children: [
             Icon(icon, size: 18, color: colors.accent),
             const SizedBox(width: 8),
-            Text(title, style: context.aText.titleSmall?.copyWith(color: colors.textSecondary)),
+            Text(
+              title,
+              style: context.aText.titleSmall?.copyWith(
+                color: colors.textSecondary,
+              ),
+            ),
           ],
         ),
         const SizedBox(height: 8),
@@ -585,16 +648,18 @@ class _StageSection extends StatelessWidget {
             DropdownMenuItem(
               value: '',
               child: Text(
-                defaultProviderLabel != null ? 'Default ($defaultProviderLabel)' : 'Default',
+                defaultProviderLabel != null
+                    ? 'Default ($defaultProviderLabel)'
+                    : 'Default',
               ),
             ),
-            ...stage.providers.map((p) => DropdownMenuItem(
-                  value: p.id,
-                  enabled: p.available,
-                  child: Text(
-                    p.available ? p.label : '${p.label} (unavailable)',
-                  ),
-                )),
+            ...stage.providers.map(
+              (p) => DropdownMenuItem(
+                value: p.id,
+                enabled: p.available,
+                child: Text(p.available ? p.label : '${p.label} (unavailable)'),
+              ),
+            ),
           ],
           onChanged: (v) => onProviderChanged(v ?? ''),
         ),
@@ -607,7 +672,11 @@ class _StageSection extends StatelessWidget {
             items: [
               DropdownMenuItem(
                 value: '',
-                child: Text(modelDefaultLabel != null ? 'Default ($modelDefaultLabel)' : 'Default'),
+                child: Text(
+                  modelDefaultLabel != null
+                      ? 'Default ($modelDefaultLabel)'
+                      : 'Default',
+                ),
               ),
               ...provider.models.map(
                 (m) => DropdownMenuItem(value: m.id, child: Text(m.label)),
@@ -625,7 +694,11 @@ class _StageSection extends StatelessWidget {
             items: [
               DropdownMenuItem(
                 value: '',
-                child: Text(voiceDefaultLabel != null ? 'Default ($voiceDefaultLabel)' : 'Default'),
+                child: Text(
+                  voiceDefaultLabel != null
+                      ? 'Default ($voiceDefaultLabel)'
+                      : 'Default',
+                ),
               ),
               ...provider.voices.map(
                 (v) => DropdownMenuItem(value: v.id, child: Text(v.label)),
@@ -679,14 +752,21 @@ class _TemperatureSlider extends StatelessWidget {
   final double value;
   final bool enabled;
   final ValueChanged<double> onChanged;
-  const _TemperatureSlider({required this.value, required this.onChanged, this.enabled = true});
+  const _TemperatureSlider({
+    required this.value,
+    required this.onChanged,
+    this.enabled = true,
+  });
 
   @override
   Widget build(BuildContext context) {
     final colors = context.aColors;
     return Row(
       children: [
-        Text('Temperature', style: context.aText.bodySmall?.copyWith(color: colors.textSecondary)),
+        Text(
+          'Temperature',
+          style: context.aText.bodySmall?.copyWith(color: colors.textSecondary),
+        ),
         Expanded(
           child: Slider(
             value: value.clamp(0, 2),
@@ -702,7 +782,9 @@ class _TemperatureSlider extends StatelessWidget {
           child: Text(
             value == 0 ? 'Default' : value.toStringAsFixed(1),
             textAlign: TextAlign.end,
-            style: context.aText.bodySmall?.copyWith(color: colors.textTertiary),
+            style: context.aText.bodySmall?.copyWith(
+              color: colors.textTertiary,
+            ),
           ),
         ),
       ],
@@ -728,7 +810,10 @@ class _EndSilenceSlider extends StatelessWidget {
     final effective = frames > 0 ? frames : defaultFrames;
     return Row(
       children: [
-        Text('End-silence', style: context.aText.bodySmall?.copyWith(color: colors.textSecondary)),
+        Text(
+          'End-silence',
+          style: context.aText.bodySmall?.copyWith(color: colors.textSecondary),
+        ),
         Expanded(
           child: Slider(
             value: effective.clamp(15, 100).toDouble(),
@@ -742,9 +827,13 @@ class _EndSilenceSlider extends StatelessWidget {
         SizedBox(
           width: 56,
           child: Text(
-            frames == 0 ? 'Default' : '${(effective * 20 / 1000).toStringAsFixed(1)}s',
+            frames == 0
+                ? 'Default'
+                : '${(effective * 20 / 1000).toStringAsFixed(1)}s',
             textAlign: TextAlign.end,
-            style: context.aText.bodySmall?.copyWith(color: colors.textTertiary),
+            style: context.aText.bodySmall?.copyWith(
+              color: colors.textTertiary,
+            ),
           ),
         ),
       ],

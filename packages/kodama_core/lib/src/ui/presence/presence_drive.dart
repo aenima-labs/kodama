@@ -5,13 +5,14 @@ import 'presence_mood.dart';
 
 /// The single signal every presence style reads.
 ///
-/// The whirlwind this replaces collapsed all nine moods into three numbers
+/// The first presence visual collapsed all nine moods into three numbers
 /// (intensity / spread / breath), which is why speaking and listening looked
 /// identical — they differed only by `spread: 0.1` versus `0.2`. The drive
 /// splits the mood into independent axes instead, so a style can express
 /// "moving fast" separately from "changing fast" separately from "moving in
-/// which direction". That separation is what makes speaking unmistakable:
-/// it is the only mood with full downward [flow] *and* full [energy].
+/// which direction". The ink ensō also reads [gap] and [gapSpin] so each
+/// mood is a different *gesture* of the ring, not a dimmer copy of the same
+/// picture.
 ///
 /// [PresenceClock] cross-fades between the outgoing and incoming mood's
 /// values over [KMotion.settle] on every mood change, so nothing ever snaps.
@@ -24,6 +25,8 @@ class PresenceDrive {
     required this.turbulence,
     required this.mutation,
     required this.warmth,
+    this.gap = 0.03,
+    this.gapSpin = 0,
     this.voice = 0,
     this.errorTint = false,
   });
@@ -48,6 +51,15 @@ class PresenceDrive {
   /// 0..1 — position along the ink ramp: 0 moss, 0.5 ochre, 1 parchment.
   final double warmth;
 
+  /// 0..1 — how open the ensō is, as a fraction of the circle. Closed
+  /// (near 0) for idle/speaking; a breath of gap for dormant; a wide
+  /// mouth toward the top for listening.
+  final double gap;
+
+  /// 0..1 — rotation rate of the gap, in turns per [KMotion.thinkRotation].
+  /// Thinking is 1; deciding is a decelerating remnant; everything else is 0.
+  final double gapSpin;
+
   /// 0..1 — smoothed live voice energy. Set per frame by [PresenceClock]
   /// rather than by the mood, so it survives the mood cross-fade.
   final double voice;
@@ -65,6 +77,7 @@ class PresenceDrive {
           turbulence: 0.05,
           mutation: 0.04,
           warmth: 0.0,
+          gap: 0.05,
         );
       case SessionMood.waking:
         return const PresenceDrive(
@@ -74,6 +87,7 @@ class PresenceDrive {
           turbulence: 0.22,
           mutation: 0.35,
           warmth: 0.35,
+          gap: 0.03,
         );
       case SessionMood.idle:
         return const PresenceDrive(
@@ -83,9 +97,10 @@ class PresenceDrive {
           turbulence: 0.08,
           mutation: 0.12,
           warmth: 0.25,
+          gap: 0.02,
         );
       // Listening reverses the flow: everything drifts gently upward, as if
-      // the room's air were being drawn in.
+      // the room's air were being drawn in. The ensō opens toward the top.
       case SessionMood.listening:
         return const PresenceDrive(
           presence: 0.8,
@@ -94,8 +109,9 @@ class PresenceDrive {
           turbulence: 0.1,
           mutation: 0.2,
           warmth: 0.5,
+          gap: 0.18,
         );
-      // Thinking freezes travel and cranks mutation: content churns in place.
+      // Thinking freezes travel and cranks mutation: the gap rotates.
       case SessionMood.thinking:
         return const PresenceDrive(
           presence: 0.9,
@@ -104,6 +120,8 @@ class PresenceDrive {
           turbulence: 0.45,
           mutation: 1.0,
           warmth: 0.7,
+          gap: 0.08,
+          gapSpin: 1.0,
         );
       case SessionMood.deciding:
         return const PresenceDrive(
@@ -113,6 +131,8 @@ class PresenceDrive {
           turbulence: 0.18,
           mutation: 0.45,
           warmth: 0.6,
+          gap: 0.06,
+          gapSpin: 0.22,
         );
       case SessionMood.heardButSilent:
         return const PresenceDrive(
@@ -122,6 +142,7 @@ class PresenceDrive {
           turbulence: 0.05,
           mutation: 0.08,
           warmth: 0.2,
+          gap: 0.035,
         );
       case SessionMood.speaking:
         return const PresenceDrive(
@@ -131,6 +152,7 @@ class PresenceDrive {
           turbulence: 0.18,
           mutation: 0.55,
           warmth: 1.0,
+          gap: 0.015,
         );
       // Interrupted is a held breath: almost as still as dormant, but a
       // little more present so the formation is still there under the scrim.
@@ -142,6 +164,7 @@ class PresenceDrive {
           turbulence: 0.02,
           mutation: 0.03,
           warmth: 0.05,
+          gap: 0.04,
         );
       case SessionMood.error:
         return const PresenceDrive(
@@ -151,6 +174,8 @@ class PresenceDrive {
           turbulence: 1.0,
           mutation: 0.8,
           warmth: 0.5,
+          gap: 0.22,
+          gapSpin: 0.35,
         );
     }
   }
@@ -166,6 +191,8 @@ class PresenceDrive {
       turbulence: _lerp(a.turbulence, b.turbulence, eased),
       mutation: _lerp(a.mutation, b.mutation, eased),
       warmth: _lerp(a.warmth, b.warmth, eased),
+      gap: _lerp(a.gap, b.gap, eased),
+      gapSpin: _lerp(a.gapSpin, b.gapSpin, eased),
       voice: _lerp(a.voice, b.voice, eased),
       errorTint: b.errorTint,
     );
@@ -179,6 +206,8 @@ class PresenceDrive {
         turbulence: turbulence,
         mutation: mutation,
         warmth: warmth,
+        gap: gap,
+        gapSpin: gapSpin,
         voice: value,
         errorTint: errorTint,
       );

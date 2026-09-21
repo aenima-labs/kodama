@@ -1,6 +1,6 @@
 # Kodama &mdash; WebRTC Data Channel Messages (prototype subset)
 
-> **Last updated:** 2026-08-24
+> **Last updated:** 2026-09-20
 
 Messages are JSON objects over the LiveKit data channel. Full catalog in v1 archive; only what's implemented in the prototype is listed here.
 
@@ -138,8 +138,10 @@ donor's own progress by proactively raising a new topic — and, if the
 donor does speak, knows exactly what's in front of them. While active, the
 backend suppresses idle nudges and injects the item text into
 `ONBOARDING STATE` (see `clientFocusLine` in
-`backend/internal/harness/context_contributions.go`). Sent once when the
-current item changes, and on every screen open/close:
+`backend/internal/harness/context_contributions.go`). Sent when the
+current item changes, on screen open/close, and replayed on LiveKit
+(re)connect / agent join so a form that loaded before the room existed
+(or a reconnect that built a new `VoiceSession`) still has focus:
 
 ```json
 { "type": "questionnaire.focus", "ref": "hexaco-pi-r", "item_id": "42", "text": "I enjoy being around other people." }
@@ -147,6 +149,24 @@ current item changes, and on every screen open/close:
 
 ```json
 { "type": "questionnaire.clear" }
+```
+
+### `media.focus` / `media.clear` (topic: `media`)
+
+Sent by the donor app while the media staging review screen is open, so
+Kodama pauses the current onboarding step (without completing or skipping
+it) and helps gather who / when / where / why the files matter. Idle
+life-story nudges stay suppressed. When `nudge` is true — after the
+background analysis pass finishes, if it found something worth asking
+about — the harness fires one polite synthetic turn. Sent on screen
+open, when analysis arrives, and replayed on LiveKit (re)connect:
+
+```json
+{ "type": "media.focus", "filenames": ["picnic.jpg"], "text": "family picnic", "analysis": "A picnic blanket under pine trees.", "nudge": true }
+```
+
+```json
+{ "type": "media.clear" }
 ```
 
 ---

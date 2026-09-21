@@ -131,11 +131,12 @@ The memorizer is the only **LLM** process that writes `compiled/` (and `raw/tran
 
 | Pass | Status | Job |
 |------|--------|-----|
-| `ingest` | Shipped | Transcript → the matching compiled subject (donation → donor compiled; interaction → `compiled/kodama/` only); rewrite that subject's `synthesis/current.md` |
+| `ingest` | Shipped | Transcript → the matching compiled subject (donation → donor compiled; interaction → `compiled/kodama/` only); rewrite that subject's `synthesis/current.md`; engine refreshes that subject's `index.md` |
 | `ruminate` | Not started | When enough evidence exists, write `compiled/implications/` (inferred, sourced). Presence-scoped; may run after ingest and on a slow periodic scanner |
 | `synthesize` | Not started | Narrative coherence (`life-overview.md`), recency/importance tags |
 | `lint` | Not started (W-004) | Contradictions (revision candidates), orphans → voids, frontmatter (`links` / `revisions` / `status`); `open-questions.md` |
-| `exemplars` / `index` | Not started | Verbatim quotes; index hygiene |
+| `exemplars` | Not started | Verbatim quotes |
+| `index` | Shipped | Deterministic catalog hygiene (`memorome.RefreshCatalog`) after ingest |
 
 Rumination is **not** a backthought. It is presence-scoped, durable, and slow. The conversation-scoped piece is whichever recall kind selects implication pages for *this* turn.
 

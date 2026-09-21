@@ -30,13 +30,15 @@ class _TranscriptScreenState extends ConsumerState<TranscriptScreen> {
 
   void _copyAll(List<TranscriptLine> transcript) {
     final text = transcript
-        .map((l) =>
-            '${_fmt(l.time)}  ${l.role == 'user' ? 'You' : 'Kodama'}: ${l.text}')
+        .map(
+          (l) =>
+              '${_fmt(l.time)}  ${l.role == 'user' ? 'You' : 'Kodama'}: ${l.text}',
+        )
         .join('\n');
     Clipboard.setData(ClipboardData(text: text));
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Transcript copied.')),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('Transcript copied.')));
   }
 
   @override
@@ -76,8 +78,9 @@ class _TranscriptScreenState extends ConsumerState<TranscriptScreen> {
                 return Padding(
                   padding: const EdgeInsets.symmetric(vertical: 4),
                   child: Align(
-                    alignment:
-                        isUser ? Alignment.centerRight : Alignment.centerLeft,
+                    alignment: isUser
+                        ? Alignment.centerRight
+                        : Alignment.centerLeft,
                     child: Container(
                       constraints: BoxConstraints(
                         maxWidth: MediaQuery.of(context).size.width * 0.75,

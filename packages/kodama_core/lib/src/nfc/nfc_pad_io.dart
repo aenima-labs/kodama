@@ -37,19 +37,29 @@ Future<NfcPadWrite> writeHouseUri(String publicId) async {
 
 Future<NfcTag> _poll() {
   final done = Completer<NfcTag>();
-  NfcManager.instance.startSession(
-    onDiscovered: (tag) async {
-      if (!done.isCompleted) done.complete(tag);
-    },
-  ).catchError((Object e, StackTrace st) {
-    if (!done.isCompleted) done.completeError(e, st);
-  });
+  NfcManager.instance
+      .startSession(
+        onDiscovered: (tag) async {
+          if (!done.isCompleted) done.complete(tag);
+        },
+      )
+      .catchError((Object e, StackTrace st) {
+        if (!done.isCompleted) done.completeError(e, st);
+      });
   return done.future.timeout(const Duration(seconds: 30));
 }
 
 String _uidFromTag(NfcTag tag) {
   final data = tag.data;
-  for (final key in ['nfca', 'nfcb', 'nfcf', 'nfcv', 'iso15693', 'mifare', 'miFare']) {
+  for (final key in [
+    'nfca',
+    'nfcb',
+    'nfcf',
+    'nfcv',
+    'iso15693',
+    'mifare',
+    'miFare',
+  ]) {
     final block = data[key];
     if (block is Map && block['identifier'] != null) {
       return _hex(block['identifier']);
@@ -77,7 +87,10 @@ String _publicIdFromNdef(NfcTag tag) {
 
 String _hex(Object raw) {
   if (raw is Uint8List) {
-    return raw.map((b) => b.toRadixString(16).padLeft(2, '0')).join().toUpperCase();
+    return raw
+        .map((b) => b.toRadixString(16).padLeft(2, '0'))
+        .join()
+        .toUpperCase();
   }
   if (raw is List) {
     return raw

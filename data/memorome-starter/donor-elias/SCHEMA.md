@@ -102,6 +102,12 @@ links:
 of the *association*. Flashbulb links (`recalled_with`, `reminds_of`)
 need no shared words or entities.
 
+**Navigation vs associations.** Typed `links:` are the association graph.
+When the body names another compiled page, also write a relative markdown
+hyperlink (`[Aino](../entities/aino-karvonen.md)`). The engine rebuilds
+`compiled/index.md` and `compiled/kodama/index.md` after ingest so every
+page is listed; a missed catalog row cannot hide a page.
+
 ### `revisions:`
 
 Current belief lives in the page body. One compact entry per change — not a
@@ -144,6 +150,7 @@ When a whole page is replaced: old page `status: superseded`, new page
 6. Update `compiled/synthesis/life-overview.md` if the overall narrative shifts,
    and always rewrite `compiled/synthesis/current.md`.
 7. Update `compiled/index.md` and append to `compiled/log.md`.
+   The engine also rebuilds the catalog after this pass.
 
 ### Lint (runs periodically, independent of any single session)
 
@@ -168,7 +175,7 @@ it is talking to and what has been covered.
    Never copy listener-said facts into donor compiled. Never write under
    `compiled/entities/` etc.
 3. Refresh `compiled/kodama/synthesis/current.md` and `compiled/kodama/index.md`;
-   append to `compiled/kodama/log.md`.
+   append to `compiled/kodama/log.md`. The engine rebuilds the kodama index.
 
 ### New session in **donation mode** (Elias tells his stories)
 

@@ -1,22 +1,23 @@
 import 'package:aenima_brand/aenima_brand.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:kodama_core/ui.dart';
 
 /// Cinzel, all-caps page title used by self-portrait, transcript, and
 /// knowledge-base panes — larger and more spaced than body `titleLarge`.
 TextStyle kodamaPageTitleStyle(Color color) => GoogleFonts.cinzel(
-      color: color,
-      fontSize: 28,
-      fontWeight: FontWeight.w600,
-      letterSpacing: 2.4,
-      height: 36 / 28,
-    );
+  color: color,
+  fontSize: 28,
+  fontWeight: FontWeight.w600,
+  letterSpacing: 2.4,
+  height: 36 / 28,
+);
 
 String kodamaPageTitleText(String title) => title.toUpperCase();
 
 /// Extra space below the status bar / Dynamic Island before a page title.
-/// The right-rail handle sits higher than this; titles sit lower so the
-/// island does not crowd them.
+/// The right-rail starts at the safe-area top (still above titles); titles
+/// sit lower so the island does not crowd them.
 const double kodamaPageTitleTopGap = ASpacing.lg;
 
 /// Shared shell for Kodama pages (self-portrait, transcript, debug) —
@@ -48,43 +49,53 @@ class KodamaOnboardingScaffold extends StatelessWidget {
         builder: (context) {
           final colors = context.aColors;
           return Scaffold(
-            backgroundColor: colors.background,
-            body: SafeArea(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(
-                      ASpacing.sm,
-                      kodamaPageTitleTopGap,
-                      ASpacing.lg,
-                      ASpacing.sm,
-                    ),
-                    child: Row(
-                      children: [
-                        if (showCloseButton)
-                          IconButton(
-                            icon: Icon(Icons.close, color: colors.textSecondary),
-                            tooltip: 'Close',
-                            onPressed: () => Navigator.of(context).maybePop(),
-                          )
-                        else
-                          const SizedBox(width: ASpacing.sm),
-                        Expanded(
-                          child: Text(
-                            kodamaPageTitleText(title),
-                            style: kodamaPageTitleStyle(colors.textPrimary),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
+            backgroundColor: Colors.transparent,
+            body: Stack(
+              fit: StackFit.expand,
+              children: [
+                const WashiPaper(),
+                SafeArea(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(
+                          ASpacing.sm,
+                          kodamaPageTitleTopGap,
+                          ASpacing.lg,
+                          ASpacing.sm,
                         ),
-                        ...actions,
-                      ],
-                    ),
+                        child: Row(
+                          children: [
+                            if (showCloseButton)
+                              IconButton(
+                                icon: Icon(
+                                  Icons.close,
+                                  color: colors.textSecondary,
+                                ),
+                                tooltip: 'Close',
+                                onPressed: () =>
+                                    Navigator.of(context).maybePop(),
+                              )
+                            else
+                              const SizedBox(width: ASpacing.sm),
+                            Expanded(
+                              child: Text(
+                                kodamaPageTitleText(title),
+                                style: kodamaPageTitleStyle(colors.textPrimary),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            ...actions,
+                          ],
+                        ),
+                      ),
+                      Expanded(child: body),
+                    ],
                   ),
-                  Expanded(child: body),
-                ],
-              ),
+                ),
+              ],
             ),
           );
         },

@@ -74,13 +74,11 @@ func Memorome(memoromeRoot, slug, displayName string) error {
 		"updated: " + today + "\n" +
 		"---\n\n" +
 		"# " + displayName + " — Memorome Index\n\n" +
-		"*Auto-updated by the memorizer after each session.*\n\n" +
+		"*Auto-updated after each session.*\n\n" +
 		"## Synthesis\n\n" +
-		"| Page | Summary |\n" +
-		"|------|---------|\n" +
-		"| [current](synthesis/current.md) | Short session-start briefing, kept current on every ingest |\n\n" +
+		"[Current briefing](synthesis/current.md) - Short session-start briefing, kept current on every ingest\n\n" +
 		"## Kodama compiled\n\n" +
-		"Kodama's memory of listener conversations lives under [kodama/](kodama/index.md). It is a separate subject — never cite those pages as " + displayName + "'s life.\n"
+		"Kodama's memory of listener conversations lives under [kodama/](kodama/index.md). It is a separate subject - never cite those pages as " + displayName + "'s life.\n"
 	if err := os.WriteFile(filepath.Join(slugDir, "compiled", "index.md"), []byte(index), 0o644); err != nil {
 		return err
 	}
@@ -104,9 +102,7 @@ func Memorome(memoromeRoot, slug, displayName string) error {
 		"# Kodama — compiled memory of conversations about " + displayName + "\n\n" +
 		"*One corpus for all listeners. No per-listener profile. No listener media uploads.*\n\n" +
 		"## Synthesis\n\n" +
-		"| Page | Summary |\n" +
-		"|------|---------|\n" +
-		"| [current](synthesis/current.md) | Short briefing of recent listener conversations |\n\n" +
+		"[Kodama conversation briefing](synthesis/current.md) - Short briefing of recent listener conversations\n\n" +
 		"No other pages yet.\n"
 	if err := os.WriteFile(filepath.Join(slugDir, "compiled", "kodama", "index.md"), []byte(kodamaIndex), 0o644); err != nil {
 		return err

@@ -16,11 +16,11 @@ class NfcResolveResult {
   });
 
   factory NfcResolveResult.fromJson(Map<String, dynamic> j) => NfcResolveResult(
-        presenceId: j['presence_id'] as String? ?? '',
-        presenceSlug: j['presence_slug'] as String? ?? '',
-        displayName: j['display_name'] as String? ?? '',
-        tagId: j['tag_id'] as String? ?? '',
-      );
+    presenceId: j['presence_id'] as String? ?? '',
+    presenceSlug: j['presence_slug'] as String? ?? '',
+    displayName: j['display_name'] as String? ?? '',
+    tagId: j['tag_id'] as String? ?? '',
+  );
 }
 
 class NfcApi {
@@ -44,7 +44,9 @@ class NfcApi {
     if (resp.statusCode != 200) {
       throw Exception('NFC resolve failed: ${resp.statusCode} ${resp.body}');
     }
-    return NfcResolveResult.fromJson(jsonDecode(resp.body) as Map<String, dynamic>);
+    return NfcResolveResult.fromJson(
+      jsonDecode(resp.body) as Map<String, dynamic>,
+    );
   }
 }
 

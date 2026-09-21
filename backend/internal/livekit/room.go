@@ -656,7 +656,7 @@ func NewAgentCallback(audioCh chan<- audio.Utterance, textCh chan<- string, cfg 
 			applyListenControl(as, ctrl)
 			return
 		}
-		if focus, ok := ParseQuestionnaireFocus(udp.Topic, udp.Payload); ok {
+		if focus, ok := ParseClientFocus(udp.Topic, udp.Payload); ok {
 			sendClientFocus(focusCh, focus)
 			return
 		}

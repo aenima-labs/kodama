@@ -31,10 +31,7 @@ BackendEndpoints buildEndpoints({
   required int livekitPort,
 }) {
   if (KodamaConfig.useTls) {
-    return BackendEndpoints(
-      apiUrl: 'https://$host',
-      livekitUrl: 'wss://$host',
-    );
+    return BackendEndpoints(apiUrl: 'https://$host', livekitUrl: 'wss://$host');
   }
   return BackendEndpoints(
     apiUrl: 'http://$host:$apiPort',
@@ -124,7 +121,10 @@ String? pickConnectableHost({
   Iterable<String> addresses = const [],
   String? host,
 }) {
-  final ipv4 = [for (final address in addresses) if (looksLikeIPv4(address)) address];
+  final ipv4 = [
+    for (final address in addresses)
+      if (looksLikeIPv4(address)) address,
+  ];
   for (final address in ipv4) {
     if (isRfc1918IPv4(address)) return address;
   }

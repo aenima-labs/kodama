@@ -33,6 +33,11 @@ abstract final class BrandPalette {
   static const kodamaMoss = Color(0xFF3D4A2F);
   static const kodamaOchre = Color(0xFF8A6F3F);
 
+  /// Lifted moss — complete / covered states on forest-deep. Same hue as
+  /// [kodamaMoss], light enough to read as a leaf rather than the Aenima
+  /// neon [success] green. Design System v2: wood / stone / leaf only.
+  static const kodamaLeaf = Color(0xFF8A936F);
+
   /// Terra — "rare highlight, error states, sacred accents" per the Kodama
   /// Design System v2.
   static const kodamaTerra = Color(0xFF6B1F1F);

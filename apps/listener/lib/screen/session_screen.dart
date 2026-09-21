@@ -232,7 +232,22 @@ class SessionNotifier extends Notifier<SessionState> {
       );
       _log('Session created: ${session.sessionId}');
 
-      _room = Room();
+      // Mute mode is LiveKit engine-wide native state. The audio device
+      // module only exists after WebRTC initializes, so this must run after
+      // LiveKitClient.initialize and before Room.connect. Combined with
+      // stopAudioCaptureOnMute: false below, interrupt/resume only disables
+      // the track instead of tearing down Voice-Processing I/O, and
+      // inputMixer does that without iOS's switch-off/on clicks.
+      await LiveKitClient.initialize();
+      await AudioManager.instance
+          .setMicrophoneMuteMode(MicrophoneMuteMode.inputMixer);
+      _room = Room(
+        roomOptions: const RoomOptions(
+          defaultAudioCaptureOptions: AudioCaptureOptions(
+            stopAudioCaptureOnMute: false,
+          ),
+        ),
+      );
       _roomListener = _room!.createListener();
       _attachRoomListeners(_roomListener!);
 

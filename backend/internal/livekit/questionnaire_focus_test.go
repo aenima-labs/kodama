@@ -20,7 +20,7 @@ func TestParseQuestionnaireFocus(t *testing.T) {
 			"questionnaire",
 			`{"type":"questionnaire.focus","ref":"hexaco-pi-r","item_id":"42","text":"I enjoy being around other people."}`,
 			true,
-			ClientFocus{Active: true, Ref: "hexaco-pi-r", ItemID: "42", Text: "I enjoy being around other people."},
+			ClientFocus{Active: true, Kind: FocusKindQuestionnaire, Ref: "hexaco-pi-r", ItemID: "42", Text: "I enjoy being around other people."},
 		},
 		{"clear", "questionnaire", `{"type":"questionnaire.clear"}`, true, ClientFocus{Active: false}},
 		{"wrong topic", "session", `{"type":"questionnaire.focus"}`, false, ClientFocus{}},
@@ -55,7 +55,7 @@ func TestNewAgentCallback_QuestionnaireFocus(t *testing.T) {
 
 	select {
 	case got := <-focusCh:
-		want := ClientFocus{Active: true, Ref: "hexaco-pi-r", ItemID: "1", Text: "Q1"}
+		want := ClientFocus{Active: true, Kind: FocusKindQuestionnaire, Ref: "hexaco-pi-r", ItemID: "1", Text: "Q1"}
 		if got != want {
 			t.Fatalf("focusCh received %+v, want %+v", got, want)
 		}
@@ -75,5 +75,22 @@ func TestNewAgentCallback_QuestionnaireFocus(t *testing.T) {
 		}
 	default:
 		t.Fatal("expected a value on focusCh after clear")
+	}
+}
+
+func TestParseMediaFocus(t *testing.T) {
+	got, ok := ParseMediaFocus("media", []byte(`{"type":"media.focus","filenames":["picnic.jpg"],"analysis":"a picnic","nudge":true}`))
+	if !ok {
+		t.Fatal("expected ok")
+	}
+	if !got.Active || got.Kind != FocusKindMedia || got.Text != "picnic.jpg" || got.Analysis != "a picnic" || !got.Nudge {
+		t.Fatalf("got %+v", got)
+	}
+	cleared, ok := ParseMediaFocus("media", []byte(`{"type":"media.clear"}`))
+	if !ok || cleared.Active {
+		t.Fatalf("clear = %+v ok=%v", cleared, ok)
+	}
+	if _, ok := ParseMediaFocus("questionnaire", []byte(`{"type":"media.focus"}`)); ok {
+		t.Fatal("wrong topic should not parse")
 	}
 }

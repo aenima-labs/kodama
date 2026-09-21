@@ -9,7 +9,7 @@ import 'presence_mood.dart';
 
 /// Everything a presence style needs to paint one frame.
 ///
-/// The three phase scalars are *integrated* rather than derived from [time],
+/// The phase scalars are *integrated* rather than derived from [time],
 /// which is the whole point of them: a column's position is
 /// `flowPhase * speed`, so when the mood changes the speed the motion keeps
 /// going from where it was instead of teleporting. That lets every style be
@@ -22,6 +22,7 @@ class PresenceFrame {
     required this.flowPhase,
     required this.churnPhase,
     required this.pulsePhase,
+    required this.spinPhase,
     required this.drive,
   });
 
@@ -40,6 +41,10 @@ class PresenceFrame {
   /// Integrated expansion, always advancing: ring births, blot breathing.
   final double pulsePhase;
 
+  /// Integrated ensō-gap rotation. Advances with [PresenceDrive.gapSpin]
+  /// so a mood change in spin rate keeps going from where it was.
+  final double spinPhase;
+
   final PresenceDrive drive;
 }
 
@@ -53,7 +58,7 @@ double presenceHash(int a, [int b = 0, int c = 0]) {
   return (h & 0x7fffffff) / 0x7fffffff;
 }
 
-/// The radius the centered styles (ink blot, bars, rings, whirlwind) draw
+/// The radius the centered styles (ink ensō, ink blot, rings) draw
 /// within. They share a full-bleed canvas with the falling styles, so they
 /// need a focal size of their own rather than filling it.
 double focalRadius(Size size) => math.min(size.shortestSide * 0.34, 150);
@@ -88,13 +93,22 @@ class _PresenceClockState extends State<PresenceClock>
   /// heights. Tuned to leaf-fall rather than the Matrix's streak speed.
   static const _flowRate = 0.42;
 
+  /// Quiet moods (dormant / interrupted / idle) paint at ~30 fps.
+  static const _idleInterval = 1 / 30;
+
+  /// Speaking and other high-energy moods paint at ~45 fps.
+  static const _activeInterval = 1 / 45;
+
   late final Ticker _ticker;
   Duration _lastTick = Duration.zero;
+  Duration _lastPaint = Duration.zero;
+  bool _paintNow = true;
 
   double _time = 0;
   double _flowPhase = 0;
   double _churnPhase = 0;
   double _pulsePhase = 0;
+  double _spinPhase = 0;
   double _voice = 0;
 
   /// 0..1 progress of the cross-fade from [_from] to [_to].
@@ -119,14 +133,14 @@ class _PresenceClockState extends State<PresenceClock>
       _from = _drive;
       _to = PresenceDrive.forMood(widget.mood);
       _fade = 0;
+      _paintNow = true;
     }
   }
 
   void _onTick(Duration elapsed) {
     // Clamped so a dropped frame or a backgrounded app resumes smoothly
     // instead of jumping the whole formation forward.
-    final dt =
-        ((elapsed - _lastTick).inMicroseconds / 1e6).clamp(0.0, 1 / 20);
+    final dt = ((elapsed - _lastTick).inMicroseconds / 1e6).clamp(0.0, 1 / 20);
     _lastTick = elapsed;
     if (dt <= 0) return;
 
@@ -149,8 +163,22 @@ class _PresenceClockState extends State<PresenceClock>
         dt * drive.energy * drive.flow * _flowRate * (0.7 + 0.9 * _voice);
     _churnPhase += dt * drive.mutation * 3.5;
     _pulsePhase += dt * (0.14 + drive.energy * 0.5 + _voice * 0.8);
+    final thinkSeconds = KMotion.thinkRotation.inMilliseconds / 1000;
+    _spinPhase += dt * drive.gapSpin * (2 * math.pi / thinkSeconds);
+    _drive = drive;
 
-    setState(() => _drive = drive);
+    // Integrate every vsync so motion stays smooth in time; only rebuild
+    // the tree at an activity-scaled interval. The strokes are static
+    // shapes, not fast motion — 30–45 fps is indistinguishable, and on a
+    // 120 Hz panel this halves or thirds the brush work.
+    final activity = drive.energy + _voice;
+    final minInterval = activity < 0.45 ? _idleInterval : _activeInterval;
+    final sincePaint = (elapsed - _lastPaint).inMicroseconds / 1e6;
+    if (_paintNow || sincePaint >= minInterval) {
+      _paintNow = false;
+      _lastPaint = elapsed;
+      setState(() {});
+    }
   }
 
   @override
@@ -161,13 +189,14 @@ class _PresenceClockState extends State<PresenceClock>
 
   @override
   Widget build(BuildContext context) => widget.builder(
-        context,
-        PresenceFrame(
-          time: _time,
-          flowPhase: _flowPhase,
-          churnPhase: _churnPhase,
-          pulsePhase: _pulsePhase,
-          drive: _drive,
-        ),
-      );
+    context,
+    PresenceFrame(
+      time: _time,
+      flowPhase: _flowPhase,
+      churnPhase: _churnPhase,
+      pulsePhase: _pulsePhase,
+      spinPhase: _spinPhase,
+      drive: _drive,
+    ),
+  );
 }

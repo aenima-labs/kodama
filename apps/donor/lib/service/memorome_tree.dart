@@ -27,23 +27,40 @@ class MemoromeTreeNode {
   bool get isFile => entry != null;
 
   /// Total number of file leaves under this node (or 1 if this is a file).
-  int get fileCount => isFile
-      ? 1
-      : children.fold(0, (sum, c) => sum + c.fileCount);
+  int get fileCount =>
+      isFile ? 1 : children.fold(0, (sum, c) => sum + c.fileCount);
 }
 
 /// Folds a flat list of [MemoromeFileEntry] into a nested folder/file tree.
 /// Folders sort before files; both sort alphabetically (case-insensitive).
-List<MemoromeTreeNode> buildMemoromeTree(List<MemoromeFileEntry> entries) {
+///
+/// When [skipPrefix] is set (e.g. `compiled` or `raw`), that first path
+/// segment is omitted from the displayed folders so a synthetic section
+/// root does not nest `compiled/compiled/...`.
+List<MemoromeTreeNode> buildMemoromeTree(
+  List<MemoromeFileEntry> entries, {
+  String skipPrefix = '',
+}) {
   final root = _MutableNode('', '');
   for (final e in entries) {
-    final segments = e.path.split('/').where((s) => s.isNotEmpty).toList();
+    var segments = e.path.split('/').where((s) => s.isNotEmpty).toList();
+    if (skipPrefix.isNotEmpty &&
+        segments.isNotEmpty &&
+        segments.first == skipPrefix) {
+      segments = segments.sublist(1);
+    }
     if (segments.isEmpty) continue;
     var current = root;
     for (var i = 0; i < segments.length; i++) {
       final seg = segments[i];
-      final path = segments.sublist(0, i + 1).join('/');
-      current = current.children.putIfAbsent(seg, () => _MutableNode(seg, path));
+      final path = [
+        if (skipPrefix.isNotEmpty) skipPrefix,
+        ...segments.sublist(0, i + 1),
+      ].join('/');
+      current = current.children.putIfAbsent(
+        seg,
+        () => _MutableNode(seg, path),
+      );
       if (i == segments.length - 1) current.entry = e;
     }
   }
@@ -73,17 +90,20 @@ class _MutableNode {
 }
 
 List<MemoromeTreeNode> _sortedChildren(_MutableNode node) {
-  final list = node.children.values
-      .map((c) => MemoromeTreeNode(
-            name: c.name,
-            path: c.path,
-            entry: c.entry,
-            children: _sortedChildren(c),
-          ))
-      .toList()
-    ..sort((a, b) {
-      if (a.isFolder != b.isFolder) return a.isFolder ? -1 : 1;
-      return a.name.toLowerCase().compareTo(b.name.toLowerCase());
-    });
+  final list =
+      node.children.values
+          .map(
+            (c) => MemoromeTreeNode(
+              name: c.name,
+              path: c.path,
+              entry: c.entry,
+              children: _sortedChildren(c),
+            ),
+          )
+          .toList()
+        ..sort((a, b) {
+          if (a.isFolder != b.isFolder) return a.isFolder ? -1 : 1;
+          return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+        });
   return list;
 }

@@ -27,6 +27,7 @@ import (
 	kodamalivekit "github.com/aenimalabs/kodama/internal/livekit"
 	"github.com/aenimalabs/kodama/internal/model"
 	"github.com/aenimalabs/kodama/internal/model/provider"
+	"github.com/aenimalabs/kodama/internal/onboarding"
 	"github.com/aenimalabs/kodama/internal/queue"
 	"github.com/aenimalabs/kodama/internal/telemetry"
 	"github.com/nats-io/nats.go"
@@ -123,7 +124,7 @@ type VoiceSessionDeps struct {
 	NATS *nats.Conn
 }
 
-// ttsPlaybackMargin is added on top of the computed WAV playback duration
+// ttsPlaybackMargin is added on top of the computed playback duration
 // before re-enabling VAD capture, to absorb final-chunk network transit,
 // client-side reassembly, and any residual echo tail.
 const ttsPlaybackMargin = 1200 * time.Millisecond
@@ -149,7 +150,11 @@ type VoiceSession struct {
 	listenerID string
 	role       string // "donor" or "listener"
 	// textMode disables speak-first, idle nudge, and TTS for eval / text ingress.
-	textMode   bool
+	textMode bool
+	// quiet skips speak-first on in-app drop reconnects so Kodama does not
+	// re-greet while the donor is still filling the self-portrait form.
+	// Unlock and resume-after-dead-room stay false.
+	quiet      bool
 	guardrails guardrails.State
 	turnMu     sync.Mutex
 
@@ -187,6 +192,10 @@ type VoiceSession struct {
 	// from within Run's select loop, so — like onboardingSpokenNodeID — it
 	// needs no lock.
 	clientFocus kodamalivekit.ClientFocus
+
+	// mediaNudged is true after one polite upload-helper synthetic turn for
+	// the current media.focus overlay. Reset when focus clears.
+	mediaNudged bool
 
 	// paused is set while the client has sent session.pause (phone call /
 	// background). Run drops audio frames, skips idle nudges, and does not
@@ -314,6 +323,54 @@ func (vs *VoiceSession) sessionContext() tools.SessionContext {
 // SetTextMode enables text-only session behaviour (no speak-first / idle nudge / TTS).
 func (vs *VoiceSession) SetTextMode(on bool) { vs.textMode = on }
 
+// SetQuiet skips the opening greeting. Used for in-app drop reconnects.
+func (vs *VoiceSession) SetQuiet(on bool) { vs.quiet = on }
+
+// shouldSpeakFirst reports whether this session should synthesise an opening
+// greeting before any user audio. Text-mode eval and quiet reconnects skip it.
+// An L1 instrument form also skips it: after the explanation of how the
+// sitting works, Kodama stays quiet and does not offer help.
+func (vs *VoiceSession) shouldSpeakFirst(ctx context.Context) bool {
+	if vs == nil || vs.textMode || vs.quiet {
+		return false
+	}
+	if vs.onboardingInstrumentForm(ctx) {
+		return false
+	}
+	return true
+}
+
+// shouldIdleNudge reports whether a donor idle prompt is allowed right now.
+// Skipped in text mode, while paused, for listeners, while the self-portrait
+// form is focused, and for the whole questionnaire section — including the
+// say-nodes around an instrument — so a pause never becomes another offer of help.
+func (vs *VoiceSession) shouldIdleNudge(ctx context.Context) bool {
+	if vs == nil || vs.textMode || vs.role != "donor" || vs.IsPaused() {
+		return false
+	}
+	if vs.clientFocus.Active {
+		return false
+	}
+	if vs.questionnaireSilence(ctx) {
+		return false
+	}
+	return true
+}
+
+// shouldHoldQuestionnaireSilence reports whether donor audio should be
+// ignored unless it is clearly addressed to Kodama. True while the
+// self-portrait form is on screen, and while an L1 instrument is the
+// frontier even if the focus packet has not arrived yet.
+func (vs *VoiceSession) shouldHoldQuestionnaireSilence(ctx context.Context) bool {
+	if vs == nil || vs.role != "donor" {
+		return false
+	}
+	if vs.clientFocus.Active && vs.clientFocus.Kind != kodamalivekit.FocusKindMedia {
+		return true
+	}
+	return vs.onboardingInstrumentForm(ctx)
+}
+
 // SetPaused freezes (true) or thaws (false) the Run loop: mute VAD, drop
 // incoming audio, skip idle nudges. Safe to call from LiveKit callbacks.
 func (vs *VoiceSession) SetPaused(pause bool) {
@@ -353,11 +410,13 @@ func (vs *VoiceSession) IsPaused() bool {
 // uses a synthetic "hello" prompt, prefixed with a deterministic session
 // brief (see BuildSessionBrief), so the LLM picks up the system instruction
 // and produces a continuity-aware greeting instead of starting cold.
+// Quiet starts (in-app drop reconnect) skip the greeting.
 //
 // Idle-nudge: if the VAD has not emitted any audio for idleNudgeInterval,
 // the agent gently prompts the user once (per nudge period, up to maxNudges).
 // The nudge is a lightweight LLM call that produces a brief conversational
-// prompt. It does NOT apply on the listener side (only donor interviews).
+// prompt. It does NOT apply on the listener side, while the self-portrait
+// form is focused, or anywhere in the questionnaire section.
 func (vs *VoiceSession) Run(ctx context.Context) error {
 	ctx, sessionSpan := telemetry.Tracer().Start(ctx, "kodama.session", trace.WithAttributes(
 		attribute.String("session.id", vs.sessionID),
@@ -406,11 +465,15 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 		"chars", len(wm), "onboarding_injected", strings.Contains(wm, "ONBOARDING STATE"))
 
 	// Text-mode (eval) sessions skip speak-first / idle nudge so the grader
-	// drives the conversation exclusively via user.text packets.
-	if !vs.textMode {
+	// drives the conversation exclusively via user.text packets. Quiet
+	// starts (in-app drop reconnect) skip the greeting so Kodama does not
+	// re-introduce itself mid-form.
+	if vs.shouldSpeakFirst(ctx) {
 		if err := vs.speakFirst(ctx, prov); err != nil {
 			slog.Warn("speak-first failed, continuing silently", "err", err)
 		}
+	} else if vs.quiet {
+		slog.Info("speak-first skipped (quiet start)", "session", vs.sessionID)
 	}
 	vs.publishSessionReady()
 
@@ -455,10 +518,11 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 				}
 			} else if !vs.textMode {
 				idleTimer.Reset(idleNudgeInterval)
-				nudgeCount = 0
+				if vs.shouldIdleNudge(ctx) {
+					nudgeCount = 0
+				}
 				vs.publishAgentState("listening")
 			} else {
-				nudgeCount = 0
 				vs.publishAgentState("listening")
 			}
 
@@ -486,7 +550,18 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 			}
 			vs.clientFocus = focus
 			slog.Info("client focus updated", "session", vs.sessionID,
-				"active", focus.Active, "ref", focus.Ref, "item_id", focus.ItemID)
+				"active", focus.Active, "kind", focus.Kind, "ref", focus.Ref, "item_id", focus.ItemID)
+			if !focus.Active {
+				vs.mediaNudged = false
+				continue
+			}
+			if focus.Kind == kodamalivekit.FocusKindMedia && focus.Nudge && !vs.mediaNudged {
+				vs.mediaNudged = true
+				if err := vs.sendMediaNudge(ctx, prov); err != nil {
+					slog.Warn("media nudge failed", "err", err)
+					vs.mediaNudged = false
+				}
+			}
 
 		case <-vs.deps.BargeInCh:
 			slog.Info("barge-in detected during trailing TTS playback — stopping", "session", vs.sessionID)
@@ -510,16 +585,7 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 				idleTimer.Reset(idleNudgeInterval)
 				continue
 			}
-			if vs.clientFocus.Active {
-				// The donor is actively filling out the self-portrait form
-				// on screen — let them work through it in silence rather
-				// than interrupting with an unrelated proactive prompt
-				// (see clientFocusLine in context_contributions.go for the
-				// context injected instead, in case they do speak).
-				idleTimer.Reset(idleNudgeInterval)
-				continue
-			}
-			if vs.role == "donor" && nudgeCount < maxNudges {
+			if vs.shouldIdleNudge(ctx) && nudgeCount < maxNudges {
 				nudgeCount++
 				slog.Info("idle nudge", "session", vs.sessionID, "nudge", nudgeCount)
 				if err := vs.sendIdleNudge(ctx, prov); err != nil {
@@ -581,15 +647,17 @@ func (vs *VoiceSession) assembleWorkingMemory(ctx context.Context, turnText stri
 		}
 	}
 	return buildWorkingMemory(ctx, vs.sessionContext(), promptctx.Request{
-		Role:              vs.role,
-		TurnText:          turnText,
-		ConversationID:    vs.sessionID,
-		PresenceID:        vs.presenceID,
-		ListenerID:        vs.listenerID,
-		DonorName:         vs.donorName,
-		DeliveredNodeID:   vs.onboardingSpokenNodeID,
-		ClientFocusActive: vs.clientFocus.Active,
-		ClientFocusText:   vs.clientFocus.Text,
+		Role:                vs.role,
+		TurnText:            turnText,
+		ConversationID:      vs.sessionID,
+		PresenceID:          vs.presenceID,
+		ListenerID:          vs.listenerID,
+		DonorName:           vs.donorName,
+		DeliveredNodeID:     vs.onboardingSpokenNodeID,
+		ClientFocusActive:   vs.clientFocus.Active,
+		ClientFocusKind:     vs.clientFocus.Kind,
+		ClientFocusText:     vs.clientFocus.Text,
+		ClientFocusAnalysis: vs.clientFocus.Analysis,
 	})
 }
 
@@ -599,16 +667,14 @@ func (vs *VoiceSession) assembleWorkingMemory(ctx context.Context, turnText stri
 // greeting itself is in history; the briefing is rebuilt each later turn.
 func (vs *VoiceSession) speakFirst(ctx context.Context, prov *provenance.State) error {
 	wm, _ := vs.assembleWorkingMemory(ctx, "")
-	var opening string
-	if vs.onboardingInstrumentForm(ctx) {
-		// L1 questionnaires live on the native form. Opening by reading the
-		// next HEXACO item raced the hub auto-open and turned 247 Likert
-		// items into a voice quiz.
-		opening = "Using the working memory above (never read it aloud or mention it), greet the person warmly and briefly — one or two sentences. " +
-			"They have a form on screen for the self-portrait questions; do not read those items aloud. If they speak, be a companion. " +
-			"If the briefing shows you have spoken with this person before, weave that in naturally rather than starting cold. " +
-			"Do not wait; just begin."
-	} else if strings.Contains(wm, "ONBOARDING STATE") {
+	return vs.runSyntheticTurn(ctx, prov, "session_start", vs.sessionID, vs.speakFirstPrompt(wm), wm)
+}
+
+// speakFirstPrompt is the synthetic user turn that drives the opening
+// greeting. L1 instrument forms never reach this: shouldSpeakFirst skips
+// them so Kodama does not offer help over the slider.
+func (vs *VoiceSession) speakFirstPrompt(wm string) string {
+	if strings.Contains(wm, "ONBOARDING STATE") {
 		// An onboarding step is active for this donor — the opening turn
 		// *is* that step (e.g. the AI-disclosure greeting in
 		// introduction.yaml's `greet` node), not a separate generic hello
@@ -616,36 +682,62 @@ func (vs *VoiceSession) speakFirst(ctx context.Context, prov *provenance.State) 
 		// competed with the onboarding block for what the model opens
 		// with, and "greet warmly and briefly" reliably won — producing a
 		// pleasant but content-free greeting that never advanced onboarding.
-		opening = "Using the working memory above (never read it aloud or mention it), open the conversation by pursuing the current onboarding step's goal — that step's opening IS your greeting, not something to do after a separate hello. " +
+		return "Using the working memory above (never read it aloud or mention it), open the conversation by pursuing the current onboarding step's goal — that step's opening IS your greeting, not something to do after a separate hello. " +
 			"If the briefing shows you have spoken with this person before, weave that in naturally rather than starting cold. " +
 			"Do not wait; just begin."
-	} else {
-		opening = "Using the working memory above (never read it aloud or mention it), greet the person warmly and briefly — one or two sentences. " +
-			"If the briefing shows you have spoken before, acknowledge that naturally instead of starting cold. " +
-			"Do not wait; just begin."
 	}
-	return vs.runSyntheticTurn(ctx, prov, "session_start", vs.sessionID, opening, wm)
+	return "Using the working memory above (never read it aloud or mention it), greet the person warmly and briefly — one or two sentences. " +
+		"If the briefing shows you have spoken before, acknowledge that naturally instead of starting cold. " +
+		"Do not wait; just begin."
 }
 
 func (vs *VoiceSession) onboardingInstrumentForm(ctx context.Context) bool {
-	if vs.role != "donor" {
-		return false
-	}
-	sc := vs.sessionContext()
-	if sc.Onboarding == nil {
-		return false
-	}
-	fr, _, ok, err := sc.Onboarding.Frontier(ctx, vs.presenceID)
-	if err != nil || !ok {
+	fr, ok := vs.onboardingFrontier(ctx)
+	if !ok {
 		return false
 	}
 	return fr.Top.Type == "form" && fr.Top.Bank == "instrument"
+}
+
+// questionnaireSilence is true for the whole L1 questionnaire section, so
+// idle prompts do not fire on the say-nodes around an instrument either.
+func (vs *VoiceSession) questionnaireSilence(ctx context.Context) bool {
+	fr, ok := vs.onboardingFrontier(ctx)
+	if !ok {
+		return false
+	}
+	if fr.Section == "questionnaire" {
+		return true
+	}
+	return fr.Top.Type == "form" && fr.Top.Bank == "instrument"
+}
+
+func (vs *VoiceSession) onboardingFrontier(ctx context.Context) (onboarding.Frontier, bool) {
+	if vs == nil || vs.role != "donor" {
+		return onboarding.Frontier{}, false
+	}
+	sc := vs.sessionContext()
+	if sc.Onboarding == nil {
+		return onboarding.Frontier{}, false
+	}
+	fr, _, ok, err := sc.Onboarding.Frontier(ctx, vs.presenceID)
+	if err != nil || !ok {
+		return onboarding.Frontier{}, false
+	}
+	return fr, true
 }
 
 // sendIdleNudge sends a gentle conversational prompt after a period of silence.
 func (vs *VoiceSession) sendIdleNudge(ctx context.Context, prov *provenance.State) error {
 	wm, _ := vs.assembleWorkingMemory(ctx, "")
 	return vs.runSyntheticTurn(ctx, prov, "idle_nudge", vs.sessionID+"-idle_nudge", "The conversation has been quiet for a moment. Offer a gentle, open-ended prompt to keep the conversation going — one sentence only. Do not be pushy.", wm)
+}
+
+func (vs *VoiceSession) sendMediaNudge(ctx context.Context, prov *provenance.State) error {
+	wm, _ := vs.assembleWorkingMemory(ctx, "")
+	return vs.runSyntheticTurn(ctx, prov, "media_nudge", vs.sessionID+"-media_nudge",
+		"The donor is reviewing photos or videos they have not ingested yet. Using the working memory above (never read it aloud or mention staging or the memorome), offer one short, polite question that helps them say who, when, where, or why this material matters. If the draft understanding is empty or the files are unreadable, invite them to tell you about the files in their own words. One or two sentences. Do not continue onboarding.",
+		wm)
 }
 
 // runSyntheticTurn runs a turn with a synthetic user message (no real audio).
@@ -753,14 +845,15 @@ func (vs *VoiceSession) runSyntheticTurn(ctx context.Context, prov *provenance.S
 // STT → (addressing gate) → (end-of-turn gate) → agent → TTS.
 // It always publishes "listening" on exit, even on error, so the client never stays stuck.
 //
-// Addressed-vs-ambient detection (listener role only):
+// Addressed-vs-ambient detection:
 // After transcription, a fast LLM classifier decides whether the utterance is:
 //   - "respond": the user is directly addressing Kodama or asking a question.
 //   - "silent": ambient conversation or unrelated speech; Kodama stays quiet.
 //
 // The gate uses a very short system prompt and a single-word expected response to
-// keep latency under ~200 ms. If the gate is ambiguous, we default to responding.
-// On the donor side this gate is skipped (every utterance is addressed to the interviewer).
+// keep latency under ~200 ms. Listeners default to responding when the
+// classifier is ambiguous. During the self-portrait form the donor gate
+// defaults to silence, so thinking aloud does not draw an offer of help.
 //
 // End-of-turn detection (both roles):
 // The VAD flushes a speech chunk to audioCh whenever the user pauses for
@@ -802,9 +895,21 @@ func (vs *VoiceSession) processTurn(ctx context.Context, utt audio.Utterance, pr
 	// immediately misfire as "superseded".
 	vs.drainSpeechStart()
 
-	// 1b. Addressed-vs-ambient gate (listener role only).
-	// The donor is always addressed to the interviewer — skip the gate.
-	if vs.role != "donor" {
+	// 1b. Addressed-vs-ambient gate.
+	// Listeners ignore room chatter. Donors are normally always addressed,
+	// except while a self-portrait form is in front of them: thinking aloud
+	// or reacting to an item must not make Kodama offer help.
+	if vs.role == "donor" && vs.shouldHoldQuestionnaireSilence(ctx) {
+		vs.publishAgentState("deciding")
+		addrCtx, checkSuperseded := vs.withSpeechCancel(ctx)
+		wantsReply := vs.questionnaireSpeechWantsReply(addrCtx, text)
+		if checkSuperseded() || !wantsReply {
+			slog.Info("questionnaire aside — staying silent",
+				"session", vs.sessionID, "text", text[:min(len(text), 60)])
+			vs.publishAgentState("heard_but_silent")
+			return nil
+		}
+	} else if vs.role != "donor" {
 		vs.publishAgentState("deciding")
 		addrCtx, checkSuperseded := vs.withSpeechCancel(ctx)
 		addressed := vs.isAddressed(addrCtx, text)
@@ -1241,7 +1346,7 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 // unmute if AudioMuteFor isn't wired (e.g. VAD disabled).
 func (vs *VoiceSession) unmuteAfterPlayback(audioOut []byte) {
 	if vs.deps.AudioMuteFor != nil {
-		vs.deps.AudioMuteFor(audio.WavDuration(audioOut) + ttsPlaybackMargin)
+		vs.deps.AudioMuteFor(audio.PlaybackDuration(audioOut) + ttsPlaybackMargin)
 		return
 	}
 	if vs.deps.AudioMute != nil {
@@ -1440,6 +1545,53 @@ func (vs *VoiceSession) drainSpeechStart() {
 // The classifier prompt is intentionally terse to minimise latency. It expects
 // a one-word reply: "respond" or "silent". Any other reply defaults to "respond"
 // so we err on the side of engaging rather than staying silent.
+// questionnaireSpeechWantsReply decides whether speech during the
+// self-portrait form needs an answer. The default is silence: a blank,
+// failed, or unsure classification does not produce a spoken turn.
+func (vs *VoiceSession) questionnaireSpeechWantsReply(ctx context.Context, text string) bool {
+	const classifierPrompt = `The donor is filling in a self-portrait questionnaire on screen. You stay quiet and do not offer help. Decide whether their speech needs a spoken answer.
+
+Reply with exactly one word: "respond" only if they are clearly speaking to you — a direct question, a request, or an explicit instruction to record an answer. Reply "silent" if they are thinking aloud, reading an item, reacting to a choice, muttering, or not asking you for anything. If you are unsure, reply "silent".
+
+Transcription: `
+
+	if vs.friendRunner() == nil {
+		return false
+	}
+	sc := vs.sessionContext()
+	classifyCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	agentCtx := tools.WithSessionContext(classifyCtx, sc)
+	defer cancel()
+
+	input := classifierPrompt + `"` + text + `"`
+	userContent := genai.NewContentFromText(input, genai.RoleUser)
+
+	var replyBuf bytes.Buffer
+	for event, err := range vs.friendRunner().Run(agentCtx,
+		"classifier", vs.sessionID+"-form-silence",
+		userContent, adkagent.RunConfig{},
+	) {
+		if err != nil || event == nil || event.Content == nil {
+			continue
+		}
+		for _, part := range event.Content.Parts {
+			if part != nil && part.Text != "" {
+				replyBuf.WriteString(part.Text)
+			}
+		}
+	}
+	reply := strings.ToLower(strings.TrimSpace(replyBuf.String()))
+	slog.Debug("questionnaire silence classifier", "session", vs.sessionID, "result", reply)
+	return questionnaireClassifierWantsReply(reply)
+}
+
+// questionnaireClassifierWantsReply is true only for an explicit "respond".
+// Anything else, including an empty classifier reply, stays silent.
+func questionnaireClassifierWantsReply(classifierReply string) bool {
+	reply := strings.ToLower(strings.TrimSpace(classifierReply))
+	return strings.HasPrefix(reply, "respond")
+}
+
 func (vs *VoiceSession) isAddressed(ctx context.Context, text string) bool {
 	const classifierPrompt = `You are an AI assistant embedded in a room. Your job is to decide whether the following speech is addressed to you (the AI) and requires a response, or is ambient conversation between other people that you should ignore.
 

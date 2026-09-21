@@ -132,6 +132,17 @@ Kinds (use these; do not invent near-synonyms):
 one ("whenever I hear…", "that reminds me of", a smell, a place, a song).
 `sources` on a link is the provenance of the *association*, not only of the pages.
 
+**Navigation vs associations.** Typed `links:` are the association graph
+(kind, cues, importance). They are not markdown wikilinks. When the page
+*body* names another compiled page, also write a relative markdown
+hyperlink so a human (and the donor reader) can hop:
+`[Aino](../entities/aino-karvonen.md)`. That is navigation, distinct from
+`links:`.
+
+The engine rebuilds `compiled/index.md` (and `compiled/kodama/index.md`)
+after every ingest so every compiled page is listed. Still mention new
+pages in the index if you create them — a missed row cannot hide a page.
+
 ### `revisions:`
 
 Current belief lives in the page body. History is one compact entry per
@@ -184,6 +195,8 @@ may still read superseded pages and must date them.
 5. Update `compiled/synthesis/life-overview.md` if the overall narrative shifted,
    and always refresh `compiled/synthesis/current.md` (rewrite it, don't append).
 6. Update `compiled/index.md` to reflect any page you created (including voids).
+   The engine also rebuilds the catalog after this pass, so a missed row
+   cannot hide a page.
 7. Append one line to `compiled/log.md`.
 
 ### Lint (runs periodically, independent of any single session)
@@ -242,7 +255,8 @@ updated: YYYY-MM-DD
    (do not invent an answer). Do not file that void on the donor subject until
    product decides (OD-015).
 4. Refresh `compiled/kodama/synthesis/current.md` and `compiled/kodama/index.md`;
-   append to `compiled/kodama/log.md`.
+   append to `compiled/kodama/log.md`. The engine rebuilds the kodama index
+   after this pass.
 
 ### New session in **donation mode** ({{DONOR_NAME}} tells their own stories)
 

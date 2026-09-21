@@ -219,10 +219,7 @@ void main() {
 
     test('falls back to CGNAT when that is the only IPv4', () {
       expect(
-        pickConnectableHost(
-          addresses: ['100.71.103.4'],
-          host: 'macbook.local',
-        ),
+        pickConnectableHost(addresses: ['100.71.103.4'], host: 'macbook.local'),
         '100.71.103.4',
       );
     });

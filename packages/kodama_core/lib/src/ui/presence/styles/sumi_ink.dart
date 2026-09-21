@@ -70,7 +70,8 @@ class SumiInkPainter extends CustomPainter {
       final angle = i / _samples * math.pi * 2;
       var deform = 0.0;
       for (var k = 2; k <= 5; k++) {
-        deform += wobble /
+        deform +=
+            wobble /
             (k - 1) *
             math.sin(
               k * angle + frame.churnPhase * (0.3 + k * 0.16) + seed + k * 1.7,

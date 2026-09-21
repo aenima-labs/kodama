@@ -45,5 +45,6 @@ class SessionTokenNotifier extends Notifier<String?> {
   }
 }
 
-final sessionTokenProvider =
-    NotifierProvider<SessionTokenNotifier, String?>(SessionTokenNotifier.new);
+final sessionTokenProvider = NotifierProvider<SessionTokenNotifier, String?>(
+  SessionTokenNotifier.new,
+);

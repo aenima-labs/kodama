@@ -183,10 +183,7 @@ class LastPresence {
   /// Name shown on the lock screen: display name if we have one, else slug.
   String get visibleName => displayName.isNotEmpty ? displayName : slug;
 
-  Map<String, dynamic> toJson() => {
-        'slug': slug,
-        'displayName': displayName,
-      };
+  Map<String, dynamic> toJson() => {'slug': slug, 'displayName': displayName};
 
   /// Accepts the current `{slug, displayName}` object or the legacy bare
   /// slug string from installs that predate this field.
@@ -240,10 +237,7 @@ class BackendProfileStore {
   Future<BackendProfile> selected() async {
     final id = await selectedId();
     final all = await list();
-    return all.firstWhere(
-      (p) => p.id == id,
-      orElse: () => all.first,
-    );
+    return all.firstWhere((p) => p.id == id, orElse: () => all.first);
   }
 
   Future<void> setSelectedId(String id) async {

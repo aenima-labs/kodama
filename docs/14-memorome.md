@@ -67,7 +67,7 @@ Pages stay the unit of storage. Retrieval is a **hybrid** over one compiled **su
 
 | Instrument | What it is | Status |
 |----------|------------|--------|
-| Catalogue traversal | `compiled/index.md`; `memorome_list` by path prefix | **Shipped** |
+| Catalogue traversal | `compiled/index.md` (clickable in the donor reader; engine-refreshed after ingest so every compiled page is listed) | **Shipped** |
 | Lexical (FTS5 / BM25) | `memorome_pages_fts`; one RRF leg | **Shipped** |
 | Semantic (dense) | Whole-page embedding BLOB; cosine; other RRF leg | **Shipped** (OD-004 model mixing) |
 | Metadata filtering | tags, `status`, folder, dates, `importance` | **Roadmap** (today: `presence_id` + compiled-subject prefix) |
@@ -87,6 +87,8 @@ Superseded pages are **excluded from default recall** and included when the ques
 ### Pages stay the unit
 
 A **link** is typed data in page frontmatter, not a second store and not a markdown wikilink. `refs:` is deprecated (consistency hint only); `links:` is the association record. The indexer will parse `links:` into `memorome_links` (rebuildable, same as FTS/embeddings). Until that lands, the memorizer still *writes* them so a future parse has something to read.
+
+The donor reader splits that frontmatter out of the markdown body and renders it as page chrome (tags, status, tappable `links:`). Relative markdown hyperlinks in the body are a separate **navigation** layer; they are how a person walks the catalog, not how recall is stored. `compiled/index.md` is rebuilt after ingest (`memorome.RefreshCatalog`) so a missed LLM catalog row cannot hide a page.
 
 ### Link kinds (controlled core — OD-012)
 

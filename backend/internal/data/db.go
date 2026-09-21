@@ -109,7 +109,13 @@ func migrateAddColumns(db *sql.DB) error {
 	if err := addColumnIfMissing(db, "sessions", "ended_at", "INTEGER"); err != nil {
 		return err
 	}
-	return addColumnIfMissing(db, "sessions", "ready_at", "INTEGER")
+	if err := addColumnIfMissing(db, "sessions", "ready_at", "INTEGER"); err != nil {
+		return err
+	}
+	if err := addColumnIfMissing(db, "media", "original_filename", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	return addColumnIfMissing(db, "media", "description", "TEXT NOT NULL DEFAULT ''")
 }
 
 func tableExists(db *sql.DB, name string) (bool, error) {

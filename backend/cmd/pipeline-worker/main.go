@@ -15,6 +15,7 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
+	"github.com/aenimalabs/kodama/internal/app/pipeline"
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/internal/harness"
@@ -120,6 +121,10 @@ func run(ctx context.Context) error {
 	g.Go(func() error {
 		return runMemorizerConsumer(ctx, js, cfg, memoromeRoot,
 			convRepo, memoromeRepo, memoromeLogRepo, presenceRepo, embedder)
+	})
+
+	g.Go(func() error {
+		return pipeline.RunMediaAnalyzeConsumer(ctx, js, cfg, db, memoromeRoot)
 	})
 
 	slog.Info("pipeline worker ready")
@@ -307,8 +312,8 @@ func memorizerIngest(
 	presenceID := turns[0].PresenceID
 
 	// Determine donor slug from presence UUID
-	var slug string
-	_ = presenceRepo.DB().QueryRow(ctx, `SELECT COALESCE(slug,'') FROM presences WHERE id = ?`, presenceID).Scan(&slug)
+	var slug, displayName string
+	_ = presenceRepo.DB().QueryRow(ctx, `SELECT COALESCE(slug,''), COALESCE(display_name,'') FROM presences WHERE id = ?`, presenceID).Scan(&slug, &displayName)
 	if slug == "" {
 		slog.Warn("memorizer: no slug for presence, skipping", "presence_id", presenceID)
 		return nil
@@ -382,6 +387,10 @@ func memorizerIngest(
 		if runErr != nil {
 			slog.Warn("memorizer: runner event error", "err", runErr)
 		}
+	}
+
+	if cerr := memorome.RefreshCatalog(donorMemoromeRoot, memorome.SubjectForMode(mode), displayName); cerr != nil {
+		slog.Warn("memorizer: catalog refresh failed", "session_id", sessionID, "slug", slug, "err", cerr)
 	}
 
 	slog.Info("memorizer: session maintenance complete", "session_id", sessionID, "slug", slug)

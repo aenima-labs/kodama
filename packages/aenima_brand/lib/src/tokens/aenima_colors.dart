@@ -173,7 +173,7 @@ class AenimaColors extends ThemeExtension<AenimaColors> {
         separator: KodamaColors.mark.withValues(alpha: 0.14),
         overlay: KodamaColors.background.withValues(alpha: 0.65),
         error: KodamaColors.error,
-        success: BrandPalette.success,
+        success: KodamaColors.success,
         warning: BrandPalette.warning,
         elevation2: KodamaColors.mark.withValues(alpha: 0.06),
         elevation4: KodamaColors.mark.withValues(alpha: 0.12),

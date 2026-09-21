@@ -87,6 +87,10 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, _ *nats.Conn, js 
 			convRepo, memoromeRepo, memoromeLogRepo, presenceRepo, embedder, js)
 	})
 
+	g.Go(func() error {
+		return RunMediaAnalyzeConsumer(ctx, js, cfg, db, memoromeRoot)
+	})
+
 	// Backfill: pages/turns whose embedding BLOB is still NULL (failed
 	// jobs, pre-cloud-embedder writes). Publishes the same embed subjects
 	// the live writers use; not a full historical re-embed.
@@ -591,6 +595,10 @@ func memorizerIngest(
 	}
 	if runFailed != nil {
 		return fmt.Errorf("memorizer runner: %w", runFailed)
+	}
+
+	if cerr := memorome.RefreshCatalog(donorMemoromeRoot, memorome.SubjectForMode(mode), displayName); cerr != nil {
+		slog.Warn("memorizer: catalog refresh failed", "session_id", sessionID, "slug", slug, "err", cerr)
 	}
 
 	slog.Info("memorizer: session maintenance complete", "session_id", sessionID, "slug", slug)

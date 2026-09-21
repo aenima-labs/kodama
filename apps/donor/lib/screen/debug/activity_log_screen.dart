@@ -28,12 +28,13 @@ class _ActivityLogScreenState extends ConsumerState<ActivityLogScreen> {
       '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}:${t.second.toString().padLeft(2, '0')}';
 
   void _copyAll(List<LogLine> activityLog) {
-    final text =
-        activityLog.map((l) => '${_fmt(l.time)}  ${l.message}').join('\n');
+    final text = activityLog
+        .map((l) => '${_fmt(l.time)}  ${l.message}')
+        .join('\n');
     Clipboard.setData(ClipboardData(text: text));
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Activity log copied.')),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('Activity log copied.')));
   }
 
   @override
@@ -63,8 +64,9 @@ class _ActivityLogScreenState extends ConsumerState<ActivityLogScreen> {
               padding: const EdgeInsets.all(12),
               itemCount: lines.length,
               itemBuilder: (_, i) {
-                final line =
-                    _autoscroll ? lines[lines.length - 1 - i] : lines[i];
+                final line = _autoscroll
+                    ? lines[lines.length - 1 - i]
+                    : lines[i];
                 return Padding(
                   padding: const EdgeInsets.symmetric(vertical: 2),
                   child: Text(

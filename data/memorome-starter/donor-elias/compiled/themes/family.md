@@ -12,5 +12,5 @@ but it surfaces in everything he recalls with warmth: the dance where he met Ain
 the summers at the cottage, the lessons his father taught him.
 
 Key family members mentioned:
-- **Aino Karvonen** — wife, met 1972 in Tampere
+- **[Aino Karvonen](../entities/aino-karvonen.md)** — wife, met 1972 in Tampere
 - **Elias's father** — instilled the value of honesty

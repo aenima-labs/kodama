@@ -59,9 +59,7 @@ class _PairBrowserScanScreenState extends State<PairBrowserScanScreen> {
       showCloseButton: widget.showCloseButton,
       body: Column(
         children: [
-          Expanded(
-            child: MobileScanner(onDetect: _onDetect),
-          ),
+          Expanded(child: MobileScanner(onDetect: _onDetect)),
           Padding(
             padding: const EdgeInsets.all(16),
             child: Text(

@@ -5,7 +5,10 @@ void main() {
   group('shouldIgnoreDataMessage', () {
     test('ignores kodama.session topic regardless of type', () {
       expect(
-        shouldIgnoreDataMessage(topic: 'kodama.session', type: 'turn.completed'),
+        shouldIgnoreDataMessage(
+          topic: 'kodama.session',
+          type: 'turn.completed',
+        ),
         isTrue,
       );
       expect(

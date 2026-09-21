@@ -7,7 +7,7 @@ import '../../service/onboarding_labels.dart';
 import '../../service/onboarding_screen_tracker.dart';
 import '../../service/onboarding_service.dart';
 import '../../ui/kodama_onboarding_scaffold.dart';
-import '../donor_screen.dart' show donorProvider;
+import '../donor_screen.dart' show DonorNotifier, donorProvider;
 
 /// A scrollable self-portrait transcript: every item already answered in
 /// this session scrolls above as a compact Q&A row (tap one to edit it —
@@ -45,10 +45,12 @@ class QuestionnaireFormScreen extends ConsumerStatefulWidget {
   });
 
   @override
-  ConsumerState<QuestionnaireFormScreen> createState() => _QuestionnaireFormScreenState();
+  ConsumerState<QuestionnaireFormScreen> createState() =>
+      _QuestionnaireFormScreenState();
 }
 
-class _QuestionnaireFormScreenState extends ConsumerState<QuestionnaireFormScreen> {
+class _QuestionnaireFormScreenState
+    extends ConsumerState<QuestionnaireFormScreen> {
   OnboardingForm? _form;
   int _index = 0;
   int? _editingIndex;
@@ -59,15 +61,17 @@ class _QuestionnaireFormScreenState extends ConsumerState<QuestionnaireFormScree
   final _editText = TextEditingController();
   final _scrollController = ScrollController();
 
-  // Both captured up front rather than looked up again in dispose():
-  // `ref.read` asserts the widget is still mounted, which it no longer is
-  // by the time dispose() runs.
-  late final _openCount = ref.read(onboardingScreenOpenCountProvider.notifier);
-  late final _voiceNotifier = ref.read(donorProvider.notifier);
+  // Captured in initState, not via `late final x = ref.read(...)`.
+  // Dart lazy-inits those on first access, so a swipe-away before the
+  // form loads would run `ref.read` inside dispose() and throw.
+  late final OnboardingScreenOpenCountNotifier _openCount;
+  late final DonorNotifier _voiceNotifier;
 
   @override
   void initState() {
     super.initState();
+    _openCount = ref.read(onboardingScreenOpenCountProvider.notifier);
+    _voiceNotifier = ref.read(donorProvider.notifier);
     // Deferred: providers can't be modified mid-build, and initState runs
     // during this screen's very first build.
     Future.microtask(_openCount.increment);
@@ -154,9 +158,9 @@ class _QuestionnaireFormScreenState extends ConsumerState<QuestionnaireFormScree
     } catch (e) {
       if (!mounted) return;
       setState(() => _submitting = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not save: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Could not save: $e')));
     }
   }
 
@@ -210,9 +214,9 @@ class _QuestionnaireFormScreenState extends ConsumerState<QuestionnaireFormScree
     } catch (e) {
       if (!mounted) return;
       setState(() => _submitting = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not save: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Could not save: $e')));
     }
   }
 
@@ -228,12 +232,20 @@ class _QuestionnaireFormScreenState extends ConsumerState<QuestionnaireFormScree
     final editing = _editingIndex;
     if (editing != null && editing < seq.length) {
       final item = seq[editing].item;
-      _voiceNotifier.publishQuestionnaireFocus(ref: form.ref, itemId: item.id, text: item.text);
+      _voiceNotifier.publishQuestionnaireFocus(
+        ref: form.ref,
+        itemId: item.id,
+        text: item.text,
+      );
       return;
     }
     if (_index < seq.length) {
       final item = seq[_index].item;
-      _voiceNotifier.publishQuestionnaireFocus(ref: form.ref, itemId: item.id, text: item.text);
+      _voiceNotifier.publishQuestionnaireFocus(
+        ref: form.ref,
+        itemId: item.id,
+        text: item.text,
+      );
       return;
     }
     _voiceNotifier.publishQuestionnaireFocus(
@@ -254,7 +266,9 @@ class _QuestionnaireFormScreenState extends ConsumerState<QuestionnaireFormScree
   Widget build(BuildContext context) {
     final form = _form;
     return KodamaOnboardingScaffold(
-      title: form != null && form.ref.isNotEmpty ? friendlyFormTitle(form.ref) : 'Self-portrait',
+      title: form != null && form.ref.isNotEmpty
+          ? friendlyFormTitle(form.ref)
+          : 'Self-portrait',
       showCloseButton: widget.showCloseButton,
       body: Builder(builder: _body),
     );
@@ -275,7 +289,7 @@ class _QuestionnaireFormScreenState extends ConsumerState<QuestionnaireFormScree
     final seq = form?.sequence ?? const [];
     if (seq.isEmpty) {
       return const AEmptyState(
-        icon: Icons.check_circle_outline,
+        icon: Icons.eco,
         message: 'This session is complete.',
       );
     }
@@ -388,14 +402,20 @@ class _AnsweredEntry extends StatelessWidget {
               ),
               const SizedBox(width: ASpacing.md),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: ASpacing.md, vertical: ASpacing.xs),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: ASpacing.md,
+                  vertical: ASpacing.xs,
+                ),
                 decoration: BoxDecoration(
                   border: Border.all(color: colors.separator),
                   borderRadius: BorderRadius.circular(999),
                 ),
                 child: Text(
                   answerLabel,
-                  style: TextStyle(color: colors.accent, fontWeight: FontWeight.w600),
+                  style: TextStyle(
+                    color: colors.success,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
               if (onEdit != null) ...[
@@ -452,7 +472,10 @@ class _CurrentQuestion extends StatelessWidget {
               ),
             ),
           if (step.instruction.isNotEmpty) ...[
-            Text(step.instruction, style: TextStyle(color: colors.textSecondary)),
+            Text(
+              step.instruction,
+              style: TextStyle(color: colors.textSecondary),
+            ),
             const SizedBox(height: ASpacing.sm),
           ],
           Text(
@@ -462,12 +485,18 @@ class _CurrentQuestion extends StatelessWidget {
           ),
           const SizedBox(height: ASpacing.lg),
           if (isOpen || scale == null)
-            _OpenField(controller: textController, submitting: submitting, onSubmit: onSubmitOpen)
+            _OpenField(
+              controller: textController,
+              submitting: submitting,
+              onSubmit: onSubmitOpen,
+            )
           else
             ALikertSlider(
               min: scale.min,
               max: scale.max,
-              value: step.item.response.isNotEmpty ? int.tryParse(step.item.response) : null,
+              value: step.item.response.isNotEmpty
+                  ? int.tryParse(step.item.response)
+                  : null,
               minLabel: scale.labels.isNotEmpty ? scale.labels.first : null,
               maxLabel: scale.labels.length > 1 ? scale.labels.last : null,
               enabled: !submitting,
@@ -529,9 +558,12 @@ class _SessionCompleteNote extends StatelessWidget {
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        Icon(Icons.check_circle_outline, size: 18, color: colors.textTertiary),
+        Icon(Icons.eco, size: 18, color: colors.success),
         const SizedBox(width: ASpacing.sm),
-        Text('This session is complete.', style: TextStyle(color: colors.textTertiary)),
+        Text(
+          'This session is complete.',
+          style: TextStyle(color: colors.textTertiary),
+        ),
       ],
     );
   }

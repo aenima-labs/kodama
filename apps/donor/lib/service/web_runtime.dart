@@ -50,7 +50,10 @@ String? parseHandoffCode(Uri uri) {
     }
     return segs.last.toUpperCase();
   }
-  if (segs.length >= 2 && segs[0] == 'l' && segs[1] == 'handoff' && segs.length >= 3) {
+  if (segs.length >= 2 &&
+      segs[0] == 'l' &&
+      segs[1] == 'handoff' &&
+      segs.length >= 3) {
     return segs[2].toUpperCase();
   }
   final q = uri.queryParameters['code'];

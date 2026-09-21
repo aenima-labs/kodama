@@ -10,8 +10,4 @@ One corpus for all listeners. No per-listener profile. No listener media uploads
 
 ## Synthesis
 
-| Page | Summary |
-|------|---------|
-| [current](synthesis/current.md) | Short briefing of recent listener conversations |
-
-No other pages yet — no interaction-mode sessions have been ingested for this fixture.
+[Kodama conversation briefing](synthesis/current.md) - Short briefing of recent listener conversations
