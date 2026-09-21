@@ -14,8 +14,10 @@ Future<void> main() async {
   usePathUrlStrategy();
   final container = ProviderContainer();
   await container.read(sessionTokenProvider.notifier).restore();
-  runApp(UncontrolledProviderScope(
-    container: container,
-    child: const KodamaDonorApp(),
-  ));
+  runApp(
+    UncontrolledProviderScope(
+      container: container,
+      child: const KodamaDonorApp(),
+    ),
+  );
 }

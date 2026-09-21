@@ -22,11 +22,18 @@ class ListeningScreen extends ConsumerWidget {
       title: 'Listening',
       showCloseButton: showCloseButton,
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(ASpacing.lg, ASpacing.sm, ASpacing.lg, ASpacing.xl),
+        padding: const EdgeInsets.fromLTRB(
+          ASpacing.lg,
+          ASpacing.sm,
+          ASpacing.lg,
+          ASpacing.xl,
+        ),
         children: [
           Text(
             'How Kodama hears you on this device.',
-            style: context.aText.bodyMedium?.copyWith(color: colors.textSecondary),
+            style: context.aText.bodyMedium?.copyWith(
+              color: colors.textSecondary,
+            ),
           ),
           const SizedBox(height: ASpacing.lg),
           SegmentedButton<ListenMode>(
@@ -48,7 +55,9 @@ class ListeningScreen extends ConsumerWidget {
               ListenMode.hold => 'Hold the mic button while you speak.',
               ListenMode.toggle => 'Tap the mic to start, tap again to send.',
             },
-            style: context.aText.bodySmall?.copyWith(color: colors.textTertiary),
+            style: context.aText.bodySmall?.copyWith(
+              color: colors.textTertiary,
+            ),
           ),
         ],
       ),

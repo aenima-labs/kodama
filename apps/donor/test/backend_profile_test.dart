@@ -15,17 +15,20 @@ void main() {
       expect(p.effectiveBearerToken, KodamaConfig.bearerToken);
     });
 
-    test('fixed profile with empty token does not fall back to local token', () {
-      const p = BackendProfile(
-        id: 'gcp-dev',
-        name: 'GCP — dev',
-        kind: BackendKind.fixed,
-        baseUrl: 'https://dev.api.kodama.house',
-        bearerToken: '',
-        builtin: true,
-      );
-      expect(p.effectiveBearerToken, isEmpty);
-    });
+    test(
+      'fixed profile with empty token does not fall back to local token',
+      () {
+        const p = BackendProfile(
+          id: 'gcp-dev',
+          name: 'GCP — dev',
+          kind: BackendKind.fixed,
+          baseUrl: 'https://dev.api.kodama.house',
+          bearerToken: '',
+          builtin: true,
+        );
+        expect(p.effectiveBearerToken, isEmpty);
+      },
+    );
 
     test('fixed profile uses its own baked token', () {
       const p = BackendProfile(
@@ -97,11 +100,16 @@ void main() {
   group('LastPresence', () {
     test('visibleName prefers displayName then slug', () {
       expect(
-        const LastPresence(slug: 'donor-elias', displayName: 'Elias Karvonen')
-            .visibleName,
+        const LastPresence(
+          slug: 'donor-elias',
+          displayName: 'Elias Karvonen',
+        ).visibleName,
         'Elias Karvonen',
       );
-      expect(const LastPresence(slug: 'donor-elias').visibleName, 'donor-elias');
+      expect(
+        const LastPresence(slug: 'donor-elias').visibleName,
+        'donor-elias',
+      );
     });
 
     test('fromJson reads the object form and the legacy slug string', () {
@@ -154,12 +162,14 @@ void main() {
       SharedPreferences.setMockInitialValues({});
     });
 
-    test('returns null when nothing has been saved — no donor-elias fallback',
-        () async {
-      const store = BackendProfileStore();
-      expect(await store.lastPresence(localBackendId), isNull);
-      expect(await store.lastProfileSlug(localBackendId), isNull);
-    });
+    test(
+      'returns null when nothing has been saved — no donor-elias fallback',
+      () async {
+        const store = BackendProfileStore();
+        expect(await store.lastPresence(localBackendId), isNull);
+        expect(await store.lastProfileSlug(localBackendId), isNull);
+      },
+    );
 
     test('round-trips slug and displayName per house', () async {
       const store = BackendProfileStore();
@@ -189,4 +199,3 @@ void main() {
     });
   });
 }
-

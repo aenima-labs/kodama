@@ -56,7 +56,10 @@ class _WebLoginScreenState extends ConsumerState<WebLoginScreen> {
       if (!mounted) return;
       setState(() => _handoff = start);
       _poll?.cancel();
-      _poll = Timer.periodic(const Duration(seconds: 2), (_) => _tick(api, start.id));
+      _poll = Timer.periodic(
+        const Duration(seconds: 2),
+        (_) => _tick(api, start.id),
+      );
     } catch (e) {
       if (!mounted) return;
       setState(() => _error = e.toString());
@@ -71,7 +74,9 @@ class _WebLoginScreenState extends ConsumerState<WebLoginScreen> {
         if (mounted) setState(() => _error = 'Code expired. Start again.');
         return;
       }
-      if (poll.status == 'completed' && poll.token != null && poll.token!.isNotEmpty) {
+      if (poll.status == 'completed' &&
+          poll.token != null &&
+          poll.token!.isNotEmpty) {
         _poll?.cancel();
         await ref.read(sessionTokenProvider.notifier).setToken(poll.token!);
         if (mounted) context.go('/');
@@ -95,17 +100,26 @@ class _WebLoginScreenState extends ConsumerState<WebLoginScreen> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text('Sign in with the Kodama app',
-                    style: context.aText.titleMedium, textAlign: TextAlign.center),
+                Text(
+                  'Sign in with the Kodama app',
+                  style: context.aText.titleMedium,
+                  textAlign: TextAlign.center,
+                ),
                 const SizedBox(height: 12),
                 Text(
                   'Open Kodama on your phone and scan this code to authorize this browser.',
-                  style: context.aText.bodySmall?.copyWith(color: colors.textTertiary),
+                  style: context.aText.bodySmall?.copyWith(
+                    color: colors.textTertiary,
+                  ),
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 24),
                 if (_error != null) ...[
-                  Text(_error!, style: TextStyle(color: colors.error), textAlign: TextAlign.center),
+                  Text(
+                    _error!,
+                    style: TextStyle(color: colors.error),
+                    textAlign: TextAlign.center,
+                  ),
                   const SizedBox(height: 12),
                   AButton(label: 'Try again', onPressed: _begin),
                 ] else if (payload == null)

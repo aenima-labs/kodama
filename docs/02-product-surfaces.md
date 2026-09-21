@@ -1,6 +1,6 @@
 # Kodama — Product Surfaces (current)
 
-> **Last updated:** 2026-09-14
+> **Last updated:** 2026-09-20
 
 Two family surfaces are active, plus the operator platform (Surface 3). Donation is no longer "seed-file only": the donor app creates presences and runs the onboarding graph over voice. The listener app talks to a presence's memorome. See [`docs/06-mvp-scope.md`](06-mvp-scope.md) for the honest working/not-working split.
 
@@ -60,14 +60,16 @@ The Elias starter memorome (`data/memorome-starter/donor-elias/`) is a hand-auth
 | Persona Spec page | Working (`compiled/voice/persona-spec.md` after instruments complete) |
 | Elias memorome bootstrap | Working (`uv run inv memorome.bootstrap --donor=donor-elias`) |
 | Memorizer ingest | Working (one LLM turn per settled session) |
+| Memorome review (compiled + raw) | Working (`memorome_browser_screen.dart`) |
+| Photo / video staging upload | Working (staging review + vision draft + Kodama overlay; confirm writes `raw/media/`) |
 
 ### Out
 
 | Feature | Why |
 |---------|-----|
 | Guided L2 interview sequencing | Question bank is data; flow is Phase 6 |
-| Media upload / consent management | Deferred |
-| Knowledge Base review | Partial (`memorome_hub_screen.dart`); not the full Phase 6 screen |
+| Media consent management | Deferred |
+| Documents / audio / chat-export ingest | Photos and videos only |
 | SCHEMA.md enforcement | Prompted, not validated (W-004) |
 
 The longer donation-surface design remains in [`docs/archive/v1-product-surfaces.md`](archive/v1-product-surfaces.md) as historical context.

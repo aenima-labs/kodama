@@ -149,19 +149,25 @@ func (o onboardingContribution) Render(ctx context.Context, req promptctx.Reques
 		b.WriteString(line)
 	}
 	if !already {
-		fmt.Fprintf(&b, "- Current step goal: %s\n", strings.TrimSpace(fr.Top.Goal))
-		if len(fr.Top.MustCover) > 0 {
-			fmt.Fprintf(&b, "  Should naturally touch on: %s\n", strings.Join(fr.Top.MustCover, "; "))
-		}
-		if fr.Top.Skippable {
-			fmt.Fprintf(&b, "  This step may be skipped (onboarding_skip_node, node_id %q) if the donor isn't interested.\n", fr.Top.ID)
-		}
-		if len(fr.OnRequest) > 0 {
-			var items []string
-			for _, n := range fr.OnRequest {
-				items = append(items, n.ID+": "+tools.TruncateExcerpt(strings.TrimSpace(n.Goal), 80))
+		// The on-screen slider is primary. Injecting "Current step goal:
+		// administer conversationally" while focused pulls the model back
+		// into a spoken quiz.
+		instrumentForm := fr.Top.Type == "form" && fr.Top.Bank == "instrument"
+		if !(instrumentForm || (req.ClientFocusActive && req.ClientFocusKind == "media")) {
+			fmt.Fprintf(&b, "- Current step goal: %s\n", strings.TrimSpace(fr.Top.Goal))
+			if len(fr.Top.MustCover) > 0 {
+				fmt.Fprintf(&b, "  Should naturally touch on: %s\n", strings.Join(fr.Top.MustCover, "; "))
 			}
-			fmt.Fprintf(&b, "- If the donor asks, you may also cover (node_id in parens): %s\n", strings.Join(items, "; "))
+			if fr.Top.Skippable {
+				fmt.Fprintf(&b, "  This step may be skipped (onboarding_skip_node, node_id %q) if the donor isn't interested.\n", fr.Top.ID)
+			}
+			if len(fr.OnRequest) > 0 {
+				var items []string
+				for _, n := range fr.OnRequest {
+					items = append(items, n.ID+": "+tools.TruncateExcerpt(strings.TrimSpace(n.Goal), 80))
+				}
+				fmt.Fprintf(&b, "- If the donor asks, you may also cover (node_id in parens): %s\n", strings.Join(items, "; "))
+			}
 		}
 	}
 
@@ -174,13 +180,32 @@ func (o onboardingContribution) Render(ctx context.Context, req promptctx.Reques
 // data-channel topic — backend/internal/livekit.ClientFocus). Placed first
 // in the ONBOARDING STATE block: while this is active, the on-screen slider
 // — not the voice turn — is the primary way the donor answers, so the
-// model's job shifts from "pursue this step's goal" to "don't compete with
-// it," even though the rest of the block (node_id, tool-call shape) is
-// still rendered underneath in case the donor does bring it up by voice.
+// model's job is to stay silent — not to offer help or pursue the step —
+// even though the rest of the block (node_id, tool-call shape) is still
+// rendered underneath in case the donor asks a direct question.
 func clientFocusLine(req promptctx.Request) string {
+	if req.ClientFocusKind == "media" {
+		analysis := strings.TrimSpace(req.ClientFocusAnalysis)
+		if analysis == "" {
+			analysis = "(none yet)"
+		}
+		note := strings.TrimSpace(req.ClientFocusText)
+		if note == "" {
+			note = "(none yet)"
+		}
+		return fmt.Sprintf(
+			"- The donor is currently reviewing photos or videos they are about to add to their story. These files are not ingested yet. "+
+				"Pause the current onboarding step — do not call onboarding_complete_node, onboarding_skip_node, or onboarding_record for that step, and do not pursue its goal until they finish or cancel. "+
+				"Help them describe who is in the material, when and where it was made, and why it matters. Never mention staging, filesystems, or \"the memorome\". "+
+				"Draft understanding: %q. Donor's written note so far: %q.\n",
+			analysis, note,
+		)
+	}
 	return fmt.Sprintf(
-		"- The donor is currently looking at this exact question on their screen (self-portrait form) and can answer it there directly, without talking to you: %q. "+
-			"Do not proactively start a new topic, and do not re-ask this question yourself. If the donor speaks to you, you're welcome to briefly help them think it through or reassure them you're here — just don't try to steer the conversation elsewhere while they're mid-form, and only call onboarding_answer yourself if they explicitly dictate a different answer than what they've selected on screen.\n",
+		"- The donor is looking at this question on the self-portrait form and answers it there, without you: %q. "+
+			"Stay silent. Do not offer help, do not say you are here, do not comment on the question, and do not fill a pause. "+
+			"Speak only if they ask you a direct question or explicitly dictate an answer; then answer only that and stop. "+
+			"Call onboarding_answer only when they explicitly dictate an answer different from the slider.\n",
 		strings.TrimSpace(req.ClientFocusText),
 	)
 }
@@ -199,7 +224,7 @@ func clientFocusLine(req promptctx.Request) string {
 func onboardingAdvanceInstruction(n onboarding.Node) string {
 	switch {
 	case n.Type == "form" && n.Bank == "instrument":
-		return fmt.Sprintf("- The donor answers this instrument on the on-screen form (bank=%q, ref=%q); it completes itself once every item is answered. Do not read items aloud unless they ask you to. If they dictate an answer by voice, call onboarding_answer for that one item and wait.\n", n.Bank, n.Ref)
+		return fmt.Sprintf("- The donor answers this instrument on the on-screen form (bank=%q, ref=%q); it completes itself once every item is answered. Stay silent. Do not offer help, do not say you are here, do not read items, and do not speak unless they ask a direct question or explicitly dictate an answer. If they dictate one, call onboarding_answer for that item and do not add anything else.\n", n.Bank, n.Ref)
 	case n.Type == "form":
 		return fmt.Sprintf("- Administer this step's items one at a time via onboarding_answer (bank=%q, ref=%q); it completes itself once every item is answered.\n", n.Bank, n.Ref)
 	case n.Type == "ask" && len(n.Records) > 0:
@@ -218,13 +243,10 @@ func (o onboardingContribution) formItemLine(ctx context.Context, n onboarding.N
 	if n.Type != "form" || o.sc.Onboarding == nil {
 		return ""
 	}
-	// The native form is the primary L1 path. Do not inject the next Likert
-	// item while the donor is looking at the slider, or on speak-first/idle
-	// (empty TurnText) — that was the race that started HEXACO as a voice quiz.
-	if req.ClientFocusActive {
-		return ""
-	}
-	if n.Bank == "instrument" && strings.TrimSpace(req.TurnText) == "" {
+	// The native form is the primary L1 path. Never inject the next Likert
+	// item for an instrument: that text is what pulled Kodama back into
+	// reading the question and offering to help.
+	if req.ClientFocusActive || n.Bank == "instrument" {
 		return ""
 	}
 	item, ok, err := o.sc.Onboarding.NextUnansweredItem(ctx, o.sc.PresenceID, n.Bank, n.Ref)
@@ -276,7 +298,7 @@ func (o onboardingContribution) knownFactsLine(facts onboarding.Facts) string {
 func onboardingAlreadyCoveredInstruction(n onboarding.Node) string {
 	switch {
 	case n.Type == "form" && n.Bank == "instrument":
-		return fmt.Sprintf("- You already started this instrument this session. The on-screen form is primary. Do not re-introduce it or read the next item unless the donor asks. If they dictate an answer by voice, record it via onboarding_answer (bank=%q, ref=%q).\n", n.Bank, n.Ref)
+		return fmt.Sprintf("- You already covered this instrument's introduction. The on-screen form is primary. Stay silent. Do not offer help and do not speak again unless the donor asks a direct question or explicitly dictates an answer. If they dictate one, record it via onboarding_answer (bank=%q, ref=%q) and do not add anything else.\n", n.Bank, n.Ref)
 	case n.Type == "form":
 		return fmt.Sprintf("- You already started this step this session. Do not re-introduce it. Listen for the donor's answer; record items via onboarding_answer (bank=%q, ref=%q). Do not ask the same question again unless they did not answer.\n", n.Bank, n.Ref)
 	case len(n.Records) > 0:

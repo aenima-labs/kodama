@@ -30,18 +30,18 @@ class OnboardingTask {
   });
 
   factory OnboardingTask.fromJson(Map<String, dynamic> j) => OnboardingTask(
-        id: j['id'] as String? ?? '',
-        section: j['section'] as String? ?? '',
-        type: j['type'] as String? ?? '',
-        goal: j['goal'] as String? ?? '',
-        state: j['state'] as String? ?? 'locked',
-        skippable: j['skippable'] == true,
-        onRequest: j['on_request'] == true,
-        bank: j['bank'] as String? ?? '',
-        ref: j['ref'] as String? ?? '',
-        answered: (j['answered'] as num?)?.toInt() ?? 0,
-        total: (j['total'] as num?)?.toInt() ?? 0,
-      );
+    id: j['id'] as String? ?? '',
+    section: j['section'] as String? ?? '',
+    type: j['type'] as String? ?? '',
+    goal: j['goal'] as String? ?? '',
+    state: j['state'] as String? ?? 'locked',
+    skippable: j['skippable'] == true,
+    onRequest: j['on_request'] == true,
+    bank: j['bank'] as String? ?? '',
+    ref: j['ref'] as String? ?? '',
+    answered: (j['answered'] as num?)?.toInt() ?? 0,
+    total: (j['total'] as num?)?.toInt() ?? 0,
+  );
 
   bool get isForm => type == 'form';
   bool get isAsk => type == 'ask';
@@ -95,18 +95,18 @@ class OnboardingStatus {
   });
 
   factory OnboardingStatus.fromJson(Map<String, dynamic> j) => OnboardingStatus(
-        complete: j['complete'] == true,
-        section: j['section'] as String? ?? '',
-        nodeId: j['node_id'] as String? ?? '',
-        goal: j['goal'] as String? ?? '',
-        graphVersion: (j['graph_version'] as num?)?.toInt() ?? 0,
-        tasks: (j['tasks'] as List<dynamic>? ?? [])
-            .map((e) => OnboardingTask.fromJson(e as Map<String, dynamic>))
-            .toList(),
-        form: j['form'] is Map<String, dynamic>
-            ? OnboardingFormProgress.fromJson(j['form'] as Map<String, dynamic>)
-            : null,
-      );
+    complete: j['complete'] == true,
+    section: j['section'] as String? ?? '',
+    nodeId: j['node_id'] as String? ?? '',
+    goal: j['goal'] as String? ?? '',
+    graphVersion: (j['graph_version'] as num?)?.toInt() ?? 0,
+    tasks: (j['tasks'] as List<dynamic>? ?? [])
+        .map((e) => OnboardingTask.fromJson(e as Map<String, dynamic>))
+        .toList(),
+    form: j['form'] is Map<String, dynamic>
+        ? OnboardingFormProgress.fromJson(j['form'] as Map<String, dynamic>)
+        : null,
+  );
 }
 
 class FormScale {
@@ -123,11 +123,11 @@ class FormScale {
   });
 
   factory FormScale.fromJson(Map<String, dynamic> j) => FormScale(
-        min: (j['min'] as num?)?.toInt() ?? 1,
-        max: (j['max'] as num?)?.toInt() ?? 5,
-        labels: (j['labels'] as List<dynamic>? ?? []).map((e) => '$e').toList(),
-        format: j['format'] as String? ?? '',
-      );
+    min: (j['min'] as num?)?.toInt() ?? 1,
+    max: (j['max'] as num?)?.toInt() ?? 5,
+    labels: (j['labels'] as List<dynamic>? ?? []).map((e) => '$e').toList(),
+    format: j['format'] as String? ?? '',
+  );
 }
 
 class FormItem {
@@ -138,10 +138,10 @@ class FormItem {
   const FormItem({required this.id, required this.text, this.response = ''});
 
   factory FormItem.fromJson(Map<String, dynamic> j) => FormItem(
-        id: j['id'] as String? ?? '',
-        text: j['text'] as String? ?? '',
-        response: j['response'] as String? ?? '',
-      );
+    id: j['id'] as String? ?? '',
+    text: j['text'] as String? ?? '',
+    response: j['response'] as String? ?? '',
+  );
 
   bool get answered => response.isNotEmpty;
 }
@@ -160,15 +160,15 @@ class FormPart {
   });
 
   factory FormPart.fromJson(Map<String, dynamic> j) => FormPart(
-        id: j['id'] as String? ?? '',
-        instruction: j['instruction'] as String? ?? '',
-        scale: j['scale'] is Map<String, dynamic>
-            ? FormScale.fromJson(j['scale'] as Map<String, dynamic>)
-            : null,
-        items: (j['items'] as List<dynamic>? ?? [])
-            .map((e) => FormItem.fromJson(e as Map<String, dynamic>))
-            .toList(),
-      );
+    id: j['id'] as String? ?? '',
+    instruction: j['instruction'] as String? ?? '',
+    scale: j['scale'] is Map<String, dynamic>
+        ? FormScale.fromJson(j['scale'] as Map<String, dynamic>)
+        : null,
+    items: (j['items'] as List<dynamic>? ?? [])
+        .map((e) => FormItem.fromJson(e as Map<String, dynamic>))
+        .toList(),
+  );
 }
 
 class OnboardingForm {
@@ -199,24 +199,24 @@ class OnboardingForm {
   });
 
   factory OnboardingForm.fromJson(Map<String, dynamic> j) => OnboardingForm(
-        bank: j['bank'] as String? ?? 'instrument',
-        ref: j['ref'] as String? ?? '',
-        name: j['name'] as String? ?? '',
-        responseType: j['response_type'] as String? ?? '',
-        scale: j['scale'] is Map<String, dynamic>
-            ? FormScale.fromJson(j['scale'] as Map<String, dynamic>)
-            : null,
-        items: (j['items'] as List<dynamic>? ?? [])
-            .map((e) => FormItem.fromJson(e as Map<String, dynamic>))
-            .toList(),
-        parts: (j['parts'] as List<dynamic>? ?? [])
-            .map((e) => FormPart.fromJson(e as Map<String, dynamic>))
-            .toList(),
-        answered: (j['answered'] as num?)?.toInt() ?? 0,
-        total: (j['total'] as num?)?.toInt() ?? 0,
-        needsSkip: j['needs_skip'] as String? ?? '',
-        nodeId: j['node_id'] as String? ?? '',
-      );
+    bank: j['bank'] as String? ?? 'instrument',
+    ref: j['ref'] as String? ?? '',
+    name: j['name'] as String? ?? '',
+    responseType: j['response_type'] as String? ?? '',
+    scale: j['scale'] is Map<String, dynamic>
+        ? FormScale.fromJson(j['scale'] as Map<String, dynamic>)
+        : null,
+    items: (j['items'] as List<dynamic>? ?? [])
+        .map((e) => FormItem.fromJson(e as Map<String, dynamic>))
+        .toList(),
+    parts: (j['parts'] as List<dynamic>? ?? [])
+        .map((e) => FormPart.fromJson(e as Map<String, dynamic>))
+        .toList(),
+    answered: (j['answered'] as num?)?.toInt() ?? 0,
+    total: (j['total'] as num?)?.toInt() ?? 0,
+    needsSkip: j['needs_skip'] as String? ?? '',
+    nodeId: j['node_id'] as String? ?? '',
+  );
 
   bool get isOpen => responseType == 'open';
 
@@ -227,7 +227,11 @@ class OnboardingForm {
       return [
         for (final part in parts)
           for (final item in part.items)
-            (item: item, scale: part.scale ?? scale, instruction: part.instruction),
+            (
+              item: item,
+              scale: part.scale ?? scale,
+              instruction: part.instruction,
+            ),
       ];
     }
     return [
@@ -258,13 +262,13 @@ class AnswerResult {
   });
 
   factory AnswerResult.fromJson(Map<String, dynamic> j) => AnswerResult(
-        recorded: j['recorded'] == true,
-        complete: j['complete'] == true,
-        nextItemId: j['next_item_id'] as String?,
-        status: j['status'] is Map<String, dynamic>
-            ? OnboardingStatus.fromJson(j['status'] as Map<String, dynamic>)
-            : null,
-      );
+    recorded: j['recorded'] == true,
+    complete: j['complete'] == true,
+    nextItemId: j['next_item_id'] as String?,
+    status: j['status'] is Map<String, dynamic>
+        ? OnboardingStatus.fromJson(j['status'] as Map<String, dynamic>)
+        : null,
+  );
 }
 
 class AskField {
@@ -283,12 +287,12 @@ class AskField {
   });
 
   factory AskField.fromJson(Map<String, dynamic> j) => AskField(
-        key: j['key'] as String? ?? '',
-        type: j['type'] as String? ?? 'string',
-        required: j['required'] == true,
-        value: j['value'] as String? ?? '',
-        label: j['label'] as String? ?? '',
-      );
+    key: j['key'] as String? ?? '',
+    type: j['type'] as String? ?? 'string',
+    required: j['required'] == true,
+    value: j['value'] as String? ?? '',
+    label: j['label'] as String? ?? '',
+  );
 }
 
 class OnboardingAsk {
@@ -303,12 +307,12 @@ class OnboardingAsk {
   });
 
   factory OnboardingAsk.fromJson(Map<String, dynamic> j) => OnboardingAsk(
-        nodeId: j['node_id'] as String? ?? '',
-        goal: j['goal'] as String? ?? '',
-        fields: (j['fields'] as List<dynamic>? ?? [])
-            .map((e) => AskField.fromJson(e as Map<String, dynamic>))
-            .toList(),
-      );
+    nodeId: j['node_id'] as String? ?? '',
+    goal: j['goal'] as String? ?? '',
+    fields: (j['fields'] as List<dynamic>? ?? [])
+        .map((e) => AskField.fromJson(e as Map<String, dynamic>))
+        .toList(),
+  );
 }
 
 /// Live data-channel snapshot stored on [DonorSessionState].
@@ -363,9 +367,9 @@ class OnboardingService {
   }) : _http = httpClient ?? http.Client();
 
   Map<String, String> get _headers => {
-        'Authorization': 'Bearer $bearerToken',
-        'Content-Type': 'application/json',
-      };
+    'Authorization': 'Bearer $bearerToken',
+    'Content-Type': 'application/json',
+  };
 
   Uri _uri(String path, [Map<String, String>? query]) =>
       Uri.parse('$baseUrl$path').replace(queryParameters: query);
@@ -378,7 +382,9 @@ class OnboardingService {
     if (resp.statusCode != 200) {
       throw Exception('onboarding status: ${resp.statusCode} ${resp.body}');
     }
-    return OnboardingStatus.fromJson(jsonDecode(resp.body) as Map<String, dynamic>);
+    return OnboardingStatus.fromJson(
+      jsonDecode(resp.body) as Map<String, dynamic>,
+    );
   }
 
   Future<OnboardingForm> fetchForm({String? ref}) async {
@@ -390,7 +396,9 @@ class OnboardingService {
     if (resp.statusCode != 200) {
       throw Exception('onboarding form: ${resp.statusCode} ${resp.body}');
     }
-    return OnboardingForm.fromJson(jsonDecode(resp.body) as Map<String, dynamic>);
+    return OnboardingForm.fromJson(
+      jsonDecode(resp.body) as Map<String, dynamic>,
+    );
   }
 
   Future<AnswerResult> submitAnswer({
@@ -436,7 +444,9 @@ class OnboardingService {
     if (resp.statusCode != 200) {
       throw Exception('onboarding ask: ${resp.statusCode} ${resp.body}');
     }
-    return OnboardingAsk.fromJson(jsonDecode(resp.body) as Map<String, dynamic>);
+    return OnboardingAsk.fromJson(
+      jsonDecode(resp.body) as Map<String, dynamic>,
+    );
   }
 
   Future<OnboardingStatus> submitFacts(Map<String, String> facts) async {

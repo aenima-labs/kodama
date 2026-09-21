@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'presence/presence_mood.dart';
 import 'presence/presence_visual.dart';
 import 'presence_style_service.dart';
+import 'washi_paper.dart';
 
 /// Every presence style running at once, so they can be compared directly
 /// instead of one restart at a time.
@@ -68,9 +69,12 @@ class _PresenceGalleryScreenState extends ConsumerState<PresenceGalleryScreen> {
       child: Builder(
         builder: (context) {
           return Scaffold(
-            backgroundColor: KodamaColors.background,
+            backgroundColor: Colors.transparent,
             appBar: AppBar(title: const Text('Presence visual')),
-            body: body,
+            body: Stack(
+              fit: StackFit.expand,
+              children: [const WashiPaper(), body],
+            ),
           );
         },
       ),
@@ -149,7 +153,7 @@ class _StyleTile extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        color: KodamaColors.background,
+        color: Colors.transparent,
         foregroundDecoration: BoxDecoration(
           border: Border.all(
             color: selected ? KodamaColors.accent : colors.separator,

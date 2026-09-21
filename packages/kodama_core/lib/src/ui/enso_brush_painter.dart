@@ -2,9 +2,12 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-/// Sumi-e ensō as a tuft of parallel bristle polylines — the look from
-/// when the stroke first read as a real fude. No second filled ribbon
-/// (that was the ghost overlay). Size/radius stay with the lock screen.
+import 'ink/ink_brush.dart';
+import 'ink/stroke_texture.dart';
+
+/// Sumi-e ensō. Geometry (hand wobble, width envelope, open gap) stays
+/// here; ink (ribbon, lift hairs, spatter, baked texture) lives in
+/// [InkBrush] so the presence ensō can share it.
 ///
 /// [seed] is fixed for one lap so already-inked points never crawl, but
 /// changes each cycle so no two strokes match.
@@ -17,7 +20,21 @@ class EnsoBrushPainter extends CustomPainter {
     this.seed = 0,
     this.paintTip = false,
     this.radiusFactor = 0.40,
+    this.dry = 0,
+    this.flickT,
+    this.gapScale = 1,
+    this.openGap,
+    this.widthScale = 1,
+    this.mottle = 0.35,
+    this.textured = true,
   });
+
+  /// 0..1 — how much the ink surface mottles like gold leaf. Low reads as
+  /// matte ink on paper; 1 is the hold ring's gold.
+  final double mottle;
+
+  /// Off for tiny strokes where a texture bake is not worth it.
+  final bool textured;
 
   final Color color;
   final double sweep;
@@ -27,32 +44,101 @@ class EnsoBrushPainter extends CustomPainter {
   final bool paintTip;
   final double radiusFactor;
 
-  static const _samples = 160;
-  static const _bristles = 15;
+  /// 0..1 — grows flying-white gaps so a fade dries instead of blinking out.
+  final double dry;
+
+  /// When set and [sweep] has passed it, droplets throw off the flick.
+  final double? flickT;
+
+  /// Multiplier on the open gap. 0 closes the ring fully.
+  final double gapScale;
+
+  /// Override for the seeded default gap (fraction of the circle).
+  final double? openGap;
+
+  /// Scales the fude width (breath / voice).
+  final double widthScale;
 
   /// Slightly open. Smaller than the old missing-quarter; varies per
   /// [seed] so some laps almost meet and some leave a breath.
-  double get _openGap => 0.018 + 0.032 * _r01(16);
+  double get _openGap {
+    final base = openGap ?? (0.018 + 0.032 * _r01(16));
+    return (base * gapScale.clamp(0.0, 1.0)).clamp(0.0, 0.95);
+  }
+
+  // Seeds used by _widthAt / _pos. Hoisted once per paint so the samples
+  // don't re-run _r01 for constants.
+  late final double _peakT;
+  late final double _wStart;
+  late final double _wPeak;
+  late final double _wEnd;
+  late final double _wNoiseOff;
+  late final double _posA1;
+  late final double _posA2;
+  late final double _posP1;
+  late final double _posP2;
+  late final double _posHandOff;
+  bool _hoisted = false;
+
+  void _hoist() {
+    if (_hoisted) return;
+    _hoisted = true;
+    // Blunt plant, pressed belly, and a lift that stays fairly wide — the
+    // brush comes off the paper with its hairs still spread; it is the
+    // ink running out (the coverage stamp) that thins the end, not the
+    // geometry.
+    _peakT = 0.30 + 0.18 * _r01(1);
+    _wStart = 0.62 + 0.12 * _r01(2);
+    _wPeak = 1.18 + 0.34 * _r01(3);
+    _wEnd = 0.30 + 0.15 * _r01(4);
+    _wNoiseOff = _r01(5);
+    _posA1 = 0.010 + 0.034 * _r01(20);
+    _posA2 = 0.006 + 0.022 * _r01(21);
+    _posP1 = _r01(22) * math.pi * 2;
+    _posP2 = _r01(23) * math.pi * 2;
+    _posHandOff = _r01(24);
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
-    final maxW = math.min(size.width, size.height) * 0.055;
+    _hoist();
+    final maxW = math.min(size.width, size.height) * 0.055 * widthScale;
     final radius = math.min(size.width, size.height) * radiusFactor;
     if (radius <= 0) return;
     final center = size.center(Offset.zero);
+    final arc = 1 - _openGap;
+    if (arc <= 0.02) return;
 
     final clampedSweep = sweep.clamp(0.0, 1.0);
-    if (clampedSweep <= 0) {
-      if (paintTip) _drawTip(canvas, center, radius, maxW);
-      return;
-    }
 
-    _drawBristles(
-      canvas,
-      center,
-      radius,
-      maxW,
-      clampedSweep * (1 - _openGap),
+    // Texture is keyed on the resting width so breath and voice don't
+    // trigger re-bakes; the stamp tolerates the few percent of drift.
+    final texture = textured
+        ? StrokeTextures.enso(
+            center: center,
+            radius: radius,
+            width: math.min(size.width, size.height) * 0.055,
+            arc: arc,
+            startAngle: startAngle,
+            mottle: mottle,
+          )
+        : null;
+
+    InkBrush.stroke(
+      canvas: canvas,
+      color: color,
+      seed: seed,
+      until: clampedSweep,
+      dry: dry,
+      flickT: flickT,
+      paintTip: paintTip,
+      maxWidth: maxW,
+      texture: texture,
+      positionAt: (t, lateral) {
+        final angle = startAngle + t * arc * 2 * math.pi;
+        return _pos(center, radius, angle, lateral, t);
+      },
+      widthAt: (t) => _widthAt(t, maxW),
     );
   }
 
@@ -61,140 +147,42 @@ class EnsoBrushPainter extends CustomPainter {
   /// noise keeps the belly from reading as a uniform band.
   double _widthAt(double t, double maxW) {
     final tt = t.clamp(0.0, 1.0);
-    final peakT = 0.30 + 0.18 * _r01(1);
-    final start = 0.10 + 0.05 * _r01(2);
-    final peak = 1.18 + 0.34 * _r01(3);
-    final end = 0.045 + 0.05 * _r01(4);
 
     double envelope;
-    if (tt < peakT) {
-      final rise = Curves.easeOutCubic.transform((tt / peakT).clamp(0.0, 1.0));
-      envelope = start + (peak - start) * rise;
+    if (tt < _peakT) {
+      final rise = Curves.easeOutCubic.transform((tt / _peakT).clamp(0.0, 1.0));
+      envelope = _wStart + (_wPeak - _wStart) * rise;
     } else {
-      final span = (1 - peakT).clamp(1e-4, 1.0);
+      final span = (1 - _peakT).clamp(1e-4, 1.0);
       final fall = Curves.easeInCubic.transform(
-        ((tt - peakT) / span).clamp(0.0, 1.0),
+        ((tt - _peakT) / span).clamp(0.0, 1.0),
       );
-      envelope = peak + (end - peak) * fall;
+      envelope = _wPeak + (_wEnd - _wPeak) * fall;
     }
 
     final mid = math.sin(tt * math.pi);
-    final pressure =
-        (_valueNoise(tt * 2.0 + _r01(5), 11) * 2 - 1) * 0.22;
+    final pressure = (_valueNoise(tt * 2.0 + _wNoiseOff, 11) * 2 - 1) * 0.12;
     envelope *= 1 + mid * mid * pressure;
     return maxW * envelope.clamp(0.04, 1.9);
   }
 
-  double _pack(double t) {
-    final belly = 0.72 + 0.16 * _r01(8);
-    final unpackT = 0.36 + 0.14 * _r01(9);
-    final tt = t.clamp(0.0, 1.0);
-    double base;
-    if (tt < unpackT) {
-      base = belly;
-    } else {
-      final span = (1 - unpackT).clamp(1e-4, 1.0);
-      base = belly *
-          (1 -
-              Curves.easeIn.transform(
-                ((tt - unpackT) / span).clamp(0.0, 1.0),
-              ));
-    }
-    final mid = math.sin(tt * math.pi);
-    final n = (_valueNoise(tt * 1.8 + _r01(10), 13) * 2 - 1) * 0.08;
-    return (base + mid * n).clamp(0.12, 0.92);
-  }
-
-  Offset _pos(Offset center, double radius, double angle, double lateral, double t) {
-    final a1 = 0.010 + 0.034 * _r01(20);
-    final a2 = 0.006 + 0.022 * _r01(21);
-    final p1 = _r01(22) * math.pi * 2;
-    final p2 = _r01(23) * math.pi * 2;
-    final hand = (_valueNoise(t * 1.4 + _r01(24), 25) * 2 - 1) * 0.014;
-    final r = radius *
+  Offset _pos(
+    Offset center,
+    double radius,
+    double angle,
+    double lateral,
+    double t,
+  ) {
+    final hand = (_valueNoise(t * 1.4 + _posHandOff, 25) * 2 - 1) * 0.014;
+    final r =
+        radius *
         (1 +
-            a1 * math.sin(angle + p1) +
-            a2 * math.sin(2 * angle + p2) +
+            _posA1 * math.sin(angle + _posP1) +
+            _posA2 * math.sin(2 * angle + _posP2) +
             hand);
     return Offset(
       center.dx + math.cos(angle) * (r + lateral),
       center.dy + math.sin(angle) * (r + lateral),
-    );
-  }
-
-  void _drawBristles(
-    Canvas canvas,
-    Offset center,
-    double radius,
-    double maxW,
-    double until,
-  ) {
-    final arc = 1 - _openGap;
-    final peakW = _widthAt(0.38, maxW);
-    final hairW = math.max(0.55, (peakW / _bristles) * (0.9 + 0.7 * _pack(0.38)));
-
-    for (var b = 0; b < _bristles; b++) {
-      final u = (b + 0.5) / _bristles - 0.5;
-      final startT = u.abs() * (0.08 + 0.08 * _r01(30 + b)) * arc;
-      final hairBias = (_r01(60 + b) - 0.5) * 0.10;
-      final radial = u.abs() * 2;
-      final inkFrac = (0.96 -
-              0.08 * radial -
-              0.14 * radial * _r01(41 + b) +
-              0.04 * (_r01(40 + b) - 0.5))
-          .clamp(0.78, 0.995);
-      final inkEnd = math.max(startT + 0.08 * arc, arc * inkFrac);
-      final baseAlpha = 0.62 + 0.30 * _r01(80 + b);
-      final path = Path();
-      var started = false;
-
-      void addPoint(double t) {
-        if (t < startT || t > inkEnd) return;
-        if (t > until) return;
-        final uStroke = (t / arc).clamp(0.0, 1.0);
-        final pack = _pack(uStroke);
-        final width = _widthAt(uStroke, maxW);
-        final spread = 0.55 + 0.45 * (1 - pack);
-        final lateral = u * (1 + hairBias) * width * spread;
-        final angle = startAngle + t * 2 * math.pi;
-        final p = _pos(center, radius, angle, lateral, uStroke);
-        if (!started) {
-          path.moveTo(p.dx, p.dy);
-          started = true;
-        } else {
-          path.lineTo(p.dx, p.dy);
-        }
-      }
-
-      for (var i = 0; i <= _samples; i++) {
-        final t = i / _samples;
-        if (t > until) {
-          addPoint(until);
-          break;
-        }
-        addPoint(t);
-      }
-      if (!started) continue;
-
-      canvas.drawPath(
-        path,
-        Paint()
-          ..color = color.withValues(alpha: color.a * baseAlpha)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = hairW
-          ..strokeCap = StrokeCap.butt
-          ..strokeJoin = StrokeJoin.round,
-      );
-    }
-  }
-
-  void _drawTip(Canvas canvas, Offset center, double radius, double maxW) {
-    final w = _widthAt(0, maxW);
-    final p = _pos(center, radius, startAngle, 0, 0);
-    canvas.drawCircle(
-      p,
-      math.max(0.9, w * 0.35),
-      Paint()..color = color,
     );
   }
 
@@ -208,7 +196,8 @@ class EnsoBrushPainter extends CustomPainter {
   }
 
   double _hash(num x, int salt) {
-    final n = math.sin(
+    final n =
+        math.sin(
           x.toDouble() * 127.1 +
               salt * 311.7 +
               seed * 19.17 +
@@ -226,5 +215,12 @@ class EnsoBrushPainter extends CustomPainter {
       oldDelegate.strokeWidth != strokeWidth ||
       oldDelegate.seed != seed ||
       oldDelegate.paintTip != paintTip ||
-      oldDelegate.radiusFactor != radiusFactor;
+      oldDelegate.radiusFactor != radiusFactor ||
+      oldDelegate.dry != dry ||
+      oldDelegate.flickT != flickT ||
+      oldDelegate.gapScale != gapScale ||
+      oldDelegate.openGap != openGap ||
+      oldDelegate.widthScale != widthScale ||
+      oldDelegate.mottle != mottle ||
+      oldDelegate.textured != textured;
 }

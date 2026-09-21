@@ -15,8 +15,9 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  testWidgets('idle with no saved presence shows the chooser, not the lock',
-      (WidgetTester tester) async {
+  testWidgets('idle with no saved presence shows the chooser, not the lock', (
+    WidgetTester tester,
+  ) async {
     await tester.pumpWidget(const ProviderScope(child: KodamaDonorApp()));
     await tester.pump();
     expect(find.byType(PresenceChooserScreen), findsOneWidget);
@@ -27,8 +28,9 @@ void main() {
     await tester.pump(const Duration(seconds: 30));
   });
 
-  testWidgets('idle with a saved presence shows the lock and the name',
-      (WidgetTester tester) async {
+  testWidgets('idle with a saved presence shows the lock and the name', (
+    WidgetTester tester,
+  ) async {
     SharedPreferences.setMockInitialValues({
       'kodama_backend_selected_id': 'local',
       'kodama_backend_last_profile': jsonEncode({
@@ -36,9 +38,7 @@ void main() {
       }),
     });
     await tester.pumpWidget(
-      const ProviderScope(
-        child: MaterialApp(home: DonorScreen()),
-      ),
+      const ProviderScope(child: MaterialApp(home: DonorScreen())),
     );
     await tester.pump();
     expect(find.byType(LockScreen), findsOneWidget);
@@ -49,7 +49,9 @@ void main() {
     await tester.pump(const Duration(seconds: 30));
   });
 
-  testWidgets('LockScreen renders the identity cluster', (WidgetTester tester) async {
+  testWidgets('LockScreen renders the tree and the identity cluster', (
+    WidgetTester tester,
+  ) async {
     await tester.pumpWidget(
       MaterialApp(
         home: LockScreen(
@@ -59,13 +61,16 @@ void main() {
         ),
       ),
     );
+    expect(find.byType(BonsaiStardust), findsOneWidget);
+    expect(find.text('KODAMA'), findsNothing);
     expect(find.text('Arnold'), findsOneWidget);
     expect(find.text('Dev'), findsOneWidget);
   });
 
   group('HoldToTrigger', () {
-    testWidgets('completing the hold calls onComplete once',
-        (WidgetTester tester) async {
+    testWidgets('completing the hold calls onComplete once', (
+      WidgetTester tester,
+    ) async {
       var completed = 0;
       await tester.pumpWidget(
         MaterialApp(
@@ -87,8 +92,9 @@ void main() {
       await gesture.up();
     });
 
-    testWidgets('releasing early does not call onComplete',
-        (WidgetTester tester) async {
+    testWidgets('releasing early does not call onComplete', (
+      WidgetTester tester,
+    ) async {
       var completed = 0;
       await tester.pumpWidget(
         MaterialApp(
@@ -115,34 +121,37 @@ void main() {
   group('PresenceVisual', () {
     for (final style in PresenceStyle.values) {
       for (final mood in SessionMood.values) {
-        testWidgets('${style.name} renders without error for mood ${mood.name}',
-            (WidgetTester tester) async {
-          await tester.pumpWidget(
-            MaterialApp(
-              home: Scaffold(
-                body: PresenceVisual(
-                  style: style,
-                  mood: mood,
-                  amplitude: 0.4,
-                  errorTint: mood == SessionMood.error,
+        testWidgets(
+          '${style.name} renders without error for mood ${mood.name}',
+          (WidgetTester tester) async {
+            await tester.pumpWidget(
+              MaterialApp(
+                home: Scaffold(
+                  body: PresenceVisual(
+                    style: style,
+                    mood: mood,
+                    amplitude: 0.4,
+                    errorTint: mood == SessionMood.error,
+                  ),
                 ),
               ),
-            ),
-          );
-          await tester.pump(const Duration(milliseconds: 100));
-          await tester.pump(const Duration(milliseconds: 100));
-          expect(tester.takeException(), isNull);
-        });
+            );
+            await tester.pump(const Duration(milliseconds: 100));
+            await tester.pump(const Duration(milliseconds: 100));
+            expect(tester.takeException(), isNull);
+          },
+        );
       }
     }
 
-    testWidgets('cross-fades to the new mood without throwing',
-        (WidgetTester tester) async {
+    testWidgets('cross-fades to the new mood without throwing', (
+      WidgetTester tester,
+    ) async {
       Widget build(SessionMood mood) => MaterialApp(
-            home: Scaffold(
-              body: PresenceVisual(style: PresenceStyle.glyphRain, mood: mood),
-            ),
-          );
+        home: Scaffold(
+          body: PresenceVisual(style: PresenceStyle.inkEnso, mood: mood),
+        ),
+      );
 
       await tester.pumpWidget(build(SessionMood.listening));
       await tester.pump(const Duration(milliseconds: 200));
@@ -157,6 +166,12 @@ void main() {
   group('PresenceStyle', () {
     test('resolves persisted names and falls back on unknown ones', () {
       expect(PresenceStyle.fromName('sumiInk'), PresenceStyle.sumiInk);
+      expect(PresenceStyle.fromName('inkEnso'), PresenceStyle.inkEnso);
+      expect(
+        PresenceStyle.fromName('bonsaiStardust'),
+        PresenceStyle.bonsaiStardust,
+      );
+      expect(PresenceStyle.fromName('glyphRain'), PresenceStyle.fallback);
       expect(PresenceStyle.fromName('bonsai'), PresenceStyle.fallback);
       expect(PresenceStyle.fromName(null), PresenceStyle.fallback);
     });

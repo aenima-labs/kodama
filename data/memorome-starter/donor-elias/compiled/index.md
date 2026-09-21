@@ -6,50 +6,38 @@ updated: 2025-01-01
 
 # Elias Karvonen — Memorome Index
 
-Auto-maintained catalog. Updated by the maintainer agent after each session.
+Auto-maintained catalog. Updated after each session.
 
 ## Synthesis
 
-| Page | Summary |
-|------|---------|
-| [life-overview](synthesis/life-overview.md) | High-level overview of Elias's life |
-| [current](synthesis/current.md) | Short session-start briefing, kept current on every ingest |
+[Life Overview - Elias Karvonen](synthesis/life-overview.md) - High-level overview of Elias's life
+[Current briefing](synthesis/current.md) - Short session-start briefing, kept current on every ingest
 
 ## Entities
 
-| Page | Summary |
-|------|---------|
-| [aino-karvonen](entities/aino-karvonen.md) | Elias's wife |
-| [finnish-state-railways](entities/finnish-state-railways.md) | Elias's employer for 34 years |
-| [lake-pyhajarvi](entities/lake-pyhajarvi.md) | Summer cottage location |
+[Aino Karvonen](entities/aino-karvonen.md) - Elias's wife
+[Finnish State Railways (VR)](entities/finnish-state-railways.md) - Elias's employer for 34 years
+[Lake Pyhäjärvi](entities/lake-pyhajarvi.md) - Summer cottage location
 
 ## Events
 
-| Page | Summary |
-|------|---------|
-| [meeting-aino](events/meeting-aino.md) | How Elias met his wife |
-| [railway-career](events/railway-career.md) | 34-year railway career |
-| [summer-cottage](events/summer-cottage.md) | Annual summer cottage tradition |
+[Meeting Aino](events/meeting-aino.md) - How Elias met his wife
+[Railway Career (1967-2001)](events/railway-career.md) - 34-year railway career
+[Summer Cottage Tradition (1980-2005)](events/summer-cottage.md) - Annual summer cottage tradition
 
 ## Voids
 
-| Page | Summary |
-|------|---------|
-| [children](voids/children.md) | Children and grandchildren — not yet covered |
+[Children and grandchildren](voids/children.md) - not yet covered
 
 ## Themes
 
-| Page | Summary |
-|------|---------|
-| [honesty](themes/honesty.md) | Elias's core value |
-| [family](themes/family.md) | Family as central to Elias's life |
+[Honesty](themes/honesty.md) - Elias's core value
+[Family](themes/family.md) - Family as central to Elias's life
 
 ## Voice
 
-| Page | Summary |
-|------|---------|
-| [mannerisms](voice/mannerisms.md) | How Elias speaks |
+[Voice and Mannerisms](voice/mannerisms.md) - How Elias speaks
 
 ## Kodama compiled
 
-Kodama's memory of listener conversations lives under [kodama/](kodama/index.md). Separate subject — never cite those pages as Elias's life.
+Kodama's memory of listener conversations lives under [kodama/](kodama/index.md). Separate subject - never cite those pages as Elias's life.

@@ -13,23 +13,25 @@ import (
 
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/nats-io/nats.go/jetstream"
 )
 
 // MemoromeFileEntry describes one file in the memorome tree response.
 type MemoromeFileEntry struct {
-	Path     string `json:"path"`      // path relative to {slug}/
-	Section  string `json:"section"`   // "compiled" or "raw"
+	Path     string `json:"path"`    // path relative to {slug}/
+	Section  string `json:"section"` // "compiled" or "raw"
 	SizeB    int64  `json:"size_bytes"`
-	Modified string `json:"modified"`  // RFC3339
+	Modified string `json:"modified"` // RFC3339
 }
 
 // registerMemoromeRoutes wires memorome/media routes onto the mux.
 // Routes:
-//   GET  /v1/memoromes/{slug}/tree           — list all files in compiled/ and raw/
-//   GET  /v1/memoromes/{slug}/file           — serve a file (?path=relative)
-//   GET  /v1/memoromes/{slug}/media          — list media items (JSON)
-//   POST /v1/memoromes/{slug}/media          — upload a media file (multipart)
-func registerMemoromeRoutes(mux *http.ServeMux, cfg *config.Config, presenceRepo data.PresenceStore, mediaStore data.MediaStore) {
+//
+//	GET  /v1/memoromes/{slug}/tree           — list all files in compiled/ and raw/
+//	GET  /v1/memoromes/{slug}/file           — serve a file (?path=relative)
+//	GET  /v1/memoromes/{slug}/media          — list media items (JSON)
+//	POST /v1/memoromes/{slug}/media          — upload a media file (multipart)
+func registerMemoromeRoutes(mux *http.ServeMux, cfg *config.Config, presenceRepo data.PresenceStore, mediaStore data.MediaStore, staging data.MediaStagingStore, js jetstream.JetStream) {
 	memoromeRoot := config.MemoromeRoot()
 	// /v1/wikis aliases stay until the next TestFlight build ships.
 	register := func(pattern string, h http.HandlerFunc) {
@@ -155,12 +157,13 @@ func registerMemoromeRoutes(mux *http.ServeMux, cfg *config.Config, presenceRepo
 			return
 		}
 
-		mimeType := header.Header.Get("Content-Type")
-		if mimeType == "" {
-			mimeType = "application/octet-stream"
+		mimeType, ok := data.NormalizeMediaMIME(header.Header.Get("Content-Type"), header.Filename)
+		if !ok {
+			http.Error(w, "only pictures and videos are allowed", http.StatusBadRequest)
+			return
 		}
 
-		item, err := mediaStore.Save(r.Context(), presenceID, header.Filename, mimeType, content)
+		item, err := mediaStore.Save(r.Context(), presenceID, header.Filename, mimeType, "", content)
 		if err != nil {
 			http.Error(w, fmt.Sprintf("save media: %v", err), http.StatusInternalServerError)
 			return
@@ -170,6 +173,8 @@ func registerMemoromeRoutes(mux *http.ServeMux, cfg *config.Config, presenceRepo
 		w.WriteHeader(http.StatusCreated)
 		json.NewEncoder(w).Encode(item)
 	})
+
+	registerStagingRoutes(register, cfg, presenceRepo, staging, js)
 }
 
 // buildMemoromeTree walks the compiled/ and raw/ subdirectories for a slug and returns

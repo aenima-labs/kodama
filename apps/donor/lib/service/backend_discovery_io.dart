@@ -70,7 +70,9 @@ Future<BackendEndpoints?> discoverBackend({
 
 /// Lightweight pre-flight check for whether a Kodama backend appears to be
 /// advertising on the local network right now.
-Future<bool> isLocalBackendAdvertising({Duration timeout = _quickProbeTimeout}) async {
+Future<bool> isLocalBackendAdvertising({
+  Duration timeout = _quickProbeTimeout,
+}) async {
   final completer = Completer<bool>();
   Discovery? discovery;
 
@@ -133,7 +135,8 @@ Future<BackendEndpoints?> _discoverViaMdns(LogSink log) async {
         return;
       }
 
-      final apiPort = parseTxtInt(service.txt, 'api_port') ?? KodamaConfig.apiPort;
+      final apiPort =
+          parseTxtInt(service.txt, 'api_port') ?? KodamaConfig.apiPort;
       final livekitPort =
           parseTxtInt(service.txt, 'livekit_port') ?? KodamaConfig.livekitPort;
 
@@ -141,7 +144,9 @@ Future<BackendEndpoints?> _discoverViaMdns(LogSink log) async {
       if (isBonjourHost(host)) {
         final ip = await _connectableHost(host, log);
         if (ip == null) {
-          log('Could not turn $host into an IPv4 address — will sweep the subnet.');
+          log(
+            'Could not turn $host into an IPv4 address — will sweep the subnet.',
+          );
           if (!completer.isCompleted) completer.complete(null);
           return;
         }
@@ -219,7 +224,9 @@ Future<BackendEndpoints?> _endpointsForHost(
 }) async {
   final connectable = await _connectableHost(host, log);
   if (connectable == null) {
-    log('Skipping $host — no IPv4 address (Dart would lowercase the .local name).');
+    log(
+      'Skipping $host — no IPv4 address (Dart would lowercase the .local name).',
+    );
     return null;
   }
   final endpoints = buildEndpoints(
@@ -245,7 +252,10 @@ Future<BackendEndpoints?> ensureConnectableEndpoints(
   return _endpointsForHost(host, log, probe: false);
 }
 
-Future<bool> _isReachable(String apiUrl, {Duration timeout = _healthTimeout}) async {
+Future<bool> _isReachable(
+  String apiUrl, {
+  Duration timeout = _healthTimeout,
+}) async {
   try {
     final uri = Uri.parse('$apiUrl/health');
     final response = await http.get(uri).timeout(timeout);
@@ -285,16 +295,20 @@ Future<BackendEndpoints?> _sweepPrefix(String prefix, LogSink log) async {
     final end = (start + _subnetSweepConcurrency - 1).clamp(1, 254);
     final candidates = [for (var i = start; i <= end; i++) '$prefix.$i'];
 
-    final results = await Future.wait(candidates.map((host) async {
-      final endpoints = buildEndpoints(
-        host: host,
-        apiPort: KodamaConfig.apiPort,
-        livekitPort: KodamaConfig.livekitPort,
-      );
-      final reachable =
-          await _isReachable(endpoints.apiUrl, timeout: _subnetSweepTimeout);
-      return reachable ? endpoints : null;
-    }));
+    final results = await Future.wait(
+      candidates.map((host) async {
+        final endpoints = buildEndpoints(
+          host: host,
+          apiPort: KodamaConfig.apiPort,
+          livekitPort: KodamaConfig.livekitPort,
+        );
+        final reachable = await _isReachable(
+          endpoints.apiUrl,
+          timeout: _subnetSweepTimeout,
+        );
+        return reachable ? endpoints : null;
+      }),
+    );
 
     for (final result in results) {
       if (result != null) {

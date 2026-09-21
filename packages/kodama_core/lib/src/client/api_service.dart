@@ -31,28 +31,40 @@ class ApiService {
   /// Model settings are resolved entirely server-side from the profile's
   /// persisted settings document — this call never sends a model_settings
   /// override.
+  ///
+  /// [quiet] skips the agent's opening greeting. Donor in-app drop
+  /// reconnects set this so Kodama does not re-greet mid-form.
   static Future<SessionResponse> createSession({
     required String baseUrl,
     required String bearerToken,
     required String identity,
     String presenceSlug = 'donor-elias',
+    bool quiet = false,
   }) async {
+    final body = <String, dynamic>{
+      'presence_slug': presenceSlug,
+      'identity': identity,
+    };
+    if (quiet) {
+      body['quiet'] = true;
+    }
     final resp = await http.post(
       Uri.parse('$baseUrl/v1/sessions'),
       headers: {
         'Content-Type': 'application/json',
         'Authorization': 'Bearer $bearerToken',
       },
-      body: jsonEncode({
-        'presence_slug': presenceSlug,
-        'identity': identity,
-      }),
+      body: jsonEncode(body),
     );
 
     if (resp.statusCode != 200) {
-      throw Exception('Failed to create session: ${resp.statusCode} ${resp.body}');
+      throw Exception(
+        'Failed to create session: ${resp.statusCode} ${resp.body}',
+      );
     }
 
-    return SessionResponse.fromJson(jsonDecode(resp.body) as Map<String, dynamic>);
+    return SessionResponse.fromJson(
+      jsonDecode(resp.body) as Map<String, dynamic>,
+    );
   }
 }

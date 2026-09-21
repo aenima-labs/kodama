@@ -70,6 +70,9 @@ func registerSessionRoutesJoinTimeout(
 			Identity     string `json:"identity"`
 			// TextMode runs a text-ingress session (eval). Forced true for eval token.
 			TextMode bool `json:"text_mode"`
+			// Quiet skips the agent's opening greeting. Donor in-app drop
+			// reconnects set this so Kodama does not re-greet mid-form.
+			Quiet bool `json:"quiet"`
 			// ModelSettings is a debug-only per-request override, layered on
 			// top of the presence's persisted settings below (see
 			// provider.ProfileSettings.Overlay). Clients — including the
@@ -157,6 +160,7 @@ func registerSessionRoutesJoinTimeout(
 			"presence_id", presenceID,
 			"slug", slug,
 			"text_mode", req.TextMode,
+			"quiet", req.Quiet,
 			"kind", kind,
 		)
 
@@ -182,6 +186,7 @@ func registerSessionRoutesJoinTimeout(
 			"listener_id":    listenerID,
 			"role":           role,
 			"text_mode":      req.TextMode,
+			"quiet":          req.Quiet,
 			"model_settings": resolvedSettings,
 		})
 		if nc != nil {

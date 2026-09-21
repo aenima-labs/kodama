@@ -35,54 +35,67 @@ abstract final class KMotion {
   /// How long the finished idle ensō rests fully inked before the fade.
   static const idleLinger = Duration(milliseconds: 1200);
 
-  /// How long the fully-drawn idle ensō fades back out, ready for the
-  /// next seek.
-  static const idleFade = Duration(milliseconds: 250);
+  /// How long the fully-drawn idle ensō dries back out, ready for the
+  /// next seek. Long enough to read as ink lifting, not a blink.
+  static const idleFade = Duration(milliseconds: 900);
 
-  /// How long the K mark takes to transform into the full "KODAMA"
-  /// wordmark once a hold completes, just before unlocking.
+  /// How long "KODAMA" holds under the tree once a hold completes,
+  /// between fade-in and fade-out, just before unlocking.
   static const wordmark = Duration(milliseconds: 900);
+
+  /// Fade onto / off the paper for the lock-screen "KODAMA" beat.
+  static const wordmarkFade = Duration(milliseconds: 400);
 
   static const breathCurve = Curves.easeInOutSine;
   static const drawCurve = Curves.easeOutCubic;
   static const settleCurve = Curves.easeInOutCubic;
 
-  /// Fast onto the paper, dwell through the belly, flick into the lift —
-  /// a sword draw, not a linear clock. Prefer [SwordDrawCurve.forSeed] so
-  /// the flick does not land at the same beat every lap.
+  /// Plant, press, then whip most of the ring through in the flick.
+  /// Prefer [SwordDrawCurve.forSeed] so the flick does not land at the
+  /// same beat every lap.
   static const idleDrawCurve = SwordDrawCurve();
   static const idleFadeCurve = Curves.easeOut;
   static const wordmarkCurve = Curves.easeInOutCubic;
 }
 
-/// Slow through the belly, then a flick. [bump] is when that flick
-/// happens (fraction of draw time). After it, the lift is quick.
+/// A brush gesture in three beats: a quick plant, a long pressed belly,
+/// then most of the ring in the flick. [bump] is when that flick happens
+/// (fraction of draw time).
 class SwordDrawCurve extends Curve {
-  const SwordDrawCurve({this.bump = 0.68});
+  const SwordDrawCurve({this.bump = 0.72});
 
-  /// 0–1 along draw time. Typical range ~0.60–0.78.
+  /// 0–1 along draw time. Typical range ~0.64–0.82.
   final double bump;
 
   factory SwordDrawCurve.forSeed(int seed) {
     final n = math.sin(seed * 19.17 + 8.3) * 43758.5453;
     final u = n - n.floorToDouble();
-    return SwordDrawCurve(bump: 0.60 + 0.18 * u);
+    return SwordDrawCurve(bump: 0.64 + 0.16 * u);
   }
 
   @override
   double transformInternal(double t) {
     final tt = t.clamp(0.0, 1.0);
-    final b = bump.clamp(0.55, 0.82);
-    // Most of the ink waits for the flick — a bigger jump after the bump.
-    const yBump = 0.38;
+    final b = bump.clamp(0.58, 0.86);
+
+    // Plant lands early so the stroke is never a waiting stub.
+    const plantT = 0.12;
+    const plantSweep = 0.14;
+    // The belly barely travels. The flick carries the rest of the ring.
+    const bellySweep = 0.12;
+    const atBump = plantSweep + bellySweep;
+
+    if (tt <= plantT) {
+      final u = tt / plantT;
+      final eased = 1.0 - (1.0 - u) * (1.0 - u);
+      return plantSweep * eased;
+    }
     if (tt <= b) {
-      final u = tt / b;
-      // Crawl the belly, then accelerate hard into the hit.
-      return yBump * (0.10 * u + 0.90 * u * u * u);
+      final u = ((tt - plantT) / (b - plantT)).clamp(0.0, 1.0);
+      return plantSweep + bellySweep * u * u * u;
     }
     final u = ((tt - b) / (1.0 - b)).clamp(0.0, 1.0);
-    // Snap through the remaining arc.
-    final snap = 1.0 - (1.0 - u) * (1.0 - u) * (1.0 - u);
-    return yBump + (1.0 - yBump) * snap;
+    final snap = 1.0 - (1.0 - u) * (1.0 - u) * (1.0 - u) * (1.0 - u);
+    return atBump + (1.0 - atBump) * snap;
   }
 }

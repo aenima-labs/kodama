@@ -127,24 +127,23 @@ class DonorSessionState {
     BackendProfile? selectedBackend,
     bool? sessionReady,
     bool? listenArmed,
-  }) =>
-      DonorSessionState(
-        donorState: donorState ?? this.donorState,
-        errorMessage: errorMessage,
-        showOpenSettings: showOpenSettings ?? this.showOpenSettings,
-        agentJoined: agentJoined ?? this.agentJoined,
-        audioPacketsReceived: audioPacketsReceived ?? this.audioPacketsReceived,
-        amplitude: amplitude ?? this.amplitude,
-        activityLog: activityLog ?? this.activityLog,
-        transcript: transcript ?? this.transcript,
-        apiUrl: apiUrl ?? this.apiUrl,
-        activePresenceSlug: activePresenceSlug ?? this.activePresenceSlug,
-        activePresenceName: activePresenceName ?? this.activePresenceName,
-        onboardingProgress: onboardingProgress ?? this.onboardingProgress,
-        selectedBackend: selectedBackend ?? this.selectedBackend,
-        sessionReady: sessionReady ?? this.sessionReady,
-        listenArmed: listenArmed ?? this.listenArmed,
-      );
+  }) => DonorSessionState(
+    donorState: donorState ?? this.donorState,
+    errorMessage: errorMessage,
+    showOpenSettings: showOpenSettings ?? this.showOpenSettings,
+    agentJoined: agentJoined ?? this.agentJoined,
+    audioPacketsReceived: audioPacketsReceived ?? this.audioPacketsReceived,
+    amplitude: amplitude ?? this.amplitude,
+    activityLog: activityLog ?? this.activityLog,
+    transcript: transcript ?? this.transcript,
+    apiUrl: apiUrl ?? this.apiUrl,
+    activePresenceSlug: activePresenceSlug ?? this.activePresenceSlug,
+    activePresenceName: activePresenceName ?? this.activePresenceName,
+    onboardingProgress: onboardingProgress ?? this.onboardingProgress,
+    selectedBackend: selectedBackend ?? this.selectedBackend,
+    sessionReady: sessionReady ?? this.sessionReady,
+    listenArmed: listenArmed ?? this.listenArmed,
+  );
 }
 
 // ---- Notifier -------------------------------------------------------------
@@ -179,6 +178,12 @@ class DonorNotifier extends Notifier<DonorSessionState> {
   int _audioExpectedTotal = 0;
   int _audioReceived = 0;
 
+  /// Offsets already copied into [_audioBuf]. A reliable-channel retransmission
+  /// of the same chunk must not count twice: that marks the buffer complete
+  /// while a later region is still zeros, which plays as a click or a burst
+  /// of silence mid-word.
+  final Set<int> _audioSeenOffsets = {};
+
   /// Endpoints discovered earlier in this app run. Re-used on reconnect so we
   /// skip the mDNS/health-check round trip (and the "Looking for server…"
   /// screen) once the backend has already been found.
@@ -190,6 +195,13 @@ class DonorNotifier extends Notifier<DonorSessionState> {
   /// listen start after the agent joins so a press that beat the worker is
   /// not lost when listen.mode finally arrives.
   bool _listenGateArmed = false;
+
+  /// Last self-portrait item the form reported, replayed when the room or
+  /// agent appears so idle nudges stay suppressed after a race or reconnect.
+  final _questionnaireFocus = QuestionnaireFocusCache();
+
+  /// Last media-staging overlay payload, flushed on connect like the form.
+  final _mediaFocus = MediaFocusCache();
 
   static const _maxLogLines = 200;
 
@@ -268,14 +280,17 @@ class DonorNotifier extends Notifier<DonorSessionState> {
   /// Append a line to the conversation transcript panel (separate from the
   /// diagnostic activity log below it).
   void _logTranscript(String role, String text) {
-    final next = [...state.transcript, TranscriptLine(DateTime.now(), role, text)];
+    final next = [
+      ...state.transcript,
+      TranscriptLine(DateTime.now(), role, text),
+    ];
     if (next.length > _maxLogLines) {
       next.removeRange(0, next.length - _maxLogLines);
     }
     state = state.copyWith(transcript: next, errorMessage: state.errorMessage);
   }
 
-  Future<void> connect({String? manualHost}) async {
+  Future<void> connect({String? manualHost, bool quiet = false}) async {
     _endingSession = false;
     state = state.copyWith(
       donorState: DonorState.discovering,
@@ -311,18 +326,23 @@ class DonorNotifier extends Notifier<DonorSessionState> {
       );
 
       if (fixedBackend != null) {
-        _log('Using selected backend: ${fixedBackend.name} (${fixedBackend.baseUrl})');
+        _log(
+          'Using selected backend: ${fixedBackend.name} (${fixedBackend.baseUrl})',
+        );
         // livekitUrl is unknown ahead of time for hosted backends — the
         // session response below carries the authoritative LiveKit URL
         // (e.g. LiveKit Cloud), so this is only a placeholder.
-        endpoints = BackendEndpoints(apiUrl: fixedBackend.baseUrl, livekitUrl: '');
+        endpoints = BackendEndpoints(
+          apiUrl: fixedBackend.baseUrl,
+          livekitUrl: '',
+        );
       } else {
         // Resolve host via Bonjour, cache, or manual override.
         final overrideHost = (manualHost != null && manualHost.isNotEmpty)
             ? manualHost
             : KodamaConfig.manualHostOverride.isNotEmpty
-                ? KodamaConfig.manualHostOverride
-                : null;
+            ? KodamaConfig.manualHostOverride
+            : null;
 
         if (_knownEndpoints != null && overrideHost == null) {
           endpoints = await ensureConnectableEndpoints(
@@ -333,8 +353,10 @@ class DonorNotifier extends Notifier<DonorSessionState> {
             _log('Reusing already-discovered backend: ${endpoints.apiUrl}');
           }
         }
-        endpoints ??=
-            await discoverBackend(manualHost: overrideHost, onLog: _log);
+        endpoints ??= await discoverBackend(
+          manualHost: overrideHost,
+          onLog: _log,
+        );
 
         if (endpoints == null) {
           _log('Discovery failed — no backend found.');
@@ -353,14 +375,17 @@ class DonorNotifier extends Notifier<DonorSessionState> {
 
       state = state.copyWith(donorState: DonorState.connecting);
       await _configureAudioSession();
+      await _configureSilentMicrophoneMute();
 
       // Model settings (STT/Reasoning/TTS/VAD, plus the memorizer)
       // are resolved entirely server-side from the profile's persisted
       // settings — see model_settings_screen.dart and
       // provider.ProfileSettings on the backend — so nothing is sent here.
-      _log('Creating session on ${fixedBackend?.id ?? localBackendId} '
-          'as ${state.activePresenceSlug} '
-          '(token length ${bearerToken.length})…');
+      _log(
+        'Creating session on ${fixedBackend?.id ?? localBackendId} '
+        'as ${state.activePresenceSlug} '
+        '(token length ${bearerToken.length})…',
+      );
       if (state.activePresenceSlug.isEmpty) {
         throw Exception('Choose who to wake before unlocking.');
       }
@@ -375,10 +400,17 @@ class DonorNotifier extends Notifier<DonorSessionState> {
         bearerToken: bearerToken,
         identity: await getListenerIdentity(),
         presenceSlug: state.activePresenceSlug,
+        quiet: quiet,
       );
       _log('Session created: ${session.sessionId}');
 
-      _room = Room();
+      _room = Room(
+        roomOptions: const RoomOptions(
+          defaultAudioCaptureOptions: AudioCaptureOptions(
+            stopAudioCaptureOnMute: false,
+          ),
+        ),
+      );
       _roomListener = _room!.createListener();
       _attachRoomListeners(_roomListener!);
 
@@ -387,12 +419,15 @@ class DonorNotifier extends Notifier<DonorSessionState> {
       // Cloud). For local discovery, the discovered URL is used instead
       // because Docker returns a localhost URL that's unreachable from a
       // device.
-      final livekitUrl =
-          fixedBackend != null ? session.livekitUrl : endpoints.livekitUrl;
+      final livekitUrl = fixedBackend != null
+          ? session.livekitUrl
+          : endpoints.livekitUrl;
       _log('Connecting to LiveKit at $livekitUrl…');
       await _room!.connect(livekitUrl, session.livekitToken);
       _roomDropped = false;
       _log('Connected to LiveKit room.');
+      await _flushQuestionnaireFocus();
+      await _flushMediaFocus();
 
       // If the agent already joined before our listener attached, reflect it.
       final remoteCount = _room!.remoteParticipants.length;
@@ -427,7 +462,9 @@ class DonorNotifier extends Notifier<DonorSessionState> {
     listener
       ..on<DataReceivedEvent>((event) {
         if (event.topic == 'kodama.session') return;
-        _log('Data received (topic=${event.topic ?? '-'}, ${event.data.length} bytes).');
+        _log(
+          'Data received (topic=${event.topic ?? '-'}, ${event.data.length} bytes).',
+        );
         _handleDataMessage(event.data, event.topic);
       })
       ..on<ParticipantConnectedEvent>((event) {
@@ -441,13 +478,18 @@ class DonorNotifier extends Notifier<DonorSessionState> {
       })
       ..on<ParticipantDisconnectedEvent>((event) {
         _log('Participant left: ${event.participant.identity}');
-        state = state.copyWith(agentJoined: false, errorMessage: state.errorMessage);
+        state = state.copyWith(
+          agentJoined: false,
+          errorMessage: state.errorMessage,
+        );
         if (isAgentParticipant(event.participant.identity)) {
           unawaited(_reconnectAfterDrop('agent left'));
         }
       })
       ..on<TrackSubscribedEvent>((event) {
-        _log('Track subscribed from ${event.participant.identity} (${event.track.kind}).');
+        _log(
+          'Track subscribed from ${event.participant.identity} (${event.track.kind}).',
+        );
       })
       ..on<ActiveSpeakersChangedEvent>((event) {
         // Drives the living bonsai's ripple strength from real voice energy
@@ -499,13 +541,15 @@ class DonorNotifier extends Notifier<DonorSessionState> {
     // A newly-selected house invalidates endpoints from the previous one,
     // unless the chooser already discovered this house (local).
     _knownEndpoints = selection.endpoints;
-    final apiUrl = selection.apiUrl ??
+    final apiUrl =
+        selection.apiUrl ??
         (backend.kind == BackendKind.fixed ? backend.baseUrl : null);
     state = state.copyWith(
       selectedBackend: backend,
       activePresenceSlug: person.slug,
-      activePresenceName:
-          person.displayName.isNotEmpty ? person.displayName : person.slug,
+      activePresenceName: person.displayName.isNotEmpty
+          ? person.displayName
+          : person.slug,
       apiUrl: apiUrl,
       sessionReady: true,
     );
@@ -551,7 +595,7 @@ class DonorNotifier extends Notifier<DonorSessionState> {
     if (gen != _dropReconnectGen || _endingSession) return;
     await _teardownRoom();
     if (gen != _dropReconnectGen || _endingSession) return;
-    await connect();
+    await connect(quiet: true);
   }
 
   Future<void> _teardownRoom() async {
@@ -601,17 +645,17 @@ class DonorNotifier extends Notifier<DonorSessionState> {
     await _publishSessionControl('session.pause');
   }
 
-  /// Restore mic, audio session, and TTS after [onInterrupted]. Reconnects
-  /// the LiveKit session if the room or agent dropped during the call.
+  /// Restore mic after [onInterrupted]. Reconnects the LiveKit session if
+  /// the room or agent dropped during the call. Does not reconfigure
+  /// audioplayers — LiveKit owns the session, and forcing a second takeover
+  /// plays the iOS mute-switch click on foreground.
   Future<void> onResumed() async {
     if (state.donorState != DonorState.interrupted) return;
     final gen = ++_interruptGen;
     _log('Resuming after interruption.');
-    await _configureAudioSession(force: true);
-    await _recreatePlayer();
-    if (gen != _interruptGen) return;
 
-    final roomDead = _room == null ||
+    final roomDead =
+        _room == null ||
         _roomDropped ||
         _room!.connectionState != ConnectionState.connected ||
         !state.agentJoined;
@@ -664,6 +708,8 @@ class DonorNotifier extends Notifier<DonorSessionState> {
   Future<void> _syncListenGate() async {
     await publishListenMode(ref.read(listenModeProvider));
     if (_listenGateArmed) await sendListenStart();
+    await _flushQuestionnaireFocus();
+    await _flushMediaFocus();
   }
 
   /// Records whether the listen button is currently held/toggled on.
@@ -700,26 +746,14 @@ class DonorNotifier extends Notifier<DonorSessionState> {
     required String itemId,
     required String text,
   }) async {
-    if (_room == null) return;
-    try {
-      await _room!.localParticipant?.publishData(
-        utf8.encode(jsonEncode({
-          'type': 'questionnaire.focus',
-          'ref': ref,
-          'item_id': itemId,
-          'text': text,
-        })),
-        reliable: true,
-        topic: 'questionnaire',
-      );
-    } catch (e) {
-      _log('Failed to publish questionnaire.focus: $e');
-    }
+    _questionnaireFocus.set(ref: ref, itemId: itemId, text: text);
+    await _flushQuestionnaireFocus();
   }
 
   /// Sent when the donor leaves the self-portrait form (or it has nothing
   /// left to show), so the agent resumes its normal proactive behavior.
   Future<void> clearQuestionnaireFocus() async {
+    _questionnaireFocus.clear();
     if (_room == null) return;
     try {
       await _room!.localParticipant?.publishData(
@@ -729,6 +763,63 @@ class DonorNotifier extends Notifier<DonorSessionState> {
       );
     } catch (e) {
       _log('Failed to publish questionnaire.clear: $e');
+    }
+  }
+
+  Future<void> _flushQuestionnaireFocus() async {
+    final payload = _questionnaireFocus.payload();
+    if (payload == null || _room == null) return;
+    try {
+      await _room!.localParticipant?.publishData(
+        utf8.encode(jsonEncode(payload)),
+        reliable: true,
+        topic: 'questionnaire',
+      );
+    } catch (e) {
+      _log('Failed to publish questionnaire.focus: $e');
+    }
+  }
+
+  Future<void> publishMediaFocus({
+    required List<String> filenames,
+    String text = '',
+    String analysis = '',
+    bool nudge = false,
+  }) async {
+    _mediaFocus.set(
+      filenames: filenames,
+      text: text,
+      analysis: analysis,
+      nudge: nudge,
+    );
+    await _flushMediaFocus();
+  }
+
+  Future<void> clearMediaFocus() async {
+    _mediaFocus.clear();
+    if (_room == null) return;
+    try {
+      await _room!.localParticipant?.publishData(
+        utf8.encode(jsonEncode({'type': 'media.clear'})),
+        reliable: true,
+        topic: 'media',
+      );
+    } catch (e) {
+      _log('Failed to publish media.clear: $e');
+    }
+  }
+
+  Future<void> _flushMediaFocus() async {
+    final payload = _mediaFocus.payload();
+    if (payload == null || _room == null) return;
+    try {
+      await _room!.localParticipant?.publishData(
+        utf8.encode(jsonEncode(payload)),
+        reliable: true,
+        topic: 'media',
+      );
+    } catch (e) {
+      _log('Failed to publish media.focus: $e');
     }
   }
 
@@ -751,6 +842,19 @@ class DonorNotifier extends Notifier<DonorSessionState> {
       await _player.dispose();
     } catch (_) {}
     _player = AudioPlayer();
+  }
+
+  /// Mute mode is LiveKit engine-wide native state. The audio device module
+  /// only exists after WebRTC initializes, so this must run after
+  /// [LiveKitClient.initialize] and before [Room.connect]. Combined with
+  /// `stopAudioCaptureOnMute: false` on the Room, interrupt/resume only
+  /// disables the track instead of tearing down Voice-Processing I/O, and
+  /// `inputMixer` does that without iOS's switch-off/on clicks.
+  Future<void> _configureSilentMicrophoneMute() async {
+    await LiveKitClient.initialize();
+    await AudioManager.instance.setMicrophoneMuteMode(
+      MicrophoneMuteMode.inputMixer,
+    );
   }
 
   Future<void> _configureAudioSession({bool force = false}) async {
@@ -854,6 +958,7 @@ class DonorNotifier extends Notifier<DonorSessionState> {
     _audioBuf = null;
     _audioExpectedTotal = 0;
     _audioReceived = 0;
+    _audioSeenOffsets.clear();
     try {
       await _player.stop();
     } catch (e) {
@@ -881,17 +986,26 @@ class DonorNotifier extends Notifier<DonorSessionState> {
       _audioBuf = Uint8List(total);
       _audioExpectedTotal = total;
       _audioReceived = 0;
+      _audioSeenOffsets.clear();
+    }
+
+    if (_audioSeenOffsets.contains(offset)) {
+      return;
     }
 
     if (offset + chunk.length > _audioExpectedTotal) {
-      _log('TTS chunk out of range (offset=$offset len=${chunk.length} total=$_audioExpectedTotal) — resetting.');
+      _log(
+        'TTS chunk out of range (offset=$offset len=${chunk.length} total=$_audioExpectedTotal) — resetting.',
+      );
       _audioBuf = null;
       _audioReceived = 0;
       _audioExpectedTotal = 0;
+      _audioSeenOffsets.clear();
       return;
     }
 
     _audioBuf!.setRange(offset, offset + chunk.length, chunk);
+    _audioSeenOffsets.add(offset);
     _audioReceived += chunk.length;
 
     if (_audioReceived >= _audioExpectedTotal) {
@@ -904,6 +1018,7 @@ class DonorNotifier extends Notifier<DonorSessionState> {
       _audioBuf = null;
       _audioReceived = 0;
       _audioExpectedTotal = 0;
+      _audioSeenOffsets.clear();
     }
   }
 
@@ -924,17 +1039,95 @@ class DonorNotifier extends Notifier<DonorSessionState> {
   }
 
   DonorState _parseDonorState(String s) => switch (s) {
-        'listening' => DonorState.listening,
-        'thinking' => DonorState.thinking,
-        'deciding' => DonorState.deciding,
-        'heard_but_silent' => DonorState.heardButSilent,
-        'speaking' => DonorState.speaking,
-        _ => DonorState.listening,
-      };
+    'listening' => DonorState.listening,
+    'thinking' => DonorState.thinking,
+    'deciding' => DonorState.deciding,
+    'heard_but_silent' => DonorState.heardButSilent,
+    'speaking' => DonorState.speaking,
+    _ => DonorState.listening,
+  };
 }
 
 /// Agent worker identity is `agent-` plus the first 8 chars of the session id.
 bool isAgentParticipant(String identity) => identity.startsWith('agent-');
+
+/// Last self-portrait item the donor form reported. Cached even when the
+/// LiveKit room is not yet up, then flushed on connect / agent join so idle
+/// nudges stay suppressed.
+class QuestionnaireFocusCache {
+  String? _ref;
+  String? _itemId;
+  String? _text;
+
+  bool get hasFocus => _ref != null;
+
+  void set({
+    required String ref,
+    required String itemId,
+    required String text,
+  }) {
+    _ref = ref;
+    _itemId = itemId;
+    _text = text;
+  }
+
+  void clear() {
+    _ref = null;
+    _itemId = null;
+    _text = null;
+  }
+
+  Map<String, dynamic>? payload() {
+    final ref = _ref;
+    if (ref == null) return null;
+    return {
+      'type': 'questionnaire.focus',
+      'ref': ref,
+      'item_id': _itemId ?? '',
+      'text': _text ?? '',
+    };
+  }
+}
+
+class MediaFocusCache {
+  List<String>? _filenames;
+  String _text = '';
+  String _analysis = '';
+  bool _nudge = false;
+
+  bool get hasFocus => _filenames != null;
+
+  void set({
+    required List<String> filenames,
+    String text = '',
+    String analysis = '',
+    bool nudge = false,
+  }) {
+    _filenames = List<String>.from(filenames);
+    _text = text;
+    _analysis = analysis;
+    _nudge = nudge;
+  }
+
+  void clear() {
+    _filenames = null;
+    _text = '';
+    _analysis = '';
+    _nudge = false;
+  }
+
+  Map<String, dynamic>? payload() {
+    final names = _filenames;
+    if (names == null) return null;
+    return {
+      'type': 'media.focus',
+      'filenames': names,
+      'text': _text,
+      'analysis': _analysis,
+      'nudge': _nudge,
+    };
+  }
+}
 
 /// Unexpected LiveKit drops during a live conversation should reconnect.
 /// Idle / connecting / error already have their own next step.
@@ -974,19 +1167,26 @@ String formatOnboardingProgressLog(Map<String, dynamic> json) {
   return 'Onboarding — ${bits.join(' · ')}';
 }
 
-final donorProvider =
-    NotifierProvider<DonorNotifier, DonorSessionState>(DonorNotifier.new);
+final donorProvider = NotifierProvider<DonorNotifier, DonorSessionState>(
+  DonorNotifier.new,
+);
 
 /// Builds an [OnboardingService] for the active session, or null if there is
 /// no backend/presence to talk to yet. A top-level function (rather than a
 /// private method) so both `_DonorScreenState` and `GlobalSessionOverlay`
 /// (which needs one to open the self-portrait flow from its progress pill,
 /// without going through `DonorScreen`'s widget state) can build one.
-OnboardingService? buildOnboardingService(DonorSessionState sess, WidgetRef ref) {
+OnboardingService? buildOnboardingService(
+  DonorSessionState sess,
+  WidgetRef ref,
+) {
   if (sess.apiUrl == null || !sess.hasPresence) return null;
   return OnboardingService(
     baseUrl: sess.apiUrl!,
-    bearerToken: resolvedBearerToken(sess.selectedBackend, ref.read(sessionTokenProvider)),
+    bearerToken: resolvedBearerToken(
+      sess.selectedBackend,
+      ref.read(sessionTokenProvider),
+    ),
     presenceSlug: sess.activePresenceSlug,
   );
 }
@@ -1106,11 +1306,17 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
   Widget _shell({required Widget presence, required DonorSessionState sess}) {
     return Scaffold(
       backgroundColor: KodamaColors.background,
-      body: DonorPaneShell(
-        presence: presence,
-        onboardingService: buildOnboardingService(sess, ref),
-        memoromeService: _memoromeService(sess),
-        liveProgress: sess.onboardingProgress,
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          const WashiPaper(),
+          DonorPaneShell(
+            presence: presence,
+            onboardingService: buildOnboardingService(sess, ref),
+            memoromeService: _memoromeService(sess),
+            liveProgress: sess.onboardingProgress,
+          ),
+        ],
       ),
     );
   }
@@ -1129,7 +1335,7 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
       if (!sess.sessionReady) {
         return const Scaffold(
           backgroundColor: KodamaColors.background,
-          body: SizedBox.expand(),
+          body: WashiPaper(),
         );
       }
       if (!sess.hasPresence) {
@@ -1156,9 +1362,11 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
       listenArmed: sess.listenArmed,
     );
     final presenceStyle = ref.watch(presenceStyleProvider);
-    final gatedAmplitude =
-        listenMode.isManual && !sess.listenArmed ? 0.0 : sess.amplitude;
-    final showManualHost = sess.donorState == DonorState.error &&
+    final gatedAmplitude = listenMode.isManual && !sess.listenArmed
+        ? 0.0
+        : sess.amplitude;
+    final showManualHost =
+        sess.donorState == DonorState.error &&
         (sess.errorMessage?.contains('Could not find') ?? false);
 
     return _shell(
@@ -1208,7 +1416,10 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
                 right: 0,
                 child: Center(
                   child: IconButton(
-                    icon: Icon(Icons.wifi_off, color: KodamaColors.mark.withValues(alpha: 0.5)),
+                    icon: Icon(
+                      Icons.wifi_off,
+                      color: KodamaColors.mark.withValues(alpha: 0.5),
+                    ),
                     tooltip: 'Enter server address manually',
                     onPressed: () => _showManualHostSheet(context),
                   ),

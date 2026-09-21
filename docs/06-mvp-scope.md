@@ -84,7 +84,7 @@ The compiled-memorome schema (`SCHEMA.md`: donor compiled `entities/` `events/` 
 | `uv run inv corpus.seed` | Deprecated no-op. Do not use. |
 | Marta / multilingual seed | Retired with the evidence-chunk corpus |
 | AI-led L2 interview as a guided flow | Question bank is data; sequencing is Phase 6 |
-| Media upload / consent management | Deferred |
+| Media consent management | Deferred (photo/video staging upload is working) |
 | SCHEMA.md enforcement | Prompted, not validated (W-004) |
 
 ---

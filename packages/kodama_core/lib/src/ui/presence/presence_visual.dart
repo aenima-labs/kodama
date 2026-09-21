@@ -1,24 +1,26 @@
 import 'package:flutter/material.dart';
 
+import '../mark/mark_geometry.dart';
+import '../mark/stardust_sphere_painter.dart';
 import 'presence_clock.dart';
 import 'presence_mood.dart';
-import 'styles/echo_bars.dart';
 import 'styles/echo_rings.dart';
-import 'styles/glyph_rain.dart';
+import 'styles/ink_enso.dart';
 import 'styles/leaf_fall.dart';
 import 'styles/sumi_ink.dart';
-import 'styles/whirlwind.dart';
 
 /// The available presence animations. All of them read the same drive, so
 /// switching between them changes the vocabulary without changing what the
 /// screen is saying.
 enum PresenceStyle {
-  glyphRain('Glyph rain', 'Falling kana and forest kanji'),
+  bonsaiStardust(
+    'Bonsai & stardust',
+    'The tree you unlocked, motes in a sphere around the canopy',
+  ),
+  inkEnso('Ink ensō', 'A living brush-ring, one gesture per state'),
   leafFall('Leaf & ember fall', 'Tumbling leaves, embers rising through'),
   sumiInk('Sumi-e ink bloom', 'A wet brush blot that breathes'),
-  echoBars('Carved echo bars', 'An inscription that answers the voice'),
-  echoRings('Echo rings', 'Concentric 木霊 echoes from a core'),
-  whirlwind('Whirlwind', 'The original gusts, kept for comparison');
+  echoRings('Echo rings', 'Concentric 木霊 echoes from a core');
 
   const PresenceStyle(this.label, this.blurb);
 
@@ -26,14 +28,12 @@ enum PresenceStyle {
   final String label;
   final String blurb;
 
-  static const fallback = PresenceStyle.glyphRain;
+  static const fallback = PresenceStyle.bonsaiStardust;
 
   /// Resolves a persisted [name] back to a style, falling back when the
   /// stored value predates a rename or a deletion.
-  static PresenceStyle fromName(String? name) => values.firstWhere(
-        (style) => style.name == name,
-        orElse: () => fallback,
-      );
+  static PresenceStyle fromName(String? name) =>
+      values.firstWhere((style) => style.name == name, orElse: () => fallback);
 }
 
 /// The single living object the session screen revolves around. State is
@@ -62,13 +62,12 @@ class PresenceVisual extends StatelessWidget {
   final double holdProgress;
 
   CustomPainter _painterFor(PresenceFrame frame) => switch (style) {
-        PresenceStyle.glyphRain => GlyphRainPainter(frame),
-        PresenceStyle.leafFall => LeafFallPainter(frame),
-        PresenceStyle.sumiInk => SumiInkPainter(frame),
-        PresenceStyle.echoBars => EchoBarsPainter(frame),
-        PresenceStyle.echoRings => EchoRingsPainter(frame),
-        PresenceStyle.whirlwind => WhirlwindPainter(frame),
-      };
+    PresenceStyle.bonsaiStardust => StardustSpherePainter(frame),
+    PresenceStyle.inkEnso => InkEnsoPainter(frame),
+    PresenceStyle.leafFall => LeafFallPainter(frame),
+    PresenceStyle.sumiInk => SumiInkPainter(frame),
+    PresenceStyle.echoRings => EchoRingsPainter(frame),
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -78,14 +77,41 @@ class PresenceVisual extends StatelessWidget {
       errorTint: errorTint,
       builder: (context, frame) {
         final Widget canvas = RepaintBoundary(
-          child: SizedBox.expand(
-            child: CustomPaint(painter: _painterFor(frame)),
-          ),
+          child: style == PresenceStyle.bonsaiStardust
+              ? _BonsaiStardust(frame: frame)
+              : SizedBox.expand(
+                  child: CustomPaint(painter: _painterFor(frame)),
+                ),
         );
         if (holdProgress <= 0) return canvas;
         return Opacity(
           opacity: (1 - holdProgress * 0.7).clamp(0.0, 1.0),
           child: Transform.scale(scale: 1 - holdProgress * 0.15, child: canvas),
+        );
+      },
+    );
+  }
+}
+
+class _BonsaiStardust extends StatelessWidget {
+  const _BonsaiStardust({required this.frame});
+
+  final PresenceFrame frame;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final maxSide = constraints.biggest.shortestSide;
+        final side = MarkGeometry.markSize < maxSide
+            ? MarkGeometry.markSize
+            : maxSide;
+        return Center(
+          child: SizedBox(
+            width: side,
+            height: side,
+            child: BonsaiStardust(frame: frame, size: side),
+          ),
         );
       },
     );

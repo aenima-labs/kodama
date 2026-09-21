@@ -47,23 +47,24 @@ class OnboardingStatusScreen extends ConsumerStatefulWidget {
   });
 
   @override
-  ConsumerState<OnboardingStatusScreen> createState() => _OnboardingStatusScreenState();
+  ConsumerState<OnboardingStatusScreen> createState() =>
+      _OnboardingStatusScreenState();
 }
 
-class _OnboardingStatusScreenState extends ConsumerState<OnboardingStatusScreen> {
+class _OnboardingStatusScreenState
+    extends ConsumerState<OnboardingStatusScreen> {
   OnboardingStatus? _status;
   bool _loading = true;
   String? _error;
   String? _skippingId;
 
-  // Captured up front rather than looked up again in dispose(): `ref.read`
-  // asserts the widget is still mounted, which it no longer is by the time
-  // dispose() runs.
-  late final _openCount = ref.read(onboardingScreenOpenCountProvider.notifier);
+  // Captured in initState so dispose() never calls `ref.read`.
+  late final OnboardingScreenOpenCountNotifier _openCount;
 
   @override
   void initState() {
     super.initState();
+    _openCount = ref.read(onboardingScreenOpenCountProvider.notifier);
     // Suppresses GlobalSessionOverlay's progress pill while this screen (or
     // one pushed on top of it) is open — the tile list already says it.
     // Deferred: providers can't be modified mid-build, and initState runs
@@ -116,9 +117,9 @@ class _OnboardingStatusScreenState extends ConsumerState<OnboardingStatusScreen>
     } catch (e) {
       if (!mounted) return;
       setState(() => _skippingId = null);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not skip: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Could not skip: $e')));
     }
   }
 
@@ -127,9 +128,9 @@ class _OnboardingStatusScreenState extends ConsumerState<OnboardingStatusScreen>
       widget.onOpenAsk!();
       return;
     }
-    await Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => AskFormScreen(service: widget.service),
-    ));
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => AskFormScreen(service: widget.service)),
+    );
     if (mounted) _refresh();
   }
 
@@ -138,12 +139,14 @@ class _OnboardingStatusScreenState extends ConsumerState<OnboardingStatusScreen>
       widget.onOpenForm!(task);
       return;
     }
-    await Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => QuestionnaireFormScreen(
-        service: widget.service,
-        ref: task.ref.isNotEmpty ? task.ref : null,
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => QuestionnaireFormScreen(
+          service: widget.service,
+          ref: task.ref.isNotEmpty ? task.ref : null,
+        ),
       ),
-    ));
+    );
     if (mounted) _refresh();
   }
 
@@ -175,9 +178,10 @@ class _OnboardingStatusScreenState extends ConsumerState<OnboardingStatusScreen>
     }
     final status = _status!;
     if (status.complete) {
-      return AEmptyState(
-        icon: Icons.check_circle_outline,
-        message: 'Self-portrait sessions are complete. The next conversations will be about your life story.',
+      return const AEmptyState(
+        icon: Icons.eco,
+        message:
+            'Self-portrait sessions are complete. The next conversations will be about your life story.',
       );
     }
 
@@ -210,7 +214,10 @@ class _OnboardingStatusScreenState extends ConsumerState<OnboardingStatusScreen>
           ),
         for (final entry in sections.entries) ...[
           Padding(
-            padding: const EdgeInsets.only(top: ASpacing.md, bottom: ASpacing.sm),
+            padding: const EdgeInsets.only(
+              top: ASpacing.md,
+              bottom: ASpacing.sm,
+            ),
             child: Text(
               friendlySectionTitle(entry.key),
               style: Theme.of(context).textTheme.titleMedium,
@@ -224,10 +231,10 @@ class _OnboardingStatusScreenState extends ConsumerState<OnboardingStatusScreen>
               onOpen: task.state == 'locked'
                   ? null
                   : task.isForm
-                      ? () => _openForm(task)
-                      : task.isAsk && task.id == status.nodeId
-                          ? _openAsk
-                          : null,
+                  ? () => _openForm(task)
+                  : task.isAsk && task.id == status.nodeId
+                  ? _openAsk
+                  : null,
               onSkip: task.state == 'skippable' ? () => _skip(task) : null,
             ),
         ],
@@ -266,20 +273,31 @@ class _TaskTile extends StatelessWidget {
           color: current ? colors.surfaceVariant : null,
           child: Row(
             children: [
-              Icon(_iconFor(task.state), size: 22, color: _colorFor(task.state, colors)),
+              Icon(
+                _iconFor(task),
+                size: 22,
+                color: _colorFor(task.state, colors),
+              ),
               const SizedBox(width: ASpacing.md),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(task.isForm ? friendlyFormTitle(task.ref) : task.id.replaceAll('_', ' '),
-                        style: TextStyle(color: colors.textPrimary)),
+                    Text(
+                      task.isForm
+                          ? friendlyFormTitle(task.ref)
+                          : task.id.replaceAll('_', ' '),
+                      style: TextStyle(color: colors.textPrimary),
+                    ),
                     const SizedBox(height: 2),
                     Text(
                       subtitle,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: colors.textTertiary, fontSize: 13),
+                      style: TextStyle(
+                        color: colors.textTertiary,
+                        fontSize: 13,
+                      ),
                     ),
                   ],
                 ),
@@ -299,17 +317,31 @@ class _TaskTile extends StatelessWidget {
     );
   }
 
-  IconData _iconFor(String state) => switch (state) {
-        'done' => Icons.check_circle,
-        'active' || 'skippable' => Icons.radio_button_checked,
-        'pending' => Icons.radio_button_unchecked,
-        _ => Icons.lock_outline,
-      };
+  /// Covered steps keep a type-specific mark (person, shield, sitting,
+  /// story) instead of collapsing to a generic check — Kodama's "taken
+  /// root" language, not a todo list. Colour is Kodama leaf, not neon.
+  IconData _iconFor(OnboardingTask task) => switch (task.state) {
+    'done' => _coveredIconFor(task),
+    'active' || 'skippable' => Icons.radio_button_checked,
+    'pending' => Icons.radio_button_unchecked,
+    _ => Icons.lock_outline,
+  };
+
+  IconData _coveredIconFor(OnboardingTask task) => switch (task.id) {
+    'ask_preferred_name' => Icons.person,
+    'setup_safety_contact' => Icons.shield,
+    _ => switch (task.type) {
+      'ask' => Icons.person,
+      'form' => Icons.menu_book,
+      'say' => Icons.auto_stories,
+      _ => Icons.eco,
+    },
+  };
 
   Color _colorFor(String state, AenimaColors colors) => switch (state) {
-        'done' => colors.success,
-        'active' || 'skippable' => colors.accent,
-        'pending' => colors.textTertiary,
-        _ => colors.textTertiary,
-      };
+    'done' => colors.success,
+    'active' || 'skippable' => colors.accent,
+    'pending' => colors.textTertiary,
+    _ => colors.textTertiary,
+  };
 }

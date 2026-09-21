@@ -30,5 +30,5 @@ class OnboardingScreenOpenCountNotifier extends Notifier<int> {
 
 final onboardingScreenOpenCountProvider =
     NotifierProvider<OnboardingScreenOpenCountNotifier, int>(
-  OnboardingScreenOpenCountNotifier.new,
-);
+      OnboardingScreenOpenCountNotifier.new,
+    );

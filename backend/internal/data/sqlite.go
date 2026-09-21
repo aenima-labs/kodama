@@ -924,7 +924,7 @@ func (r *PresenceRepo) PurgeEval(ctx context.Context, slug string) error {
 // Files are stored at: {memoromeRoot}/{slug}/raw/media/{uuid}.{ext}
 // URI scheme: local://{absPath}
 type FilesystemMediaStore struct {
-	d        *DB
+	d            *DB
 	memoromeRoot string
 }
 
@@ -933,7 +933,7 @@ func NewFilesystemMediaStore(d *DB, memoromeRoot string) *FilesystemMediaStore {
 	return &FilesystemMediaStore{d: d, memoromeRoot: memoromeRoot}
 }
 
-func (s *FilesystemMediaStore) Save(ctx context.Context, presenceID, filename, mimeType string, content []byte) (MediaItem, error) {
+func (s *FilesystemMediaStore) Save(ctx context.Context, presenceID, filename, mimeType, description string, content []byte) (MediaItem, error) {
 	var slug string
 	err := s.d.QueryRow(ctx,
 		`SELECT COALESCE(slug, id) FROM presences WHERE id = ?`, presenceID,
@@ -957,9 +957,9 @@ func (s *FilesystemMediaStore) Save(ctx context.Context, presenceID, filename, m
 
 	uri := "local://" + absPath
 	_, err = s.d.Exec(ctx, `
-		INSERT INTO media (id, presence_id, gcs_uri, mime_type)
-		VALUES (?, ?, ?, ?)`,
-		mediaID, presenceID, uri, mimeType,
+		INSERT INTO media (id, presence_id, gcs_uri, mime_type, original_filename, description)
+		VALUES (?, ?, ?, ?, ?, ?)`,
+		mediaID, presenceID, uri, mimeType, filename, description,
 	)
 	if err != nil {
 		os.Remove(absPath)
@@ -967,19 +967,22 @@ func (s *FilesystemMediaStore) Save(ctx context.Context, presenceID, filename, m
 	}
 
 	return MediaItem{
-		ID:         mediaID,
-		PresenceID: presenceID,
-		URI:        uri,
-		MimeType:   mimeType,
-		Filename:   filename,
-		SizeBytes:  int64(len(content)),
-		CreatedAt:  time.Now(),
+		ID:          mediaID,
+		PresenceID:  presenceID,
+		URI:         uri,
+		MimeType:    mimeType,
+		Filename:    filename,
+		StoredName:  relName,
+		Description: description,
+		SizeBytes:   int64(len(content)),
+		CreatedAt:   time.Now(),
 	}, nil
 }
 
 func (s *FilesystemMediaStore) List(ctx context.Context, presenceID string) ([]MediaItem, error) {
 	rows, err := s.d.Query(ctx, `
-		SELECT id, presence_id, gcs_uri, mime_type, created_at
+		SELECT id, presence_id, gcs_uri, mime_type, created_at,
+		       COALESCE(original_filename, ''), COALESCE(description, '')
 		FROM media WHERE presence_id = ? ORDER BY created_at DESC`,
 		presenceID,
 	)
@@ -992,11 +995,14 @@ func (s *FilesystemMediaStore) List(ctx context.Context, presenceID string) ([]M
 	for rows.Next() {
 		var m MediaItem
 		var createdAt int64
-		if err := rows.Scan(&m.ID, &m.PresenceID, &m.URI, &m.MimeType, &createdAt); err != nil {
+		if err := rows.Scan(&m.ID, &m.PresenceID, &m.URI, &m.MimeType, &createdAt, &m.Filename, &m.Description); err != nil {
 			return nil, err
 		}
 		m.CreatedAt = unixToTime(createdAt)
-		m.Filename = filepath.Base(strings.TrimPrefix(m.URI, "local://"))
+		m.StoredName = filepath.Base(strings.TrimPrefix(m.URI, "local://"))
+		if m.Filename == "" {
+			m.Filename = m.StoredName
+		}
 		if strings.HasPrefix(m.URI, "local://") {
 			localPath := strings.TrimPrefix(m.URI, "local://")
 			if fi, err := os.Stat(localPath); err == nil {

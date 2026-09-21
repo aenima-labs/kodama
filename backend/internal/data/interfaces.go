@@ -226,22 +226,64 @@ type Presence struct {
 
 // MediaItem is one uploaded media file in the object store.
 type MediaItem struct {
-	ID         string
-	PresenceID string
-	URI        string // local:// or s3:// or gcs://
-	MimeType   string
-	Filename   string
-	SizeBytes  int64
-	CreatedAt  time.Time
+	ID          string    `json:"id"`
+	PresenceID  string    `json:"presence_id"`
+	URI         string    `json:"uri"`
+	MimeType    string    `json:"mime_type"`
+	Filename    string    `json:"filename"`    // original gallery name
+	StoredName  string    `json:"stored_name"` // uuid+ext on disk under raw/media/
+	Description string    `json:"description,omitempty"`
+	SizeBytes   int64     `json:"size_bytes"`
+	CreatedAt   time.Time `json:"created_at"`
 }
 
 // MediaStore stores and retrieves uploaded media files.
 type MediaStore interface {
 	// Save writes content to storage and records the item in the DB.
 	// Returns the new MediaItem with its assigned ID and URI.
-	Save(ctx context.Context, presenceID, filename, mimeType string, content []byte) (MediaItem, error)
+	Save(ctx context.Context, presenceID, filename, mimeType, description string, content []byte) (MediaItem, error)
 	// List returns all media items for a presence, most recent first.
 	List(ctx context.Context, presenceID string) ([]MediaItem, error)
 	// GetContent retrieves the raw bytes for a media item by URI.
 	GetContent(ctx context.Context, uri string) ([]byte, error)
+}
+
+// StagingFile is one donor-picked blob before ingest.
+type StagingFile struct {
+	Filename string
+	MimeType string
+	Content  []byte
+}
+
+// MediaStagingItem is one file in a staging batch.
+type MediaStagingItem struct {
+	ID        string `json:"id"`
+	BatchID   string `json:"batch_id"`
+	Filename  string `json:"filename"`
+	MimeType  string `json:"mime_type"`
+	RelPath   string `json:"rel_path"`
+	SizeBytes int64  `json:"size_bytes"`
+}
+
+// MediaStagingBatch is a set of files waiting for donor confirm.
+type MediaStagingBatch struct {
+	ID          string             `json:"id"`
+	PresenceID  string             `json:"presence_id"`
+	Status      string             `json:"status"`
+	Description string             `json:"description"`
+	Analysis    string             `json:"analysis,omitempty"`
+	CreatedAt   time.Time          `json:"created_at"`
+	Items       []MediaStagingItem `json:"items"`
+}
+
+// MediaStagingStore holds uncommitted uploads under {slug}/staging/{batch}/.
+type MediaStagingStore interface {
+	Create(ctx context.Context, presenceID, description string, files []StagingFile) (MediaStagingBatch, error)
+	Get(ctx context.Context, presenceID, batchID string) (MediaStagingBatch, error)
+	SetDescription(ctx context.Context, presenceID, batchID, description string) (MediaStagingBatch, error)
+	SetAnalysis(ctx context.Context, batchID, status, analysisJSON string) error
+	AddFiles(ctx context.Context, presenceID, batchID string, files []StagingFile) (MediaStagingBatch, error)
+	RemoveItem(ctx context.Context, presenceID, batchID, itemID string) (MediaStagingBatch, error)
+	Commit(ctx context.Context, presenceID, batchID, description string) ([]MediaItem, error)
+	Delete(ctx context.Context, presenceID, batchID string) error
 }

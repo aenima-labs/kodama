@@ -22,18 +22,22 @@ import (
 
 const (
 	// Embedding stream
-	EmbeddingsStream   = "KODAMA_EMBEDDINGS"
-	EmbedConvSubject   = "embeddings.pending.conversation"
-	EmbedMemoromeSubject   = "embeddings.pending.memorome_page"
-	EmbedConvConsumer  = "embed-conversation"
-	EmbedMemoromeConsumer  = "embed-memorome-page"
-	EmbedDLQSubject    = "embeddings.dlq"
+	EmbeddingsStream      = "KODAMA_EMBEDDINGS"
+	EmbedConvSubject      = "embeddings.pending.conversation"
+	EmbedMemoromeSubject  = "embeddings.pending.memorome_page"
+	EmbedConvConsumer     = "embed-conversation"
+	EmbedMemoromeConsumer = "embed-memorome-page"
+	EmbedDLQSubject       = "embeddings.dlq"
 
 	// Memorome maintain stream (durable consumer name `maintainer` is historical)
-	MaintainStream    = "KODAMA_MEMOROME_MAINTAIN"
-	MaintainSubject   = "memorome.maintain.session"
-	MaintainConsumer  = "maintainer" // historical durable name; do not rename
+	MaintainStream     = "KODAMA_MEMOROME_MAINTAIN"
+	MaintainSubject    = "memorome.maintain.session"
+	MaintainConsumer   = "maintainer" // historical durable name; do not rename
 	MaintainDLQSubject = "memorome.maintain.dlq"
+	// MediaSubject is a background vision pass over a staging batch. Own
+	// consumer so it does not share the serial memorizer AckPending=1.
+	MediaSubject  = "memorome.maintain.media"
+	MediaConsumer = "media-analyze"
 )
 
 // EnsureStreams creates the KODAMA_EMBEDDINGS and KODAMA_MEMOROME_MAINTAIN streams
@@ -58,13 +62,13 @@ func EnsureStreams(ctx context.Context, nc *nats.Conn) (jetstream.JetStream, err
 
 func ensureEmbeddingsStream(ctx context.Context, js jetstream.JetStream) error {
 	_, err := js.CreateOrUpdateStream(ctx, jetstream.StreamConfig{
-		Name:              EmbeddingsStream,
-		Subjects:          []string{"embeddings.pending.>"},
-		Storage:           jetstream.FileStorage,
-		Retention:         jetstream.WorkQueuePolicy,
-		MaxAge:            7 * 24 * time.Hour,
-		Duplicates:        5 * time.Minute,
-		Discard:           jetstream.DiscardOld,
+		Name:       EmbeddingsStream,
+		Subjects:   []string{"embeddings.pending.>"},
+		Storage:    jetstream.FileStorage,
+		Retention:  jetstream.WorkQueuePolicy,
+		MaxAge:     7 * 24 * time.Hour,
+		Duplicates: 5 * time.Minute,
+		Discard:    jetstream.DiscardOld,
 	})
 	if err != nil {
 		return fmt.Errorf("create embeddings stream: %w", err)
@@ -72,22 +76,22 @@ func ensureEmbeddingsStream(ctx context.Context, js jetstream.JetStream) error {
 
 	for _, cfg := range []jetstream.ConsumerConfig{
 		{
-			Name:           EmbedConvConsumer,
-			FilterSubject:  EmbedConvSubject,
-			DeliverPolicy:  jetstream.DeliverAllPolicy,
-			AckPolicy:      jetstream.AckExplicitPolicy,
-			AckWait:        30 * time.Second,
-			MaxDeliver:     5,
-			MaxAckPending:  16,
+			Name:          EmbedConvConsumer,
+			FilterSubject: EmbedConvSubject,
+			DeliverPolicy: jetstream.DeliverAllPolicy,
+			AckPolicy:     jetstream.AckExplicitPolicy,
+			AckWait:       30 * time.Second,
+			MaxDeliver:    5,
+			MaxAckPending: 16,
 		},
 		{
-			Name:           EmbedMemoromeConsumer,
-			FilterSubject:  EmbedMemoromeSubject,
-			DeliverPolicy:  jetstream.DeliverAllPolicy,
-			AckPolicy:      jetstream.AckExplicitPolicy,
-			AckWait:        30 * time.Second,
-			MaxDeliver:     5,
-			MaxAckPending:  16,
+			Name:          EmbedMemoromeConsumer,
+			FilterSubject: EmbedMemoromeSubject,
+			DeliverPolicy: jetstream.DeliverAllPolicy,
+			AckPolicy:     jetstream.AckExplicitPolicy,
+			AckWait:       30 * time.Second,
+			MaxDeliver:    5,
+			MaxAckPending: 16,
 		},
 	} {
 		if _, err := js.CreateOrUpdateConsumer(ctx, EmbeddingsStream, cfg); err != nil {
@@ -123,6 +127,19 @@ func ensureMaintainStream(ctx context.Context, js jetstream.JetStream) error {
 	if err != nil {
 		return fmt.Errorf("create memorome.maintain consumer: %w", err)
 	}
+
+	_, err = js.CreateOrUpdateConsumer(ctx, MaintainStream, jetstream.ConsumerConfig{
+		Name:          MediaConsumer,
+		FilterSubject: MediaSubject,
+		DeliverPolicy: jetstream.DeliverAllPolicy,
+		AckPolicy:     jetstream.AckExplicitPolicy,
+		AckWait:       2 * time.Minute,
+		MaxDeliver:    3,
+		MaxAckPending: 4,
+	})
+	if err != nil {
+		return fmt.Errorf("create memorome.maintain.media consumer: %w", err)
+	}
 	return nil
 }
 
@@ -143,6 +160,19 @@ func PublishMaintain(ctx context.Context, js jetstream.JetStream, sessionID stri
 	msgID := fmt.Sprintf("session:%s", sessionID)
 	_, err := js.Publish(ctx, MaintainSubject,
 		[]byte(fmt.Sprintf(`{"session_id":%q}`, sessionID)),
+		jetstream.WithMsgID(msgID),
+	)
+	return err
+}
+
+// PublishMediaAnalyze enqueues a vision pass for a staging batch.
+func PublishMediaAnalyze(ctx context.Context, js jetstream.JetStream, batchID string) error {
+	if js == nil || batchID == "" {
+		return nil
+	}
+	msgID := fmt.Sprintf("media:%s", batchID)
+	_, err := js.Publish(ctx, MediaSubject,
+		[]byte(fmt.Sprintf(`{"id":%q}`, batchID)),
 		jetstream.WithMsgID(msgID),
 	)
 	return err

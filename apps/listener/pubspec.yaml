@@ -56,15 +56,15 @@ dev_dependencies:
   # rules and activating additional ones.
   flutter_lints: ^5.0.0
 
-  # Regenerates the Android/iOS launcher icons from the Kodama K/Æ mark
+  # Regenerates the Android/iOS launcher icons from the Kodama gold bonsai
   # (icon/app_icon*.png, rendered by `uv run inv brand.marks`).
   # Regenerate with:
   #   dart run flutter_launcher_icons
   flutter_launcher_icons: ^0.14.3
 
 # flutter_launcher_icons config — generates Android/iOS launcher icons from
-# the plain Kodama K/Æ mark (no "D" superscript — that's the donor app
-# only), on its native forest-deep background.
+# the gold bonsai (no disc — that's the donor app), on its native forest-deep
+# washi.
 flutter_launcher_icons:
   android: true
   ios: true
@@ -84,6 +84,9 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+
+  assets:
+    - assets/brand/
 
   # To add assets to your application, add an assets section, like this:
   # assets:

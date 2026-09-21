@@ -44,10 +44,7 @@ GoRouter createDonorRouter({
       return null;
     },
     routes: [
-      GoRoute(
-        path: '/',
-        builder: (context, state) => const DonorScreen(),
-      ),
+      GoRoute(path: '/', builder: (context, state) => const DonorScreen()),
       GoRoute(
         path: '/login',
         builder: (context, state) => const WebLoginScreen(),
@@ -58,18 +55,21 @@ GoRouter createDonorRouter({
       ),
       GoRoute(
         path: '/l/handoff/:code',
-        builder: (context, state) => HandoffCompleteScreen(
-          code: state.pathParameters['code'] ?? '',
-        ),
+        builder: (context, state) =>
+            HandoffCompleteScreen(code: state.pathParameters['code'] ?? ''),
       ),
       GoRoute(
         path: '/settings',
         builder: (context, state) {
           final sess = container.read(donorProvider);
           final backend = sess.selectedBackend;
-          final baseUrl = sess.apiUrl ??
+          final baseUrl =
+              sess.apiUrl ??
               (backend?.kind == BackendKind.fixed ? backend!.baseUrl : null);
-          final token = resolvedBearerToken(backend, container.read(sessionTokenProvider));
+          final token = resolvedBearerToken(
+            backend,
+            container.read(sessionTokenProvider),
+          );
           if (baseUrl == null || baseUrl.isEmpty) {
             return const KodamaOnboardingScaffold(
               title: 'Model settings',
@@ -80,7 +80,10 @@ GoRouter createDonorRouter({
             );
           }
           return ModelSettingsScreen(
-            optionsService: ModelOptionsService(baseUrl: baseUrl, bearerToken: token),
+            optionsService: ModelOptionsService(
+              baseUrl: baseUrl,
+              bearerToken: token,
+            ),
             settingsService: ProfileSettingsService(
               baseUrl: baseUrl,
               bearerToken: token,
@@ -150,7 +153,8 @@ class _KodamaDonorAppState extends ConsumerState<KodamaDonorApp> {
       darkTheme: AenimaTheme.dark,
       themeMode: ThemeMode.dark,
       routerConfig: _router!,
-      builder: (context, child) => GlobalSessionOverlay(child: child ?? const SizedBox.shrink()),
+      builder: (context, child) =>
+          GlobalSessionOverlay(child: child ?? const SizedBox.shrink()),
     );
   }
 }

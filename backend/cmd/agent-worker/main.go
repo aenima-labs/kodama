@@ -165,6 +165,7 @@ type sessionPayload struct {
 	ListenerID    string                   `json:"listener_id"`
 	Role          string                   `json:"role"` // "donor" or "listener"
 	TextMode      bool                     `json:"text_mode"`
+	Quiet         bool                     `json:"quiet"`
 	ModelSettings provider.ProfileSettings `json:"model_settings"`
 }
 
@@ -189,6 +190,7 @@ func startVoiceSession(
 		"room", payload.Room,
 		"listener_id", payload.ListenerID,
 		"text_mode", payload.TextMode,
+		"quiet", payload.Quiet,
 	)
 
 	interviewerRunner, friendRunner, err := handler.RunnersForSettings(payload.ModelSettings.Realtime)
@@ -286,6 +288,7 @@ func startVoiceSession(
 		},
 	)
 	vs.SetTextMode(payload.TextMode)
+	vs.SetQuiet(payload.Quiet)
 
 	if cb != nil {
 		origOnParticipantConnected := cb.OnParticipantConnected

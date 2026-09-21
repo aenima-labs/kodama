@@ -30,7 +30,10 @@ class LeafFallPainter extends CustomPainter {
 
   void _paintLeaves(Canvas canvas, Size size) {
     final drive = frame.drive;
-    final count = (8 + _maxLeaves * drive.presence).round().clamp(4, _maxLeaves);
+    final count = (8 + _maxLeaves * drive.presence).round().clamp(
+      4,
+      _maxLeaves,
+    );
     final descent = -frame.flowPhase;
     // Leaves start and finish out of frame so none of them pop in.
     final margin = size.height * 0.12;
@@ -46,13 +49,15 @@ class LeafFallPainter extends CustomPainter {
       final phase = (descent * (0.5 + h0) + h1) % 1.0;
       final y = phase * travel - margin;
 
-      final sway = math.sin(frame.time * (0.35 + h0 * 0.5) + h1 * math.pi * 2) *
+      final sway =
+          math.sin(frame.time * (0.35 + h0 * 0.5) + h1 * math.pi * 2) *
           (10 + 30 * drive.turbulence);
       final x = h2 * size.width + sway;
 
       // Tumble is driven by churn as well as time, so a mood that changes
       // fast without travelling (thinking) still reads as motion.
-      final spin = spinDir * (frame.time * 0.25 + frame.churnPhase * 0.9) +
+      final spin =
+          spinDir * (frame.time * 0.25 + frame.churnPhase * 0.9) +
           h1 * math.pi * 2;
       final length = (11 + 17 * h3) * (0.72 + 0.28 * drive.presence);
       // Scaling the width by the spin fakes the leaf turning edge-on.
@@ -74,7 +79,8 @@ class LeafFallPainter extends CustomPainter {
         Offset(0, -length / 2),
         Offset(0, length / 2),
         Paint()
-          ..color = drive.ink(0.65 + 0.3 * drive.warmth)
+          ..color = drive
+              .ink(0.65 + 0.3 * drive.warmth)
               .withValues(alpha: alpha * 0.5)
           ..strokeWidth = 0.8,
       );
@@ -86,9 +92,10 @@ class LeafFallPainter extends CustomPainter {
   /// session is sitting beside, not part of the weather.
   void _paintEmbers(Canvas canvas, Size size) {
     final drive = frame.drive;
-    final count = (2 + 6 * drive.presence + 5 * drive.voice)
-        .round()
-        .clamp(0, _maxEmbers);
+    final count = (2 + 6 * drive.presence + 5 * drive.voice).round().clamp(
+      0,
+      _maxEmbers,
+    );
 
     for (var k = 0; k < count; k++) {
       final h0 = presenceHash(k, 11);
@@ -97,13 +104,13 @@ class LeafFallPainter extends CustomPainter {
 
       final phase = (frame.pulsePhase * (0.1 + 0.09 * h0) + h1) % 1.0;
       final y = size.height * (1.05 - phase * 1.1);
-      final x = h1 * size.width +
+      final x =
+          h1 * size.width +
           math.sin(frame.time * (0.5 + h2) + h0 * 6) * (8 + 18 * h2);
 
       // Brightest mid-flight, gone by the time they reach the top.
       final life = math.sin(phase * math.pi);
-      final alpha =
-          (drive.presence * life * (0.35 + 0.5 * h2)).clamp(0.0, 1.0);
+      final alpha = (drive.presence * life * (0.35 + 0.5 * h2)).clamp(0.0, 1.0);
       if (alpha <= 0.01) continue;
 
       final radius = 1.1 + 1.6 * h0;

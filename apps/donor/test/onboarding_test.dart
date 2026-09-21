@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:aenima_brand/aenima_brand.dart';
@@ -93,18 +94,15 @@ const _formFixture = {
 };
 
 OnboardingService _service(http.Client client) => OnboardingService(
-      baseUrl: 'http://test',
-      bearerToken: 'tok',
-      presenceSlug: 'donor-elias',
-      httpClient: client,
-    );
+  baseUrl: 'http://test',
+  bearerToken: 'tok',
+  presenceSlug: 'donor-elias',
+  httpClient: client,
+);
 
 Widget _wrap(Widget child) => ProviderScope(
-      child: MaterialApp(
-        theme: AenimaTheme.dark,
-        home: child,
-      ),
-    );
+  child: MaterialApp(theme: AenimaTheme.dark, home: child),
+);
 
 void main() {
   group('OnboardingStatus.fromJson', () {
@@ -135,9 +133,9 @@ void main() {
         return http.Response(jsonEncode(_statusFixture), 200);
       });
 
-      await tester.pumpWidget(_wrap(
-        OnboardingStatusScreen(service: _service(client)),
-      ));
+      await tester.pumpWidget(
+        _wrap(OnboardingStatusScreen(service: _service(client))),
+      );
       await tester.pump();
       await tester.pump();
 
@@ -148,6 +146,13 @@ void main() {
       expect(find.text('Session 2 · more questions'), findsOneWidget);
       expect(find.text('personality test'), findsNothing);
       expect(find.textContaining('moral'), findsNothing);
+
+      // Covered steps keep type-specific marks, not a generic check.
+      expect(find.byIcon(Icons.check_circle), findsNothing);
+      expect(find.byIcon(Icons.person), findsOneWidget);
+      expect(find.byIcon(Icons.auto_stories), findsOneWidget);
+      expect(find.byIcon(Icons.radio_button_checked), findsOneWidget);
+      expect(find.byIcon(Icons.lock_outline), findsNWidgets(2));
     });
   });
 
@@ -167,12 +172,15 @@ void main() {
             200,
           );
         }
-        return http.Response('unexpected ${request.method} ${request.url}', 404);
+        return http.Response(
+          'unexpected ${request.method} ${request.url}',
+          404,
+        );
       });
 
-      await tester.pumpWidget(_wrap(
-        QuestionnaireFormScreen(service: _service(client)),
-      ));
+      await tester.pumpWidget(
+        _wrap(QuestionnaireFormScreen(service: _service(client))),
+      );
       await tester.pump();
       await tester.pump();
 
@@ -189,6 +197,17 @@ void main() {
         'item_id': '1',
         'response': '3',
       });
+    });
+
+    testWidgets('unmounting before load completes does not throw', (
+      tester,
+    ) async {
+      final client = MockClient((request) => Completer<http.Response>().future);
+      await tester.pumpWidget(
+        _wrap(QuestionnaireFormScreen(service: _service(client))),
+      );
+      await tester.pumpWidget(_wrap(const SizedBox.shrink()));
+      await tester.pump();
     });
   });
 
@@ -237,12 +256,13 @@ void main() {
             200,
           );
         }
-        return http.Response('unexpected ${request.method} ${request.url}', 404);
+        return http.Response(
+          'unexpected ${request.method} ${request.url}',
+          404,
+        );
       });
 
-      await tester.pumpWidget(_wrap(
-        AskFormScreen(service: _service(client)),
-      ));
+      await tester.pumpWidget(_wrap(AskFormScreen(service: _service(client))));
       await tester.pump();
       await tester.pump();
 
@@ -266,31 +286,35 @@ void main() {
     );
 
     http.Client statusAndFormClient() => MockClient((request) async {
-          if (request.url.path.endsWith('/onboarding')) {
-            return http.Response(jsonEncode(_statusFixture), 200);
-          }
-          if (request.url.path.endsWith('/onboarding/form')) {
-            return http.Response(jsonEncode(_formFixture), 200);
-          }
-          return http.Response('unexpected ${request.method} ${request.url}', 404);
-        });
+      if (request.url.path.endsWith('/onboarding')) {
+        return http.Response(jsonEncode(_statusFixture), 200);
+      }
+      if (request.url.path.endsWith('/onboarding/form')) {
+        return http.Response(jsonEncode(_formFixture), 200);
+      }
+      return http.Response('unexpected ${request.method} ${request.url}', 404);
+    });
 
     Future<void> pumpFormPane(WidgetTester tester) async {
-      await tester.pumpWidget(_wrap(
-        DonorPaneShell(
-          presence: const SizedBox.shrink(),
-          onboardingService: _service(statusAndFormClient()),
-          liveProgress: formProgress,
+      await tester.pumpWidget(
+        _wrap(
+          DonorPaneShell(
+            presence: const SizedBox.shrink(),
+            onboardingService: _service(statusAndFormClient()),
+            liveProgress: formProgress,
+          ),
         ),
-      ));
+      );
       await tester.pumpAndSettle();
-      ProviderScope.containerOf(tester.element(find.byType(DonorPaneShell)))
-          .read(donorPaneProvider.notifier)
-          .showForProgress(formProgress);
+      ProviderScope.containerOf(
+        tester.element(find.byType(DonorPaneShell)),
+      ).read(donorPaneProvider.notifier).showForProgress(formProgress);
       await tester.pumpAndSettle();
     }
 
-    testWidgets('showForProgress lands on the questionnaire, not Overview', (tester) async {
+    testWidgets('showForProgress lands on the questionnaire, not Overview', (
+      tester,
+    ) async {
       await pumpFormPane(tester);
 
       expect(find.text('I enjoy being around other people.'), findsOneWidget);
@@ -303,18 +327,21 @@ void main() {
       expect(find.byTooltip('Details'), findsNothing);
     });
 
-    testWidgets('Self-portrait rail tab switches in place without a Close control', (tester) async {
-      await pumpFormPane(tester);
-      expect(find.text('I enjoy being around other people.'), findsOneWidget);
+    testWidgets(
+      'Self-portrait rail tab switches in place without a Close control',
+      (tester) async {
+        await pumpFormPane(tester);
+        expect(find.text('I enjoy being around other people.'), findsOneWidget);
 
-      await tester.tap(find.byTooltip('Pages'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Self-portrait'));
-      await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Pages'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Self-portrait'));
+        await tester.pumpAndSettle();
 
-      expect(find.text('Self-portrait sessions'), findsOneWidget);
-      expect(find.text('Session 1 · traits'), findsOneWidget);
-      expect(find.byTooltip('Close'), findsNothing);
-    });
+        expect(find.text('Self-portrait sessions'), findsOneWidget);
+        expect(find.text('Session 1 · traits'), findsOneWidget);
+        expect(find.byTooltip('Close'), findsNothing);
+      },
+    );
   });
 }

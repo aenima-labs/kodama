@@ -50,5 +50,5 @@ class PresenceStyleNotifier extends Notifier<PresenceStyle> {
 
 final presenceStyleProvider =
     NotifierProvider<PresenceStyleNotifier, PresenceStyle>(
-  PresenceStyleNotifier.new,
-);
+      PresenceStyleNotifier.new,
+    );

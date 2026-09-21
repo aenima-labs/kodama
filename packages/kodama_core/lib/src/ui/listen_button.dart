@@ -44,8 +44,7 @@ class ListenButton extends StatefulWidget {
   /// default lower-left slot.
   static const overlayClearance = 120.0;
 
-  static double sizeFor({required bool armed}) =>
-      armed ? armedSize : idleSize;
+  static double sizeFor({required bool armed}) => armed ? armedSize : idleSize;
 
   @override
   State<ListenButton> createState() => _ListenButtonState();
@@ -121,22 +120,21 @@ class _ListenButtonState extends State<ListenButton>
     final fill = !widget.enabled
         ? KodamaColors.mark.withValues(alpha: 0.55)
         : widget.armed
-            ? KodamaColors.accent
-            : KodamaColors.mark;
+        ? KodamaColors.accent
+        : KodamaColors.mark;
     final iconColor = widget.armed
         ? KodamaColors.mark
         : KodamaColors.background.withValues(alpha: widget.enabled ? 1 : 0.7);
     final icon = widget.armed ? Icons.mic : Icons.mic_none;
-    final label = widget.mode == ListenMode.hold ? 'Hold to talk' : 'Tap to talk';
+    final label = widget.mode == ListenMode.hold
+        ? 'Hold to talk'
+        : 'Tap to talk';
 
     final circle = AnimatedContainer(
       duration: const Duration(milliseconds: 150),
       width: ListenButton.sizeFor(armed: widget.armed),
       height: ListenButton.sizeFor(armed: widget.armed),
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: fill,
-      ),
+      decoration: BoxDecoration(shape: BoxShape.circle, color: fill),
       child: Icon(icon, size: 36, color: iconColor),
     );
 
@@ -246,8 +244,7 @@ class _DraggableListenButtonState extends State<DraggableListenButton> {
     final media = MediaQuery.of(context);
     final size = ListenButton.armedSize;
     final minLeft = media.padding.left + _inset;
-    final maxLeft =
-        media.size.width - media.padding.right - _inset - size;
+    final maxLeft = media.size.width - media.padding.right - _inset - size;
     final minTop = media.padding.top + _inset;
     final maxTop =
         media.size.height - media.padding.bottom - _bottomInset - size;

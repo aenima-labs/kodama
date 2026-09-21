@@ -38,8 +38,10 @@ class EchoRingsPainter extends CustomPainter {
           1 + drive.turbulence * 0.06 * math.sin(frame.time * 4 + i * 2.1);
       final radius = (focal * 0.22 + (reach - focal * 0.22) * travel) * wobble;
       final fade = (1 - age) * (1 - age);
-      final alpha = (drive.presence * fade * (0.3 + 0.85 * drive.voice))
-          .clamp(0.0, 1.0);
+      final alpha = (drive.presence * fade * (0.3 + 0.85 * drive.voice)).clamp(
+        0.0,
+        1.0,
+      );
       if (alpha <= 0.01) continue;
 
       canvas.drawCircle(

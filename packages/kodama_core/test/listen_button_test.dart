@@ -7,10 +7,7 @@ import 'package:kodama_core/ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 Widget _app({required Widget home}) {
-  return MaterialApp(
-    theme: AenimaTheme.dark,
-    home: home,
-  );
+  return MaterialApp(theme: AenimaTheme.dark, home: home);
 }
 
 void main() {
@@ -41,17 +38,20 @@ void main() {
   });
 
   test('listen / ptt message shapes', () {
-    expect({'type': 'listen.mode', 'mode': 'manual'}, {
-      'type': 'listen.mode',
-      'mode': ListenMode.hold.wireMode,
-    });
-    expect({'type': 'listen', 'state': 'start'},
-        {'type': 'listen', 'state': 'start'});
+    expect(
+      {'type': 'listen.mode', 'mode': 'manual'},
+      {'type': 'listen.mode', 'mode': ListenMode.hold.wireMode},
+    );
+    expect(
+      {'type': 'listen', 'state': 'start'},
+      {'type': 'listen', 'state': 'start'},
+    );
     expect({'type': 'ptt', 'state': 'end'}, {'type': 'ptt', 'state': 'end'});
   });
 
-  testWidgets('ListenButton is hidden in auto and shown in hold/toggle',
-      (tester) async {
+  testWidgets('ListenButton is hidden in auto and shown in hold/toggle', (
+    tester,
+  ) async {
     await tester.pumpWidget(
       ProviderScope(
         child: _app(
@@ -93,8 +93,9 @@ void main() {
     expect(find.byType(ListenButton), findsNothing);
   });
 
-  testWidgets('hold ListenButton fires start on pointer down and end on up',
-      (tester) async {
+  testWidgets('hold ListenButton fires start on pointer down and end on up', (
+    tester,
+  ) async {
     var starts = 0;
     var ends = 0;
     await tester.pumpWidget(
@@ -117,55 +118,57 @@ void main() {
   });
 
   testWidgets(
-      'hold ListenButton ends even if the pointer is released off the button',
-      (tester) async {
-    var starts = 0;
-    var ends = 0;
-    await tester.pumpWidget(
-      _app(
-        home: SizedBox(
-          width: 400,
-          height: 400,
-          child: Stack(
-            children: [
-              ListenButton(
-                mode: ListenMode.hold,
-                armed: false,
-                enabled: true,
-                onStart: () => starts++,
-                onEnd: () => ends++,
-              ),
-            ],
+    'hold ListenButton ends even if the pointer is released off the button',
+    (tester) async {
+      var starts = 0;
+      var ends = 0;
+      await tester.pumpWidget(
+        _app(
+          home: SizedBox(
+            width: 400,
+            height: 400,
+            child: Stack(
+              children: [
+                ListenButton(
+                  mode: ListenMode.hold,
+                  armed: false,
+                  enabled: true,
+                  onStart: () => starts++,
+                  onEnd: () => ends++,
+                ),
+              ],
+            ),
           ),
         ),
-      ),
-    );
+      );
 
-    final center = tester.getCenter(find.byType(ListenButton));
-    final gesture = await tester.startGesture(center);
-    expect(starts, 1);
-    await gesture.moveTo(const Offset(10, 390));
-    expect(ends, 0);
-    await gesture.up();
-    expect(ends, 1);
-  });
+      final center = tester.getCenter(find.byType(ListenButton));
+      final gesture = await tester.startGesture(center);
+      expect(starts, 1);
+      await gesture.moveTo(const Offset(10, 390));
+      expect(ends, 0);
+      await gesture.up();
+      expect(ends, 1);
+    },
+  );
 
-  testWidgets('hold ListenButton still ends after it is disabled mid-press',
-      (tester) async {
+  testWidgets('hold ListenButton still ends after it is disabled mid-press', (
+    tester,
+  ) async {
     var starts = 0;
     var ends = 0;
     final key = GlobalKey();
 
     Widget harness({required bool enabled}) => _app(
-          home: ListenButton(
-            key: key,
-            mode: ListenMode.hold,
-            armed: starts > ends,
-            enabled: enabled,
-            onStart: () => starts++,
-            onEnd: () => ends++,
-          ),
-        );
+      home: ListenButton(
+        key: key,
+        mode: ListenMode.hold,
+        armed: starts > ends,
+        enabled: enabled,
+        onStart: () => starts++,
+        onEnd: () => ends++,
+      ),
+    );
 
     await tester.pumpWidget(harness(enabled: true));
     final gesture = await tester.press(find.byType(ListenButton));
@@ -183,7 +186,9 @@ void main() {
     expect(await store.load(), const ListenButtonPosition(nx: 0.4, ny: 0.2));
   });
 
-  testWidgets('DraggableListenButton defaults to the left edge', (tester) async {
+  testWidgets('DraggableListenButton defaults to the left edge', (
+    tester,
+  ) async {
     await tester.pumpWidget(
       _app(
         home: const SizedBox.expand(
@@ -210,8 +215,9 @@ void main() {
     expect(center.dy, greaterThan(size.height * 0.6));
   });
 
-  testWidgets('dragging DraggableListenButton reports the new position',
-      (tester) async {
+  testWidgets('dragging DraggableListenButton reports the new position', (
+    tester,
+  ) async {
     ListenButtonPosition? last;
     await tester.pumpWidget(
       _app(

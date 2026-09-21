@@ -4,20 +4,17 @@
   },
   "groups": [
     {
-      "name": "K",
+      "name": "Washi",
       "layers": [
         {
-          "name": "K",
-          "image-name": "k.png",
+          "name": "Washi",
+          "image-name": "washi.png",
           "glass": false,
-          "fill": {
-            "solid": "extended-srgb:0.95686,0.92941,0.87843,1.00000"
-          },
           "fill-specializations": [
             {
               "appearance": "tinted",
               "value": {
-                "solid": "extended-srgb:1.00000,1.00000,1.00000,1.00000"
+                "solid": "extended-srgb:0.12157,0.14118,0.09412,1.00000"
               }
             }
           ]
@@ -33,23 +30,23 @@
       }
     },
     {
-      "name": "Æ",
+      "name": "Tree",
       "layers": [
         {
-          "name": "Æ",
-          "image-name": "ae.png",
+          "name": "Tree",
+          "image-name": "tree.png",
           "glass": false,
-          "fill": {
-            "solid": "extended-srgb:0.54118,0.43529,0.24706,1.00000"
-          },
           "fill-specializations": [
             {
               "appearance": "tinted",
               "value": {
-                "solid": "extended-srgb:0.54902,0.54902,0.54902,1.00000"
+                "solid": "extended-srgb:1.00000,1.00000,1.00000,1.00000"
               }
             }
-          ]
+          ],
+          "fill": {
+            "solid": "extended-srgb:0.54118,0.43529,0.24706,1.00000"
+          }
         }
       ],
       "shadow": {

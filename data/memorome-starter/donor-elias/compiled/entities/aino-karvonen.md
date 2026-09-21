@@ -7,7 +7,7 @@ updated: 2025-01-01
 
 # Aino Karvonen
 
-Elias's wife. They met at a dance in Tampere in 1972.
+Elias's wife. They [met at a dance](../events/meeting-aino.md) in Tampere in 1972.
 
 > "My wife Aino and I met at a dance in Tampere in 1972. She was the best dancer in the room."
 

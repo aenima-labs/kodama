@@ -17,10 +17,8 @@ class ListenButtonPosition {
 
   static const leftBottom = ListenButtonPosition();
 
-  ListenButtonPosition clamp() => ListenButtonPosition(
-        nx: nx.clamp(0.0, 1.0),
-        ny: ny.clamp(0.0, 1.0),
-      );
+  ListenButtonPosition clamp() =>
+      ListenButtonPosition(nx: nx.clamp(0.0, 1.0), ny: ny.clamp(0.0, 1.0));
 
   @override
   bool operator ==(Object other) =>
@@ -67,5 +65,5 @@ class ListenButtonPositionNotifier extends Notifier<ListenButtonPosition> {
 
 final listenButtonPositionProvider =
     NotifierProvider<ListenButtonPositionNotifier, ListenButtonPosition>(
-  ListenButtonPositionNotifier.new,
-);
+      ListenButtonPositionNotifier.new,
+    );

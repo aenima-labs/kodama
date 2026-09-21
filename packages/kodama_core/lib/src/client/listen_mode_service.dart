@@ -18,16 +18,16 @@ enum ListenMode {
   String get wireMode => isManual ? 'manual' : 'auto';
 
   String get label => switch (this) {
-        ListenMode.auto => 'Auto',
-        ListenMode.hold => 'Hold',
-        ListenMode.toggle => 'Tap',
-      };
+    ListenMode.auto => 'Auto',
+    ListenMode.hold => 'Hold',
+    ListenMode.toggle => 'Tap',
+  };
 
   static ListenMode fromName(String? name) => switch (name) {
-        'hold' => ListenMode.hold,
-        'toggle' => ListenMode.toggle,
-        _ => ListenMode.auto,
-      };
+    'hold' => ListenMode.hold,
+    'toggle' => ListenMode.toggle,
+    _ => ListenMode.auto,
+  };
 }
 
 /// Persists [ListenMode] in SharedPreferences, mirroring [PresenceStyleStore].
@@ -61,5 +61,6 @@ class ListenModeNotifier extends Notifier<ListenMode> {
   }
 }
 
-final listenModeProvider =
-    NotifierProvider<ListenModeNotifier, ListenMode>(ListenModeNotifier.new);
+final listenModeProvider = NotifierProvider<ListenModeNotifier, ListenMode>(
+  ListenModeNotifier.new,
+);

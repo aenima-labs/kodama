@@ -5,7 +5,9 @@ void main() {
   group('parseHandoffCode', () {
     test('https universal link', () {
       expect(
-        parseHandoffCode(Uri.parse('https://donor.kodama.house/l/handoff/ABC123XY')),
+        parseHandoffCode(
+          Uri.parse('https://donor.kodama.house/l/handoff/ABC123XY'),
+        ),
         'ABC123XY',
       );
     });
@@ -25,7 +27,10 @@ void main() {
     });
 
     test('unrelated uri', () {
-      expect(parseHandoffCode(Uri.parse('https://donor.kodama.house/')), isNull);
+      expect(
+        parseHandoffCode(Uri.parse('https://donor.kodama.house/')),
+        isNull,
+      );
     });
   });
 }

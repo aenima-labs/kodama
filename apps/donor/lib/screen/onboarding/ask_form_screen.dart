@@ -40,14 +40,13 @@ class _AskFormScreenState extends ConsumerState<AskFormScreen> {
   String? _error;
   final Map<String, TextEditingController> _controllers = {};
 
-  // Captured up front rather than looked up again in dispose(): `ref.read`
-  // asserts the widget is still mounted, which it no longer is by the time
-  // dispose() runs.
-  late final _openCount = ref.read(onboardingScreenOpenCountProvider.notifier);
+  // Captured in initState so dispose() never calls `ref.read`.
+  late final OnboardingScreenOpenCountNotifier _openCount;
 
   @override
   void initState() {
     super.initState();
+    _openCount = ref.read(onboardingScreenOpenCountProvider.notifier);
     // Deferred: providers can't be modified mid-build, and initState runs
     // during this screen's very first build.
     Future.microtask(_openCount.increment);
@@ -102,7 +101,11 @@ class _AskFormScreenState extends ConsumerState<AskFormScreen> {
       final v = _controllers[field.key]?.text.trim() ?? '';
       if (field.required && v.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('${field.label.isEmpty ? field.key : field.label} is needed')),
+          SnackBar(
+            content: Text(
+              '${field.label.isEmpty ? field.key : field.label} is needed',
+            ),
+          ),
         );
         return;
       }
@@ -120,9 +123,9 @@ class _AskFormScreenState extends ConsumerState<AskFormScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _submitting = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not save: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Could not save: $e')));
     }
   }
 
@@ -151,7 +154,7 @@ class _AskFormScreenState extends ConsumerState<AskFormScreen> {
     }
     if (ask == null) {
       return const AEmptyState(
-        icon: Icons.check_circle_outline,
+        icon: Icons.eco,
         message: 'Nothing to fill in right now.',
       );
     }

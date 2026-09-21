@@ -75,7 +75,10 @@ void main() {
         showOpenSettings: true,
       );
       expect(flagged.showOpenSettings, isTrue);
-      expect(flagged.copyWith(audioPacketsReceived: 1).showOpenSettings, isTrue);
+      expect(
+        flagged.copyWith(audioPacketsReceived: 1).showOpenSettings,
+        isTrue,
+      );
       final cleared = flagged.copyWith(showOpenSettings: false);
       expect(cleared.showOpenSettings, isFalse);
     });
@@ -94,9 +97,7 @@ void main() {
 
     test('activityLog is preserved across copyWith', () {
       final now = DateTime.now();
-      final log = <LogLine>[
-        LogLine(now, 'Connected'),
-      ];
+      final log = <LogLine>[LogLine(now, 'Connected')];
       final s = DonorSessionState(activityLog: log);
       final updated = s.copyWith(donorState: DonorState.listening);
       expect(updated.activityLog, same(log));
@@ -236,10 +237,7 @@ void main() {
     });
 
     test('onboarding.progress complete message has correct shape', () {
-      final msg = jsonEncode({
-        'type': 'onboarding.progress',
-        'complete': true,
-      });
+      final msg = jsonEncode({'type': 'onboarding.progress', 'complete': true});
       final decoded = jsonDecode(msg) as Map<String, dynamic>;
       expect(decoded['type'], 'onboarding.progress');
       expect(decoded['complete'], isTrue);
@@ -284,7 +282,10 @@ void main() {
   group('shouldIgnoreDataMessage', () {
     test('ignores kodama.session topic regardless of type', () {
       expect(
-        shouldIgnoreDataMessage(topic: 'kodama.session', type: 'turn.completed'),
+        shouldIgnoreDataMessage(
+          topic: 'kodama.session',
+          type: 'turn.completed',
+        ),
         isTrue,
       );
       expect(
@@ -333,6 +334,40 @@ void main() {
     test('matches agent- prefix', () {
       expect(isAgentParticipant('agent-398abd02'), isTrue);
       expect(isAgentParticipant('repro-speakfirst'), isFalse);
+    });
+  });
+
+  group('QuestionnaireFocusCache', () {
+    test('payload is null until set, and again after clear', () {
+      final cache = QuestionnaireFocusCache();
+      expect(cache.hasFocus, isFalse);
+      expect(cache.payload(), isNull);
+
+      cache.set(
+        ref: 'hexaco-pi-r',
+        itemId: '42',
+        text: 'I enjoy being around other people.',
+      );
+      expect(cache.hasFocus, isTrue);
+      expect(cache.payload(), {
+        'type': 'questionnaire.focus',
+        'ref': 'hexaco-pi-r',
+        'item_id': '42',
+        'text': 'I enjoy being around other people.',
+      });
+
+      cache.clear();
+      expect(cache.hasFocus, isFalse);
+      expect(cache.payload(), isNull);
+    });
+
+    test('survives a reconnect-shaped rewrite of the same item', () {
+      final cache = QuestionnaireFocusCache();
+      cache.set(ref: 'hexaco-pi-r', itemId: '1', text: 'Q1');
+      // Room gone, form still mounted — flush would no-op, cache stays.
+      expect(cache.payload()?['item_id'], '1');
+      cache.set(ref: 'hexaco-pi-r', itemId: '1', text: 'Q1');
+      expect(cache.payload()?['type'], 'questionnaire.focus');
     });
   });
 }

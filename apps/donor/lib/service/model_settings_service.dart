@@ -13,23 +13,24 @@ class SttSettings {
 
   bool get isEmpty => provider.isEmpty && model.isEmpty && language.isEmpty;
 
-  SttSettings copyWith({String? provider, String? model, String? language}) => SttSettings(
+  SttSettings copyWith({String? provider, String? model, String? language}) =>
+      SttSettings(
         provider: provider ?? this.provider,
         model: model ?? this.model,
         language: language ?? this.language,
       );
 
   Map<String, dynamic> toJson() => {
-        if (provider.isNotEmpty) 'provider': provider,
-        if (model.isNotEmpty) 'model': model,
-        if (language.isNotEmpty) 'language': language,
-      };
+    if (provider.isNotEmpty) 'provider': provider,
+    if (model.isNotEmpty) 'model': model,
+    if (language.isNotEmpty) 'language': language,
+  };
 
   factory SttSettings.fromJson(Map<String, dynamic>? j) => SttSettings(
-        provider: j?['provider'] as String? ?? '',
-        model: j?['model'] as String? ?? '',
-        language: j?['language'] as String? ?? '',
-      );
+    provider: j?['provider'] as String? ?? '',
+    model: j?['model'] as String? ?? '',
+    language: j?['language'] as String? ?? '',
+  );
 }
 
 /// TTS overrides for one profile. Mirrors `provider.TTSSettings`.
@@ -51,34 +52,36 @@ class TtsSettings {
   });
 
   bool get isEmpty =>
-      provider.isEmpty && model.isEmpty && voice.isEmpty && fallbackProvider.isEmpty;
+      provider.isEmpty &&
+      model.isEmpty &&
+      voice.isEmpty &&
+      fallbackProvider.isEmpty;
 
   TtsSettings copyWith({
     String? provider,
     String? model,
     String? voice,
     String? fallbackProvider,
-  }) =>
-      TtsSettings(
-        provider: provider ?? this.provider,
-        model: model ?? this.model,
-        voice: voice ?? this.voice,
-        fallbackProvider: fallbackProvider ?? this.fallbackProvider,
-      );
+  }) => TtsSettings(
+    provider: provider ?? this.provider,
+    model: model ?? this.model,
+    voice: voice ?? this.voice,
+    fallbackProvider: fallbackProvider ?? this.fallbackProvider,
+  );
 
   Map<String, dynamic> toJson() => {
-        if (provider.isNotEmpty) 'provider': provider,
-        if (model.isNotEmpty) 'model': model,
-        if (voice.isNotEmpty) 'voice': voice,
-        if (fallbackProvider.isNotEmpty) 'fallback_provider': fallbackProvider,
-      };
+    if (provider.isNotEmpty) 'provider': provider,
+    if (model.isNotEmpty) 'model': model,
+    if (voice.isNotEmpty) 'voice': voice,
+    if (fallbackProvider.isNotEmpty) 'fallback_provider': fallbackProvider,
+  };
 
   factory TtsSettings.fromJson(Map<String, dynamic>? j) => TtsSettings(
-        provider: j?['provider'] as String? ?? '',
-        model: j?['model'] as String? ?? '',
-        voice: j?['voice'] as String? ?? '',
-        fallbackProvider: j?['fallback_provider'] as String? ?? '',
-      );
+    provider: j?['provider'] as String? ?? '',
+    model: j?['model'] as String? ?? '',
+    voice: j?['voice'] as String? ?? '',
+    fallbackProvider: j?['fallback_provider'] as String? ?? '',
+  );
 }
 
 /// VAD tuning overrides. Mirrors `provider.VADSettings`.
@@ -88,20 +91,21 @@ class VadSettings {
 
   const VadSettings({this.endSilenceFrames = 0, this.speechThreshold = 0});
 
-  VadSettings copyWith({int? endSilenceFrames, double? speechThreshold}) => VadSettings(
+  VadSettings copyWith({int? endSilenceFrames, double? speechThreshold}) =>
+      VadSettings(
         endSilenceFrames: endSilenceFrames ?? this.endSilenceFrames,
         speechThreshold: speechThreshold ?? this.speechThreshold,
       );
 
   Map<String, dynamic> toJson() => {
-        if (endSilenceFrames != 0) 'end_silence_frames': endSilenceFrames,
-        if (speechThreshold != 0) 'speech_threshold': speechThreshold,
-      };
+    if (endSilenceFrames != 0) 'end_silence_frames': endSilenceFrames,
+    if (speechThreshold != 0) 'speech_threshold': speechThreshold,
+  };
 
   factory VadSettings.fromJson(Map<String, dynamic>? j) => VadSettings(
-        endSilenceFrames: (j?['end_silence_frames'] as num?)?.toInt() ?? 0,
-        speechThreshold: (j?['speech_threshold'] as num?)?.toDouble() ?? 0,
-      );
+    endSilenceFrames: (j?['end_silence_frames'] as num?)?.toInt() ?? 0,
+    speechThreshold: (j?['speech_threshold'] as num?)?.toDouble() ?? 0,
+  );
 }
 
 /// One independently-selectable LLM slot's settings. `ProfileSettings` has
@@ -160,39 +164,38 @@ class LlmSettings {
     String? thinkingMode,
     String? thinkingEffort,
     int? thinkingBudget,
-  }) =>
-      LlmSettings(
-        provider: provider ?? this.provider,
-        model: model ?? this.model,
-        temperature: temperature ?? this.temperature,
-        maxTokens: maxTokens ?? this.maxTokens,
-        topP: topP ?? this.topP,
-        thinkingMode: thinkingMode ?? this.thinkingMode,
-        thinkingEffort: thinkingEffort ?? this.thinkingEffort,
-        thinkingBudget: thinkingBudget ?? this.thinkingBudget,
-      );
+  }) => LlmSettings(
+    provider: provider ?? this.provider,
+    model: model ?? this.model,
+    temperature: temperature ?? this.temperature,
+    maxTokens: maxTokens ?? this.maxTokens,
+    topP: topP ?? this.topP,
+    thinkingMode: thinkingMode ?? this.thinkingMode,
+    thinkingEffort: thinkingEffort ?? this.thinkingEffort,
+    thinkingBudget: thinkingBudget ?? this.thinkingBudget,
+  );
 
   Map<String, dynamic> toJson() => {
-        if (provider.isNotEmpty) 'provider': provider,
-        if (model.isNotEmpty) 'model': model,
-        if (temperature != 0) 'temperature': temperature,
-        if (maxTokens != 0) 'max_tokens': maxTokens,
-        if (topP != 0) 'top_p': topP,
-        if (thinkingMode.isNotEmpty) 'thinking_mode': thinkingMode,
-        if (thinkingEffort.isNotEmpty) 'thinking_effort': thinkingEffort,
-        if (thinkingBudget != 0) 'thinking_budget': thinkingBudget,
-      };
+    if (provider.isNotEmpty) 'provider': provider,
+    if (model.isNotEmpty) 'model': model,
+    if (temperature != 0) 'temperature': temperature,
+    if (maxTokens != 0) 'max_tokens': maxTokens,
+    if (topP != 0) 'top_p': topP,
+    if (thinkingMode.isNotEmpty) 'thinking_mode': thinkingMode,
+    if (thinkingEffort.isNotEmpty) 'thinking_effort': thinkingEffort,
+    if (thinkingBudget != 0) 'thinking_budget': thinkingBudget,
+  };
 
   factory LlmSettings.fromJson(Map<String, dynamic>? j) => LlmSettings(
-        provider: j?['provider'] as String? ?? '',
-        model: j?['model'] as String? ?? '',
-        temperature: (j?['temperature'] as num?)?.toDouble() ?? 0,
-        maxTokens: (j?['max_tokens'] as num?)?.toInt() ?? 0,
-        topP: (j?['top_p'] as num?)?.toDouble() ?? 0,
-        thinkingMode: j?['thinking_mode'] as String? ?? '',
-        thinkingEffort: j?['thinking_effort'] as String? ?? '',
-        thinkingBudget: (j?['thinking_budget'] as num?)?.toInt() ?? 0,
-      );
+    provider: j?['provider'] as String? ?? '',
+    model: j?['model'] as String? ?? '',
+    temperature: (j?['temperature'] as num?)?.toDouble() ?? 0,
+    maxTokens: (j?['max_tokens'] as num?)?.toInt() ?? 0,
+    topP: (j?['top_p'] as num?)?.toDouble() ?? 0,
+    thinkingMode: j?['thinking_mode'] as String? ?? '',
+    thinkingEffort: j?['thinking_effort'] as String? ?? '',
+    thinkingBudget: (j?['thinking_budget'] as num?)?.toInt() ?? 0,
+  );
 }
 
 /// The full per-profile model configuration: four independently-selectable
@@ -226,33 +229,32 @@ class ProfileSettings {
     TtsSettings? tts,
     LlmSettings? memorizer,
     VadSettings? vad,
-  }) =>
-      ProfileSettings(
-        stt: stt ?? this.stt,
-        realtime: realtime ?? this.realtime,
-        tts: tts ?? this.tts,
-        memorizer: memorizer ?? this.memorizer,
-        vad: vad ?? this.vad,
-      );
+  }) => ProfileSettings(
+    stt: stt ?? this.stt,
+    realtime: realtime ?? this.realtime,
+    tts: tts ?? this.tts,
+    memorizer: memorizer ?? this.memorizer,
+    vad: vad ?? this.vad,
+  );
 
   Map<String, dynamic> toJson() => {
-        'stt': stt.toJson(),
-        'realtime': realtime.toJson(),
-        'tts': tts.toJson(),
-        'memorizer': memorizer.toJson(),
-        'vad': vad.toJson(),
-      };
+    'stt': stt.toJson(),
+    'realtime': realtime.toJson(),
+    'tts': tts.toJson(),
+    'memorizer': memorizer.toJson(),
+    'vad': vad.toJson(),
+  };
 
   factory ProfileSettings.fromJson(Map<String, dynamic> j) => ProfileSettings(
-        stt: SttSettings.fromJson(j['stt'] as Map<String, dynamic>?),
-        realtime: LlmSettings.fromJson(j['realtime'] as Map<String, dynamic>?),
-        tts: TtsSettings.fromJson(j['tts'] as Map<String, dynamic>?),
-        memorizer: LlmSettings.fromJson(
-          (j['memorizer'] as Map<String, dynamic>?) ??
-              (j['thinker'] as Map<String, dynamic>?),
-        ),
-        vad: VadSettings.fromJson(j['vad'] as Map<String, dynamic>?),
-      );
+    stt: SttSettings.fromJson(j['stt'] as Map<String, dynamic>?),
+    realtime: LlmSettings.fromJson(j['realtime'] as Map<String, dynamic>?),
+    tts: TtsSettings.fromJson(j['tts'] as Map<String, dynamic>?),
+    memorizer: LlmSettings.fromJson(
+      (j['memorizer'] as Map<String, dynamic>?) ??
+          (j['thinker'] as Map<String, dynamic>?),
+    ),
+    vad: VadSettings.fromJson(j['vad'] as Map<String, dynamic>?),
+  );
 }
 
 /// One selectable model or voice, as returned by GET /v1/model-options.
@@ -283,16 +285,16 @@ class ModelChoice {
   });
 
   factory ModelChoice.fromJson(Map<String, dynamic> j) => ModelChoice(
-        id: j['id'] as String,
-        label: j['label'] as String,
-        thinkingMode: j['thinking_mode'] as String? ?? '',
-        thinkingDefault: j['thinking_default'] as bool? ?? false,
-        effortLevels: ((j['effort_levels'] as List<dynamic>?) ?? [])
-            .map((e) => e as String)
-            .toList(),
-        maxOutputTokens: (j['max_output_tokens'] as num?)?.toInt() ?? 0,
-        fixedTemperature: j['fixed_temperature'] as bool? ?? false,
-      );
+    id: j['id'] as String,
+    label: j['label'] as String,
+    thinkingMode: j['thinking_mode'] as String? ?? '',
+    thinkingDefault: j['thinking_default'] as bool? ?? false,
+    effortLevels: ((j['effort_levels'] as List<dynamic>?) ?? [])
+        .map((e) => e as String)
+        .toList(),
+    maxOutputTokens: (j['max_output_tokens'] as num?)?.toInt() ?? 0,
+    fixedTemperature: j['fixed_temperature'] as bool? ?? false,
+  );
 }
 
 /// One selectable provider for a stage, with its curated model/voice list.
@@ -340,18 +342,18 @@ class ProviderOption {
   }
 
   factory ProviderOption.fromJson(Map<String, dynamic> j) => ProviderOption(
-        id: j['id'] as String,
-        label: j['label'] as String,
-        models: ((j['models'] as List<dynamic>?) ?? [])
-            .map((e) => ModelChoice.fromJson(e as Map<String, dynamic>))
-            .toList(),
-        voices: ((j['voices'] as List<dynamic>?) ?? [])
-            .map((e) => ModelChoice.fromJson(e as Map<String, dynamic>))
-            .toList(),
-        available: j['available'] as bool? ?? true,
-        defaultModel: j['default_model'] as String? ?? '',
-        defaultVoice: j['default_voice'] as String? ?? '',
-      );
+    id: j['id'] as String,
+    label: j['label'] as String,
+    models: ((j['models'] as List<dynamic>?) ?? [])
+        .map((e) => ModelChoice.fromJson(e as Map<String, dynamic>))
+        .toList(),
+    voices: ((j['voices'] as List<dynamic>?) ?? [])
+        .map((e) => ModelChoice.fromJson(e as Map<String, dynamic>))
+        .toList(),
+    available: j['available'] as bool? ?? true,
+    defaultModel: j['default_model'] as String? ?? '',
+    defaultVoice: j['default_voice'] as String? ?? '',
+  );
 }
 
 /// The set of selectable providers for one pipeline stage (STT, LLM, or TTS).
@@ -362,11 +364,11 @@ class StageOptions {
   const StageOptions({this.providers = const [], this.defaultProvider = ''});
 
   factory StageOptions.fromJson(Map<String, dynamic> j) => StageOptions(
-        providers: ((j['providers'] as List<dynamic>?) ?? [])
-            .map((e) => ProviderOption.fromJson(e as Map<String, dynamic>))
-            .toList(),
-        defaultProvider: j['default'] as String? ?? '',
-      );
+    providers: ((j['providers'] as List<dynamic>?) ?? [])
+        .map((e) => ProviderOption.fromJson(e as Map<String, dynamic>))
+        .toList(),
+    defaultProvider: j['default'] as String? ?? '',
+  );
 }
 
 /// The full catalog returned by GET /v1/model-options.
@@ -398,20 +400,20 @@ class ModelOptions {
   });
 
   factory ModelOptions.fromJson(Map<String, dynamic> j) => ModelOptions(
-        stt: StageOptions.fromJson(j['stt'] as Map<String, dynamic>? ?? {}),
-        llm: StageOptions.fromJson(j['llm'] as Map<String, dynamic>? ?? {}),
-        tts: StageOptions.fromJson(j['tts'] as Map<String, dynamic>? ?? {}),
-        ttsFallbackDefault: j['tts_fallback_default'] as String? ?? '',
-        memorizer: StageOptions.fromJson(
-          j['memorizer'] as Map<String, dynamic>? ??
-              j['thinker'] as Map<String, dynamic>? ??
-              {},
-        ),
-        vadEndSilenceFramesDefault:
-            (j['vad']?['end_silence_frames_default'] as num?)?.toInt() ?? 0,
-        vadSpeechThresholdDefault:
-            (j['vad']?['speech_threshold_default'] as num?)?.toDouble() ?? 0,
-      );
+    stt: StageOptions.fromJson(j['stt'] as Map<String, dynamic>? ?? {}),
+    llm: StageOptions.fromJson(j['llm'] as Map<String, dynamic>? ?? {}),
+    tts: StageOptions.fromJson(j['tts'] as Map<String, dynamic>? ?? {}),
+    ttsFallbackDefault: j['tts_fallback_default'] as String? ?? '',
+    memorizer: StageOptions.fromJson(
+      j['memorizer'] as Map<String, dynamic>? ??
+          j['thinker'] as Map<String, dynamic>? ??
+          {},
+    ),
+    vadEndSilenceFramesDefault:
+        (j['vad']?['end_silence_frames_default'] as num?)?.toInt() ?? 0,
+    vadSpeechThresholdDefault:
+        (j['vad']?['speech_threshold_default'] as num?)?.toDouble() ?? 0,
+  );
 }
 
 /// Fetches the model-options catalog from the backend.
@@ -427,7 +429,9 @@ class ModelOptionsService {
       headers: {'Authorization': 'Bearer $bearerToken'},
     );
     if (resp.statusCode != 200) {
-      throw Exception('Failed to fetch model options: ${resp.statusCode} ${resp.body}');
+      throw Exception(
+        'Failed to fetch model options: ${resp.statusCode} ${resp.body}',
+      );
     }
     return ModelOptions.fromJson(jsonDecode(resp.body) as Map<String, dynamic>);
   }
@@ -452,17 +456,21 @@ class ProfileSettingsService {
   });
 
   Map<String, String> get _headers => {
-        'Authorization': 'Bearer $bearerToken',
-        'Content-Type': 'application/json',
-      };
+    'Authorization': 'Bearer $bearerToken',
+    'Content-Type': 'application/json',
+  };
 
   Future<ProfileSettings> fetch() async {
     final uri = Uri.parse('$baseUrl/v1/presences/$presenceSlug/settings');
     final resp = await http.get(uri, headers: _headers);
     if (resp.statusCode != 200) {
-      throw Exception('Failed to fetch profile settings: ${resp.statusCode} ${resp.body}');
+      throw Exception(
+        'Failed to fetch profile settings: ${resp.statusCode} ${resp.body}',
+      );
     }
-    return ProfileSettings.fromJson(jsonDecode(resp.body) as Map<String, dynamic>);
+    return ProfileSettings.fromJson(
+      jsonDecode(resp.body) as Map<String, dynamic>,
+    );
   }
 
   Future<ProfileSettings> save(ProfileSettings settings) async {
@@ -473,8 +481,12 @@ class ProfileSettingsService {
       body: jsonEncode(settings.toJson()),
     );
     if (resp.statusCode != 200) {
-      throw Exception('Failed to save profile settings: ${resp.statusCode} ${resp.body}');
+      throw Exception(
+        'Failed to save profile settings: ${resp.statusCode} ${resp.body}',
+      );
     }
-    return ProfileSettings.fromJson(jsonDecode(resp.body) as Map<String, dynamic>);
+    return ProfileSettings.fromJson(
+      jsonDecode(resp.body) as Map<String, dynamic>,
+    );
   }
 }

@@ -173,6 +173,8 @@ type sessionPayload struct {
 	// TextMode, when true, runs a text-only session (eval): no LiveKit, no
 	// speak-first, idle nudge, or TTS. Turns arrive on sessions.{id}.turn.
 	TextMode bool `json:"text_mode"`
+	// Quiet skips speak-first (in-app drop reconnect).
+	Quiet bool `json:"quiet"`
 	// ModelSettings is the profile's fully-resolved settings — the API
 	// server has already merged the presence's persisted document with any
 	// per-request debug override (see api.go's POST /v1/sessions handler
@@ -202,6 +204,7 @@ func startVoiceSession(
 		"room", payload.Room,
 		"listener_id", payload.ListenerID,
 		"text_mode", payload.TextMode,
+		"quiet", payload.Quiet,
 		"model_settings", payload.ModelSettings,
 	)
 
@@ -338,6 +341,7 @@ func startVoiceSession(
 		},
 	)
 	vs.SetTextMode(payload.TextMode)
+	vs.SetQuiet(payload.Quiet)
 
 	if cb != nil && grace != nil {
 		origOnParticipantConnected := cb.OnParticipantConnected

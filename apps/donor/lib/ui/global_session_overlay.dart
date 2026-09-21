@@ -61,7 +61,8 @@ class GlobalSessionOverlay extends ConsumerStatefulWidget {
   final Widget child;
 
   @override
-  ConsumerState<GlobalSessionOverlay> createState() => _GlobalSessionOverlayState();
+  ConsumerState<GlobalSessionOverlay> createState() =>
+      _GlobalSessionOverlayState();
 }
 
 class _GlobalSessionOverlayState extends ConsumerState<GlobalSessionOverlay> {
@@ -97,7 +98,8 @@ class _GlobalSessionOverlayState extends ConsumerState<GlobalSessionOverlay> {
     final sess = ref.watch(donorProvider);
     final notifier = ref.read(donorProvider.notifier);
     final listenMode = ref.watch(listenModeProvider);
-    final onboardingScreenOpen = ref.watch(onboardingScreenOpenCountProvider) > 0;
+    final onboardingScreenOpen =
+        ref.watch(onboardingScreenOpenCountProvider) > 0;
 
     ref.listen<ListenMode>(listenModeProvider, (prev, next) {
       notifier.publishListenMode(next);
@@ -105,7 +107,10 @@ class _GlobalSessionOverlayState extends ConsumerState<GlobalSessionOverlay> {
         notifier.setListenArmed(false);
       }
     });
-    ref.listen<DonorState>(donorProvider.select((s) => s.donorState), (prev, next) {
+    ref.listen<DonorState>(donorProvider.select((s) => s.donorState), (
+      prev,
+      next,
+    ) {
       if (next == DonorState.listening && prev != DonorState.listening) {
         notifier.publishListenMode(ref.read(listenModeProvider));
       }
@@ -121,9 +126,13 @@ class _GlobalSessionOverlayState extends ConsumerState<GlobalSessionOverlay> {
     final progress = sess.onboardingProgress;
     final onboardingPane = ref.watch(donorPaneProvider).pane.isOnboarding;
     final showProgressPill =
-        progress != null && !progress.complete && !onboardingScreenOpen && !onboardingPane;
+        progress != null &&
+        !progress.complete &&
+        !onboardingScreenOpen &&
+        !onboardingPane;
 
-    final showListenButton = listenMode.isManual &&
+    final showListenButton =
+        listenMode.isManual &&
         sess.donorState != DonorState.idle &&
         sess.donorState != DonorState.discovering &&
         sess.donorState != DonorState.connecting &&
@@ -139,7 +148,7 @@ class _GlobalSessionOverlayState extends ConsumerState<GlobalSessionOverlay> {
           Positioned(
             top: 0,
             left: 8,
-            right: DonorPaneShell.collapsedHitWidth + 8,
+            right: DonorPaneShell.chromeInset + 8,
             child: SafeArea(
               bottom: false,
               child: Padding(
@@ -155,11 +164,13 @@ class _GlobalSessionOverlayState extends ConsumerState<GlobalSessionOverlay> {
           DraggableListenButton(
             mode: listenMode,
             armed: sess.listenArmed,
-            enabled: sess.donorState == DonorState.listening ||
+            enabled:
+                sess.donorState == DonorState.listening ||
                 sess.donorState == DonorState.speaking,
             position: ref.watch(listenButtonPositionProvider),
-            onPositionChanged: (position) =>
-                ref.read(listenButtonPositionProvider.notifier).moveTo(position),
+            onPositionChanged: (position) => ref
+                .read(listenButtonPositionProvider.notifier)
+                .moveTo(position),
             onStart: () {
               notifier.setListenArmed(true);
               notifier.sendListenStart();
@@ -174,7 +185,9 @@ class _GlobalSessionOverlayState extends ConsumerState<GlobalSessionOverlay> {
   }
 
   void _openProgressTarget(WidgetRef ref, OnboardingProgress progress) {
-    _lastAutoNavigatedNodeId = progress.nodeId.isNotEmpty ? progress.nodeId : null;
+    _lastAutoNavigatedNodeId = progress.nodeId.isNotEmpty
+        ? progress.nodeId
+        : null;
     ref.read(donorPaneProvider.notifier).showForProgress(progress);
   }
 
@@ -207,13 +220,16 @@ class _OnboardingProgressPill extends StatelessWidget {
     final label = progress.isAsk
         ? friendlyAskTitle(progress.nodeId)
         : progress.ref.isNotEmpty
-            ? friendlyFormTitle(progress.ref)
-            : progress.nodeId.replaceAll('_', ' ');
-    final counts = (!progress.isAsk && progress.answered != null && progress.total != null)
+        ? friendlyFormTitle(progress.ref)
+        : progress.nodeId.replaceAll('_', ' ');
+    final counts =
+        (!progress.isAsk && progress.answered != null && progress.total != null)
         ? ' · ${progress.answered}/${progress.total}'
         : '';
     final text = progress.isAsk ? 'Fill this in — $label' : label + counts;
-    final icon = progress.isAsk ? Icons.edit_outlined : Icons.auto_stories_outlined;
+    final icon = progress.isAsk
+        ? Icons.edit_outlined
+        : Icons.auto_stories_outlined;
 
     return Material(
       color: KodamaColors.mark.withValues(alpha: 0.12),
@@ -233,7 +249,10 @@ class _OnboardingProgressPill extends StatelessWidget {
                   text,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: KodamaColors.mark, fontSize: 13),
+                  style: const TextStyle(
+                    color: KodamaColors.mark,
+                    fontSize: 13,
+                  ),
                 ),
               ),
             ],

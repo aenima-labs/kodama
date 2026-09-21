@@ -54,12 +54,11 @@ class DonorPaneState {
     String? formRef,
     bool? viewingPastForm,
     bool clearFormRef = false,
-  }) =>
-      DonorPaneState(
-        pane: pane ?? this.pane,
-        formRef: clearFormRef ? null : (formRef ?? this.formRef),
-        viewingPastForm: viewingPastForm ?? this.viewingPastForm,
-      );
+  }) => DonorPaneState(
+    pane: pane ?? this.pane,
+    formRef: clearFormRef ? null : (formRef ?? this.formRef),
+    viewingPastForm: viewingPastForm ?? this.viewingPastForm,
+  );
 }
 
 class DonorPaneNotifier extends Notifier<DonorPaneState> {
@@ -70,8 +69,9 @@ class DonorPaneNotifier extends Notifier<DonorPaneState> {
     state = DonorPaneState(
       pane: pane,
       formRef: pane == DonorPane.questionnaire ? state.formRef : null,
-      viewingPastForm:
-          pane == DonorPane.questionnaire ? state.viewingPastForm : false,
+      viewingPastForm: pane == DonorPane.questionnaire
+          ? state.viewingPastForm
+          : false,
     );
   }
 
@@ -115,5 +115,6 @@ class DonorPaneNotifier extends Notifier<DonorPaneState> {
   }
 }
 
-final donorPaneProvider =
-    NotifierProvider<DonorPaneNotifier, DonorPaneState>(DonorPaneNotifier.new);
+final donorPaneProvider = NotifierProvider<DonorPaneNotifier, DonorPaneState>(
+  DonorPaneNotifier.new,
+);
