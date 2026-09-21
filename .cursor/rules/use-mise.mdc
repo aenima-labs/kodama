@@ -1,0 +1,25 @@
+---
+description: Run Node ecosystem tools via mise, not bare node/npm/pnpm
+alwaysApply: true
+---
+
+# Use mise for Node tooling
+
+Always use `mise` for Node ecosystem tools (`node`, `pnpm`, `npx`, and similar). Versions come from `mise.toml` — do not rely on system, nvm, fnm, or globally installed binaries.
+
+```bash
+# ❌ BAD
+node --version
+npm install
+pnpm install
+pnpm dev
+npx shadcn@latest add button
+
+# ✅ GOOD
+mise exec -- node --version
+mise exec -- pnpm install
+mise exec -- pnpm dev
+mise exec -- pnpm dlx shadcn@latest add button
+```
+
+Prefer `mise exec --` (or `mise x --`) for scripts, installs, and one-off CLIs. Prefer `mise install` / tools declared in `mise.toml` over installing Node or package managers another way. This repo uses **pnpm** via mise — do not switch to npm or yarn for the frontend.

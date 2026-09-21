@@ -1,6 +1,6 @@
-// platform is the kodama-platform binary: operator desk (Flutter web build),
-// platform API over the Postgres catalog, Google OAuth sign-in, and the gears
-// eval orchestrator. It is deployed as its own Cloud Run service and never
+// platform is the kodama-platform binary: operator API over the Postgres
+// catalog, Google OAuth sign-in, and the gears eval orchestrator. The desk UI
+// is admin/frontend. It is deployed as its own Cloud Run service and never
 // opens kodama-api's SQLite.
 package main
 

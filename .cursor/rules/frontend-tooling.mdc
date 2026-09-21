@@ -1,0 +1,24 @@
+---
+description: Frontend package manager and separate verify vs run
+globs: "admin/frontend/**"
+alwaysApply: false
+---
+
+# Frontend tooling
+
+Use the frontend’s designated package manager consistently (this repo: **pnpm** via **mise**). Do not mix npm/yarn lockfiles or install commands for the same app. Always invoke Node tools through `mise exec --` (see `use-mise`).
+
+```bash
+# ❌ BAD
+npm install
+npm run dev
+pnpm install
+
+# ✅ GOOD
+mise exec -- pnpm install
+mise exec -- pnpm dev
+```
+
+Prefer the package manager’s `dlx` / add flows for scaffolding and dependencies over global CLIs when equivalent (`mise exec -- pnpm dlx …`).
+
+Verify (lint, typecheck, tests) as its own step — do not glue verification and a long-running or production run into one demonstrated command (same policy as backend test-vs-run separation).

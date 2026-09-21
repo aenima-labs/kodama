@@ -28,6 +28,7 @@ jobs:
       backend: ${{ steps.filter.outputs.backend }}
       flutter: ${{ steps.filter.outputs.flutter }}
       python: ${{ steps.filter.outputs.python }}
+      admin: ${{ steps.filter.outputs.admin }}
     steps:
       - uses: actions/checkout@v5
 
@@ -50,6 +51,9 @@ jobs:
               - '.github/workflows/ci.yml'
             python:
               - 'infra/audio/**'
+              - '.github/workflows/ci.yml'
+            admin:
+              - 'admin/frontend/**'
               - '.github/workflows/ci.yml'
 
   # ---- Go -------------------------------------------------------------------
@@ -120,7 +124,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [donor, listener, admin]
+        app: [donor, listener]
 
     steps:
       - uses: actions/checkout@v5
@@ -177,12 +181,46 @@ jobs:
         working-directory: apps/${{ matrix.app }}
         run: flutter test
 
-      # kodama_core is the shared client/UI package the admin desk depends on;
-      # its own tests run once, alongside the admin matrix leg.
+      # kodama_core is the shared client/UI package for the family apps;
+      # its own tests run once, alongside the donor matrix leg.
       - name: kodama_core tests
-        if: matrix.app == 'admin'
+        if: matrix.app == 'donor'
         working-directory: packages/kodama_core
         run: flutter pub get && flutter analyze && flutter test
+
+  # ---- Operator desk (Next) ------------------------------------------------
+
+  admin:
+    name: Admin frontend
+    needs: changes
+    if: needs.changes.outputs.admin == 'true' || github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: admin/frontend
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: admin/frontend/package.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: admin/frontend/pnpm-lock.yaml
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Typecheck
+        run: pnpm typecheck
 
   # ---- Python (audio sidecar) ------------------------------------------------
 
@@ -218,7 +256,7 @@ jobs:
   # skipped dependencies are fine.
   ci:
     name: CI
-    needs: [go, flutter, python]
+    needs: [go, flutter, python, admin]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

@@ -3,7 +3,7 @@
 Fast tier (no external dependencies, target <60 s) — CI gate:
     uv run inv test.unit          # go test -short + flutter test + python sidecar tests
     uv run inv test.go            # Go unit tests only (with race detector)
-    uv run inv test.flutter       # Flutter tests for donor + listener apps
+    uv run inv test.flutter       # Flutter tests for donor + listener + kodama_core
     uv run inv test.python        # pytest for the audio sidecar
 
 Slow tier (requires running docker-compose stack or testcontainers) — manual / nightly:
@@ -24,7 +24,6 @@ REPO = Path(__file__).parent.parent
 BACKEND = REPO / "backend"
 DONOR = REPO / "apps" / "donor"
 LISTENER = REPO / "apps" / "listener"
-ADMIN = REPO / "apps" / "admin"
 KODAMA_CORE = REPO / "packages" / "kodama_core"
 AUDIO_DIR = REPO / "infra" / "audio"
 COMPOSE_FILE = REPO / "infra" / "docker-compose.yml"
@@ -88,24 +87,17 @@ def go(c, run="", pkg="./..."):
 
 @task
 def flutter(c):
-    """Run Flutter widget and unit tests for the family apps, the platform
-    desk, and the shared kodama_core package.
+    """Run Flutter widget and unit tests for the family apps and kodama_core.
 
     Usage:
         uv run inv test.flutter
     """
-    from tasks import admin as admin_mod
-
     check_prerequisites(["flutter"])
     header(c, "Running Flutter tests (donor)...")
     with c.cd(str(DONOR)):
         c.run("flutter test", pty=True)
     header(c, "Running Flutter tests (listener)...")
     with c.cd(str(LISTENER)):
-        c.run("flutter test", pty=True)
-    header(c, "Running Flutter tests (platform desk)...")
-    admin_mod.config_gen(c)
-    with c.cd(str(ADMIN)):
         c.run("flutter test", pty=True)
     header(c, "Running Flutter tests (kodama_core)...")
     with c.cd(str(KODAMA_CORE)):

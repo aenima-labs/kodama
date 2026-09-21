@@ -1,0 +1,30 @@
+---
+description: Single owner for domain UI state — no duplicate sources of truth
+globs: "admin/frontend/**/*.{ts,tsx}"
+alwaysApply: false
+---
+
+# UI state ownership
+
+Each piece of domain UI state has one owner. Views subscribe or receive props; they do not keep a second copy that can diverge.
+
+## Patterns
+
+- **Owned state** lives in one place: a library runtime, a store, a context, or a single parent
+- **Derived state** is computed from the owner (selector, memo from props) — not mirrored into another `useState`
+- **Server/cache state** (lists, entities) has one cache/query layer; components do not also stash the same entities in ad-hoc state
+- Lift state only when multiple siblings must share it; otherwise keep it local
+
+```tsx
+// ❌ BAD — duplicate source of truth
+const messages = useChatMessages();
+const [localMessages, setLocalMessages] = useState(messages);
+useEffect(() => setLocalMessages(messages), [messages]);
+
+// ✅ GOOD — read from the owner; update through its API
+const messages = useChatMessages();
+```
+
+**Forbidden:** syncing the same domain data both ways between two stores; `useEffect` mirrors whose only job is copying owned state into local state; writing to a second cache “for convenience” after the owner already updated.
+
+**Allowed:** transient local UI state (open/closed, draft text not yet submitted, animation flags); form draft state until submit; controlled inputs whose source of truth is intentionally the parent for that form.

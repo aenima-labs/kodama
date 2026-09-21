@@ -1,0 +1,41 @@
+---
+description: Stock kit vs custom components — do not edit registry sources; extend under custom/
+globs: "admin/frontend/src/components/**/*.{ts,tsx}"
+alwaysApply: false
+---
+
+# Stock vs custom components
+
+## Zones
+
+| Zone | Path | Who writes |
+| --- | --- | --- |
+| **Stock** | `components/<kit>/…` (`ui`, future registry roots) | Registry/CLI only |
+| **Custom** | `components/custom/…` | App only |
+
+`<kit>` = whatever path a registry installs into. New kits inherit the same rules — no new top-level scheme.
+
+## Stock (read-only)
+
+- Do **not** hand-edit or add files under `components/<kit>/` except via registry reinstall (`mise exec -- pnpm dlx shadcn …`).
+- Stock must not import app domains. Shared `@/lib/utils` is fine when upstream does.
+- Refresh stock by CLI overwrite.
+
+## Custom (product UI)
+
+- All desk UI chrome and extensions live under `components/custom/`.
+- **Compose** stock primitives — do not invent a parallel button/input/dialog system.
+- Prefer encapsulation: wrap stock and use slots / `components` props rather than forking kit files.
+- Name custom files by feature (`catalog-view.tsx`), not by stock filename (`table.tsx`).
+
+```tsx
+// ❌ BAD — edit stock or one-off primitive
+<button className="rounded bg-blue-600 px-3 py-1 text-white" />
+
+// ✅ GOOD — custom wrapper composes stock
+import { Button } from "@/components/ui/button";
+
+export function SavePresence() {
+  return <Button>Save</Button>;
+}
+```

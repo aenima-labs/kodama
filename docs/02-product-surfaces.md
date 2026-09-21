@@ -76,7 +76,7 @@ The longer donation-surface design remains in [`docs/archive/v1-product-surfaces
 
 ## Surface 3 — Kodama platform (operator desk)
 
-Operator-only. Not a family product; donors and listeners never see it. Hosted as Flutter web by the `kodama-platform` Cloud Run service at `platform.kodama.house`, behind Google sign-in (`@kodama.house` / `@aenimalabs.com` operators auto-register). Vocabulary: [`13-glossary.md`](13-glossary.md) "Apps and services".
+Operator-only. Not a family product; donors and listeners never see it. Hosted as Next.js (`admin/frontend`) by Cloud Run `kodama-admin` at `platform.kodama.house`, which rewrites `/v1` `/auth` `/health` `/ready` to `kodama-platform`. Google sign-in (`@kodama.house` / `@aenimalabs.com` operators auto-register). Vocabulary: [`13-glossary.md`](13-glossary.md) "Apps and services".
 
 ### In
 
@@ -84,7 +84,7 @@ Operator-only. Not a family product; donors and listeners never see it. Hosted a
 |---------|--------|
 | Presence catalog (register, status, notes, activate) | Working (Postgres catalog; `kodama-api` reads the same rows) |
 | Donor / listener invite codes as QR | Working (`POST /v1/admin/presences/{id}/invites`, `POST /v1/invites/{code}/consume`) |
-| NFC pad binding (`https://kodama.house/t/{public_id}`) | API working; writing pads needs the iOS build of `apps/admin` |
+| NFC pad binding (`https://kodama.house/t/{public_id}`) | API working; no desk writer (family apps later) |
 | Gears eval runs per presence: configure pack, run, log, results | Working (Cloud Run Job `gears-run`; results in `eval_runs` / `eval_run_cases`) |
 | Two-run comparison by `case_id` | Working |
 

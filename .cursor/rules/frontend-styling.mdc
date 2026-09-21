@@ -1,0 +1,21 @@
+---
+description: One styling system — theme via tokens, not one-off palettes
+globs: "admin/frontend/**/*.{tsx,css}"
+alwaysApply: false
+---
+
+# One styling system
+
+Style through the project’s shared mechanism (utility classes + design tokens / CSS variables). Do not introduce a second CSS framework or hard-code a parallel palette.
+
+```tsx
+// ❌ BAD — raw palette that ignores tokens
+<div className="bg-[#0f172a] text-[#e2e8f0]" />
+
+// ✅ GOOD — semantic tokens / theme classes
+<div className="bg-background text-foreground" />
+```
+
+- Prefer shared `cn()` (or equivalent) helpers when merging classes
+- Put theme changes in the central token definitions, not scattered component literals
+- Exception: true one-off illustrations/assets may use fixed colors when they are not UI chrome

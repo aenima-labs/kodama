@@ -1,6 +1,7 @@
-# kodama-platform: Postgres catalog (Cloud SQL), the operator desk Cloud Run
-# service at platform.kodama.house, and the gears-run Cloud Run Job the desk
-# triggers for evals. kodama-api reads the same catalog for presences.
+# kodama-platform: Postgres catalog (Cloud SQL), operator API Cloud Run,
+# and the gears-run Cloud Run Job. The public desk origin
+# (platform.kodama.house) maps to kodama-admin (admin.tf), which rewrites
+# /v1 /auth /health /ready here.
 
 locals {
   platform_domain  = var.env == "prod" ? "platform.kodama.house" : "dev.platform.kodama.house"
@@ -404,10 +405,10 @@ resource "google_cloud_run_domain_mapping" "platform" {
     namespace = var.project_id
   }
   spec {
-    route_name = google_cloud_run_v2_service.platform.name
+    route_name = google_cloud_run_v2_service.admin.name
   }
 
-  depends_on = [google_cloud_run_v2_service_iam_member.platform_public]
+  depends_on = [google_cloud_run_v2_service_iam_member.admin_public]
 }
 
 resource "aws_route53_record" "platform" {
