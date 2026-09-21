@@ -256,7 +256,7 @@ def build(c, tag="latest"):
 
 @task(help={"tag": "Image tag (default: latest)"})
 def build_platform(c, tag="latest"):
-    """Build the kodama-platform image (Flutter web + Go) and push it.
+    """Build the kodama-platform Go image and push it.
 
     Usage:
         uv run inv deploy.build-platform
@@ -267,9 +267,6 @@ def build_platform(c, tag="latest"):
         f"docker login -u oauth2accesstoken -p {token} https://{REGION}-docker.pkg.dev",
         hide=True,
     )
-    from tasks import admin as admin_mod
-
-    admin_mod.build_web(c)
     header(c, "Building and pushing kodama-platform image...")
     image = f"{REGISTRY}/platform:{tag}"
     c.run(
@@ -279,6 +276,34 @@ def build_platform(c, tag="latest"):
         f"--tag {image} "
         f"--push "
         f"{REPO}",
+        pty=True,
+    )
+    success(c, f"Image pushed: {image}")
+
+
+@task(help={"tag": "Image tag (default: latest)"})
+def build_admin(c, tag="latest"):
+    """Build the kodama-admin Next image and push it.
+
+    Usage:
+        uv run inv deploy.build-admin
+    """
+    check_prerequisites(["docker", "gcloud"])
+    token = c.run("gcloud auth application-default print-access-token", hide=True).stdout.strip()
+    c.run(
+        f"docker login -u oauth2accesstoken -p {token} https://{REGION}-docker.pkg.dev",
+        hide=True,
+    )
+    header(c, "Building and pushing kodama-admin image...")
+    image = f"{REGISTRY}/admin:{tag}"
+    frontend = REPO / "admin" / "frontend"
+    c.run(
+        f"docker buildx build "
+        f"--platform linux/amd64 "
+        f"--file {frontend}/Dockerfile "
+        f"--tag {image} "
+        f"--push "
+        f"{frontend}",
         pty=True,
     )
     success(c, f"Image pushed: {image}")
@@ -335,6 +360,26 @@ def run_platform(c, env="dev", image=""):
         warn=True,
     )
     _smoke_test(c, service)
+    success(c, f"Deployed to {service}.")
+
+
+@task(help={"env": "Target environment (default: dev)", "image": "Full image URI (optional)"})
+def run_admin(c, env="dev", image=""):
+    """Deploy a new kodama-admin revision.
+
+    Usage:
+        uv run inv deploy.run-admin --env=dev
+    """
+    check_prerequisites(["gcloud"])
+    if not image:
+        image = f"{REGISTRY}/admin:latest"
+    service = f"kodama-admin-{env}"
+    header(c, f"Deploying {image} to {service}...")
+    c.run(
+        f"gcloud run deploy {service} --image={image} --region={REGION} "
+        f"--project={PROJECT_ID} --platform=managed",
+        pty=True,
+    )
     success(c, f"Deployed to {service}.")
 
 

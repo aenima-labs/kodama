@@ -19,7 +19,7 @@ auth:
 # Terraform (KODAMA_PLATFORM__PUBLIC_URL).
 platform:
   port: 8090
-  web_dir: /web
+  web_dir: ""
   eval_runner: cloudrun
   eval_job_project: kodama-500509
   eval_job_region: europe-west1

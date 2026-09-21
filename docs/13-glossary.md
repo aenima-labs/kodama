@@ -2,13 +2,14 @@
 
 > **Status:** Active
 > **Owner:** Anton Chernov
-> **Last updated:** 2026-09-15
-> **Version:** 1.4
+> **Last updated:** 2026-09-21
+> **Version:** 1.5
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 1.5     | 2026-09-21 | Anton  | Platform desk is Next at `admin/frontend`; `kodama-admin` Cloud Run in front of `kodama-platform`. `apps/admin` Flutter path retired. |
 | 1.4     | 2026-09-15 | Anton  | Runtime environments: laptop stack, GCP-dev, GCP-prod. Laptop client against GCP-dev is not a stack. Eval fixture seed `PUT /v1/eval/fixtures`. |
 | 1.3     | 2026-09-14 | Anton  | Apps and services: donor app, listener app, platform desk, `kodama-api`, `kodama-platform`. Presence rewritten around the Postgres catalog and status lifecycle. aenima labs is company/brand only; "Labs" as a service name deprecated. |
 | 1.2     | 2026-09-10 | Anton  | Two compiled subjects: donor compiled vs Kodama compiled (`compiled/kodama/`). No per-listener profile or listener uploads. [`14-memorome.md`](14-memorome.md) §1a. |
@@ -67,11 +68,11 @@ The Flutter family app a listener uses to hold a voice conversation with a prese
 
 ### platform desk
 
-The operator Flutter app: presence catalog, status and notes, donor/listener invite codes (QR), NFC pad binding, and gears eval runs with a per-presence run log and two-run comparison. Hosted as Flutter web by `kodama-platform`; the iOS build is the only surface that can write NTAG215 pads.
+The operator Next.js app: presence catalog, status and notes, donor/listener invite codes (QR), and gears eval runs with a per-presence run log and two-run comparison. Hosted by `kodama-admin`; it rewrites API and OAuth paths to `kodama-platform`. NFC pad APIs stay on the platform; the desk does not write pads.
 
 - **Not:** a family product; not something a donor or listener ever sees; not `kodama-api`.
-- **Identifiers:** `apps/admin` (path kept), `inv admin.run`, `platform.kodama.house`.
-- **Deprecated:** admin app, Labs desk, Aenima Labs app.
+- **Identifiers:** `admin/frontend`, `inv admin.run`, `platform.kodama.house`.
+- **Deprecated:** admin app, Labs desk, Aenima Labs app, `apps/admin`.
 
 ### kodama-api
 
@@ -83,11 +84,19 @@ The product Cloud Run service (`cmd/kodama`): session REST, LiveKit agent worker
 
 ### kodama-platform
 
-The operator Cloud Run service (`cmd/platform`): serves the platform desk web build, the platform API (`/v1/admin/*`, `/v1/eval-runs/*`), and Google OAuth sign-in. Operators auto-register on first sign-in from `@kodama.house` or `@aenimalabs.com`; every other account is rejected. Owns the Postgres catalog.
+The operator Cloud Run service (`cmd/platform`): platform API (`/v1/admin/*`, `/v1/eval-runs/*`) and Google OAuth sign-in. The public origin is `kodama-admin` (Next); this service is reached by rewrite. Operators auto-register on first sign-in from `@kodama.house` or `@aenimalabs.com`; every other account is rejected. Owns the Postgres catalog. HTTP API stays here until `cmd/admin` exists.
 
 - **Not:** `kodama-api`; not hosted on `aenimalabs.com`.
-- **Identifiers:** Cloud Run `kodama-platform-dev` / `kodama-platform-prod`, `platform.kodama.house`, `cmd/platform`, `internal/app/platform`, `internal/data/catalog`.
+- **Identifiers:** Cloud Run `kodama-platform-dev` / `kodama-platform-prod`, `cmd/platform`, `internal/app/platform`, `internal/data/catalog`.
 - **Deprecated:** kodama-labs, Labs API.
+
+### kodama-admin
+
+The operator desk Cloud Run service (`admin/frontend`): Next.js at `platform.kodama.house` / `dev.platform.kodama.house`. Rewrites `/v1`, `/auth`, `/health`, `/ready` to `kodama-platform`.
+
+- **Not:** the catalog owner; not `kodama-api`.
+- **Identifiers:** Cloud Run `kodama-admin-dev` / `kodama-admin-prod`, Artifact Registry image `admin`, `admin/frontend`, `platform.kodama.house`.
+- **Deprecated:** Flutter web embed in `kodama-platform`.
 
 ---
 
@@ -436,7 +445,8 @@ A named on-disk memorome (today: Elias) cloned into a `kind=eval` presence for a
 | Fast Talker | fast path | none | [`12-cognition.md`](12-cognition.md) |
 | recipient / service interactant | listener | none | this glossary |
 | Anima / The Ark | aenima labs / Kodama | Drive folder title "Codename The Ark" (historical) | Drive `02 - Naming/project-names.md` |
-| Labs / Aenima Labs app / admin app / kodama-labs | platform desk / `kodama-platform` | `apps/admin` path, `inv admin.*` task names | this glossary |
+| Labs / Aenima Labs app / admin app / kodama-labs | platform desk / `kodama-platform` | `inv admin.*` task names | this glossary |
+| `apps/admin` (Flutter desk) | `admin/frontend` | none | this glossary |
 | `labs.db` / per-presence SQLite files | Postgres catalog (`internal/data/catalog`) | `data.Plane` / `OpenPlane` scaffolding, unused | this glossary |
 | local hosted / hosted locally | laptop client against GCP-dev, or GCP-dev itself | `inv donor.run --hosted` | this glossary |
 | `Isolation.source_presence` | `Isolation.memorome` | none | gears |

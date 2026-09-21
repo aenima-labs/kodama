@@ -41,7 +41,7 @@ jobs:
   # by the gears repo's own workflow (chernov-consulting/gears publish.yml).
   terraform:
     name: Terraform apply
-    needs: [ci, build-platform]
+    needs: [ci, build-platform, build-admin]
     runs-on: ubuntu-latest
     # Cloud SQL instance creation alone can take 20+ minutes on first apply.
     timeout-minutes: 45
@@ -157,27 +157,6 @@ jobs:
           workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
           service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
 
-      - name: Set up Python
-        uses: actions/setup-python@v6
-        with:
-          python-version: "3.11"
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v9.0.0
-        with:
-          enable-cache: true
-          cache-suffix: platform-web
-
-      - name: Set up Flutter
-        uses: subosito/flutter-action@v2
-        with:
-          flutter-version: "3.44.9"
-          channel: stable
-          cache: true
-
-      - name: Build desk web bundle (same-origin, no baked token)
-        run: uv run inv admin.build-web
-
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
@@ -195,6 +174,48 @@ jobs:
             --tag "${{ env.REGISTRY }}/platform:latest" \
             --push \
             .
+          echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
+
+  # ---- Build & push kodama-admin image -------------------------------------
+  build-admin:
+    name: Build & push admin image
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    permissions:
+      contents: read
+      id-token: write
+
+    outputs:
+      image: ${{ steps.build.outputs.image }}
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Authenticate to GCP via Workload Identity Federation
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Configure Docker for Artifact Registry
+        run: gcloud auth configure-docker ${{ env.REGION }}-docker.pkg.dev --quiet
+
+      - name: Build and push admin image
+        id: build
+        env:
+          IMAGE: ${{ env.REGISTRY }}/admin:${{ github.sha }}
+        run: |
+          docker buildx build \
+            --file admin/frontend/Dockerfile \
+            --tag "$IMAGE" \
+            --tag "${{ env.REGISTRY }}/admin:latest" \
+            --push \
+            admin/frontend
           echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
 
   # ---- Deploy to dev --------------------------------------------------------
@@ -327,6 +348,48 @@ jobs:
             exit 1
           fi
           echo "Platform healthy; admin API gated."
+
+  # ---- Deploy kodama-admin to dev ------------------------------------------
+  deploy-admin-dev:
+    name: Deploy admin to dev
+    needs: [terraform, build-admin]
+    runs-on: ubuntu-latest
+    environment: dev
+    timeout-minutes: 15
+
+    permissions:
+      contents: read
+      id-token: write
+
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'dev')
+
+    steps:
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Deploy admin image to Cloud Run (dev)
+        uses: google-github-actions/deploy-cloudrun@v2
+        with:
+          service: kodama-admin-dev
+          region: ${{ env.REGION }}
+          image: ${{ needs.build-admin.outputs.image }}
+
+      - name: Smoke test admin dev
+        run: |
+          URL=$(gcloud run services describe kodama-admin-dev \
+            --region=${{ env.REGION }} \
+            --format='value(status.url)')
+          echo "Admin at $URL"
+          STATUS=$(curl -sf "$URL/health" | jq -r '.status' 2>/dev/null || echo "error")
+          if [ "$STATUS" != "ok" ]; then
+            echo "Health check via Next rewrite failed: $STATUS"
+            exit 1
+          fi
+          echo "Admin healthy."
 
   # ---- Donor Flutter web static site ---------------------------------------
   donor-web-dev:

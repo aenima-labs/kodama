@@ -1,7 +1,7 @@
-// Package platform runs kodama-platform: the operator desk (Flutter web
-// build), the platform API over the Postgres catalog, Google OAuth sign-in
-// with auto-registration for allowed email domains, and the gears eval
-// orchestrator. It never touches kodama-api's SQLite.
+// Package platform runs kodama-platform: the operator API over the Postgres
+// catalog, Google OAuth sign-in with auto-registration for allowed email
+// domains, and the gears eval orchestrator. The desk UI is admin/frontend.
+// It never touches kodama-api's SQLite.
 package platform
 
 import (
@@ -144,8 +144,8 @@ func decodeJSON(r *http.Request, v any) error {
 	return dec.Decode(v)
 }
 
-// withCORS allows the Flutter dev server (flutter run -d chrome uses a random
-// port) and the public origin to call the API with credentials.
+// withCORS allows the public desk origin and local Next (localhost / 127.0.0.1
+// with any port) to call the API with credentials.
 func withCORS(publicURL string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		origin := r.Header.Get("Origin")

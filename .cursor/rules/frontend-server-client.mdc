@@ -1,0 +1,28 @@
+---
+description: Server Components by default; client only when interactivity requires it
+globs: "admin/frontend/**/*.{ts,tsx}"
+alwaysApply: false
+---
+
+# Server vs client
+
+Default to Server Components. Add a client boundary only where browser APIs, local interactivity, or client-only libraries require it.
+
+## Patterns
+
+- Keep `"use client"` at leaf interactive islands, not at the root layout unless necessary
+- Route handlers / proxies stay thin: forward, adapt status/headers, return — no domain logic dumps
+- Do not fetch privileged data in the client when the server can load it safely and pass props
+
+```tsx
+// ❌ BAD — entire page client-only for one button
+"use client";
+export default function Page() {
+  return <ThreadApp />;
+}
+
+// ✅ GOOD — server page, client island
+export default function Page() {
+  return <ThreadApp />; // ThreadApp.tsx starts with "use client"
+}
+```

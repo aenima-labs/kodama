@@ -68,16 +68,24 @@ KODAMA = Diagram(
             label="Operator",
             fill=MIST,
             nodes=(
-                Node("desk", "platform desk", "apps/admin\nFlutter web · iOS (NFC)"),
+                Node("desk", "platform desk", "admin/frontend\nNext.js"),
+            ),
+        ),
+        Cluster(
+            id="admin_run",
+            label="kodama-admin  ·  Cloud Run",
+            fill=PARCHMENT,
+            note="platform.kodama.house",
+            nodes=(
+                Node("admin_web", "Next desk", "rewrites /v1 · /auth"),
             ),
         ),
         Cluster(
             id="platform",
             label="kodama-platform  ·  Cloud Run",
             fill=PARCHMENT,
-            note="platform.kodama.house",
+            note="run.app URI",
             nodes=(
-                Node("platform_web", "Flutter web build", "embedded static"),
                 Node("platform_api", "platform API", "cmd/platform\n/v1/admin · /v1/eval-runs"),
                 Node("oauth", "Google OAuth", "@kodama.house\n@aenimalabs.com"),
                 Node("orchestrator", "eval orchestrator", "starts gears-run"),
@@ -132,8 +140,8 @@ KODAMA = Diagram(
         Edge("listener_app", "livekit", "WebRTC", both=True),
         Edge("livekit", "agent", "WebRTC", both=True),
         # Operator
-        Edge("desk", "platform_web", "HTTPS"),
-        Edge("platform_web", "platform_api", "same origin"),
+        Edge("desk", "admin_web", "HTTPS"),
+        Edge("admin_web", "platform_api", "rewrite"),
         Edge("platform_api", "oauth", "session cookie"),
         Edge("oauth", "google", "OIDC", style="dashed"),
         Edge("platform_api", "postgres", "SQL"),
