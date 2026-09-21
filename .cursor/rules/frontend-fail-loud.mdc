@@ -1,0 +1,32 @@
+---
+description: Frontend fail-loud — no soft-fails or silent empty UI for required data
+globs: "admin/frontend/**/*.{ts,tsx}"
+alwaysApply: false
+---
+
+# Frontend fail-loud
+
+Crash or surface a clear error instead of silent `null`, empty UI, swallowed exceptions, or pretending a failed load succeeded.
+
+```ts
+// ❌ BAD
+try {
+  return await loadThread(id);
+} catch {
+  return null;
+}
+
+// ❌ BAD — required data missing, pretend empty success
+if (!res.ok) return { messages: [] };
+
+// ✅ GOOD
+const res = await fetch(`/api/threads/${id}`);
+if (!res.ok) {
+  throw new Error(`loadThread ${id}: ${res.status} ${await res.text()}`);
+}
+return parseThread(await res.json());
+```
+
+**Forbidden:** `catch` that returns defaults or `pass`-equivalent; ignoring failed fetches; optional returns that hide I/O or parse failures; rendering a “success” empty state when the request failed.
+
+**Allowed:** domain “not found” when absence is a real outcome (still distinguish it from transport/parse errors); recording per-item failures in a batch and continuing only with explicit error accounting; user-visible error boundaries for recoverable UI faults.

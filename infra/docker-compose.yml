@@ -7,7 +7,7 @@
 #   postgres   — platform catalog (presences, operators, invites, NFC keys, eval runs)
 #   kodama     — Go binary (API + workers + embedded NATS + SQLite).
 #                In-container mDNS is off; `uv run inv dev.up` runs discoveryd on the host.
-#   platform   — kodama-platform: operator desk (Flutter web) + platform API + Google OAuth.
+#   platform   — kodama-platform: operator API + Google OAuth (desk is host Next on :3000).
 #
 # SQLite DB is stored in the kodama_data volume (auto-initialised on first start).
 # Ollama runs on the Mac host for GPU access; containers reach it via host.docker.internal:11434.
@@ -126,11 +126,12 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
-  # ---- kodama-platform (operator desk + platform API + OAuth) -------------
+  # ---- kodama-platform (operator API + OAuth) -----------------------------
   # Shares the memorome volume with kodama so registering a presence can
-  # scaffold its memorome directory. Google OAuth needs a client id/secret
-  # from config/secrets.yaml (platform.oauth_client_id / oauth_client_secret)
-  # with http://localhost:8090/auth/google/callback as an authorized redirect.
+  # scaffold its memorome directory. The Next desk runs on the host (:3000)
+  # and rewrites here. Google OAuth needs a client id/secret from
+  # config/secrets.yaml with http://localhost:3000/auth/google/callback
+  # (and optionally :8090) as an authorized redirect.
   platform:
     build:
       context: ..
@@ -143,7 +144,7 @@ services:
       KODAMA_MEMOROME_ROOT: /memoromes
       KODAMA_DATABASE__URL: postgres://kodama:kodama@postgres:5432/kodama?sslmode=disable
       KODAMA_PLATFORM__PORT: "8090"
-      KODAMA_PLATFORM__PUBLIC_URL: http://localhost:8090
+      KODAMA_PLATFORM__PUBLIC_URL: http://localhost:3000
       KODAMA_PLATFORM__API_BASE_URL: http://kodama:8080
       KODAMA_PLATFORM__EVAL_RUNNER: none
       KODAMA_LOG__FORMAT: text

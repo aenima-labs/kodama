@@ -54,7 +54,20 @@ digraph kodama {
 			margin=14,
 			style="rounded,filled"
 		];
-		desk	[label=<<table border="0" cellborder="0" cellspacing="0"><tr><td align="left"><b>platform desk</b></td></tr><tr><td align="left"><font point-size="9" color="#6B7280">apps/admin<br align="left"/>Flutter web · iOS (NFC)</font></td></tr></table>>];
+		desk	[label=<<table border="0" cellborder="0" cellspacing="0"><tr><td align="left"><b>platform desk</b></td></tr><tr><td align="left"><font point-size="9" color="#6B7280">admin/frontend<br align="left"/>Next.js</font></td></tr></table>>];
+	}
+	subgraph cluster_admin_run {
+		graph [color="#F4EDE0",
+			fillcolor="#F4EDE0",
+			fontcolor="#1F2418",
+			fontname=Helvetica,
+			fontsize=12,
+			label=<<b>kodama-admin  ·  Cloud Run</b><br/><font point-size="9" color="#6B7280">platform.kodama.house</font>>,
+			labeljust=l,
+			margin=14,
+			style="rounded,filled"
+		];
+		admin_web	[label=<<table border="0" cellborder="0" cellspacing="0"><tr><td align="left"><b>Next desk</b></td></tr><tr><td align="left"><font point-size="9" color="#6B7280">rewrites /v1 · /auth</font></td></tr></table>>];
 	}
 	subgraph cluster_platform {
 		graph [color="#F4EDE0",
@@ -62,12 +75,11 @@ digraph kodama {
 			fontcolor="#1F2418",
 			fontname=Helvetica,
 			fontsize=12,
-			label=<<b>kodama-platform  ·  Cloud Run</b><br/><font point-size="9" color="#6B7280">platform.kodama.house</font>>,
+			label=<<b>kodama-platform  ·  Cloud Run</b><br/><font point-size="9" color="#6B7280">run.app URI</font>>,
 			labeljust=l,
 			margin=14,
 			style="rounded,filled"
 		];
-		platform_web	[label=<<table border="0" cellborder="0" cellspacing="0"><tr><td align="left"><b>Flutter web build</b></td></tr><tr><td align="left"><font point-size="9" color="#6B7280">embedded static</font></td></tr></table>>];
 		platform_api	[label=<<table border="0" cellborder="0" cellspacing="0"><tr><td align="left"><b>platform API</b></td></tr><tr><td align="left"><font point-size="9" color="#6B7280">cmd/platform<br align="left"/>/v1/admin · /v1/eval-runs</font></td></tr></table>>];
 		oauth	[label=<<table border="0" cellborder="0" cellspacing="0"><tr><td align="left"><b>Google OAuth</b></td></tr><tr><td align="left"><font point-size="9" color="#6B7280">@kodama.house<br align="left"/>@aenimalabs.com</font></td></tr></table>>];
 		orchestrator	[label=<<table border="0" cellborder="0" cellspacing="0"><tr><td align="left"><b>eval orchestrator</b></td></tr><tr><td align="left"><font point-size="9" color="#6B7280">starts gears-run</font></td></tr></table>>];
@@ -148,9 +160,9 @@ digraph kodama {
 	listener_app -> livekit	[dir=both,
 		label=WebRTC,
 		style=solid];
-	desk -> platform_web	[label=HTTPS,
+	desk -> admin_web	[label=HTTPS,
 		style=solid];
-	platform_web -> platform_api	[label="same origin",
+	admin_web -> platform_api	[label=rewrite,
 		style=solid];
 	platform_api -> oauth	[label="session cookie",
 		style=solid];

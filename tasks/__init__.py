@@ -27,7 +27,7 @@ uv run inv memorome.bootstrap --donor=donor-elias --url=https://dev.api.kodama.h
     uv run inv worktree.add --name=hotfix    # new sibling worktree, bootstrapped
     uv run inv worktree.list                 # list worktrees + dev-stack owner
     uv run inv docs.architecture             # render docs/img/kodama-components.{svg,png}
-    uv run inv admin.run --device=chrome     # platform desk (Flutter web)
+    uv run inv admin.run                     # platform desk (Next on :3000)
 """
 
 from invoke import Collection

@@ -2,7 +2,7 @@
 
 > GCP project: **`kodama-500509`**
 > Region: `europe-west1`
-> Last updated: 2026-09-15
+> Last updated: 2026-09-21
 
 There is no ParadeDB VM. The hosted backend is Cloud Run running the same `kodama` binary as local, with SQLite on the container disk replicated by Litestream to GCS, and memorome markdown on a GCS FUSE volume.
 
@@ -24,8 +24,11 @@ Cloud Run (kodama-api-dev / kodama-api-prod)
   └─ Secret Manager for all secrets
   └─ no VPC connector — nothing private to reach
 
-Cloud Run (kodama-platform-dev / kodama-platform-prod)   platform.kodama.house
-  └─ Flutter web desk + platform API + Google OAuth (cmd/platform)
+Cloud Run (kodama-admin-dev / kodama-admin-prod)   platform.kodama.house
+  └─ Next desk (admin/frontend); rewrites /v1 /auth /health /ready to kodama-platform
+
+Cloud Run (kodama-platform-dev / kodama-platform-prod)
+  └─ platform API + Google OAuth (cmd/platform)
   └─ Cloud SQL socket: /cloudsql  (owns the catalog)
   └─ GCS FUSE: /memoromes          (scaffolds new presences)
   └─ starts Cloud Run Job gears-run-{env} per eval run
@@ -34,7 +37,7 @@ Cloud SQL Postgres (kodama-catalog-{env})
   └─ presences, operators, invites, nfc_keys, device_tokens, eval_runs
 
 Artifact Registry (europe-west1-docker.pkg.dev/kodama-500509/kodama)
-  └─ backend:latest + backend:<sha> tags
+  └─ backend, platform, admin + :<sha> tags
 
 GCS
   └─ app-data bucket — Litestream replica + memorome FUSE
@@ -145,7 +148,7 @@ Custom domain for the live Patient-0 / Terraform `env=dev` service: `https://dev
 
 ## Kodama platform (operator desk)
 
-`kodama-platform-{env}` is a second Cloud Run service (`backend/Dockerfile.platform`: Flutter web build + `cmd/platform`) at `platform.kodama.house` / `dev.platform.kodama.house`. It owns the **Postgres catalog** (Cloud SQL `kodama-catalog-{env}`, db-f1-micro) that both services read for presences; kodama-api keeps sessions and the memorome index in SQLite. Terraform: `infra/terraform/platform.tf`.
+`kodama-admin-{env}` is the public desk (Next, `admin/frontend/Dockerfile`) at `platform.kodama.house` / `dev.platform.kodama.house`. It rewrites `/v1`, `/auth`, `/health`, `/ready` to `kodama-platform-{env}` (`backend/Dockerfile.platform`: `cmd/platform` only). Platform owns the **Postgres catalog** (Cloud SQL `kodama-catalog-{env}`, db-f1-micro) that both kodama-api and the desk use; kodama-api keeps sessions and the memorome index in SQLite. Terraform: `infra/terraform/platform.tf`, `infra/terraform/admin.tf`.
 
 Terraform creates and fills: `kodama-catalog-url-{env}` (DSN over the Cloud SQL Unix socket), `kodama-platform-session-secret-{env}`, `kodama-platform-job-token-{env}`, `kodama-eval-token-{env}` (kodama-api now requires it; the old `dev-eval-token` fallback is gone on GCP). Two secrets are **pasted once** per project:
 
@@ -154,7 +157,8 @@ Terraform creates and fills: `kodama-catalog-url-{env}` (DSN over the Cloud SQL 
 # OAuth client ID (Web). Authorized redirect URIs:
 #   https://platform.kodama.house/auth/google/callback
 #   https://dev.platform.kodama.house/auth/google/callback
-#   http://localhost:8090/auth/google/callback          (Compose)
+#   http://localhost:3000/auth/google/callback          (Next desk)
+#   http://localhost:8090/auth/google/callback          (direct API)
 uv run inv deploy.set-secret --name=kodama-platform-oauth-client-id     --value='....apps.googleusercontent.com'
 uv run inv deploy.set-secret --name=kodama-platform-oauth-client-secret --value='GOCSPX-...'
 ```
@@ -164,8 +168,9 @@ Until they are set, `/auth/google` answers 501 and the desk shows the sign-in ca
 Evals: the desk starts Cloud Run Job `gears-run-{env}` (image built from the sibling `gears` repo by `deploy.yml` / `inv deploy.build-gears-run`) with `GEARS_*` overrides; the job runs `gears platform-run` against `dev.api.kodama.house` (the live Cloud Run domain) and posts results back to `/v1/eval-runs/{id}/results`.
 
 ```bash
-uv run inv deploy.build-platform && uv run inv deploy.build-gears-run
+uv run inv deploy.build-platform && uv run inv deploy.build-admin && uv run inv deploy.build-gears-run
 uv run inv deploy.run-platform --env=dev
+uv run inv deploy.run-admin --env=dev
 gcloud secrets versions access latest --secret=kodama-eval-token-dev   # for a local `gears run` against dev
 ```
 

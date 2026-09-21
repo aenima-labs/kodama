@@ -7,9 +7,9 @@ import (
 	"strings"
 )
 
-// spaHandler serves a Flutter web build: real files as-is, anything else
+// spaHandler serves a static web build: real files as-is, anything else
 // (client-side routes) falls back to index.html. API prefixes never reach it
-// because they are registered on the mux first.
+// because they are registered on the mux first. Unused while web_dir is empty.
 func spaHandler(dir string) http.Handler {
 	fs := http.FileServer(http.Dir(dir))
 	index := filepath.Join(dir, "index.html")
