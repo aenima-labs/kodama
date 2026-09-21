@@ -139,7 +139,7 @@ jobs:
       # Podfile.lock for the listener, which still uses CocoaPods).
       # Not required for correctness.
       - name: Cache Xcode DerivedData and Pods
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |
             ~/Library/Developer/Xcode/DerivedData
