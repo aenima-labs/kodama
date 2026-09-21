@@ -85,11 +85,16 @@ abstract final class InkBrush {
     final image = texture.image;
     final center = bounds.center;
     final matrix = Matrix4.identity()
-      ..translate(center.dx, center.dy)
+      ..translateByDouble(center.dx, center.dy, 0, 1)
       ..rotateZ(texture.rotation)
-      ..translate(-center.dx, -center.dy)
-      ..translate(bounds.left, bounds.top)
-      ..scale(bounds.width / image.width, bounds.height / image.height);
+      ..translateByDouble(-center.dx, -center.dy, 0, 1)
+      ..translateByDouble(bounds.left, bounds.top, 0, 1)
+      ..scaleByDouble(
+        bounds.width / image.width,
+        bounds.height / image.height,
+        1,
+        1,
+      );
 
     // Soft ramp: mid-alphas are bristle streaks (paper showing through).
     // A steep threshold flattened every hair into a solid bar.
