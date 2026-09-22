@@ -2,7 +2,7 @@
 # (separate image). Build context is the repo root (kodama/).
 
 # ---- Go build ---------------------------------------------------------------
-FROM golang:1.26.5-alpine AS builder
+FROM golang:1.26.6-alpine AS builder
 RUN apk add --no-cache gcc musl-dev
 WORKDIR /src
 COPY backend/go.mod backend/go.sum ./

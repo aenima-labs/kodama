@@ -41,7 +41,7 @@ func TestInstrumentLLM_RequestPayloadHasNoPromptBodies(t *testing.T) {
 	}
 
 	inner := stubLLM{}
-	llm := InstrumentLLM(inner, "local", 0)
+	llm := InstrumentLLM(inner, "ollama-local", 0)
 	for _, err := range llm.GenerateContent(ctx, req, false) {
 		if err != nil {
 			t.Fatalf("GenerateContent: %v", err)

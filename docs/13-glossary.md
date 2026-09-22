@@ -3,12 +3,13 @@
 > **Status:** Active
 > **Owner:** Anton Chernov
 > **Last updated:** 2026-09-21
-> **Version:** 1.5
+> **Version:** 1.6
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 1.6     | 2026-09-21 | Anton  | Laptop eval runs: gears `docker-compose.job.yml` job-server; Kodama `eval_runner=http`. Cloud Run Job `gears-run` unchanged. |
 | 1.5     | 2026-09-21 | Anton  | Platform desk is Next at `admin/frontend`; `kodama-admin` Cloud Run in front of `kodama-platform`. `apps/admin` Flutter path retired. |
 | 1.4     | 2026-09-15 | Anton  | Runtime environments: laptop stack, GCP-dev, GCP-prod. Laptop client against GCP-dev is not a stack. Eval fixture seed `PUT /v1/eval/fixtures`. |
 | 1.3     | 2026-09-14 | Anton  | Apps and services: donor app, listener app, platform desk, `kodama-api`, `kodama-platform`. Presence rewritten around the Postgres catalog and status lifecycle. aenima labs is company/brand only; "Labs" as a service name deprecated. |
@@ -40,10 +41,10 @@ The product and the companion's spoken name. Also the repo, the `cmd/kodama` bin
 
 ### gears
 
-The eval runner for model–harness pairs. Packs, cases, trials, and the Kodama HTTP subject live here; Kodama itself only exposes `kind=eval` trial APIs. The **platform desk** orchestrates hosted runs (Cloud Run Job `gears-run`) and stores their results in the catalog; the runner stays the gears package.
+The eval runner for model–harness pairs. Packs, cases, trials, and the Kodama HTTP subject live here; Kodama itself only exposes `kind=eval` trial APIs. The **platform desk** orchestrates hosted runs (Cloud Run Job `gears-run`) and laptop runs (gears Compose `docker-compose.job.yml` / `gears job-server`) and stores their results in the catalog; the runner stays the gears package.
 
-- **Not:** the product a donor or listener uses; not the platform (which only starts runs and shows results).
-- **Identifiers:** sibling `gears` repo, `uv run gears`, Cloud Run Job `gears-run`, catalog tables `eval_runs` / `eval_run_cases`.
+- **Not:** the product a donor or listener uses; not the platform (which only starts runs and shows results); not a Kodama Compose service.
+- **Identifiers:** sibling `gears` repo, `uv run gears`, Cloud Run Job `gears-run`, `docker-compose.job.yml`, `gears job-server`, catalog tables `eval_runs` / `eval_run_cases`.
 - **Deprecated:** none.
 
 ---
@@ -317,9 +318,9 @@ A per-turn YAML snapshot assembled from cheap reads (brief, onboarding control, 
 
 ### laptop stack
 
-The Kodama API running in Docker Compose on a Mac (`uv run inv dev.up`): postgres, LiveKit, audio sidecar, `kodama` on `http://127.0.0.1:8080`. Models are local (Ollama, Whisper, Piper). Eval token `dev-eval-token`.
+The Kodama API running in Docker Compose on a Mac (`uv run inv dev.up`): postgres, LiveKit, audio sidecar, `kodama` on `http://127.0.0.1:8080`, `kodama-platform` on `:8090`. Models are local (Ollama, Whisper, Piper). Eval token `dev-eval-token`. Gears job-server is a separate Compose project in the gears repo (`docker-compose.job.yml` on `:8091`).
 
-- **Not:** Cloud Run; not `inv donor.run --hosted`.
+- **Not:** Cloud Run; not `inv donor.run --hosted`; not the gears job stack.
 - **Identifiers:** `inv dev.up`, `KODAMA_ENV=local`, `http://127.0.0.1:8080`.
 - **Deprecated:** "local hosted", "dev stack" when GCP-dev was meant.
 

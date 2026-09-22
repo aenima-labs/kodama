@@ -121,7 +121,7 @@ func fallbackDefault(provider string, providers []ProviderOption) string {
 // their zero value). They exist because Anthropic's two reasoning-effort
 // controls are mutually exclusive and the correct one is a property of the
 // specific model, not the provider — sending the wrong shape to a model
-// returns an HTTP 400 (see internal/model/anthropic.ThinkingMode). Clients
+// returns an HTTP 400 (see internal/model/adapt.ThinkingMode). Clients
 // should use these fields to decide which control (if any) to render for a
 // given model, rather than assuming every model in a provider behaves the
 // same way.
@@ -215,7 +215,7 @@ type ModelOptions struct {
 // anthropicModels returns the curated catalog of selectable Claude models,
 // tagged with the thinking-mode capability each one accepts. Anthropic's two
 // thinking modes are mutually exclusive per model (see
-// internal/model/anthropic.ThinkingMode) — sending the wrong one to a model
+// internal/model/adapt.ThinkingMode) — sending the wrong one to a model
 // is rejected by the API with an HTTP 400 — so this metadata lets clients
 // render only the control a given model actually supports.
 func anthropicModels() []ModelChoice {
@@ -271,7 +271,7 @@ func Options(ctx context.Context, cfg *config.Config) ModelOptions {
 	}
 	llmDefault := cfg.Models.LLMProvider
 	if llmDefault == "" {
-		llmDefault = "local"
+		llmDefault = "ollama-local"
 	}
 	ttsDefault := cfg.Models.TTSProvider
 	if ttsDefault == "" {
@@ -304,7 +304,7 @@ func Options(ctx context.Context, cfg *config.Config) ModelOptions {
 
 	llmProviders := []ProviderOption{
 		{
-			ID:           "local",
+			ID:           "ollama-local",
 			Label:        "Ollama (local)",
 			Available:    llmLocalAvailable,
 			DefaultModel: cfg.Ollama.Model, // no hardcoded fallback — Ollama requires an explicit model

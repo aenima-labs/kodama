@@ -14,9 +14,9 @@ Concrete tool choices. Every choice is made replaceable behind an interface.
 | Realtime transport | LiveKit OSS `livekit-server --dev` (local); LiveKit Cloud (GCP) | `SttClient` / `TtsClient` seams |
 | Backend language | Go 1.26.x | — |
 | Backend binary | Single `cmd/kodama` binary (API + agent + pipeline + discovery + embedded NATS + SQLite) | — |
-| Agent harness | `google/adk-go` v2.2.0 (`google.golang.org/adk/v2`) | `runner.Runner` |
-| LLM (local) | Ollama on Mac host (`gemma4:e4b` default) | `LlmClient` |
-| LLM (cloud) | OpenAI / Anthropic / Gemini via `provider.BuildLLM` | `LlmClient` |
+| Agent harness | `google/adk-go` v2.4.0 (`google.golang.org/adk/v2`) | `runner.Runner` |
+| LLM (local) | Ollama `ollama-local` (`gemma4:e4b`) via `github.com/ollama/ollama/api` | `provider.BuildLLM` |
+| LLM (cloud) | OpenAI (`openaimodel`), Anthropic (`anthropic-sdk-go`), Gemini (`gemini`) | `provider.BuildLLM` |
 | STT (local) | audio sidecar — `faster-whisper` (base.en) | `SttClient` |
 | TTS (local) | audio sidecar — Piper (default) or Higgs Audio v2 (`TTS_ENGINE=higgs`) | `TtsClient` |
 | Embeddings | Ollama `/api/embed` (`nomic-embed-text`) | `Embedder` |
@@ -147,7 +147,7 @@ Env-var override: `KODAMA__OLLAMA__MODEL=qwen2.5:7b` (local) or Cloud Run `KODAM
 
 | Slot | Local | Cloud (already running on GCP dev) | How |
 |------|-------|-------------------------------------|-----|
-| LLM | Ollama gemma4:e4b | OpenAI / Anthropic / Gemini | `LlmClient` / `provider.BuildLLM` |
+| LLM | Ollama `ollama-local` gemma4:e4b | OpenAI / Anthropic / Gemini | `provider.BuildLLM` |
 | STT | audio sidecar whisper | OpenAI Whisper | `SttClient` |
 | TTS | audio sidecar Piper / Higgs | ElevenLabs | `TtsClient` |
 | Queue | Embedded NATS JetStream | Same, in-process on Cloud Run | `nats.embed: true` |

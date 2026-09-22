@@ -40,8 +40,9 @@ platform:
   session_secret: ""
   dev_allow_any: false              # local only: skip the domain allowlist
   job_token: "dev-job-token"
-  eval_runner: none                 # none | exec | cloudrun
+  eval_runner: none                 # none | exec | http | cloudrun
   eval_exec_command: ""             # exec: e.g. "cd ../gears && uv run gears platform-run"
+  eval_job_url: ""                  # http: gears job-server, e.g. http://host.docker.internal:8091/run
   eval_job_project: ""
   eval_job_region: europe-west1
   eval_job_name: gears-run
@@ -103,7 +104,9 @@ pipeline:
 
 # Model provider selection.
 # Change stt_provider / tts_provider / llm_provider / embed_provider to switch backends.
-# Provider options: "local" | "openai" | "elevenlabs" (TTS only) | "anthropic" (LLM only) | "gemini"
+# STT: "local" (whisper sidecar) | "openai"
+# TTS: "local" (piper sidecar) | "openai" | "elevenlabs"
+# LLM: "ollama-local" (Ollama /api/chat) | "openai" | "anthropic" | "gemini"
 # Embed: "local" (Ollama nomic-embed-text, 768-d) | "openai" (text-embedding-3-small, 1536-d)
 # Do not mix embed models across environments (OD-004).
 # API keys and voice IDs must come from config/secrets.yaml.
@@ -111,9 +114,9 @@ models:
   stt_provider: local      # "local" uses the whisper sidecar
   tts_provider: local      # "local" uses the piper sidecar
   tts_fallback_provider: ""  # empty = off; "openai" = fall back on quota/auth/rate-limit
-  llm_provider: local      # "local" uses ollama on the Mac host
+  llm_provider: ollama-local  # Ollama native /api/chat on the Mac host
   embed_provider: local    # "local" uses ollama nomic-embed-text
-  openai_base_url: ""      # empty = https://api.openai.com
+  openai_base_url: ""      # empty = https://api.openai.com/v1 (Responses API; /v1 is part of the base)
   openai_api_key: ""
   openai_model: "gpt-5.6-luna"
   openai_stt_model: "whisper-1"
@@ -123,7 +126,7 @@ models:
   elevenlabs_api_key: ""
   elevenlabs_voice_id: "cgSgspJ2msm6clMCkdW9"  # Jessica — playful, bright, warm
   elevenlabs_model_id: "eleven_turbo_v2_5"
-  gemini_base_url: ""  # empty = https://generativelanguage.googleapis.com/v1beta/openai
+  gemini_base_url: ""  # empty = native Gemini API; set to pass genai HTTPOptions.BaseURL
   gemini_api_key: ""
   gemini_model: "gemini-3.8-flash"
   anthropic_base_url: ""      # empty = https://api.anthropic.com

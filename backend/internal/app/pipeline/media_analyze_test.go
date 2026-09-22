@@ -34,7 +34,7 @@ func TestAnalyzeStagingBatch_SkipsWithoutVision(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cfg := &config.Config{Models: config.ModelsConfig{LLMProvider: "local"}}
+	cfg := &config.Config{Models: config.ModelsConfig{LLMProvider: "ollama-local"}}
 	if err := AnalyzeStagingBatch(ctx, cfg, store, repo, batch.ID); err != nil {
 		t.Fatal(err)
 	}
