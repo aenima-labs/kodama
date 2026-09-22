@@ -35,8 +35,11 @@
 		</array>
 		<key>NSLocalNetworkUsageDescription</key>
 		<string>Kodama discovers the local session server on your Wi-Fi network.</string>
-		<key>NSLocationWhenInUseUsageDescription</key>
-		<string>Kodama does not use your location. This permission is required by a third-party SDK but is not used by the app.</string>
+		<!-- Do not add NSLocation*UsageDescription keys. permission_handler_apple
+		     compiles location APIs, including always-authorization, when any of
+		     those keys are present, and App Store Connect then requires
+		     NSLocationAlwaysAndWhenInUseUsageDescription (ITMS-90683). The donor
+		     app only requests the microphone. -->
 		<key>NSMicrophoneUsageDescription</key>
 		<string>Kodama needs microphone access to record your voice during donation sessions.</string>
 		<key>NSCameraUsageDescription</key>
