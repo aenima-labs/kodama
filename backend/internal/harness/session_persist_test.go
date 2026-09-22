@@ -48,6 +48,10 @@ func (s *stubSessionStore) AppendTurn(_ context.Context, sessionID, turnID, user
 	s.appended = append(s.appended, appendedTurn{sessionID, turnID, userText, outcomeJSON})
 	return nil
 }
+func (s *stubSessionStore) PutTrace(context.Context, data.SessionTraceRecord) error { return nil }
+func (s *stubSessionStore) ListTracesBySession(context.Context, string) ([]data.SessionTraceRecord, error) {
+	return nil, nil
+}
 
 func TestPersistTurn_WritesOutcomeJSON(t *testing.T) {
 	t.Parallel()
@@ -328,17 +332,68 @@ func TestPersistTurn_JSONHasNoPromptBodies(t *testing.T) {
 	if err := json.Unmarshal([]byte(blob), &parsed); err != nil {
 		t.Fatalf("json: %v", err)
 	}
-	otel, _ := parsed["otel"].(map[string]any)
-	spans, _ := otel["spans"].([]any)
-	if len(spans) != 1 {
-		t.Fatalf("spans = %#v", otel)
+	if _, ok := parsed["otel"]; ok {
+		t.Fatalf("otel key present in turn blob: %#v", parsed["otel"])
 	}
-	span, _ := spans[0].(map[string]any)
-	attrs, _ := span["attributes"].(map[string]any)
-	if attrs["gen_ai.usage.input_tokens"] != float64(840) {
-		t.Fatalf("token attrs = %#v", attrs)
+	if parsed["trace_id"] != "4bfa9c1e7d2a40b0a11e8c3d5f6a7b8c" {
+		t.Fatalf("trace_id = %v", parsed["trace_id"])
 	}
-	if span["duration_ms"] != float64(1962) {
-		t.Fatalf("duration_ms = %v", span["duration_ms"])
+}
+
+type stubTraceStore struct {
+	recs []SessionTrace
+	err  error
+}
+
+func (s *stubTraceStore) PutTrace(_ context.Context, rec SessionTrace) error {
+	if s.err != nil {
+		return s.err
+	}
+	s.recs = append(s.recs, rec)
+	return nil
+}
+
+func TestWriteTurnTrace_PutsDumpsAndOmitsOTELFromBlob(t *testing.T) {
+	t.Parallel()
+	store := &stubSessionStore{}
+	traces := &stubTraceStore{}
+	vs := NewVoiceSession("sess-1", "p1", "l1", "listener", VoiceSessionDeps{
+		Sessions: store,
+		Traces:   traces,
+	})
+	dumps := []telemetry.SpanDump{{
+		Name:       "generate_content gemma3:4b",
+		SpanID:     "a3",
+		DurationMS: 1962,
+		Attributes: map[string]any{"gen_ai.request.model": "gemma3:4b"},
+	}}
+	vs.writeTurnTrace("trace-1", "turn-1", dumps)
+	if len(traces.recs) != 1 {
+		t.Fatalf("put %d traces, want 1", len(traces.recs))
+	}
+	got := traces.recs[0]
+	if got.SessionID != "sess-1" || got.TurnID != "turn-1" || got.TraceID != "trace-1" {
+		t.Fatalf("trace identity = %+v", got)
+	}
+	if len(got.Spans) != 1 || got.Spans[0].Name != dumps[0].Name {
+		t.Fatalf("spans = %#v", got.Spans)
+	}
+
+	out := TurnOutcome{Reply: "ok", TraceID: "trace-1", OTEL: &OTELDump{Spans: dumps}}
+	if err := vs.persistTurn(context.Background(), "turn-1", "q", out, ""); err != nil {
+		t.Fatalf("persistTurn: %v", err)
+	}
+	var parsed map[string]any
+	if err := json.Unmarshal([]byte(store.appended[0].outcome), &parsed); err != nil {
+		t.Fatalf("json: %v", err)
+	}
+	if _, ok := parsed["otel"]; ok {
+		t.Fatalf("otel still in blob: %#v", parsed["otel"])
+	}
+
+	traces.err = fmt.Errorf("disk full")
+	vs.writeTurnTrace("trace-1", "turn-2", dumps)
+	if err := vs.persistTurn(context.Background(), "turn-2", "q", TurnOutcome{Reply: "still"}, ""); err != nil {
+		t.Fatalf("persist after trace error: %v", err)
 	}
 }

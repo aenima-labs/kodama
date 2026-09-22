@@ -10,6 +10,12 @@ import (
 )
 
 // SpanDump is one ended span, with prompt/message bodies stripped.
+//
+// This is not an OTLP Span: kind, status, events, links, flags, resource, and
+// instrumentation scope are dropped. duration_ms truncates sub-millisecond spans.
+// TODO: persist OTLP span fields (kind, status, events, links, resource/scope).
+// TODO: map stored spans to Langfuse observation rows (type,
+// parent_observation_id, input/output, model, usage) for admin viz.
 type SpanDump struct {
 	Name          string         `json:"name"`
 	SpanID        string         `json:"span_id"`
@@ -20,7 +26,7 @@ type SpanDump struct {
 	Attributes    map[string]any `json:"attributes,omitempty"`
 }
 
-// Sink buffers ended spans by trace id for the SQLite turn blob.
+// Sink buffers ended spans by trace id for session_traces.
 type Sink struct {
 	mu      sync.Mutex
 	byTrace map[string][]SpanDump

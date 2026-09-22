@@ -2,13 +2,14 @@
 
 > **Status:** Active
 > **Owner:** Anton Chernov
-> **Last updated:** 2026-09-15
-> **Version:** 2.3
+> **Last updated:** 2026-09-22
+> **Version:** 2.4
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 2.4     | 2026-09-22 | Anton  | W-013: SpanDump rows in `session_traces` (same SQLite file); session blob omits `otel`; gears session graders ignore empty traces. |
 | 2.3     | 2026-09-15 | Anton  | Restored donor right-edge pane-shell (A1 un-shelved): rail navigation, Cinzel titles, transcript as a main page; donor still uses local UI copies rather than `kodama_core`. |
 | 2.2     | 2026-09-15 | Anton  | W-012 A1–A7: shelve pane-shell; one hosted URL (`dev.api.kodama.house`); OpenAI embedder + retryable memorizer ingest; de-Einsteinise L2 text; L1 form-primary voice; hosted latency baseline (sentence-chunk TTS no-go). |
 | 2.1     | 2026-09-15 | Anton  | Roadmap v2.0: swimlanes replace the 8-phase table; W-012 Patient-0 sprint is the active workstream. |
@@ -217,6 +218,14 @@ Architecture: [`docs/12-cognition.md`](12-cognition.md). Memorome data: [`14-mem
 - **Status:** Landed (2026-09-10).
 - **What:** Process `TracerProvider`/`LoggerProvider` plus an in-process turn sink. Kodama spans (`session`/`turn`/`assemble`/`guardrail`/`provenance`) nest with ADK `generate_content` / `execute_tool`. `Assemble` returns contribution records (budgets, memorome path+hash). `InstrumentLLM` writes `llm.request` with template name+SHA-256 of the embed, tool names from the ADK request, and message shape (chars, working-memory flag). Ollama/Anthropic copy `Config.SystemInstruction` onto the wire and fill `UsageMetadata` from provider `usage`. Gears maps `trace_id` / `otel` / `llm_*_ms` / `payload.prompts` and renders `friend@sha256:…`. Prompt/tool registry is documented only ([`docs/12-cognition.md`](12-cognition.md) §2).
 - **Key files:** `backend/internal/telemetry/`, `backend/cmd/kodama/main.go`, `backend/internal/harness/{instrument_llm.go,turn_recorder.go,context/assembler.go}`, `backend/internal/model/{ollama,anthropic}/model.go`, gears `core/models.py` + `subjects/kodama/document.py`.
+
+### W-013 — Independent session traces
+
+- **Roadmap phases:** Cross-cutting eval/debug. Follows W-011: keep SpanDump, stop storing it on the session JSON blob.
+- **Status:** Landed (2026-09-22).
+- **What:** `session_traces` on kodama-api SQLite (`session_id`, `turn_id`, `trace_id`, spans JSON). `otel.store` is `sqlite` or `none`. `finishTurnTrace` writes through `SessionRepo.PutTrace`; `TurnOutcome.OTEL` is omitted from persist and HTTP (`json:"-"`). `GET /v1/sessions/{id}/traces` returns rows oldest-first (empty list if none). Platform `GET /v1/admin/sessions/{id}/traces` proxies with `auth.admin_token`. PurgeEval deletes traces with the trial. Gears keeps `kind=eval` trials after a run (`--purge` / `EVAL_PRESERVE=0` to delete). Session graders parse missing, empty, or malformed `otel` as no dump; TraceInspector stays on the gears report UI and can be empty.
+- **Later (comments only):** persist remaining OTLP span fields; map stored spans to Langfuse observation rows for an admin view.
+- **Key files:** `backend/internal/data/{schema.sql,session_store.go}`, `backend/internal/harness/trace_store.go`, `backend/internal/app/api/session_api.go`, `backend/internal/app/platform/session_traces.go`, gears `subjects/kodama/{document.py,factory.py}`, gears `frontend` TraceInspector.
 
 ---
 

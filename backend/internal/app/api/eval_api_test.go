@@ -86,6 +86,10 @@ func (s listSessionsStub) Get(context.Context, string) (data.Session, error) {
 func (s listSessionsStub) AppendTurn(context.Context, string, string, string, string) error {
 	return nil
 }
+func (s listSessionsStub) PutTrace(context.Context, data.SessionTraceRecord) error { return nil }
+func (s listSessionsStub) ListTracesBySession(context.Context, string) ([]data.SessionTraceRecord, error) {
+	return nil, nil
+}
 func (s listSessionsStub) SetGuardrails(context.Context, string, string) error { return nil }
 func (s listSessionsStub) MarkReady(context.Context, string) error             { return nil }
 func (s listSessionsStub) Close(context.Context, string) error                 { return nil }

@@ -71,6 +71,17 @@ func lookupDeviceRole(ctx context.Context, token string) (string, bool) {
 	return "", false
 }
 
+func resolveSessionReader(cfg *config.Config, db *data.DB, ctx context.Context, token string) (isEval, isAdmin, ok bool) {
+	_, isEval, ok = resolveRole(cfg, db, ctx, token)
+	if ok {
+		return isEval, false, true
+	}
+	if token != "" && cfg.Auth.AdminToken != "" && token == cfg.Auth.AdminToken {
+		return false, true, true
+	}
+	return false, false, false
+}
+
 func resolveRole(cfg *config.Config, db *data.DB, ctx context.Context, token string) (role string, isEval bool, ok bool) {
 	switch token {
 	case cfg.Auth.DonorToken:

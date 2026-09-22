@@ -75,6 +75,24 @@ CREATE TABLE IF NOT EXISTS session_turns (
 CREATE INDEX IF NOT EXISTS idx_session_turns_session
     ON session_turns (session_id, created_at ASC);
 
+-- ---- Session traces (one SpanDump JSON array per turn) ---------------------
+-- Envelope around telemetry.SpanDump (the former TurnOutcome.otel.spans).
+-- Not the OTLP public schema: missing kind, status, events, links, flags,
+-- resource, and instrumentation scope. duration_ms truncates sub-ms spans.
+-- TODO: persist OTLP span fields (kind, status, events, links, resource/scope).
+-- TODO: map stored spans to Langfuse observation rows (type,
+-- parent_observation_id, input/output, model, usage) for the desk.
+CREATE TABLE IF NOT EXISTS session_traces (
+    session_id TEXT    NOT NULL REFERENCES sessions(id),
+    turn_id    TEXT    NOT NULL,
+    trace_id   TEXT    NOT NULL DEFAULT '',
+    spans      TEXT    NOT NULL,
+    created_at INTEGER NOT NULL DEFAULT (unixepoch('now')),
+    PRIMARY KEY (session_id, turn_id)
+);
+CREATE INDEX IF NOT EXISTS idx_session_traces_session
+    ON session_traces (session_id, created_at ASC);
+
 -- ---- Conversations ---------------------------------------------------------
 CREATE TABLE IF NOT EXISTS conversations (
     id           TEXT    NOT NULL PRIMARY KEY,

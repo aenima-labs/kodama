@@ -105,6 +105,7 @@ func run(ctx context.Context) error {
 		JS:            js,
 		Conversations: convRepo,
 		Sessions:      sessionRepo,
+		Traces:        harness.TraceStoreFor(cfg, sessionRepo),
 		MemoromePages: memoromeRepo,
 		MemoromeLog:   memoromeLogRepo,
 		Embedder:      embedder,
@@ -284,6 +285,7 @@ func startVoiceSession(
 			BargeInCh:         bargeInCh,
 			PresenceSlug:      payload.PresenceSlug,
 			Sessions:          handler.Sessions(),
+			Traces:            handler.Traces(),
 			NATS:              nc,
 		},
 	)
