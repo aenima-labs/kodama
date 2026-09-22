@@ -5,11 +5,20 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 	"time"
 
 	"github.com/aenimalabs/kodama/internal/config"
 )
+
+func TestMain(m *testing.M) {
+	// Options tests set API keys. The live billing probe must not call out.
+	billingProbe = func(context.Context, *config.Config) map[string]billingStatus {
+		return nil
+	}
+	os.Exit(m.Run())
+}
 
 // findProvider returns the ProviderOption with the given id, failing the
 // test if it isn't present.

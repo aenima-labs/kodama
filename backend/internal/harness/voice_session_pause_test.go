@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	kodamalivekit "github.com/aenimalabs/kodama/internal/livekit"
 	"github.com/aenimalabs/kodama/internal/onboarding"
 )
 
@@ -163,6 +164,36 @@ func TestVoiceSession_QuestionnaireSayNodeDoesNotIdleNudge(t *testing.T) {
 	}
 	if !vs.shouldSpeakFirst(ctx) {
 		t.Fatal("questionnaire intro may still be spoken once at session start")
+	}
+}
+
+func TestVoiceSession_SilenceHoldFollowsFormFocus(t *testing.T) {
+	ctx := context.Background()
+	eng := newMemEngine(instrumentFormTestDefinition())
+	if err := eng.Start(ctx, "p1", "s1"); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	vs := NewVoiceSession("s1", "p1", "l1", "donor", VoiceSessionDeps{
+		Handler: &SessionHandler{onboarding: eng},
+	})
+	if !vs.shouldHoldQuestionnaireSilence(ctx) {
+		t.Fatal("instrument frontier must hold silence before any focus packet")
+	}
+
+	vs.focusKnown = true
+	vs.clientFocus = kodamalivekit.ClientFocus{Active: false}
+	if vs.shouldHoldQuestionnaireSilence(ctx) {
+		t.Fatal("a cleared focus must answer even while an instrument form is the frontier")
+	}
+
+	vs.clientFocus = kodamalivekit.ClientFocus{Active: true, Kind: kodamalivekit.FocusKindMedia}
+	if vs.shouldHoldQuestionnaireSilence(ctx) {
+		t.Fatal("media review must not hold questionnaire silence")
+	}
+
+	vs.clientFocus = kodamalivekit.ClientFocus{Active: true, Kind: kodamalivekit.FocusKindQuestionnaire}
+	if !vs.shouldHoldQuestionnaireSilence(ctx) {
+		t.Fatal("a focused self-portrait form must hold silence")
 	}
 }
 

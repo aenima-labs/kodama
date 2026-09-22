@@ -305,6 +305,13 @@ class ProviderOption {
   final List<ModelChoice> voices;
   final bool available;
 
+  /// "ok", "exhausted", or "unknown" from the backend credit probe.
+  /// Empty when the provider was not probed (local sidecars).
+  final String billing;
+
+  /// Short provider message when [billing] is not ok.
+  final String billingDetail;
+
   /// The model ID this provider resolves to when a profile's settings leave
   /// the model field unset (the deployment config value, or the same
   /// hardcoded fallback the backend's client constructor would apply).
@@ -322,6 +329,8 @@ class ProviderOption {
     this.models = const [],
     this.voices = const [],
     this.available = true,
+    this.billing = '',
+    this.billingDetail = '',
     this.defaultModel = '',
     this.defaultVoice = '',
   });
@@ -351,6 +360,8 @@ class ProviderOption {
         .map((e) => ModelChoice.fromJson(e as Map<String, dynamic>))
         .toList(),
     available: j['available'] as bool? ?? true,
+    billing: j['billing'] as String? ?? '',
+    billingDetail: j['billing_detail'] as String? ?? '',
     defaultModel: j['default_model'] as String? ?? '',
     defaultVoice: j['default_voice'] as String? ?? '',
   );
@@ -421,13 +432,22 @@ class ModelOptionsService {
   final String baseUrl;
   final String bearerToken;
 
-  const ModelOptionsService({required this.baseUrl, required this.bearerToken});
+  /// Optional client so tests can serve a fixture catalog. Production uses
+  /// the default [http] client.
+  final http.Client? httpClient;
+
+  const ModelOptionsService({
+    required this.baseUrl,
+    required this.bearerToken,
+    this.httpClient,
+  });
 
   Future<ModelOptions> fetch() async {
-    final resp = await http.get(
-      Uri.parse('$baseUrl/v1/model-options'),
-      headers: {'Authorization': 'Bearer $bearerToken'},
-    );
+    final uri = Uri.parse('$baseUrl/v1/model-options');
+    final headers = {'Authorization': 'Bearer $bearerToken'};
+    final resp = httpClient == null
+        ? await http.get(uri, headers: headers)
+        : await httpClient!.get(uri, headers: headers);
     if (resp.statusCode != 200) {
       throw Exception(
         'Failed to fetch model options: ${resp.statusCode} ${resp.body}',
@@ -449,10 +469,15 @@ class ProfileSettingsService {
   final String bearerToken;
   final String presenceSlug;
 
+  /// Optional client so tests can serve fixture settings. Production uses
+  /// the default [http] client.
+  final http.Client? httpClient;
+
   const ProfileSettingsService({
     required this.baseUrl,
     required this.bearerToken,
     required this.presenceSlug,
+    this.httpClient,
   });
 
   Map<String, String> get _headers => {
@@ -462,7 +487,9 @@ class ProfileSettingsService {
 
   Future<ProfileSettings> fetch() async {
     final uri = Uri.parse('$baseUrl/v1/presences/$presenceSlug/settings');
-    final resp = await http.get(uri, headers: _headers);
+    final resp = httpClient == null
+        ? await http.get(uri, headers: _headers)
+        : await httpClient!.get(uri, headers: _headers);
     if (resp.statusCode != 200) {
       throw Exception(
         'Failed to fetch profile settings: ${resp.statusCode} ${resp.body}',
@@ -475,11 +502,10 @@ class ProfileSettingsService {
 
   Future<ProfileSettings> save(ProfileSettings settings) async {
     final uri = Uri.parse('$baseUrl/v1/presences/$presenceSlug/settings');
-    final resp = await http.put(
-      uri,
-      headers: _headers,
-      body: jsonEncode(settings.toJson()),
-    );
+    final body = jsonEncode(settings.toJson());
+    final resp = httpClient == null
+        ? await http.put(uri, headers: _headers, body: body)
+        : await httpClient!.put(uri, headers: _headers, body: body);
     if (resp.statusCode != 200) {
       throw Exception(
         'Failed to save profile settings: ${resp.statusCode} ${resp.body}',
