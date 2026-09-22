@@ -33,6 +33,8 @@ dependencies:
 
   aenima_brand:
     path: ../../packages/aenima_brand
+  kodama_core:
+    path: ../../packages/kodama_core
   kodama_permissions:
     path: ../../packages/kodama_permissions
   google_fonts: ^6.2.1
@@ -63,8 +65,8 @@ dev_dependencies:
   flutter_launcher_icons: ^0.14.3
 
 # flutter_launcher_icons config — generates Android/iOS launcher icons from
-# the gold bonsai (no disc — that's the donor app), on its native forest-deep
-# washi.
+# the gold bonsai on forest-deep washi. The donor icon is the parchment
+# tree on ochre gold.
 flutter_launcher_icons:
   android: true
   ios: true
