@@ -20,6 +20,8 @@ func TestClassifyProviderHTTP(t *testing.T) {
 		{http.StatusTooManyRequests, `{"error":{"code":"insufficient_quota"}}`, BillingExhausted},
 		{http.StatusBadRequest, `Your credit balance is too low`, BillingExhausted},
 		{http.StatusTooManyRequests, `rate limit exceeded, retry later`, BillingUnknown},
+		{http.StatusTooManyRequests, `You exceeded your current quota, please check your plan and billing details. https://ai.google.dev/gemini-api/docs/rate-limits * Quota exceeded for metric: generate_content_free_tier_requests, limit: 0, model: gemini-3.5-flash-lite`, BillingUnknown},
+		{http.StatusTooManyRequests, `{"error":{"message":"You exceeded your current quota, please check your plan and billing details.","code":"insufficient_quota"}}`, BillingExhausted},
 		{http.StatusUnauthorized, `invalid api key`, BillingUnknown},
 	}
 	for _, tc := range cases {

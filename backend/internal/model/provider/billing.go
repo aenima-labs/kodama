@@ -189,7 +189,13 @@ func probeGemini(ctx context.Context, cfg *config.Config) billingStatus {
 	if base == "" {
 		base = "https://generativelanguage.googleapis.com/v1beta/openai"
 	}
-	model := "gemini-3.5-flash-lite"
+	// Probe the model this deployment actually calls. A different model can
+	// answer 429 "quota exceeded, limit: 0" just because it has no free-tier
+	// allotment, which is not the account being out of credits.
+	model := cfg.Models.GeminiModel
+	if model == "" {
+		model = "gemini-3.8-flash"
+	}
 	body, _ := json.Marshal(map[string]any{
 		"model": model,
 		"messages": []map[string]string{
@@ -275,14 +281,23 @@ func probePOST(ctx context.Context, url string, body []byte, headers map[string]
 // Anything else that is not 2xx stays unknown so a blip is not an empty account.
 func classifyProviderHTTP(status int, body string) billingStatus {
 	low := strings.ToLower(body)
+	// Gemini (and other hosts) use "quota exceeded" for a per-model rate
+	// limit, including limit: 0 on a model with no free tier. That is not an
+	// empty account. OpenAI billing failures carry insufficient_quota.
+	if isRateLimitNotBilling(status, low) {
+		detail := clipBillingDetail(body)
+		if detail == "" {
+			detail = "rate limited"
+		}
+		return billingStatus{State: BillingUnknown, Detail: detail}
+	}
 	quota := strings.Contains(low, "insufficient_quota") ||
 		strings.Contains(low, "quota_exceeded") ||
 		strings.Contains(low, "quota exceeded") ||
 		strings.Contains(low, "credit balance") ||
-		strings.Contains(low, "exceeded your current quota") ||
 		strings.Contains(low, "payment required")
 	billing429 := status == http.StatusTooManyRequests &&
-		(strings.Contains(low, "quota") || strings.Contains(low, "billing") || strings.Contains(low, "credit"))
+		(strings.Contains(low, "insufficient_quota") || strings.Contains(low, "quota_exceeded") || strings.Contains(low, "credit balance"))
 	if status == http.StatusPaymentRequired || quota || billing429 {
 		detail := clipBillingDetail(body)
 		if detail == "" {
@@ -298,6 +313,21 @@ func classifyProviderHTTP(status int, body string) billingStatus {
 		detail = http.StatusText(status)
 	}
 	return billingStatus{State: BillingUnknown, Detail: detail}
+}
+
+// isRateLimitNotBilling reports a 429 that is a throughput cap, not a bill.
+func isRateLimitNotBilling(status int, low string) bool {
+	if status != http.StatusTooManyRequests {
+		return false
+	}
+	if strings.Contains(low, "insufficient_quota") || strings.Contains(low, "quota_exceeded") {
+		return false
+	}
+	return strings.Contains(low, "rate-limit") ||
+		strings.Contains(low, "rate limit") ||
+		strings.Contains(low, "resource_exhausted") ||
+		strings.Contains(low, "free_tier") ||
+		strings.Contains(low, "limit: 0")
 }
 
 // elevenLabsQuota reports whether a subscription payload is out of credits.
