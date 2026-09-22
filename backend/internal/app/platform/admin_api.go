@@ -43,6 +43,8 @@ func isValidSlug(slug string) bool {
 func (s *Server) registerAdminRoutes(mux *http.ServeMux) {
 	require := s.requireOperator
 
+	mux.HandleFunc("GET /v1/admin/sessions/{id}/traces", require(s.handleAdminSessionTraces))
+
 	mux.HandleFunc("GET /v1/admin/presences", require(func(w http.ResponseWriter, r *http.Request) {
 		kind := r.URL.Query().Get("kind")
 		if kind == "" {

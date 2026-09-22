@@ -215,7 +215,7 @@ func registerSessionRoutesJoinTimeout(
 			return
 		}
 		bearerToken := authHeader[len(prefix):]
-		_, isEval, ok := resolveRole(cfg, db, r.Context(), bearerToken)
+		isEval, isAdmin, ok := resolveSessionReader(cfg, db, r.Context(), bearerToken)
 		if !ok {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
@@ -232,7 +232,7 @@ func registerSessionRoutesJoinTimeout(
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
 		}
-		if err := gateSessionKind(isEval, sess.Kind); err != nil {
+		if err := gateSessionKind(isEval, isAdmin, sess.Kind); err != nil {
 			http.Error(w, err.Error(), http.StatusForbidden)
 			return
 		}
@@ -245,6 +245,61 @@ func registerSessionRoutesJoinTimeout(
 		}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(doc)
+	})
+
+	mux.HandleFunc("GET /v1/sessions/{id}/traces", func(w http.ResponseWriter, r *http.Request) {
+		authHeader := r.Header.Get("Authorization")
+		const prefix = "Bearer "
+		if len(authHeader) <= len(prefix) || authHeader[:len(prefix)] != prefix {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		bearerToken := authHeader[len(prefix):]
+		isEval, isAdmin, ok := resolveSessionReader(cfg, db, r.Context(), bearerToken)
+		if !ok {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+
+		sessionID := r.PathValue("id")
+		sess, err := sessions.Get(r.Context(), sessionID)
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "session not found", http.StatusNotFound)
+			return
+		}
+		if err != nil {
+			slog.Error("get session traces", "session_id", sessionID, "err", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		if err := gateSessionKind(isEval, isAdmin, sess.Kind); err != nil {
+			http.Error(w, err.Error(), http.StatusForbidden)
+			return
+		}
+
+		rows, err := sessions.ListTracesBySession(r.Context(), sessionID)
+		if err != nil {
+			slog.Error("list session traces", "session_id", sessionID, "err", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		traces := make([]sessionTraceView, 0, len(rows))
+		for _, rec := range rows {
+			spans := json.RawMessage(rec.Spans)
+			if len(spans) == 0 {
+				spans = json.RawMessage("[]")
+			}
+			traces = append(traces, sessionTraceView{
+				TurnID:  rec.TurnID,
+				TraceID: rec.TraceID,
+				Spans:   spans,
+			})
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(sessionTracesDocument{
+			SessionID: sessionID,
+			Traces:    traces,
+		})
 	})
 
 	mux.HandleFunc("POST /v1/sessions/{id}/join", func(w http.ResponseWriter, r *http.Request) {
@@ -272,7 +327,7 @@ func registerSessionRoutesJoinTimeout(
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
 		}
-		if err := gateSessionKind(isEval, sess.Kind); err != nil {
+		if err := gateSessionKind(isEval, false, sess.Kind); err != nil {
 			http.Error(w, err.Error(), http.StatusForbidden)
 			return
 		}
@@ -479,6 +534,17 @@ type sessionDocument struct {
 	Turns             []harness.SessionTurn `json:"turns"`
 }
 
+type sessionTraceView struct {
+	TurnID  string          `json:"turn_id"`
+	TraceID string          `json:"trace_id"`
+	Spans   json.RawMessage `json:"spans"`
+}
+
+type sessionTracesDocument struct {
+	SessionID string             `json:"session_id"`
+	Traces    []sessionTraceView `json:"traces"`
+}
+
 type sessionAPIError struct {
 	Error     string `json:"error"`
 	Message   string `json:"message"`
@@ -545,7 +611,10 @@ func sessionLifecycle(sess data.Session) (status string, ready bool) {
 	return sessionStatusStarting, false
 }
 
-func gateSessionKind(isEval bool, kind string) error {
+func gateSessionKind(isEval, isAdmin bool, kind string) error {
+	if isAdmin {
+		return nil
+	}
 	if kind == "" {
 		kind = data.PresenceKindReal
 	}

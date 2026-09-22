@@ -33,6 +33,7 @@ func sessionAPIFixture(t *testing.T) (*httptest.Server, *data.DB, data.SessionSt
 			DonorToken:    "dev-donor-token",
 			ListenerToken: "dev-listener-token",
 			EvalToken:     "dev-eval-token",
+			AdminToken:    "dev-admin-token",
 		},
 		LK: config.LKConfig{
 			URL:       "ws://localhost:7880",
@@ -52,6 +53,22 @@ func sessionAPIFixture(t *testing.T) (*httptest.Server, *data.DB, data.SessionSt
 func getSession(t *testing.T, srv *httptest.Server, token, id string) *http.Response {
 	t.Helper()
 	req, err := http.NewRequest(http.MethodGet, srv.URL+"/v1/sessions/"+id, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp
+}
+
+func getSessionTraces(t *testing.T, srv *httptest.Server, token, id string) *http.Response {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodGet, srv.URL+"/v1/sessions/"+id+"/traces", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,6 +178,116 @@ func TestGetSession_KindGate(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("donor token on eval: status = %d, want 403", resp.StatusCode)
+	}
+}
+
+func TestGetSessionTraces_UnknownAndEmpty(t *testing.T) {
+	t.Parallel()
+	srv, _, sessions, presences := sessionAPIFixture(t)
+	ctx := context.Background()
+
+	resp := getSessionTraces(t, srv, "dev-eval-token", "missing-session")
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("missing: status = %d, want 404", resp.StatusCode)
+	}
+
+	evalID, err := presences.CreateEval(ctx, "Eval", "eval-traces-empty")
+	if err != nil {
+		t.Fatalf("CreateEval: %v", err)
+	}
+	if err := sessions.Create(ctx, data.SessionCreate{
+		ID: "sess-tr-empty", PresenceID: evalID, LivekitRoom: "r",
+		ListenerID: "e1", Role: "listener", TextMode: true,
+	}); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	resp = getSessionTraces(t, srv, "dev-eval-token", "sess-tr-empty")
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(resp.Body)
+		t.Fatalf("status = %d body = %s", resp.StatusCode, body)
+	}
+	var doc struct {
+		SessionID string  `json:"session_id"`
+		Traces    []any   `json:"traces"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&doc); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if doc.SessionID != "sess-tr-empty" || doc.Traces == nil || len(doc.Traces) != 0 {
+		t.Fatalf("doc = %+v", doc)
+	}
+}
+
+func TestGetSessionTraces_ReturnsRowsAndAdminBypassesKind(t *testing.T) {
+	t.Parallel()
+	srv, _, sessions, presences := sessionAPIFixture(t)
+	ctx := context.Background()
+
+	realID, err := presences.Create(ctx, "Real", "donor-real-traces")
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	evalID, err := presences.CreateEval(ctx, "Eval", "eval-traces")
+	if err != nil {
+		t.Fatalf("CreateEval: %v", err)
+	}
+	if err := sessions.Create(ctx, data.SessionCreate{
+		ID: "sess-tr-real", PresenceID: realID, LivekitRoom: "r",
+		ListenerID: "l1", Role: "listener",
+	}); err != nil {
+		t.Fatalf("Create real: %v", err)
+	}
+	if err := sessions.Create(ctx, data.SessionCreate{
+		ID: "sess-tr-eval", PresenceID: evalID, LivekitRoom: "e",
+		ListenerID: "e1", Role: "listener", TextMode: true,
+	}); err != nil {
+		t.Fatalf("Create eval: %v", err)
+	}
+	if err := sessions.PutTrace(ctx, data.SessionTraceRecord{
+		SessionID: "sess-tr-eval",
+		TurnID:    "t1",
+		TraceID:   "trace-eval",
+		Spans:     `[{"name":"kodama.turn","span_id":"a1"}]`,
+	}); err != nil {
+		t.Fatalf("PutTrace: %v", err)
+	}
+
+	resp := getSessionTraces(t, srv, "dev-eval-token", "sess-tr-real")
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("eval on real traces: %d", resp.StatusCode)
+	}
+
+	resp = getSessionTraces(t, srv, "dev-admin-token", "sess-tr-eval")
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(resp.Body)
+		t.Fatalf("admin eval traces: %d %s", resp.StatusCode, body)
+	}
+	var doc struct {
+		SessionID string `json:"session_id"`
+		Traces    []struct {
+			TurnID  string          `json:"turn_id"`
+			TraceID string          `json:"trace_id"`
+			Spans   json.RawMessage `json:"spans"`
+		} `json:"traces"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&doc); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if doc.SessionID != "sess-tr-eval" || len(doc.Traces) != 1 {
+		t.Fatalf("doc = %+v", doc)
+	}
+	if doc.Traces[0].TurnID != "t1" || doc.Traces[0].TraceID != "trace-eval" {
+		t.Fatalf("trace = %+v", doc.Traces[0])
+	}
+
+	resp = getSessionTraces(t, srv, "dev-admin-token", "sess-tr-real")
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("admin real traces: %d", resp.StatusCode)
 	}
 }
 

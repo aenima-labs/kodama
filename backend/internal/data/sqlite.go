@@ -934,6 +934,7 @@ func (r *PresenceRepo) PurgeEval(ctx context.Context, slug string) error {
 		`DELETE FROM memorome_pages WHERE presence_id = ?`,
 		`DELETE FROM memorome_log WHERE presence_id = ?`,
 		`DELETE FROM media WHERE presence_id = ?`,
+		`DELETE FROM session_traces WHERE session_id IN (SELECT id FROM sessions WHERE presence_id = ?)`,
 		`DELETE FROM session_turns WHERE session_id IN (SELECT id FROM sessions WHERE presence_id = ?)`,
 		`DELETE FROM sessions WHERE presence_id = ?`,
 	}

@@ -148,6 +148,21 @@ type Session struct {
 	Guardrails    string // raw JSON of harness/guardrails.State
 }
 
+// SessionTraceRecord is one turn's span dump, keyed by session.
+//
+// Spans is a JSON array of telemetry.SpanDump. That is a Kodama envelope, not
+// the OTLP public schema (no kind/status/events/links/resource/scope).
+// TODO: persist OTLP span fields (kind, status, events, links, resource/scope).
+// TODO: map stored spans to Langfuse observation rows (type,
+// parent_observation_id, input/output, model, usage) for admin viz.
+type SessionTraceRecord struct {
+	SessionID string
+	TurnID    string
+	TraceID   string
+	Spans     string // JSON array of SpanDump
+	CreatedAt time.Time
+}
+
 // SessionStore persists session headers and per-turn TurnOutcome documents.
 type SessionStore interface {
 	// Create inserts a session header. ID must be set by the caller.
@@ -157,6 +172,10 @@ type SessionStore interface {
 	Get(ctx context.Context, sessionID string) (Session, error)
 	// AppendTurn inserts one completed or failed turn. Empty turnID is an error.
 	AppendTurn(ctx context.Context, sessionID, turnID, userText, outcomeJSON string) error
+	// PutTrace upserts one turn's span dump. Empty sessionID or turnID is an error.
+	PutTrace(ctx context.Context, rec SessionTraceRecord) error
+	// ListTracesBySession returns traces oldest-first. Unknown session: empty list.
+	ListTracesBySession(ctx context.Context, sessionID string) ([]SessionTraceRecord, error)
 	// SetGuardrails overwrites sessions.guardrails JSON. Empty sessionID is an error.
 	SetGuardrails(ctx context.Context, sessionID, stateJSON string) error
 	// MarkReady sets ready_at once (idempotent). Returns an error wrapping
@@ -192,8 +211,8 @@ type PresenceStore interface {
 	// wrapping sql.ErrNoRows (check with errors.Is) if no row matched.
 	DeleteSlug(ctx context.Context, slug string) error
 	// PurgeEval deletes an eval presence and all dependent rows (sessions,
-	// session_turns, conversations, memorome_pages, memorome_log, onboarding).
-	// Refuses kind=real.
+	// session_turns, session_traces, conversations, memorome_pages,
+	// memorome_log, onboarding). Refuses kind=real.
 	PurgeEval(ctx context.Context, slug string) error
 	// GetDisplayName returns the display name for a presence ID, or "" if
 	// the presence does not exist. Used to address the donor by name in the

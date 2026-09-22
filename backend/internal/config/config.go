@@ -58,12 +58,18 @@ type MemoromeConfig struct {
 	StarterRoot string `mapstructure:"starter_root"`
 }
 
-// OTELConfig controls process tracing. The SQLite turn blob stores span
-// identifiers and budgets, never prompt bodies.
+const (
+	OTELStoreSQLite = "sqlite"
+	OTELStoreNone   = "none"
+)
+
+// OTELConfig controls process tracing. Span dumps persist in session_traces
+// when Store is sqlite; identifiers stay on the turn blob, never prompt bodies.
 type OTELConfig struct {
 	Enabled               bool   `mapstructure:"enabled"`
 	CaptureMessageContent string `mapstructure:"capture_message_content"` // eval | all | none
 	Exporter              string `mapstructure:"exporter"`                // none | otlp
+	Store                 string `mapstructure:"store"`                   // sqlite | none
 }
 
 // PlatformConfig configures kodama-platform (cmd/platform): the operator desk
@@ -461,6 +467,12 @@ func Load(configDir string) (*Config, error) {
 	var cfg Config
 	if err := v.Unmarshal(&cfg); err != nil {
 		return nil, fmt.Errorf("unmarshalling config: %w", err)
+	}
+	if cfg.OTEL.Store == "" {
+		cfg.OTEL.Store = OTELStoreSQLite
+	}
+	if cfg.OTEL.Store != OTELStoreSQLite && cfg.OTEL.Store != OTELStoreNone {
+		return nil, fmt.Errorf("otel.store: %q, want sqlite or none", cfg.OTEL.Store)
 	}
 	return &cfg, nil
 }
