@@ -42,7 +42,9 @@ import (
 const (
 	whisperTimeout = 15 * time.Second
 	runnerTimeout  = 60 * time.Second
-	piperTimeout   = 15 * time.Second
+	// Cloud TTS (OpenAI WAV/MP3 of a multi-sentence reply) regularly takes
+	// longer than the 15s that was enough for the local Piper sidecar.
+	piperTimeout = 45 * time.Second
 
 	// ttsChunkSize is the max payload per tts.audio data-channel message.
 	// WebRTC SCTP (Pion) and the LiveKit SFU relay both work reliably at ≤15 KB;
@@ -848,7 +850,7 @@ func (vs *VoiceSession) runSyntheticTurn(ctx context.Context, prov *provenance.S
 	cancelTTS()
 	if err != nil {
 		slog.Warn("synthetic turn TTS failed", "label", label, "err", err)
-		vs.publishAgentError(shortAgentError("TTS synthesis failed", err))
+		vs.publishAgentNotice(shortAgentError("TTS synthesis failed", err))
 		if vs.deps.AudioMute != nil {
 			vs.deps.AudioMute(false)
 		}
@@ -947,12 +949,19 @@ func (vs *VoiceSession) processTurn(ctx context.Context, utt audio.Utterance, pr
 			vs.publishAgentError(shortAgentError("Could not tell if this needs a reply", classErr))
 			return fmt.Errorf("questionnaire classifier: %w", classErr)
 		}
-		if !wantsReply {
+		// A short question ("should we continue?") is addressed to Kodama
+		// even when the silence classifier, biased toward staying quiet,
+		// says otherwise.
+		if !wantsReply && !directQuestion(text) {
 			slog.Info("questionnaire aside — staying silent",
 				"session", vs.sessionID, "text", text[:min(len(text), 60)])
 			vs.publishAgentNotice("Heard you, staying quiet — self-portrait form.")
 			vs.publishAgentState("heard_but_silent")
 			return nil
+		}
+		if !wantsReply {
+			slog.Info("questionnaire question — answering",
+				"session", vs.sessionID, "text", text[:min(len(text), 60)])
 		}
 	} else if vs.role != "donor" {
 		vs.publishAgentState("deciding")
@@ -1371,7 +1380,10 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 	ttsMs := time.Since(ttsStart).Milliseconds()
 	if err != nil {
 		slog.Error("tts synthesis failed", "err", err)
-		vs.publishAgentError(shortAgentError("TTS synthesis failed", err))
+		// A notice, not agent.error: the reply text is already in the
+		// transcript, and the installed app copies agent.error into that
+		// transcript as if Kodama had said it.
+		vs.publishAgentNotice(shortAgentError("TTS synthesis failed", err))
 		if vs.deps.AudioMute != nil {
 			vs.deps.AudioMute(false)
 		}
@@ -1619,7 +1631,7 @@ func (vs *VoiceSession) drainSpeechStart() {
 func (vs *VoiceSession) questionnaireSpeechWantsReply(ctx context.Context, text string) (bool, error) {
 	const classifierPrompt = `The donor is filling in a self-portrait questionnaire on screen. You stay quiet and do not offer help. Decide whether their speech needs a spoken answer.
 
-Reply with exactly one word: "respond" only if they are clearly speaking to you — a direct question, a request, or an explicit instruction to record an answer. Reply "silent" if they are thinking aloud, reading an item, reacting to a choice, muttering, or not asking you for anything. If you are unsure, reply "silent".
+Reply with exactly one word: "respond" if they are speaking to you — a greeting, a direct question (including "should we continue?", "can you explain this?", "what does this mean?"), a request, or an explicit instruction. Reply "silent" only if they are answering the on-screen item, reading it aloud, thinking to themselves, or reacting to a choice. A question addressed to you is "respond", not "silent".
 
 Transcription: `
 
@@ -1636,6 +1648,17 @@ Transcription: `
 func questionnaireClassifierWantsReply(classifierReply string) bool {
 	reply := strings.ToLower(strings.TrimSpace(classifierReply))
 	return strings.HasPrefix(reply, "respond")
+}
+
+// directQuestion reports a short question put to Kodama, such as
+// "should we continue?". Reading a long instrument item aloud is not one:
+// those run well past this length.
+func directQuestion(text string) bool {
+	t := strings.TrimSpace(text)
+	if !strings.Contains(t, "?") {
+		return false
+	}
+	return len([]rune(t)) <= 180
 }
 
 func (vs *VoiceSession) isAddressed(ctx context.Context, text string) (bool, error) {

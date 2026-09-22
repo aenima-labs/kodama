@@ -205,6 +205,22 @@ func TestVoiceSession_SilenceHoldFollowsFormFocus(t *testing.T) {
 	}
 }
 
+func TestDirectQuestion(t *testing.T) {
+	if !directQuestion("Hello, should we continue?") {
+		t.Fatal("a short question to Kodama must be answered")
+	}
+	if !directQuestion("Can you explain my next question?") {
+		t.Fatal("a request to explain the item must be answered")
+	}
+	long := "When you start worrying about a problem, do your thoughts keep circling around it, even when you want to think about something else? Consider how often this happens to you, and choose the response that fits best."
+	if directQuestion(long) {
+		t.Fatal("reading a long instrument item aloud must not force a reply")
+	}
+	if directQuestion("I agree with that") {
+		t.Fatal("an answer to the item is not a question")
+	}
+}
+
 func TestQuestionnaireClassifierWantsReply(t *testing.T) {
 	if questionnaireClassifierWantsReply("") || questionnaireClassifierWantsReply("silent") || questionnaireClassifierWantsReply("unsure") {
 		t.Fatal("blank or non-respond classifications must stay silent")
