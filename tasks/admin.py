@@ -1,6 +1,7 @@
 """Kodama platform desk (admin/frontend/) — the operator Next.js app.
 
 uv run inv admin.run          # pnpm dev on :3000, rewrites to kodama-platform :8090
+# Desk evals: gears docker-compose.job.yml + platform.eval_runner=http in local.yaml
 uv run inv admin.analyze      # pnpm lint
 uv run inv admin.test         # pnpm lint + typecheck
 uv run inv admin.build-web    # pnpm build for the Next image

@@ -10,12 +10,19 @@
 package provider
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/ollama/ollama/api"
 
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/model"
-	anthropicmodel "github.com/aenimalabs/kodama/internal/model/anthropic"
+	"github.com/aenimalabs/kodama/internal/model/adapt"
 	"github.com/aenimalabs/kodama/internal/model/elevenlabs"
 	ollamamodel "github.com/aenimalabs/kodama/internal/model/ollama"
 	openaimodel "github.com/aenimalabs/kodama/internal/model/openai"
@@ -23,6 +30,9 @@ import (
 	"github.com/aenimalabs/kodama/internal/model/whisper"
 
 	adkmodel "google.golang.org/adk/v2/model"
+	adkgemini "google.golang.org/adk/v2/model/gemini"
+	adkopenai "google.golang.org/adk/v2/model/openaimodel"
+	"google.golang.org/genai"
 )
 
 // BuildSTT returns a BatchSttClient for the configured stt_provider, with any
@@ -105,33 +115,40 @@ func BuildTTS(cfg *config.Config, overrides TTSSettings) (model.BatchTtsClient, 
 // the background memorizer each call this separately with their own
 // overrides — see harness.SessionHandler.RunnersForSettings and
 // harness.RunnerForMemorizer).
+//
+// The returned model writes overrides.Temperature onto req.Config when the
+// request has none. Empty llm_provider is ollama-local. "local" is not an LLM id.
 func BuildLLM(cfg *config.Config, overrides LLMSettings) (adkmodel.LLM, error) {
 	cfg = mergeLLM(cfg, overrides)
 	p := cfg.Models.LLMProvider
 	if p == "" {
-		p = "local"
+		p = "ollama-local"
 	}
+	httpClient := modelHTTPClient(cfg.Ollama.TimeoutMS)
+	var llm adkmodel.LLM
+	var err error
 	switch p {
-	case "local":
-		slog.Info("provider: using local Ollama for LLM",
+	case "ollama-local":
+		slog.Info("provider: using Ollama for LLM",
 			"base_url", cfg.Ollama.BaseURL, "model", cfg.Ollama.Model)
-		m := ollamamodel.New(cfg.Ollama.BaseURL, cfg.Ollama.Model, cfg.Ollama.TimeoutMS)
-		m.SetTemperature(overrides.Temperature)
-		return m, nil
+		u, parseErr := url.Parse(cfg.Ollama.BaseURL)
+		if parseErr != nil {
+			return nil, fmt.Errorf("provider: ollama base url: %w", parseErr)
+		}
+		llm = adapt.NewOllama(api.NewClient(u, httpClient), cfg.Ollama.Model)
 
 	case "openai":
-		baseURL := cfg.Models.OpenAIBaseURL
-		if baseURL == "" {
-			baseURL = "https://api.openai.com"
+		baseURL := openaiLLMBaseURL(cfg.Models.OpenAIBaseURL)
+		modelName := cfg.Models.OpenAIModel
+		if modelName == "" {
+			modelName = "gpt-5.6-luna"
 		}
-		model := cfg.Models.OpenAIModel
-		if model == "" {
-			model = "gpt-5.6-luna"
-		}
-		slog.Info("provider: using OpenAI for LLM", "base_url", baseURL, "model", model)
-		m := ollamamodel.NewWithAPIKey(baseURL, model, cfg.Models.OpenAIAPIKey, cfg.Ollama.TimeoutMS)
-		m.SetTemperature(overrides.Temperature)
-		return m, nil
+		slog.Info("provider: using OpenAI for LLM", "base_url", baseURL, "model", modelName)
+		llm, err = adkopenai.NewModel(context.Background(), modelName, &adkopenai.ClientConfig{
+			APIKey:     cfg.Models.OpenAIAPIKey,
+			BaseURL:    baseURL,
+			HTTPClient: httpClient,
+		})
 
 	case "anthropic":
 		baseURL := cfg.Models.AnthropicBaseURL
@@ -148,37 +165,58 @@ func BuildLLM(cfg *config.Config, overrides LLMSettings) (adkmodel.LLM, error) {
 		}
 		slog.Info("provider: using Anthropic for LLM",
 			"base_url", baseURL, "model", anthModel, "thinking_mode", overrides.ThinkingMode)
-		m := anthropicmodel.New(baseURL, anthModel, cfg.Models.AnthropicAPIKey, cfg.Ollama.TimeoutMS,
-			anthropicmodel.Options{
-				MaxTokens:      maxTokens,
-				Temperature:    overrides.Temperature,
-				TopP:           overrides.TopP,
-				ThinkingMode:   anthropicmodel.ThinkingMode(overrides.ThinkingMode),
-				ThinkingEffort: overrides.ThinkingEffort,
-				ThinkingBudget: overrides.ThinkingBudget,
-			})
-		return m, nil
+		client := adapt.NewAnthropicClient(baseURL, cfg.Models.AnthropicAPIKey, httpClient)
+		llm = adapt.NewAnthropic(&client, anthModel, adapt.Options{
+			MaxTokens:      maxTokens,
+			TopP:           overrides.TopP,
+			ThinkingMode:   adapt.ThinkingMode(overrides.ThinkingMode),
+			ThinkingEffort: overrides.ThinkingEffort,
+			ThinkingBudget: overrides.ThinkingBudget,
+		})
 
 	case "gemini":
-		baseURL := cfg.Models.GeminiBaseURL
-		if baseURL == "" {
-			baseURL = "https://generativelanguage.googleapis.com/v1beta/openai"
+		modelName := cfg.Models.GeminiModel
+		if modelName == "" {
+			modelName = "gemini-3.8-flash"
 		}
-		model := cfg.Models.GeminiModel
-		if model == "" {
-			model = "gemini-3.8-flash"
+		clientCfg := &genai.ClientConfig{
+			APIKey:     cfg.Models.GeminiAPIKey,
+			HTTPClient: httpClient,
 		}
-		slog.Info("provider: using Gemini for LLM", "base_url", baseURL, "model", model)
-		m := ollamamodel.NewWithAPIKey(baseURL, model, cfg.Models.GeminiAPIKey, cfg.Ollama.TimeoutMS)
-		// Gemini's OpenAI-compat root is .../v1beta/openai, so the path is
-		// /chat/completions (not /v1/chat/completions).
-		m.SetChatPath("/chat/completions")
-		m.SetTemperature(overrides.Temperature)
-		return m, nil
+		if cfg.Models.GeminiBaseURL != "" {
+			clientCfg.HTTPOptions.BaseURL = cfg.Models.GeminiBaseURL
+		}
+		slog.Info("provider: using Gemini for LLM",
+			"base_url", cfg.Models.GeminiBaseURL, "model", modelName)
+		llm, err = adkgemini.NewModel(context.Background(), modelName, clientCfg)
 
 	default:
-		return nil, fmt.Errorf("provider: unknown llm_provider %q (valid: local, openai, anthropic, gemini)", p)
+		return nil, fmt.Errorf("provider: unknown llm_provider %q (valid: ollama-local, openai, anthropic, gemini)", p)
 	}
+	if err != nil {
+		return nil, err
+	}
+	return withTemperature(llm, overrides.Temperature), nil
+}
+
+func modelHTTPClient(timeoutMS int) *http.Client {
+	if timeoutMS == 0 {
+		timeoutMS = 30000
+	}
+	return &http.Client{Timeout: time.Duration(timeoutMS) * time.Millisecond}
+}
+
+// openaiLLMBaseURL is the Responses API root. openai-go's base includes /v1.
+// An empty config value, and a host stored without /v1, both get that suffix.
+func openaiLLMBaseURL(raw string) string {
+	if raw == "" {
+		return "https://api.openai.com/v1"
+	}
+	raw = strings.TrimRight(raw, "/")
+	if strings.HasSuffix(raw, "/v1") {
+		return raw
+	}
+	return raw + "/v1"
 }
 
 // BuildEmbedder returns an Embedder for the configured embed_provider.

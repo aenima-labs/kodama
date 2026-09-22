@@ -84,8 +84,8 @@ func TestOptions_LocalProvidersUnavailableWhenSidecarsUnreachable(t *testing.T) 
 	if p := findProvider(t, opts.STT.Providers, "local"); p.Available {
 		t.Errorf("expected local STT to be unavailable when whisper sidecar is unreachable")
 	}
-	if p := findProvider(t, opts.LLM.Providers, "local"); p.Available {
-		t.Errorf("expected local LLM to be unavailable when ollama sidecar is unreachable")
+	if p := findProvider(t, opts.LLM.Providers, "ollama-local"); p.Available {
+		t.Errorf("expected ollama-local LLM to be unavailable when ollama sidecar is unreachable")
 	}
 	if p := findProvider(t, opts.TTS.Providers, "local"); p.Available {
 		t.Errorf("expected local TTS to be unavailable when piper sidecar is unreachable")
@@ -106,8 +106,8 @@ func TestOptions_LocalProvidersAvailableWhenSidecarsReachable(t *testing.T) {
 	if p := findProvider(t, opts.STT.Providers, "local"); !p.Available {
 		t.Errorf("expected local STT to be available when whisper sidecar is reachable")
 	}
-	if p := findProvider(t, opts.LLM.Providers, "local"); !p.Available {
-		t.Errorf("expected local LLM to be available when ollama sidecar is reachable")
+	if p := findProvider(t, opts.LLM.Providers, "ollama-local"); !p.Available {
+		t.Errorf("expected ollama-local LLM to be available when ollama sidecar is reachable")
 	}
 	if p := findProvider(t, opts.TTS.Providers, "local"); !p.Available {
 		t.Errorf("expected local TTS to be available when piper sidecar is reachable")
@@ -118,7 +118,7 @@ func TestOptions_DefaultFallsBackWhenLocalDefaultUnreachable(t *testing.T) {
 	cfg := baseConfig()
 	cfg.Models.OpenAIAPIKey = "test-key" // makes the openai STT/LLM/TTS options available
 	cfg.Models.STTProvider = "local"
-	cfg.Models.LLMProvider = "local"
+	cfg.Models.LLMProvider = "ollama-local"
 	cfg.Models.TTSProvider = "local"
 
 	opts := Options(context.Background(), cfg)
@@ -280,7 +280,7 @@ func TestOptions_CurrentReasoningCatalog(t *testing.T) {
 		}
 	}
 
-	assertIDs(t, findProvider(t, opts.LLM.Providers, "local").Models,
+	assertIDs(t, findProvider(t, opts.LLM.Providers, "ollama-local").Models,
 		"gemma4:e2b", "gemma4:e4b", "gemma4:12b")
 	assertIDs(t, findProvider(t, opts.LLM.Providers, "openai").Models,
 		"gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.6-sol")

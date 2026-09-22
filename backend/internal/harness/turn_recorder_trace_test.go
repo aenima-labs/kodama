@@ -28,7 +28,7 @@ func TestTurnRecorder_AssembledAndLLMRequestShareTrace(t *testing.T) {
 	})
 	rec.NoteLLMSpan(ctx)
 	rec.RecordLLMRequest(map[string]any{
-		"provider": "local",
+		"provider": "ollama-local",
 		"model":    "gemma3:4b",
 		"prompts":  []map[string]string{{"name": "friend", "version": "abc", "part": "system"}},
 		"tools":    []string{"cite"},

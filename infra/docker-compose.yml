@@ -146,9 +146,10 @@ services:
       KODAMA_PLATFORM__PORT: "8090"
       KODAMA_PLATFORM__PUBLIC_URL: http://localhost:3000
       KODAMA_PLATFORM__API_BASE_URL: http://kodama:8080
-      KODAMA_PLATFORM__EVAL_RUNNER: none
       KODAMA_LOG__FORMAT: text
       KODAMA_LOG__LEVEL: debug
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - ../config:/config:ro
       - kodama_memoromes:/memoromes
