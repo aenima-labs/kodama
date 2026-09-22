@@ -1000,6 +1000,7 @@ func (vs *VoiceSession) processTurn(ctx context.Context, utt audio.Utterance, pr
 		if !complete {
 			slog.Info("turn incomplete — awaiting continuation",
 				"session", vs.sessionID, "pending", turnText[:min(len(turnText), 80)])
+			vs.publishAgentNotice("Heard you — waiting in case you're not finished.")
 			return nil
 		}
 	}
@@ -1260,6 +1261,10 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 		vs.finishTurnTrace(turnSpan, &out)
 		slog.Info("reply generation interrupted — user started speaking",
 			"session", vs.sessionID, "llm_total_ms", out.LLMTotalMs)
+		if out.Reply != "" {
+			vs.publishTranscript("agent", out.Reply)
+		}
+		vs.publishAgentNotice("Reply cancelled — speech started again before Kodama finished.")
 		return nil
 	}
 	_, outSpan := telemetry.Tracer().Start(turnCtx, "kodama.guardrail.output")
@@ -1282,6 +1287,9 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 		// provenance stripped every token (otherwise eval hangs until timeout).
 		if vs.textMode {
 			vs.publishTurnCompleted(turnID, out)
+		} else {
+			slog.Warn("agent produced no reply", "session", vs.sessionID, "turn_id", turnID)
+			vs.publishAgentNotice("Kodama produced no reply.")
 		}
 		return nil
 	}
@@ -1331,6 +1339,7 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 
 	speechText := sanitizeForSpeech(out.Reply)
 	if speechText == "" {
+		vs.publishAgentNotice("Kodama's reply had nothing to speak.")
 		return nil
 	}
 
@@ -1744,40 +1753,6 @@ func (vs *VoiceSession) publishMetrics(sttMs, llmTTFTMs, llmTotalMs, ttsMs, send
 	})
 }
 
-// publishOnboardingProgress emits an "onboarding.progress" data-channel
-// message with the donor's current section/node, for a future status
-// screen to render live without a separate polling endpoint. A Frontier
-// lookup failure degrades to a warning log, never to breaking the turn —
-// progress display is informational, not load-bearing.
-func (vs *VoiceSession) publishOnboardingProgress(ctx context.Context, sc tools.SessionContext) {
-	fr, _, ok, err := sc.Onboarding.Frontier(ctx, vs.presenceID)
-	if err != nil {
-		slog.Warn("onboarding progress: frontier lookup failed", "err", err)
-		return
-	}
-	if !ok {
-		vs.publishJSON(map[string]any{
-			"type":     "onboarding.progress",
-			"complete": true,
-		})
-		return
-	}
-	payload := map[string]any{
-		"type":      "onboarding.progress",
-		"complete":  false,
-		"section":   fr.Section,
-		"node_id":   fr.Top.ID,
-		"node_type": fr.Top.Type,
-		"goal":      fr.Top.Goal,
-	}
-	if form, formOK, err := sc.Onboarding.CurrentForm(ctx, vs.presenceID); err == nil && formOK {
-		payload["answered"] = form.Answered
-		payload["total"] = form.Total
-		payload["ref"] = form.Ref
-	}
-	vs.publishJSON(payload)
-}
-
 // publishTranscript sends the plain-text content of a turn to the client so
 // it can render a readable conversation log. role is "user" or "agent".
 // This is purely informational — it does not affect persistence (see
@@ -1912,9 +1887,9 @@ func sanitizeInlineMarkdown(s string) string {
 	// Inline code: `text`
 	s = replaceMarkdownSpan(s, "`", "`", "")
 	// Images: ![alt](url) → alt
-	s = replacePattern(s, "![", "](", ")", "")
+	s = replacePattern(s, "![", "](", ")")
 	// Links: [label](url) → label
-	s = replacePattern(s, "[", "](", ")", "")
+	s = replacePattern(s, "[", "](", ")")
 	// Ellipses
 	s = strings.ReplaceAll(s, "…", "...")
 	return s
@@ -1939,7 +1914,7 @@ func replaceMarkdownSpan(s, open, close, between string) string {
 }
 
 // replacePattern removes [prefix][inner][sep][rest][suffix] and keeps inner.
-func replacePattern(s, prefix, sep, suffix, keep string) string {
+func replacePattern(s, prefix, sep, suffix string) string {
 	for {
 		start := strings.Index(s, prefix)
 		if start == -1 {
