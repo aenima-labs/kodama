@@ -169,8 +169,8 @@ func ParseWAV(wavBytes []byte) ([]int16, int, error) {
 const mp3BitRate = 128000
 
 // PlaybackDuration is how long the client will take to play a TTS body.
-// WAV (Piper, OpenAI) is read from the RIFF header. MP3 (ElevenLabs
-// mp3_44100_128) is estimated from the 128 kbit/s constant bitrate, which
+// WAV (Piper) is read from the RIFF header. MP3 (ElevenLabs and OpenAI)
+// is estimated from the 128 kbit/s constant bitrate, which
 // is what unmuteAfterPlayback needs so the mic stays closed for the reply.
 func PlaybackDuration(b []byte) time.Duration {
 	if len(b) >= 12 && string(b[0:4]) == "RIFF" {

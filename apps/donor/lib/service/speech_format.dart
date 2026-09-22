@@ -1,8 +1,8 @@
 import 'dart:typed_data';
 
-/// ElevenLabs replies are MP3 (`ID3…` or a frame sync). Piper and OpenAI
-/// still send RIFF WAV. The extension and MIME have to match or iOS AVPlayer
-/// refuses the file and the reply is silent.
+/// ElevenLabs and OpenAI replies are MP3 (`ID3…` or a frame sync). Piper
+/// still sends RIFF WAV. The extension and MIME have to match or iOS
+/// AVPlayer refuses the file and the reply is silent.
 bool isMp3(Uint8List bytes) {
   if (bytes.length >= 3 &&
       bytes[0] == 0x49 &&

@@ -11,7 +11,9 @@ import (
 )
 
 // TTSClient calls the OpenAI text-to-speech endpoint and returns raw MP3 bytes.
-// OpenAI TTS returns mp3 by default; we request wav via response_format.
+// OpenAI TTS returns mp3 by default. MP3 is what we ask for: a WAV of a
+// multi-sentence reply is large enough that synthesis regularly blew the
+// voice-session deadline. The donor player accepts both.
 type TTSClient struct {
 	baseURL    string
 	apiKey     string
@@ -38,20 +40,18 @@ func NewTTS(baseURL, apiKey, model, voice string) *TTSClient {
 		model:   model,
 		voice:   voice,
 		httpClient: &http.Client{
-			Timeout: 30 * time.Second,
+			Timeout: 60 * time.Second,
 		},
 	}
 }
 
-// Synthesize converts text to audio via OpenAI TTS and returns raw WAV bytes.
-// We request wav format so the existing LiveKit data-channel delivery path works
-// without additional transcoding.
+// Synthesize converts text to audio via OpenAI TTS and returns MP3 bytes.
 func (c *TTSClient) Synthesize(ctx context.Context, text string) ([]byte, error) {
 	payload := map[string]string{
 		"model":           c.model,
 		"input":           text,
 		"voice":           c.voice,
-		"response_format": "wav",
+		"response_format": "mp3",
 	}
 	body, _ := json.Marshal(payload)
 

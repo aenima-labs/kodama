@@ -918,8 +918,8 @@ class DonorNotifier extends Notifier<DonorSessionState> {
           );
         case 'agent.error':
           final msg = json['message'] as String? ?? 'An error occurred';
+          // Activity only. A synthesis failure is not something Kodama said.
           _log('Agent error: $msg');
-          _logTranscript('agent', msg);
           state = state.copyWith(errorMessage: msg);
         case 'agent.notice':
           final msg = json['message'] as String? ?? '';
