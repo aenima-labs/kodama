@@ -680,6 +680,15 @@ class _RenderLerpHeight extends RenderBox
   }
 }
 
+/// Two lines of the question text. One-line answers sit in the same band
+/// as the ones that wrap, so the score column doesn't jump around.
+double _rowMinHeight(BuildContext context) {
+  final style = DefaultTextStyle.of(context).style;
+  final fontSize = style.fontSize ?? 16;
+  final line = style.height ?? (24 / 16);
+  return fontSize * line * 2;
+}
+
 class _AnsweredEntry extends StatelessWidget {
   const _AnsweredEntry({super.key, required this.step, this.onEdit});
 
@@ -692,6 +701,13 @@ class _AnsweredEntry extends StatelessWidget {
     final scale = step.scale;
     final response = step.item.response;
     final textTheme = Theme.of(context).textTheme;
+    // Gelasio's default digits are old-style, so 1 sits on the x-height
+    // while 5 is full height. Lining + tabular figures share one height
+    // and one width, so the column of scores lines up.
+    const figureFeatures = [
+      FontFeature.liningFigures(),
+      FontFeature.tabularFigures(),
+    ];
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: ASpacing.xs),
@@ -700,46 +716,51 @@ class _AnsweredEntry extends StatelessWidget {
         semanticLabel: 'Edit answer',
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: ASpacing.xs),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Expanded(
-                child: Text(
-                  step.item.text,
-                  style: TextStyle(color: colors.textSecondary),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: _rowMinHeight(context)),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: Text(
+                    step.item.text,
+                    style: TextStyle(color: colors.textSecondary),
+                  ),
                 ),
-              ),
-              const SizedBox(width: ASpacing.md),
-              scale == null
-                  ? Flexible(
-                      child: Text(
-                        response,
-                        textAlign: TextAlign.end,
-                        style: TextStyle(color: colors.textSecondary),
-                      ),
-                    )
-                  : Text.rich(
-                      TextSpan(
-                        text: response,
-                        style: textTheme.headlineSmall?.copyWith(
-                          color: colors.success,
-                          fontWeight: FontWeight.w600,
-                          height: 1,
+                const SizedBox(width: ASpacing.md),
+                scale == null
+                    ? Flexible(
+                        child: Text(
+                          response,
+                          textAlign: TextAlign.end,
+                          style: TextStyle(color: colors.textSecondary),
                         ),
-                        children: [
-                          TextSpan(
-                            text: ' / ${scale.max}',
-                            style: textTheme.titleMedium?.copyWith(
-                              color: colors.textTertiary,
-                              fontWeight: FontWeight.w500,
-                              height: 1,
-                            ),
+                      )
+                    : Text.rich(
+                        TextSpan(
+                          text: response,
+                          style: textTheme.headlineSmall?.copyWith(
+                            color: colors.success,
+                            fontWeight: FontWeight.w600,
+                            height: 1,
+                            fontFeatures: figureFeatures,
                           ),
-                        ],
+                          children: [
+                            TextSpan(
+                              text: ' / ${scale.max}',
+                              style: textTheme.titleMedium?.copyWith(
+                                color: colors.textTertiary,
+                                fontWeight: FontWeight.w500,
+                                height: 1,
+                                fontFeatures: figureFeatures,
+                              ),
+                            ),
+                          ],
+                        ),
+                        textAlign: TextAlign.end,
                       ),
-                      textAlign: TextAlign.end,
-                    ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

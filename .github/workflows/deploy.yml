@@ -4,6 +4,8 @@ on:
   push:
     branches: ["main"]
   # Manual promotion trigger (deploy to a specific env, defaults to dev).
+  # Platform and admin images build and deploy only on a manual dev run;
+  # a push to main leaves those Cloud Run services on their current revisions.
   workflow_dispatch:
     inputs:
       environment:
@@ -35,13 +37,21 @@ jobs:
     uses: ./.github/workflows/ci.yml
 
   # ---- Terraform: own the infra shell (scaling, SA, volumes, env) ----------
-  # Runs after the platform image exists: Cloud Run refuses to create a
-  # service whose :latest image is missing, so first-time apply of
-  # platform.tf needs it pushed already. The gears-run job image is published
-  # by the gears repo's own workflow (chernov-consulting/gears publish.yml).
+  # Platform and admin images are manual-only (workflow_dispatch). When those
+  # builds run, apply waits for them: Cloud Run refuses to create a service
+  # whose image is missing, so a first apply of platform.tf / admin.tf needs
+  # the images pushed already. On a push to main the builds are skipped and
+  # apply continues against the images already in Artifact Registry. The
+  # gears-run job image is published by the gears repo's own workflow
+  # (chernov-consulting/gears publish.yml).
   terraform:
     name: Terraform apply
     needs: [ci, build-platform, build-admin]
+    if: >-
+      always() &&
+      needs.ci.result == 'success' &&
+      (needs.build-platform.result == 'success' || needs.build-platform.result == 'skipped') &&
+      (needs.build-admin.result == 'success' || needs.build-admin.result == 'skipped')
     runs-on: ubuntu-latest
     # Cloud SQL instance creation alone can take 20+ minutes on first apply.
     timeout-minutes: 45
@@ -134,10 +144,14 @@ jobs:
             .
           echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
 
-  # ---- Build & push kodama-platform image ----------------------------------
+  # ---- Build & push kodama-platform image (manual only) -------------------
   build-platform:
     name: Build & push platform image
     needs: ci
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.event.inputs.environment == 'dev' &&
+      needs.ci.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -176,10 +190,14 @@ jobs:
             .
           echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
 
-  # ---- Build & push kodama-admin image -------------------------------------
+  # ---- Build & push kodama-admin image (manual only) ----------------------
   build-admin:
     name: Build & push admin image
     needs: ci
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.event.inputs.environment == 'dev' &&
+      needs.ci.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -294,7 +312,7 @@ jobs:
           fi
           echo "Health check passed."
 
-  # ---- Deploy kodama-platform + gears-run to dev ----------------------------
+  # ---- Deploy kodama-platform + gears-run to dev (manual only) -------------
   deploy-platform-dev:
     name: Deploy platform to dev
     needs: [terraform, build-platform]
@@ -306,7 +324,11 @@ jobs:
       contents: read
       id-token: write
 
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'dev')
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.event.inputs.environment == 'dev' &&
+      needs.terraform.result == 'success' &&
+      needs.build-platform.result == 'success'
 
     steps:
       - uses: google-github-actions/auth@v2
@@ -349,7 +371,7 @@ jobs:
           fi
           echo "Platform healthy; admin API gated."
 
-  # ---- Deploy kodama-admin to dev ------------------------------------------
+  # ---- Deploy kodama-admin to dev (manual only) ----------------------------
   deploy-admin-dev:
     name: Deploy admin to dev
     needs: [terraform, build-admin]
@@ -361,7 +383,11 @@ jobs:
       contents: read
       id-token: write
 
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'dev')
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.event.inputs.environment == 'dev' &&
+      needs.terraform.result == 'success' &&
+      needs.build-admin.result == 'success'
 
     steps:
       - uses: google-github-actions/auth@v2
