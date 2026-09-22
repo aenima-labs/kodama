@@ -75,6 +75,11 @@ type ConversationStore interface {
 	// continuity brief (see harness.BuildSessionBrief) — in particular for
 	// donation-mode recaps, which have no listener_id to key off of.
 	RecentByPresence(ctx context.Context, presenceID, mode string, k int) ([]Turn, error)
+	// PageByPresence returns up to limit turns for this presence and mode,
+	// oldest-first. Empty content is omitted. A zero beforeCreatedAt and
+	// empty beforeID select the newest page; otherwise the page is strictly
+	// older than that (created_at, id) cursor so pages do not overlap.
+	PageByPresence(ctx context.Context, presenceID, mode string, beforeCreatedAt time.Time, beforeID string, limit int) ([]Turn, error)
 }
 
 // MemoromePageStore stores and queries the compiled-memorome page index.

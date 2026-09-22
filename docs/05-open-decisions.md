@@ -64,7 +64,7 @@ Architectural decisions still open. Closed items stay here so the history is sea
 ## OD-009 — Context-budget split among competing contributions
 
 - **Status:** Open
-- **Context:** The assembler now has named slots (`control`, `brief`, later `now` / `episodic` / `semantic` / `implied` / `topics`) and two-pass `Reserved` / `Priority` budgeting (`turnAssemblerBudget = 3200`, onboarding floor 1200, brief floor 600, unused `guardrailReservedBudget = 400`). Once `recall.*`, `topics`, and `guardrail` are real contributions, the floors will not all fit. Allocation is a slot table, not just priority order. See [`docs/12-cognition.md`](12-cognition.md) §8.
+- **Context:** The assembler now has named slots (`control`, `brief`, later `now` / `episodic` / `semantic` / `implied` / `topics`) and two-pass `Reserved` / `Priority` budgeting (`turnAssemblerBudget = 3200`, onboarding floor 1200, brief floor 600; a guardrail floor of 400 is not reserved until that contribution exists). Once `recall.*`, `topics`, and `guardrail` are real contributions, the floors will not all fit. Allocation is a slot table, not just priority order. See [`docs/12-cognition.md`](12-cognition.md) §8.
 - **How to close:** Decide alongside the first backthought that is not onboarding/brief (W-003 `recall.semantic`). Guardrail warnings still outrank richness; operational floors (onboarding node_id, guardrail directive) outrank optional compiled-page excerpts. Guardrail at high severity shrinks retrieval slots rather than competing as an equal peer.
 - **Impact if delayed:** The first extra contribution will silently starve another via the existing reservation pass, the same failure mode that forced the onboarding floor in the first place.
 

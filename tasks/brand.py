@@ -1,12 +1,16 @@
 """Kodama brand mark / app icon generator (apps/donor/, apps/listener/).
 
-Composites the traced bonsai (`assets/brand/tree/mark.svg`) onto a washi
-ground. Donor: parchment tree on an ochre disc. Listener: gold tree, no disc.
-Æ and D are gone.
+Composites the traced bonsai (`assets/brand/tree/mark.svg`) onto a flat
+ground. Donor: parchment tree on ochre gold. Listener: gold tree on
+forest-deep. Neither icon has a disc or paper grain. Æ and D are gone.
+
+`brand.marks` also bumps each app's build number so the next install
+replaces the cached home-screen icon.
 
 Run `uv run inv brand-tree.explore` first so mark.svg and the core PNGs exist.
 
-uv run inv brand.marks          # regenerate every icon/mark PNG for both apps
+uv run inv brand.marks          # regenerate icons and bump both apps' build numbers
+uv run inv brand.bump           # bump both apps' build numbers only
 uv run inv brand.preview        # render side-by-side previews at launcher sizes
 uv run inv brand.icon-composer  # regenerate the iOS 26 Icon Composer .icon packages
 """
@@ -14,7 +18,6 @@ uv run inv brand.icon-composer  # regenerate the iOS 26 Icon Composer .icon pack
 from __future__ import annotations
 
 import json
-import math
 import re
 import subprocess
 from pathlib import Path
@@ -47,14 +50,6 @@ ADAPTIVE_SAFE_SCALE = 0.66
 
 # Tree inside the guaranteed-visible circle.
 TREE_SAFE_FRACTION = 0.62
-
-# Disc fitted to the placed tree (same fractions as MarkGeometry on the
-# 1024 tree PNG). Bottom sits at pot mid-height; top clears the canopy.
-INK_TOP = 158 / 1024
-POT_TOP = 828 / 1024
-INK_BOTTOM = 939 / 1024
-POT_MID_IN_INK = ((POT_TOP + INK_BOTTOM) / 2 - INK_TOP) / (INK_BOTTOM - INK_TOP)
-DISC_PAD = 0.06  # extra disc above the canopy, as a fraction of tree height
 
 # ---- Cinzel helpers (shared with brand_tree.explore's comparison sheet) -----
 
@@ -96,96 +91,15 @@ def _render_glyph(
     return img.crop(ink_bbox)
 
 
-# ---- paper grain (same hash family as kodama_core paperGrain) ---------------
+def _ground(size: int, *, donor: bool) -> Image.Image:
+    """Flat icon ground. Donor is ochre gold; listener is forest-deep.
 
-_GRAIN_TILE: Image.Image | None = None
-
-
-_STAINED_TILE: dict[tuple[tuple[int, int, int], int], Image.Image] = {}
-
-
-def _hash(x: int, y: int) -> float:
-    h = x * 374761393 + y * 668265263
-    h = (h ^ (h >> 13)) * 1274126177
-    h = h ^ (h >> 16)
-    return (h & 0x7FFFFFFF) / 0x7FFFFFFF
-
-
-def _paper_grain(x: float, y: float) -> float:
-    ix, iy = math.floor(x), math.floor(y)
-    fx, fy = x - ix, y - iy
-    u = fx * fx * (3 - 2 * fx)
-    v = fy * fy * (3 - 2 * fy)
-    a = _hash(ix, iy)
-    b = _hash(ix + 1, iy)
-    c = _hash(ix, iy + 1)
-    d = _hash(ix + 1, iy + 1)
-    return a * (1 - u) * (1 - v) + b * u * (1 - v) + c * (1 - u) * v + d * u * v
-
-
-def _grain_tile() -> Image.Image:
-    """Luminance 0..255 of the felt tooth, shared by ground and disc."""
-    global _GRAIN_TILE
-    if _GRAIN_TILE is not None:
-        return _GRAIN_TILE
-    size = 256
-    img = Image.new("L", (size, size))
-    px = img.load()
-    freq = size / 48
-    for y in range(size):
-        for x in range(size):
-            g = (
-                _paper_grain(x / freq * 0.41, y / freq * 0.23) * 0.6
-                + _paper_grain(x / freq * 1.9 + 7, y / freq * 1.7) * 0.4
-            )
-            px[x, y] = round(g * 255)
-    _GRAIN_TILE = img
-    return img
-
-
-def _stained_tile(
-    base_rgb: tuple[int, int, int], contrast: float
-) -> Image.Image:
-    """Grain centred on 1.0 so the palette colour is the mean, not a floor.
-
-    `contrast` is how far lift walks around 1.0 (0.10 → 0.90..1.10).
+    Ochre is the gold the parchment tree already reads on (the old disc).
+    A lighter gold leaf would swallow the cream silhouette. No paper grain:
+    the icon should read as a single colour at launcher size.
     """
-    key = (base_rgb, round(contrast * 1000))
-    cached = _STAINED_TILE.get(key)
-    if cached is not None:
-        return cached
-    grain = _grain_tile()
-    size = grain.size[0]
-    img = Image.new("RGB", (size, size))
-    gp = grain.load()
-    px = img.load()
-    r0, g0, b0 = base_rgb
-    for y in range(size):
-        for x in range(size):
-            lift = 1.0 + (gp[x, y] / 255 - 0.5) * 2 * contrast
-            px[x, y] = (
-                min(255, max(0, round(r0 * lift))),
-                min(255, max(0, round(g0 * lift))),
-                min(255, max(0, round(b0 * lift))),
-            )
-    _STAINED_TILE[key] = img
-    return img
-
-
-def _stained(
-    base_rgb: tuple[int, int, int, int] | tuple[int, int, int],
-    size: int,
-    contrast: float = 0.14,
-) -> Image.Image:
-    return (
-        _stained_tile(base_rgb[:3], contrast)
-        .resize((size, size), Image.LANCZOS)
-        .convert("RGBA")
-    )
-
-
-def _washi(size: int) -> Image.Image:
-    return _stained(FOREST_DEEP, size, contrast=0.16)
+    color = OCHRE if donor else FOREST_DEEP
+    return Image.new("RGBA", (size, size), color)
 
 
 # ---- tree raster -------------------------------------------------------------
@@ -235,27 +149,6 @@ def _scale_centered(img: Image.Image, size: int, fraction: float) -> Image.Image
     return canvas
 
 
-def _disc_for_tree(tree: Image.Image) -> Image.Image:
-    """Ochre stain, same grain as the washi ground, fitted to the canopy."""
-    size = tree.size[0]
-    bbox = tree.getchannel("A").getbbox()
-    img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    if bbox is None:
-        return img
-    _, y0, _, y1 = bbox
-    h = max(1, y1 - y0)
-    top = y0 - DISC_PAD * h
-    bottom = y0 + POT_MID_IN_INK * h
-    r = max(1.0, (bottom - top) / 2)
-    cy = (top + bottom) / 2
-    cx = size / 2
-    stained = _stained(OCHRE, size, contrast=0.10)
-    mask = Image.new("L", (size, size), 0)
-    ImageDraw.Draw(mask).ellipse((cx - r, cy - r, cx + r, cy + r), fill=255)
-    stained.putalpha(mask)
-    return stained
-
-
 def render_mark(
     *,
     size: int = CANVAS_SIZE,
@@ -263,37 +156,28 @@ def render_mark(
     transparent: bool,
     safe_zone: bool = False,
 ) -> Image.Image:
-    """Listener: gold tree. Donor: parchment tree on an ochre stain.
+    """Listener: gold tree on forest-deep. Donor: parchment tree on ochre gold.
 
     `safe_zone` shrinks the tree into Android's guaranteed-visible circle.
-    The disc follows the placed tree. Opaque variants composite onto washi.
+    Opaque variants composite onto the app's ground.
     """
     tree_frac = ADAPTIVE_SAFE_SCALE if safe_zone else TREE_SAFE_FRACTION
     tree = _scale_centered(_tree_layer(gold=not donor, size=size), size, tree_frac)
-
-    fg = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    if donor:
-        fg.alpha_composite(_disc_for_tree(tree))
-    fg.alpha_composite(tree)
-
     if transparent:
-        return fg
-    canvas = _washi(size)
-    canvas.alpha_composite(fg)
+        return tree
+    canvas = _ground(size, donor=donor)
+    canvas.alpha_composite(tree)
     return canvas
 
 
 def render_mark_layers(*, size: int = CANVAS_SIZE, donor: bool) -> dict[str, Image.Image]:
     """Per-part full-canvas layers for Icon Composer."""
-    layers: dict[str, Image.Image] = {}
-    layers["washi"] = _washi(size)
-    tree = _scale_centered(
-        _tree_layer(gold=not donor, size=size), size, TREE_SAFE_FRACTION
-    )
-    if donor:
-        layers["disc"] = _disc_for_tree(tree)
-    layers["tree"] = tree
-    return layers
+    return {
+        "washi": _ground(size, donor=donor),
+        "tree": _scale_centered(
+            _tree_layer(gold=not donor, size=size), size, TREE_SAFE_FRACTION
+        ),
+    }
 
 
 def _save_opaque(img: Image.Image, path: Path) -> None:
@@ -307,14 +191,73 @@ def _save_transparent(img: Image.Image, path: Path) -> None:
     img.save(path)
 
 
-def _save_web_icon(fg: Image.Image, path: Path, size: int, *, washi: bool) -> None:
+_VERSION_RE = re.compile(r"^version:\s*(\d+\.\d+\.\d+)\+(\d+)\s*$", re.MULTILINE)
+
+
+def bump_build(app_dir: Path) -> str:
+    """Increment the +build in pubspec and sync the generated native version files.
+
+    pubspec.yaml is the source of truth (`version: x.y.z+N`). Flutter maps
+    that to iOS CFBundleVersion and Android versionCode. Those generated
+    files can lag the pubspec, so an install keeps the old home-screen icon.
+    Writing all three together is what makes a new icon actually replace it.
+    """
+    pubspec = app_dir / "pubspec.yaml"
+    text = pubspec.read_text()
+    match = _VERSION_RE.search(text)
+    if match is None:
+        raise RuntimeError(f"{pubspec} has no 'version: x.y.z+build' line")
+    name = match.group(1)
+    build = int(match.group(2)) + 1
+    pubspec.write_text(_VERSION_RE.sub(f"version: {name}+{build}", text, count=1))
+
+    xcconfig = app_dir / "ios" / "Flutter" / "Generated.xcconfig"
+    if xcconfig.exists():
+        generated = xcconfig.read_text()
+        generated = re.sub(
+            r"^FLUTTER_BUILD_NAME=.*$", f"FLUTTER_BUILD_NAME={name}", generated, flags=re.MULTILINE
+        )
+        generated = re.sub(
+            r"^FLUTTER_BUILD_NUMBER=.*$",
+            f"FLUTTER_BUILD_NUMBER={build}",
+            generated,
+            flags=re.MULTILINE,
+        )
+        xcconfig.write_text(generated)
+
+    props = app_dir / "android" / "local.properties"
+    if props.exists():
+        local = props.read_text()
+        if re.search(r"^flutter\.versionName=", local, flags=re.MULTILINE):
+            local = re.sub(
+                r"^flutter\.versionName=.*$",
+                f"flutter.versionName={name}",
+                local,
+                flags=re.MULTILINE,
+            )
+        else:
+            local = local.rstrip() + f"\nflutter.versionName={name}\n"
+        if re.search(r"^flutter\.versionCode=", local, flags=re.MULTILINE):
+            local = re.sub(
+                r"^flutter\.versionCode=.*$",
+                f"flutter.versionCode={build}",
+                local,
+                flags=re.MULTILINE,
+            )
+        else:
+            local = local.rstrip() + f"\nflutter.versionCode={build}\n"
+        if not local.endswith("\n"):
+            local += "\n"
+        props.write_text(local)
+
+    return f"{name}+{build}"
+
+
+def _save_web_icon(fg: Image.Image, path: Path, size: int, *, donor: bool) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    if washi:
-        base = _washi(fg.width)
-        base.alpha_composite(fg)
-        thumb = base.convert("RGB").resize((size, size), Image.LANCZOS)
-    else:
-        thumb = fg.resize((size, size), Image.LANCZOS)
+    base = _ground(fg.width, donor=donor)
+    base.alpha_composite(fg)
+    thumb = base.convert("RGB").resize((size, size), Image.LANCZOS)
     thumb.save(path)
 
 
@@ -364,25 +307,37 @@ def marks(c):
                 c.run("dart run flutter_launcher_icons", pty=False)
 
     # flutter_launcher_icons overwrites web icons from the opaque source;
-    # rewrite them so maskable uses the safe-zone foreground on washi.
+    # rewrite them so maskable uses the safe-zone foreground on ochre gold.
     if (DONOR_DIR / "web").is_dir():
         web_icons = DONOR_DIR / "web" / "icons"
         web_icons.mkdir(parents=True, exist_ok=True)
-        _save_web_icon(donor_mark, DONOR_DIR / "web" / "favicon.png", 32, washi=True)
+        _save_web_icon(donor_mark, DONOR_DIR / "web" / "favicon.png", 32, donor=True)
         info(c, f"  Wrote {DONOR_DIR / 'web' / 'favicon.png'}")
         for icon_size in (192, 512):
             _save_web_icon(
-                donor_mark, web_icons / f"Icon-{icon_size}.png", icon_size, washi=True
+                donor_mark, web_icons / f"Icon-{icon_size}.png", icon_size, donor=True
             )
             _save_web_icon(
                 donor_fg,
                 web_icons / f"Icon-maskable-{icon_size}.png",
                 icon_size,
-                washi=True,
+                donor=True,
             )
             info(c, f"  Wrote {web_icons / f'Icon-{icon_size}.png'}")
 
+    icon_composer(c)
+    bump(c)
     success(c, "Brand marks regenerated.")
+
+
+@task
+def bump(c):
+    """Bump both apps' build numbers so the next install replaces cached icons."""
+    header(c, "Bumping donor and listener build numbers...")
+    for app_dir in (DONOR_DIR, LISTENER_DIR):
+        version = bump_build(app_dir)
+        info(c, f"  {app_dir.name} {version}")
+    success(c, "Build numbers bumped. The next install replaces the home-screen icon.")
 
 
 @task
@@ -416,7 +371,6 @@ def preview(c, out="/tmp/kodama_icon_preview.png"):
 # ---- iOS 26 Icon Composer (.icon) export -----------------------------------
 
 ICON_COMPOSER_TINTED_TREE = (0xFF, 0xFF, 0xFF, 0xFF)
-ICON_COMPOSER_TINTED_DISC = (0x8C, 0x8C, 0x8C, 0xFF)
 
 
 def _extended_srgb(rgba: tuple[int, int, int, int]) -> str:
@@ -455,8 +409,8 @@ def _icon_composer_group(layer: dict) -> dict:
 
 @task
 def icon_composer(c):
-    """Regenerate the iOS 26 Icon Composer `.icon` packages (washi / disc /
-    tree) for both apps."""
+    """Regenerate the iOS 26 Icon Composer `.icon` packages (washi / tree)
+    for both apps. Donor ground is ochre gold; listener stays forest-deep."""
     check_prerequisites(["rsvg-convert"])
     header(c, "Exporting iOS 26 Icon Composer packages...")
 
@@ -466,22 +420,18 @@ def icon_composer(c):
         assets_dir = icon_dir / "Assets"
         assets_dir.mkdir(parents=True, exist_ok=True)
 
-        # Drop leftover K/Æ/D art from the previous lockup.
-        for stale in ("k.png", "ae.png", "d.png"):
+        # Drop leftover K/Æ/D art and the donor disc from earlier lockups.
+        for stale in ("k.png", "ae.png", "d.png", "disc.png"):
             p = assets_dir / stale
             if p.exists():
                 p.unlink()
 
+        ground = OCHRE if donor else FOREST_DEEP
         layer_specs = []
         layer_imgs["washi"].save(assets_dir / "washi.png")
         layer_specs.append(
-            _icon_composer_layer("Washi", "washi.png", None, FOREST_DEEP)
+            _icon_composer_layer("Washi", "washi.png", None, ground)
         )
-        if donor:
-            layer_imgs["disc"].save(assets_dir / "disc.png")
-            layer_specs.append(
-                _icon_composer_layer("Disc", "disc.png", None, ICON_COMPOSER_TINTED_DISC)
-            )
         tree_fill = PARCHMENT if donor else OCHRE
         layer_imgs["tree"].save(assets_dir / "tree.png")
         layer_specs.append(
@@ -489,7 +439,7 @@ def icon_composer(c):
         )
 
         icon_json = {
-            "fill": {"solid": _extended_srgb(FOREST_DEEP)},
+            "fill": {"solid": _extended_srgb(ground)},
             "groups": [_icon_composer_group(layer) for layer in layer_specs],
             "supported-platforms": {"squares": ["iOS"]},
         }

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:aenima_brand/aenima_brand.dart';
 import 'package:flutter/material.dart';
+import 'package:kodama_core/ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -123,7 +124,7 @@ class _WebLoginScreenState extends ConsumerState<WebLoginScreen> {
                   const SizedBox(height: 12),
                   AButton(label: 'Try again', onPressed: _begin),
                 ] else if (payload == null)
-                  const ALoadingView(label: 'Preparing a sign-in code…')
+                  const KodamaLoadingView()
                 else ...[
                   ColoredBox(
                     color: Colors.white,

@@ -97,15 +97,6 @@ type SessionHandler struct {
 	onboarding    *onboarding.Engine
 }
 
-// sessionStartMsg is the NATS payload for a sessions.start message.
-type sessionStartMsg struct {
-	SessionID    string `json:"session_id"`
-	Room         string `json:"room"`
-	PresenceID   string `json:"presence_id"`
-	PresenceSlug string `json:"presence_slug"`
-	ListenerID   string `json:"listener_id"`
-}
-
 // NewSessionHandler builds the adk-go runners for both Kodama roles.
 func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 	cfg := deps.Config

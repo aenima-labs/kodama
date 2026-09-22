@@ -33,6 +33,10 @@ abstract final class BrandPalette {
   static const kodamaMoss = Color(0xFF3D4A2F);
   static const kodamaOchre = Color(0xFF8A6F3F);
 
+  /// Gold leaf. Yellower and lighter than [kodamaOchre], which reads brown
+  /// on forest-deep. Used for the ensō and the stardust.
+  static const kodamaGold = Color(0xFFC9A24E);
+
   /// Lifted moss — complete / covered states on forest-deep. Same hue as
   /// [kodamaMoss], light enough to read as a leaf rather than the Aenima
   /// neon [success] green. Design System v2: wood / stone / leaf only.

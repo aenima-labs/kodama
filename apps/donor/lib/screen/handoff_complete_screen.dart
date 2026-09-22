@@ -1,5 +1,6 @@
 import 'package:aenima_brand/aenima_brand.dart';
 import 'package:flutter/material.dart';
+import 'package:kodama_core/ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -80,7 +81,7 @@ class _HandoffCompleteScreenState extends ConsumerState<HandoffCompleteScreen> {
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: _busy
-              ? const ALoadingView(label: 'Authorizing this browser…')
+              ? const KodamaLoadingView()
               : Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [

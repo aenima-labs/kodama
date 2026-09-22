@@ -1,5 +1,6 @@
 import 'package:aenima_brand/aenima_brand.dart';
 import 'package:flutter/material.dart';
+import 'package:kodama_core/ui.dart';
 import 'package:video_player/video_player.dart';
 
 import '../../service/memorome_service.dart';
@@ -49,7 +50,7 @@ class MediaViewerScreen extends StatelessWidget {
                         fit: BoxFit.contain,
                         loadingBuilder: (context, child, progress) {
                           if (progress == null) return child;
-                          return const ALoadingView();
+                          return const KodamaLoadingView();
                         },
                         errorBuilder: (context, error, stackTrace) =>
                             const AEmptyState(
@@ -125,7 +126,7 @@ class _NetworkVideoState extends State<_NetworkVideo> {
         message: 'Could not play video.',
       );
     }
-    if (!_ready) return const ALoadingView();
+    if (!_ready) return const KodamaLoadingView();
     return GestureDetector(
       onTap: () {
         if (_controller.value.isPlaying) {

@@ -33,7 +33,7 @@ HOUSE_PHOTO = TREE_DIR / "reference" / "bonsai.jpg"
 OUT_DIR = Path("/tmp/kodama_logo")
 MARK_SVG = TREE_DIR / "mark.svg"
 # Still tree + pot (no ring). Parchment is the in-app / donor silhouette;
-# gold is the listener mark. The disc is drawn in Flutter / brand.marks.
+# gold is the listener mark. Icon grounds are drawn in brand.marks.
 TREE_PNG = ROOT / "packages" / "kodama_core" / "assets" / "brand" / "tree_mark.png"
 TREE_PNG_GOLD = ROOT / "packages" / "kodama_core" / "assets" / "brand" / "tree_mark_gold.png"
 

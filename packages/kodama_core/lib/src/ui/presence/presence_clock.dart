@@ -23,6 +23,11 @@ class PresenceFrame {
     required this.churnPhase,
     required this.pulsePhase,
     required this.spinPhase,
+    required this.driftPhase,
+    required this.orbitPhase,
+    required this.blowPhase,
+    required this.liftPhase,
+    required this.blowAngle,
     required this.drive,
   });
 
@@ -44,6 +49,23 @@ class PresenceFrame {
   /// Integrated ensō-gap rotation. Advances with [PresenceDrive.gapSpin]
   /// so a mood change in spin rate keeps going from where it was.
   final double spinPhase;
+
+  /// Integrated stardust tumble. Advances with [PresenceDrive.drift].
+  final double driftPhase;
+
+  /// Integrated stardust vortex. Advances with [PresenceDrive.orbit], and
+  /// with the voice gust while [PresenceDrive.speech] is on.
+  final double orbitPhase;
+
+  /// Integrated stardust fan. Advances with [PresenceDrive.blow].
+  final double blowPhase;
+
+  /// Integrated upward recirculation. Advances with [PresenceDrive.lift].
+  final double liftPhase;
+
+  /// Fan heading, radians from straight up. Oscillates between −60° and
+  /// −30°; the sign stays negative so the tilt never flips side.
+  final double blowAngle;
 
   final PresenceDrive drive;
 }
@@ -93,6 +115,13 @@ class _PresenceClockState extends State<PresenceClock>
   /// heights. Tuned to leaf-fall rather than the Matrix's streak speed.
   static const _flowRate = 0.42;
 
+  /// Radians per second at drift/orbit/blow/lift of 1. Idle orbit (0.48)
+  /// is about one turn every twelve seconds.
+  static const _driftRate = 0.55;
+  static const _orbitRate = 1.15;
+  static const _blowRate = 0.9;
+  static const _liftRate = 0.45;
+
   /// Quiet moods (dormant / interrupted / idle) paint at ~30 fps.
   static const _idleInterval = 1 / 30;
 
@@ -109,6 +138,10 @@ class _PresenceClockState extends State<PresenceClock>
   double _churnPhase = 0;
   double _pulsePhase = 0;
   double _spinPhase = 0;
+  double _driftPhase = 0;
+  double _orbitPhase = 0;
+  double _blowPhase = 0;
+  double _liftPhase = 0;
   double _voice = 0;
 
   /// 0..1 progress of the cross-fade from [_from] to [_to].
@@ -159,12 +192,19 @@ class _PresenceClockState extends State<PresenceClock>
     _voice += (target - _voice) * math.min(1, dt * rate);
 
     final drive = blended.withVoice(_voice, errorTint: widget.errorTint);
-    _flowPhase +=
-        dt * drive.energy * drive.flow * _flowRate * (0.7 + 0.9 * _voice);
+    // Voice gusts travel only while speaking. Listening stays slow even
+    // when the mic is hot. Quiet speech holds at 0.55; a full syllable
+    // reaches 1.65.
+    final speechWind = 1 + drive.speech * ((0.55 + 1.1 * _voice) - 1);
+    _flowPhase += dt * drive.energy * drive.flow * _flowRate * speechWind;
     _churnPhase += dt * drive.mutation * 3.5;
     _pulsePhase += dt * (0.14 + drive.energy * 0.5 + _voice * 0.8);
     final thinkSeconds = KMotion.thinkRotation.inMilliseconds / 1000;
     _spinPhase += dt * drive.gapSpin * (2 * math.pi / thinkSeconds);
+    _driftPhase += dt * drive.drift * _driftRate;
+    _orbitPhase += dt * drive.orbit * _orbitRate * speechWind;
+    _blowPhase += dt * drive.blow * _blowRate;
+    _liftPhase += dt * drive.lift * _liftRate;
     _drive = drive;
 
     // Integrate every vsync so motion stays smooth in time; only rebuild
@@ -179,6 +219,16 @@ class _PresenceClockState extends State<PresenceClock>
       _lastPaint = elapsed;
       setState(() {});
     }
+  }
+
+  /// Heading of the fan, radians from straight up. One lap of
+  /// [KMotion.thinkRotation] swings it from −60° to −30° and back.
+  static double _blowAngle(double time) {
+    const lo = -60 * math.pi / 180;
+    const hi = -30 * math.pi / 180;
+    final seconds = KMotion.thinkRotation.inMilliseconds / 1000;
+    final wobble = math.sin(time * (2 * math.pi / seconds));
+    return (lo + hi) / 2 + (hi - lo) / 2 * wobble;
   }
 
   @override
@@ -196,6 +246,11 @@ class _PresenceClockState extends State<PresenceClock>
       churnPhase: _churnPhase,
       pulsePhase: _pulsePhase,
       spinPhase: _spinPhase,
+      driftPhase: _driftPhase,
+      orbitPhase: _orbitPhase,
+      blowPhase: _blowPhase,
+      liftPhase: _liftPhase,
+      blowAngle: _blowAngle(_time),
       drive: _drive,
     ),
   );

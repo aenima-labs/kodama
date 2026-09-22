@@ -59,14 +59,6 @@ const onboardingReservedBudget = 1200
 // onboarding's floor.
 const briefReservedBudget = 600
 
-// guardrailReservedBudget is not yet consumed by any contribution — the L0
-// guardrail monitor (docs/03-architecture.md §9, not yet implemented) is
-// designed to emit its own budgeted Contribution into this same Assembler.
-// Recorded here now, ahead of that work landing, so its future floor is
-// planned for rather than an afterthought that has to fight the onboarding
-// and brief floors for room after the fact.
-const guardrailReservedBudget = 400
-
 // briefContribution wraps the existing, unmodified BuildSessionBrief (see
 // brief.go) as a promptctx.Contribution — the migration this package's
 // worklog entry describes is behavioural, not a rewrite: BuildSessionBrief

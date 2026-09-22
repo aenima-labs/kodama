@@ -14,7 +14,7 @@ Run from the repo root:
     uv run inv backend.test           # alias: Go tests only (use test.go instead)
     uv run inv listener.run --device=macos   # listener app
     uv run inv donor.run    --device=macos   # donor app
-    uv run inv brand.marks                   # regenerate donor/listener icons & marks
+    uv run inv brand.marks                   # regenerate icons and bump both build numbers
     uv run inv brand-tree.explore            # trace the bonsai illustration + comparison sheet
     uv run inv memorome.bootstrap --donor=donor-elias
 uv run inv memorome.bootstrap --donor=donor-elias --url=https://dev.api.kodama.house

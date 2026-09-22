@@ -142,7 +142,7 @@ class _AskFormScreenState extends ConsumerState<AskFormScreen> {
   Widget _body(BuildContext context) {
     final colors = context.aColors;
     final ask = _ask;
-    if (_loading) return const ALoadingView(label: 'Loading…');
+    if (_loading) return const KodamaLoadingView();
     if (_error != null) {
       return AEmptyState(
         icon: Icons.error_outline,

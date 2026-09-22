@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kodama_core/src/ui/presence/presence_drive.dart';
 import 'package:kodama_core/ui.dart';
 
 void main() {
@@ -175,6 +176,65 @@ void main() {
       expect(PresenceStyle.fromName('glyphRain'), PresenceStyle.fallback);
       expect(PresenceStyle.fromName('bonsai'), PresenceStyle.fallback);
       expect(PresenceStyle.fromName(null), PresenceStyle.fallback);
+    });
+  });
+
+  group('PresenceDrive stardust wind', () {
+    test('weights follow the mood', () {
+      final dormant = PresenceDrive.forMood(SessionMood.dormant);
+      final idle = PresenceDrive.forMood(SessionMood.idle);
+      final waking = PresenceDrive.forMood(SessionMood.waking);
+      final listening = PresenceDrive.forMood(SessionMood.listening);
+      final thinking = PresenceDrive.forMood(SessionMood.thinking);
+      final deciding = PresenceDrive.forMood(SessionMood.deciding);
+      final speaking = PresenceDrive.forMood(SessionMood.speaking);
+      final error = PresenceDrive.forMood(SessionMood.error);
+
+      expect(dormant.orbit, 0);
+      expect(dormant.blow, 0);
+      expect(dormant.lift, 0);
+      expect(dormant.speech, 0);
+      expect(dormant.drift, greaterThan(0));
+      expect(dormant.density, lessThan(idle.density));
+
+      expect(waking.lift, 1);
+      expect(waking.orbit, greaterThan(idle.orbit));
+      expect(waking.density, greaterThan(dormant.density));
+      expect(waking.drift, lessThan(dormant.drift));
+
+      expect(listening.density, idle.density);
+      expect(listening.orbit, closeTo(idle.orbit * 0.25, 0.001));
+      expect(listening.orbit, greaterThan(0));
+      expect(listening.speech, 0);
+
+      expect(thinking.blow, greaterThan(0));
+      expect(thinking.orbit, 0);
+      expect(thinking.density, greaterThan(idle.density));
+
+      expect(deciding.blow, greaterThan(0));
+      expect(deciding.blow, lessThan(thinking.blow));
+      expect(deciding.density, idle.density);
+
+      expect(speaking.speech, 1);
+      expect(speaking.density, greaterThan(thinking.density));
+      expect(speaking.orbit, greaterThan(idle.orbit));
+
+      for (final mood in [SessionMood.heardButSilent, SessionMood.interrupted]) {
+        final dust = PresenceDrive.forMood(mood);
+        expect(dust.drift, idle.drift, reason: mood.name);
+        expect(dust.orbit, idle.orbit, reason: mood.name);
+        expect(dust.blow, idle.blow, reason: mood.name);
+        expect(dust.lift, idle.lift, reason: mood.name);
+        expect(dust.density, idle.density, reason: mood.name);
+        expect(dust.speech, 0, reason: mood.name);
+      }
+
+      expect(error.drift, 0);
+      expect(error.orbit, 0);
+      expect(error.blow, 0);
+      expect(error.lift, 0);
+      expect(error.speech, 0);
+      expect(error.density, greaterThan(0));
     });
   });
 

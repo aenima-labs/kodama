@@ -16,8 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.1.0+1
-
+version: 1.2.0+3
 environment:
   sdk: ^3.9.2
 
@@ -79,7 +78,7 @@ dev_dependencies:
   flutter_native_splash: ^2.4.6
 
   # Regenerates the Android/iOS/web launcher icons from the Kodama bonsai
-  # (parchment tree on an ochre disc, icon/app_icon*.png, rendered by
+  # (parchment tree on ochre gold, icon/app_icon*.png, rendered by
   # `uv run inv brand.marks` — not an `assets/` asset, so it isn't bundled
   # into the app binary).
   # Regenerate with:
@@ -94,17 +93,18 @@ flutter_native_splash:
   fullscreen: true
 
 # flutter_launcher_icons config — generates Android/iOS/web launcher icons
-# from the parchment bonsai on an ochre disc (to distinguish this app from
-# the listener's gold tree), on its native forest-deep washi. The web
-# maskable icons aren't safe-zone padded by this tool, so `uv run inv
-# brand.marks` overwrites web/icons/Icon-maskable-*.png directly afterwards.
+# from the parchment bonsai on ochre gold (the listener icon is the same
+# tree in gold on forest-deep). The web maskable icons aren't safe-zone
+# padded by this tool, so `uv run inv brand.marks` overwrites
+# web/icons/Icon-maskable-*.png directly afterwards. Web theme stays
+# forest-deep; only the icon ground is gold.
 flutter_launcher_icons:
   android: true
   ios: true
   remove_alpha_ios: true
   image_path: "icon/app_icon.png"
   min_sdk_android: 21
-  adaptive_icon_background: "#1F2418"
+  adaptive_icon_background: "#8A6F3F"
   adaptive_icon_foreground: "icon/app_icon_foreground.png"
   web:
     generate: true

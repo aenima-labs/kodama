@@ -1,5 +1,6 @@
 import 'package:aenima_brand/aenima_brand.dart';
 import 'package:flutter/material.dart';
+import 'package:kodama_core/ui.dart';
 
 import '../../service/memorome_frontmatter.dart';
 import '../../service/memorome_links.dart';
@@ -156,7 +157,7 @@ class _MemoromeReaderScreenState extends State<MemoromeReaderScreen> {
 
   Widget _buildBody(AenimaColors colors) {
     if (_loading) {
-      return const ALoadingView(label: 'Loading file…');
+      return const KodamaLoadingView();
     }
     if (_error != null) {
       return AEmptyState(

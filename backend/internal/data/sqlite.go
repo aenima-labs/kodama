@@ -246,6 +246,46 @@ func (r *ConversationRepo) RecentByPresence(
 	return scanTurnsSQLite(rows)
 }
 
+// PageByPresence returns a page of turns for a presence and mode, oldest-first.
+// The query reads newest-first so the cursor (the oldest row of the previous
+// page) walks backward through history without overlap.
+func (r *ConversationRepo) PageByPresence(
+	ctx context.Context, presenceID, mode string, beforeCreatedAt time.Time, beforeID string, limit int,
+) ([]Turn, error) {
+	if limit <= 0 {
+		return nil, fmt.Errorf("page by presence: limit must be positive")
+	}
+	query := `
+		SELECT id, session_id, presence_id, COALESCE(listener_id,''), mode, role,
+		       content_text, created_at
+		FROM conversations
+		WHERE presence_id = ? AND mode = ? AND content_text != ''`
+	args := []any{presenceID, mode}
+	if !beforeCreatedAt.IsZero() || beforeID != "" {
+		query += `
+		  AND (created_at < ? OR (created_at = ? AND id < ?))`
+		sec := timeToUnix(beforeCreatedAt)
+		args = append(args, sec, sec, beforeID)
+	}
+	query += `
+		ORDER BY created_at DESC, id DESC
+		LIMIT ?`
+	args = append(args, limit)
+	rows, err := r.d.Query(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("page by presence: %w", err)
+	}
+	defer rows.Close()
+	out, err := scanTurnsSQLite(rows)
+	if err != nil {
+		return nil, err
+	}
+	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+		out[i], out[j] = out[j], out[i]
+	}
+	return out, nil
+}
+
 func (r *ConversationRepo) BySession(ctx context.Context, sessionID string) ([]Turn, error) {
 	rows, err := r.d.Query(ctx, `
 		SELECT id, session_id, presence_id, COALESCE(listener_id,''), mode, role,

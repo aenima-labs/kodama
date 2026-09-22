@@ -2,13 +2,15 @@
 
 > **Status:** Shipped
 > **Owner:** Anton Chernov
-> **Last updated:** 2026-09-21
-> **Version:** 0.5
+> **Last updated:** 2026-09-22
+> **Version:** 0.7
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 0.7     | 2026-09-22 | Anton  | Icon grounds are flat. `brand.marks` bumps both apps' build numbers so the installed icon refreshes. |
+| 0.6     | 2026-09-22 | Anton  | Donor icon drops the disc. Parchment tree on a full ochre-gold ground; listener stays gold on forest-deep. |
 | 0.5     | 2026-09-21 | Anton  | Donor disc is icon-only, stained into washi, fitted to the canopy. Lock/session are tree + stars. Rail Presence icon is the bonsai. |
 | 0.4     | 2026-09-21 | Anton  | Tree is the mark. Donor: parchment on ochre disc. Listener: gold tree. Washi baked into icons. Lock-screen beat; stardust is the living layer. Leaf-fall playground withdrawn. |
 | 0.3     | 2026-09-18 | Anton  | Animation: still tree + `PresenceDrive` particles, not animated SVG. Stardust-sphere and canopy-leaf variants in a "Mark motion" playground. |
@@ -21,18 +23,18 @@
 
 The mark is the traced bonsai. Cinzel K / Æ / D are gone from icons, favicons, and the lock screen.
 
-- **Donor icon** — parchment tree on an ochre **stain** (same washi grain as the ground), fitted so the disc’s lower edge sits at pot mid-height and its upper edge clears the canopy. Not a sticker.
-- **Listener icon** — gold/ochre tree and pot, no disc, on washi.
+- **Donor icon** — parchment tree on a flat ochre-gold ground. No disc, no grain.
+- **Listener icon** — gold/ochre tree and pot on a flat forest-deep ground.
 - **Lock / session** — parchment tree, no disc (it swallowed the stars). Listener gold is a second raster (`tree_mark_gold.png`).
 - **Admin** — unchanged. The platform desk is not the Kodama companion mark.
 
-`uv run inv brand-tree.explore` traces the illustration, closes pot holes, and writes both tree PNGs. `uv run inv brand.marks` composites icons, Icon Composer layers (`washi` / `disc` / `tree`), and donor web favicons. Then `dart run flutter_launcher_icons` in each app.
+`uv run inv brand-tree.explore` traces the illustration, closes pot holes, and writes both tree PNGs. `uv run inv brand.marks` composites flat icon grounds, Icon Composer layers (`washi` / `tree`), and donor web favicons, then bumps each app's `version: x.y.z+N` (and the generated iOS/Android version files) so the installed icon refreshes.
 
 ## 2. Why the pot looked two-toned
 
 The mark was parchment ink with a `ShaderMask` (`BlendMode.modulate`) tiling a gray paper-grain (`InkMark`). On thin branches the grain was almost invisible; on the **large solid pot** it read as dirty patches. The trace also left holes in the pot (the illustration’s gold wash had paper tooth; a 3px close did not fill them), so forest-deep washi showed through as a second colour.
 
-Fix: a heavier morphological close on the pot band only (`y >= POT_Y`), and **no grain on the in-app tree**. Grain belongs on the **icon background** (washi), not on the silhouette.
+Fix: a heavier morphological close on the pot band only (`y >= POT_Y`), and **no grain on the tree**. Icon grounds are flat palette fills.
 
 ## 3. Lock-screen beat
 
@@ -71,11 +73,11 @@ The working mark is a gold *moyogi* illustration (`assets/brand/tree/reference/i
 2. **S-curve trunk with visible taper**, apex roughly above the base.
 3. **Individual leaves**, not a round crown or welded cloud-pads.
 4. **Asymmetry.** One long, low branch; the overall outline an off-centre triangle.
-5. **Silhouette only** in the SVG. Kasure and grain are applied at icon render time (washi ground), not on the tree.
+5. **Silhouette only** in the SVG. Icon grounds are flat fills, not grain on the tree.
 
 ## 7. References
 
 - Illustration (working mark): `assets/brand/tree/reference/illustration.png`.
 - Photo (inspiration): `assets/brand/tree/reference/bonsai.jpg`.
 - *Moyogi* rules: [Bonsai Today — Moyogi](https://bonsaitoday.com/articles/basics/styles/moyogi-informal-upright-style/).
-- Yōtei title treatment informed the early O-as-symbol sketches; the shipped donor mark is a filled disc, not a letter.
+- Yōtei title treatment informed the early O-as-symbol sketches. The donor icon is a full ochre-gold ground, not a letter and not a disc.

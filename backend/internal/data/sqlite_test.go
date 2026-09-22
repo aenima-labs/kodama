@@ -215,6 +215,90 @@ func TestConversationRepo_SaveAndRecall(t *testing.T) {
 	}
 }
 
+func TestConversationRepo_PageByPresence(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+
+	presenceRepo := data.NewPresenceRepo(db)
+	presenceID, err := presenceRepo.Create(ctx, "Dana", "dana")
+	if err != nil {
+		t.Fatalf("Create presence: %v", err)
+	}
+	otherID, err := presenceRepo.Create(ctx, "Evan", "evan")
+	if err != nil {
+		t.Fatalf("Create other presence: %v", err)
+	}
+
+	insert := func(id, session, presence, mode, text string, created int64) {
+		t.Helper()
+		_, err := db.Exec(ctx, `
+			INSERT INTO conversations (id, session_id, presence_id, mode, role, content_text, created_at)
+			VALUES (?, ?, ?, ?, 'donor', ?, ?)`,
+			id, session, presence, mode, text, created,
+		)
+		if err != nil {
+			t.Fatalf("insert %s: %v", id, err)
+		}
+	}
+	// Two sessions, plus a same-timestamp tie, an empty row, another mode,
+	// and another presence — only the donation rows for Dana should page.
+	insert("a", "session-old", presenceID, "donation", "one", 100)
+	insert("b", "session-old", presenceID, "donation", "two", 101)
+	insert("c", "session-new", presenceID, "donation", "three", 200)
+	insert("e", "session-new", presenceID, "donation", "tie-high", 201)
+	insert("d", "session-new", presenceID, "donation", "tie-low", 201)
+	insert("empty", "session-new", presenceID, "donation", "", 300)
+	insert("other-mode", "session-x", presenceID, "interaction", "nope", 400)
+	insert("other-presence", "session-y", otherID, "donation", "nope", 500)
+
+	repo := data.NewConversationRepo(db)
+	page, err := repo.PageByPresence(ctx, presenceID, "donation", time.Time{}, "", 2)
+	if err != nil {
+		t.Fatalf("first page: %v", err)
+	}
+	if got := turnIDs(page); !equalStrings(got, []string{"d", "e"}) {
+		t.Fatalf("first page = %v, want [d e] (oldest-first, id DESC within the timestamp)", got)
+	}
+
+	cursor := page[0]
+	page, err = repo.PageByPresence(ctx, presenceID, "donation", cursor.CreatedAt, cursor.ID, 2)
+	if err != nil {
+		t.Fatalf("second page: %v", err)
+	}
+	if got := turnIDs(page); !equalStrings(got, []string{"b", "c"}) {
+		t.Fatalf("second page = %v, want [b c]", got)
+	}
+
+	cursor = page[0]
+	page, err = repo.PageByPresence(ctx, presenceID, "donation", cursor.CreatedAt, cursor.ID, 2)
+	if err != nil {
+		t.Fatalf("third page: %v", err)
+	}
+	if got := turnIDs(page); !equalStrings(got, []string{"a"}) {
+		t.Fatalf("third page = %v, want [a]", got)
+	}
+}
+
+func turnIDs(turns []data.Turn) []string {
+	out := make([]string, len(turns))
+	for i, t := range turns {
+		out[i] = t.ID
+	}
+	return out
+}
+
+func equalStrings(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
 func TestMemoromePageRepo_UpsertAndSearch(t *testing.T) {
 	db := openTestDB(t)
 	ctx := context.Background()
