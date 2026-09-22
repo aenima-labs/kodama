@@ -130,6 +130,12 @@ type VoiceSessionDeps struct {
 // client-side reassembly, and any residual echo tail.
 const ttsPlaybackMargin = 1200 * time.Millisecond
 
+// focusSilenceGrace is how long an instrument-form frontier may hold
+// silence before any focus packet arrives. The form sends
+// questionnaire.focus as soon as it is on screen; if that packet never
+// comes, the donor is on the conversation and should get a reply.
+const focusSilenceGrace = 4 * time.Second
+
 // maxPendingTurnWait bounds how long processTurn will keep accumulating
 // consecutive speech chunks (separated by VAD pauses) into one pending turn
 // before forcing a response, even if the end-of-turn classifier still judges
@@ -198,6 +204,10 @@ type VoiceSession struct {
 	// does not answer in the gap before the form's focus packet arrives.
 	// After questionnaire.clear, the frontier alone does not hold silence.
 	focusKnown bool
+	// startedAt bounds the pre-focus silence grace. Zero is treated as
+	// "just started" so tests that construct a session and immediately
+	// check the hold still see it.
+	startedAt time.Time
 
 	// mediaNudged is true after one polite upload-helper synthetic turn for
 	// the current media.focus overlay. Reset when focus clears.
@@ -285,6 +295,7 @@ func NewVoiceSession(sessionID, presenceID, listenerID, role string, deps VoiceS
 		presenceID: presenceID,
 		listenerID: listenerID,
 		role:       role,
+		startedAt:  time.Now(),
 	}
 }
 
@@ -365,10 +376,11 @@ func (vs *VoiceSession) shouldIdleNudge(ctx context.Context) bool {
 
 // shouldHoldQuestionnaireSilence reports whether donor audio should be
 // ignored unless it is clearly addressed to Kodama. True while the
-// self-portrait form is focused, and — only until the first focus packet —
-// while an L1 instrument is the frontier, so the startup race before
-// questionnaire.focus arrives still stays quiet. Once a clear has been
-// seen, an instrument frontier by itself does not hold silence.
+// self-portrait form is focused. An L1 instrument frontier also holds
+// silence for focusSilenceGrace after the session starts, so Kodama does
+// not talk over a form whose focus packet is still in flight. After that
+// grace, or once any focus packet has been seen, the frontier alone does
+// not hold silence — the donor may be on the conversation.
 func (vs *VoiceSession) shouldHoldQuestionnaireSilence(ctx context.Context) bool {
 	if vs == nil || vs.role != "donor" {
 		return false
@@ -376,10 +388,14 @@ func (vs *VoiceSession) shouldHoldQuestionnaireSilence(ctx context.Context) bool
 	if vs.clientFocus.Active && vs.clientFocus.Kind == kodamalivekit.FocusKindQuestionnaire {
 		return true
 	}
-	if !vs.focusKnown && vs.onboardingInstrumentForm(ctx) {
-		return true
+	if vs.focusKnown || !vs.onboardingInstrumentForm(ctx) {
+		return false
 	}
-	return false
+	started := vs.startedAt
+	if started.IsZero() {
+		started = time.Now()
+	}
+	return time.Since(started) < focusSilenceGrace
 }
 
 // SetPaused freezes (true) or thaws (false) the Run loop: mute VAD, drop

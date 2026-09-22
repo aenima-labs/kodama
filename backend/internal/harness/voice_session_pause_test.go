@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	kodamalivekit "github.com/aenimalabs/kodama/internal/livekit"
 	"github.com/aenimalabs/kodama/internal/onboarding"
@@ -194,6 +195,13 @@ func TestVoiceSession_SilenceHoldFollowsFormFocus(t *testing.T) {
 	vs.clientFocus = kodamalivekit.ClientFocus{Active: true, Kind: kodamalivekit.FocusKindQuestionnaire}
 	if !vs.shouldHoldQuestionnaireSilence(ctx) {
 		t.Fatal("a focused self-portrait form must hold silence")
+	}
+
+	vs.focusKnown = false
+	vs.clientFocus = kodamalivekit.ClientFocus{}
+	vs.startedAt = time.Now().Add(-time.Minute)
+	if vs.shouldHoldQuestionnaireSilence(ctx) {
+		t.Fatal("an instrument frontier must answer once the focus packet has had time to arrive")
 	}
 }
 
