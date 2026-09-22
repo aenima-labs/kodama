@@ -41,7 +41,7 @@ type TurnOutcome struct {
 	LLTTTFTMs     int64                `json:"llm_ttft_ms,omitempty"`
 	LLMTotalMs    int64                `json:"llm_total_ms,omitempty"`
 	TraceID       string               `json:"trace_id,omitempty"`
-	OTEL          *OTELDump            `json:"otel,omitempty"`
+	OTEL          *OTELDump            `json:"-"`
 	Addressed     bool                 `json:"addressed"`
 	Kind          string               `json:"kind"`
 }

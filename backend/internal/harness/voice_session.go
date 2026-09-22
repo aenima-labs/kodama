@@ -123,6 +123,10 @@ type VoiceSessionDeps struct {
 	// tests that do not exercise the durable session document.
 	Sessions data.SessionStore
 
+	// Traces persists SpanDump rows in session_traces. Nil when otel.store is
+	// none or in tests that do not exercise traces.
+	Traces TraceStore
+
 	// NATS, if set, receives HTTP eval turns on TurnSubject(sessionID).
 	NATS *nats.Conn
 }
@@ -308,7 +312,7 @@ func (vs *VoiceSession) promptRef() PromptRef {
 	return vs.deps.Handler.PromptRefForRole(vs.role)
 }
 
-func (vs *VoiceSession) finishTurnTrace(span trace.Span, out *TurnOutcome) {
+func (vs *VoiceSession) finishTurnTrace(span trace.Span, out *TurnOutcome, turnID string) {
 	if span == nil || out == nil {
 		return
 	}
@@ -325,8 +329,20 @@ func (vs *VoiceSession) finishTurnTrace(span trace.Span, out *TurnOutcome) {
 		return
 	}
 	dumps := telemetry.Take(out.TraceID)
-	if len(dumps) > 0 {
-		out.OTEL = &OTELDump{Spans: dumps}
+	vs.writeTurnTrace(out.TraceID, turnID, dumps)
+}
+
+func (vs *VoiceSession) writeTurnTrace(traceID, turnID string, dumps []telemetry.SpanDump) {
+	if vs.deps.Traces == nil || len(dumps) == 0 {
+		return
+	}
+	if err := vs.deps.Traces.PutTrace(context.Background(), SessionTrace{
+		SessionID: vs.sessionID,
+		TurnID:    turnID,
+		TraceID:   traceID,
+		Spans:     dumps,
+	}); err != nil {
+		slog.Warn("put session trace", "session_id", vs.sessionID, "turn_id", turnID, "err", err)
 	}
 }
 
@@ -1204,7 +1220,7 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 	inSpan.End()
 	if err := vs.persistGuardrails(ctx, next); err != nil {
 		failed := TurnOutcome{}
-		vs.finishTurnTrace(turnSpan, &failed)
+		vs.finishTurnTrace(turnSpan, &failed, turnID)
 		slog.Error("persist guardrails", "session", vs.sessionID, "err", err)
 		return err
 	}
@@ -1216,7 +1232,7 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 			Kind:      kind,
 			Addressed: addressed,
 		})
-		vs.finishTurnTrace(turnSpan, &out)
+		vs.finishTurnTrace(turnSpan, &out, turnID)
 		if perr := vs.persistTurn(ctx, turnID, turnText, out, ""); perr != nil {
 			slog.Error("persist turn.completed", "session", vs.sessionID, "turn_id", turnID, "err", perr)
 			vs.publishTurnFailed(turnID, perr.Error())
@@ -1273,7 +1289,7 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 	})
 	if err != nil {
 		failed := TurnOutcome{Kind: kind, Addressed: addressed}
-		vs.finishTurnTrace(turnSpan, &failed)
+		vs.finishTurnTrace(turnSpan, &failed, turnID)
 		if perr := vs.persistTurn(ctx, turnID, turnText, failed, err.Error()); perr != nil {
 			slog.Error("persist turn.failed", "session", vs.sessionID, "turn_id", turnID, "err", perr)
 			return perr
@@ -1283,7 +1299,7 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 		return err
 	}
 	if checkInterrupted != nil && checkInterrupted() {
-		vs.finishTurnTrace(turnSpan, &out)
+		vs.finishTurnTrace(turnSpan, &out, turnID)
 		slog.Info("reply generation interrupted — user started speaking",
 			"session", vs.sessionID, "llm_total_ms", out.LLMTotalMs)
 		if out.Reply != "" {
@@ -1301,7 +1317,7 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 		attribute.String("kdl_id", out.Gate.KDLID),
 	)
 	outSpan.End()
-	vs.finishTurnTrace(turnSpan, &out)
+	vs.finishTurnTrace(turnSpan, &out, turnID)
 	if perr := vs.persistTurn(ctx, turnID, turnText, out, ""); perr != nil {
 		slog.Error("persist turn.completed", "session", vs.sessionID, "turn_id", turnID, "err", perr)
 		vs.publishTurnFailed(turnID, perr.Error())

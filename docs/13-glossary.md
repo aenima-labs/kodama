@@ -2,13 +2,14 @@
 
 > **Status:** Active
 > **Owner:** Anton Chernov
-> **Last updated:** 2026-09-21
-> **Version:** 1.6
+> **Last updated:** 2026-09-22
+> **Version:** 1.7
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 1.7     | 2026-09-22 | Anton  | W-013: `session_traces` in kodama-api SQLite; gears keeps eval trials unless `--purge` / `EVAL_PRESERVE=0`. |
 | 1.6     | 2026-09-21 | Anton  | Laptop eval runs: gears `docker-compose.job.yml` job-server; Kodama `eval_runner=http`. Cloud Run Job `gears-run` unchanged. |
 | 1.5     | 2026-09-21 | Anton  | Platform desk is Next at `admin/frontend`; `kodama-admin` Cloud Run in front of `kodama-platform`. `apps/admin` Flutter path retired. |
 | 1.4     | 2026-09-15 | Anton  | Runtime environments: laptop stack, GCP-dev, GCP-prod. Laptop client against GCP-dev is not a stack. Eval fixture seed `PUT /v1/eval/fixtures`. |
@@ -77,7 +78,7 @@ The operator Next.js app: presence catalog, status and notes, donor/listener inv
 
 ### kodama-api
 
-The product Cloud Run service (`cmd/kodama`): session REST, LiveKit agent worker, pipeline worker, memorome HTTP, embedded NATS, and the `kind=eval` trial APIs gears calls. Reads the presence catalog from Postgres; keeps sessions, turns, onboarding, and the memorome index in SQLite replicated by Litestream.
+The product Cloud Run service (`cmd/kodama`): session REST, LiveKit agent worker, pipeline worker, memorome HTTP, embedded NATS, and the `kind=eval` trial APIs gears calls. Reads the presence catalog from Postgres; keeps sessions, turns, `session_traces`, onboarding, and the memorome index in SQLite replicated by Litestream.
 
 - **Not:** the operator surface; not where OAuth lives.
 - **Identifiers:** Cloud Run `kodama-api-dev` / `kodama-api-prod`, `api.kodama.house`, `cmd/kodama`.
@@ -349,7 +350,7 @@ Flutter on a laptop or phone with `--hosted`, talking to GCP-dev. Compose, Ollam
 
 The runtime entity a listener meets: one catalog row + exactly one memorome + the Kodama harness reading it. Presence is the actor; memorome is the data. The row lives in the **platform catalog** (Postgres `presences`: `slug`, `display_name`, `kind=real|eval`, `status`, `notes`, `settings`) with its invites and NFC keys alongside; the memorome lives on disk under `{slug}/` with its SQLite index. Creating a presence — from the donor app or the platform desk — scaffolds an empty memorome.
 
-**Status lifecycle:** `provisioning` (registered, no donor yet) → `active` (invite consumed or activated by an operator) → later `paused` / `retired`. `kind=eval` presences are clones made by gears trials from a memorome fixture and purged when the trial ends; they never appear in family app lists.
+**Status lifecycle:** `provisioning` (registered, no donor yet) → `active` (invite consumed or activated by an operator) → later `paused` / `retired`. `kind=eval` presences are clones made by gears trials from a memorome fixture; gears leaves them after a run unless `--purge` or `EVAL_PRESERVE=0`. They never appear in family app lists.
 
 - **Not:** the Flutter `PresenceVisual` animation (keep that name out of prose); not the memorome; not the donor-the-person; not an operator account.
 - **Identifiers:** Postgres `presences`, `PresenceStore`, `/v1/presences` (kodama-api), `/v1/admin/presences` (platform), `kind=real|eval`, `status`.
@@ -387,6 +388,14 @@ One user utterance plus the model's reply (and tool calls) inside a session.
 - **Identifiers:** `conversations`, gears `Turn`.
 - **Deprecated:** none.
 
+### session_traces
+
+One SQLite row per turn: `session_id`, `turn_id`, `trace_id`, and a JSON array of `SpanDump`. Written when `otel.store` is `sqlite`; omitted when `none`. Session GET/POST JSON does not include `otel`. Read: `GET /v1/sessions/{id}/traces` (kodama-api) and `GET /v1/admin/sessions/{id}/traces` (platform proxy). Unknown session or no rows: empty list. Gears maps a valid dump when a turn still carries `otel`, and treats missing, empty, or malformed `otel` as no dump so session graders still run.
+
+- **Not:** OTLP export; not Langfuse observation rows; not a field on the session blob; not an admin UI.
+- **Identifiers:** table `session_traces`, `otel.store`, `SessionRepo.PutTrace` / `ListTracesBySession`.
+- **Deprecated:** `TurnOutcome.otel` on the session JSON blob.
+
 ---
 
 ## Evaluation (gears)
@@ -405,9 +414,9 @@ One isolated trial recipe: isolation, turns, graders, optional patches.
 
 ### trial
 
-A live run of a case against a `kind=eval` presence cloned from a memorome fixture.
+A live run of a case against a `kind=eval` presence cloned from a memorome fixture. Gears skips `DELETE /v1/eval/trials/{slug}` after a run unless `--purge` or `EVAL_PRESERVE=0`; Kodama DELETE still removes the clone, its sessions, and `session_traces`.
 
-- **Identifiers:** `POST /v1/eval/trials`, `presence_slug` starting `eval-`.
+- **Identifiers:** `POST /v1/eval/trials`, `presence_slug` starting `eval-`, gears `--purge`, `EVAL_PRESERVE`.
 
 ### subject
 

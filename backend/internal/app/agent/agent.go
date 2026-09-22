@@ -77,6 +77,7 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, js
 		JS:            js,
 		Conversations: convRepo,
 		Sessions:      sessionRepo,
+		Traces:        harness.TraceStoreFor(cfg, sessionRepo),
 		MemoromePages: memoromeRepo,
 		MemoromeLog:   memoromeLogRepo,
 		Presences:     presenceRepo,
@@ -337,6 +338,7 @@ func startVoiceSession(
 			ControlCh:         controlCh,
 			FocusCh:           focusCh,
 			Sessions:          handler.Sessions(),
+			Traces:            handler.Traces(),
 			NATS:              nc,
 		},
 	)

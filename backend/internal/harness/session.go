@@ -40,6 +40,7 @@ type Deps struct {
 	JS            jetstream.JetStream
 	Conversations data.ConversationStore
 	Sessions      data.SessionStore
+	Traces        TraceStore
 	MemoromePages data.MemoromePageStore
 	MemoromeLog   data.MemoromeLogStore
 	Presences     data.PresenceStore
@@ -90,6 +91,7 @@ type SessionHandler struct {
 
 	conversations data.ConversationStore
 	sessions      data.SessionStore
+	traces        TraceStore
 	memoromePages data.MemoromePageStore
 	memoromeLog   data.MemoromeLogStore
 	presences     data.PresenceStore
@@ -280,6 +282,7 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 		},
 		conversations: deps.Conversations,
 		sessions:      deps.Sessions,
+		traces:        deps.Traces,
 		memoromePages: deps.MemoromePages,
 		memoromeLog:   deps.MemoromeLog,
 		presences:     deps.Presences,
@@ -411,6 +414,11 @@ func (h *SessionHandler) PresenceDisplayName(ctx context.Context, presenceID str
 // Sessions returns the durable session store, or nil if none was wired.
 func (h *SessionHandler) Sessions() data.SessionStore {
 	return h.sessions
+}
+
+// Traces returns the turn trace store, or nil when otel.store is none.
+func (h *SessionHandler) Traces() TraceStore {
+	return h.traces
 }
 
 // RunnerForRole returns the appropriate default (deployment-config) adk

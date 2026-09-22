@@ -109,6 +109,40 @@ otel:
 	if !cfg.OTEL.Enabled || cfg.OTEL.CaptureMessageContent != "eval" || cfg.OTEL.Exporter != "none" {
 		t.Fatalf("OTEL = %+v", cfg.OTEL)
 	}
+	if cfg.OTEL.Store != config.OTELStoreSQLite {
+		t.Fatalf("OTEL.Store = %q, want sqlite", cfg.OTEL.Store)
+	}
+}
+
+func TestLoad_OTELStoreNone(t *testing.T) {
+	dir := t.TempDir()
+	writeYAML(t, dir, "base.yaml", `
+otel:
+  enabled: true
+  exporter: none
+  store: none
+`)
+	t.Setenv("KODAMA_ENV", "test")
+	cfg, err := config.Load(dir)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.OTEL.Store != config.OTELStoreNone {
+		t.Fatalf("OTEL.Store = %q", cfg.OTEL.Store)
+	}
+}
+
+func TestLoad_OTELStoreUnknown(t *testing.T) {
+	dir := t.TempDir()
+	writeYAML(t, dir, "base.yaml", `
+otel:
+  store: postgres
+`)
+	t.Setenv("KODAMA_ENV", "test")
+	_, err := config.Load(dir)
+	if err == nil {
+		t.Fatal("Load: want error for unknown otel.store")
+	}
 }
 
 // TestLoad_EnvVarOverride verifies that KODAMA__SECTION__KEY env vars

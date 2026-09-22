@@ -254,3 +254,87 @@ func TestAdminFlowInviteNFCAndEvals(t *testing.T) {
 		t.Fatalf("memorome not scaffolded: %v", err)
 	}
 }
+
+func platformTracesServer(t *testing.T, apiBase, adminToken string) *httptest.Server {
+	t.Helper()
+	m, err := newSessionManager("secret", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{
+		cfg: &config.Config{
+			Auth: config.AuthConfig{AdminToken: adminToken},
+			Platform: config.PlatformConfig{
+				APIBaseURL:    apiBase,
+				SessionSecret: "secret",
+			},
+		},
+		sessions: m,
+	}
+	srv := httptest.NewServer(s.Handler())
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestAdminSessionTraces_Proxies(t *testing.T) {
+	t.Parallel()
+	var sawAuth string
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sawAuth = r.Header.Get("Authorization")
+		if r.URL.Path != "/v1/sessions/sess-1/traces" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"session_id":"sess-1","traces":[]}`))
+	}))
+	t.Cleanup(api.Close)
+
+	srv := platformTracesServer(t, api.URL, "test-admin")
+	resp, body := do(t, http.MethodGet, srv.URL+"/v1/admin/sessions/sess-1/traces", "test-admin", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d body %v", resp.StatusCode, body)
+	}
+	if body["session_id"] != "sess-1" {
+		t.Fatalf("body %v", body)
+	}
+	if sawAuth != "Bearer test-admin" {
+		t.Fatalf("api auth = %q", sawAuth)
+	}
+
+	resp, _ = do(t, http.MethodGet, srv.URL+"/v1/admin/sessions/sess-1/traces", "", nil)
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauth status %d", resp.StatusCode)
+	}
+}
+
+func TestAdminSessionTraces_MissingAPIBase(t *testing.T) {
+	t.Parallel()
+	srv := platformTracesServer(t, "", "test-admin")
+	resp, body := do(t, http.MethodGet, srv.URL+"/v1/admin/sessions/sess-1/traces", "test-admin", nil)
+	if resp.StatusCode != http.StatusBadGateway {
+		t.Fatalf("status %d body %v", resp.StatusCode, body)
+	}
+}
+
+func TestAdminSessionTraces_PassesAPIStatus(t *testing.T) {
+	t.Parallel()
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "session not found", http.StatusNotFound)
+	}))
+	t.Cleanup(api.Close)
+	srv := platformTracesServer(t, api.URL, "test-admin")
+	req, err := http.NewRequest(http.MethodGet, srv.URL+"/v1/admin/sessions/missing/traces", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer test-admin")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+}

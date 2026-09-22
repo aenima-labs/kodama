@@ -54,6 +54,61 @@ func (r *SessionRepo) Get(ctx context.Context, sessionID string) (Session, error
 	return s, nil
 }
 
+func (r *SessionRepo) PutTrace(ctx context.Context, rec SessionTraceRecord) error {
+	if rec.SessionID == "" {
+		return fmt.Errorf("put trace: empty session_id")
+	}
+	if rec.TurnID == "" {
+		return fmt.Errorf("put trace: empty turn_id")
+	}
+	if rec.Spans == "" {
+		return fmt.Errorf("put trace %s/%s: empty spans JSON", rec.SessionID, rec.TurnID)
+	}
+	_, err := r.d.Exec(ctx, `
+		INSERT INTO session_traces (session_id, turn_id, trace_id, spans)
+		VALUES (?, ?, ?, ?)`,
+		rec.SessionID, rec.TurnID, rec.TraceID, rec.Spans,
+	)
+	if err != nil {
+		return fmt.Errorf("put trace %s/%s: %w", rec.SessionID, rec.TurnID, err)
+	}
+	return nil
+}
+
+func (r *SessionRepo) ListTracesBySession(ctx context.Context, sessionID string) ([]SessionTraceRecord, error) {
+	if sessionID == "" {
+		return nil, fmt.Errorf("list traces: empty session_id")
+	}
+	rows, err := r.d.Query(ctx, `
+		SELECT session_id, turn_id, trace_id, spans, created_at
+		FROM session_traces
+		WHERE session_id = ?
+		ORDER BY created_at ASC`,
+		sessionID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list traces for session %s: %w", sessionID, err)
+	}
+	defer rows.Close()
+	var out []SessionTraceRecord
+	for rows.Next() {
+		var rec SessionTraceRecord
+		var createdAt int64
+		if err := rows.Scan(&rec.SessionID, &rec.TurnID, &rec.TraceID, &rec.Spans, &createdAt); err != nil {
+			return nil, fmt.Errorf("scan session trace: %w", err)
+		}
+		rec.CreatedAt = unixToTime(createdAt)
+		out = append(out, rec)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if out == nil {
+		out = []SessionTraceRecord{}
+	}
+	return out, nil
+}
+
 func (r *SessionRepo) AppendTurn(ctx context.Context, sessionID, turnID, userText, outcomeJSON string) error {
 	if turnID == "" {
 		return fmt.Errorf("append turn: empty turn_id")

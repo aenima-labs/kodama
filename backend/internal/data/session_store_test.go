@@ -273,6 +273,14 @@ func TestSessionStore_PurgeEvalDeletesTurns(t *testing.T) {
 	if err := sessions.AppendTurn(ctx, "sess-eval", "t1", "q", `{"reply":"a","error":""}`); err != nil {
 		t.Fatalf("AppendTurn: %v", err)
 	}
+	if err := sessions.PutTrace(ctx, data.SessionTraceRecord{
+		SessionID: "sess-eval",
+		TurnID:    "t1",
+		TraceID:   "abc",
+		Spans:     `[{"name":"kodama.turn"}]`,
+	}); err != nil {
+		t.Fatalf("PutTrace: %v", err)
+	}
 
 	if err := presences.PurgeEval(ctx, "eval-sess-purge"); err != nil {
 		t.Fatalf("PurgeEval: %v", err)
@@ -280,5 +288,69 @@ func TestSessionStore_PurgeEvalDeletesTurns(t *testing.T) {
 	_, err = sessions.Get(ctx, "sess-eval")
 	if !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("Get after purge: %v, want ErrNoRows", err)
+	}
+	got, err := sessions.ListTracesBySession(ctx, "sess-eval")
+	if err != nil {
+		t.Fatalf("ListTracesBySession after purge: %v", err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("traces after purge = %#v, want empty", got)
+	}
+}
+
+func TestSessionStore_PutTraceAndList(t *testing.T) {
+	t.Parallel()
+	db := openSessionTestDB(t)
+	ctx := context.Background()
+	presences := data.NewPresenceRepo(db)
+	sessions := data.NewSessionRepo(db)
+
+	presenceID, err := presences.Create(ctx, "Elias", "donor-elias-traces")
+	if err != nil {
+		t.Fatalf("Create presence: %v", err)
+	}
+	if err := sessions.Create(ctx, data.SessionCreate{
+		ID:          "sess-tr",
+		PresenceID:  presenceID,
+		LivekitRoom: "session-sess-tr",
+		ListenerID:  "l1",
+		Role:        "listener",
+		TextMode:    true,
+	}); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	empty, err := sessions.ListTracesBySession(ctx, "sess-tr")
+	if err != nil {
+		t.Fatalf("ListTracesBySession empty: %v", err)
+	}
+	if empty == nil || len(empty) != 0 {
+		t.Fatalf("empty list = %#v", empty)
+	}
+
+	if err := sessions.PutTrace(ctx, data.SessionTraceRecord{
+		SessionID: "sess-tr",
+		TurnID:    "t1",
+		TraceID:   "trace-1",
+		Spans:     `[{"name":"kodama.turn","span_id":"a1"}]`,
+	}); err != nil {
+		t.Fatalf("PutTrace: %v", err)
+	}
+	got, err := sessions.ListTracesBySession(ctx, "sess-tr")
+	if err != nil {
+		t.Fatalf("ListTracesBySession: %v", err)
+	}
+	if len(got) != 1 || got[0].TurnID != "t1" || got[0].TraceID != "trace-1" {
+		t.Fatalf("traces = %#v", got)
+	}
+	if got[0].Spans != `[{"name":"kodama.turn","span_id":"a1"}]` {
+		t.Fatalf("spans = %q", got[0].Spans)
+	}
+
+	if err := sessions.PutTrace(ctx, data.SessionTraceRecord{TurnID: "t1", Spans: `[]`}); err == nil {
+		t.Fatal("PutTrace empty session_id: want error")
+	}
+	if err := sessions.PutTrace(ctx, data.SessionTraceRecord{SessionID: "sess-tr", Spans: `[]`}); err == nil {
+		t.Fatal("PutTrace empty turn_id: want error")
 	}
 }
