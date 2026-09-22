@@ -20,14 +20,11 @@ import (
 	"golang.org/x/oauth2/google"
 )
 
-// runRequest is what the platform hands a gears job. The job (`gears
-// platform-run`) reads these as environment variables:
-//
-//	GEARS_RUN_ID, GEARS_PACK, GEARS_CASE_IDS (comma), GEARS_MEMOROME (slug),
-//	GEARS_PLATFORM_URL, GEARS_PLATFORM_JOB_TOKEN,
-//	KODAMA_API_URL, KODAMA_EVAL_TOKEN
-//
-// and posts results back to /v1/eval-runs/{id}/results.
+// runRequest is what the platform hands a gears job. Connectivity
+// (KODAMA_API_URL, GEARS_PLATFORM_URL, tokens) lives on the job template
+// (Cloud Run or gears docker-compose.job.yml). Per-execution overrides are
+// GEARS_RUN_ID, GEARS_PACK, GEARS_CASE_IDS, GEARS_MEMOROME. exec is the
+// exception: it has no template, so jobEnv includes connectivity too.
 type runRequest struct {
 	RunID        string
 	PackID       string
@@ -35,17 +32,29 @@ type runRequest struct {
 	PresenceSlug string
 }
 
-func (s *Server) jobEnv(req runRequest) []string {
+func (s *Server) runOverrides(req runRequest) []string {
 	return []string{
 		"GEARS_RUN_ID=" + req.RunID,
 		"GEARS_PACK=" + req.PackID,
 		"GEARS_CASE_IDS=" + strings.Join(req.CaseIDs, ","),
 		"GEARS_MEMOROME=" + req.PresenceSlug,
-		"GEARS_PLATFORM_URL=" + strings.TrimRight(s.cfg.Platform.PublicURL, "/"),
-		"GEARS_PLATFORM_JOB_TOKEN=" + s.cfg.Platform.JobToken,
-		"KODAMA_API_URL=" + s.cfg.Platform.APIBaseURL,
-		"KODAMA_EVAL_TOKEN=" + s.cfg.Auth.EvalToken,
 	}
+}
+
+func (s *Server) jobEnv(req runRequest) []string {
+	return append(s.runOverrides(req),
+		"GEARS_PLATFORM_URL="+strings.TrimRight(s.cfg.Platform.PublicURL, "/"),
+		"GEARS_PLATFORM_JOB_TOKEN="+s.cfg.Platform.JobToken,
+		"KODAMA_API_URL="+s.cfg.Platform.APIBaseURL,
+		"KODAMA_EVAL_TOKEN="+s.cfg.Auth.EvalToken,
+	)
+}
+
+func (s *Server) runnerEnv(req runRequest) []string {
+	if s.runner.Name() == "exec" {
+		return s.jobEnv(req)
+	}
+	return s.runOverrides(req)
 }
 
 // evalRunner starts a gears run somewhere and returns an execution handle.
@@ -58,6 +67,8 @@ func newEvalRunner(cfg *config.Config) evalRunner {
 	switch cfg.Platform.EvalRunner {
 	case "exec":
 		return &execRunner{command: cfg.Platform.EvalExecCommand}
+	case "http":
+		return &httpRunner{url: cfg.Platform.EvalJobURL, token: cfg.Platform.JobToken}
 	case "cloudrun":
 		return &cloudRunJobRunner{
 			project: cfg.Platform.EvalJobProject,
@@ -99,6 +110,63 @@ func (r *execRunner) Start(ctx context.Context, env []string) (string, error) {
 		}
 	}()
 	return fmt.Sprintf("pid:%d", cmd.Process.Pid), nil
+}
+
+// httpRunner POSTs per-run overrides to a gears job-server (local Compose).
+type httpRunner struct {
+	url, token string
+	client     *http.Client
+}
+
+func (r *httpRunner) Name() string { return "http" }
+
+func (r *httpRunner) Start(ctx context.Context, env []string) (string, error) {
+	if r.url == "" {
+		return "", errors.New("platform.eval_job_url is empty")
+	}
+	envMap := map[string]string{}
+	for _, e := range env {
+		k, v, ok := strings.Cut(e, "=")
+		if !ok {
+			continue
+		}
+		envMap[k] = v
+	}
+	body, err := json.Marshal(map[string]any{"env": envMap})
+	if err != nil {
+		return "", err
+	}
+	client := r.client
+	if client == nil {
+		client = &http.Client{Timeout: 15 * time.Second}
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, r.url, bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if r.token != "" {
+		req.Header.Set("Authorization", "Bearer "+r.token)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("eval job-server: %w", err)
+	}
+	defer resp.Body.Close()
+	payload, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode/100 != 2 {
+		return "", fmt.Errorf("eval job-server: status %d: %s", resp.StatusCode, string(payload))
+	}
+	var out struct {
+		Execution string `json:"execution"`
+	}
+	if err := json.Unmarshal(payload, &out); err != nil {
+		return "", fmt.Errorf("eval job-server: decode: %w", err)
+	}
+	if out.Execution == "" {
+		return "", errors.New("eval job-server: empty execution")
+	}
+	return out.Execution, nil
 }
 
 // cloudRunJobRunner triggers a Cloud Run Job execution with env overrides via
@@ -214,7 +282,7 @@ func (s *Server) registerEvalRoutes(mux *http.ServeMux) {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		execution, err := s.runner.Start(r.Context(), s.jobEnv(runRequest{
+		execution, err := s.runner.Start(r.Context(), s.runnerEnv(runRequest{
 			RunID: run.ID, PackID: req.PackID, CaseIDs: req.CaseIDs, PresenceSlug: p.Slug,
 		}))
 		if err != nil {

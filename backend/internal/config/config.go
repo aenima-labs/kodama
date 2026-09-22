@@ -98,11 +98,14 @@ type PlatformConfig struct {
 	// JobToken authenticates the gears job posting run results back.
 	JobToken string `mapstructure:"job_token"`
 	// EvalRunner selects how runs execute: "none" (record only), "exec"
-	// (EvalExecCommand on this host), or "cloudrun" (Cloud Run Job).
+	// (EvalExecCommand on this host), "http" (POST EvalJobURL), or
+	// "cloudrun" (Cloud Run Job).
 	EvalRunner string `mapstructure:"eval_runner"`
 	// EvalExecCommand is the shell command for eval_runner=exec; it receives
 	// the GEARS_* / KODAMA_* env vars documented in internal/app/platform/evals.go.
 	EvalExecCommand string `mapstructure:"eval_exec_command"`
+	// EvalJobURL is the POST target for eval_runner=http (gears job-server /run).
+	EvalJobURL string `mapstructure:"eval_job_url"`
 	// Cloud Run Job coordinates for eval_runner=cloudrun.
 	EvalJobProject string `mapstructure:"eval_job_project"`
 	EvalJobRegion  string `mapstructure:"eval_job_region"`
@@ -157,7 +160,7 @@ type DiscoveryConfig struct {
 //
 //	STT:   "local" (whisper sidecar), "openai" (Whisper API)
 //	TTS:   "local" (piper sidecar), "elevenlabs", "openai"
-//	LLM:   "local" (ollama), "openai", "anthropic", "gemini"
+//	LLM:   "ollama-local" (ollama), "openai", "anthropic", "gemini"
 //	Embed: "local" (ollama nomic-embed-text), "openai" (text-embedding-3-small)
 type ModelsConfig struct {
 	// STTProvider selects the speech-to-text backend. Default: "local".
@@ -169,13 +172,13 @@ type ModelsConfig struct {
 	// default) means no fallback — primary failures stay loud. "openai"
 	// is the only supported value today.
 	TTSFallbackProvider string `mapstructure:"tts_fallback_provider"`
-	// LLMProvider selects the language model backend. Default: "local".
+	// LLMProvider selects the language model backend. Default: "ollama-local".
 	LLMProvider string `mapstructure:"llm_provider"`
 	// EmbedProvider selects the embedding backend. Default: "local" (Ollama).
 	EmbedProvider string `mapstructure:"embed_provider"`
 
-	// OpenAIBaseURL allows pointing at a custom OpenAI-compatible endpoint
-	// (e.g. Azure OpenAI, an OpenAI-compatible local proxy). Default: https://api.openai.com.
+	// OpenAIBaseURL is the OpenAI API root, including /v1 (Responses API).
+	// Empty means https://api.openai.com/v1. A host without /v1 gets that suffix.
 	OpenAIBaseURL string `mapstructure:"openai_base_url"`
 	// OpenAIAPIKey is the API key for OpenAI (or compatible) endpoints.
 	OpenAIAPIKey string `mapstructure:"openai_api_key"`
@@ -198,8 +201,8 @@ type ModelsConfig struct {
 	// ElevenLabsModelID is the ElevenLabs model. Default: "eleven_turbo_v2_5".
 	ElevenLabsModelID string `mapstructure:"elevenlabs_model_id"`
 
-	// GeminiBaseURL allows pointing at a custom Gemini OpenAI-compat
-	// endpoint. Default: https://generativelanguage.googleapis.com/v1beta/openai
+	// GeminiBaseURL overrides the native Gemini API root (genai
+	// HTTPOptions.BaseURL). Empty uses the genai client's default.
 	GeminiBaseURL string `mapstructure:"gemini_base_url"`
 	// GeminiAPIKey is the key for Google Gemini (Generative Language API).
 	GeminiAPIKey string `mapstructure:"gemini_api_key"`

@@ -286,7 +286,7 @@ func TestPersistTurn_JSONHasNoPromptBodies(t *testing.T) {
 				TraceID: "4bfa9c1e7d2a40b0a11e8c3d5f6a7b8c",
 				SpanID:  "a3",
 				Payload: map[string]any{
-					"provider": "local",
+					"provider": "ollama-local",
 					"model":    "gemma3:4b",
 					"prompts":  []map[string]string{{"name": "friend", "version": "9f3a", "part": "system"}},
 					"tools":    []string{"memorome_search", "cite"},

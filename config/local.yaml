@@ -37,3 +37,7 @@ http:
 
 ollama:
   timeout_ms: 120000
+
+platform:
+  eval_runner: http
+  eval_job_url: http://host.docker.internal:8091/run

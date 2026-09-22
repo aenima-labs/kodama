@@ -50,7 +50,7 @@ type VADSettings struct {
 //
 // ThinkingMode/ThinkingEffort/ThinkingBudget only apply to providers that
 // support a "thinking"/reasoning-effort control (currently Anthropic — see
-// internal/model/anthropic.ThinkingMode). Anthropic's two thinking modes are
+// internal/model/adapt.ThinkingMode). Anthropic's two thinking modes are
 // mutually exclusive and the correct one is a property of the selected
 // model (see options.go's ModelChoice.ThinkingMode catalog metadata); the
 // UI should only render the knob matching the selected model's capability.
@@ -66,7 +66,7 @@ type LLMSettings struct {
 
 	// ThinkingMode selects the reasoning-effort configuration shape: ""
 	// (off/unset — provider default), "adaptive", or "extended". See
-	// internal/model/anthropic.ThinkingMode for exactly what each sends.
+	// internal/model/adapt.ThinkingMode for exactly what each sends.
 	ThinkingMode string `json:"thinking_mode,omitempty"`
 	// ThinkingEffort is used when ThinkingMode == "adaptive": one of "low",
 	// "medium", "high", "xhigh", "max".
@@ -328,8 +328,9 @@ func mergeTTS(cfg *config.Config, o TTSSettings) *config.Config {
 // provider/model selection is written into cfg (Ollama.Model,
 // Models.OpenAIModel, Models.AnthropicModel, Models.GeminiModel); the numeric reasoning knobs
 // (MaxTokens/TopP/ThinkingMode/...) are not part of deployment config and
-// are read directly from o by BuildLLM, mirroring how Temperature already
-// bypasses cfg entirely (see BuildLLM's SetTemperature calls). See BuildLLM.
+// are read directly from o by BuildLLM. Temperature is not stored on the
+// client: BuildLLM's decorator writes it onto req.Config when the request
+// has none. See BuildLLM.
 func mergeLLM(cfg *config.Config, o LLMSettings) *config.Config {
 	merged := *cfg
 	if o.Provider != "" {

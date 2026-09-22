@@ -456,7 +456,7 @@ func RunnerForMemorizer(
 		providerName = cfg.Models.LLMProvider
 	}
 	if providerName == "" {
-		providerName = "local"
+		providerName = "ollama-local"
 	}
 	llm = InstrumentLLM(llm, providerName, overrides.Temperature)
 
@@ -489,7 +489,7 @@ func (h *SessionHandler) instrumentLLM(llm adkmodel.LLM, o provider.LLMSettings)
 		providerName = h.cfg.Models.LLMProvider
 	}
 	if providerName == "" {
-		providerName = "local"
+		providerName = "ollama-local"
 	}
 	return InstrumentLLM(llm, providerName, o.Temperature)
 }

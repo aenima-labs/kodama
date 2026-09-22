@@ -63,7 +63,7 @@ func TestProfileSettings_UnmarshalJSON_LegacyFlatShape(t *testing.T) {
 
 func TestProfileSettings_Overlay(t *testing.T) {
 	base := ProfileSettings{
-		Realtime:  LLMSettings{Provider: "local", Model: "gemma4:e4b", Temperature: 0.8},
+		Realtime:  LLMSettings{Provider: "ollama-local", Model: "gemma4:e4b", Temperature: 0.8},
 		Memorizer: LLMSettings{Provider: "anthropic", Model: "claude-opus-5"},
 	}
 	override := ProfileSettings{
@@ -72,8 +72,8 @@ func TestProfileSettings_Overlay(t *testing.T) {
 
 	got := base.Overlay(override)
 
-	if got.Realtime.Provider != "local" {
-		t.Fatalf("Realtime.Provider = %q, want unchanged local", got.Realtime.Provider)
+	if got.Realtime.Provider != "ollama-local" {
+		t.Fatalf("Realtime.Provider = %q, want unchanged ollama-local", got.Realtime.Provider)
 	}
 	if got.Realtime.Model != "gemma4:12b" {
 		t.Fatalf("Realtime.Model = %q, want overridden gemma4:12b", got.Realtime.Model)

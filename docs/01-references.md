@@ -14,7 +14,7 @@ The peer-reviewed literature (Engramme / Kreiman-lab memory neuroscience, AI age
 
 - **Link:** <https://github.com/google/adk-go>
 - **What it is:** An open-source, code-first Go toolkit for building AI agents. Ships `agent`, `model`, `tool`, `session`, `memory`, `runner` packages. Optimised for Gemini but model-agnostic. Apache-2.0.
-- **What we adopt:** Direct module dependency `google.golang.org/adk/v2` (currently v2.2.0). We use `agent`, `model` (with Ollama-compatible OpenAI and Anthropic adapters), `tool` (for memorome/onboarding/`cite`/`abstain`), `runner`, and `session`.
+- **What we adopt:** Direct module dependency `google.golang.org/adk/v2` (currently v2.4.0). We use `agent`, `model` (with Ollama-compatible OpenAI and Anthropic adapters), `tool` (for memorome/onboarding/`cite`/`abstain`), `runner`, and `session`.
 - **What we add on top:** Kodama-specific harness layers in `backend/internal/harness/`:
   - `provenance/` — streaming validator that rejects uncited tokens (listener/friend role)
   - `context/` (`promptctx`) — budgeted, slotted merge of contributions into a YAML working-memory document, injected per turn (not stored in session history)
