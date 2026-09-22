@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"io"
-	"strconv"
 	"sync/atomic"
 
 	lksdk "github.com/livekit/server-sdk-go/v2"
@@ -27,15 +26,6 @@ func opusCodecCapability() webrtc.RTPCodecCapability {
 		Channels:    2,
 		SDPFmtpLine: "minptime=10;useinbandfec=1",
 	}
-}
-
-// ttsMagic returns the leading bytes of a TTS body as a printable tag, so a
-// provider that hands back MP3/WAV/JSON instead of Ogg is obvious in the log.
-func ttsMagic(b []byte) string {
-	if len(b) > 4 {
-		b = b[:4]
-	}
-	return strconv.QuoteToASCII(string(b))
 }
 
 // oggSampleProvider feeds OGG-Opus packets from a synthesised reply into a

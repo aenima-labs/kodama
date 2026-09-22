@@ -1,5 +1,6 @@
 import 'package:aenima_brand/aenima_brand.dart';
 import 'package:flutter/material.dart';
+import 'package:kodama_core/ui.dart';
 
 import '../service/model_settings_service.dart';
 import '../ui/kodama_onboarding_scaffold.dart';
@@ -112,7 +113,7 @@ class _ModelSettingsScreenState extends State<ModelSettingsScreen> {
         ),
       ],
       body: _loading
-          ? const ALoadingView(label: 'Loading model settings…')
+          ? const KodamaLoadingView()
           : _error != null
           ? _ErrorView(message: _error!, onRetry: _load)
           : _buildForm(context),

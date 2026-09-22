@@ -16,8 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.0.0+1
-
+version: 1.0.0+2
 environment:
   sdk: ^3.9.2
 
@@ -65,8 +64,8 @@ dev_dependencies:
   flutter_launcher_icons: ^0.14.3
 
 # flutter_launcher_icons config — generates Android/iOS launcher icons from
-# the gold bonsai on forest-deep washi. The donor icon is the parchment
-# tree on ochre gold.
+# the gold bonsai on a flat forest-deep ground. The donor icon is the
+# parchment tree on flat ochre gold.
 flutter_launcher_icons:
   android: true
   ios: true

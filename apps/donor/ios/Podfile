@@ -40,6 +40,18 @@ post_install do |installer|
     flutter_additional_ios_build_settings(target)
     target.build_configurations.each do |config|
       config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'
+      # Obsolete since the Swift runtime shipped in the OS. Leaving it set
+      # makes Xcode 27 offer "Remove Embed Swift Standard Libraries" on every open.
+      config.build_settings.delete('ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES')
     end
+  end
+
+  # use_frameworks! writes ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES into the
+  # Runner xcconfigs after the target loop above. Strip it or the next pod
+  # install brings the Xcode recommendation back.
+  Dir.glob(File.join(__dir__, 'Pods', 'Target Support Files', 'Pods-*', '*.xcconfig')).each do |path|
+    contents = File.read(path)
+    stripped = contents.gsub(/^ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = .*\n/, '')
+    File.write(path, stripped) if stripped != contents
   end
 end

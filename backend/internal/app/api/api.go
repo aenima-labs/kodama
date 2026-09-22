@@ -75,6 +75,7 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 
 	sessionRepo := data.NewSessionRepo(db)
 	registerSessionRoutes(mux, cfg, db, sessionRepo, presenceRepo, nc)
+	registerTranscriptRoutes(mux, cfg, presenceRepo, data.NewConversationRepo(db))
 
 	// /health and /ready are for external checks (CI smoke tests, the
 	// mobile app's reachability check, `inv deploy.check`). /healthz and

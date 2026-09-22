@@ -1,5 +1,6 @@
 import 'package:aenima_brand/aenima_brand.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:kodama_core/ui.dart';
 
@@ -16,7 +17,8 @@ import '../donor_screen.dart' show DonorNotifier, donorProvider;
 /// end — so a donor can always see what they've already told Kodama in
 /// this sitting, and reopening a completed session shows the whole thing
 /// back to them, editable. Answers upsert immediately so leaving the route
-/// is a pause, not a loss.
+/// is a pause, not a loss. Scoring an item eases that card into a compact
+/// row and reveals the next question, so the transcript doesn't pop.
 ///
 /// Also keeps the live voice agent (which stays connected underneath this
 /// screen) informed of which item is on screen via
@@ -57,9 +59,14 @@ class _QuestionnaireFormScreenState
   bool _loading = true;
   bool _submitting = false;
   String? _error;
+
+  /// Item id of a question that should grow into view. Cleared once the
+  /// reveal finishes so a later rebuild (scrolling it off and back) doesn't
+  /// play the entrance again.
+  String? _enteringId;
   final _text = TextEditingController();
   final _editText = TextEditingController();
-  final _scrollController = ScrollController();
+  final _scroll = ScrollController();
 
   // Captured in initState, not via `late final x = ref.read(...)`.
   // Dart lazy-inits those on first access, so a swipe-away before the
@@ -89,7 +96,7 @@ class _QuestionnaireFormScreenState
     _voiceNotifier.clearQuestionnaireFocus();
     _text.dispose();
     _editText.dispose();
-    _scrollController.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -147,13 +154,25 @@ class _QuestionnaireFormScreenState
       }
       final refreshed = await widget.service.fetchForm(ref: form.ref);
       if (!mounted) return;
+      final next = refreshed.firstUnansweredIndex;
+      final previousId = _index < form.sequence.length
+          ? form.sequence[_index].item.id
+          : null;
+      final nextId = next < refreshed.sequence.length
+          ? refreshed.sequence[next].item.id
+          : null;
+      final motion = !MediaQuery.disableAnimationsOf(context);
+      final revealing = motion && nextId != null && nextId != previousId;
       setState(() {
         _form = refreshed;
-        _index = refreshed.firstUnansweredIndex;
+        _index = next;
         _submitting = false;
         _text.clear();
+        _enteringId = revealing ? nextId : null;
       });
-      _scrollToEndSoon();
+      // Leave the scroll offset alone while the row settles. Nudging it
+      // shifts every line already on screen and the scores shimmer.
+      if (!revealing) _scrollToEndSoon();
       _publishFocus();
     } catch (e) {
       if (!mounted) return;
@@ -257,9 +276,14 @@ class _QuestionnaireFormScreenState
 
   void _scrollToEndSoon() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!_scrollController.hasClients) return;
-      _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
+      if (!mounted || !_scroll.hasClients) return;
+      _scroll.jumpTo(_scroll.position.maxScrollExtent);
     });
+  }
+
+  void _onRevealSettled() {
+    if (!mounted || _enteringId == null) return;
+    setState(() => _enteringId = null);
   }
 
   @override
@@ -275,7 +299,7 @@ class _QuestionnaireFormScreenState
   }
 
   Widget _body(BuildContext context) {
-    if (_loading) return const ALoadingView(label: 'Loading…');
+    if (_loading) return const KodamaLoadingView();
     if (_error != null) {
       return AEmptyState(
         icon: Icons.error_outline,
@@ -308,7 +332,7 @@ class _QuestionnaireFormScreenState
     final counterOffset = showCounter ? 1 : 0;
 
     return ListView.builder(
-      controller: _scrollController,
+      controller: _scroll,
       padding: const EdgeInsets.fromLTRB(
         ASpacing.lg,
         ASpacing.sm,
@@ -327,38 +351,56 @@ class _QuestionnaireFormScreenState
           );
         }
         i -= counterOffset;
+        final motion = !MediaQuery.disableAnimationsOf(context);
         if (i < pastCount) {
+          final id = seq[i].item.id;
           if (i == _editingIndex) {
-            return Padding(
-              padding: const EdgeInsets.symmetric(vertical: ASpacing.sm),
-              child: _CurrentQuestion(
-                key: ValueKey('edit-${seq[i].item.id}'),
-                step: seq[i],
-                isOpen: form!.isOpen,
-                submitting: _submitting,
-                textController: _editText,
-                onSubmitOpen: (v) => _submitEdit(i, v),
-                onSubmitScale: (v) => _submitEdit(i, '$v'),
-                onCancel: _cancelEdit,
+            return _AnswerReveal(
+              key: ValueKey(id),
+              motion: motion,
+              child: Padding(
+                key: ValueKey('edit-$id'),
+                padding: const EdgeInsets.symmetric(vertical: ASpacing.sm),
+                child: _CurrentQuestion(
+                  step: seq[i],
+                  isOpen: form!.isOpen,
+                  submitting: _submitting,
+                  textController: _editText,
+                  onSubmitOpen: (v) => _submitEdit(i, v),
+                  onSubmitScale: (v) => _submitEdit(i, '$v'),
+                  onCancel: _cancelEdit,
+                ),
               ),
             );
           }
-          return _AnsweredEntry(
-            step: seq[i],
-            onEdit: _submitting ? null : () => _startEdit(i),
+          return _AnswerReveal(
+            key: ValueKey(id),
+            motion: motion,
+            child: _AnsweredEntry(
+              key: ValueKey('answered-$id'),
+              step: seq[i],
+              onEdit: _submitting ? null : () => _startEdit(i),
+            ),
           );
         }
         if (hasCurrent) {
-          return Padding(
-            padding: const EdgeInsets.only(top: ASpacing.md),
-            child: _CurrentQuestion(
-              key: ValueKey(seq[_index].item.id),
-              step: seq[_index],
-              isOpen: form!.isOpen,
-              submitting: _submitting,
-              textController: _text,
-              onSubmitOpen: _submit,
-              onSubmitScale: (v) => _submit('$v'),
+          final id = seq[_index].item.id;
+          return _AnswerReveal(
+            key: ValueKey(id),
+            motion: motion,
+            enter: motion && id == _enteringId,
+            onSettled: id == _enteringId ? _onRevealSettled : null,
+            child: Padding(
+              key: ValueKey('current-$id'),
+              padding: const EdgeInsets.only(top: ASpacing.md),
+              child: _CurrentQuestion(
+                step: seq[_index],
+                isOpen: form!.isOpen,
+                submitting: _submitting,
+                textController: _text,
+                onSubmitOpen: _submit,
+                onSubmitScale: (v) => _submit('$v'),
+              ),
             ),
           );
         }
@@ -371,8 +413,275 @@ class _QuestionnaireFormScreenState
   }
 }
 
+/// How long a scored card takes to fold into its row, and the next question
+/// takes to unfold. Short enough that the next slider is usable quickly.
+const _kReveal = Duration(milliseconds: 420);
+
+/// Share of [_kReveal] spent fading. The height stays put until this point
+/// so the card dissolves before the gap under the new row closes.
+const _kFadePortion = 0.45;
+
+double _revealHeight(double linear) {
+  if (linear <= _kFadePortion) return 0;
+  final u = (linear - _kFadePortion) / (1 - _kFadePortion);
+  return Curves.easeInOutCubic.transform(u.clamp(0.0, 1.0));
+}
+
+/// Keeps one transcript slot stable across the card → row swap.
+///
+/// The list index of a just-scored item doesn't change: it was the question
+/// card and is now the compact row. Matching that slot by item id lets this
+/// state survive, so the card and the row crossfade in one box whose height
+/// eases from one to the other. A question that wasn't on screen before
+/// grows in from nothing ([enter]).
+class _AnswerReveal extends StatefulWidget {
+  const _AnswerReveal({
+    super.key,
+    required this.child,
+    this.motion = true,
+    this.enter = false,
+    this.onSettled,
+  });
+
+  final Widget child;
+
+  /// False when the platform asks for reduced motion. Passed in from a
+  /// build method — this state must not look up [MediaQuery] itself
+  /// before it has dependencies.
+  final bool motion;
+
+  /// Grow [child] in the first time this slot is mounted.
+  final bool enter;
+
+  /// Called when an [enter] animation finishes.
+  final VoidCallback? onSettled;
+
+  @override
+  State<_AnswerReveal> createState() => _AnswerRevealState();
+}
+
+class _AnswerRevealState extends State<_AnswerReveal>
+    with TickerProviderStateMixin {
+  late final AnimationController _enter;
+  late final AnimationController _swap;
+  late Widget _current;
+  Widget? _outgoing;
+
+  @override
+  void initState() {
+    super.initState();
+    _current = widget.child;
+    _enter = AnimationController(
+      vsync: this,
+      duration: _kReveal,
+      value: widget.enter ? 0 : 1,
+    );
+    _swap = AnimationController(vsync: this, duration: _kReveal, value: 1);
+    if (widget.enter) _enter.forward();
+    _enter.addStatusListener(_onEnterStatus);
+    _swap.addStatusListener(_onSwapStatus);
+  }
+
+  void _onEnterStatus(AnimationStatus status) {
+    if (status != AnimationStatus.completed || !widget.enter || !mounted) {
+      return;
+    }
+    widget.onSettled?.call();
+  }
+
+  void _onSwapStatus(AnimationStatus status) {
+    if (status != AnimationStatus.completed || _outgoing == null || !mounted) {
+      return;
+    }
+    setState(() => _outgoing = null);
+  }
+
+  bool _same(Widget a, Widget b) =>
+      a.runtimeType == b.runtimeType && a.key == b.key;
+
+  @override
+  void didUpdateWidget(covariant _AnswerReveal oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_same(oldWidget.child, widget.child)) {
+      _current = widget.child;
+      return;
+    }
+    _current = widget.child;
+    if (!widget.motion) {
+      _outgoing = null;
+      return;
+    }
+    // The outgoing card stays the first child, so its slider state (the
+    // score the donor just set) survives the fade.
+    _outgoing = oldWidget.child;
+    _enter.value = 1;
+    _swap.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _enter.removeStatusListener(_onEnterStatus);
+    _swap.removeStatusListener(_onSwapStatus);
+    _enter.dispose();
+    _swap.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.motion) return widget.child;
+
+    return AnimatedBuilder(
+      animation: Listenable.merge([_enter, _swap]),
+      builder: (context, _) {
+        final outgoing = _outgoing;
+        final swapping = outgoing != null;
+        final linear = (swapping ? _swap.value : _enter.value).clamp(0.0, 1.0);
+        // Fade the card out while its box is still full, then ease the empty
+        // space closed. Clipping the slider as the box shrinks is the hitch.
+        final fade = (linear / _kFadePortion).clamp(0.0, 1.0);
+        final heightT = _revealHeight(linear);
+
+        return _LerpHeight(
+          t: heightT,
+          children: [
+            _layer(
+              opacity: swapping ? 1 - fade : (widget.enter ? fade : 1),
+              ignore: swapping,
+              semantic: !swapping,
+              child: outgoing ?? _current,
+            ),
+            if (swapping)
+              _layer(
+                opacity: fade,
+                ignore: fade < 0.5,
+                semantic: true,
+                child: _current,
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _layer({
+    required double opacity,
+    required Widget child,
+    bool ignore = false,
+    bool semantic = true,
+  }) {
+    final t = opacity.clamp(0.0, 1.0);
+    // A full-opacity layer repaints the glyphs every frame and the numbers
+    // shimmer. Settled text paints directly.
+    Widget layer = t >= 1 ? child : Opacity(opacity: t, child: child);
+    if (!semantic || t < 0.5) layer = ExcludeSemantics(child: layer);
+    return IgnorePointer(ignoring: ignore || t < 0.5, child: layer);
+  }
+}
+
+/// Lays its children on top of each other and eases its height from the
+/// first child's height to the last child's. One child grows with [t].
+class _LerpHeight extends MultiChildRenderObjectWidget {
+  const _LerpHeight({required this.t, required super.children});
+
+  /// 0 shows the first child. 1 shows the last child.
+  final double t;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) {
+    return _RenderLerpHeight(t);
+  }
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderLerpHeight renderObject,
+  ) {
+    renderObject.t = t;
+  }
+}
+
+class _LerpHeightParentData extends ContainerBoxParentData<RenderBox> {}
+
+class _RenderLerpHeight extends RenderBox
+    with
+        ContainerRenderObjectMixin<RenderBox, _LerpHeightParentData>,
+        RenderBoxContainerDefaultsMixin<RenderBox, _LerpHeightParentData> {
+  _RenderLerpHeight(this._t);
+
+  double _t;
+
+  double get t => _t;
+
+  set t(double value) {
+    final next = value.clamp(0.0, 1.0);
+    if (_t == next) return;
+    _t = next;
+    markNeedsLayout();
+  }
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _LerpHeightParentData) {
+      child.parentData = _LerpHeightParentData();
+    }
+  }
+
+  @override
+  void performLayout() {
+    final childConstraints = constraints.copyWith(
+      minHeight: 0,
+      maxHeight: double.infinity,
+    );
+    var index = 0;
+    double firstHeight = 0;
+    double lastHeight = 0;
+    var child = firstChild;
+    while (child != null) {
+      child.layout(childConstraints, parentUsesSize: true);
+      final data = child.parentData! as _LerpHeightParentData;
+      data.offset = Offset.zero;
+      if (index == 0) firstHeight = child.size.height;
+      lastHeight = child.size.height;
+      index += 1;
+      child = data.nextSibling;
+    }
+    final height = index <= 1
+        ? firstHeight * _t
+        : firstHeight + (lastHeight - firstHeight) * _t;
+    size = constraints.constrain(Size(constraints.maxWidth, height));
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    if (size.isEmpty) return;
+    final child = firstChild;
+    final next = child == null
+        ? null
+        : (child.parentData! as _LerpHeightParentData).nextSibling;
+    final clips =
+        child != null &&
+        (child.size.height > size.height + 0.5 || next != null);
+    if (!clips) {
+      defaultPaint(context, offset);
+      return;
+    }
+    context.pushClipRect(
+      needsCompositing,
+      offset,
+      Offset.zero & size,
+      defaultPaint,
+    );
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
+    return defaultHitTestChildren(result, position: position);
+  }
+}
+
 class _AnsweredEntry extends StatelessWidget {
-  const _AnsweredEntry({required this.step, this.onEdit});
+  const _AnsweredEntry({super.key, required this.step, this.onEdit});
 
   final ({FormItem item, FormScale? scale, String instruction}) step;
   final VoidCallback? onEdit;
@@ -382,7 +691,7 @@ class _AnsweredEntry extends StatelessWidget {
     final colors = context.aColors;
     final scale = step.scale;
     final response = step.item.response;
-    final answerLabel = scale != null ? '$response / ${scale.max}' : response;
+    final textTheme = Theme.of(context).textTheme;
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: ASpacing.xs),
@@ -392,7 +701,7 @@ class _AnsweredEntry extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: ASpacing.xs),
           child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Expanded(
                 child: Text(
@@ -401,27 +710,35 @@ class _AnsweredEntry extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: ASpacing.md),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: ASpacing.md,
-                  vertical: ASpacing.xs,
-                ),
-                decoration: BoxDecoration(
-                  border: Border.all(color: colors.separator),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  answerLabel,
-                  style: TextStyle(
-                    color: colors.success,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-              if (onEdit != null) ...[
-                const SizedBox(width: ASpacing.xs),
-                Icon(Icons.edit_outlined, size: 16, color: colors.textTertiary),
-              ],
+              scale == null
+                  ? Flexible(
+                      child: Text(
+                        response,
+                        textAlign: TextAlign.end,
+                        style: TextStyle(color: colors.textSecondary),
+                      ),
+                    )
+                  : Text.rich(
+                      TextSpan(
+                        text: response,
+                        style: textTheme.headlineSmall?.copyWith(
+                          color: colors.success,
+                          fontWeight: FontWeight.w600,
+                          height: 1,
+                        ),
+                        children: [
+                          TextSpan(
+                            text: ' / ${scale.max}',
+                            style: textTheme.titleMedium?.copyWith(
+                              color: colors.textTertiary,
+                              fontWeight: FontWeight.w500,
+                              height: 1,
+                            ),
+                          ),
+                        ],
+                      ),
+                      textAlign: TextAlign.end,
+                    ),
             ],
           ),
         ),
@@ -432,7 +749,6 @@ class _AnsweredEntry extends StatelessWidget {
 
 class _CurrentQuestion extends StatelessWidget {
   const _CurrentQuestion({
-    super.key,
     required this.step,
     required this.isOpen,
     required this.submitting,

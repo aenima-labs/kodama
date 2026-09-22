@@ -7,6 +7,7 @@ export 'src/ui/listen_button.dart';
 export 'src/ui/listen_button_position.dart';
 export 'src/ui/lock_screen.dart';
 export 'src/ui/mark/bonsai_mark.dart';
+export 'src/ui/mark/kodama_loading_view.dart';
 export 'src/ui/mark/stardust_sphere_painter.dart';
 export 'src/ui/nfc_wake_binder.dart';
 export 'src/ui/motion.dart';

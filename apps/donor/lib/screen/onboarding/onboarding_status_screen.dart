@@ -165,7 +165,7 @@ class _OnboardingStatusScreenState
 
   Widget _buildBody(BuildContext context, AenimaColors colors) {
     if (_loading && _status == null) {
-      return const ALoadingView(label: 'Loading…');
+      return const KodamaLoadingView();
     }
     if (_error != null && _status == null) {
       return AEmptyState(

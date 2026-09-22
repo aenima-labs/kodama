@@ -199,6 +199,111 @@ void main() {
       });
     });
 
+    testWidgets('scoring eases the card into the answered list', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(800, 1600));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      var gets = 0;
+      final client = MockClient((request) async {
+        if (request.method == 'GET' &&
+            request.url.path.endsWith('/onboarding/form')) {
+          gets++;
+          final items = gets == 1
+              ? [
+                  {'id': '1', 'text': 'I enjoy being around other people.'},
+                  {'id': '2', 'text': 'I prefer quiet evenings.'},
+                ]
+              : [
+                  {
+                    'id': '1',
+                    'text': 'I enjoy being around other people.',
+                    'response': '3',
+                  },
+                  {'id': '2', 'text': 'I prefer quiet evenings.'},
+                ];
+          return http.Response(
+            jsonEncode({
+              'bank': 'instrument',
+              'ref': 'hexaco-pi-r',
+              'name': 'Session 1',
+              'items': items,
+              'scale': {
+                'min': 1,
+                'max': 5,
+                'labels': ['strongly disagree', 'strongly agree'],
+              },
+              'answered': gets == 1 ? 0 : 1,
+              'total': 2,
+            }),
+            200,
+          );
+        }
+        if (request.method == 'POST' &&
+            request.url.path.endsWith('/onboarding/answer')) {
+          return http.Response(
+            jsonEncode({'recorded': true, 'complete': false}),
+            200,
+          );
+        }
+        return http.Response(
+          'unexpected ${request.method} ${request.url}',
+          404,
+        );
+      });
+
+      await tester.pumpWidget(
+        _wrap(QuestionnaireFormScreen(service: _service(client))),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.text('I prefer quiet evenings.'), findsNothing);
+      final cardHeight = tester.getSize(find.byKey(const ValueKey('1'))).height;
+
+      await tester.tap(find.byType(Slider));
+      // Flush the save, then sample the fold. The scored slot should only
+      // shrink (the row crossfades inside it), and the tail of the list
+      // should stay put instead of jumping ahead of the new height.
+      await tester.pump();
+      var previousHeight = cardHeight;
+      double? midHeight;
+      double? enteringHeight;
+      for (var step = 0; step < 6; step++) {
+        await tester.pump(const Duration(milliseconds: 70));
+        final height = tester.getSize(find.byKey(const ValueKey('1'))).height;
+        expect(height, lessThanOrEqualTo(previousHeight + 0.5));
+        previousHeight = height;
+        if (step == 4) {
+          midHeight = height;
+          enteringHeight = tester
+              .getSize(find.byKey(const ValueKey('2')))
+              .height;
+        }
+        final position = tester
+            .state<ScrollableState>(find.byType(Scrollable))
+            .position;
+        expect(
+          position.pixels,
+          lessThanOrEqualTo(position.maxScrollExtent + 0.5),
+        );
+      }
+
+      await tester.pumpAndSettle();
+
+      final rowHeight = tester.getSize(find.byKey(const ValueKey('1'))).height;
+      final fullHeight = tester.getSize(find.byKey(const ValueKey('2'))).height;
+      expect(rowHeight, lessThan(cardHeight - 1));
+      expect(midHeight!, lessThan(cardHeight - 1));
+      expect(midHeight, greaterThan(rowHeight + 1));
+      expect(enteringHeight!, greaterThan(0));
+      expect(enteringHeight, lessThan(fullHeight - 1));
+      expect(find.text('3 / 5'), findsOneWidget);
+      expect(find.text('I prefer quiet evenings.'), findsOneWidget);
+      expect(find.text('1 / 2'), findsOneWidget);
+    });
+
     testWidgets('unmounting before load completes does not throw', (
       tester,
     ) async {

@@ -23,10 +23,16 @@ abstract final class MarkGeometry {
   /// bare, so leaves should not spawn there.
   static const canopyBottom = 600 / 1024;
 
-  /// Centre and radius of the invisible sphere the stardust lives in:
-  /// centred on the canopy, sitting a little outside the foliage.
-  static const sphereCenter = Offset(0.5, 0.40);
+  /// Centre and radius of the invisible sphere the stardust lives in.
+  /// The centre is the ink box of the whole tree, so the silhouette splits
+  /// the near and far halves of an orbit. The radius sits outside the foliage.
+  static const sphereCenter = Offset(0.50, 0.536);
   static const sphereRadius = 0.58;
+
+  /// Lowest mote height in sphere-radius units, +Y up. Matches
+  /// [sphereCenter] at y 0.536 against [inkBottom]: at this line the mote
+  /// sits on the bottom of the pot.
+  static const dustFloor = (0.536 - inkBottom) / sphereRadius;
 
   /// Lock and session draw the tree at this size so unlock does not
   /// resize the object you are sitting with.

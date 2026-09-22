@@ -67,4 +67,85 @@ class ApiService {
       jsonDecode(resp.body) as Map<String, dynamic>,
     );
   }
+
+  /// One page of a presence's donation-mode transcript, oldest turn first.
+  ///
+  /// [before] is the `next_before` cursor from the previous page. The server
+  /// omits it on the last page.
+  static Future<TranscriptHistoryPage> fetchTranscript({
+    required String baseUrl,
+    required String bearerToken,
+    required String presenceSlug,
+    int limit = 50,
+    String? before,
+  }) async {
+    final query = <String, String>{'limit': '$limit'};
+    if (before != null && before.isNotEmpty) {
+      query['before'] = before;
+    }
+    final uri = Uri.parse(
+      '$baseUrl/v1/presences/${Uri.encodeComponent(presenceSlug)}/transcript',
+    ).replace(queryParameters: query);
+    final resp = await http.get(
+      uri,
+      headers: {'Authorization': 'Bearer $bearerToken'},
+    );
+    if (resp.statusCode != 200) {
+      throw Exception(
+        'Failed to load transcript: ${resp.statusCode} ${resp.body}',
+      );
+    }
+    return TranscriptHistoryPage.fromJson(
+      jsonDecode(resp.body) as Map<String, dynamic>,
+    );
+  }
+}
+
+/// One stored utterance from `GET /v1/presences/{slug}/transcript`.
+class TranscriptHistoryTurn {
+  final String id;
+  final String sessionId;
+  final String role;
+  final String text;
+  final DateTime createdAt;
+
+  const TranscriptHistoryTurn({
+    required this.id,
+    required this.sessionId,
+    required this.role,
+    required this.text,
+    required this.createdAt,
+  });
+
+  factory TranscriptHistoryTurn.fromJson(Map<String, dynamic> json) {
+    return TranscriptHistoryTurn(
+      id: json['id'] as String? ?? '',
+      sessionId: json['session_id'] as String? ?? '',
+      role: json['role'] as String? ?? '',
+      text: json['text'] as String? ?? '',
+      createdAt:
+          DateTime.tryParse(json['created_at'] as String? ?? '') ??
+          DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+    );
+  }
+}
+
+/// A page of [TranscriptHistoryTurn]s plus the cursor for the next older page.
+class TranscriptHistoryPage {
+  final List<TranscriptHistoryTurn> turns;
+  final String? nextBefore;
+
+  const TranscriptHistoryPage({required this.turns, this.nextBefore});
+
+  factory TranscriptHistoryPage.fromJson(Map<String, dynamic> json) {
+    final raw = json['turns'] as List<dynamic>? ?? const [];
+    final next = json['next_before'] as String?;
+    return TranscriptHistoryPage(
+      turns: [
+        for (final item in raw)
+          TranscriptHistoryTurn.fromJson(item as Map<String, dynamic>),
+      ],
+      nextBefore: next == null || next.isEmpty ? null : next,
+    );
+  }
 }

@@ -93,6 +93,8 @@ CREATE INDEX IF NOT EXISTS idx_conversations_session
     ON conversations (session_id, created_at ASC);
 CREATE INDEX IF NOT EXISTS idx_conversations_embed
     ON conversations (presence_id, listener_id) WHERE embedding IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_conversations_presence_mode
+    ON conversations (presence_id, mode, created_at DESC, id DESC);
 
 -- FTS5 virtual table (requires -tags sqlite_fts5 build tag).
 -- external-content so FTS row data is not duplicated.
