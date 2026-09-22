@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -192,6 +193,11 @@ type VoiceSession struct {
 	// from within Run's select loop, so — like onboardingSpokenNodeID — it
 	// needs no lock.
 	clientFocus kodamalivekit.ClientFocus
+	// focusKnown is set once any focus or clear packet has been applied.
+	// Until then an instrument-form frontier still holds silence, so Kodama
+	// does not answer in the gap before the form's focus packet arrives.
+	// After questionnaire.clear, the frontier alone does not hold silence.
+	focusKnown bool
 
 	// mediaNudged is true after one polite upload-helper synthetic turn for
 	// the current media.focus overlay. Reset when focus clears.
@@ -359,16 +365,21 @@ func (vs *VoiceSession) shouldIdleNudge(ctx context.Context) bool {
 
 // shouldHoldQuestionnaireSilence reports whether donor audio should be
 // ignored unless it is clearly addressed to Kodama. True while the
-// self-portrait form is on screen, and while an L1 instrument is the
-// frontier even if the focus packet has not arrived yet.
+// self-portrait form is focused, and — only until the first focus packet —
+// while an L1 instrument is the frontier, so the startup race before
+// questionnaire.focus arrives still stays quiet. Once a clear has been
+// seen, an instrument frontier by itself does not hold silence.
 func (vs *VoiceSession) shouldHoldQuestionnaireSilence(ctx context.Context) bool {
 	if vs == nil || vs.role != "donor" {
 		return false
 	}
-	if vs.clientFocus.Active && vs.clientFocus.Kind != kodamalivekit.FocusKindMedia {
+	if vs.clientFocus.Active && vs.clientFocus.Kind == kodamalivekit.FocusKindQuestionnaire {
 		return true
 	}
-	return vs.onboardingInstrumentForm(ctx)
+	if !vs.focusKnown && vs.onboardingInstrumentForm(ctx) {
+		return true
+	}
+	return false
 }
 
 // SetPaused freezes (true) or thaws (false) the Run loop: mute VAD, drop
@@ -548,6 +559,7 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 			if !ok {
 				continue
 			}
+			vs.focusKnown = true
 			vs.clientFocus = focus
 			slog.Info("client focus updated", "session", vs.sessionID,
 				"active", focus.Active, "kind", focus.Kind, "ref", focus.Ref, "item_id", focus.ItemID)
@@ -885,9 +897,16 @@ func (vs *VoiceSession) processTurn(ctx context.Context, utt audio.Utterance, pr
 	}
 	text = cleanText(text)
 	if text == "" {
+		slog.Info("transcription empty", "session", vs.sessionID, "stt_ms", sttMs)
+		vs.publishAgentNotice("Heard nothing — the transcription was empty.")
 		return nil
 	}
 	slog.Info("transcribed", "session", vs.sessionID, "text", text, "stt_ms", sttMs)
+	// Publish before the silence and end-of-turn gates. A held turn never
+	// reaches respondToTurn, which is otherwise the only place the user
+	// line is shown — so a quiet form or a dropped classifier used to look
+	// like speech that was never heard.
+	vs.publishTranscript("user", text)
 
 	// Discard any stale speech-start signal belonging to this same chunk's
 	// own start (see drainSpeechStart) before guarding any classifier calls
@@ -902,17 +921,27 @@ func (vs *VoiceSession) processTurn(ctx context.Context, utt audio.Utterance, pr
 	if vs.role == "donor" && vs.shouldHoldQuestionnaireSilence(ctx) {
 		vs.publishAgentState("deciding")
 		addrCtx, checkSuperseded := vs.withSpeechCancel(ctx)
-		wantsReply := vs.questionnaireSpeechWantsReply(addrCtx, text)
-		if checkSuperseded() || !wantsReply {
+		wantsReply, classErr := vs.questionnaireSpeechWantsReply(addrCtx, text)
+		if checkSuperseded() {
+			slog.Info("questionnaire check superseded by new speech — staying quiet",
+				"session", vs.sessionID)
+			return nil
+		}
+		if classErr != nil {
+			vs.publishAgentError(shortAgentError("Could not tell if this needs a reply", classErr))
+			return fmt.Errorf("questionnaire classifier: %w", classErr)
+		}
+		if !wantsReply {
 			slog.Info("questionnaire aside — staying silent",
 				"session", vs.sessionID, "text", text[:min(len(text), 60)])
+			vs.publishAgentNotice("Heard you, staying quiet — self-portrait form.")
 			vs.publishAgentState("heard_but_silent")
 			return nil
 		}
 	} else if vs.role != "donor" {
 		vs.publishAgentState("deciding")
 		addrCtx, checkSuperseded := vs.withSpeechCancel(ctx)
-		addressed := vs.isAddressed(addrCtx, text)
+		addressed, classErr := vs.isAddressed(addrCtx, text)
 		if checkSuperseded() {
 			// The user is already talking again — don't trust a
 			// cancelled/blank classification either way, just keep going
@@ -921,9 +950,13 @@ func (vs *VoiceSession) processTurn(ctx context.Context, utt audio.Utterance, pr
 			// explicit rather than relying on that coincidence).
 			slog.Debug("addressing check superseded by new speech — treating as addressed",
 				"session", vs.sessionID)
+		} else if classErr != nil {
+			vs.publishAgentError(shortAgentError("Could not tell if this was addressed to Kodama", classErr))
+			return fmt.Errorf("addressing classifier: %w", classErr)
 		} else if !addressed {
 			slog.Info("ambient speech detected — staying silent",
 				"session", vs.sessionID, "text", text[:min(len(text), 60)])
+			vs.publishAgentNotice("Heard you, staying quiet — not addressed to Kodama.")
 			vs.publishAgentState("heard_but_silent")
 			return nil
 		}
@@ -948,7 +981,7 @@ func (vs *VoiceSession) processTurn(ctx context.Context, utt audio.Utterance, pr
 	// A PTT/tap close is an explicit end of turn — skip the pause classifier.
 	if !utt.ExplicitEnd() && !waitedTooLong {
 		eotCtx, checkSuperseded := vs.withSpeechCancel(ctx)
-		complete := vs.isTurnComplete(eotCtx, turnText)
+		complete, classErr := vs.isTurnComplete(eotCtx, turnText)
 		if checkSuperseded() {
 			// Unlike isAddressed's default, isTurnComplete defaults to
 			// "complete" on a blank/cancelled reply — exactly the wrong bias
@@ -959,6 +992,10 @@ func (vs *VoiceSession) processTurn(ctx context.Context, utt audio.Utterance, pr
 			slog.Info("end-of-turn check superseded by new speech — turn stays open",
 				"session", vs.sessionID, "pending", turnText[:min(len(turnText), 80)])
 			return nil
+		}
+		if classErr != nil {
+			vs.publishAgentError(shortAgentError("Could not tell if the turn is finished", classErr))
+			return fmt.Errorf("end-of-turn classifier: %w", classErr)
 		}
 		if !complete {
 			slog.Info("turn incomplete — awaiting continuation",
@@ -982,6 +1019,7 @@ func (vs *VoiceSession) handleUserText(ctx context.Context, text, kind string) e
 		kind = "user"
 	}
 	prov := &provenance.State{}
+	vs.publishTranscript("user", text)
 	return vs.respondToTurn(ctx, prov, time.Now(), text, 0, kind, true)
 }
 
@@ -1025,7 +1063,12 @@ func (vs *VoiceSession) onHTTPTurn(msg *nats.Msg) {
 			_ = msg.Respond([]byte(`{"error":"user required"}`))
 			return
 		}
-		addressed := vs.isAddressed(ctx, text)
+		addressed, classErr := vs.isAddressed(ctx, text)
+		if classErr != nil {
+			vs.publishAgentError(shortAgentError("Could not tell if this was addressed to Kodama", classErr))
+			err = classErr
+			break
+		}
 		if !addressed {
 			if perr := vs.persistSilentTurn(ctx, text, "ambient"); perr != nil {
 				err = perr
@@ -1123,7 +1166,6 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 		Role:        humanRole,
 		ContentText: turnText,
 	})
-	vs.publishTranscript("user", turnText)
 	vs.publishTurnStarted(turnID, turnText)
 
 	_, inSpan := telemetry.Tracer().Start(turnCtx, "kodama.guardrail.input")
@@ -1546,43 +1588,22 @@ func (vs *VoiceSession) drainSpeechStart() {
 // a one-word reply: "respond" or "silent". Any other reply defaults to "respond"
 // so we err on the side of engaging rather than staying silent.
 // questionnaireSpeechWantsReply decides whether speech during the
-// self-portrait form needs an answer. The default is silence: a blank,
-// failed, or unsure classification does not produce a spoken turn.
-func (vs *VoiceSession) questionnaireSpeechWantsReply(ctx context.Context, text string) bool {
+// self-portrait form needs an answer. A blank or unsure classification stays
+// silent. A failed model call returns an error so the caller can surface it
+// instead of pretending the donor was not addressing Kodama.
+func (vs *VoiceSession) questionnaireSpeechWantsReply(ctx context.Context, text string) (bool, error) {
 	const classifierPrompt = `The donor is filling in a self-portrait questionnaire on screen. You stay quiet and do not offer help. Decide whether their speech needs a spoken answer.
 
 Reply with exactly one word: "respond" only if they are clearly speaking to you — a direct question, a request, or an explicit instruction to record an answer. Reply "silent" if they are thinking aloud, reading an item, reacting to a choice, muttering, or not asking you for anything. If you are unsure, reply "silent".
 
 Transcription: `
 
-	if vs.friendRunner() == nil {
-		return false
+	reply, err := vs.runClassifier(ctx, vs.friendRunner(), vs.sessionID+"-form-silence", classifierPrompt, text)
+	if err != nil {
+		return false, err
 	}
-	sc := vs.sessionContext()
-	classifyCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
-	agentCtx := tools.WithSessionContext(classifyCtx, sc)
-	defer cancel()
-
-	input := classifierPrompt + `"` + text + `"`
-	userContent := genai.NewContentFromText(input, genai.RoleUser)
-
-	var replyBuf bytes.Buffer
-	for event, err := range vs.friendRunner().Run(agentCtx,
-		"classifier", vs.sessionID+"-form-silence",
-		userContent, adkagent.RunConfig{},
-	) {
-		if err != nil || event == nil || event.Content == nil {
-			continue
-		}
-		for _, part := range event.Content.Parts {
-			if part != nil && part.Text != "" {
-				replyBuf.WriteString(part.Text)
-			}
-		}
-	}
-	reply := strings.ToLower(strings.TrimSpace(replyBuf.String()))
 	slog.Debug("questionnaire silence classifier", "session", vs.sessionID, "result", reply)
-	return questionnaireClassifierWantsReply(reply)
+	return questionnaireClassifierWantsReply(reply), nil
 }
 
 // questionnaireClassifierWantsReply is true only for an explicit "respond".
@@ -1592,42 +1613,23 @@ func questionnaireClassifierWantsReply(classifierReply string) bool {
 	return strings.HasPrefix(reply, "respond")
 }
 
-func (vs *VoiceSession) isAddressed(ctx context.Context, text string) bool {
+func (vs *VoiceSession) isAddressed(ctx context.Context, text string) (bool, error) {
 	const classifierPrompt = `You are an AI assistant embedded in a room. Your job is to decide whether the following speech is addressed to you (the AI) and requires a response, or is ambient conversation between other people that you should ignore.
 
 Reply with exactly one word: "respond" if the speech is directed at you or is a question you should answer, or "silent" if the speech is unrelated ambient conversation.
 
 Transcription: `
 
-	sc := vs.sessionContext()
-	classifyCtx, cancel := context.WithTimeout(ctx, 8*time.Second) // fast timeout
-	agentCtx := tools.WithSessionContext(classifyCtx, sc)
-	defer cancel()
-
-	input := classifierPrompt + `"` + text + `"`
-	userContent := genai.NewContentFromText(input, genai.RoleUser)
-
-	var replyBuf bytes.Buffer
-	for event, err := range vs.friendRunner().Run(agentCtx,
-		"classifier", vs.sessionID+"-classify",
-		userContent, adkagent.RunConfig{},
-	) {
-		if err != nil || event == nil || event.Content == nil {
-			continue
-		}
-		for _, part := range event.Content.Parts {
-			if part != nil && part.Text != "" {
-				replyBuf.WriteString(part.Text)
-			}
-		}
+	reply, err := vs.runClassifier(ctx, vs.friendRunner(), vs.sessionID+"-classify", classifierPrompt, text)
+	if err != nil {
+		return false, err
 	}
-
-	reply := strings.ToLower(strings.TrimSpace(replyBuf.String()))
+	reply = strings.ToLower(reply)
 	slog.Debug("addressing classifier", "session", vs.sessionID, "result", reply)
 
 	// Default to "respond" — it is better to respond unnecessarily than to
 	// ignore a genuine question. Only explicitly stay silent on "silent".
-	return !strings.HasPrefix(reply, "silent")
+	return !strings.HasPrefix(reply, "silent"), nil
 }
 
 // isTurnComplete uses a fast single-turn LLM call to decide whether the
@@ -1649,27 +1651,53 @@ Transcription: `
 // to "complete" — better to respond a little early than leave the speaker
 // waiting in silence indefinitely; processTurn's maxPendingTurnWait is a
 // second, independent safety net against the same failure mode.
-func (vs *VoiceSession) isTurnComplete(ctx context.Context, text string) bool {
+func (vs *VoiceSession) isTurnComplete(ctx context.Context, text string) (bool, error) {
 	const classifierPrompt = `You are listening to a live speech-to-text transcript of one speaker's turn. Decide whether the speaker has just finished a complete thought, statement, or question — so a response is appropriate now — or whether they are mid-sentence, trailing off (e.g. "um", "and", "so", a dangling list), or otherwise likely to keep talking after this brief pause.
 
 Reply with exactly one word: "complete" if the speaker's turn is finished, or "continue" if they probably have more to say.
 
 Transcript so far: `
 
+	reply, err := vs.runClassifier(ctx, vs.runnerForRole(vs.role), vs.sessionID+"-eot", classifierPrompt, text)
+	if err != nil {
+		return false, err
+	}
+	reply = strings.ToLower(reply)
+	slog.Debug("end-of-turn classifier", "session", vs.sessionID, "result", reply)
+
+	// Default to "complete" — see the doc comment above for the rationale.
+	return !strings.HasPrefix(reply, "continue"), nil
+}
+
+// runClassifier asks runner for a one-word decision. A cancelled context
+// (the user started speaking again) returns an empty reply and no error so
+// the caller can treat it as superseded. Any other model failure is returned
+// so a quota or auth error is not mistaken for an intentional "silent".
+func (vs *VoiceSession) runClassifier(ctx context.Context, runner *adkrunner.Runner, sessionKey, prompt, text string) (string, error) {
+	if runner == nil {
+		return "", fmt.Errorf("classifier runner unavailable")
+	}
 	sc := vs.sessionContext()
-	classifyCtx, cancel := context.WithTimeout(ctx, 8*time.Second) // fast timeout
+	classifyCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	agentCtx := tools.WithSessionContext(classifyCtx, sc)
 	defer cancel()
 
-	input := classifierPrompt + `"` + text + `"`
+	input := prompt + `"` + text + `"`
 	userContent := genai.NewContentFromText(input, genai.RoleUser)
 
 	var replyBuf bytes.Buffer
-	for event, err := range vs.runnerForRole(vs.role).Run(agentCtx,
-		"classifier", vs.sessionID+"-eot",
+	var runErr error
+	for event, err := range runner.Run(agentCtx,
+		"classifier", sessionKey,
 		userContent, adkagent.RunConfig{},
 	) {
-		if err != nil || event == nil || event.Content == nil {
+		if err != nil {
+			if runErr == nil && !errors.Is(err, context.Canceled) {
+				runErr = err
+			}
+			continue
+		}
+		if event == nil || event.Content == nil {
 			continue
 		}
 		for _, part := range event.Content.Parts {
@@ -1678,12 +1706,11 @@ Transcript so far: `
 			}
 		}
 	}
-
-	reply := strings.ToLower(strings.TrimSpace(replyBuf.String()))
-	slog.Debug("end-of-turn classifier", "session", vs.sessionID, "result", reply)
-
-	// Default to "complete" — see the doc comment above for the rationale.
-	return !strings.HasPrefix(reply, "continue")
+	reply := strings.TrimSpace(replyBuf.String())
+	if reply == "" && runErr != nil {
+		return "", runErr
+	}
+	return reply, nil
 }
 
 // publishJSON marshals v and publishes it as a reliable data-channel message,
@@ -1768,6 +1795,15 @@ func (vs *VoiceSession) publishTranscript(role, text string) {
 func (vs *VoiceSession) publishAgentError(msg string) {
 	vs.publishJSON(map[string]string{
 		"type":    "agent.error",
+		"message": msg,
+	})
+}
+
+// publishAgentNotice sends a non-error explanation for a turn that was heard
+// but produced no reply (empty transcription, or an intentional silence).
+func (vs *VoiceSession) publishAgentNotice(msg string) {
+	vs.publishJSON(map[string]string{
+		"type":    "agent.notice",
 		"message": msg,
 	})
 }

@@ -126,6 +126,10 @@ class _ModelSettingsScreenState extends State<ModelSettingsScreen> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        if (_exhaustedProviders(options).isNotEmpty) ...[
+          _CreditWarningBanner(providers: _exhaustedProviders(options)),
+          const SizedBox(height: 16),
+        ],
         Text(
           'These settings apply to this profile — the backend stores them, '
           'so the listener app inherits them automatically too. Changes apply '
@@ -251,6 +255,56 @@ class _ModelSettingsScreenState extends State<ModelSettingsScreen> {
           ),
         ),
       ],
+    );
+  }
+}
+
+List<ProviderOption> _exhaustedProviders(ModelOptions options) {
+  final seen = <String>{};
+  final out = <ProviderOption>[];
+  for (final stage in [
+    options.stt,
+    options.llm,
+    options.tts,
+    options.memorizer,
+  ]) {
+    for (final p in stage.providers) {
+      if (p.billing == 'exhausted' && seen.add(p.id)) {
+        out.add(p);
+      }
+    }
+  }
+  return out;
+}
+
+String _providerMenuLabel(ProviderOption p) {
+  if (!p.available) return '${p.label} (unavailable)';
+  if (p.billing == 'exhausted') return '${p.label} (out of credits)';
+  return p.label;
+}
+
+class _CreditWarningBanner extends StatelessWidget {
+  final List<ProviderOption> providers;
+
+  const _CreditWarningBanner({required this.providers});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.aColors;
+    final names = providers.map((p) => p.label).join(', ');
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: colors.warning.withValues(alpha: 0.15),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: colors.warning),
+      ),
+      child: Text(
+        'Out of credits: $names. Speech or replies that use these '
+        'providers will fail until billing is restored.',
+        style: context.aText.bodySmall?.copyWith(color: colors.textPrimary),
+      ),
     );
   }
 }
@@ -657,7 +711,7 @@ class _StageSection extends StatelessWidget {
               (p) => DropdownMenuItem(
                 value: p.id,
                 enabled: p.available,
-                child: Text(p.available ? p.label : '${p.label} (unavailable)'),
+                child: Text(_providerMenuLabel(p)),
               ),
             ),
           ],
@@ -705,6 +759,15 @@ class _StageSection extends StatelessWidget {
               ),
             ],
             onChanged: (v) => onVoiceChanged!(v ?? ''),
+          ),
+        ],
+        if (provider.billing == 'exhausted') ...[
+          const SizedBox(height: 8),
+          Text(
+            provider.billingDetail.isNotEmpty
+                ? '${provider.label} is out of credits. ${provider.billingDetail}'
+                : '${provider.label} is out of credits.',
+            style: context.aText.bodySmall?.copyWith(color: colors.warning),
           ),
         ],
       ],

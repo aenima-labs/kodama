@@ -5,6 +5,7 @@ import 'package:aenima_brand/aenima_brand.dart';
 import 'package:flutter/material.dart' hide ConnectionState;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:kodama_core/ui.dart' hide ListenButton;
 import 'package:kodama_permissions/kodama_permissions.dart';
 import 'package:livekit_client/livekit_client.dart';
 
@@ -19,7 +20,39 @@ import '../ui/listen_button.dart';
 
 // ---- State ----------------------------------------------------------------
 
-enum AgentState { idle, connecting, listening, thinking, deciding, heardButSilent, speaking, interrupted, error }
+enum AgentState {
+  idle,
+  connecting,
+  listening,
+  thinking,
+  deciding,
+  heardButSilent,
+  speaking,
+  interrupted,
+  error,
+}
+
+/// The wordless mood the shared stardust widget reads.
+SessionMood sessionMoodFor(AgentState state) => switch (state) {
+  AgentState.idle => SessionMood.dormant,
+  AgentState.connecting => SessionMood.waking,
+  AgentState.listening => SessionMood.listening,
+  AgentState.thinking => SessionMood.thinking,
+  AgentState.deciding => SessionMood.deciding,
+  AgentState.heardButSilent => SessionMood.heardButSilent,
+  AgentState.speaking => SessionMood.speaking,
+  AgentState.interrupted => SessionMood.interrupted,
+  AgentState.error => SessionMood.error,
+};
+
+/// 0..1 level of the agent in [speakers], or 0 when the agent is quiet.
+double _agentSpeechLevel(List<Participant> speakers) {
+  for (final speaker in speakers) {
+    if (!speaker.identity.startsWith('agent-')) continue;
+    return speaker.audioLevel.toDouble().clamp(0.0, 1.0);
+  }
+  return 0;
+}
 
 class RevealCard {
   final String path;
@@ -35,6 +68,10 @@ class RevealCard {
 
 class SessionState {
   final AgentState agentState;
+
+  /// 0..1 level of the speaking agent. Stays 0 in every other mood.
+  final double amplitude;
+
   final List<RevealCard> revealCards;
   final String? errorMessage;
 
@@ -61,6 +98,7 @@ class SessionState {
 
   const SessionState({
     this.agentState = AgentState.idle,
+    this.amplitude = 0,
     this.revealCards = const [],
     this.errorMessage,
     this.showOpenSettings = false,
@@ -73,6 +111,7 @@ class SessionState {
 
   SessionState copyWith({
     AgentState? agentState,
+    double? amplitude,
     List<RevealCard>? revealCards,
     String? errorMessage,
     bool? showOpenSettings,
@@ -81,18 +120,18 @@ class SessionState {
     List<LogLine>? activityLog,
     BackendProfile? selectedBackend,
     bool? sessionReady,
-  }) =>
-      SessionState(
-        agentState: agentState ?? this.agentState,
-        revealCards: revealCards ?? this.revealCards,
-        errorMessage: errorMessage,
-        showOpenSettings: showOpenSettings ?? this.showOpenSettings,
-        presenceSlug: presenceSlug ?? this.presenceSlug,
-        presenceName: presenceName ?? this.presenceName,
-        activityLog: activityLog ?? this.activityLog,
-        selectedBackend: selectedBackend ?? this.selectedBackend,
-        sessionReady: sessionReady ?? this.sessionReady,
-      );
+  }) => SessionState(
+    agentState: agentState ?? this.agentState,
+    amplitude: amplitude ?? this.amplitude,
+    revealCards: revealCards ?? this.revealCards,
+    errorMessage: errorMessage,
+    showOpenSettings: showOpenSettings ?? this.showOpenSettings,
+    presenceSlug: presenceSlug ?? this.presenceSlug,
+    presenceName: presenceName ?? this.presenceName,
+    activityLog: activityLog ?? this.activityLog,
+    selectedBackend: selectedBackend ?? this.selectedBackend,
+    sessionReady: sessionReady ?? this.sessionReady,
+  );
 }
 
 // ---- Notifier (Riverpod 3) -----------------------------------------------
@@ -173,8 +212,9 @@ class SessionNotifier extends Notifier<SessionState> {
     state = state.copyWith(
       selectedBackend: backend,
       presenceSlug: person.slug,
-      presenceName:
-          person.displayName.isNotEmpty ? person.displayName : person.slug,
+      presenceName: person.displayName.isNotEmpty
+          ? person.displayName
+          : person.slug,
       sessionReady: true,
     );
     _log('Presence set to ${person.slug} on ${backend.name}.');
@@ -216,9 +256,11 @@ class SessionNotifier extends Notifier<SessionState> {
       if (state.presenceSlug.isEmpty) {
         throw Exception('Choose who to visit before connecting.');
       }
-      _log('Creating session on ${backend.name} (${backend.baseUrl}) '
-          'as ${state.presenceSlug} '
-          '(token length ${backend.effectiveBearerToken.length})…');
+      _log(
+        'Creating session on ${backend.name} (${backend.baseUrl}) '
+        'as ${state.presenceSlug} '
+        '(token length ${backend.effectiveBearerToken.length})…',
+      );
       if (backend.effectiveBearerToken.isEmpty) {
         throw Exception(
           'No bearer token configured for ${backend.name}. '
@@ -239,8 +281,9 @@ class SessionNotifier extends Notifier<SessionState> {
       // the track instead of tearing down Voice-Processing I/O, and
       // inputMixer does that without iOS's switch-off/on clicks.
       await LiveKitClient.initialize();
-      await AudioManager.instance
-          .setMicrophoneMuteMode(MicrophoneMuteMode.inputMixer);
+      await AudioManager.instance.setMicrophoneMuteMode(
+        MicrophoneMuteMode.inputMixer,
+      );
       _room = Room(
         roomOptions: const RoomOptions(
           defaultAudioCaptureOptions: AudioCaptureOptions(
@@ -295,18 +338,36 @@ class SessionNotifier extends Notifier<SessionState> {
 
   Future<void> sendListenStart() async {
     _listenGateArmed = true;
-    final payload = utf8.encode(jsonEncode({'type': 'listen', 'state': 'start'}));
+    final payload = utf8.encode(
+      jsonEncode({'type': 'listen', 'state': 'start'}),
+    );
     final ptt = utf8.encode(jsonEncode({'type': 'ptt', 'state': 'start'}));
-    await _room?.localParticipant?.publishData(payload, reliable: true, topic: 'listen');
-    await _room?.localParticipant?.publishData(ptt, reliable: true, topic: 'ptt');
+    await _room?.localParticipant?.publishData(
+      payload,
+      reliable: true,
+      topic: 'listen',
+    );
+    await _room?.localParticipant?.publishData(
+      ptt,
+      reliable: true,
+      topic: 'ptt',
+    );
   }
 
   Future<void> sendListenEnd() async {
     _listenGateArmed = false;
     final payload = utf8.encode(jsonEncode({'type': 'listen', 'state': 'end'}));
     final ptt = utf8.encode(jsonEncode({'type': 'ptt', 'state': 'end'}));
-    await _room?.localParticipant?.publishData(payload, reliable: true, topic: 'listen');
-    await _room?.localParticipant?.publishData(ptt, reliable: true, topic: 'ptt');
+    await _room?.localParticipant?.publishData(
+      payload,
+      reliable: true,
+      topic: 'listen',
+    );
+    await _room?.localParticipant?.publishData(
+      ptt,
+      reliable: true,
+      topic: 'ptt',
+    );
   }
 
   Future<void> disconnect() async {
@@ -375,7 +436,8 @@ class SessionNotifier extends Notifier<SessionState> {
     final gen = ++_interruptGen;
     _log('Resuming after interruption.');
 
-    final roomDead = _room == null ||
+    final roomDead =
+        _room == null ||
         _roomDropped ||
         _room!.connectionState != ConnectionState.connected ||
         !_agentJoined;
@@ -442,6 +504,13 @@ class SessionNotifier extends Notifier<SessionState> {
           _publishSessionControl('session.resume');
           unawaited(_syncListenGate());
         }
+      })
+      ..on<ActiveSpeakersChangedEvent>((event) {
+        final level = state.agentState == AgentState.speaking
+            ? _agentSpeechLevel(event.speakers)
+            : 0.0;
+        if ((level - state.amplitude).abs() < 0.001) return;
+        state = state.copyWith(amplitude: level);
       });
   }
 
@@ -464,6 +533,20 @@ class SessionNotifier extends Notifier<SessionState> {
           }
           _log('Agent state → $s');
           state = state.copyWith(agentState: _parseAgentState(s));
+        case 'agent.notice':
+          final msg = json['message'] as String? ?? '';
+          if (msg.isNotEmpty) {
+            _log(msg);
+          }
+        case 'agent.error':
+          final msg = json['message'] as String? ?? 'An error occurred';
+          _log('Agent error: $msg');
+        case 'transcript':
+          final role = json['role'] as String? ?? 'agent';
+          final text = json['text'] as String? ?? '';
+          if (text.isNotEmpty) {
+            _log('${role == 'user' ? 'You' : 'Kodama'}: $text');
+          }
         case 'reveal.transcript_clip':
           final card = RevealCard(
             path: json['path'] as String? ?? '',
@@ -479,17 +562,18 @@ class SessionNotifier extends Notifier<SessionState> {
   }
 
   AgentState _parseAgentState(String s) => switch (s) {
-        'listening' => AgentState.listening,
-        'thinking' => AgentState.thinking,
-        'deciding' => AgentState.deciding,
-        'heard_but_silent' => AgentState.heardButSilent,
-        'speaking' => AgentState.speaking,
-        _ => AgentState.listening,
-      };
+    'listening' => AgentState.listening,
+    'thinking' => AgentState.thinking,
+    'deciding' => AgentState.deciding,
+    'heard_but_silent' => AgentState.heardButSilent,
+    'speaking' => AgentState.speaking,
+    _ => AgentState.listening,
+  };
 }
 
-final sessionProvider =
-    NotifierProvider<SessionNotifier, SessionState>(SessionNotifier.new);
+final sessionProvider = NotifierProvider<SessionNotifier, SessionState>(
+  SessionNotifier.new,
+);
 
 /// Eval-harness events on topic `kodama.session`. The voice client does not
 /// consume them.
@@ -590,7 +674,10 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
         setState(() => _listenArmed = false);
       }
     });
-    ref.listen<AgentState>(sessionProvider.select((s) => s.agentState), (prev, next) {
+    ref.listen<AgentState>(sessionProvider.select((s) => s.agentState), (
+      prev,
+      next,
+    ) {
       if (next == AgentState.listening && prev != AgentState.listening) {
         notifier.publishListenMode(ref.read(listenModeProvider));
       }
@@ -643,8 +730,13 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
           children: [
             Expanded(
               flex: 1,
-              child: Center(
-                child: _AgentStateIndicator(state: sess.agentState),
+              child: PresenceVisual(
+                style: PresenceStyle.bonsaiStardust,
+                mood: sessionMoodFor(sess.agentState),
+                amplitude: sess.agentState == AgentState.speaking
+                    ? sess.amplitude
+                    : 0,
+                errorTint: sess.agentState == AgentState.error,
               ),
             ),
 
@@ -653,9 +745,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 child: Text(
                   sess.errorMessage!,
-                  style: context.aText.bodySmall?.copyWith(
-                    color: colors.error,
-                  ),
+                  style: context.aText.bodySmall?.copyWith(color: colors.error),
                   textAlign: TextAlign.center,
                 ),
               ),
@@ -684,8 +774,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
               ),
               const SizedBox(height: 20),
               _ConnectButton(onTap: () => notifier.connect()),
-            ]
-            else if (sess.agentState == AgentState.connecting)
+            ] else if (sess.agentState == AgentState.connecting)
               const _ConnectButton(onTap: null, loading: true)
             else if (sess.agentState == AgentState.error) ...[
               _ConnectButton(
@@ -706,7 +795,8 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
               ListenButton(
                 mode: listenMode,
                 armed: _listenArmed,
-                enabled: sess.agentState == AgentState.listening ||
+                enabled:
+                    sess.agentState == AgentState.listening ||
                     sess.agentState == AgentState.speaking,
                 onStart: () {
                   setState(() => _listenArmed = true);
@@ -729,11 +819,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
 // ---- Widgets ---------------------------------------------------------------
 
 class _IdleIdentity extends StatelessWidget {
-  const _IdleIdentity({
-    required this.name,
-    this.house,
-    this.onTap,
-  });
+  const _IdleIdentity({required this.name, this.house, this.onTap});
 
   final String name;
   final String? house;
@@ -775,43 +861,6 @@ class _IdleIdentity extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-class _AgentStateIndicator extends StatelessWidget {
-  final AgentState state;
-  const _AgentStateIndicator({required this.state});
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.aColors;
-
-    final (icon, label, color) = switch (state) {
-      AgentState.idle => (Icons.power_settings_new, 'Tap to begin', colors.textTertiary),
-      AgentState.connecting => (Icons.sync, 'Connecting…', colors.warning),
-      AgentState.listening => (Icons.hearing, 'Listening', colors.accent),
-      AgentState.thinking => (Icons.psychology, 'Thinking…', colors.highlight),
-      AgentState.deciding => (Icons.hearing_disabled, 'Deciding…', colors.warning),
-      AgentState.heardButSilent => (Icons.mic_off, 'Heard — quiet', colors.textTertiary),
-      AgentState.speaking => (Icons.volume_up, 'Speaking', colors.accentMuted),
-      AgentState.interrupted => (Icons.pause_circle_outline, 'Paused', colors.textTertiary),
-      AgentState.error => (Icons.error_outline, 'Error', colors.error),
-    };
-
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 64, color: color),
-        const SizedBox(height: 12),
-        Text(
-          label,
-          style: context.aText.titleMedium?.copyWith(
-            color: color,
-            fontWeight: FontWeight.w300,
-          ),
-        ),
-      ],
     );
   }
 }

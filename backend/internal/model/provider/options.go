@@ -157,6 +157,14 @@ type ProviderOption struct {
 	// configured server-side (e.g. no openai_api_key in secrets.yaml) — the
 	// app should still list it (so users know it exists) but disable it.
 	Available bool `json:"available"`
+	// Billing is "ok", "exhausted", or "unknown" after a cached credit probe.
+	// Empty for local sidecars and for providers that were not probed.
+	// Exhausted stays selectable so the settings screen can warn about it.
+	Billing string `json:"billing,omitempty"`
+	// BillingDetail is a short provider message when Billing is not ok
+	// (for example an insufficient_quota body). Empty when there is nothing
+	// useful to show.
+	BillingDetail string `json:"billing_detail,omitempty"`
 	// DefaultModel is the model ID this provider resolves to when a
 	// profile's settings leave the model field unset — the deployment
 	// config value if set, otherwise the same hardcoded fallback the
@@ -378,6 +386,8 @@ func Options(ctx context.Context, cfg *config.Config) ModelOptions {
 			},
 		},
 	}
+
+	applyBilling(probeBilling(ctx, cfg), sttProviders, llmProviders, ttsProviders)
 
 	return ModelOptions{
 		STT: StageOptions{

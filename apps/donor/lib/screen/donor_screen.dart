@@ -52,8 +52,8 @@ class DonorSessionState {
   /// Count of TTS audio packets received from the backend.
   final int audioPacketsReceived;
 
-  /// Live voice-energy level (0..1), from LiveKit's active-speaker level for
-  /// the local participant. Drives the living bonsai's ripple strength.
+  /// Live voice-energy level (0..1) of the speaking agent. Stays 0 in every
+  /// other mood so the donor's microphone does not gust the dust.
   final double amplitude;
 
   /// Most recent activity-log lines (capped), newest last.
@@ -492,12 +492,11 @@ class DonorNotifier extends Notifier<DonorSessionState> {
         );
       })
       ..on<ActiveSpeakersChangedEvent>((event) {
-        // Drives the living bonsai's ripple strength from real voice energy
-        // rather than a decorative loop — see `ui/bonsai/ripple_painter.dart`.
-        final localId = _room?.localParticipant?.identity;
-        final local = event.speakers.where((p) => p.identity == localId);
-        final level = local.isEmpty ? 0.0 : local.first.audioLevel.toDouble();
-        state = state.copyWith(amplitude: level.clamp(0.0, 1.0));
+        final level = state.donorState == DonorState.speaking
+            ? agentSpeechLevel(event.speakers)
+            : 0.0;
+        if ((level - state.amplitude).abs() < 0.001) return;
+        state = state.copyWith(amplitude: level);
       })
       ..on<RoomReconnectingEvent>((_) {
         _log('LiveKit reconnecting…');
@@ -922,6 +921,11 @@ class DonorNotifier extends Notifier<DonorSessionState> {
           _log('Agent error: $msg');
           _logTranscript('agent', msg);
           state = state.copyWith(errorMessage: msg);
+        case 'agent.notice':
+          final msg = json['message'] as String? ?? '';
+          if (msg.isNotEmpty) {
+            _log(msg);
+          }
         case 'tts.stop':
           // The backend detected the user talking over Kodama (barge-in) and
           // wants us to stop immediately, instead of finishing a reply the
@@ -1050,6 +1054,15 @@ class DonorNotifier extends Notifier<DonorSessionState> {
 
 /// Agent worker identity is `agent-` plus the first 8 chars of the session id.
 bool isAgentParticipant(String identity) => identity.startsWith('agent-');
+
+/// 0..1 level of the agent in [speakers], or 0 when the agent is quiet.
+double agentSpeechLevel(List<Participant> speakers) {
+  for (final speaker in speakers) {
+    if (!isAgentParticipant(speaker.identity)) continue;
+    return speaker.audioLevel.toDouble().clamp(0.0, 1.0);
+  }
+  return 0;
+}
 
 /// Last self-portrait item the donor form reported. Cached even when the
 /// LiveKit room is not yet up, then flushed on connect / agent join so idle
@@ -1241,19 +1254,23 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
   }
 
   void _onLifecycle(AppLifecycleState state) {
-    switch (state) {
-      case AppLifecycleState.inactive:
-      case AppLifecycleState.hidden:
-      case AppLifecycleState.paused:
+    // Only the inactive flicker (screenshot shutter, Control Center) is
+    // debounced. Once the app is hidden — the screenshot editor, the app
+    // switcher — interrupt immediately. A 400ms timer does not fire before
+    // the UI isolate sleeps, so the LiveKit mic and TTS stay running and
+    // iOS SIGKILLs the process (main thread parked in mach_msg).
+    switch (sessionLifecycleAction(state)) {
+      case SessionLifecycleAction.debounceInterrupt:
         _interruptDebounce?.cancel();
         _interruptDebounce = Timer(_interruptDebounceDuration, () {
           ref.read(donorProvider.notifier).onInterrupted();
         });
-      case AppLifecycleState.resumed:
+      case SessionLifecycleAction.interruptNow:
+        _interruptDebounce?.cancel();
+        ref.read(donorProvider.notifier).onInterrupted();
+      case SessionLifecycleAction.resume:
         _interruptDebounce?.cancel();
         ref.read(donorProvider.notifier).onResumed();
-      default:
-        break;
     }
   }
 
@@ -1362,9 +1379,7 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
       listenArmed: sess.listenArmed,
     );
     final presenceStyle = ref.watch(presenceStyleProvider);
-    final gatedAmplitude = listenMode.isManual && !sess.listenArmed
-        ? 0.0
-        : sess.amplitude;
+    final gatedAmplitude = mood == SessionMood.speaking ? sess.amplitude : 0.0;
     final showManualHost =
         sess.donorState == DonorState.error &&
         (sess.errorMessage?.contains('Could not find') ?? false);

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kodama_core/ui.dart';
 
 import 'package:kodama_listener/screen/session_screen.dart';
 
@@ -19,6 +20,21 @@ void main() {
         AgentState.error,
       };
       expect(AgentState.values.toSet(), equals(expected));
+    });
+
+    test('maps onto the shared session mood', () {
+      expect(sessionMoodFor(AgentState.idle), SessionMood.dormant);
+      expect(sessionMoodFor(AgentState.connecting), SessionMood.waking);
+      expect(sessionMoodFor(AgentState.listening), SessionMood.listening);
+      expect(sessionMoodFor(AgentState.thinking), SessionMood.thinking);
+      expect(sessionMoodFor(AgentState.deciding), SessionMood.deciding);
+      expect(
+        sessionMoodFor(AgentState.heardButSilent),
+        SessionMood.heardButSilent,
+      );
+      expect(sessionMoodFor(AgentState.speaking), SessionMood.speaking);
+      expect(sessionMoodFor(AgentState.interrupted), SessionMood.interrupted);
+      expect(sessionMoodFor(AgentState.error), SessionMood.error);
     });
   });
 
@@ -47,6 +63,7 @@ void main() {
     test('default initialisation', () {
       const s = SessionState();
       expect(s.agentState, AgentState.idle);
+      expect(s.amplitude, 0);
       expect(s.revealCards, isEmpty);
       expect(s.errorMessage, isNull);
       expect(s.showOpenSettings, isFalse);
