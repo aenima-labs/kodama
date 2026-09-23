@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   AudioLinesIcon,
+  FileTextIcon,
   GalleryVerticalEndIcon,
   LayoutGridIcon,
   PlusIcon,
@@ -40,6 +41,12 @@ const nav = [
     href: "/traces",
     icon: AudioLinesIcon,
     isActive: (pathname: string) => pathname.startsWith("/traces"),
+  },
+  {
+    title: "Prompts",
+    href: "/prompts",
+    icon: FileTextIcon,
+    isActive: (pathname: string) => pathname.startsWith("/prompts"),
   },
   {
     title: "Controls",

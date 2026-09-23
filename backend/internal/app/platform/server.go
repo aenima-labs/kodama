@@ -100,6 +100,7 @@ func (s *Server) Handler() http.Handler {
 
 	s.registerAuthRoutes(mux)
 	s.registerAdminRoutes(mux)
+	s.registerPromptRoutes(mux, s.requireOperator)
 	s.registerPublicRoutes(mux)
 	s.registerEvalRoutes(mux)
 

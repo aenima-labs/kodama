@@ -172,7 +172,7 @@ func (s *Store) SetPresenceNotes(ctx context.Context, id, notes string) error {
 }
 
 // DeletePresence removes the row and, via ON DELETE CASCADE, its invites,
-// NFC keys, device tokens, and eval runs.
+// NFC keys, device tokens, eval runs, and prompt pins.
 func (s *Store) DeletePresence(ctx context.Context, id string) error {
 	res, err := s.db.ExecContext(ctx, `DELETE FROM presences WHERE id = $1`, id)
 	if err != nil {

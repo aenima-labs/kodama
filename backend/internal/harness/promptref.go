@@ -10,6 +10,7 @@ import (
 
 type promptRefKey struct{}
 type recorderKey struct{}
+type systemPromptKey struct{}
 
 // PromptRef identifies a system template without storing its body.
 type PromptRef struct {
@@ -18,7 +19,7 @@ type PromptRef struct {
 	Part    string `json:"part"`
 }
 
-// PromptHash is SHA-256 hex of the go:embed (or SCHEMA.md) bytes actually loaded.
+// PromptHash is SHA-256 hex of the markdown bytes actually loaded from disk.
 func PromptHash(body string) string {
 	sum := sha256.Sum256([]byte(body))
 	return hex.EncodeToString(sum[:])
@@ -39,6 +40,23 @@ func PromptRefFrom(ctx context.Context) PromptRef {
 	}
 	ref, _ := ctx.Value(promptRefKey{}).(PromptRef)
 	return ref
+}
+
+// WithSystemPrompt attaches the presence markdown loaded at session start.
+func WithSystemPrompt(ctx context.Context, body string) context.Context {
+	if ctx == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, systemPromptKey{}, body)
+}
+
+// SystemPromptFrom returns the body attached by WithSystemPrompt.
+func SystemPromptFrom(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	s, _ := ctx.Value(systemPromptKey{}).(string)
+	return s
 }
 
 // WithTurnRecorder attaches the in-flight TurnRecorder for InstrumentLLM.

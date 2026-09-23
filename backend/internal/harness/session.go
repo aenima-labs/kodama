@@ -3,10 +3,8 @@ package harness
 
 import (
 	"context"
-	_ "embed"
 	"fmt"
 	"log/slog"
-	"strings"
 	"sync"
 
 	"github.com/aenimalabs/kodama/internal/config"
@@ -26,12 +24,6 @@ import (
 	adktool "google.golang.org/adk/v2/tool"
 	"google.golang.org/adk/v2/tool/functiontool"
 )
-
-//go:embed prompts/interviewer.md
-var interviewerPromptFS string
-
-//go:embed prompts/friend.md
-var friendPromptFS string
 
 // Deps holds the external dependencies for the SessionHandler.
 type Deps struct {
@@ -65,14 +57,12 @@ type SessionHandler struct {
 	nc  *nats.Conn
 	js  jetstream.JetStream
 
-	// interviewerPrompt/friendPrompt and the *Tools slices are shared across
-	// every runner set — only the underlying LLM differs per session settings.
-	interviewerPrompt        string
-	friendPrompt             string
-	interviewerPromptVersion string
-	friendPromptVersion      string
-	interviewerTools         []adktool.Tool
-	friendTools              []adktool.Tool
+	// interviewerTools/friendTools are shared across every runner set — only
+	// the underlying LLM differs per session settings. System instruction is
+	// empty on the runner; injectSystemInstructionCallback copies the
+	// presence file loaded at session start onto each request.
+	interviewerTools []adktool.Tool
+	friendTools      []adktool.Tool
 
 	// runnerCache holds one runnerSet per distinct LLM selection (keyed by
 	// provider.LLMSettings.Key()), built lazily on first use by a
@@ -261,13 +251,9 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 	// interviewer speaks freely; the compiled memorome here is memory aid, not a fact source
 	// it must ground every claim in.
 	h := &SessionHandler{
-		cfg:                      cfg,
-		nc:                       deps.NATS,
-		js:                       deps.JS,
-		interviewerPrompt:        strings.TrimSpace(interviewerPromptFS),
-		friendPrompt:             strings.TrimSpace(friendPromptFS),
-		interviewerPromptVersion: PromptHash(strings.TrimSpace(interviewerPromptFS)),
-		friendPromptVersion:      PromptHash(strings.TrimSpace(friendPromptFS)),
+		cfg: cfg,
+		nc:  deps.NATS,
+		js:  deps.JS,
 		interviewerTools: []adktool.Tool{
 			memoromeSearchTool, memoromeReadTool, memoromeListTool,
 			onboardingRecordTool, onboardingCompleteTool, onboardingSkipTool, onboardingAnswerTool,
@@ -301,17 +287,19 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 }
 
 // buildRunnerSet constructs a fresh interviewer + friend adk-go agent/runner
-// pair backed by the given llm. Tool sets and prompts are shared/reused
-// across every runner set — only the LLM differs.
+// pair backed by the given llm. Tool sets are shared/reused across every
+// runner set — only the LLM differs. Per-presence system markdown is injected
+// per request, not baked into Instruction (runners are shared across slugs).
 func (h *SessionHandler) buildRunnerSet(llm adkmodel.LLM, o provider.LLMSettings) (runnerSet, error) {
 	llm = h.instrumentLLM(llm, o)
 	interviewerAgent, err := llmagent.New(llmagent.Config{
 		Name:        "kodama-interviewer",
 		Description: "Kodama donor interviewer — collects the donor's life story",
 		Model:       llm,
-		Instruction: h.interviewerPrompt,
+		Instruction: "",
 		Tools:       h.interviewerTools,
 		BeforeModelCallbacks: []llmagent.BeforeModelCallback{
+			injectSystemInstructionCallback(),
 			trimHistoryBeforeModelCallback("interviewer"),
 			injectWorkingMemoryCallback(),
 		},
@@ -338,9 +326,10 @@ func (h *SessionHandler) buildRunnerSet(llm adkmodel.LLM, o provider.LLMSettings
 		Name:        "kodama-friend",
 		Description: "Kodama grounded friend — speaks about the donor in third person",
 		Model:       llm,
-		Instruction: h.friendPrompt,
+		Instruction: "",
 		Tools:       h.friendTools,
 		BeforeModelCallbacks: []llmagent.BeforeModelCallback{
+			injectSystemInstructionCallback(),
 			trimHistoryBeforeModelCallback("friend"),
 			injectWorkingMemoryCallback(),
 		},
@@ -500,17 +489,6 @@ func (h *SessionHandler) instrumentLLM(llm adkmodel.LLM, o provider.LLMSettings)
 		providerName = "ollama-local"
 	}
 	return InstrumentLLM(llm, providerName, o.Temperature)
-}
-
-// PromptRefForRole is the system-template identity for a session role.
-func (h *SessionHandler) PromptRefForRole(role string) PromptRef {
-	if h == nil {
-		return PromptRef{}
-	}
-	if role == "donor" {
-		return PromptRef{Name: "interviewer", Version: h.interviewerPromptVersion, Part: "system"}
-	}
-	return PromptRef{Name: "friend", Version: h.friendPromptVersion, Part: "system"}
 }
 
 func min(a, b int) int {

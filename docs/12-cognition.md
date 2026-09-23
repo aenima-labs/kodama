@@ -60,18 +60,9 @@ Working memory is a **per-turn snapshot**, not a string frozen into ADK history.
 
 **Today's slots:** `brief` (deterministic `compiled/synthesis/current.md` + recent turns) and `control` (onboarding state, donor role only). `recall.*`, `topics`, `guardrail` are not built.
 
-TODO: Prompt and tool registry. Turn blobs cite template **name + version**
-and tool **names** only; they must not store prompt bodies or JSON Schema.
-Today prompt version is SHA-256 of the go:embed file (`friend`,
-`interviewer`, `schema_default`); tools are `functiontool.New` registrations
-in `session.go` with schemas inferred from Go input structs in
-`harness/tools` (plus a one-line Description). Assembler sources are memorome
-path + content hash. That cannot re-render a brief after the eval memorome is
-deleted (`EVAL_PRESERVE` off), cannot replay a tool schema after the Go
-struct changes, and cannot evolve either independently of the running
-binary. Introduce a registry of immutable named versions for system
-templates, contribution renderers, and tool declarations so reconstruction
-resolves `friend@<version>` and `memorome_search@<version>` from the registry.
+System templates `friend`, `interviewer`, and `schema_default` are versioned in the Postgres catalog (`prompt_versions`). Operators pin a version onto a presence (`presence_prompt_pins`); kodama-api writes `{slug}/prompts/friend.md`, `{slug}/prompts/interviewer.md`, and `{slug}/SCHEMA.md` (`schema_default` fills `{{DONOR_NAME}}` at write). Session start reads the role file from disk; a `BeforeModelCallback` copies that body onto `SystemInstruction` because the shared ADK runners cannot bake a per-presence Instruction. `PromptRef.Version` is the integer pin when kodama-api knows it, otherwise SHA-256 of the loaded bytes. In-flight sessions keep the body they loaded; a deploy is visible on the next session. Turn blobs cite name + version only (no prompt bodies).
+
+TODO: tool registry. Tools are `functiontool.New` registrations in `session.go` with schemas inferred from Go input structs in `harness/tools` (plus a one-line Description). Assembler sources are memorome path + content hash. Reconstruction cannot replay a tool schema after the Go struct changes.
 
 ---
 

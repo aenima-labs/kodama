@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/aenimalabs/kodama/internal/harness"
+	"github.com/aenimalabs/kodama/internal/prompts"
 )
 
 // Memorome creates the directory structure and starter files for a new donor
@@ -55,14 +56,20 @@ func Memorome(memoromeRoot, slug, displayName string) error {
 		}
 	}
 
+	// Role prompts must exist even when this memorome was filled by a fixture
+	// (Elias): session start reads them from disk. SCHEMA.md is left alone if
+	// compiled content already exists.
+	if err := prompts.EnsureRoleFiles(memoromeRoot, slug); err != nil {
+		return err
+	}
+
 	// Never clobber a memorome that already has content (e.g. a bootstrapped
 	// Elias fixture registered after the fact).
 	if _, err := os.Stat(filepath.Join(slugDir, "compiled", "index.md")); err == nil {
 		return nil
 	}
 
-	schema := harness.DefaultSchemaMD(displayName)
-	if err := os.WriteFile(filepath.Join(slugDir, "SCHEMA.md"), []byte(schema), 0o644); err != nil {
+	if err := prompts.Write(memoromeRoot, slug, prompts.SchemaDefault, prompts.Factory(prompts.SchemaDefault), displayName, prompts.WriteOptions{}); err != nil {
 		return err
 	}
 
