@@ -3,12 +3,13 @@
 > **Status:** Active
 > **Owner:** Anton Chernov
 > **Last updated:** 2026-09-23
-> **Version:** 2.5
+> **Version:** 2.6
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 2.6     | 2026-09-23 | Anton  | W-015: admin `/traces` session list and 2-pane inspector. |
 | 2.5     | 2026-09-23 | Anton  | W-014: Kodama OTEL span names and `kodama.*` attrs; Take by turn subtree; `conversations.turn_id`. |
 | 2.4     | 2026-09-22 | Anton  | W-013: SpanDump rows in `session_traces` (same SQLite file); session blob omits `otel`; gears session graders ignore empty traces. |
 | 2.3     | 2026-09-15 | Anton  | Restored donor right-edge pane-shell (A1 un-shelved): rail navigation, Cinzel titles, transcript as a main page; donor still uses local UI copies rather than `kodama_core`. |
@@ -234,6 +235,13 @@ Architecture: [`docs/12-cognition.md`](12-cognition.md). Memorome data: [`14-mem
 - **Status:** Landed (2026-09-23).
 - **What:** One OTEL trace per session (`kodama.session`). Each persisted `session_traces` row is one `kodama.turn` subtree (`Take` by `parent_span_id`). `turn_id` is set on `kodama.turn` and on `conversations.turn_id` (also transcript JSON and `raw/transcripts/session-{id}.md` lines). Kodama spans use `kodama.{stage}` names and `kodama.operation`; ADK GenAI span names stay as spec display names. Times are unix nano; `SpanDump` has no `duration_ms`. First ADK text stamps `kodama.llm.first_token_unix_nano` on `generate_content`. Voice: STT/TTS are children of `kodama.turn`; `Take` runs after TTS. Leftover ended spans drop when the session span ends. No `langfuse.*` keys.
 - **Key files:** `backend/internal/telemetry/{sink.go,attrs.go}`, `backend/internal/harness/{voice_session.go,turn_recorder.go,instrument_llm.go}`, `backend/internal/data/{schema.sql,db.go,sqlite.go}`, `backend/internal/app/api/transcript_api.go`, `backend/internal/app/pipeline/pipeline.go`.
+
+### W-015 — Admin trace view
+
+- **Roadmap phases:** Cross-cutting eval/debug. Follows W-014.
+- **Status:** Landed (2026-09-23).
+- **What:** Platform desk `/traces` lists recent sessions (newest `created_at` first). `/traces/{sessionId}` is a 2-pane inspector (tree or timeline, span I/O + attributes). Kodama-api `GET /v1/sessions` is admin-token only; platform proxies `GET /v1/admin/sessions` and `GET /v1/admin/sessions/{id}` (traces proxy already existed). The client quotes `*unix_nano` fields before `JSON.parse`, classifies by `gen_ai.operation.name` / `kodama.operation`, builds a forest from `parent_span_id` (missing session span is a local root, wrapped by a synthetic session node), and merges turn `events` plus user/reply onto spans. `SpanDump` is unchanged. Graph, scores, cost, and cursor pagination are out.
+- **Key files:** `backend/internal/data/{interfaces.go,session_store.go}`, `backend/internal/app/api/session_api.go`, `backend/internal/app/platform/{admin_api.go,session_traces.go}`, `admin/frontend/src/{app/traces,lib/trace,components/custom/trace-*.tsx,lib/api.ts}`.
 
 ---
 

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -205,6 +206,55 @@ func registerSessionRoutesJoinTimeout(
 			"ready":         false,
 			"status":        sessionStatusStarting,
 		})
+	})
+
+	mux.HandleFunc("GET /v1/sessions", func(w http.ResponseWriter, r *http.Request) {
+		authHeader := r.Header.Get("Authorization")
+		const prefix = "Bearer "
+		if len(authHeader) <= len(prefix) || authHeader[:len(prefix)] != prefix {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		bearerToken := authHeader[len(prefix):]
+		_, isAdmin, ok := resolveSessionReader(cfg, db, r.Context(), bearerToken)
+		if !ok {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		if !isAdmin {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+
+		filter := data.ListRecentFilter{
+			PresenceID: r.URL.Query().Get("presence_id"),
+			Kind:       r.URL.Query().Get("kind"),
+		}
+		if filter.Kind != "" && filter.Kind != data.PresenceKindReal && filter.Kind != data.PresenceKindEval {
+			http.Error(w, "invalid kind", http.StatusBadRequest)
+			return
+		}
+		if raw := r.URL.Query().Get("limit"); raw != "" {
+			n, err := strconv.Atoi(raw)
+			if err != nil || n < 1 {
+				http.Error(w, "invalid limit", http.StatusBadRequest)
+				return
+			}
+			filter.Limit = n
+		}
+
+		list, err := sessions.ListRecent(r.Context(), filter)
+		if err != nil {
+			slog.Error("list sessions", "err", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		views := make([]sessionSummaryView, 0, len(list))
+		for _, s := range list {
+			views = append(views, sessionSummaryViewFrom(s))
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(sessionListDocument{Sessions: views})
 	})
 
 	mux.HandleFunc("GET /v1/sessions/{id}", func(w http.ResponseWriter, r *http.Request) {
@@ -532,6 +582,42 @@ type sessionDocument struct {
 	GuardrailsVersion string                `json:"guardrails_version"`
 	Guardrails        guardrails.State      `json:"guardrails"`
 	Turns             []harness.SessionTurn `json:"turns"`
+}
+
+type sessionListDocument struct {
+	Sessions []sessionSummaryView `json:"sessions"`
+}
+
+type sessionSummaryView struct {
+	SessionID    string  `json:"session_id"`
+	PresenceID   string  `json:"presence_id"`
+	PresenceSlug string  `json:"presence_slug"`
+	Kind         string  `json:"kind"`
+	Role         string  `json:"role"`
+	TextMode     bool    `json:"text_mode"`
+	CreatedAt    string  `json:"created_at"`
+	EndedAt      *string `json:"ended_at"`
+	Status       string  `json:"status"`
+	TurnCount    int     `json:"turn_count"`
+}
+
+func sessionSummaryViewFrom(s data.SessionSummary) sessionSummaryView {
+	v := sessionSummaryView{
+		SessionID:    s.ID,
+		PresenceID:   s.PresenceID,
+		PresenceSlug: s.PresenceSlug,
+		Kind:         s.Kind,
+		Role:         s.Role,
+		TextMode:     s.TextMode,
+		CreatedAt:    s.CreatedAt.UTC().Format(time.RFC3339),
+		Status:       s.Status,
+		TurnCount:    s.TurnCount,
+	}
+	if s.EndedAt != nil {
+		ended := s.EndedAt.UTC().Format(time.RFC3339)
+		v.EndedAt = &ended
+	}
+	return v
 }
 
 type sessionTraceView struct {

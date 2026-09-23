@@ -338,3 +338,75 @@ func TestAdminSessionTraces_PassesAPIStatus(t *testing.T) {
 		t.Fatalf("status %d", resp.StatusCode)
 	}
 }
+
+func TestAdminSessionsList_ProxiesQuery(t *testing.T) {
+	t.Parallel()
+	var sawPath, sawQuery, sawAuth string
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sawAuth = r.Header.Get("Authorization")
+		sawPath = r.URL.Path
+		sawQuery = r.URL.RawQuery
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"sessions":[]}`))
+	}))
+	t.Cleanup(api.Close)
+
+	srv := platformTracesServer(t, api.URL, "test-admin")
+	resp, body := do(t, http.MethodGet, srv.URL+"/v1/admin/sessions?limit=20&kind=real", "test-admin", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d body %v", resp.StatusCode, body)
+	}
+	if sawPath != "/v1/sessions" {
+		t.Fatalf("path = %q", sawPath)
+	}
+	if sawQuery != "limit=20&kind=real" {
+		t.Fatalf("query = %q", sawQuery)
+	}
+	if sawAuth != "Bearer test-admin" {
+		t.Fatalf("api auth = %q", sawAuth)
+	}
+	if _, ok := body["sessions"]; !ok {
+		t.Fatalf("body %v", body)
+	}
+
+	resp, _ = do(t, http.MethodGet, srv.URL+"/v1/admin/sessions", "", nil)
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauth status %d", resp.StatusCode)
+	}
+}
+
+func TestAdminSessionGet_Proxies(t *testing.T) {
+	t.Parallel()
+	var sawPath, sawAuth string
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sawAuth = r.Header.Get("Authorization")
+		sawPath = r.URL.Path
+		if r.URL.Path != "/v1/sessions/sess-1" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"session_id":"sess-1","turns":[]}`))
+	}))
+	t.Cleanup(api.Close)
+
+	srv := platformTracesServer(t, api.URL, "test-admin")
+	resp, body := do(t, http.MethodGet, srv.URL+"/v1/admin/sessions/sess-1", "test-admin", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d body %v", resp.StatusCode, body)
+	}
+	if sawPath != "/v1/sessions/sess-1" {
+		t.Fatalf("path = %q", sawPath)
+	}
+	if sawAuth != "Bearer test-admin" {
+		t.Fatalf("api auth = %q", sawAuth)
+	}
+	if body["session_id"] != "sess-1" {
+		t.Fatalf("body %v", body)
+	}
+
+	resp, _ = do(t, http.MethodGet, srv.URL+"/v1/admin/sessions/sess-1", "", nil)
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauth status %d", resp.StatusCode)
+	}
+}

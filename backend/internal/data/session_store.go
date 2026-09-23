@@ -222,6 +222,69 @@ func (r *SessionRepo) ListByPresence(ctx context.Context, presenceID string) ([]
 	return out, nil
 }
 
+func listRecentLimit(n int) int {
+	if n <= 0 {
+		return 50
+	}
+	if n > 200 {
+		return 200
+	}
+	return n
+}
+
+func (r *SessionRepo) ListRecent(ctx context.Context, filter ListRecentFilter) ([]SessionSummary, error) {
+	rows, err := r.d.Query(ctx, `
+		SELECT s.id, s.presence_id, COALESCE(p.slug,''), COALESCE(p.kind,'real'),
+		       COALESCE(s.role,''), s.text_mode, s.created_at, s.ready_at, s.ended_at,
+		       (SELECT COUNT(*) FROM session_turns t WHERE t.session_id = s.id)
+		FROM sessions s
+		JOIN presences p ON p.id = s.presence_id
+		WHERE (? = '' OR s.presence_id = ?)
+		  AND (? = '' OR p.kind = ?)
+		ORDER BY s.created_at DESC, s.id DESC
+		LIMIT ?`,
+		filter.PresenceID, filter.PresenceID,
+		filter.Kind, filter.Kind,
+		listRecentLimit(filter.Limit),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list recent sessions: %w", err)
+	}
+	defer rows.Close()
+	var out []SessionSummary
+	for rows.Next() {
+		var s SessionSummary
+		var textMode int
+		var createdAt int64
+		var readyAt, endedAt sql.NullInt64
+		if err := rows.Scan(
+			&s.ID, &s.PresenceID, &s.PresenceSlug, &s.Kind,
+			&s.Role, &textMode, &createdAt, &readyAt, &endedAt, &s.TurnCount,
+		); err != nil {
+			return nil, fmt.Errorf("scan session summary: %w", err)
+		}
+		s.TextMode = textMode != 0
+		s.CreatedAt = unixToTime(createdAt)
+		if endedAt.Valid {
+			t := unixToTime(endedAt.Int64)
+			s.EndedAt = &t
+			s.Status = "ended"
+		} else if readyAt.Valid {
+			s.Status = "ready"
+		} else {
+			s.Status = "starting"
+		}
+		out = append(out, s)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if out == nil {
+		out = []SessionSummary{}
+	}
+	return out, nil
+}
+
 func (r *SessionRepo) listTurns(ctx context.Context, sessionID string) ([]SessionTurnRecord, error) {
 	rows, err := r.d.Query(ctx, `
 		SELECT turn_id, user_text, outcome, created_at

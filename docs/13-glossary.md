@@ -3,12 +3,13 @@
 > **Status:** Active
 > **Owner:** Anton Chernov
 > **Last updated:** 2026-09-23
-> **Version:** 1.8
+> **Version:** 1.9
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 1.9     | 2026-09-23 | Anton  | W-015: admin traces list is sessions; `/traces` inspector. |
 | 1.8     | 2026-09-23 | Anton  | W-014: `conversations.turn_id` joins `session_traces.turn_id`. |
 | 1.7     | 2026-09-22 | Anton  | W-013: `session_traces` in kodama-api SQLite; gears keeps eval trials unless `--purge` / `EVAL_PRESERVE=0`. |
 | 1.6     | 2026-09-21 | Anton  | Laptop eval runs: gears `docker-compose.job.yml` job-server; Kodama `eval_runner=http`. Cloud Run Job `gears-run` unchanged. |
@@ -367,10 +368,10 @@ Kodama's spoken character for a session: **friend** (listener) or **interviewer*
 
 ### session
 
-One conversation between a role (donor or listener) and a presence.
+One conversation between a role (donor or listener) and a presence. The platform desk `/traces` list is these rows (newest first); `/traces/{sessionId}` inspects the session's OTEL tree.
 
 - **Not:** a presence lifetime.
-- **Identifiers:** `sessions` table, `/v1/sessions`.
+- **Identifiers:** `sessions` table, `/v1/sessions`, `/v1/admin/sessions`, `/traces`.
 - **Deprecated:** none.
 
 ### role
@@ -391,10 +392,10 @@ One user utterance plus the model's reply (and tool calls) inside a session. Liv
 
 ### session_traces
 
-One SQLite row per turn: `session_id`, `turn_id`, `trace_id`, and a JSON array of `SpanDump` (the ended `kodama.turn` subtree). Join transcript utterances with `conversations.session_id` + `conversations.turn_id`. Written when `otel.store` is `sqlite`; omitted when `none`. Session GET/POST JSON does not include `otel`. Read: `GET /v1/sessions/{id}/traces` (kodama-api) and `GET /v1/admin/sessions/{id}/traces` (platform proxy). Unknown session or no rows: empty list. Gears maps a valid dump when a turn still carries `otel`, and treats missing, empty, or malformed `otel` as no dump so session graders still run.
+One SQLite row per turn: `session_id`, `turn_id`, `trace_id`, and a JSON array of `SpanDump` (the ended `kodama.turn` subtree). Join transcript utterances with `conversations.session_id` + `conversations.turn_id`. Written when `otel.store` is `sqlite`; omitted when `none`. Session GET/POST JSON does not include `otel`. Read: `GET /v1/sessions/{id}/traces` (kodama-api) and `GET /v1/admin/sessions/{id}/traces` (platform proxy). Unknown session or no rows: empty list. Gears maps a valid dump when a turn still carries `otel`, and treats missing, empty, or malformed `otel` as no dump so session graders still run. The platform desk `/traces/{sessionId}` maps the same JSON in the browser.
 
-- **Not:** OTLP export; not Langfuse observation rows; not a field on the session blob; not an admin UI.
-- **Identifiers:** table `session_traces`, `otel.store`, `SessionRepo.PutTrace` / `ListTracesBySession`.
+- **Not:** OTLP export; not Langfuse observation rows; not a field on the session blob.
+- **Identifiers:** table `session_traces`, `otel.store`, `SessionRepo.PutTrace` / `ListTracesBySession`, `/traces`.
 - **Deprecated:** `TurnOutcome.otel` on the session JSON blob.
 
 ---
