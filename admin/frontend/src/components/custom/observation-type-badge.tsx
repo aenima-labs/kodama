@@ -1,6 +1,22 @@
 "use client";
 
+import type { LucideIcon } from "lucide-react";
+import {
+  Bot,
+  Fan,
+  Mic,
+  MoveHorizontal,
+  ShieldCheck,
+  Volume2,
+  Wrench,
+} from "lucide-react";
+
 import { Badge } from "@/components/ui/badge";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import type { ObservationType } from "@/lib/trace/types";
 import { cn } from "@/lib/utils";
 
@@ -12,6 +28,26 @@ const TYPE_CLASS: Record<ObservationType, string> = {
   STT: "border-chart-4/50 bg-chart-4/25 text-foreground",
   TTS: "border-chart-5/50 bg-chart-5/25 text-foreground",
   SPAN: "border-border bg-muted text-muted-foreground",
+};
+
+const TYPE_ICON: Record<ObservationType, LucideIcon> = {
+  GENERATION: Fan,
+  AGENT: Bot,
+  TOOL: Wrench,
+  GUARDRAIL: ShieldCheck,
+  STT: Mic,
+  TTS: Volume2,
+  SPAN: MoveHorizontal,
+};
+
+const ICON_CLASS: Record<ObservationType, string> = {
+  GENERATION: "text-chart-1",
+  AGENT: "text-chart-2",
+  TOOL: "text-chart-3",
+  GUARDRAIL: "text-destructive",
+  STT: "text-chart-4",
+  TTS: "text-chart-5",
+  SPAN: "text-muted-foreground",
 };
 
 export const BAR_CLASS: Record<ObservationType, string> = {
@@ -38,5 +74,30 @@ export function ObservationTypeBadge({
     >
       {type}
     </Badge>
+  );
+}
+
+export function ObservationTypeIcon({
+  type,
+  className,
+}: {
+  type: ObservationType;
+  className?: string;
+}) {
+  const Icon = TYPE_ICON[type];
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span
+          aria-label={type}
+          className={cn("inline-flex", ICON_CLASS[type], className)}
+        >
+          <Icon className="size-3" />
+        </span>
+      </TooltipTrigger>
+      <TooltipContent side="top" sideOffset={4}>
+        {type}
+      </TooltipContent>
+    </Tooltip>
   );
 }

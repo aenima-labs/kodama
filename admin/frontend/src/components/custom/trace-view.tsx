@@ -123,7 +123,11 @@ export function TraceView({
         </ResizablePanel>
         <ResizableHandle withHandle />
         <ResizablePanel defaultSize="58" minSize="28" className="min-h-0">
-          <ObservationDetail observation={selected} sessionId={sessionId} />
+          <ObservationDetail
+            observation={selected}
+            sessionId={sessionId}
+            forest={forest}
+          />
         </ResizablePanel>
       </ResizablePanelGroup>
     </div>

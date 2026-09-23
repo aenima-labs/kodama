@@ -1,14 +1,17 @@
 "use client";
 
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 
+import { Button } from "@/components/ui/button";
 import type { FlatNode } from "@/lib/trace/flatten-tree";
 import { formatDuration, formatTokens } from "@/lib/trace/format";
 import type { SpanNode } from "@/lib/trace/types";
 import { cn } from "@/lib/utils";
 
-import { ObservationTypeBadge } from "./observation-type-badge";
+import { ObservationTypeIcon } from "./observation-type-badge";
 import { ROW_HEIGHT } from "./trace-rows";
+
+const RAIL = "bg-muted-foreground/40";
 
 export function TraceTree({
   rows,
@@ -25,66 +28,105 @@ export function TraceTree({
 }) {
   return (
     <div className="min-w-0">
-      {rows.map(({ node, depth, isLastSibling }) => {
+      {rows.map(({ node, depth, treeLines, isLastSibling }) => {
         const hasChildren = node.children.length > 0;
         const isCollapsed = collapsed.has(node.id);
+        const isSelected = node.id === selectedId;
         return (
           <div
             key={node.id}
             style={{ height: ROW_HEIGHT }}
             className={cn(
-              "flex items-center gap-1.5 border-b border-transparent pr-2 text-xs",
-              node.id === selectedId ? "bg-primary/10" : "hover:bg-muted/50",
+              "group relative flex w-full cursor-pointer text-xs",
+              isSelected ? "bg-primary/10" : "hover:bg-muted/50",
             )}
+            onClick={() => onSelect(node.id)}
           >
-            <div
-              className="flex h-full shrink-0 items-center"
-              style={{ paddingLeft: depth * 14 }}
-            >
-              {hasChildren ? (
-                <button
-                  type="button"
-                  aria-label={isCollapsed ? "Expand" : "Collapse"}
-                  onClick={() => onToggle(node.id)}
-                  className="text-muted-foreground hover:text-foreground p-0.5"
-                >
-                  {isCollapsed ? (
-                    <ChevronRight className="size-3" />
-                  ) : (
-                    <ChevronDown className="size-3" />
+            <div className="flex h-full w-full pl-2">
+              {depth > 0 ? (
+                <div className="flex h-full shrink-0">
+                  {Array.from({ length: Math.max(0, depth - 1) }, (_, i) => (
+                    <div key={i} className="relative w-5">
+                      {treeLines[i] ? (
+                        <div className={cn(RAIL, "absolute top-0 bottom-0 left-3 w-px")} />
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+
+              {depth > 0 ? (
+                <div className="relative h-full w-5 shrink-0">
+                  <div
+                    className={cn(
+                      RAIL,
+                      "absolute top-0 left-3 w-px",
+                      isLastSibling ? "h-3" : "bottom-3",
+                    )}
+                  />
+                  {isLastSibling ? null : (
+                    <div className={cn(RAIL, "absolute top-3 bottom-0 left-3 w-px")} />
                   )}
-                </button>
-              ) : (
-                <span
-                  aria-hidden
+                  <div className={cn(RAIL, "absolute top-3 left-3 h-px w-2")} />
+                </div>
+              ) : null}
+
+              <div className="relative flex w-6 shrink-0 flex-col py-1.5">
+                <div
                   className={cn(
-                    "text-muted-foreground/40 w-4 text-center font-mono text-[10px]",
-                    depth === 0 && "opacity-0",
+                    "relative z-10 flex h-4 items-center justify-center",
+                    isSelected
+                      ? "bg-primary/10"
+                      : "bg-background group-hover:bg-muted/50",
                   )}
                 >
-                  {isLastSibling ? "\u2514" : "\u251c"}
+                  <ObservationTypeIcon type={node.type} />
+                </div>
+                {hasChildren && !isCollapsed ? (
+                  <div className={cn(RAIL, "absolute top-3 bottom-0 left-1/2 w-px")} />
+                ) : null}
+              </div>
+
+              <div className="flex min-w-0 flex-1 items-center gap-2 pr-1">
+                <span className="truncate font-mono" title={node.name}>
+                  {node.name}
                 </span>
-              )}
+                <span className="text-muted-foreground ml-auto shrink-0 font-mono text-[10px]">
+                  {node.type === "GENERATION" &&
+                  (node.input_tokens !== null || node.output_tokens !== null)
+                    ? formatTokens(node.input_tokens, node.output_tokens)
+                    : null}
+                </span>
+                <span className="shrink-0 font-mono text-[10px] tabular-nums">
+                  {formatDuration(node.duration_ns)}
+                </span>
+              </div>
+
+              {hasChildren ? (
+                <div className="flex items-center justify-end py-1 pr-1">
+                  <Button
+                    type="button"
+                    size="icon-xs"
+                    variant="ghost"
+                    aria-expanded={!isCollapsed}
+                    aria-label={isCollapsed ? "Expand" : "Collapse"}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onToggle(node.id);
+                    }}
+                  >
+                    <span
+                      className={cn(
+                        "inline-flex transition-transform duration-200",
+                        isCollapsed ? "rotate-0" : "rotate-90",
+                      )}
+                    >
+                      <ChevronRight className="size-3.5" />
+                    </span>
+                  </Button>
+                </div>
+              ) : null}
             </div>
-            <button
-              type="button"
-              onClick={() => onSelect(node.id)}
-              className="flex min-w-0 flex-1 items-center gap-2 text-left"
-            >
-              <ObservationTypeBadge type={node.type} />
-              <span className="truncate font-mono" title={node.name}>
-                {node.name}
-              </span>
-            </button>
-            <span className="text-muted-foreground shrink-0 font-mono text-[10px]">
-              {node.type === "GENERATION" &&
-              (node.input_tokens !== null || node.output_tokens !== null)
-                ? formatTokens(node.input_tokens, node.output_tokens)
-                : null}
-            </span>
-            <span className="shrink-0 font-mono text-[10px] tabular-nums">
-              {formatDuration(node.duration_ns)}
-            </span>
           </div>
         );
       })}
