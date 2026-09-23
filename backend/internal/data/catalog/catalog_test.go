@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -258,5 +259,94 @@ func TestEvalRunsAndOperators(t *testing.T) {
 	got, _ = s.GetEvalRun(ctx, other.ID)
 	if got.Status != catalog.RunError || got.Error != "job failed" {
 		t.Fatalf("error run %+v", got)
+	}
+}
+
+func TestPromptVersionsAndPins(t *testing.T) {
+	s := openStore(t)
+	ctx := context.Background()
+
+	listed, err := s.ListPrompts(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := map[string]bool{}
+	for _, row := range listed {
+		found[row.Name] = true
+		if len(row.Versions) == 0 {
+			t.Fatalf("no versions for %s", row.Name)
+		}
+	}
+	for _, name := range []string{"friend", "interviewer", "schema_default"} {
+		if !found[name] {
+			t.Fatalf("factory seed missing %s", name)
+		}
+	}
+
+	latest, err := s.LatestPrompt(ctx, "friend")
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := s.InsertPrompt(ctx, "friend", latest.Body, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.Version != latest.Version {
+		t.Fatalf("unchanged body should not bump version: got %d want %d", again.Version, latest.Version)
+	}
+
+	token := uuid.NewString()
+	body := latest.Body + "\n\n<!-- " + token + " -->\n"
+	created, err := s.InsertPrompt(ctx, "friend", body, "tester@kodama.house")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = s.DB().ExecContext(ctx, `DELETE FROM prompt_versions WHERE name = $1 AND version = $2`, "friend", created.Version)
+	})
+	if created.Version != latest.Version+1 {
+		t.Fatalf("expected version %d, got %d", latest.Version+1, created.Version)
+	}
+	got, err := s.GetPrompt(ctx, "friend", created.Version)
+	if err != nil || got.Body != strings.TrimSpace(body) {
+		t.Fatalf("get created: %v body match %v", err, got.Body == strings.TrimSpace(body))
+	}
+
+	if _, err := s.InsertPrompt(ctx, "not-a-template", "x", "test"); err == nil {
+		t.Fatal("expected unknown name")
+	}
+
+	p := catalog.Presence{ID: uuid.NewString(), Slug: "pin-" + uuid.NewString()[:8], DisplayName: "Pin"}
+	if err := s.InsertPresence(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.DeletePresence(ctx, p.ID) })
+
+	if err := s.PinPresencePrompts(ctx, p.ID, map[string]int{"friend": created.Version}, "op"); err != nil {
+		t.Fatal(err)
+	}
+	pins, err := s.ListPresencePins(ctx, p.ID)
+	if err != nil || len(pins) != 1 || pins[0].Version != created.Version {
+		t.Fatalf("pins: %v %+v", err, pins)
+	}
+	if err := s.PinPresencePrompts(ctx, p.ID, map[string]int{"friend": 9999}, "op"); err == nil {
+		t.Fatal("expected missing version")
+	}
+	files, err := s.ListPinnedPromptFiles(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hit := false
+	for _, f := range files {
+		if f.PresenceID == p.ID && f.Name == "friend" && f.Version == created.Version {
+			hit = true
+		}
+	}
+	if !hit {
+		t.Fatal("pinned file missing from join")
+	}
+	v, err := s.PinVersion(ctx, p.ID, "friend")
+	if err != nil || v != created.Version {
+		t.Fatalf("pin version: %v %d", err, v)
 	}
 }

@@ -27,6 +27,13 @@ func bindRequestAuth(cfg *config.Config, db *data.DB, cat *catalog.Store) {
 	requestAuth = &requestAuthenticator{cfg: cfg, db: db, cat: cat}
 }
 
+func hasValidAdminToken(r *http.Request, cfg *config.Config) bool {
+	if cfg.Auth.AdminToken == "" {
+		return false
+	}
+	return bearerToken(r) == cfg.Auth.AdminToken
+}
+
 func bearerToken(r *http.Request) string {
 	auth := r.Header.Get("Authorization")
 	const prefix = "Bearer "

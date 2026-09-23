@@ -1,27 +1,13 @@
 package harness
 
 import (
-	_ "embed"
-	"strings"
+	"github.com/aenimalabs/kodama/internal/prompts"
 )
 
-//go:embed prompts/schema_default.md
-var schemaDefaultFS string
-
-// DefaultSchemaMD returns the default SCHEMA.md content for a donor,
-// with the donor's name filled in. Used (a) to scaffold a brand-new
-// presence's memorome (see scaffold.Memorome) and (b) as the memorizer's
-// fallback system prompt when a presence has no SCHEMA.md yet (see
-// pipeline.memorizerIngest). See prompts/schema_default.md for the full
-// convention, adapted from the Karpathy LLM-wiki pattern:
-// https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f
+// DefaultSchemaMD returns factory schema_default with the donor's name filled
+// in. Scaffold and tests use this; live ingest reads SCHEMA.md from disk.
 func DefaultSchemaMD(donorName string) string {
-	s := strings.TrimSpace(schemaDefaultFS)
-	name := donorName
-	if name == "" {
-		name = "this person"
-	}
-	return strings.ReplaceAll(s, "{{DONOR_NAME}}", name)
+	return prompts.FillSchemaMD(prompts.Factory(prompts.SchemaDefault), donorName)
 }
 
 // DefaultCurrentBriefMD returns the initial compiled/synthesis/current.md

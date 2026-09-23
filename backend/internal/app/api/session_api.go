@@ -14,9 +14,11 @@ import (
 
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/internal/data/catalog"
 	"github.com/aenimalabs/kodama/internal/harness"
 	"github.com/aenimalabs/kodama/internal/harness/guardrails"
 	"github.com/aenimalabs/kodama/internal/model/provider"
+	"github.com/aenimalabs/kodama/internal/prompts"
 	"github.com/google/uuid"
 	"github.com/nats-io/nats.go"
 )
@@ -189,6 +191,7 @@ func registerSessionRoutesJoinTimeout(
 			"text_mode":      req.TextMode,
 			"quiet":          req.Quiet,
 			"model_settings": resolvedSettings,
+			"prompt_version": promptPinVersion(r.Context(), presenceRepo, presenceID, role),
 		})
 		if nc != nil {
 			if err := nc.Publish("sessions.start", startPayload); err != nil {
@@ -743,4 +746,19 @@ func writeSessionAPIError(w http.ResponseWriter, code int, body sessionAPIError)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
 	_ = json.NewEncoder(w).Encode(body)
+}
+
+func promptPinVersion(ctx context.Context, presenceRepo data.PresenceStore, presenceID, role string) string {
+	type cataloguer interface {
+		Catalog() *catalog.Store
+	}
+	cs, ok := presenceRepo.(cataloguer)
+	if !ok || cs.Catalog() == nil {
+		return ""
+	}
+	v, err := cs.Catalog().PinVersion(ctx, presenceID, prompts.NameForRole(role))
+	if err != nil || v < 1 {
+		return ""
+	}
+	return strconv.Itoa(v)
 }

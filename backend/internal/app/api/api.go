@@ -49,6 +49,7 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 
 	// Presences list + create routes (M4).
 	registerPresenceRoutes(mux, cfg, presenceRepo, nc)
+	registerPresencePromptRoutes(mux, cfg, presenceRepo)
 
 	onboardingRoot := onboarding.DefaultRoot()
 	onboardingDef, err := onboarding.Load(onboardingRoot)
@@ -66,6 +67,9 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 		ResolveSlug:       presenceRepo.GetSlug,
 		UpdateDisplayName: presenceRepo.UpdateDisplayName,
 	})
+	if err := materializePresencePrompts(ctx, cat, presenceRepo, config.MemoromeRoot()); err != nil {
+		return fmt.Errorf("api: materialize prompts: %w", err)
+	}
 	registerOnboardingRoutes(mux, cfg, presenceRepo, onboardingEngine, config.MemoromeRoot())
 	slog.Info("onboarding api ready", "root", onboardingRoot, "version", onboardingDef.Version)
 

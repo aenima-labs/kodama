@@ -549,12 +549,7 @@ func memorizerIngest(
 	schemaPath := filepath.Join(donorMemoromeRoot, "SCHEMA.md")
 	schemaBytes, readErr := os.ReadFile(schemaPath)
 	if readErr != nil {
-		slog.Warn("memorizer: SCHEMA.md not found, using default schema", "err", readErr)
-		name := displayName
-		if name == "" {
-			name = slug
-		}
-		schemaBytes = []byte(harness.DefaultSchemaMD(name))
+		return fmt.Errorf("memorizer: SCHEMA.md: %w", readErr)
 	}
 	mode := ""
 	if len(turns) > 0 {

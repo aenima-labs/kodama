@@ -3,12 +3,13 @@
 > **Status:** Active
 > **Owner:** Anton Chernov
 > **Last updated:** 2026-09-23
-> **Version:** 2.6
+> **Version:** 2.7
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 2.7     | 2026-09-23 | Anton  | W-016: presence-scoped prompt registry (Postgres versions, presence pins, on-disk markdown). |
 | 2.6     | 2026-09-23 | Anton  | W-015: admin `/traces` session list and 2-pane inspector. |
 | 2.5     | 2026-09-23 | Anton  | W-014: Kodama OTEL span names and `kodama.*` attrs; Take by turn subtree; `conversations.turn_id`. |
 | 2.4     | 2026-09-22 | Anton  | W-013: SpanDump rows in `session_traces` (same SQLite file); session blob omits `otel`; gears session graders ignore empty traces. |
@@ -242,6 +243,13 @@ Architecture: [`docs/12-cognition.md`](12-cognition.md). Memorome data: [`14-mem
 - **Status:** Landed (2026-09-23).
 - **What:** Platform desk `/traces` lists recent sessions (newest `created_at` first). `/traces/{sessionId}` is a 2-pane inspector (tree or timeline, span I/O + attributes). Kodama-api `GET /v1/sessions` is admin-token only; platform proxies `GET /v1/admin/sessions` and `GET /v1/admin/sessions/{id}` (traces proxy already existed). The client quotes `*unix_nano` fields before `JSON.parse`, classifies by `gen_ai.operation.name` / `kodama.operation`, builds a forest from `parent_span_id` (missing session span is a local root, wrapped by a synthetic session node), and merges turn `events` plus user/reply onto spans. `SpanDump` is unchanged. Graph, scores, cost, and cursor pagination are out.
 - **Key files:** `backend/internal/data/{interfaces.go,session_store.go}`, `backend/internal/app/api/session_api.go`, `backend/internal/app/platform/{admin_api.go,session_traces.go}`, `admin/frontend/src/{app/traces,lib/trace,components/custom/trace-*.tsx,lib/api.ts}`.
+
+### W-016 — Presence-scoped prompt registry
+
+- **Roadmap phases:** Cross-cutting platform + harness. Follows W-010 (catalog) and W-011 (prompt name+version on turn blobs).
+- **Status:** Landed (2026-09-23).
+- **What:** Operators version `friend` / `interviewer` / `schema_default` in Postgres (`prompt_versions`), pin versions onto a presence (`presence_prompt_pins`), and kodama-api writes `{slug}/prompts/{friend,interviewer}.md` and `{slug}/SCHEMA.md`. Shared ADK runners have an empty Instruction; session start reads the role file and a `BeforeModelCallback` copies it onto `SystemInstruction`. Pin version is an integer string when known, else SHA-256 of the loaded bytes. Register auto-deploys latest and does not overwrite an existing `SCHEMA.md`; explicit deploy may. Kodama-api rematerialize on boot also leaves an existing `SCHEMA.md` in place (recovers missing files, including a wiped volume). Missing live files fail session start and memorizer ingest. Desk: `/prompts` editor and presence **Prompts** tab. Classifier/onboarding/media prompts and new template names are out.
+- **Key files:** `backend/internal/data/catalog/{schema.sql,prompts.go}`, `backend/internal/prompts/`, `backend/internal/app/platform/admin_prompts.go`, `backend/internal/app/api/prompt_files.go`, `backend/internal/harness/{session.go,voice_session.go,system_prompt.go}`, `admin/frontend/src/{app/prompts,components/custom/prompt*.tsx,lib/api.ts}`.
 
 ---
 

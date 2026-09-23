@@ -168,6 +168,7 @@ type sessionPayload struct {
 	TextMode      bool                     `json:"text_mode"`
 	Quiet         bool                     `json:"quiet"`
 	ModelSettings provider.ProfileSettings `json:"model_settings"`
+	PromptVersion string                   `json:"prompt_version"`
 }
 
 func startVoiceSession(
@@ -286,6 +287,7 @@ func startVoiceSession(
 			SpeechStartCh:     speechStartCh,
 			BargeInCh:         bargeInCh,
 			PresenceSlug:      payload.PresenceSlug,
+			PromptVersion:     payload.PromptVersion,
 			Sessions:          handler.Sessions(),
 			Traces:            handler.Traces(),
 			NATS:              nc,

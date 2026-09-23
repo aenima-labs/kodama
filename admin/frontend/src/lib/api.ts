@@ -140,6 +140,31 @@ export type ListSessionsFilter = {
   limit?: number;
 };
 
+export type PromptListing = {
+  name: string;
+  versions: number[];
+};
+
+export type PromptVersion = {
+  name: string;
+  version: number;
+  body: string;
+  created_by: string;
+  created_at: string;
+};
+
+export type PresencePromptPin = {
+  name: string;
+  version: number;
+  deployed_by: string;
+  deployed_at: string;
+};
+
+export type PresencePrompts = {
+  available: PromptListing[];
+  pins: PresencePromptPin[];
+};
+
 async function requestText(method: string, path: string, body?: unknown): Promise<string> {
   let res: Response;
   try {
@@ -252,4 +277,16 @@ export const api = {
     );
     return parseSessionTraces(text);
   },
+  listPrompts: () => request<{ prompts: PromptListing[] }>("GET", "/v1/admin/prompts"),
+  getPrompt: (name: string, version?: number) =>
+    request<PromptVersion>(
+      "GET",
+      `/v1/admin/prompts/${encodeURIComponent(name)}${queryString({ version })}`,
+    ),
+  savePrompt: (name: string, body: string) =>
+    request<PromptVersion>("POST", `/v1/admin/prompts/${encodeURIComponent(name)}`, { body }),
+  presencePrompts: (id: string) =>
+    request<PresencePrompts>("GET", `/v1/admin/presences/${id}/prompts`),
+  deployPresencePrompts: (id: string, pins: Record<string, number>) =>
+    request<{ pins: PresencePromptPin[] }>("PUT", `/v1/admin/presences/${id}/prompts`, { pins }),
 };
