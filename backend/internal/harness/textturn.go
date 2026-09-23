@@ -77,6 +77,7 @@ type TextTurnParams struct {
 	// stored in the adk session.
 	WorkingMemory string
 	PromptRef     PromptRef
+	SystemPrompt  string
 	Assembled     *promptctx.AssembleSnapshot
 }
 
@@ -101,6 +102,7 @@ func RunTextTurn(ctx context.Context, p TextTurnParams) (TurnOutcome, error) {
 	agentCtx = promptctx.WithWorkingMemory(agentCtx, p.WorkingMemory)
 	agentCtx = WithTurnRecorder(agentCtx, rec)
 	agentCtx = WithPromptRef(agentCtx, p.PromptRef)
+	agentCtx = WithSystemPrompt(agentCtx, p.SystemPrompt)
 	userContent := genai.NewContentFromText(p.UserText, genai.RoleUser)
 
 	var runErr error

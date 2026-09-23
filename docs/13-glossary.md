@@ -3,12 +3,13 @@
 > **Status:** Active
 > **Owner:** Anton Chernov
 > **Last updated:** 2026-09-23
-> **Version:** 1.9
+> **Version:** 1.10
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 1.10    | 2026-09-23 | Anton  | W-016: prompt pin (catalog version deployed onto a presence). |
 | 1.9     | 2026-09-23 | Anton  | W-015: admin traces list is sessions; `/traces` inspector. |
 | 1.8     | 2026-09-23 | Anton  | W-014: `conversations.turn_id` joins `session_traces.turn_id`. |
 | 1.7     | 2026-09-22 | Anton  | W-013: `session_traces` in kodama-api SQLite; gears keeps eval trials unless `--purge` / `EVAL_PRESERVE=0`. |
@@ -72,10 +73,10 @@ The Flutter family app a listener uses to hold a voice conversation with a prese
 
 ### platform desk
 
-The operator Next.js app: presence catalog, status and notes, donor/listener invite codes (QR), and gears eval runs with a per-presence run log and two-run comparison. Hosted by `kodama-admin`; it rewrites API and OAuth paths to `kodama-platform`. NFC pad APIs stay on the platform; the desk does not write pads.
+The operator Next.js app: presence catalog, status and notes, donor/listener invite codes (QR), versioned system prompts, and gears eval runs with a per-presence run log and two-run comparison. Hosted by `kodama-admin`; it rewrites API and OAuth paths to `kodama-platform`. NFC pad APIs stay on the platform; the desk does not write pads.
 
 - **Not:** a family product; not something a donor or listener ever sees; not `kodama-api`.
-- **Identifiers:** `admin/frontend`, `inv admin.run`, `platform.kodama.house`.
+- **Identifiers:** `admin/frontend`, `inv admin.run`, `platform.kodama.house`, `/prompts`.
 - **Deprecated:** admin app, Labs desk, Aenima Labs app, `apps/admin`.
 
 ### kodama-api
@@ -365,6 +366,14 @@ Kodama's spoken character for a session: **friend** (listener) or **interviewer*
 - **Not:** the presence; not the donor.
 - **Identifiers:** `friend.md`, `interviewer.md`, `WritePersonaSpecFile`.
 - **Deprecated:** avatar (still appears in L0 spec exports).
+
+### prompt pin
+
+The catalog version of a system template (`friend`, `interviewer`, or `schema_default`) currently deployed onto a presence. The integer lives in `presence_prompt_pins`; the agent runs the markdown files on the presence volume (`{slug}/prompts/friend.md`, `{slug}/prompts/interviewer.md`, `{slug}/SCHEMA.md`). Session start loads those files; a missing file fails the session. Turn blobs store the pin as `PromptRef.Version` when known, otherwise SHA-256 of the loaded bytes.
+
+- **Not:** the factory markdown in the binary; not a live-reload of an in-flight session; not classifier/onboarding/media prompts.
+- **Identifiers:** `prompt_versions`, `presence_prompt_pins`, `/v1/admin/prompts`, `/v1/admin/presences/{id}/prompts`, `{slug}/prompts/`.
+- **Deprecated:** go:embed of `friend.md` / `interviewer.md` as the live session Instruction.
 
 ### session
 

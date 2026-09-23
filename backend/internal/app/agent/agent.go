@@ -182,6 +182,7 @@ type sessionPayload struct {
 	// and provider.ProfileSettings.Overlay) before publishing this message,
 	// so the agent worker never needs to load presence settings itself.
 	ModelSettings provider.ProfileSettings `json:"model_settings"`
+	PromptVersion string                   `json:"prompt_version"`
 }
 
 func startVoiceSession(
@@ -337,6 +338,7 @@ func startVoiceSession(
 			JS:                js,
 			AudioMute:         audioMute,
 			PresenceSlug:      payload.PresenceSlug,
+			PromptVersion:     payload.PromptVersion,
 			ControlCh:         controlCh,
 			FocusCh:           focusCh,
 			Sessions:          handler.Sessions(),

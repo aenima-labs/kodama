@@ -1,8 +1,8 @@
 // Package catalog is the Postgres-backed Kodama platform catalog: presences,
-// operators, invites, NFC keys, invite-minted device tokens, and gears eval
-// runs. kodama-platform owns it; kodama-api reads presences and device tokens
-// from it and mirrors presence rows into SQLite so its foreign keys keep
-// working (see data.CatalogPresenceStore).
+// operators, invites, NFC keys, invite-minted device tokens, gears eval
+// runs, and versioned system prompts. kodama-platform owns it; kodama-api
+// reads presences and device tokens from it and mirrors presence rows into
+// SQLite so its foreign keys keep working (see data.CatalogPresenceStore).
 //
 // The package has no dependency on internal/data so both can be composed
 // without an import cycle.
@@ -53,6 +53,10 @@ func Open(ctx context.Context, url string) (*Store, error) {
 	if _, err := db.ExecContext(ctx, schemaSQL); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("catalog: apply schema: %w", err)
+	}
+	if err := seedFactoryPrompts(ctx, db); err != nil {
+		db.Close()
+		return nil, err
 	}
 	return &Store{db: db}, nil
 }

@@ -29,6 +29,7 @@ import (
 	"github.com/aenimalabs/kodama/internal/model"
 	"github.com/aenimalabs/kodama/internal/model/provider"
 	"github.com/aenimalabs/kodama/internal/onboarding"
+	"github.com/aenimalabs/kodama/internal/prompts"
 	"github.com/aenimalabs/kodama/internal/queue"
 	"github.com/aenimalabs/kodama/internal/telemetry"
 	"github.com/nats-io/nats.go"
@@ -90,8 +91,13 @@ type VoiceSessionDeps struct {
 	AudioMute func(bool) // called with true while agent is speaking, false when done
 
 	// PresenceSlug is the donor profile slug, used to write
-	// compiled/voice/persona-spec.md when an L1 instrument completes via voice.
+	// compiled/voice/persona-spec.md when an L1 instrument completes via voice
+	// and to load {slug}/prompts/{friend|interviewer}.md at session start.
 	PresenceSlug string
+
+	// PromptVersion is the catalog pin for this role when known (integer as
+	// a string). Empty means PromptRef.Version is SHA-256 of the loaded file.
+	PromptVersion string
 
 	// AudioMuteFor, if set, mutes capture immediately and auto-unmutes after
 	// the given duration (see AudioSession.MuteFor). Used instead of
@@ -192,6 +198,11 @@ type VoiceSession struct {
 	// donorName is resolved once at session start for the working-memory
 	// brief (see BuildSessionBrief). Empty if the presence has no display name.
 	donorName string
+
+	// systemPrompt is the presence markdown loaded at Run start. In-flight
+	// sessions keep this body after a later deploy.
+	systemPrompt    string
+	loadedPromptRef PromptRef
 
 	// pendingText accumulates transcribed speech across consecutive
 	// VAD-flushed chunks that the end-of-turn classifier (isTurnComplete)
@@ -342,10 +353,26 @@ func (vs *VoiceSession) ttsModelName() string {
 }
 
 func (vs *VoiceSession) promptRef() PromptRef {
-	if vs.deps.Handler == nil {
-		return PromptRef{}
+	return vs.loadedPromptRef
+}
+
+func (vs *VoiceSession) loadSystemPrompt() error {
+	slug := vs.deps.PresenceSlug
+	if slug == "" {
+		return fmt.Errorf("system prompt: presence slug is empty")
 	}
-	return vs.deps.Handler.PromptRefForRole(vs.role)
+	name := prompts.NameForRole(vs.role)
+	body, err := prompts.Read(config.MemoromeRoot(), slug, name)
+	if err != nil {
+		return fmt.Errorf("system prompt %s: %w", name, err)
+	}
+	version := strings.TrimSpace(vs.deps.PromptVersion)
+	if version == "" {
+		version = PromptHash(body)
+	}
+	vs.systemPrompt = body
+	vs.loadedPromptRef = PromptRef{Name: name, Version: version, Part: "system"}
+	return nil
 }
 
 func (vs *VoiceSession) finishTurnTrace(span trace.Span, out *TurnOutcome, turnID string) {
@@ -583,6 +610,9 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 		telemetry.Drop(sessionSpan.SpanContext().TraceID().String())
 	}()
 	defer vs.closeSession()
+	if err := vs.loadSystemPrompt(); err != nil {
+		return err
+	}
 	if vs.deps.Sessions != nil {
 		if sess, err := vs.deps.Sessions.Get(ctx, vs.sessionID); err == nil && sess.Guardrails != "" {
 			var st guardrails.State
@@ -922,6 +952,7 @@ func (vs *VoiceSession) runSyntheticTurn(ctx context.Context, prov *provenance.S
 		OnTool:            vs.publishToolCalled,
 		WorkingMemory:     wm,
 		PromptRef:         vs.promptRef(),
+		SystemPrompt:      vs.systemPrompt,
 	})
 	if err != nil {
 		vs.publishAgentError(shortAgentError("Kodama could not reply", err))
@@ -1406,6 +1437,7 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 		WorkingMemory:     wm,
 		PromptRef:         vs.promptRef(),
 		Assembled:         &snap,
+		SystemPrompt:      vs.systemPrompt,
 	})
 	if err != nil {
 		failed := TurnOutcome{Kind: kind, Addressed: addressed}

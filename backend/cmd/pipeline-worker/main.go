@@ -347,8 +347,7 @@ func memorizerIngest(
 	schemaPath := filepath.Join(donorMemoromeRoot, "SCHEMA.md")
 	schemaBytes, err := os.ReadFile(schemaPath)
 	if err != nil {
-		slog.Warn("memorizer: SCHEMA.md not found, using generic prompt", "err", err)
-		schemaBytes = []byte("Maintain the compiled memorome by updating relevant pages based on the session transcript.")
+		return fmt.Errorf("memorizer: SCHEMA.md: %w", err)
 	}
 	mode := ""
 	if len(turns) > 0 {

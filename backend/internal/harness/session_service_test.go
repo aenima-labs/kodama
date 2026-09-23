@@ -27,9 +27,7 @@ func (stubLLM) GenerateContent(_ context.Context, _ *adkmodel.LLMRequest, _ bool
 
 func TestBuildRunnerSet_SharesSessionService(t *testing.T) {
 	h := &SessionHandler{
-		interviewerPrompt: "interview",
-		friendPrompt:      "friend",
-		sessionSvc:        adksession.InMemoryService(),
+		sessionSvc: adksession.InMemoryService(),
 	}
 	set1, err := h.buildRunnerSet(stubLLM{}, provider.LLMSettings{})
 	if err != nil {

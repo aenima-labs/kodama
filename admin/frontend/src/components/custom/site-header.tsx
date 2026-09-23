@@ -31,6 +31,13 @@ function crumbs(pathname: string): Crumb[] {
   if (pathname.startsWith("/controls")) {
     return [{ label: "Controls" }];
   }
+  if (pathname.startsWith("/prompts")) {
+    const parts = pathname.split("/").filter((p) => p !== "");
+    if (parts.length >= 2) {
+      return [{ label: "Prompts", href: "/prompts" }, { label: parts[1]! }];
+    }
+    return [{ label: "Prompts" }];
+  }
   if (pathname === "/presences/new") {
     return [{ label: "Presences", href: "/" }, { label: "Register" }];
   }

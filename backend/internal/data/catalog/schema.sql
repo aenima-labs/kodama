@@ -95,3 +95,25 @@ CREATE TABLE IF NOT EXISTS eval_run_cases (
     grades        JSONB,
     PRIMARY KEY (run_id, case_id)
 );
+
+-- Versioned system templates. Factory v1 is seeded from
+-- internal/prompts/*.md on catalog.Open. Bodies are authored here;
+-- a presence runs the markdown files written on deploy / rematerialize.
+CREATE TABLE IF NOT EXISTS prompt_versions (
+    name       TEXT        NOT NULL,
+    version    INTEGER     NOT NULL,
+    body       TEXT        NOT NULL,
+    created_by TEXT        NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (name, version)
+);
+
+-- Which template version a presence currently has on disk.
+CREATE TABLE IF NOT EXISTS presence_prompt_pins (
+    presence_id UUID        NOT NULL REFERENCES presences(id) ON DELETE CASCADE,
+    name        TEXT        NOT NULL,
+    version     INTEGER     NOT NULL,
+    deployed_by TEXT        NOT NULL DEFAULT '',
+    deployed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (presence_id, name)
+);
