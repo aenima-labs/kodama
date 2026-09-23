@@ -111,15 +111,26 @@ func Tracer() trace.Tracer {
 	return otel.Tracer(tracerName)
 }
 
-// Take returns and removes ended spans for traceID from the process sink.
-func Take(traceID string) []SpanDump {
+// Take returns and removes the ended turn subtree from the process sink.
+func Take(traceID, turnSpanID string) []SpanDump {
 	sinkMu.RLock()
 	s := sink
 	sinkMu.RUnlock()
 	if s == nil {
 		return nil
 	}
-	return s.Take(traceID)
+	return s.Take(traceID, turnSpanID)
+}
+
+// Drop discards leftover ended spans for traceID from the process sink.
+func Drop(traceID string) {
+	sinkMu.RLock()
+	s := sink
+	sinkMu.RUnlock()
+	if s == nil {
+		return
+	}
+	s.Drop(traceID)
 }
 
 func setSink(s *Sink) {

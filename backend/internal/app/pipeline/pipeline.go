@@ -773,7 +773,7 @@ func writeTranscript(path string, sessionID string, turns []data.Turn) error {
 	}
 	sb.WriteString("---\n\n")
 	for _, t := range turns {
-		sb.WriteString(fmt.Sprintf("**%s** (%s): %s\n\n", strings.ToUpper(t.Role), t.CreatedAt.Format("15:04:05"), t.ContentText))
+		sb.WriteString(fmt.Sprintf("**%s** (%s) turn_id=%s: %s\n\n", strings.ToUpper(t.Role), t.CreatedAt.Format("15:04:05"), t.TurnID, t.ContentText))
 	}
 	return atomicWrite(path, []byte(sb.String()))
 }
