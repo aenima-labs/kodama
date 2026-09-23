@@ -66,6 +66,26 @@ func getSession(t *testing.T, srv *httptest.Server, token, id string) *http.Resp
 	return resp
 }
 
+func getSessions(t *testing.T, srv *httptest.Server, token, rawQuery string) *http.Response {
+	t.Helper()
+	u := srv.URL + "/v1/sessions"
+	if rawQuery != "" {
+		u += "?" + rawQuery
+	}
+	req, err := http.NewRequest(http.MethodGet, u, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp
+}
+
 func getSessionTraces(t *testing.T, srv *httptest.Server, token, id string) *http.Response {
 	t.Helper()
 	req, err := http.NewRequest(http.MethodGet, srv.URL+"/v1/sessions/"+id+"/traces", nil)
@@ -121,6 +141,139 @@ func TestGetSession_Unauthorized(t *testing.T) {
 			defer resp.Body.Close()
 			if resp.StatusCode != http.StatusUnauthorized {
 				t.Fatalf("status = %d, want 401", resp.StatusCode)
+			}
+		})
+	}
+}
+
+func TestListSessions_AdminOnly(t *testing.T) {
+	t.Parallel()
+	srv, _, _, _ := sessionAPIFixture(t)
+	tests := map[string]struct {
+		token string
+		want  int
+	}{
+		"missing":     {token: "", want: http.StatusUnauthorized},
+		"wrong_token": {token: "nope", want: http.StatusUnauthorized},
+		"eval_token":  {token: "dev-eval-token", want: http.StatusForbidden},
+		"donor_token": {token: "dev-donor-token", want: http.StatusForbidden},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			resp := getSessions(t, srv, tc.token, "")
+			defer resp.Body.Close()
+			if resp.StatusCode != tc.want {
+				t.Fatalf("status = %d, want %d", resp.StatusCode, tc.want)
+			}
+		})
+	}
+}
+
+func TestListSessions_AdminReturnsNewestFirst(t *testing.T) {
+	t.Parallel()
+	srv, db, sessions, presences := sessionAPIFixture(t)
+	ctx := context.Background()
+
+	realID, err := presences.Create(ctx, "Real", "donor-list-admin")
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	evalID, err := presences.CreateEval(ctx, "Eval", "eval-list-admin")
+	if err != nil {
+		t.Fatalf("CreateEval: %v", err)
+	}
+	if err := sessions.Create(ctx, data.SessionCreate{
+		ID: "sess-a", PresenceID: realID, LivekitRoom: "r", ListenerID: "l1", Role: "listener",
+	}); err != nil {
+		t.Fatalf("Create a: %v", err)
+	}
+	if err := sessions.Create(ctx, data.SessionCreate{
+		ID: "sess-b", PresenceID: evalID, LivekitRoom: "r", ListenerID: "e1", Role: "listener", TextMode: true,
+	}); err != nil {
+		t.Fatalf("Create b: %v", err)
+	}
+	if _, err := db.Exec(ctx, `UPDATE sessions SET created_at = 1000 WHERE id = ?`, "sess-a"); err != nil {
+		t.Fatalf("stamp a: %v", err)
+	}
+	if _, err := db.Exec(ctx, `UPDATE sessions SET created_at = 2000 WHERE id = ?`, "sess-b"); err != nil {
+		t.Fatalf("stamp b: %v", err)
+	}
+	if err := sessions.AppendTurn(ctx, "sess-a", "t1", "q", `{"reply":"a","error":""}`); err != nil {
+		t.Fatalf("AppendTurn: %v", err)
+	}
+
+	resp := getSessions(t, srv, "dev-admin-token", "")
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(resp.Body)
+		t.Fatalf("status = %d body = %s", resp.StatusCode, body)
+	}
+	var doc struct {
+		Sessions []struct {
+			SessionID    string  `json:"session_id"`
+			PresenceSlug string  `json:"presence_slug"`
+			Kind         string  `json:"kind"`
+			Status       string  `json:"status"`
+			TurnCount    int     `json:"turn_count"`
+			TextMode     bool    `json:"text_mode"`
+			EndedAt      *string `json:"ended_at"`
+		} `json:"sessions"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&doc); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(doc.Sessions) != 2 {
+		t.Fatalf("sessions = %+v", doc.Sessions)
+	}
+	if doc.Sessions[0].SessionID != "sess-b" || doc.Sessions[1].SessionID != "sess-a" {
+		t.Fatalf("order = %+v", doc.Sessions)
+	}
+	if doc.Sessions[1].TurnCount != 1 || doc.Sessions[0].TurnCount != 0 {
+		t.Fatalf("turn_count a=%d b=%d", doc.Sessions[1].TurnCount, doc.Sessions[0].TurnCount)
+	}
+	if doc.Sessions[1].Kind != data.PresenceKindReal || doc.Sessions[0].Kind != data.PresenceKindEval {
+		t.Fatalf("kinds = %+v", doc.Sessions)
+	}
+
+	resp = getSessions(t, srv, "dev-admin-token", "kind=real")
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("kind filter status = %d", resp.StatusCode)
+	}
+	doc = struct {
+		Sessions []struct {
+			SessionID    string  `json:"session_id"`
+			PresenceSlug string  `json:"presence_slug"`
+			Kind         string  `json:"kind"`
+			Status       string  `json:"status"`
+			TurnCount    int     `json:"turn_count"`
+			TextMode     bool    `json:"text_mode"`
+			EndedAt      *string `json:"ended_at"`
+		} `json:"sessions"`
+	}{}
+	if err := json.NewDecoder(resp.Body).Decode(&doc); err != nil {
+		t.Fatalf("decode kind: %v", err)
+	}
+	if len(doc.Sessions) != 1 || doc.Sessions[0].SessionID != "sess-a" {
+		t.Fatalf("kind=real = %+v", doc.Sessions)
+	}
+}
+
+func TestListSessions_BadQuery(t *testing.T) {
+	t.Parallel()
+	srv, _, _, _ := sessionAPIFixture(t)
+	tests := map[string]string{
+		"limit": "limit=nope",
+		"kind":  "kind=other",
+	}
+	for name, q := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			resp := getSessions(t, srv, "dev-admin-token", q)
+			defer resp.Body.Close()
+			if resp.StatusCode != http.StatusBadRequest {
+				t.Fatalf("status = %d, want 400", resp.StatusCode)
 			}
 		})
 	}

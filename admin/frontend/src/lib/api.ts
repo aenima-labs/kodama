@@ -1,3 +1,5 @@
+import { parseSessionTraces } from "@/lib/trace/parse-nanos";
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -106,7 +108,39 @@ export type PacksResponse = {
   runner: string;
 };
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+export type SessionSummary = {
+  session_id: string;
+  presence_id: string;
+  presence_slug: string;
+  kind: string;
+  role: string;
+  text_mode: boolean;
+  created_at: string;
+  ended_at: string | null;
+  status: string;
+  turn_count: number;
+};
+
+export type SessionDocument = {
+  session_id: string;
+  presence_id: string;
+  presence_slug: string;
+  kind: string;
+  role: string;
+  text_mode: boolean;
+  created_at: string;
+  ended_at: string | null;
+  status: string;
+  turns: unknown[];
+};
+
+export type ListSessionsFilter = {
+  presence_id?: string;
+  kind?: string;
+  limit?: number;
+};
+
+async function requestText(method: string, path: string, body?: unknown): Promise<string> {
   let res: Response;
   try {
     res = await fetch(path, {
@@ -137,13 +171,29 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     throw new ApiError(res.status, `${method} ${path} → ${res.status}: ${detail}`);
   }
   if (res.status === 204) {
-    return undefined as T;
+    return "";
   }
-  const text = await res.text();
+  return await res.text();
+}
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const text = await requestText(method, path, body);
   if (text === "") {
     return undefined as T;
   }
   return JSON.parse(text) as T;
+}
+
+function queryString(params: Record<string, string | number | undefined>): string {
+  const u = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined || value === "") {
+      continue;
+    }
+    u.set(key, String(value));
+  }
+  const s = u.toString();
+  return s === "" ? "" : `?${s}`;
 }
 
 export function signInUrl(next: string): string {
@@ -154,7 +204,8 @@ export function signInUrl(next: string): string {
 export const api = {
   me: () => request<Operator>("GET", "/v1/me"),
   logout: () => request<void>("POST", "/auth/logout"),
-  listPresences: () => request<Presence[]>("GET", "/v1/admin/presences"),
+  listPresences: (kind?: string) =>
+    request<Presence[]>("GET", `/v1/admin/presences${queryString({ kind })}`),
   createPresence: (body: { slug: string; display_name: string; notes: string }) =>
     request<Presence>("POST", "/v1/admin/presences", body),
   presence: (id: string) => request<PresenceDetail>("GET", `/v1/admin/presences/${id}`),
@@ -178,4 +229,27 @@ export const api = {
       "GET",
       `/v1/admin/eval-runs/compare?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}`,
     ),
+  listSessions: async (filter: ListSessionsFilter = {}) => {
+    const doc = await request<{ sessions: SessionSummary[] }>(
+      "GET",
+      `/v1/admin/sessions${queryString({
+        presence_id: filter.presence_id,
+        kind: filter.kind,
+        limit: filter.limit,
+      })}`,
+    );
+    if (!doc || !Array.isArray(doc.sessions)) {
+      throw new Error("GET /v1/admin/sessions: sessions is missing");
+    }
+    return doc.sessions;
+  },
+  session: (id: string) =>
+    request<SessionDocument>("GET", `/v1/admin/sessions/${encodeURIComponent(id)}`),
+  sessionTraces: async (id: string) => {
+    const text = await requestText(
+      "GET",
+      `/v1/admin/sessions/${encodeURIComponent(id)}/traces`,
+    );
+    return parseSessionTraces(text);
+  },
 };
