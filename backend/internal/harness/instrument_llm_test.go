@@ -10,13 +10,15 @@ import (
 	"google.golang.org/genai"
 
 	promptctx "github.com/aenimalabs/kodama/internal/harness/context"
+	"github.com/aenimalabs/kodama/internal/telemetry"
 	"go.opentelemetry.io/otel/sdk/trace"
 )
 
 func TestInstrumentLLM_RequestPayloadHasNoPromptBodies(t *testing.T) {
 	version := PromptHash("friend-body")
 	rec := NewTurnRecorder(false, nil)
-	tp := trace.NewTracerProvider()
+	s := telemetry.NewSink()
+	tp := trace.NewTracerProvider(trace.WithSpanProcessor(s))
 	t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
 	ctx, span := tp.Tracer("test").Start(context.Background(), "generate_content gemma3:4b")
 	ctx = WithTurnRecorder(ctx, rec)
@@ -85,5 +87,16 @@ func TestInstrumentLLM_RequestPayloadHasNoPromptBodies(t *testing.T) {
 	}
 	if msgs[0]["working_memory"] != true {
 		t.Fatalf("first message not marked working_memory: %#v", msgs[0])
+	}
+
+	dumps := s.Take(span.SpanContext().TraceID().String(), span.SpanContext().SpanID().String())
+	if len(dumps) != 1 {
+		t.Fatalf("dumps = %d", len(dumps))
+	}
+	if dumps[0].Attributes["kodama.prompt.name"] != "friend" {
+		t.Fatalf("prompt name = %v", dumps[0].Attributes["kodama.prompt.name"])
+	}
+	if dumps[0].Attributes["kodama.prompt.sha256"] != version {
+		t.Fatalf("prompt sha256 = %v", dumps[0].Attributes["kodama.prompt.sha256"])
 	}
 }

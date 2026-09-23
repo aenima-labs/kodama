@@ -62,11 +62,13 @@ const (
 
 // VoiceSessionDeps holds the external services for the voice session.
 type VoiceSessionDeps struct {
-	Room    *lksdk.Room
-	AudioCh <-chan audio.Utterance // receives VAD/PTT-flushed WAV frames from the LiveKit RTP track
-	STT     model.BatchSttClient   // speech-to-text (local whisper or cloud), already resolved for this session's model settings
-	TTS     model.BatchTtsClient   // text-to-speech (local piper or cloud), already resolved for this session's model settings
-	Handler *SessionHandler
+	Room     *lksdk.Room
+	AudioCh  <-chan audio.Utterance // receives VAD/PTT-flushed WAV frames from the LiveKit RTP track
+	STT      model.BatchSttClient   // speech-to-text (local whisper or cloud), already resolved for this session's model settings
+	TTS      model.BatchTtsClient   // text-to-speech (local piper or cloud), already resolved for this session's model settings
+	STTModel string
+	TTSModel string
+	Handler  *SessionHandler
 
 	// InterviewerRunner/FriendRunner are the adk-go runners already resolved
 	// for this session's model settings (see SessionHandler.RunnersForSettings),
@@ -223,6 +225,10 @@ type VoiceSession struct {
 	// background). Run drops audio frames, skips idle nudges, and does not
 	// force pending turns until session.resume.
 	paused atomic.Bool
+
+	turnSpan   trace.Span
+	turnCtx    context.Context
+	openTurnID string
 }
 
 // runnerForRole returns a snapshot of the runner resolved for this session's
@@ -275,6 +281,14 @@ func (vs *VoiceSession) ApplySettings(cfg *config.Config, settings provider.Prof
 		}
 	}
 	vs.swapClients(sttClient, ttsClient, interviewer, friend)
+	vs.mu.Lock()
+	vs.deps.STTModel = settings.STT.Model
+	ttsModel := settings.TTS.Model
+	if ttsModel == "" {
+		ttsModel = settings.TTS.Voice
+	}
+	vs.deps.TTSModel = ttsModel
+	vs.mu.Unlock()
 	return nil
 }
 
@@ -305,6 +319,18 @@ func NewVoiceSession(sessionID, presenceID, listenerID, role string, deps VoiceS
 	}
 }
 
+func (vs *VoiceSession) sttModelName() string {
+	vs.mu.Lock()
+	defer vs.mu.Unlock()
+	return vs.deps.STTModel
+}
+
+func (vs *VoiceSession) ttsModelName() string {
+	vs.mu.Lock()
+	defer vs.mu.Unlock()
+	return vs.deps.TTSModel
+}
+
 func (vs *VoiceSession) promptRef() PromptRef {
 	if vs.deps.Handler == nil {
 		return PromptRef{}
@@ -319,17 +345,89 @@ func (vs *VoiceSession) finishTurnTrace(span trace.Span, out *TurnOutcome, turnI
 	sc := span.SpanContext()
 	if sc.IsValid() {
 		out.TraceID = sc.TraceID().String()
-		span.SetAttributes(
-			attribute.Int64("kodama.llm.ttft_ms", out.LLTTTFTMs),
-			attribute.Int64("kodama.llm.total_ms", out.LLMTotalMs),
-		)
 	}
 	span.End()
+	vs.clearOpenTurn()
 	if out.TraceID == "" {
 		return
 	}
-	dumps := telemetry.Take(out.TraceID)
+	dumps := telemetry.Take(out.TraceID, sc.SpanID().String())
 	vs.writeTurnTrace(out.TraceID, turnID, dumps)
+}
+
+func (vs *VoiceSession) ensureTurnSpan(ctx context.Context, turnID string, userChars int) (context.Context, trace.Span) {
+	if vs.turnSpan != nil && vs.turnSpan.SpanContext().IsValid() {
+		vs.turnSpan.SetAttributes(attribute.Int("user_chars", userChars))
+		return vs.turnCtx, vs.turnSpan
+	}
+	if turnID == "" {
+		turnID = fmt.Sprintf("%s-%d", vs.sessionID[:min(len(vs.sessionID), 8)], time.Now().UnixNano())
+	}
+	vs.openTurnID = turnID
+	vs.turnCtx, vs.turnSpan = telemetry.Tracer().Start(ctx, "kodama.turn", trace.WithAttributes(
+		attribute.String("kodama.operation", "turn"),
+		attribute.String("turn_id", turnID),
+		attribute.Int("user_chars", userChars),
+	))
+	return vs.turnCtx, vs.turnSpan
+}
+
+func (vs *VoiceSession) abandonOpenTurn() {
+	if vs.turnSpan != nil {
+		vs.turnSpan.End()
+	}
+	vs.clearOpenTurn()
+}
+
+func (vs *VoiceSession) clearOpenTurn() {
+	vs.turnSpan = nil
+	vs.turnCtx = nil
+	vs.openTurnID = ""
+}
+
+func (vs *VoiceSession) mintTurnID(at time.Time) string {
+	prefix := vs.sessionID
+	if len(prefix) > 8 {
+		prefix = prefix[:8]
+	}
+	return fmt.Sprintf("%s-%d", prefix, at.UnixNano())
+}
+
+func (vs *VoiceSession) transcribe(ctx context.Context, wav []byte) (string, int64, error) {
+	sttStart := time.Now()
+	parent := ctx
+	if vs.turnCtx != nil {
+		parent = vs.turnCtx
+	}
+	sttCtx, sttSpan := telemetry.Tracer().Start(parent, "kodama.stt", trace.WithAttributes(
+		attribute.String("kodama.operation", "stt"),
+		attribute.String("kodama.stt.model", vs.sttModelName()),
+	))
+	defer sttSpan.End()
+	timeoutCtx, cancel := context.WithTimeout(sttCtx, whisperTimeout)
+	defer cancel()
+	text, err := vs.stt().Transcribe(timeoutCtx, wav, "audio.wav")
+	text = cleanText(text)
+	sttSpan.SetAttributes(attribute.Int("kodama.stt.chars", len(text)))
+	return text, time.Since(sttStart).Milliseconds(), err
+}
+
+func (vs *VoiceSession) synthesize(ctx context.Context, text string) ([]byte, int64, error) {
+	ttsStart := time.Now()
+	parent := ctx
+	if vs.turnCtx != nil {
+		parent = vs.turnCtx
+	}
+	ttsCtx, ttsSpan := telemetry.Tracer().Start(parent, "kodama.tts", trace.WithAttributes(
+		attribute.String("kodama.operation", "tts"),
+		attribute.String("kodama.tts.model", vs.ttsModelName()),
+		attribute.Int("kodama.tts.chars", len(text)),
+	))
+	defer ttsSpan.End()
+	timeoutCtx, cancel := context.WithTimeout(ttsCtx, piperTimeout)
+	defer cancel()
+	audioOut, err := vs.tts().Synthesize(timeoutCtx, text)
+	return audioOut, time.Since(ttsStart).Milliseconds(), err
 }
 
 func (vs *VoiceSession) writeTurnTrace(traceID, turnID string, dumps []telemetry.SpanDump) {
@@ -464,12 +562,16 @@ func (vs *VoiceSession) IsPaused() bool {
 // form is focused, or anywhere in the questionnaire section.
 func (vs *VoiceSession) Run(ctx context.Context) error {
 	ctx, sessionSpan := telemetry.Tracer().Start(ctx, "kodama.session", trace.WithAttributes(
+		attribute.String("kodama.operation", "session"),
 		attribute.String("session.id", vs.sessionID),
 		attribute.String("role", vs.role),
 		attribute.Bool("text_mode", vs.textMode),
 		attribute.String("presence", vs.presenceID),
 	))
-	defer sessionSpan.End()
+	defer func() {
+		sessionSpan.End()
+		telemetry.Drop(sessionSpan.SpanContext().TraceID().String())
+	}()
 	defer vs.closeSession()
 	if vs.deps.Sessions != nil {
 		if sess, err := vs.deps.Sessions.Get(ctx, vs.sessionID); err == nil && sess.Guardrails != "" {
@@ -861,9 +963,7 @@ func (vs *VoiceSession) runSyntheticTurn(ctx context.Context, prov *provenance.S
 		vs.deps.AudioMute(true)
 	}
 
-	ttsCtx, cancelTTS := context.WithTimeout(ctx, piperTimeout)
-	audioOut, err := vs.tts().Synthesize(ttsCtx, speechText)
-	cancelTTS()
+	audioOut, _, err := vs.synthesize(ctx, speechText)
 	if err != nil {
 		slog.Warn("synthetic turn TTS failed", "label", label, "err", err)
 		vs.publishAgentNotice(shortAgentError("TTS synthesis failed", err))
@@ -919,18 +1019,20 @@ func (vs *VoiceSession) processTurn(ctx context.Context, utt audio.Utterance, pr
 	defer vs.publishAgentState("listening")
 	vs.publishAgentState("thinking")
 
-	// 1. STT — 15 s timeout
-	sttStart := time.Now()
-	sttCtx, cancelSTT := context.WithTimeout(ctx, whisperTimeout)
-	text, err := vs.stt().Transcribe(sttCtx, utt.WAV, "audio.wav")
-	cancelSTT()
-	sttMs := time.Since(sttStart).Milliseconds()
+	// 1. STT — 15 s timeout. Start kodama.turn first so STT is a child span.
+	turnID := vs.openTurnID
+	if turnID == "" {
+		turnID = vs.mintTurnID(turnStart)
+	}
+	vs.ensureTurnSpan(ctx, turnID, 0)
+	text, sttMs, err := vs.transcribe(ctx, utt.WAV)
 	if err != nil {
+		vs.abandonOpenTurn()
 		vs.publishAgentError(fmt.Sprintf("Transcription failed: %s", err))
 		return fmt.Errorf("transcription: %w", err)
 	}
-	text = cleanText(text)
 	if text == "" {
+		vs.abandonOpenTurn()
 		slog.Info("transcription empty", "session", vs.sessionID, "stt_ms", sttMs)
 		vs.publishAgentNotice("Heard nothing — the transcription was empty.")
 		return nil
@@ -973,6 +1075,7 @@ func (vs *VoiceSession) processTurn(ctx context.Context, utt audio.Utterance, pr
 				"session", vs.sessionID, "text", text[:min(len(text), 60)])
 			vs.publishAgentNotice("Heard you, staying quiet — self-portrait form.")
 			vs.publishAgentState("heard_but_silent")
+			vs.abandonOpenTurn()
 			return nil
 		}
 		if !wantsReply {
@@ -999,6 +1102,7 @@ func (vs *VoiceSession) processTurn(ctx context.Context, utt audio.Utterance, pr
 				"session", vs.sessionID, "text", text[:min(len(text), 60)])
 			vs.publishAgentNotice("Heard you, staying quiet — not addressed to Kodama.")
 			vs.publishAgentState("heard_but_silent")
+			vs.abandonOpenTurn()
 			return nil
 		}
 	}
@@ -1016,6 +1120,7 @@ func (vs *VoiceSession) processTurn(ctx context.Context, utt audio.Utterance, pr
 		vs.pendingText = strings.TrimSpace(vs.pendingText + " " + text)
 	}
 	turnText := vs.pendingText
+	vs.ensureTurnSpan(ctx, turnID, len(turnText))
 
 	vs.publishAgentState("deciding")
 	waitedTooLong := time.Since(vs.pendingSince) > maxPendingTurnWait
@@ -1193,29 +1298,35 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 	if kind == "" {
 		kind = "user"
 	}
-	turnID := fmt.Sprintf("%s-%d", vs.sessionID[:8], turnStart.UnixNano())
-	turnCtx, turnSpan := telemetry.Tracer().Start(ctx, "kodama.turn", trace.WithAttributes(
-		attribute.String("turn_id", turnID),
-		attribute.Int("user_chars", len(turnText)),
-	))
+	turnID := vs.openTurnID
+	if turnID == "" {
+		turnID = vs.mintTurnID(turnStart)
+	}
+	turnCtx, turnSpan := vs.ensureTurnSpan(ctx, turnID, len(turnText))
 
 	humanRole, mode := turnRoleAndMode(vs.role)
-	vs.saveAndPublishEmbed(ctx, data.Turn{
+	userConvID := vs.saveAndPublishEmbed(ctx, data.Turn{
 		SessionID:   vs.sessionID,
 		PresenceID:  vs.presenceID,
 		ListenerID:  vs.listenerID,
 		Mode:        mode,
 		Role:        humanRole,
 		ContentText: turnText,
+		TurnID:      turnID,
 	})
+	if userConvID != "" {
+		turnSpan.SetAttributes(attribute.String("kodama.conversation.user_id", userConvID))
+	}
 	vs.publishTurnStarted(turnID, turnText)
 
-	_, inSpan := telemetry.Tracer().Start(turnCtx, "kodama.guardrail.input")
+	_, inSpan := telemetry.Tracer().Start(turnCtx, "kodama.guardrail.input", trace.WithAttributes(
+		attribute.String("kodama.operation", "guardrail"),
+	))
 	skip, segs, gate, next := guardrails.Input(turnText, vs.guardrails)
 	inSpan.SetAttributes(
-		attribute.String("input", gate.Input),
-		attribute.String("output", gate.Output),
-		attribute.String("kdl_id", gate.KDLID),
+		attribute.String("kodama.gate.input", gate.Input),
+		attribute.String("kodama.gate.output", gate.Output),
+		attribute.String("kodama.kdl_id", gate.KDLID),
 	)
 	inSpan.End()
 	if err := vs.persistGuardrails(ctx, next); err != nil {
@@ -1246,7 +1357,9 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 	}
 
 	sc := vs.sessionContext()
-	assembleCtx, assembleSpan := telemetry.Tracer().Start(turnCtx, "kodama.context.assemble")
+	assembleCtx, assembleSpan := telemetry.Tracer().Start(turnCtx, "kodama.context.assemble", trace.WithAttributes(
+		attribute.String("kodama.operation", "assemble"),
+	))
 	wm, snap := vs.assembleWorkingMemory(assembleCtx, turnText)
 	for i, c := range snap.Contributions {
 		assembleSpan.SetAttributes(
@@ -1308,17 +1421,19 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 		vs.publishAgentNotice("Reply cancelled — speech started again before Kodama finished.")
 		return nil
 	}
-	_, outSpan := telemetry.Tracer().Start(turnCtx, "kodama.guardrail.output")
+	_, outSpan := telemetry.Tracer().Start(turnCtx, "kodama.guardrail.output", trace.WithAttributes(
+		attribute.String("kodama.operation", "guardrail"),
+	))
 	out.Segments, out.Gate, out.Reply = guardrails.Output(turnText, out.Segments, out.Reply)
 	out.Kind = kind
 	out.Addressed = addressed
 	outSpan.SetAttributes(
-		attribute.String("output", out.Gate.Output),
-		attribute.String("kdl_id", out.Gate.KDLID),
+		attribute.String("kodama.gate.output", out.Gate.Output),
+		attribute.String("kodama.kdl_id", out.Gate.KDLID),
 	)
 	outSpan.End()
-	vs.finishTurnTrace(turnSpan, &out, turnID)
 	if perr := vs.persistTurn(ctx, turnID, turnText, out, ""); perr != nil {
+		vs.finishTurnTrace(turnSpan, &out, turnID)
 		slog.Error("persist turn.completed", "session", vs.sessionID, "turn_id", turnID, "err", perr)
 		vs.publishTurnFailed(turnID, perr.Error())
 		return perr
@@ -1332,6 +1447,7 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 			slog.Warn("agent produced no reply", "session", vs.sessionID, "turn_id", turnID)
 			vs.publishAgentNotice("Kodama produced no reply.")
 		}
+		vs.finishTurnTrace(turnSpan, &out, turnID)
 		return nil
 	}
 
@@ -1351,19 +1467,24 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 	}
 	vs.publishTurnCompleted(turnID, out)
 
-	vs.saveAndPublishEmbed(ctx, data.Turn{
+	agentConvID := vs.saveAndPublishEmbed(ctx, data.Turn{
 		SessionID:   vs.sessionID,
 		PresenceID:  vs.presenceID,
 		ListenerID:  vs.listenerID,
 		Mode:        mode,
 		Role:        "agent",
 		ContentText: out.Reply,
+		TurnID:      turnID,
 	})
+	if agentConvID != "" {
+		turnSpan.SetAttributes(attribute.String("kodama.conversation.agent_id", agentConvID))
+	}
 	if vs.role == "donor" {
 		noteOnboardingSpeech(ctx, sc, &vs.onboardingSpokenNodeID)
 	}
 
 	if vs.textMode {
+		vs.finishTurnTrace(turnSpan, &out, turnID)
 		totalMs := time.Since(turnStart).Milliseconds()
 		slog.Info("turn.latency",
 			"session", vs.sessionID,
@@ -1380,6 +1501,7 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 
 	speechText := sanitizeForSpeech(out.Reply)
 	if speechText == "" {
+		vs.finishTurnTrace(turnSpan, &out, turnID)
 		vs.publishAgentNotice("Kodama's reply had nothing to speak.")
 		return nil
 	}
@@ -1389,12 +1511,9 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 	}
 	vs.publishAgentState("speaking")
 
-	ttsStart := time.Now()
-	ttsCtx, cancelTTS := context.WithTimeout(ctx, piperTimeout)
-	audioOut, err := vs.tts().Synthesize(ttsCtx, speechText)
-	cancelTTS()
-	ttsMs := time.Since(ttsStart).Milliseconds()
+	audioOut, ttsMs, err := vs.synthesize(turnCtx, speechText)
 	if err != nil {
+		vs.finishTurnTrace(turnSpan, &out, turnID)
 		slog.Error("tts synthesis failed", "err", err)
 		// A notice, not agent.error: the reply text is already in the
 		// transcript, and the installed app copies agent.error into that
@@ -1412,6 +1531,7 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 	sendMs := time.Since(sendStart).Milliseconds()
 
 	if interrupted || checkBargedIn() {
+		vs.finishTurnTrace(turnSpan, &out, turnID)
 		slog.Info("reply interrupted by barge-in mid-send — stopping",
 			"session", vs.sessionID, "send_ms", sendMs)
 		vs.publishTtsStop()
@@ -1419,6 +1539,7 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 	}
 
 	vs.unmuteAfterPlayback(audioOut)
+	vs.finishTurnTrace(turnSpan, &out, turnID)
 
 	totalMs := time.Since(turnStart).Milliseconds()
 	slog.Info("turn.latency",
@@ -1521,20 +1642,21 @@ func (vs *VoiceSession) publishDataPacket(pck lksdk.DataPacket) error {
 
 // saveAndPublishEmbed saves a turn to the DB and publishes an embed job.
 // It is fire-and-forget — called without blocking the audio loop.
-func (vs *VoiceSession) saveAndPublishEmbed(ctx context.Context, t data.Turn) {
-	if vs.deps.Handler.conversations == nil {
-		return
+func (vs *VoiceSession) saveAndPublishEmbed(ctx context.Context, t data.Turn) string {
+	if vs.deps.Handler == nil || vs.deps.Handler.conversations == nil {
+		return ""
 	}
 	id, err := vs.deps.Handler.conversations.Save(ctx, t)
 	if err != nil {
 		slog.Warn("failed to save conversation turn", "err", err)
-		return
+		return ""
 	}
 	if vs.deps.JS != nil {
 		if err := queue.PublishEmbed(ctx, vs.deps.JS, queue.EmbedConvSubject, id); err != nil {
 			slog.Warn("failed to publish embed job", "id", id, "err", err)
 		}
 	}
+	return id
 }
 
 // maybePublishMaintainJob sends a memorome.maintain.session message after session

@@ -1,10 +1,13 @@
 package harness_test
 
 import (
+	"context"
 	"testing"
 	"time"
 
 	"github.com/aenimalabs/kodama/internal/harness"
+	"github.com/aenimalabs/kodama/internal/telemetry"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 )
 
 func TestTurnRecorder_UncitedTextIsStoredNotSpoken(t *testing.T) {
@@ -137,5 +140,27 @@ func TestTurnRecorder_TimestampsFromClock(t *testing.T) {
 	}
 	if len(out.Events) != 1 || out.Events[0].TMs != 12 {
 		t.Fatalf("event t_ms = %+v", out.Events)
+	}
+}
+
+func TestTurnRecorder_StampsFirstTokenUnixNano(t *testing.T) {
+	t.Parallel()
+	s := telemetry.NewSink()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(s))
+	t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
+	start := time.Unix(1_700_000_000, 12_000_000).UTC()
+	now := start
+	rec := harness.NewTurnRecorder(false, func() time.Time { return now })
+	ctx, gen := tp.Tracer("test").Start(context.Background(), "generate_content gemma4:e4b")
+	rec.NoteLLMSpan(ctx)
+	rec.RecordText("hi")
+	gen.End()
+	dumps := s.Take(gen.SpanContext().TraceID().String(), gen.SpanContext().SpanID().String())
+	if len(dumps) != 1 {
+		t.Fatalf("dumps = %d", len(dumps))
+	}
+	got, _ := dumps[0].Attributes["kodama.llm.first_token_unix_nano"].(int64)
+	if got != start.UnixNano() {
+		t.Fatalf("first_token_unix_nano = %d, want %d", got, start.UnixNano())
 	}
 }

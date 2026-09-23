@@ -12,6 +12,7 @@ import (
 	"github.com/aenimalabs/kodama/internal/telemetry"
 	natsserver "github.com/nats-io/nats-server/v2/server"
 	"github.com/nats-io/nats.go"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 )
 
 type stubSessionStore struct {
@@ -308,9 +309,8 @@ func TestPersistTurn_JSONHasNoPromptBodies(t *testing.T) {
 			},
 		},
 		OTEL: &OTELDump{Spans: []telemetry.SpanDump{{
-			Name:       "generate_content gemma3:4b",
-			SpanID:     "a3",
-			DurationMS: 1962,
+			Name:   "generate_content gemma3:4b",
+			SpanID: "a3",
 			Attributes: map[string]any{
 				"gen_ai.request.model":       "gemma3:4b",
 				"gen_ai.usage.input_tokens":  int64(840),
@@ -364,7 +364,6 @@ func TestWriteTurnTrace_PutsDumpsAndOmitsOTELFromBlob(t *testing.T) {
 	dumps := []telemetry.SpanDump{{
 		Name:       "generate_content gemma3:4b",
 		SpanID:     "a3",
-		DurationMS: 1962,
 		Attributes: map[string]any{"gen_ai.request.model": "gemma3:4b"},
 	}}
 	vs.writeTurnTrace("trace-1", "turn-1", dumps)
@@ -395,5 +394,29 @@ func TestWriteTurnTrace_PutsDumpsAndOmitsOTELFromBlob(t *testing.T) {
 	vs.writeTurnTrace("trace-1", "turn-2", dumps)
 	if err := vs.persistTurn(context.Background(), "turn-2", "q", TurnOutcome{Reply: "still"}, ""); err != nil {
 		t.Fatalf("persist after trace error: %v", err)
+	}
+}
+
+func TestFinishTurnTrace_OmitsComputedDurationAttrs(t *testing.T) {
+	t.Parallel()
+	s := telemetry.NewSink()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(s))
+	t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
+	_, span := tp.Tracer("test").Start(context.Background(), "kodama.turn")
+	vs := NewVoiceSession("sess-1", "p1", "l1", "listener", VoiceSessionDeps{})
+	out := &TurnOutcome{LLTTTFTMs: 12, LLMTotalMs: 40}
+	vs.finishTurnTrace(span, out, "turn-1")
+	dumps := s.Take(span.SpanContext().TraceID().String(), span.SpanContext().SpanID().String())
+	if len(dumps) != 1 {
+		t.Fatalf("dumps = %d", len(dumps))
+	}
+	if _, ok := dumps[0].Attributes["kodama.llm.ttft_ms"]; ok {
+		t.Fatalf("ttft_ms present: %#v", dumps[0].Attributes)
+	}
+	if _, ok := dumps[0].Attributes["kodama.llm.total_ms"]; ok {
+		t.Fatalf("total_ms present: %#v", dumps[0].Attributes)
+	}
+	if out.TraceID == "" {
+		t.Fatal("trace_id not copied onto outcome")
 	}
 }
