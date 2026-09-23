@@ -43,6 +43,13 @@ func (w *instrumentedLLM) GenerateContent(ctx context.Context, req *adkmodel.LLM
 			if names := toolNames(req); len(names) > 0 {
 				span.SetAttributes(attribute.StringSlice("gen_ai.tool.definitions", names))
 			}
+			ref := PromptRefFrom(ctx)
+			if ref.Name != "" {
+				span.SetAttributes(attribute.String("kodama.prompt.name", ref.Name))
+			}
+			if ref.Version != "" {
+				span.SetAttributes(attribute.String("kodama.prompt.sha256", ref.Version))
+			}
 		}
 		if rec := TurnRecorderFrom(ctx); rec != nil {
 			rec.NoteLLMSpan(ctx)

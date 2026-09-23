@@ -17,6 +17,7 @@ type Turn struct {
 	ListenerID  string // empty in donation mode
 	Mode        string // "donation" | "interaction"
 	Role        string // "listener" | "donor" | "agent" | "system"
+	TurnID      string // session_traces.turn_id; empty on legacy rows
 	ContentText string
 	Embedding   []float32 // nil until asynchronously populated
 	CreatedAt   time.Time

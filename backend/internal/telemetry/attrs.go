@@ -11,8 +11,7 @@ func keepAttribute(key string) bool {
 		"gcp.vertex.agent.llm_request",
 		"gcp.vertex.agent.llm_response":
 		return false
-	case "session.id", "role", "text_mode", "presence", "turn_id", "user_chars",
-		"accepted", "drop_reason", "kdl_id", "input", "output", "channel":
+	case "session.id", "role", "text_mode", "presence", "turn_id", "user_chars", "channel":
 		return true
 	}
 	if strings.HasPrefix(key, "kodama.") {

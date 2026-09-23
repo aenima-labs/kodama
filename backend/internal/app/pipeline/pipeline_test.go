@@ -25,6 +25,7 @@ func TestWriteTranscript_DonorSessionWritesRawTranscript(t *testing.T) {
 			SessionID:   "abc123",
 			Role:        "donor",
 			Mode:        "donation",
+			TurnID:      "abc123-1",
 			ContentText: "My name is Elias and I grew up in Porto.",
 			CreatedAt:   time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC),
 		},
@@ -32,6 +33,7 @@ func TestWriteTranscript_DonorSessionWritesRawTranscript(t *testing.T) {
 			SessionID:   "abc123",
 			Role:        "agent",
 			Mode:        "donation",
+			TurnID:      "abc123-1",
 			ContentText: "That's wonderful — tell me more about Porto.",
 			CreatedAt:   time.Date(2026, 1, 1, 10, 0, 5, 0, time.UTC),
 		},
@@ -55,6 +57,9 @@ func TestWriteTranscript_DonorSessionWritesRawTranscript(t *testing.T) {
 	}
 	if !strings.Contains(content, "**DONOR**") {
 		t.Errorf("transcript missing DONOR turn, got:\n%s", content)
+	}
+	if !strings.Contains(content, "turn_id=abc123-1") {
+		t.Errorf("transcript missing turn_id, got:\n%s", content)
 	}
 	if !strings.Contains(content, "My name is Elias") {
 		t.Errorf("transcript missing donor turn content, got:\n%s", content)

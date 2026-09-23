@@ -52,9 +52,9 @@ func TestGetTranscript_PagesDonationHistory(t *testing.T) {
 	}
 	for _, row := range inserts {
 		if _, err := db.Exec(ctx, `
-			INSERT INTO conversations (id, session_id, presence_id, mode, role, content_text, created_at)
-			VALUES (?, ?, ?, 'donation', 'donor', ?, ?)`,
-			row.id, row.session, presenceID, row.text, row.created,
+			INSERT INTO conversations (id, session_id, presence_id, mode, role, turn_id, content_text, created_at)
+			VALUES (?, ?, ?, 'donation', 'donor', ?, ?, ?)`,
+			row.id, row.session, presenceID, "turn-"+row.id, row.text, row.created,
 		); err != nil {
 			t.Fatalf("insert %s: %v", row.id, err)
 		}
@@ -106,6 +106,9 @@ func TestGetTranscript_PagesDonationHistory(t *testing.T) {
 	}
 	if first.Turns[1].SessionID != "session-new" || first.Turns[1].Text != "three" || first.Turns[1].Role != "donor" {
 		t.Fatalf("newest turn = %+v", first.Turns[1])
+	}
+	if first.Turns[1].TurnID != "turn-c" {
+		t.Fatalf("newest turn_id = %q", first.Turns[1].TurnID)
 	}
 
 	older := getTranscript(t, srv, "/v1/presences/dana/transcript?limit=2&before="+first.NextBefore)

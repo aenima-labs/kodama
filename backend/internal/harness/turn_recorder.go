@@ -136,6 +136,7 @@ type TurnRecorder struct {
 	replyBuf    bytes.Buffer
 	lastTraceID string
 	lastSpanID  string
+	genSpan     trace.Span
 }
 
 // NewTurnRecorder starts a turn clock. now may be nil (time.Now).
@@ -175,6 +176,9 @@ func (r *TurnRecorder) NoteLLMSpan(ctx context.Context) {
 	}
 	if sid != "" {
 		r.lastSpanID = sid
+	}
+	if sp := trace.SpanFromContext(ctx); sp != nil && sp.SpanContext().IsValid() {
+		r.genSpan = sp
 	}
 }
 
@@ -246,6 +250,9 @@ func (r *TurnRecorder) RecordText(text string) {
 	tMs := r.elapsedMs()
 	if r.out.LLTTTFTMs == 0 {
 		r.out.LLTTTFTMs = tMs
+		if r.genSpan != nil && r.genSpan.SpanContext().IsValid() {
+			r.genSpan.SetAttributes(attribute.Int64("kodama.llm.first_token_unix_nano", r.now().UnixNano()))
+		}
 	}
 	r.rawBuf.WriteString(text)
 	accepted := true
@@ -263,9 +270,12 @@ func (r *TurnRecorder) RecordText(text string) {
 			SpanID:  parseSpanID(r.lastSpanID),
 			Remote:  true,
 		})), "kodama.provenance")
-	span.SetAttributes(attribute.Bool("accepted", accepted))
+	span.SetAttributes(
+		attribute.String("kodama.operation", "provenance"),
+		attribute.Bool("kodama.accepted", accepted),
+	)
 	if dropReason != "" {
-		span.SetAttributes(attribute.String("drop_reason", dropReason))
+		span.SetAttributes(attribute.String("kodama.drop_reason", dropReason))
 	}
 	span.End()
 	r.out.Events = append(r.out.Events, LoopEvent{

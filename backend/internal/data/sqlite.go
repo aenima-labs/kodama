@@ -83,9 +83,9 @@ func (r *ConversationRepo) Save(ctx context.Context, t Turn) (string, error) {
 		listenerID = t.ListenerID
 	}
 	_, err := r.d.Exec(ctx, `
-		INSERT INTO conversations (id, session_id, presence_id, listener_id, mode, role, content_text)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		id, t.SessionID, t.PresenceID, listenerID, t.Mode, t.Role, t.ContentText,
+		INSERT INTO conversations (id, session_id, presence_id, listener_id, mode, role, turn_id, content_text)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, t.SessionID, t.PresenceID, listenerID, t.Mode, t.Role, t.TurnID, t.ContentText,
 	)
 	if err != nil {
 		return "", fmt.Errorf("save conversation: %w", err)
@@ -113,7 +113,7 @@ func (r *ConversationRepo) RecallByListener(
 	// Load all turns for this listener+presence that have embeddings.
 	rows, err := r.d.Query(ctx, `
 		SELECT id, session_id, presence_id, COALESCE(listener_id,''), mode, role,
-		       content_text, embedding, created_at
+		       content_text, COALESCE(turn_id,''), embedding, created_at
 		FROM conversations
 		WHERE listener_id = ? AND presence_id = ? AND embedding IS NOT NULL`,
 		listenerID, presenceID,
@@ -134,7 +134,7 @@ func (r *ConversationRepo) RecallByListener(
 		var createdAt int64
 		if err := rows.Scan(
 			&t.ID, &t.SessionID, &t.PresenceID, &t.ListenerID,
-			&t.Mode, &t.Role, &t.ContentText, &embBytes, &createdAt,
+			&t.Mode, &t.Role, &t.ContentText, &t.TurnID, &embBytes, &createdAt,
 		); err != nil {
 			return nil, err
 		}
@@ -170,7 +170,7 @@ func (r *ConversationRepo) RecallByListenerFTS(
 	if query == "" {
 		rows, err = r.d.Query(ctx, `
 			SELECT id, session_id, presence_id, COALESCE(listener_id,''), mode, role,
-			       content_text, created_at
+			       content_text, COALESCE(turn_id,''), created_at
 			FROM conversations
 			WHERE listener_id = ? AND presence_id = ?
 			ORDER BY created_at DESC
@@ -182,7 +182,7 @@ func (r *ConversationRepo) RecallByListenerFTS(
 		// filters by listener/presence and fetches columns.
 		rows, err = r.d.Query(ctx, `
 			SELECT c.id, c.session_id, c.presence_id, COALESCE(c.listener_id,''),
-			       c.mode, c.role, c.content_text, c.created_at
+			       c.mode, c.role, c.content_text, COALESCE(c.turn_id,''), c.created_at
 			FROM (
 			    SELECT rowid, rank
 			    FROM conversations_fts
@@ -208,7 +208,7 @@ func (r *ConversationRepo) Recent(
 ) ([]Turn, error) {
 	rows, err := r.d.Query(ctx, `
 		SELECT id, session_id, presence_id, COALESCE(listener_id,''), mode, role,
-		       content_text, created_at
+		       content_text, COALESCE(turn_id,''), created_at
 		FROM conversations
 		WHERE listener_id = ? AND presence_id = ?
 		ORDER BY created_at DESC
@@ -232,7 +232,7 @@ func (r *ConversationRepo) RecentByPresence(
 ) ([]Turn, error) {
 	rows, err := r.d.Query(ctx, `
 		SELECT id, session_id, presence_id, COALESCE(listener_id,''), mode, role,
-		       content_text, created_at
+		       content_text, COALESCE(turn_id,''), created_at
 		FROM conversations
 		WHERE presence_id = ? AND mode = ?
 		ORDER BY created_at DESC
@@ -257,7 +257,7 @@ func (r *ConversationRepo) PageByPresence(
 	}
 	query := `
 		SELECT id, session_id, presence_id, COALESCE(listener_id,''), mode, role,
-		       content_text, created_at
+		       content_text, COALESCE(turn_id,''), created_at
 		FROM conversations
 		WHERE presence_id = ? AND mode = ? AND content_text != ''`
 	args := []any{presenceID, mode}
@@ -289,7 +289,7 @@ func (r *ConversationRepo) PageByPresence(
 func (r *ConversationRepo) BySession(ctx context.Context, sessionID string) ([]Turn, error) {
 	rows, err := r.d.Query(ctx, `
 		SELECT id, session_id, presence_id, COALESCE(listener_id,''), mode, role,
-		       content_text, created_at
+		       content_text, COALESCE(turn_id,''), created_at
 		FROM conversations
 		WHERE session_id = ?
 		ORDER BY created_at ASC`,
@@ -309,7 +309,7 @@ func scanTurnsSQLite(rows *sql.Rows) ([]Turn, error) {
 		var createdAt int64
 		if err := rows.Scan(
 			&t.ID, &t.SessionID, &t.PresenceID, &t.ListenerID,
-			&t.Mode, &t.Role, &t.ContentText, &createdAt,
+			&t.Mode, &t.Role, &t.ContentText, &t.TurnID, &createdAt,
 		); err != nil {
 			return nil, err
 		}

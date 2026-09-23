@@ -2,13 +2,14 @@
 
 > **Status:** Active
 > **Owner:** Anton Chernov
-> **Last updated:** 2026-09-22
-> **Version:** 2.4
+> **Last updated:** 2026-09-23
+> **Version:** 2.5
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 2.5     | 2026-09-23 | Anton  | W-014: Kodama OTEL span names and `kodama.*` attrs; Take by turn subtree; `conversations.turn_id`. |
 | 2.4     | 2026-09-22 | Anton  | W-013: SpanDump rows in `session_traces` (same SQLite file); session blob omits `otel`; gears session graders ignore empty traces. |
 | 2.3     | 2026-09-15 | Anton  | Restored donor right-edge pane-shell (A1 un-shelved): rail navigation, Cinzel titles, transcript as a main page; donor still uses local UI copies rather than `kodama_core`. |
 | 2.2     | 2026-09-15 | Anton  | W-012 A1–A7: shelve pane-shell; one hosted URL (`dev.api.kodama.house`); OpenAI embedder + retryable memorizer ingest; de-Einsteinise L2 text; L1 form-primary voice; hosted latency baseline (sentence-chunk TTS no-go). |
@@ -226,6 +227,13 @@ Architecture: [`docs/12-cognition.md`](12-cognition.md). Memorome data: [`14-mem
 - **What:** `session_traces` on kodama-api SQLite (`session_id`, `turn_id`, `trace_id`, spans JSON). `otel.store` is `sqlite` or `none`. `finishTurnTrace` writes through `SessionRepo.PutTrace`; `TurnOutcome.OTEL` is omitted from persist and HTTP (`json:"-"`). `GET /v1/sessions/{id}/traces` returns rows oldest-first (empty list if none). Platform `GET /v1/admin/sessions/{id}/traces` proxies with `auth.admin_token`. PurgeEval deletes traces with the trial. Gears keeps `kind=eval` trials after a run (`--purge` / `EVAL_PRESERVE=0` to delete). Session graders parse missing, empty, or malformed `otel` as no dump; TraceInspector stays on the gears report UI and can be empty.
 - **Later (comments only):** persist remaining OTLP span fields; map stored spans to Langfuse observation rows for an admin view.
 - **Key files:** `backend/internal/data/{schema.sql,session_store.go}`, `backend/internal/harness/trace_store.go`, `backend/internal/app/api/session_api.go`, `backend/internal/app/platform/session_traces.go`, gears `subjects/kodama/{document.py,factory.py}`, gears `frontend` TraceInspector.
+
+### W-014 — Kodama OTEL schema pins
+
+- **Roadmap phases:** Cross-cutting eval/debug. Follows W-013.
+- **Status:** Landed (2026-09-23).
+- **What:** One OTEL trace per session (`kodama.session`). Each persisted `session_traces` row is one `kodama.turn` subtree (`Take` by `parent_span_id`). `turn_id` is set on `kodama.turn` and on `conversations.turn_id` (also transcript JSON and `raw/transcripts/session-{id}.md` lines). Kodama spans use `kodama.{stage}` names and `kodama.operation`; ADK GenAI span names stay as spec display names. Times are unix nano; `SpanDump` has no `duration_ms`. First ADK text stamps `kodama.llm.first_token_unix_nano` on `generate_content`. Voice: STT/TTS are children of `kodama.turn`; `Take` runs after TTS. Leftover ended spans drop when the session span ends. No `langfuse.*` keys.
+- **Key files:** `backend/internal/telemetry/{sink.go,attrs.go}`, `backend/internal/harness/{voice_session.go,turn_recorder.go,instrument_llm.go}`, `backend/internal/data/{schema.sql,db.go,sqlite.go}`, `backend/internal/app/api/transcript_api.go`, `backend/internal/app/pipeline/pipeline.go`.
 
 ---
 

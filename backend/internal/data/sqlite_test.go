@@ -183,6 +183,7 @@ func TestConversationRepo_SaveAndRecall(t *testing.T) {
 		ListenerID:  listenerID,
 		Mode:        "interaction",
 		Role:        "donor",
+		TurnID:      "session-1-1",
 		ContentText: "Hello from the test",
 	}
 	id, err := convRepo.Save(ctx, turn)
@@ -203,6 +204,9 @@ func TestConversationRepo_SaveAndRecall(t *testing.T) {
 	}
 	if recent[0].ContentText != "Hello from the test" {
 		t.Fatalf("unexpected content: %q", recent[0].ContentText)
+	}
+	if recent[0].TurnID != "session-1-1" {
+		t.Fatalf("turn_id = %q", recent[0].TurnID)
 	}
 
 	// FTS search.

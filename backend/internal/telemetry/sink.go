@@ -12,7 +12,7 @@ import (
 // SpanDump is one ended span, with prompt/message bodies stripped.
 //
 // This is not an OTLP Span: kind, status, events, links, flags, resource, and
-// instrumentation scope are dropped. duration_ms truncates sub-millisecond spans.
+// instrumentation scope are dropped. Width is end_unix_nano - start_unix_nano.
 // TODO: persist OTLP span fields (kind, status, events, links, resource/scope).
 // TODO: map stored spans to Langfuse observation rows (type,
 // parent_observation_id, input/output, model, usage) for admin viz.
@@ -22,7 +22,6 @@ type SpanDump struct {
 	ParentSpanID  string         `json:"parent_span_id,omitempty"`
 	StartUnixNano uint64         `json:"start_unix_nano"`
 	EndUnixNano   uint64         `json:"end_unix_nano"`
-	DurationMS    int64          `json:"duration_ms"`
 	Attributes    map[string]any `json:"attributes,omitempty"`
 }
 
@@ -62,19 +61,62 @@ func (s *Sink) Shutdown(context.Context) error { return nil }
 // ForceFlush implements sdktrace.SpanProcessor.
 func (s *Sink) ForceFlush(context.Context) error { return nil }
 
-// Take returns and removes every ended span for traceID.
-func (s *Sink) Take(traceID string) []SpanDump {
-	if s == nil || traceID == "" {
+// Take returns and removes the ended turn span and every ended dump whose
+// parent_span_id chain reaches turnSpanID. Other ended spans stay in the bucket.
+func (s *Sink) Take(traceID, turnSpanID string) []SpanDump {
+	if s == nil || traceID == "" || turnSpanID == "" {
 		return nil
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	out := s.byTrace[traceID]
-	delete(s.byTrace, traceID)
-	if len(out) == 0 {
+	all := s.byTrace[traceID]
+	if len(all) == 0 {
 		return nil
 	}
-	return out
+	want := map[string]struct{}{turnSpanID: {}}
+	for {
+		added := false
+		for _, d := range all {
+			if _, ok := want[d.SpanID]; ok {
+				continue
+			}
+			if _, ok := want[d.ParentSpanID]; ok {
+				want[d.SpanID] = struct{}{}
+				added = true
+			}
+		}
+		if !added {
+			break
+		}
+	}
+	taken := make([]SpanDump, 0, len(want))
+	rest := make([]SpanDump, 0)
+	for _, d := range all {
+		if _, ok := want[d.SpanID]; ok {
+			taken = append(taken, d)
+		} else {
+			rest = append(rest, d)
+		}
+	}
+	if len(rest) == 0 {
+		delete(s.byTrace, traceID)
+	} else {
+		s.byTrace[traceID] = rest
+	}
+	if len(taken) == 0 {
+		return nil
+	}
+	return taken
+}
+
+// Drop discards every ended span for traceID.
+func (s *Sink) Drop(traceID string) {
+	if s == nil || traceID == "" {
+		return
+	}
+	s.mu.Lock()
+	delete(s.byTrace, traceID)
+	s.mu.Unlock()
 }
 
 func spanToDump(span sdktrace.ReadOnlySpan) SpanDump {
@@ -86,7 +128,6 @@ func spanToDump(span sdktrace.ReadOnlySpan) SpanDump {
 		SpanID:        sc.SpanID().String(),
 		StartUnixNano: unixNano(start),
 		EndUnixNano:   unixNano(end),
-		DurationMS:    end.Sub(start).Milliseconds(),
 	}
 	parent := span.Parent()
 	if parent.IsValid() {

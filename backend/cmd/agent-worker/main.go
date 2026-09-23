@@ -275,6 +275,8 @@ func startVoiceSession(
 			TextCh:            textCh,
 			STT:               whisperClient,
 			TTS:               piperClient,
+			STTModel:          payload.ModelSettings.STT.Model,
+			TTSModel:          ttsModelName(payload.ModelSettings),
 			Handler:           handler,
 			InterviewerRunner: interviewerRunner,
 			FriendRunner:      friendRunner,
@@ -305,4 +307,11 @@ func startVoiceSession(
 	if err := vs.Run(sessionCtx); err != nil {
 		slog.Error("voice session error", "session_id", payload.SessionID, "err", err)
 	}
+}
+
+func ttsModelName(s provider.ProfileSettings) string {
+	if s.TTS.Model != "" {
+		return s.TTS.Model
+	}
+	return s.TTS.Voice
 }

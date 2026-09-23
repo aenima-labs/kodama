@@ -22,6 +22,7 @@ const (
 type transcriptTurnJSON struct {
 	ID        string    `json:"id"`
 	SessionID string    `json:"session_id"`
+	TurnID    string    `json:"turn_id"`
 	Role      string    `json:"role"`
 	Text      string    `json:"text"`
 	CreatedAt time.Time `json:"created_at"`
@@ -95,6 +96,7 @@ func registerTranscriptRoutes(
 			page.Turns = append(page.Turns, transcriptTurnJSON{
 				ID:        t.ID,
 				SessionID: t.SessionID,
+				TurnID:    t.TurnID,
 				Role:      t.Role,
 				Text:      t.ContentText,
 				CreatedAt: t.CreatedAt,
