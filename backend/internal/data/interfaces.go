@@ -187,6 +187,30 @@ type SessionStore interface {
 	// ListByPresence returns session headers for a presence (no turn bodies),
 	// oldest-first.
 	ListByPresence(ctx context.Context, presenceID string) ([]Session, error)
+	// ListRecent returns session summaries newest-first, without turn bodies.
+	// Limit 0 means 50; Limit above 200 is capped at 200.
+	ListRecent(ctx context.Context, filter ListRecentFilter) ([]SessionSummary, error)
+}
+
+// ListRecentFilter selects rows for ListRecent. Empty PresenceID or Kind means all.
+type ListRecentFilter struct {
+	PresenceID string
+	Kind       string
+	Limit      int
+}
+
+// SessionSummary is a session header plus turn_count for the admin traces list.
+type SessionSummary struct {
+	ID           string
+	PresenceID   string
+	PresenceSlug string
+	Kind         string
+	Role         string
+	TextMode     bool
+	CreatedAt    time.Time
+	EndedAt      *time.Time
+	Status       string
+	TurnCount    int
 }
 
 // Presence kinds — product vs isolated eval trial clones.

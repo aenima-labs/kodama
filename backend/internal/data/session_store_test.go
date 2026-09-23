@@ -354,3 +354,143 @@ func TestSessionStore_PutTraceAndList(t *testing.T) {
 		t.Fatal("PutTrace empty turn_id: want error")
 	}
 }
+
+func TestSessionStore_ListRecent(t *testing.T) {
+	t.Parallel()
+	db := openSessionTestDB(t)
+	ctx := context.Background()
+	presences := data.NewPresenceRepo(db)
+	sessions := data.NewSessionRepo(db)
+
+	empty, err := sessions.ListRecent(ctx, data.ListRecentFilter{})
+	if err != nil {
+		t.Fatalf("ListRecent empty: %v", err)
+	}
+	if empty == nil || len(empty) != 0 {
+		t.Fatalf("empty = %#v, want []", empty)
+	}
+
+	realA, err := presences.Create(ctx, "Real A", "donor-list-a")
+	if err != nil {
+		t.Fatalf("Create real A: %v", err)
+	}
+	realB, err := presences.Create(ctx, "Real B", "donor-list-b")
+	if err != nil {
+		t.Fatalf("Create real B: %v", err)
+	}
+	evalID, err := presences.CreateEval(ctx, "Eval", "eval-list")
+	if err != nil {
+		t.Fatalf("CreateEval: %v", err)
+	}
+
+	create := func(id, presenceID string) {
+		t.Helper()
+		if err := sessions.Create(ctx, data.SessionCreate{
+			ID: id, PresenceID: presenceID, LivekitRoom: "r-" + id,
+			ListenerID: "l1", Role: "listener", TextMode: true,
+		}); err != nil {
+			t.Fatalf("Create %s: %v", id, err)
+		}
+	}
+	create("sess-old", realA)
+	create("sess-mid", realB)
+	create("sess-new", realA)
+	create("sess-eval", evalID)
+
+	if _, err := db.Exec(ctx, `UPDATE sessions SET created_at = 1000 WHERE id = ?`, "sess-old"); err != nil {
+		t.Fatalf("stamp sess-old: %v", err)
+	}
+	if _, err := db.Exec(ctx, `UPDATE sessions SET created_at = 2000 WHERE id = ?`, "sess-mid"); err != nil {
+		t.Fatalf("stamp sess-mid: %v", err)
+	}
+	if _, err := db.Exec(ctx, `UPDATE sessions SET created_at = 3000 WHERE id = ?`, "sess-new"); err != nil {
+		t.Fatalf("stamp sess-new: %v", err)
+	}
+	if _, err := db.Exec(ctx, `UPDATE sessions SET created_at = 4000 WHERE id = ?`, "sess-eval"); err != nil {
+		t.Fatalf("stamp sess-eval: %v", err)
+	}
+
+	if err := sessions.AppendTurn(ctx, "sess-new", "t1", "q1", `{"reply":"a","error":""}`); err != nil {
+		t.Fatalf("AppendTurn t1: %v", err)
+	}
+	if err := sessions.AppendTurn(ctx, "sess-new", "t2", "q2", `{"reply":"b","error":""}`); err != nil {
+		t.Fatalf("AppendTurn t2: %v", err)
+	}
+	if err := sessions.MarkReady(ctx, "sess-mid"); err != nil {
+		t.Fatalf("MarkReady: %v", err)
+	}
+	if err := sessions.Close(ctx, "sess-old"); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	all, err := sessions.ListRecent(ctx, data.ListRecentFilter{})
+	if err != nil {
+		t.Fatalf("ListRecent all: %v", err)
+	}
+	if len(all) != 4 {
+		t.Fatalf("len(all) = %d, want 4", len(all))
+	}
+	wantIDs := []string{"sess-eval", "sess-new", "sess-mid", "sess-old"}
+	for i, id := range wantIDs {
+		if all[i].ID != id {
+			t.Fatalf("all[%d].ID = %q, want %q", i, all[i].ID, id)
+		}
+	}
+	byID := map[string]data.SessionSummary{}
+	for _, s := range all {
+		byID[s.ID] = s
+	}
+	if byID["sess-new"].TurnCount != 2 {
+		t.Fatalf("sess-new turn_count = %d, want 2", byID["sess-new"].TurnCount)
+	}
+	if byID["sess-old"].TurnCount != 0 {
+		t.Fatalf("sess-old turn_count = %d, want 0", byID["sess-old"].TurnCount)
+	}
+	if byID["sess-old"].Status != "ended" {
+		t.Fatalf("sess-old status = %q, want ended", byID["sess-old"].Status)
+	}
+	if byID["sess-mid"].Status != "ready" {
+		t.Fatalf("sess-mid status = %q, want ready", byID["sess-mid"].Status)
+	}
+	if byID["sess-new"].Status != "starting" {
+		t.Fatalf("sess-new status = %q, want starting", byID["sess-new"].Status)
+	}
+	if byID["sess-eval"].Kind != data.PresenceKindEval {
+		t.Fatalf("sess-eval kind = %q", byID["sess-eval"].Kind)
+	}
+	if byID["sess-new"].PresenceSlug != "donor-list-a" {
+		t.Fatalf("sess-new slug = %q", byID["sess-new"].PresenceSlug)
+	}
+
+	limited, err := sessions.ListRecent(ctx, data.ListRecentFilter{Limit: 2})
+	if err != nil {
+		t.Fatalf("ListRecent limit: %v", err)
+	}
+	if len(limited) != 2 || limited[0].ID != "sess-eval" || limited[1].ID != "sess-new" {
+		t.Fatalf("limited = %#v", limited)
+	}
+
+	byPresence, err := sessions.ListRecent(ctx, data.ListRecentFilter{PresenceID: realA})
+	if err != nil {
+		t.Fatalf("ListRecent presence: %v", err)
+	}
+	if len(byPresence) != 2 || byPresence[0].ID != "sess-new" || byPresence[1].ID != "sess-old" {
+		t.Fatalf("byPresence = %#v", byPresence)
+	}
+
+	evals, err := sessions.ListRecent(ctx, data.ListRecentFilter{Kind: data.PresenceKindEval})
+	if err != nil {
+		t.Fatalf("ListRecent kind: %v", err)
+	}
+	if len(evals) != 1 || evals[0].ID != "sess-eval" {
+		t.Fatalf("evals = %#v", evals)
+	}
+
+	reals, err := sessions.ListRecent(ctx, data.ListRecentFilter{Kind: data.PresenceKindReal})
+	if err != nil {
+		t.Fatalf("ListRecent real: %v", err)
+	}
+	if len(reals) != 3 {
+		t.Fatalf("reals = %#v", reals)
+	}
+}

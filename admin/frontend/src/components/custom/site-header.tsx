@@ -22,6 +22,10 @@ function crumbs(pathname: string): Crumb[] {
     return [{ label: "Presences" }];
   }
   if (pathname.startsWith("/traces")) {
+    const parts = pathname.split("/").filter((p) => p !== "");
+    if (parts.length >= 2) {
+      return [{ label: "Traces", href: "/traces" }, { label: parts[1]! }];
+    }
     return [{ label: "Traces" }];
   }
   if (pathname.startsWith("/controls")) {

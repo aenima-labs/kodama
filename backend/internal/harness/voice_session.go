@@ -42,6 +42,9 @@ import (
 const (
 	whisperTimeout = 15 * time.Second
 	runnerTimeout  = 60 * time.Second
+	// Text-mode evals share the POST /v1/sessions/{id}/turns NATS wait
+	// (120s) and local Ollama timeout_ms. Voice stays on runnerTimeout.
+	textTurnTimeout = 120 * time.Second
 	// Cloud TTS (OpenAI WAV/MP3 of a multi-sentence reply) regularly takes
 	// longer than the 15s that was enough for the local Piper sidecar.
 	piperTimeout = 45 * time.Second
@@ -59,6 +62,13 @@ const (
 	// the client is left stuck showing "speaking" forever.
 	dataPublishTimeout = 5 * time.Second
 )
+
+func llmRunTimeout(textMode bool) time.Duration {
+	if textMode {
+		return textTurnTimeout
+	}
+	return runnerTimeout
+}
 
 // VoiceSessionDeps holds the external services for the voice session.
 type VoiceSessionDeps struct {
@@ -900,7 +910,9 @@ func (vs *VoiceSession) runSyntheticTurn(ctx context.Context, prov *provenance.S
 	vs.publishAgentState("thinking")
 
 	sc := vs.sessionContext()
-	out, err := RunTextTurn(ctx, TextTurnParams{
+	runCtx, cancel := context.WithTimeout(ctx, runnerTimeout)
+	defer cancel()
+	out, err := RunTextTurn(runCtx, TextTurnParams{
 		Runner:            vs.runnerForRole(vs.role),
 		SessionContext:    sc,
 		UserText:          syntheticInput,
@@ -1372,17 +1384,12 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 	snap.SpanID = assembleSpan.SpanContext().SpanID().String()
 	assembleSpan.End()
 
+	runCtx, cancelRun := context.WithTimeout(turnCtx, llmRunTimeout(vs.textMode))
+	defer cancelRun()
 	var checkInterrupted func() bool
-	runCtx := turnCtx
 	if !vs.textMode {
-		var cancelRun context.CancelFunc
-		runCtx, cancelRun = context.WithTimeout(turnCtx, runnerTimeout)
-		defer cancelRun()
 		runCtx, checkInterrupted = vs.withSpeechCancel(runCtx)
 	} else {
-		var cancelRun context.CancelFunc
-		runCtx, cancelRun = context.WithTimeout(turnCtx, runnerTimeout)
-		defer cancelRun()
 		checkInterrupted = func() bool { return false }
 	}
 

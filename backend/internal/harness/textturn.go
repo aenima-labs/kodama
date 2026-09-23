@@ -81,6 +81,7 @@ type TextTurnParams struct {
 }
 
 // RunTextTurn executes one LLM+tools turn and returns a provenance-gated Outcome.
+// The caller sets the run deadline on ctx (voice: 60s, text-mode eval: 120s).
 func RunTextTurn(ctx context.Context, p TextTurnParams) (TurnOutcome, error) {
 	rec := NewTurnRecorder(p.EnforceProvenance, nil)
 	if p.Assembled != nil {
@@ -96,10 +97,7 @@ func RunTextTurn(ctx context.Context, p TextTurnParams) (TurnOutcome, error) {
 		p.ADKUserKey = "recipient"
 	}
 
-	runCtx, cancelRun := context.WithTimeout(ctx, runnerTimeout)
-	defer cancelRun()
-
-	agentCtx := tools.WithSessionContext(runCtx, p.SessionContext)
+	agentCtx := tools.WithSessionContext(ctx, p.SessionContext)
 	agentCtx = promptctx.WithWorkingMemory(agentCtx, p.WorkingMemory)
 	agentCtx = WithTurnRecorder(agentCtx, rec)
 	agentCtx = WithPromptRef(agentCtx, p.PromptRef)
