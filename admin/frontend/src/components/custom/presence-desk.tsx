@@ -8,7 +8,7 @@ import { api, type EvalRun, type Invite, type Presence, type PresenceDetail } fr
 import { PresenceAccess } from "@/components/custom/presence-access";
 import { PresenceEvals } from "@/components/custom/presence-evals";
 import { PresenceOverview } from "@/components/custom/presence-overview";
-import { PresencePrompts } from "@/components/custom/presence-prompts";
+import { PresenceSettingsPanel } from "@/components/custom/presence-settings";
 
 export function PresenceDesk({ presenceId }: { presenceId: string }) {
   const [detail, setDetail] = useState<PresenceDetail | null>(null);
@@ -56,7 +56,7 @@ export function PresenceDesk({ presenceId }: { presenceId: string }) {
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="access">Access</TabsTrigger>
           <TabsTrigger value="evals">Evals</TabsTrigger>
-          <TabsTrigger value="prompts">Prompts</TabsTrigger>
+          <TabsTrigger value="settings">Settings</TabsTrigger>
         </TabsList>
         <TabsContent value="overview">
           <PresenceOverview
@@ -79,8 +79,8 @@ export function PresenceDesk({ presenceId }: { presenceId: string }) {
             onStarted={onStarted}
           />
         </TabsContent>
-        <TabsContent value="prompts">
-          <PresencePrompts presenceId={presenceId} />
+        <TabsContent value="settings">
+          <PresenceSettingsPanel presenceId={presenceId} />
         </TabsContent>
       </Tabs>
       <Badge variant="outline">{detail.presence.status}</Badge>

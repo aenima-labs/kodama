@@ -23,7 +23,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { api, type EvalRun } from "@/lib/api";
+import { api, type EvalRun, type PresenceSettings } from "@/lib/api";
 import { isRunDone } from "@/lib/slug";
 
 export function PresenceEvals({
@@ -39,6 +39,8 @@ export function PresenceEvals({
   const [packs, setPacks] = useState<string[]>([]);
   const [runner, setRunner] = useState("");
   const [packId, setPackId] = useState("");
+  const [settingsId, setSettingsId] = useState("");
+  const [settingsRows, setSettingsRows] = useState<PresenceSettings[]>([]);
   const [notes, setNotes] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
 
@@ -55,6 +57,17 @@ export function PresenceEvals({
       .catch((err: unknown) => setError(err instanceof Error ? err : new Error(String(err))));
   }, []);
 
+  useEffect(() => {
+    api
+      .listPresenceSettings(presenceId)
+      .then((listed) => {
+        setSettingsRows(listed);
+        const active = listed.find((r) => r.active);
+        setSettingsId((current) => current || active?.id || listed[0]?.id || "");
+      })
+      .catch((err: unknown) => setError(err instanceof Error ? err : new Error(String(err))));
+  }, [presenceId]);
+
   if (error) {
     throw error;
   }
@@ -64,6 +77,7 @@ export function PresenceEvals({
       pack_id: packId,
       case_ids: [],
       notes,
+      settings_id: settingsId || undefined,
     });
     onStarted(run);
     router.push(`/presences/${presenceId}/runs/${run.id}`);
@@ -92,6 +106,22 @@ export function PresenceEvals({
               {packs.map((p) => (
                 <SelectItem key={p} value={p}>
                   {p}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="space-y-2">
+          <Label>Settings</Label>
+          <Select value={settingsId} onValueChange={setSettingsId} disabled={settingsRows.length === 0}>
+            <SelectTrigger>
+              <SelectValue placeholder="Select settings" />
+            </SelectTrigger>
+            <SelectContent>
+              {settingsRows.map((row) => (
+                <SelectItem key={row.id} value={row.id}>
+                  {row.id.slice(0, 8)}
+                  {row.active ? " (active)" : row.frozen_at ? " (frozen)" : " (draft)"}
                 </SelectItem>
               ))}
             </SelectContent>

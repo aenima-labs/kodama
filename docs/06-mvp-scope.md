@@ -1,6 +1,6 @@
 # Kodama — Current scope
 
-> **Last updated:** 2026-09-15
+> **Last updated:** 2026-09-25
 
 This document is the working definition of done for the voice loop and the donor corpus as they exist today — not the April 2026 prototype checklist. Roadmap phasing and workstreams live in [docs/11-worklog.md](11-worklog.md) and the Drive Product Roadmap. Cognition architecture lives in [docs/12-cognition.md](12-cognition.md).
 
@@ -12,7 +12,7 @@ A `uv run inv dev.up` brings up the **laptop stack** (compose: `livekit`, `audio
 
 Holding the mic in either Flutter app starts a real voice loop: inbound Opus RTP → energy VAD (with barge-in) → STT → addressed/end-of-turn gates → adk-go runner → TTS over the `tts.audio` data channel. The listener/friend persona grounds claims with `memorome_search` / `memorome_read` / `cite` / `abstain` (token-level provenance). The donor/interviewer persona is driven by the onboarding graph (`kodama/onboarding/`) injected each turn by the context assembler.
 
-Per-presence model settings (STT / Realtime / TTS / Memorizer) are stored on the backend and edited from the donor app.
+Per-presence model settings (STT / Realtime / TTS / Memorizer) and prompt version citations live in versioned `presence_settings` documents, edited from the donor app (save as draft, then deploy) and the desk Settings tab.
 
 ---
 

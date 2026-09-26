@@ -16,6 +16,7 @@ import (
 
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/internal/data/catalog"
 	"github.com/aenimalabs/kodama/internal/harness"
 	"github.com/aenimalabs/kodama/internal/memorome"
 	"github.com/google/uuid"
@@ -56,6 +57,7 @@ func registerEvalRoutes(
 			MemoromeSlug string `json:"memorome_slug"`
 			Slug         string `json:"slug"`
 			DisplayName  string `json:"display_name"`
+			SettingsID   string `json:"settings_id"`
 			Patches      []struct {
 				Path   string `json:"path"`
 				Append string `json:"append"`
@@ -106,10 +108,6 @@ func registerEvalRoutes(
 			return
 		}
 
-		if settings, serr := presenceRepo.GetSettings(r.Context(), source.ID); serr == nil && settings != "" {
-			_ = presenceRepo.SetSettings(r.Context(), presenceID, settings)
-		}
-
 		srcDir := filepath.Join(memoromeRoot, source.Slug)
 		dstDir := filepath.Join(memoromeRoot, slug)
 		if err := copyDir(srcDir, dstDir); err != nil {
@@ -117,6 +115,26 @@ func registerEvalRoutes(
 			http.Error(w, "clone memorome: "+err.Error(), http.StatusInternalServerError)
 			return
 		}
+
+		dest, err := presenceRepo.GetBySlug(r.Context(), slug)
+		if err != nil {
+			_ = presenceRepo.PurgeEval(r.Context(), slug)
+			_ = os.RemoveAll(dstDir)
+			http.Error(w, "load eval presence: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+		cloned, err := attachEvalSettings(r.Context(), presenceRepo, source.ID, dest, req.SettingsID)
+		if err != nil {
+			_ = presenceRepo.PurgeEval(r.Context(), slug)
+			_ = os.RemoveAll(dstDir)
+			if errors.Is(err, catalog.ErrNotFound) {
+				http.Error(w, "presence has no deployed settings", http.StatusConflict)
+				return
+			}
+			http.Error(w, "clone settings: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+
 		if err := applyMemoromePatches(dstDir, req.Patches); err != nil {
 			_ = presenceRepo.PurgeEval(r.Context(), slug)
 			_ = os.RemoveAll(dstDir)
@@ -136,6 +154,7 @@ func registerEvalRoutes(
 			"kind":          data.PresenceKindEval,
 			"memorome_slug": source.Slug,
 			"source_kind":   source.Kind,
+			"settings_id":   cloned.ID,
 		})
 	})
 
@@ -383,4 +402,33 @@ func copyFile(src, dst string) error {
 	defer out.Close()
 	_, err = io.Copy(out, in)
 	return err
+}
+
+func resolveSettingsRow(ctx context.Context, repo data.PresenceStore, presenceID, settingsID string) (catalog.PresenceSettings, error) {
+	if settingsID != "" {
+		row, err := repo.GetPresenceSettings(ctx, settingsID)
+		if err != nil {
+			return catalog.PresenceSettings{}, err
+		}
+		if row.PresenceID != presenceID {
+			return catalog.PresenceSettings{}, fmt.Errorf("settings do not belong to source presence")
+		}
+		return row, nil
+	}
+	return repo.GetActiveSettings(ctx, presenceID)
+}
+
+func attachEvalSettings(ctx context.Context, repo data.PresenceStore, sourceID string, dest data.Presence, settingsID string) (catalog.PresenceSettings, error) {
+	src, err := resolveSettingsRow(ctx, repo, sourceID, settingsID)
+	if err != nil {
+		return catalog.PresenceSettings{}, err
+	}
+	if err := repo.FreezePresenceSettings(ctx, src.ID); err != nil {
+		return catalog.PresenceSettings{}, err
+	}
+	row, err := repo.InsertPresenceSettings(ctx, dest.ID, string(src.Document), "eval")
+	if err != nil {
+		return catalog.PresenceSettings{}, err
+	}
+	return deployPresenceSettings(ctx, repo, dest, row.ID, nil, false)
 }

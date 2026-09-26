@@ -25,6 +25,7 @@ export type Presence = {
   kind: string;
   status: string;
   notes: string;
+  active_settings_id?: string;
   created_at: string;
   updated_at: string;
 };
@@ -44,6 +45,7 @@ export type Invite = {
 export type EvalRun = {
   id: string;
   presence_id: string;
+  settings_id?: string;
   pack_id: string;
   pack_version: string;
   case_ids: string[];
@@ -153,16 +155,23 @@ export type PromptVersion = {
   created_at: string;
 };
 
-export type PresencePromptPin = {
-  name: string;
-  version: number;
-  deployed_by: string;
-  deployed_at: string;
+export type SettingsDocument = {
+  models: Record<string, unknown>;
+  prompts: {
+    friend: number;
+    interviewer: number;
+    schema_default: number;
+  };
 };
 
-export type PresencePrompts = {
-  available: PromptListing[];
-  pins: PresencePromptPin[];
+export type PresenceSettings = {
+  id: string;
+  presence_id: string;
+  document: SettingsDocument;
+  created_by: string;
+  created_at: string;
+  frozen_at?: string | null;
+  active: boolean;
 };
 
 async function requestText(method: string, path: string, body?: unknown): Promise<string> {
@@ -243,7 +252,7 @@ export const api = {
   mintInvite: (presenceId: string, role: string) =>
     request<Invite>("POST", `/v1/admin/presences/${presenceId}/invites`, { role }),
   packs: () => request<PacksResponse>("GET", "/v1/admin/packs"),
-  startRun: (presenceId: string, body: { pack_id: string; case_ids: string[]; notes: string }) =>
+  startRun: (presenceId: string, body: { pack_id: string; case_ids: string[]; notes: string; settings_id?: string }) =>
     request<EvalRun>("POST", `/v1/admin/presences/${presenceId}/eval-runs`, body),
   run: (runId: string) =>
     request<{ run: EvalRun; cases: EvalRunCase[] }>("GET", `/v1/admin/eval-runs/${runId}`),
@@ -285,8 +294,21 @@ export const api = {
     ),
   savePrompt: (name: string, body: string) =>
     request<PromptVersion>("POST", `/v1/admin/prompts/${encodeURIComponent(name)}`, { body }),
-  presencePrompts: (id: string) =>
-    request<PresencePrompts>("GET", `/v1/admin/presences/${id}/prompts`),
-  deployPresencePrompts: (id: string, pins: Record<string, number>) =>
-    request<{ pins: PresencePromptPin[] }>("PUT", `/v1/admin/presences/${id}/prompts`, { pins }),
+  listPresenceSettings: async (id: string) => {
+    const doc = await request<{ settings: PresenceSettings[] }>(
+      "GET",
+      `/v1/admin/presences/${id}/settings`,
+    );
+    return doc.settings ?? [];
+  },
+  createPresenceSettings: (id: string, body: { clone_id?: string; document?: SettingsDocument } = {}) =>
+    request<PresenceSettings>("POST", `/v1/admin/presences/${id}/settings`, body),
+  patchPresenceSettings: (id: string, settingsId: string, document: SettingsDocument) =>
+    request<PresenceSettings>("PATCH", `/v1/admin/presences/${id}/settings/${settingsId}`, {
+      document,
+    }),
+  deployPresenceSettings: (id: string, settingsId: string) =>
+    request<PresenceSettings>("POST", `/v1/admin/presences/${id}/settings/${settingsId}/deploy`),
+  deletePresenceSettings: (id: string, settingsId: string) =>
+    request<void>("DELETE", `/v1/admin/presences/${id}/settings/${settingsId}`),
 };

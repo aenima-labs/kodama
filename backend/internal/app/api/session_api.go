@@ -12,12 +12,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aenimalabs/kodama/internal/app/settingsutil"
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/internal/data/catalog"
 	"github.com/aenimalabs/kodama/internal/harness"
 	"github.com/aenimalabs/kodama/internal/harness/guardrails"
-	"github.com/aenimalabs/kodama/internal/model/provider"
 	"github.com/aenimalabs/kodama/internal/prompts"
 	"github.com/google/uuid"
 	"github.com/nats-io/nats.go"
@@ -73,15 +73,7 @@ func registerSessionRoutesJoinTimeout(
 			Identity     string `json:"identity"`
 			// TextMode runs a text-ingress session (eval). Forced true for eval token.
 			TextMode bool `json:"text_mode"`
-			// Quiet skips the agent's opening greeting. Donor in-app drop
-			// reconnects set this so Kodama does not re-greet mid-form.
-			Quiet bool `json:"quiet"`
-			// ModelSettings is a debug-only per-request override, layered on
-			// top of the presence's persisted settings below (see
-			// provider.ProfileSettings.Overlay). Clients — including the
-			// listener app, which never sends this field — normally inherit
-			// whatever was saved via PUT /v1/presences/{slug}/settings.
-			ModelSettings provider.ProfileSettings `json:"model_settings"`
+			Quiet    bool `json:"quiet"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "bad request: "+err.Error(), http.StatusBadRequest)
@@ -119,15 +111,25 @@ func registerSessionRoutesJoinTimeout(
 			return
 		}
 
-		var resolvedSettings provider.ProfileSettings
-		if rawSettings, serr := presenceRepo.GetSettings(r.Context(), presenceID); serr != nil {
-			slog.Warn("failed to load presence settings, using deployment defaults", "presence_id", presenceID, "err", serr)
-		} else if rawSettings != "" {
-			if uerr := json.Unmarshal([]byte(rawSettings), &resolvedSettings); uerr != nil {
-				slog.Warn("failed to parse presence settings, using deployment defaults", "presence_id", presenceID, "err", uerr)
-			}
+		active, aerr := presenceRepo.GetActiveSettings(r.Context(), presenceID)
+		if errors.Is(aerr, catalog.ErrNotFound) {
+			http.Error(w, "presence has no deployed settings", http.StatusConflict)
+			return
 		}
-		resolvedSettings = resolvedSettings.Overlay(req.ModelSettings)
+		if aerr != nil {
+			http.Error(w, "get settings: "+aerr.Error(), http.StatusInternalServerError)
+			return
+		}
+		doc, derr := settingsutil.Unmarshal(active.Document)
+		if derr != nil {
+			http.Error(w, "settings document: "+derr.Error(), http.StatusInternalServerError)
+			return
+		}
+		resolvedSettings := doc.Models
+		promptVersion := ""
+		if v := doc.Prompts.Version(prompts.NameForRole(role)); v >= 1 {
+			promptVersion = strconv.Itoa(v)
+		}
 
 		listenerID := req.Identity
 		if listenerID == "" {
@@ -175,6 +177,7 @@ func registerSessionRoutesJoinTimeout(
 			Role:          role,
 			TextMode:      req.TextMode,
 			ModelSettings: string(settingsJSON),
+			SettingsID:    active.ID,
 		}); err != nil {
 			slog.Error("create session", "err", err)
 			http.Error(w, "internal error", http.StatusInternalServerError)
@@ -191,7 +194,8 @@ func registerSessionRoutesJoinTimeout(
 			"text_mode":      req.TextMode,
 			"quiet":          req.Quiet,
 			"model_settings": resolvedSettings,
-			"prompt_version": promptPinVersion(r.Context(), presenceRepo, presenceID, role),
+			"prompt_version": promptVersion,
+			"settings_id":    active.ID,
 		})
 		if nc != nil {
 			if err := nc.Publish("sessions.start", startPayload); err != nil {
@@ -746,19 +750,4 @@ func writeSessionAPIError(w http.ResponseWriter, code int, body sessionAPIError)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
 	_ = json.NewEncoder(w).Encode(body)
-}
-
-func promptPinVersion(ctx context.Context, presenceRepo data.PresenceStore, presenceID, role string) string {
-	type cataloguer interface {
-		Catalog() *catalog.Store
-	}
-	cs, ok := presenceRepo.(cataloguer)
-	if !ok || cs.Catalog() == nil {
-		return ""
-	}
-	v, err := cs.Catalog().PinVersion(ctx, presenceID, prompts.NameForRole(role))
-	if err != nil || v < 1 {
-		return ""
-	}
-	return strconv.Itoa(v)
 }

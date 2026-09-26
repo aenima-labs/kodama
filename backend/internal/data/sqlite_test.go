@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/internal/data/catalog"
 )
 
 func openTestDB(t *testing.T) *data.DB {
@@ -62,30 +63,31 @@ func TestPresenceRepo_SettingsRoundTrip(t *testing.T) {
 		t.Fatalf("Create: %v", err)
 	}
 
-	// A freshly-created presence has no saved settings.
-	initial, err := repo.GetSettings(ctx, id)
+	_, err = repo.GetActiveSettings(ctx, id)
+	if !errors.Is(err, catalog.ErrNotFound) {
+		t.Fatalf("GetActiveSettings (initial): %v", err)
+	}
+
+	const doc = `{"models":{},"prompts":{"friend":1,"interviewer":1,"schema_default":1}}`
+	row, err := repo.InsertPresenceSettings(ctx, id, doc, "test")
 	if err != nil {
-		t.Fatalf("GetSettings (initial): %v", err)
+		t.Fatalf("InsertPresenceSettings: %v", err)
 	}
-	if initial != "" {
-		t.Fatalf("GetSettings (initial) = %q, want empty string", initial)
+	if row.Active {
+		t.Fatal("draft should not be active")
 	}
-
-	const settingsJSON = `{"realtime":{"provider":"anthropic","model":"claude-sonnet-5"},"memorizer":{"provider":"anthropic","model":"claude-opus-5","thinking_mode":"adaptive","thinking_effort":"high"}}`
-	if err := repo.SetSettings(ctx, id, settingsJSON); err != nil {
-		t.Fatalf("SetSettings: %v", err)
+	if err := repo.DeployPresenceSettings(ctx, id, row.ID); err != nil {
+		t.Fatalf("Deploy: %v", err)
 	}
-
-	got, err := repo.GetSettings(ctx, id)
+	got, err := repo.GetActiveSettings(ctx, id)
 	if err != nil {
-		t.Fatalf("GetSettings: %v", err)
+		t.Fatalf("GetActiveSettings: %v", err)
 	}
-	if got != settingsJSON {
-		t.Fatalf("GetSettings = %q, want %q", got, settingsJSON)
+	if string(got.Document) != doc {
+		t.Fatalf("document = %s, want %s", got.Document, doc)
 	}
-
-	if err := repo.SetSettings(ctx, "does-not-exist", settingsJSON); err == nil {
-		t.Fatal("expected SetSettings to fail for unknown presence ID, got nil error")
+	if err := repo.UpdatePresenceSettingsDocument(ctx, row.ID, doc); !errors.Is(err, catalog.ErrFrozen) {
+		t.Fatalf("update frozen: %v", err)
 	}
 }
 
@@ -136,7 +138,7 @@ func TestPresenceRepo_UpsertMirrorYieldsCollidingSlug(t *testing.T) {
 		t.Fatalf("Create: %v", err)
 	}
 	catalogID := "11111111-1111-1111-1111-111111111111"
-	if err := repo.UpsertMirror(ctx, catalogID, "Elias Karvonen", "donor-elias", "real", ""); err != nil {
+	if err := repo.UpsertMirror(ctx, catalogID, "Elias Karvonen", "donor-elias", "real"); err != nil {
 		t.Fatalf("UpsertMirror: %v", err)
 	}
 	got, err := repo.GetBySlug(ctx, "donor-elias")

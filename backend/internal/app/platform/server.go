@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aenimalabs/kodama/internal/app/settingsutil"
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data/catalog"
 )
@@ -38,6 +39,9 @@ func Run(ctx context.Context, cfg *config.Config) error {
 		return err
 	}
 	defer cat.Close()
+	if err := settingsutil.BackfillCatalog(ctx, cfg, cat); err != nil {
+		return fmt.Errorf("platform: backfill settings: %w", err)
+	}
 
 	srv, err := NewServer(cfg, cat)
 	if err != nil {

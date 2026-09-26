@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aenimalabs/kodama/internal/app/settingsutil"
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/internal/harness"
@@ -48,6 +49,26 @@ func sessionAPIFixture(t *testing.T) (*httptest.Server, *data.DB, data.SessionSt
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return srv, db, sessions, presenceRepo
+}
+
+func deployFactorySettings(t *testing.T, repo data.PresenceStore, presenceID string) {
+	t.Helper()
+	ctx := context.Background()
+	doc, err := settingsutil.DefaultDocument(ctx, &config.Config{}, nil)
+	if err != nil {
+		t.Fatalf("DefaultDocument: %v", err)
+	}
+	raw, err := settingsutil.Marshal(doc)
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	row, err := repo.InsertPresenceSettings(ctx, presenceID, raw, "test")
+	if err != nil {
+		t.Fatalf("InsertPresenceSettings: %v", err)
+	}
+	if err := repo.DeployPresenceSettings(ctx, presenceID, row.ID); err != nil {
+		t.Fatalf("Deploy: %v", err)
+	}
 }
 
 func getSession(t *testing.T, srv *httptest.Server, token, id string) *http.Response {
@@ -362,8 +383,8 @@ func TestGetSessionTraces_UnknownAndEmpty(t *testing.T) {
 		t.Fatalf("status = %d body = %s", resp.StatusCode, body)
 	}
 	var doc struct {
-		SessionID string  `json:"session_id"`
-		Traces    []any   `json:"traces"`
+		SessionID string `json:"session_id"`
+		Traces    []any  `json:"traces"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&doc); err != nil {
 		t.Fatalf("decode: %v", err)
@@ -657,9 +678,11 @@ func TestPostSession_PersistsHeaderForGet(t *testing.T) {
 	t.Parallel()
 	srv, _, _, presences := sessionAPIFixture(t)
 	ctx := context.Background()
-	if _, err := presences.CreateEval(ctx, "Eval", "eval-post-get"); err != nil {
+	id, err := presences.CreateEval(ctx, "Eval", "eval-post-get")
+	if err != nil {
 		t.Fatalf("CreateEval: %v", err)
 	}
+	deployFactorySettings(t, presences, id)
 
 	body := bytes.NewBufferString(`{"presence_slug":"eval-post-get","identity":"eval-case","text_mode":true}`)
 	req, err := http.NewRequest(http.MethodPost, srv.URL+"/v1/sessions", body)

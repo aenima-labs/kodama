@@ -17,17 +17,18 @@ CREATE TABLE IF NOT EXISTS operators (
 );
 
 CREATE TABLE IF NOT EXISTS presences (
-    id           UUID        PRIMARY KEY,
-    slug         TEXT        UNIQUE,
-    display_name TEXT        NOT NULL DEFAULT '',
-    kind         TEXT        NOT NULL DEFAULT 'real',
-    status       TEXT        NOT NULL DEFAULT 'provisioning',
-    notes        TEXT        NOT NULL DEFAULT '',
-    settings     TEXT        NOT NULL DEFAULT '',
-    created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+    id                 UUID        PRIMARY KEY,
+    slug               TEXT        UNIQUE,
+    display_name       TEXT        NOT NULL DEFAULT '',
+    kind               TEXT        NOT NULL DEFAULT 'real',
+    status             TEXT        NOT NULL DEFAULT 'provisioning',
+    notes              TEXT        NOT NULL DEFAULT '',
+    active_settings_id UUID,
+    created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at         TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_presences_kind ON presences (kind);
+ALTER TABLE presences ADD COLUMN IF NOT EXISTS active_settings_id UUID;
 
 CREATE TABLE IF NOT EXISTS invites (
     id          UUID        PRIMARY KEY,
@@ -68,6 +69,7 @@ CREATE TABLE IF NOT EXISTS device_tokens (
 CREATE TABLE IF NOT EXISTS eval_runs (
     id            UUID        PRIMARY KEY,
     presence_id   UUID        NOT NULL REFERENCES presences(id) ON DELETE CASCADE,
+    settings_id   UUID,
     pack_id       TEXT        NOT NULL,
     pack_version  TEXT        NOT NULL DEFAULT '',
     case_ids      JSONB       NOT NULL DEFAULT '[]',
@@ -83,6 +85,7 @@ CREATE TABLE IF NOT EXISTS eval_runs (
     finished_at   TIMESTAMPTZ
 );
 CREATE INDEX IF NOT EXISTS idx_eval_runs_presence ON eval_runs (presence_id, created_at DESC);
+ALTER TABLE eval_runs ADD COLUMN IF NOT EXISTS settings_id UUID;
 
 CREATE TABLE IF NOT EXISTS eval_run_cases (
     run_id        UUID    NOT NULL REFERENCES eval_runs(id) ON DELETE CASCADE,
@@ -108,12 +111,15 @@ CREATE TABLE IF NOT EXISTS prompt_versions (
     PRIMARY KEY (name, version)
 );
 
--- Which template version a presence currently has on disk.
-CREATE TABLE IF NOT EXISTS presence_prompt_pins (
+-- One complete runtime document for a presence (models + prompt version
+-- citations). Drafts have frozen_at NULL; deploy or eval use sets frozen_at.
+-- presences.active_settings_id is the single deployed row.
+CREATE TABLE IF NOT EXISTS presence_settings (
+    id          UUID        PRIMARY KEY,
     presence_id UUID        NOT NULL REFERENCES presences(id) ON DELETE CASCADE,
-    name        TEXT        NOT NULL,
-    version     INTEGER     NOT NULL,
-    deployed_by TEXT        NOT NULL DEFAULT '',
-    deployed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    PRIMARY KEY (presence_id, name)
+    document    JSONB       NOT NULL,
+    created_by  TEXT        NOT NULL DEFAULT '',
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    frozen_at   TIMESTAMPTZ
 );
+CREATE INDEX IF NOT EXISTS idx_presence_settings_presence ON presence_settings (presence_id, created_at DESC);

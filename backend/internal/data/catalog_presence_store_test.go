@@ -69,14 +69,20 @@ func TestCatalogPresenceStoreMirrorsIntoSQLite(t *testing.T) {
 	}
 
 	// Settings and display name propagate to both stores.
-	if err := store.SetSettings(ctx, id, `{"stt":{"provider":"openai"}}`); err != nil {
+	const doc = `{"models":{"stt":{"provider":"openai"}},"prompts":{"friend":1,"interviewer":1,"schema_default":1}}`
+	row, err := store.InsertPresenceSettings(ctx, id, doc, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.DeployPresenceSettings(ctx, id, row.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.UpdateDisplayName(ctx, id, "Mirror Two"); err != nil {
 		t.Fatal(err)
 	}
-	if s, _ := sqliteRepo.GetSettings(ctx, id); s == "" {
-		t.Fatal("settings not mirrored")
+	active, err := sqliteRepo.GetActiveSettings(ctx, id)
+	if err != nil || len(active.Document) == 0 {
+		t.Fatalf("settings not mirrored: %v %+v", err, active)
 	}
 	if n, _ := sqliteRepo.GetDisplayName(ctx, id); n != "Mirror Two" {
 		t.Fatalf("display name not mirrored: %q", n)

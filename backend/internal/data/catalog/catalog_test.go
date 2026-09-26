@@ -67,11 +67,16 @@ func TestPresenceLifecycle(t *testing.T) {
 	if err := s.SetPresenceStatus(ctx, p.ID, catalog.StatusActive); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetPresenceSettings(ctx, p.ID, `{"tts":{"provider":"openai"}}`); err != nil {
+	doc := `{"models":{"stt":{"provider":"local","model":"base.en"},"realtime":{"provider":"ollama-local","model":"gemma4:e4b"},"tts":{"provider":"openai"},"memorizer":{"provider":"ollama-local","model":"gemma4:e4b"},"vad":{"end_silence_frames":45,"speech_threshold":500}},"prompts":{"friend":1,"interviewer":1,"schema_default":1}}`
+	row, err := s.InsertPresenceSettings(ctx, p.ID, doc, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeployPresenceSettings(ctx, p.ID, row.ID); err != nil {
 		t.Fatal(err)
 	}
 	got, _ = s.GetPresence(ctx, p.ID)
-	if got.Status != catalog.StatusActive || got.Settings == "" {
+	if got.Status != catalog.StatusActive || got.ActiveSettingsID != row.ID {
 		t.Fatalf("update not applied: %+v", got)
 	}
 
@@ -215,7 +220,7 @@ func TestEvalRunsAndOperators(t *testing.T) {
 		t.Fatalf("upsert should keep id and merge fields: %+v", again)
 	}
 
-	run, err := s.CreateEvalRun(ctx, p.ID, "grounding", []string{"must_not_search_when_chitchat/chitchat-001"}, "smoke", op.Email)
+	run, err := s.CreateEvalRun(ctx, p.ID, "grounding", []string{"must_not_search_when_chitchat/chitchat-001"}, "smoke", op.Email, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +257,7 @@ func TestEvalRunsAndOperators(t *testing.T) {
 		t.Fatalf("case transcript: %v %s", err, c.Transcript)
 	}
 
-	other, _ := s.CreateEvalRun(ctx, p.ID, "grounding", nil, "", op.Email)
+	other, _ := s.CreateEvalRun(ctx, p.ID, "grounding", nil, "", op.Email, "")
 	if err := s.MarkEvalRunError(ctx, other.ID, "job failed"); err != nil {
 		t.Fatal(err)
 	}
@@ -262,7 +267,7 @@ func TestEvalRunsAndOperators(t *testing.T) {
 	}
 }
 
-func TestPromptVersionsAndPins(t *testing.T) {
+func TestPromptVersions(t *testing.T) {
 	s := openStore(t)
 	ctx := context.Background()
 
@@ -316,37 +321,55 @@ func TestPromptVersionsAndPins(t *testing.T) {
 		t.Fatal("expected unknown name")
 	}
 
-	p := catalog.Presence{ID: uuid.NewString(), Slug: "pin-" + uuid.NewString()[:8], DisplayName: "Pin"}
+	if err := s.PromptVersionsExist(ctx, map[string]int{"friend": created.Version}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PromptVersionsExist(ctx, map[string]int{"friend": 9999}); err == nil {
+		t.Fatal("expected missing version")
+	}
+}
+
+func TestPresenceSettingsLifecycle(t *testing.T) {
+	s := openStore(t)
+	ctx := context.Background()
+	p := catalog.Presence{ID: uuid.NewString(), Slug: "set-" + uuid.NewString()[:8], DisplayName: "Settings"}
 	if err := s.InsertPresence(ctx, p); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.DeletePresence(ctx, p.ID) })
 
-	if err := s.PinPresencePrompts(ctx, p.ID, map[string]int{"friend": created.Version}, "op"); err != nil {
-		t.Fatal(err)
-	}
-	pins, err := s.ListPresencePins(ctx, p.ID)
-	if err != nil || len(pins) != 1 || pins[0].Version != created.Version {
-		t.Fatalf("pins: %v %+v", err, pins)
-	}
-	if err := s.PinPresencePrompts(ctx, p.ID, map[string]int{"friend": 9999}, "op"); err == nil {
-		t.Fatal("expected missing version")
-	}
-	files, err := s.ListPinnedPromptFiles(ctx)
+	doc := `{"models":{"stt":{"provider":"local","model":"base.en"},"realtime":{"provider":"ollama-local","model":"gemma4:e4b"},"tts":{"provider":"local","voice":"en_US-lessac-medium"},"memorizer":{"provider":"ollama-local","model":"gemma4:e4b"},"vad":{"end_silence_frames":45,"speech_threshold":500}},"prompts":{"friend":1,"interviewer":1,"schema_default":1}}`
+	draft, err := s.InsertPresenceSettings(ctx, p.ID, doc, "op")
 	if err != nil {
 		t.Fatal(err)
 	}
-	hit := false
-	for _, f := range files {
-		if f.PresenceID == p.ID && f.Name == "friend" && f.Version == created.Version {
-			hit = true
-		}
+	if draft.Active || draft.FrozenAt != nil {
+		t.Fatalf("new row should be inactive draft: %+v", draft)
 	}
-	if !hit {
-		t.Fatal("pinned file missing from join")
+	if err := s.UpdatePresenceSettingsDocument(ctx, draft.ID, doc); err != nil {
+		t.Fatal(err)
 	}
-	v, err := s.PinVersion(ctx, p.ID, "friend")
-	if err != nil || v != created.Version {
-		t.Fatalf("pin version: %v %d", err, v)
+	if err := s.DeployPresenceSettings(ctx, p.ID, draft.ID); err != nil {
+		t.Fatal(err)
+	}
+	active, err := s.GetActiveSettings(ctx, p.ID)
+	if err != nil || !active.Active || active.FrozenAt == nil {
+		t.Fatalf("active: %v %+v", err, active)
+	}
+	if err := s.UpdatePresenceSettingsDocument(ctx, draft.ID, doc); !errors.Is(err, catalog.ErrFrozen) {
+		t.Fatalf("update frozen: %v", err)
+	}
+	if err := s.DeletePresenceSettings(ctx, draft.ID); !errors.Is(err, catalog.ErrActive) {
+		t.Fatalf("delete active: %v", err)
+	}
+	clone, err := s.InsertPresenceSettings(ctx, p.ID, doc, "op")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeletePresenceSettings(ctx, clone.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.FreezePresenceSettings(ctx, active.ID); err != nil {
+		t.Fatal(err)
 	}
 }

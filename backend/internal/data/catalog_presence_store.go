@@ -43,12 +43,25 @@ func (s *CatalogPresenceStore) Sync(ctx context.Context) error {
 			return err
 		}
 		for _, p := range local {
-			settings, _ := s.sqlite.GetSettings(ctx, p.ID)
 			if err := s.cat.UpsertPresence(ctx, catalog.Presence{
 				ID: p.ID, Slug: p.Slug, DisplayName: p.DisplayName, Kind: p.Kind,
-				Status: catalog.StatusActive, Settings: settings, CreatedAt: p.CreatedAt,
+				Status: catalog.StatusActive, CreatedAt: p.CreatedAt,
 			}); err != nil {
 				return err
+			}
+			rows, err := s.sqlite.ListPresenceSettings(ctx, p.ID)
+			if err != nil {
+				return err
+			}
+			for _, row := range rows {
+				if err := s.cat.UpsertPresenceSettings(ctx, row); err != nil {
+					return err
+				}
+				if row.Active {
+					if err := s.cat.DeployPresenceSettings(ctx, p.ID, row.ID); err != nil {
+						return err
+					}
+				}
 			}
 		}
 		if len(local) > 0 {
@@ -68,7 +81,22 @@ func (s *CatalogPresenceStore) Sync(ctx context.Context) error {
 }
 
 func (s *CatalogPresenceStore) mirror(ctx context.Context, p catalog.Presence) error {
-	return s.sqlite.UpsertMirror(ctx, p.ID, p.DisplayName, p.Slug, p.Kind, p.Settings)
+	if err := s.sqlite.UpsertMirror(ctx, p.ID, p.DisplayName, p.Slug, p.Kind); err != nil {
+		return err
+	}
+	rows, err := s.cat.ListPresenceSettings(ctx, p.ID)
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		if err := s.sqlite.UpsertSettingsMirror(ctx, row); err != nil {
+			return err
+		}
+	}
+	if p.ActiveSettingsID != "" {
+		return s.sqlite.SetActiveSettingsID(ctx, p.ID, p.ActiveSettingsID)
+	}
+	return nil
 }
 
 func toPresence(p catalog.Presence) Presence {
@@ -224,23 +252,79 @@ func (s *CatalogPresenceStore) UpdateDisplayName(ctx context.Context, presenceID
 	return err
 }
 
-func (s *CatalogPresenceStore) GetSettings(ctx context.Context, presenceID string) (string, error) {
-	p, ok, err := s.getByID(ctx, presenceID)
-	if err != nil || !ok {
-		return "", err
-	}
-	return p.Settings, nil
+func (s *CatalogPresenceStore) ListPresenceSettings(ctx context.Context, presenceID string) ([]catalog.PresenceSettings, error) {
+	return s.cat.ListPresenceSettings(ctx, presenceID)
 }
 
-func (s *CatalogPresenceStore) SetSettings(ctx context.Context, presenceID, settingsJSON string) error {
-	if err := s.cat.SetPresenceSettings(ctx, presenceID, settingsJSON); err != nil {
-		if errors.Is(err, catalog.ErrNotFound) {
-			return fmt.Errorf("set settings: presence not found: %s", presenceID)
-		}
+func (s *CatalogPresenceStore) GetPresenceSettings(ctx context.Context, settingsID string) (catalog.PresenceSettings, error) {
+	row, err := s.cat.GetPresenceSettings(ctx, settingsID)
+	if err != nil {
+		return catalog.PresenceSettings{}, err
+	}
+	return row, nil
+}
+
+func (s *CatalogPresenceStore) GetActiveSettings(ctx context.Context, presenceID string) (catalog.PresenceSettings, error) {
+	row, err := s.cat.GetActiveSettings(ctx, presenceID)
+	if err != nil {
+		return catalog.PresenceSettings{}, err
+	}
+	return row, nil
+}
+
+func (s *CatalogPresenceStore) OpenDraft(ctx context.Context, presenceID string) (catalog.PresenceSettings, error) {
+	return s.cat.OpenDraft(ctx, presenceID)
+}
+
+func (s *CatalogPresenceStore) InsertPresenceSettings(ctx context.Context, presenceID, documentJSON, createdBy string) (catalog.PresenceSettings, error) {
+	row, err := s.cat.InsertPresenceSettings(ctx, presenceID, documentJSON, createdBy)
+	if err != nil {
+		return catalog.PresenceSettings{}, err
+	}
+	if err := s.sqlite.UpsertSettingsMirror(ctx, row); err != nil {
+		return catalog.PresenceSettings{}, err
+	}
+	return row, nil
+}
+
+func (s *CatalogPresenceStore) UpdatePresenceSettingsDocument(ctx context.Context, settingsID, documentJSON string) error {
+	if err := s.cat.UpdatePresenceSettingsDocument(ctx, settingsID, documentJSON); err != nil {
 		return err
 	}
-	_, _, err := s.getByID(ctx, presenceID)
-	return err
+	row, err := s.cat.GetPresenceSettings(ctx, settingsID)
+	if err != nil {
+		return err
+	}
+	return s.sqlite.UpsertSettingsMirror(ctx, row)
+}
+
+func (s *CatalogPresenceStore) DeletePresenceSettings(ctx context.Context, settingsID string) error {
+	if err := s.cat.DeletePresenceSettings(ctx, settingsID); err != nil {
+		return err
+	}
+	return s.sqlite.DeleteSettingsByID(ctx, settingsID)
+}
+
+func (s *CatalogPresenceStore) DeployPresenceSettings(ctx context.Context, presenceID, settingsID string) error {
+	if err := s.cat.DeployPresenceSettings(ctx, presenceID, settingsID); err != nil {
+		return err
+	}
+	p, err := s.cat.GetPresence(ctx, presenceID)
+	if err != nil {
+		return err
+	}
+	return s.mirror(ctx, p)
+}
+
+func (s *CatalogPresenceStore) FreezePresenceSettings(ctx context.Context, settingsID string) error {
+	if err := s.cat.FreezePresenceSettings(ctx, settingsID); err != nil {
+		return err
+	}
+	row, err := s.cat.GetPresenceSettings(ctx, settingsID)
+	if err != nil {
+		return err
+	}
+	return s.sqlite.UpsertSettingsMirror(ctx, row)
 }
 
 // OpenPresenceStore returns the catalog-backed store when a Postgres URL is

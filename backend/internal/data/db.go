@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/google/uuid"
 	_ "github.com/mattn/go-sqlite3"
 )
 
@@ -88,9 +89,6 @@ func migrateAddColumns(db *sql.DB) error {
 	if _, err := db.Exec(`CREATE INDEX IF NOT EXISTS idx_sessions_maintained ON sessions (maintained_at)`); err != nil {
 		return fmt.Errorf("create idx_sessions_maintained: %w", err)
 	}
-	if err := addColumnIfMissing(db, "presences", "settings", "TEXT NOT NULL DEFAULT ''"); err != nil {
-		return err
-	}
 	if err := addColumnIfMissing(db, "presences", "kind", "TEXT NOT NULL DEFAULT 'real'"); err != nil {
 		return err
 	}
@@ -112,6 +110,12 @@ func migrateAddColumns(db *sql.DB) error {
 	if err := addColumnIfMissing(db, "sessions", "ready_at", "INTEGER"); err != nil {
 		return err
 	}
+	if err := addColumnIfMissing(db, "sessions", "settings_id", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	if err := addColumnIfMissing(db, "presences", "active_settings_id", "TEXT"); err != nil {
+		return err
+	}
 	if err := addColumnIfMissing(db, "media", "original_filename", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		return err
 	}
@@ -119,6 +123,19 @@ func migrateAddColumns(db *sql.DB) error {
 		return err
 	}
 	return addColumnIfMissing(db, "conversations", "turn_id", "TEXT NOT NULL DEFAULT ''")
+}
+
+// BackfillLegacyPresenceSettings copies presences.settings into frozen active
+// presence_settings rows, then drops the legacy column. build must return a
+// complete settings document JSON.
+func (d *DB) BackfillLegacyPresenceSettings(build func(settingsJSON string) (string, error)) error {
+	if d == nil || d.db == nil {
+		return nil
+	}
+	if build == nil {
+		return fmt.Errorf("backfill requires a document builder")
+	}
+	return backfillSQLitePresenceSettings(d.db, build)
 }
 
 func tableExists(db *sql.DB, name string) (bool, error) {
@@ -246,6 +263,77 @@ func addColumnIfMissing(db *sql.DB, table, column, sqlType string) error {
 
 	if _, err := db.Exec(fmt.Sprintf(`ALTER TABLE %s ADD COLUMN %s %s`, table, column, sqlType)); err != nil {
 		return fmt.Errorf("add column %s.%s: %w", table, column, err)
+	}
+	return nil
+}
+
+func sqliteHasColumn(db *sql.DB, table, column string) (bool, error) {
+	rows, err := db.Query(fmt.Sprintf(`PRAGMA table_info(%s)`, table))
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cid int
+		var name, ctype string
+		var notNull, pk int
+		var dflt any
+		if err := rows.Scan(&cid, &name, &ctype, &notNull, &dflt, &pk); err != nil {
+			return false, err
+		}
+		if name == column {
+			return true, rows.Err()
+		}
+	}
+	return false, rows.Err()
+}
+
+func backfillSQLitePresenceSettings(db *sql.DB, build func(settingsJSON string) (string, error)) error {
+	has, err := sqliteHasColumn(db, "presences", "settings")
+	if err != nil || !has {
+		return err
+	}
+	rows, err := db.Query(`SELECT id, COALESCE(settings,'') FROM presences`)
+	if err != nil {
+		return fmt.Errorf("backfill list presences: %w", err)
+	}
+	defer rows.Close()
+	type pair struct{ id, settings string }
+	var list []pair
+	for rows.Next() {
+		var p pair
+		if err := rows.Scan(&p.id, &p.settings); err != nil {
+			return err
+		}
+		list = append(list, p)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, p := range list {
+		var n int
+		if err := db.QueryRow(`SELECT count(*) FROM presence_settings WHERE presence_id = ?`, p.id).Scan(&n); err != nil {
+			return fmt.Errorf("backfill count: %w", err)
+		}
+		if n > 0 {
+			continue
+		}
+		sid := uuid.NewString()
+		doc, err := build(p.settings)
+		if err != nil {
+			return fmt.Errorf("backfill document for %s: %w", p.id, err)
+		}
+		if _, err := db.Exec(`
+			INSERT INTO presence_settings (id, presence_id, document, created_by, frozen_at)
+			VALUES (?, ?, ?, 'backfill', unixepoch('now'))`, sid, p.id, doc); err != nil {
+			return fmt.Errorf("backfill insert: %w", err)
+		}
+		if _, err := db.Exec(`UPDATE presences SET active_settings_id = ? WHERE id = ?`, sid, p.id); err != nil {
+			return fmt.Errorf("backfill activate: %w", err)
+		}
+	}
+	if _, err := db.Exec(`ALTER TABLE presences DROP COLUMN settings`); err != nil {
+		return fmt.Errorf("drop presences.settings: %w", err)
 	}
 	return nil
 }

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/aenimalabs/kodama/internal/app/settingsutil"
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/internal/model/provider"
@@ -29,6 +30,18 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 	}
 	if cat != nil {
 		defer cat.Close()
+		if err := settingsutil.BackfillCatalog(ctx, cfg, cat); err != nil {
+			return fmt.Errorf("api: backfill catalog settings: %w", err)
+		}
+		if syncer, ok := presenceRepo.(interface{ Sync(context.Context) error }); ok {
+			if err := syncer.Sync(ctx); err != nil {
+				return fmt.Errorf("api: remirror settings: %w", err)
+			}
+		}
+	} else if err := db.BackfillLegacyPresenceSettings(func(settingsJSON string) (string, error) {
+		return settingsutil.DocumentFromLegacy(ctx, cfg, nil, settingsJSON, nil)
+	}); err != nil {
+		return fmt.Errorf("api: backfill sqlite settings: %w", err)
 	}
 	bindRequestAuth(cfg, db, cat)
 	mediaStore := data.NewFilesystemMediaStore(db, config.MemoromeRoot())

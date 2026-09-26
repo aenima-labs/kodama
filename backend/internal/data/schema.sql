@@ -17,22 +17,32 @@ CREATE TABLE IF NOT EXISTS donors (
 );
 
 -- ---- Presences -------------------------------------------------------------
--- settings is the raw JSON provider.ProfileSettings document (STT/Realtime/
--- TTS/Memorizer model selection + VAD tuning) for this profile; '' means "use
--- every deployment default". New columns added after the initial release are
--- migrated in by migrateAddColumns in db.go, since SQLite has no
--- `ADD COLUMN IF NOT EXISTS`.
+-- active_settings_id is the deployed presence_settings row. New columns added
+-- after the initial release are migrated in by migrateAddColumns in db.go.
 CREATE TABLE IF NOT EXISTS presences (
-    id           TEXT    NOT NULL PRIMARY KEY,
-    donor_id     TEXT    NOT NULL REFERENCES donors(id),
-    display_name TEXT    NOT NULL DEFAULT '',
-    slug         TEXT    UNIQUE,
-    settings     TEXT    NOT NULL DEFAULT '',
+    id                 TEXT    NOT NULL PRIMARY KEY,
+    donor_id           TEXT    NOT NULL REFERENCES donors(id),
+    display_name       TEXT    NOT NULL DEFAULT '',
+    slug               TEXT    UNIQUE,
+    active_settings_id TEXT,
     -- kind is 'real' (donor/listener product profiles) or 'eval' (isolated
     -- trial clones). Product list/session paths never mix the two.
-    kind         TEXT    NOT NULL DEFAULT 'real',
-    created_at   INTEGER NOT NULL DEFAULT (unixepoch('now'))
+    kind               TEXT    NOT NULL DEFAULT 'real',
+    created_at         INTEGER NOT NULL DEFAULT (unixepoch('now'))
 );
+
+-- Versioned runtime documents (models + prompt citations). Pipeline-worker
+-- reads the active row from this table even when the catalog lives in Postgres.
+CREATE TABLE IF NOT EXISTS presence_settings (
+    id          TEXT    NOT NULL PRIMARY KEY,
+    presence_id TEXT    NOT NULL REFERENCES presences(id) ON DELETE CASCADE,
+    document    TEXT    NOT NULL,
+    created_by  TEXT    NOT NULL DEFAULT '',
+    created_at  INTEGER NOT NULL DEFAULT (unixepoch('now')),
+    frozen_at   INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_presence_settings_presence
+    ON presence_settings (presence_id, created_at DESC);
 
 -- ---- Sessions (written by api.go on POST /v1/sessions) --------------------
 -- maintained_at is set once memorizer ingest has folded this session's turns
@@ -48,6 +58,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     role            TEXT    NOT NULL DEFAULT '',
     text_mode       INTEGER NOT NULL DEFAULT 0,
     model_settings  TEXT    NOT NULL DEFAULT '',
+    settings_id     TEXT    NOT NULL DEFAULT '',
     guardrails      TEXT    NOT NULL DEFAULT '{}',
     ready_at        INTEGER,
     ended_at        INTEGER,

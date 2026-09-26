@@ -201,10 +201,9 @@ class LlmSettings {
 /// The full per-profile model configuration: four independently-selectable
 /// slots (STT, Realtime reasoning, TTS, and the background Memorizer), plus
 /// VAD tuning. Mirrors `provider.ProfileSettings` on the backend — this is
-/// the document owned and persisted by the backend per presence (see
-/// `PresenceStore.GetSettings`/`SetSettings`), not a device-local setting;
-/// every field is optional, a zero value meaning "use the deployment
-/// default from config.yaml".
+/// the `models` object inside a versioned presence settings document.
+/// Every field is optional on the donor PUT overlay; the backend fills
+/// empty slots from deployment defaults before storing the draft.
 class ProfileSettings {
   final SttSettings stt;
   final LlmSettings realtime;
@@ -458,12 +457,9 @@ class ModelOptionsService {
 }
 
 /// Reads and writes a profile's [ProfileSettings] against the backend — the
-/// backend is the source of truth (see `PresenceStore.GetSettings`/
-/// `SetSettings`), not device-local storage, so every client acting on
-/// behalf of a profile (this donor app editing, the listener app inheriting)
-/// sees the same resolved settings. Writes require the donor bearer token
-/// (the backend gates `PUT .../settings` on it, matching presence
-/// create/delete).
+/// backend is the source of truth (versioned `presence_settings` rows), not
+/// device-local storage. GET returns the deployed document. PUT writes an
+/// inactive draft. Deploy is a separate POST.
 class ProfileSettingsService {
   final String baseUrl;
   final String bearerToken;
@@ -473,7 +469,9 @@ class ProfileSettingsService {
   /// the default [http] client.
   final http.Client? httpClient;
 
-  const ProfileSettingsService({
+  String? lastSettingsId;
+
+  ProfileSettingsService({
     required this.baseUrl,
     required this.bearerToken,
     required this.presenceSlug,
@@ -485,34 +483,73 @@ class ProfileSettingsService {
     'Content-Type': 'application/json',
   };
 
+  Future<http.Response> _get(Uri uri) => httpClient == null
+      ? http.get(uri, headers: _headers)
+      : httpClient!.get(uri, headers: _headers);
+
+  Future<http.Response> _put(Uri uri, String body) => httpClient == null
+      ? http.put(uri, headers: _headers, body: body)
+      : httpClient!.put(uri, headers: _headers, body: body);
+
+  Future<http.Response> _post(Uri uri) => httpClient == null
+      ? http.post(uri, headers: _headers)
+      : httpClient!.post(uri, headers: _headers);
+
+  ProfileSettings _modelsFromBody(Map<String, dynamic> map) {
+    final document = map['document'];
+    if (document is Map<String, dynamic>) {
+      final models = document['models'];
+      if (models is Map<String, dynamic>) {
+        return ProfileSettings.fromJson(models);
+      }
+    }
+    return ProfileSettings.fromJson(map);
+  }
+
   Future<ProfileSettings> fetch() async {
     final uri = Uri.parse('$baseUrl/v1/presences/$presenceSlug/settings');
-    final resp = httpClient == null
-        ? await http.get(uri, headers: _headers)
-        : await httpClient!.get(uri, headers: _headers);
+    final resp = await _get(uri);
+    if (resp.statusCode == 404) {
+      lastSettingsId = null;
+      return const ProfileSettings();
+    }
     if (resp.statusCode != 200) {
       throw Exception(
         'Failed to fetch profile settings: ${resp.statusCode} ${resp.body}',
       );
     }
-    return ProfileSettings.fromJson(
-      jsonDecode(resp.body) as Map<String, dynamic>,
-    );
+    final map = jsonDecode(resp.body) as Map<String, dynamic>;
+    lastSettingsId = map['id'] as String?;
+    return _modelsFromBody(map);
   }
 
   Future<ProfileSettings> save(ProfileSettings settings) async {
     final uri = Uri.parse('$baseUrl/v1/presences/$presenceSlug/settings');
     final body = jsonEncode(settings.toJson());
-    final resp = httpClient == null
-        ? await http.put(uri, headers: _headers, body: body)
-        : await httpClient!.put(uri, headers: _headers, body: body);
+    final resp = await _put(uri, body);
     if (resp.statusCode != 200) {
       throw Exception(
         'Failed to save profile settings: ${resp.statusCode} ${resp.body}',
       );
     }
-    return ProfileSettings.fromJson(
-      jsonDecode(resp.body) as Map<String, dynamic>,
+    final map = jsonDecode(resp.body) as Map<String, dynamic>;
+    lastSettingsId = map['id'] as String?;
+    return _modelsFromBody(map);
+  }
+
+  Future<void> deploy() async {
+    final id = lastSettingsId;
+    if (id == null || id.isEmpty) {
+      throw Exception('No settings draft to deploy');
+    }
+    final uri = Uri.parse(
+      '$baseUrl/v1/presences/$presenceSlug/settings/$id/deploy',
     );
+    final resp = await _post(uri);
+    if (resp.statusCode != 200) {
+      throw Exception(
+        'Failed to deploy profile settings: ${resp.statusCode} ${resp.body}',
+      );
+    }
   }
 }

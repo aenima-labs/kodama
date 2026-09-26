@@ -2,13 +2,14 @@
 
 > **Status:** Active
 > **Owner:** Anton Chernov
-> **Last updated:** 2026-09-23
-> **Version:** 2.7
+> **Last updated:** 2026-09-25
+> **Version:** 2.8
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 2.8     | 2026-09-25 | Anton  | W-017: versioned presence settings documents (models + prompt citations, one active deploy). |
 | 2.7     | 2026-09-23 | Anton  | W-016: presence-scoped prompt registry (Postgres versions, presence pins, on-disk markdown). |
 | 2.6     | 2026-09-23 | Anton  | W-015: admin `/traces` session list and 2-pane inspector. |
 | 2.5     | 2026-09-23 | Anton  | W-014: Kodama OTEL span names and `kodama.*` attrs; Take by turn subtree; `conversations.turn_id`. |
@@ -250,6 +251,13 @@ Architecture: [`docs/12-cognition.md`](12-cognition.md). Memorome data: [`14-mem
 - **Status:** Landed (2026-09-23).
 - **What:** Operators version `friend` / `interviewer` / `schema_default` in Postgres (`prompt_versions`), pin versions onto a presence (`presence_prompt_pins`), and kodama-api writes `{slug}/prompts/{friend,interviewer}.md` and `{slug}/SCHEMA.md`. Shared ADK runners have an empty Instruction; session start reads the role file and a `BeforeModelCallback` copies it onto `SystemInstruction`. Pin version is an integer string when known, else SHA-256 of the loaded bytes. Register auto-deploys latest and does not overwrite an existing `SCHEMA.md`; explicit deploy may. Kodama-api rematerialize on boot also leaves an existing `SCHEMA.md` in place (recovers missing files, including a wiped volume). Missing live files fail session start and memorizer ingest. Desk: `/prompts` editor and presence **Prompts** tab. Classifier/onboarding/media prompts and new template names are out.
 - **Key files:** `backend/internal/data/catalog/{schema.sql,prompts.go}`, `backend/internal/prompts/`, `backend/internal/app/platform/admin_prompts.go`, `backend/internal/app/api/prompt_files.go`, `backend/internal/harness/{session.go,voice_session.go,system_prompt.go}`, `admin/frontend/src/{app/prompts,components/custom/prompt*.tsx,lib/api.ts}`.
+
+### W-017 — Versioned presence settings
+
+- **Roadmap phases:** Cross-cutting platform + harness. Follows W-016.
+- **Status:** Landed (2026-09-25).
+- **What:** Each presence has versioned `presence_settings` rows: a complete runtime document (`models` filled from deployment defaults, `prompts` citing `prompt_versions`). `presences.active_settings_id` is the single deployed row. Create/patch validate; deploy and eval load a stored id. Deploy freezes the row, writes `{slug}/prompts/{friend,interviewer}.md` and `{slug}/SCHEMA.md`, and publishes `sessions.settings`. Eval use freezes without changing the active row. Donor PUT writes a draft; deploy is a separate action. Desk Settings tab lists draft/frozen/active. `presences.settings` and `presence_prompt_pins` are dropped after backfill.
+- **Key files:** `backend/internal/data/catalog/{schema.sql,settings.go,migrate.go}`, `backend/internal/data/presence_settings.go`, `backend/internal/model/provider/document.go`, `backend/internal/app/{api/presence_api.go,api/session_api.go,platform/admin_settings.go}`, `admin/frontend/src/components/custom/presence-settings.tsx`, `apps/donor/lib/{service/model_settings_service.dart,screen/model_settings_screen.dart}`.
 
 ---
 

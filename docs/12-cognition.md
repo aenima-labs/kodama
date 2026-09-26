@@ -1,7 +1,7 @@
 # Kodama — Cognition
 
 > **Status:** Active contract
-> **Last updated:** 2026-09-10
+> **Last updated:** 2026-09-25
 
 This is the architecture for how Kodama thinks, remembers, and what it puts in front of the realtime model. Implementation status is called out per section; do not treat planned kinds as shipped.
 
@@ -60,7 +60,7 @@ Working memory is a **per-turn snapshot**, not a string frozen into ADK history.
 
 **Today's slots:** `brief` (deterministic `compiled/synthesis/current.md` + recent turns) and `control` (onboarding state, donor role only). `recall.*`, `topics`, `guardrail` are not built.
 
-System templates `friend`, `interviewer`, and `schema_default` are versioned in the Postgres catalog (`prompt_versions`). Operators pin a version onto a presence (`presence_prompt_pins`); kodama-api writes `{slug}/prompts/friend.md`, `{slug}/prompts/interviewer.md`, and `{slug}/SCHEMA.md` (`schema_default` fills `{{DONOR_NAME}}` at write). Session start reads the role file from disk; a `BeforeModelCallback` copies that body onto `SystemInstruction` because the shared ADK runners cannot bake a per-presence Instruction. `PromptRef.Version` is the integer pin when kodama-api knows it, otherwise SHA-256 of the loaded bytes. In-flight sessions keep the body they loaded; a deploy is visible on the next session. Turn blobs cite name + version only (no prompt bodies).
+System templates `friend`, `interviewer`, and `schema_default` are versioned in the Postgres catalog (`prompt_versions`). A presence settings document cites three version numbers; deploy writes `{slug}/prompts/friend.md`, `{slug}/prompts/interviewer.md`, and `{slug}/SCHEMA.md` (`schema_default` fills `{{DONOR_NAME}}` at write). Session start reads the role file from disk and records the settings id plus the cited prompt version; a `BeforeModelCallback` copies that body onto `SystemInstruction` because the shared ADK runners cannot bake a per-presence Instruction. `PromptRef.Version` is the integer from the settings document when known, otherwise SHA-256 of the loaded bytes. In-flight sessions keep the body they loaded; a deploy is visible on the next session. Turn blobs cite name + version only (no prompt bodies).
 
 TODO: tool registry. Tools are `functiontool.New` registrations in `session.go` with schemas inferred from Go input structs in `harness/tools` (plus a one-line Description). Assembler sources are memorome path + content hash. Reconstruction cannot replay a tool schema after the Go struct changes.
 

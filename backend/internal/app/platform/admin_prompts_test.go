@@ -19,13 +19,13 @@ func TestPromptRegistrySaveAndDeploy(t *testing.T) {
 	if pg == "" {
 		t.Skip("KODAMA_TEST_POSTGRES_URL not set")
 	}
-	var puts atomic.Int32
+	var deploys atomic.Int32
 	kodama := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPut && strings.Contains(r.URL.Path, "/prompts") {
-			puts.Add(1)
+		if r.Method == http.MethodPost && strings.Contains(r.URL.Path, "/settings/") && strings.HasSuffix(r.URL.Path, "/deploy") {
+			deploys.Add(1)
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte(`{"status":"ok"}`))
+			_, _ = w.Write([]byte(`{"id":"ok"}`))
 			return
 		}
 		http.NotFound(w, r)
@@ -97,27 +97,32 @@ func TestPromptRegistrySaveAndDeploy(t *testing.T) {
 	}
 	id := presence["id"].(string)
 	t.Cleanup(func() { _ = cat.DeletePresence(context.Background(), id) })
-	if puts.Load() < 1 {
-		t.Fatal("register did not PUT kodama-api prompts")
+	if deploys.Load() < 1 {
+		t.Fatal("register did not POST kodama-api settings deploy")
 	}
 
-	resp, pinsDoc := do(t, http.MethodGet, srv.URL+"/v1/admin/presences/"+id+"/prompts", "test-admin", nil)
+	resp, listedSettings := do(t, http.MethodGet, srv.URL+"/v1/admin/presences/"+id+"/settings", "test-admin", nil)
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("get pins: %d %v", resp.StatusCode, pinsDoc)
+		t.Fatalf("list settings: %d %v", resp.StatusCode, listedSettings)
 	}
-	pins, _ := pinsDoc["pins"].([]any)
-	if len(pins) != 3 {
-		t.Fatalf("auto-deploy pins: %v", pinsDoc)
+	rows, _ := listedSettings["settings"].([]any)
+	if len(rows) != 1 {
+		t.Fatalf("auto-deploy settings: %v", listedSettings)
 	}
 
-	before := puts.Load()
-	resp, deployed := do(t, http.MethodPut, srv.URL+"/v1/admin/presences/"+id+"/prompts", "test-admin",
-		map[string]any{"pins": map[string]int{"friend": ver}})
+	resp, cloned := do(t, http.MethodPost, srv.URL+"/v1/admin/presences/"+id+"/settings", "test-admin",
+		map[string]any{"clone_id": rows[0].(map[string]any)["id"]})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("clone: %d %v", resp.StatusCode, cloned)
+	}
+	draftID := cloned["id"].(string)
+	before := deploys.Load()
+	resp, deployed := do(t, http.MethodPost, srv.URL+"/v1/admin/presences/"+id+"/settings/"+draftID+"/deploy", "test-admin", nil)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("deploy: %d %v", resp.StatusCode, deployed)
 	}
-	if puts.Load() <= before {
-		t.Fatal("deploy did not PUT kodama-api")
+	if deploys.Load() <= before {
+		t.Fatal("deploy did not POST kodama-api")
 	}
 }
 
