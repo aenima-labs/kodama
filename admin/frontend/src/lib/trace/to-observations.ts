@@ -11,7 +11,6 @@ import type {
   SpanNode,
 } from "./types";
 
-const INPUT_EVENTS = new Set(["llm.request", "tool.call"]);
 const OUTPUT_EVENTS = new Set(["llm.text", "tool.result", "context.assembled"]);
 
 export function sessionNodeId(sessionId: string): string {
@@ -27,14 +26,25 @@ function emptyObservation(partial: Observation): SpanNode {
 }
 
 function mergeEvent(obs: Observation, event: LoopEvent): void {
-  const payload = event.payload ?? {};
-  if (INPUT_EVENTS.has(event.type)) {
-    obs.input = Object.keys(payload).length > 0 ? payload : (event.args ?? {});
+  obs.events.push(event);
+  if (event.type === "llm.request") {
+    const payload = event.payload ?? {};
+    obs.input = Object.keys(payload).length > 0 ? payload : {};
+    return;
+  }
+  if (event.type === "tool.call") {
+    if (obs.input === null) {
+      const payload = event.payload ?? {};
+      obs.input = Object.keys(payload).length > 0 ? payload : (event.args ?? {});
+    }
+    return;
+  }
+  if (!OUTPUT_EVENTS.has(event.type)) {
     return;
   }
   const body: Record<string, unknown> =
-    payload && typeof payload === "object" && !Array.isArray(payload)
-      ? { ...payload }
+    event.payload && typeof event.payload === "object" && !Array.isArray(event.payload)
+      ? { ...event.payload }
       : {};
   if (event.text) {
     body.text = event.text;
@@ -43,6 +53,76 @@ function mergeEvent(obs: Observation, event: LoopEvent): void {
     body.result = event.result;
   }
   obs.output = Object.keys(body).length > 0 ? body : null;
+}
+
+function isTurnSpan(span: SpanDump): boolean {
+  return span.name === "kodama.turn" || strAttr(span.attributes, "kodama.operation") === "turn";
+}
+
+function isProvenance(obs: Observation): boolean {
+  return obs.name === "kodama.provenance" || strAttr(obs.attributes, "kodama.operation") === "provenance";
+}
+
+function unspecifiedCallId(callId: string): boolean {
+  return callId === "" || callId === "<not specified>";
+}
+
+function attachToolEvents(observations: Observation[], turns: SessionTurn[]): void {
+  const turnById = new Map(turns.map((t) => [t.turn_id, t]));
+  for (const obs of observations) {
+    if (obs.type !== "TOOL") {
+      continue;
+    }
+    const turn = turnById.get(obs.turn_id);
+    if (!turn) {
+      continue;
+    }
+    const toolName = strAttr(obs.attributes, "gen_ai.tool.name");
+    const callId = strAttr(obs.attributes, "gen_ai.tool.call.id");
+    if (toolName === "" || unspecifiedCallId(callId)) {
+      continue;
+    }
+    for (const event of turn.events) {
+      if (event.type !== "tool.call" && event.type !== "tool.result") {
+        continue;
+      }
+      if (event.name !== toolName || event.call_id !== callId) {
+        continue;
+      }
+      obs.events.push(event);
+    }
+  }
+}
+
+function pairProvenance(observations: Observation[]): void {
+  const byParent = new Map<string, Observation[]>();
+  for (const obs of observations) {
+    if (!isProvenance(obs) || obs.parent_observation_id === null) {
+      continue;
+    }
+    const list = byParent.get(obs.parent_observation_id);
+    if (list) {
+      list.push(obs);
+    } else {
+      byParent.set(obs.parent_observation_id, [obs]);
+    }
+  }
+  const byId = new Map(observations.map((obs) => [obs.id, obs]));
+  for (const [parentId, children] of byParent) {
+    children.sort((a, b) => a.start_offset_ns - b.start_offset_ns);
+    const parent = byId.get(parentId);
+    const texts = parent ? parent.events.filter((event) => event.type === "llm.text") : [];
+    if (texts.length !== children.length) {
+      const note = `${texts.length} chunks, ${children.length} spans`;
+      for (const child of children) {
+        child.pair_note = note;
+      }
+      continue;
+    }
+    for (let i = 0; i < children.length; i++) {
+      children[i]!.events.push(texts[i]!);
+    }
+  }
 }
 
 function spanObservation(
@@ -81,6 +161,10 @@ function spanObservation(
     output_tokens: intAttr(attrs, "gen_ai.usage.output_tokens"),
     ttft_ns,
     turn_id: strAttr(attrs, "turn_id"),
+    events: [],
+    turn_user: "",
+    turn_reply: "",
+    pair_note: "",
   };
 }
 
@@ -143,6 +227,7 @@ function asTurnEvents(raw: unknown): LoopEvent[] {
       t_ms: typeof row.t_ms === "number" ? row.t_ms : 0,
       span_id: typeof row.span_id === "string" ? row.span_id : "",
       name: typeof row.name === "string" ? row.name : "",
+      call_id: typeof row.call_id === "string" ? row.call_id : "",
       args:
         typeof row.args === "object" && row.args !== null && !Array.isArray(row.args)
           ? (row.args as Record<string, unknown>)
@@ -210,9 +295,13 @@ export function toObservations(session: SessionDocument, traces: SessionTracesDo
   }
 
   const known = new Set(allSpans.map((item) => item.span.span_id));
-  const observations: Observation[] = allSpans.map((item) =>
-    spanObservation(item.span, item.traceId || traceId, origin, known),
-  );
+  const observations: Observation[] = allSpans.map((item) => {
+    const obs = spanObservation(item.span, item.traceId || traceId, origin, known);
+    if (!obs.turn_id) {
+      obs.turn_id = item.turnId;
+    }
+    return obs;
+  });
 
   const byObs = new Map(observations.map((obs) => [obs.id, obs]));
   const turns = turnsOf(session);
@@ -227,18 +316,17 @@ export function toObservations(session: SessionDocument, traces: SessionTracesDo
     if (!obs) {
       continue;
     }
-    if (item.span.name === "kodama.turn" || strAttr(item.span.attributes, "kodama.operation") === "turn") {
+    obs.turn_user = turn.user;
+    obs.turn_reply = turn.reply;
+    if (isTurnSpan(item.span)) {
       obs.input = { user: turn.user };
       obs.output = { reply: turn.reply };
-      if (!obs.turn_id) {
-        obs.turn_id = turn.turn_id;
-      }
     }
   }
 
   for (const turn of turns) {
     for (const event of turn.events) {
-      if (!INPUT_EVENTS.has(event.type) && !OUTPUT_EVENTS.has(event.type)) {
+      if (event.span_id === "") {
         continue;
       }
       const target = byObs.get(event.span_id);
@@ -248,6 +336,9 @@ export function toObservations(session: SessionDocument, traces: SessionTracesDo
       mergeEvent(target, event);
     }
   }
+
+  attachToolEvents(observations, turns);
+  pairProvenance(observations);
 
   let maxEnd = 0;
   for (const obs of observations) {
@@ -289,6 +380,10 @@ export function toObservations(session: SessionDocument, traces: SessionTracesDo
     output_tokens: null,
     ttft_ns: null,
     turn_id: "",
+    events: [],
+    turn_user: "",
+    turn_reply: "",
+    pair_note: "",
   };
 
   for (const obs of observations) {
