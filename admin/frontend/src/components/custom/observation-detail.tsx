@@ -1,24 +1,16 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { flattenTree } from "@/lib/trace/flatten-tree";
 import { formatDuration, formatTokens } from "@/lib/trace/format";
 import { sessionNodeId } from "@/lib/trace/to-observations";
-import type { Forest, Observation, SpanNode } from "@/lib/trace/types";
-import { cn } from "@/lib/utils";
+import type { Observation, SpanNode } from "@/lib/trace/types";
 
-import { ObservationTypeBadge, ObservationTypeIcon } from "./observation-type-badge";
+import { ObservationTypeBadge } from "./observation-type-badge";
 
-type DetailTab = "preview" | "attributes" | "log";
-type ViewMode = "formatted" | "raw";
-
-const EXPANDED = new Set<string>();
-
-const TAB_TRIGGER =
-  "h-full flex-none rounded-none border-b-4 border-transparent px-2 py-0.5 text-sm font-bold after:hidden data-active:border-primary data-active:bg-transparent data-active:shadow-none dark:data-active:border-primary dark:data-active:bg-transparent";
+type DetailTab = "rendered" | "attributes" | "raw";
 
 function jsonText(value: unknown): string {
   return JSON.stringify(value, null, 2);
@@ -186,63 +178,14 @@ function PreviewFormatted({
   );
 }
 
-function LogFormatted({
-  nodes,
-  selectedId,
-}: {
-  nodes: SpanNode[];
-  selectedId: string;
-}) {
-  return (
-    <div>
-      {nodes.map((node) => (
-        <section
-          key={node.id}
-          className={cn(
-            "space-y-2 border-b py-3 last:border-b-0",
-            node.id === selectedId ? "bg-primary/10" : null,
-          )}
-        >
-          <div className="flex items-center gap-2">
-            <ObservationTypeIcon type={node.type} />
-            <span className="truncate font-mono text-xs font-medium">{node.name}</span>
-            <span className="text-muted-foreground ml-auto shrink-0 font-mono text-[10px] tabular-nums">
-              {formatDuration(node.duration_ns)}
-            </span>
-          </div>
-          {node.input !== null ? (
-            <section>
-              <h4 className="mb-1.5 text-xs font-medium">Input</h4>
-              <FormattedBlock value={node.input} />
-            </section>
-          ) : null}
-          {node.output !== null ? (
-            <section>
-              <h4 className="mb-1.5 text-xs font-medium">Output</h4>
-              <FormattedBlock value={node.output} />
-            </section>
-          ) : null}
-        </section>
-      ))}
-    </div>
-  );
-}
-
 export function ObservationDetail({
   observation,
   sessionId,
-  forest,
 }: {
   observation: SpanNode | null;
   sessionId: string;
-  forest: Forest;
 }) {
-  const [tab, setTab] = useState<DetailTab>("preview");
-  const [view, setView] = useState<ViewMode>("formatted");
-  const logNodes = useMemo(
-    () => flattenTree(forest.roots, EXPANDED).map((row) => row.node),
-    [forest.roots],
-  );
+  const [tab, setTab] = useState<DetailTab>("rendered");
 
   if (observation === null) {
     return (
@@ -278,70 +221,29 @@ export function ObservationDetail({
       <Tabs
         value={tab}
         onValueChange={(value) => {
-          if (value === "preview" || value === "attributes" || value === "log") {
+          if (value === "rendered" || value === "attributes" || value === "raw") {
             setTab(value);
           }
         }}
         className="flex min-h-0 flex-1 flex-col gap-0"
       >
-        <div className="flex h-8 shrink-0 items-center border-b">
-          <TabsList
-            variant="line"
-            className="h-8 min-w-0 flex-1 justify-start rounded-none border-0 bg-transparent p-0 pl-1"
-          >
-            <TabsTrigger value="preview" className={TAB_TRIGGER}>
-              Preview
-            </TabsTrigger>
-            <TabsTrigger value="attributes" className={TAB_TRIGGER}>
-              Attributes
-            </TabsTrigger>
-            <TabsTrigger value="log" className={TAB_TRIGGER}>
-              Log
-            </TabsTrigger>
+        <div className="flex shrink-0 items-center border-b px-3 py-1.5">
+          <TabsList>
+            <TabsTrigger value="rendered">Rendered</TabsTrigger>
+            <TabsTrigger value="attributes">Attributes</TabsTrigger>
+            <TabsTrigger value="raw">Raw</TabsTrigger>
           </TabsList>
-          <Tabs
-            value={view}
-            onValueChange={(value) => {
-              if (value === "formatted" || value === "raw") {
-                setView(value);
-              }
-            }}
-            className="mr-2 flex items-center"
-          >
-            <TabsList className="h-7">
-              <TabsTrigger value="formatted" className="px-2 text-xs">
-                Formatted
-              </TabsTrigger>
-              <TabsTrigger value="raw" className="px-2 text-xs">
-                Raw
-              </TabsTrigger>
-            </TabsList>
-          </Tabs>
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto p-3">
-          <TabsContent value="preview" className="mt-0">
-            {view === "formatted" ? (
-              <PreviewFormatted observation={observation} sessionId={sessionId} />
-            ) : (
-              <RawBlock
-                value={{ input: observation.input, output: observation.output }}
-              />
-            )}
+          <TabsContent value="rendered" className="mt-0">
+            <PreviewFormatted observation={observation} sessionId={sessionId} />
           </TabsContent>
           <TabsContent value="attributes" className="mt-0">
-            {view === "formatted" ? (
-              <AttributeRows attributes={observation.attributes} />
-            ) : (
-              <RawBlock value={observation.attributes} />
-            )}
+            <AttributeRows attributes={observation.attributes} />
           </TabsContent>
-          <TabsContent value="log" className="mt-0">
-            {view === "formatted" ? (
-              <LogFormatted nodes={logNodes} selectedId={observation.id} />
-            ) : (
-              <RawBlock value={logNodes.map(logRecord)} />
-            )}
+          <TabsContent value="raw" className="mt-0">
+            <RawBlock value={logRecord(observation)} />
           </TabsContent>
         </div>
       </Tabs>
