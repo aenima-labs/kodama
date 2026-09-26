@@ -2,13 +2,14 @@
 
 > **Status:** Active
 > **Owner:** Anton Chernov
-> **Last updated:** 2026-09-23
-> **Version:** 1.10
+> **Last updated:** 2026-09-25
+> **Version:** 1.11
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 1.11    | 2026-09-25 | Anton  | W-017: presence settings document (versioned models + prompt citations). |
 | 1.10    | 2026-09-23 | Anton  | W-016: prompt pin (catalog version deployed onto a presence). |
 | 1.9     | 2026-09-23 | Anton  | W-015: admin traces list is sessions; `/traces` inspector. |
 | 1.8     | 2026-09-23 | Anton  | W-014: `conversations.turn_id` joins `session_traces.turn_id`. |
@@ -351,7 +352,7 @@ Flutter on a laptop or phone with `--hosted`, talking to GCP-dev. Compose, Ollam
 
 ### presence
 
-The runtime entity a listener meets: one catalog row + exactly one memorome + the Kodama harness reading it. Presence is the actor; memorome is the data. The row lives in the **platform catalog** (Postgres `presences`: `slug`, `display_name`, `kind=real|eval`, `status`, `notes`, `settings`) with its invites and NFC keys alongside; the memorome lives on disk under `{slug}/` with its SQLite index. Creating a presence — from the donor app or the platform desk — scaffolds an empty memorome.
+The runtime entity a listener meets: one catalog row + exactly one memorome + the Kodama harness reading it. Presence is the actor; memorome is the data. The row lives in the **platform catalog** (Postgres `presences`: `slug`, `display_name`, `kind=real|eval`, `status`, `notes`, `active_settings_id`) with its invites and NFC keys alongside; the memorome lives on disk under `{slug}/` with its SQLite index. Creating a presence — from the donor app or the platform desk — scaffolds an empty memorome.
 
 **Status lifecycle:** `provisioning` (registered, no donor yet) → `active` (invite consumed or activated by an operator) → later `paused` / `retired`. `kind=eval` presences are clones made by gears trials from a memorome fixture; gears leaves them after a run unless `--purge` or `EVAL_PRESERVE=0`. They never appear in family app lists.
 
@@ -367,13 +368,21 @@ Kodama's spoken character for a session: **friend** (listener) or **interviewer*
 - **Identifiers:** `friend.md`, `interviewer.md`, `WritePersonaSpecFile`.
 - **Deprecated:** avatar (still appears in L0 spec exports).
 
+### presence settings
+
+A complete versioned runtime document for a presence: resolved model slots plus citations of `prompt_versions` (`friend`, `interviewer`, `schema_default`). One row is `active` (`presences.active_settings_id`). Deploy or eval use freezes the row; later edits clone a new draft. The agent still runs the markdown files written on deploy (`{slug}/prompts/friend.md`, `{slug}/prompts/interviewer.md`, `{slug}/SCHEMA.md`). Session start loads those files and stores `settings_id`.
+
+- **Not:** memorome pages; session guardrail state; onboarding graph; API keys; a live-reload of an in-flight session.
+- **Identifiers:** `presence_settings`, `presences.active_settings_id`, `/v1/admin/presences/{id}/settings`, `/v1/presences/{slug}/settings`.
+- **Deprecated:** `presences.settings` JSON blob, `presence_prompt_pins`.
+
 ### prompt pin
 
-The catalog version of a system template (`friend`, `interviewer`, or `schema_default`) currently deployed onto a presence. The integer lives in `presence_prompt_pins`; the agent runs the markdown files on the presence volume (`{slug}/prompts/friend.md`, `{slug}/prompts/interviewer.md`, `{slug}/SCHEMA.md`). Session start loads those files; a missing file fails the session. Turn blobs store the pin as `PromptRef.Version` when known, otherwise SHA-256 of the loaded bytes.
+Historical name for citing a catalog prompt version on a presence. The integer now lives in the presence settings document (`prompts.friend` / `interviewer` / `schema_default`); the agent runs the markdown files on the presence volume. Turn blobs store the citation as `PromptRef.Version` when known, otherwise SHA-256 of the loaded bytes.
 
 - **Not:** the factory markdown in the binary; not a live-reload of an in-flight session; not classifier/onboarding/media prompts.
-- **Identifiers:** `prompt_versions`, `presence_prompt_pins`, `/v1/admin/prompts`, `/v1/admin/presences/{id}/prompts`, `{slug}/prompts/`.
-- **Deprecated:** go:embed of `friend.md` / `interviewer.md` as the live session Instruction.
+- **Identifiers:** `prompt_versions`, `presence_settings.document.prompts`, `/v1/admin/prompts`, `{slug}/prompts/`.
+- **Deprecated:** `presence_prompt_pins`, go:embed of `friend.md` / `interviewer.md` as the live session Instruction.
 
 ### session
 

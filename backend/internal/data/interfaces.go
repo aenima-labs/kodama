@@ -5,6 +5,8 @@ package data
 import (
 	"context"
 	"time"
+
+	"github.com/aenimalabs/kodama/internal/data/catalog"
 )
 
 // ---- ConversationStore -------------------------------------------------------
@@ -119,6 +121,7 @@ type SessionCreate struct {
 	Role          string
 	TextMode      bool
 	ModelSettings string // raw JSON snapshot of resolved provider.ProfileSettings
+	SettingsID    string
 }
 
 // SessionTurnRecord is one persisted turn outcome. Outcome is the JSON
@@ -142,6 +145,7 @@ type Session struct {
 	Role          string
 	TextMode      bool
 	ModelSettings string
+	SettingsID    string
 	CreatedAt     time.Time
 	ReadyAt       *time.Time
 	EndedAt       *time.Time
@@ -248,16 +252,16 @@ type PresenceStore interface {
 	// UpdateDisplayName sets presences.display_name. Used when onboarding
 	// records preferred_name so the same-session brief can address them.
 	UpdateDisplayName(ctx context.Context, presenceID, displayName string) error
-	// GetSettings returns the raw JSON model-settings document for a
-	// presence (see provider.ProfileSettings), or "" if none has been saved
-	// yet (deployment defaults apply). The backend owns this document —
-	// clients read/write it via GET/PUT /v1/presences/{slug}/settings rather
-	// than storing it locally, so every app (donor, listener) sees the same
-	// resolved settings for a given profile.
-	GetSettings(ctx context.Context, presenceID string) (string, error)
-	// SetSettings overwrites the raw JSON model-settings document for a
-	// presence.
-	SetSettings(ctx context.Context, presenceID, settingsJSON string) error
+
+	ListPresenceSettings(ctx context.Context, presenceID string) ([]catalog.PresenceSettings, error)
+	GetPresenceSettings(ctx context.Context, settingsID string) (catalog.PresenceSettings, error)
+	GetActiveSettings(ctx context.Context, presenceID string) (catalog.PresenceSettings, error)
+	OpenDraft(ctx context.Context, presenceID string) (catalog.PresenceSettings, error)
+	InsertPresenceSettings(ctx context.Context, presenceID, documentJSON, createdBy string) (catalog.PresenceSettings, error)
+	UpdatePresenceSettingsDocument(ctx context.Context, settingsID, documentJSON string) error
+	DeletePresenceSettings(ctx context.Context, settingsID string) error
+	DeployPresenceSettings(ctx context.Context, presenceID, settingsID string) error
+	FreezePresenceSettings(ctx context.Context, settingsID string) error
 }
 
 // Presence is a summary of a presence row (used for listing / profile switching).

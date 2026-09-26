@@ -30,15 +30,20 @@ type runRequest struct {
 	PackID       string
 	CaseIDs      []string
 	PresenceSlug string
+	SettingsID   string
 }
 
 func (s *Server) runOverrides(req runRequest) []string {
-	return []string{
+	env := []string{
 		"GEARS_RUN_ID=" + req.RunID,
 		"GEARS_PACK=" + req.PackID,
 		"GEARS_CASE_IDS=" + strings.Join(req.CaseIDs, ","),
 		"GEARS_MEMOROME=" + req.PresenceSlug,
 	}
+	if req.SettingsID != "" {
+		env = append(env, "GEARS_SETTINGS_ID="+req.SettingsID)
+	}
+	return env
 }
 
 func (s *Server) jobEnv(req runRequest) []string {
@@ -256,9 +261,10 @@ func (s *Server) registerEvalRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/admin/presences/{id}/eval-runs", require(func(w http.ResponseWriter, r *http.Request) {
 		presenceID := r.PathValue("id")
 		var req struct {
-			PackID  string   `json:"pack_id"`
-			CaseIDs []string `json:"case_ids"`
-			Notes   string   `json:"notes"`
+			PackID     string   `json:"pack_id"`
+			CaseIDs    []string `json:"case_ids"`
+			Notes      string   `json:"notes"`
+			SettingsID string   `json:"settings_id"`
 		}
 		if err := decodeJSON(r, &req); err != nil {
 			writeError(w, http.StatusBadRequest, "invalid JSON")
@@ -277,13 +283,30 @@ func (s *Server) registerEvalRoutes(mux *http.ServeMux) {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		run, err := s.cat.CreateEvalRun(r.Context(), presenceID, req.PackID, req.CaseIDs, req.Notes, operatorFrom(r).Email)
+		settings, err := s.resolvePresenceSettings(r.Context(), presenceID, req.SettingsID)
+		if errors.Is(err, catalog.ErrNotFound) {
+			writeError(w, http.StatusConflict, "presence has no deployed settings")
+			return
+		}
+		if err != nil {
+			if strings.Contains(err.Error(), "do not belong") {
+				writeError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if err := s.cat.FreezePresenceSettings(r.Context(), settings.ID); err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		run, err := s.cat.CreateEvalRun(r.Context(), presenceID, req.PackID, req.CaseIDs, req.Notes, operatorFrom(r).Email, settings.ID)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
 		execution, err := s.runner.Start(r.Context(), s.runnerEnv(runRequest{
-			RunID: run.ID, PackID: req.PackID, CaseIDs: req.CaseIDs, PresenceSlug: p.Slug,
+			RunID: run.ID, PackID: req.PackID, CaseIDs: req.CaseIDs, PresenceSlug: p.Slug, SettingsID: settings.ID,
 		}))
 		if err != nil {
 			_ = s.cat.MarkEvalRunError(r.Context(), run.ID, err.Error())

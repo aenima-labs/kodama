@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 
@@ -77,18 +78,26 @@ func registerPresencePromptRoutes(mux *http.ServeMux, cfg *config.Config, presen
 
 func materializePresencePrompts(ctx context.Context, cat *catalog.Store, presenceRepo data.PresenceStore, root string) error {
 	if cat != nil {
-		files, err := cat.ListPinnedPromptFiles(ctx)
+		rows, err := cat.ListActiveSettings(ctx)
 		if err != nil {
 			return err
 		}
-		for _, f := range files {
-			if err := prompts.Write(root, f.Slug, f.Name, f.Body, f.DisplayName, prompts.WriteOptions{SkipSchemaIfExists: true}); err != nil {
+		for _, row := range rows {
+			p, err := cat.GetPresence(ctx, row.PresenceID)
+			if err != nil {
+				return err
+			}
+			if p.Slug == "" {
+				continue
+			}
+			if err := writeSettingsFiles(ctx, presenceRepo, p.Slug, p.DisplayName, row, true); err != nil {
 				return err
 			}
 		}
-		if len(files) > 0 {
-			slog.Info("materialized pinned prompts", "files", len(files))
+		if len(rows) > 0 {
+			slog.Info("materialized active settings prompts", "presences", len(rows))
 		}
+		return nil
 	}
 	list, err := presenceRepo.List(ctx)
 	if err != nil {
@@ -98,7 +107,17 @@ func materializePresencePrompts(ctx context.Context, cat *catalog.Store, presenc
 		if p.Slug == "" {
 			continue
 		}
-		if err := prompts.EnsureRoleFiles(root, p.Slug); err != nil {
+		row, err := presenceRepo.GetActiveSettings(ctx, p.ID)
+		if errors.Is(err, catalog.ErrNotFound) {
+			if err := prompts.EnsureRoleFiles(root, p.Slug); err != nil {
+				return err
+			}
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if err := writeSettingsFiles(ctx, presenceRepo, p.Slug, p.DisplayName, row, true); err != nil {
 			return err
 		}
 	}

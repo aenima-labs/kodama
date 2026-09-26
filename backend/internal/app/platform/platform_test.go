@@ -197,8 +197,8 @@ func TestAdminFlowInviteNFCAndEvals(t *testing.T) {
 		t.Fatalf("unknown pack: %d", resp.StatusCode)
 	}
 
-	runA, _ := cat.CreateEvalRun(ctx, id, "grounding", nil, "", "test")
-	runB, _ := cat.CreateEvalRun(ctx, id, "grounding", nil, "", "test")
+	runA, _ := cat.CreateEvalRun(ctx, id, "grounding", nil, "", "test", "")
+	runB, _ := cat.CreateEvalRun(ctx, id, "grounding", nil, "", "test", "")
 	resp, _ = do(t, http.MethodPost, srv.URL+"/v1/eval-runs/"+runA.ID+"/results", "wrong", nil)
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("results with bad job token: %d", resp.StatusCode)

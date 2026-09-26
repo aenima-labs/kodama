@@ -24,22 +24,22 @@ const (
 
 // Presence is one catalog row.
 type Presence struct {
-	ID          string    `json:"id"`
-	Slug        string    `json:"slug"`
-	DisplayName string    `json:"display_name"`
-	Kind        string    `json:"kind"`
-	Status      string    `json:"status"`
-	Notes       string    `json:"notes"`
-	Settings    string    `json:"-"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ID               string    `json:"id"`
+	Slug             string    `json:"slug"`
+	DisplayName      string    `json:"display_name"`
+	Kind             string    `json:"kind"`
+	Status           string    `json:"status"`
+	Notes            string    `json:"notes"`
+	ActiveSettingsID string    `json:"active_settings_id,omitempty"`
+	CreatedAt        time.Time `json:"created_at"`
+	UpdatedAt        time.Time `json:"updated_at"`
 }
 
-const presenceCols = `id, COALESCE(slug,''), display_name, kind, status, notes, settings, created_at, updated_at`
+const presenceCols = `id, COALESCE(slug,''), display_name, kind, status, notes, COALESCE(active_settings_id::text,''), created_at, updated_at`
 
 func scanPresence(row interface{ Scan(...any) error }) (Presence, error) {
 	var p Presence
-	err := row.Scan(&p.ID, &p.Slug, &p.DisplayName, &p.Kind, &p.Status, &p.Notes, &p.Settings, &p.CreatedAt, &p.UpdatedAt)
+	err := row.Scan(&p.ID, &p.Slug, &p.DisplayName, &p.Kind, &p.Status, &p.Notes, &p.ActiveSettingsID, &p.CreatedAt, &p.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Presence{}, ErrNotFound
 	}
@@ -71,9 +71,9 @@ func (s *Store) InsertPresence(ctx context.Context, p Presence) error {
 		p.Status = StatusProvisioning
 	}
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO presences (id, slug, display_name, kind, status, notes, settings)
-		VALUES ($1, NULLIF($2,''), $3, $4, $5, $6, $7)`,
-		p.ID, p.Slug, p.DisplayName, p.Kind, p.Status, p.Notes, p.Settings)
+		INSERT INTO presences (id, slug, display_name, kind, status, notes)
+		VALUES ($1, NULLIF($2,''), $3, $4, $5, $6)`,
+		p.ID, p.Slug, p.DisplayName, p.Kind, p.Status, p.Notes)
 	if err != nil {
 		return fmt.Errorf("catalog: insert presence: %w", err)
 	}
@@ -83,13 +83,13 @@ func (s *Store) InsertPresence(ctx context.Context, p Presence) error {
 // UpsertPresence inserts or updates by id (used by the SQLite→Postgres import).
 func (s *Store) UpsertPresence(ctx context.Context, p Presence) error {
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO presences (id, slug, display_name, kind, status, notes, settings, created_at)
-		VALUES ($1, NULLIF($2,''), $3, $4, $5, $6, $7, COALESCE($8, now()))
+		INSERT INTO presences (id, slug, display_name, kind, status, notes, created_at)
+		VALUES ($1, NULLIF($2,''), $3, $4, $5, $6, COALESCE($7, now()))
 		ON CONFLICT (id) DO UPDATE SET
 		  slug = EXCLUDED.slug, display_name = EXCLUDED.display_name,
-		  kind = EXCLUDED.kind, settings = EXCLUDED.settings, updated_at = now()`,
+		  kind = EXCLUDED.kind, updated_at = now()`,
 		p.ID, p.Slug, p.DisplayName, orDefault(p.Kind, KindReal), orDefault(p.Status, StatusActive),
-		p.Notes, p.Settings, nullIfZero(p.CreatedAt))
+		p.Notes, nullIfZero(p.CreatedAt))
 	if err != nil {
 		return fmt.Errorf("catalog: upsert presence: %w", err)
 	}
@@ -154,10 +154,6 @@ func (s *Store) SetPresenceDisplayName(ctx context.Context, id, name string) err
 	return s.updatePresence(ctx, id, "display_name", name)
 }
 
-func (s *Store) SetPresenceSettings(ctx context.Context, id, settingsJSON string) error {
-	return s.updatePresence(ctx, id, "settings", settingsJSON)
-}
-
 func (s *Store) SetPresenceStatus(ctx context.Context, id, status string) error {
 	switch status {
 	case StatusProvisioning, StatusActive, StatusPaused, StatusRetired:
@@ -172,7 +168,7 @@ func (s *Store) SetPresenceNotes(ctx context.Context, id, notes string) error {
 }
 
 // DeletePresence removes the row and, via ON DELETE CASCADE, its invites,
-// NFC keys, device tokens, eval runs, and prompt pins.
+// NFC keys, device tokens, eval runs, and settings documents.
 func (s *Store) DeletePresence(ctx context.Context, id string) error {
 	res, err := s.db.ExecContext(ctx, `DELETE FROM presences WHERE id = $1`, id)
 	if err != nil {

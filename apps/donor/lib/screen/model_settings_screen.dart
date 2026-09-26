@@ -10,9 +10,8 @@ import '../ui/kodama_onboarding_scaffold.dart';
 ///
 /// Hosted on the donor pane rail (and the `/settings` route). Settings are
 /// read from and saved to the backend via [ProfileSettingsService] — the
-/// backend is the source of truth (see `PresenceStore.GetSettings` /
-/// `SetSettings`), not device-local storage, so the listener app inherits
-/// whatever is configured here.
+/// backend is the source of truth (versioned presence settings). Save writes
+/// a draft; Deploy makes that draft the live document.
 class ModelSettingsScreen extends StatefulWidget {
   final ModelOptionsService optionsService;
   final ProfileSettingsService settingsService;
@@ -36,6 +35,7 @@ class _ModelSettingsScreenState extends State<ModelSettingsScreen> {
   ProfileSettings _settings = const ProfileSettings();
   bool _loading = true;
   bool _saving = false;
+  bool _canDeploy = false;
   String? _error;
 
   @override
@@ -57,6 +57,7 @@ class _ModelSettingsScreenState extends State<ModelSettingsScreen> {
         _options = options;
         _settings = settings;
         _loading = false;
+        _canDeploy = false;
       });
     } catch (e) {
       if (!mounted) return;
@@ -75,6 +76,7 @@ class _ModelSettingsScreenState extends State<ModelSettingsScreen> {
     });
     try {
       await widget.settingsService.save(next);
+      if (mounted) setState(() => _canDeploy = true);
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(
@@ -85,7 +87,26 @@ class _ModelSettingsScreenState extends State<ModelSettingsScreen> {
     }
   }
 
-  Future<void> _resetAll() async {
+  Future<void> _deploy() async {
+    setState(() => _saving = true);
+    try {
+      await widget.settingsService.deploy();
+      if (!mounted) return;
+      setState(() => _canDeploy = false);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Settings deployed')));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Failed to deploy: $e')));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+	Future<void> _resetAll() async {
     await _update((_) => const ProfileSettings());
   }
 
@@ -106,6 +127,16 @@ class _ModelSettingsScreenState extends State<ModelSettingsScreen> {
               ),
             ),
           ),
+        IconButton(
+          icon: const Icon(Icons.cloud_upload_outlined),
+          tooltip: 'Deploy saved draft',
+          onPressed: _loading || !_canDeploy ? null : _deploy,
+        ),
+        IconButton(
+          icon: const Icon(Icons.cloud_upload_outlined),
+          tooltip: 'Deploy saved draft',
+          onPressed: _loading || !_canDeploy ? null : _deploy,
+        ),
         IconButton(
           icon: const Icon(Icons.restart_alt),
           tooltip: 'Reset to deployment defaults',

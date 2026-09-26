@@ -24,6 +24,7 @@ const (
 type EvalRun struct {
 	ID           string     `json:"id"`
 	PresenceID   string     `json:"presence_id"`
+	SettingsID   string     `json:"settings_id,omitempty"`
 	PackID       string     `json:"pack_id"`
 	PackVersion  string     `json:"pack_version"`
 	CaseIDs      []string   `json:"case_ids"`
@@ -52,14 +53,14 @@ type EvalRunCase struct {
 	Grades       json.RawMessage `json:"grades,omitempty"`
 }
 
-const runCols = `id, presence_id, pack_id, pack_version, case_ids, notes, status, requested_by,
+const runCols = `id, presence_id, COALESCE(settings_id::text,''), pack_id, pack_version, case_ids, notes, status, requested_by,
 	job_execution, n_pass, n_cases, error, created_at, started_at, finished_at`
 
 func scanRun(row interface{ Scan(...any) error }) (EvalRun, error) {
 	var r EvalRun
 	var caseIDs []byte
 	var started, finished sql.NullTime
-	err := row.Scan(&r.ID, &r.PresenceID, &r.PackID, &r.PackVersion, &caseIDs, &r.Notes, &r.Status,
+	err := row.Scan(&r.ID, &r.PresenceID, &r.SettingsID, &r.PackID, &r.PackVersion, &caseIDs, &r.Notes, &r.Status,
 		&r.RequestedBy, &r.JobExecution, &r.NPass, &r.NCases, &r.Error, &r.CreatedAt, &started, &finished)
 	if errors.Is(err, sql.ErrNoRows) {
 		return EvalRun{}, ErrNotFound
@@ -81,19 +82,19 @@ func scanRun(row interface{ Scan(...any) error }) (EvalRun, error) {
 }
 
 // CreateEvalRun records a queued run and returns it.
-func (s *Store) CreateEvalRun(ctx context.Context, presenceID, packID string, caseIDs []string, notes, requestedBy string) (EvalRun, error) {
+func (s *Store) CreateEvalRun(ctx context.Context, presenceID, packID string, caseIDs []string, notes, requestedBy, settingsID string) (EvalRun, error) {
 	if caseIDs == nil {
 		caseIDs = []string{}
 	}
 	ids, _ := json.Marshal(caseIDs)
 	r := EvalRun{
-		ID: uuid.NewString(), PresenceID: presenceID, PackID: packID, CaseIDs: caseIDs,
+		ID: uuid.NewString(), PresenceID: presenceID, SettingsID: settingsID, PackID: packID, CaseIDs: caseIDs,
 		Notes: notes, Status: RunQueued, RequestedBy: requestedBy,
 	}
 	err := s.db.QueryRowContext(ctx, `
-		INSERT INTO eval_runs (id, presence_id, pack_id, case_ids, notes, status, requested_by)
-		VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING created_at`,
-		r.ID, r.PresenceID, r.PackID, string(ids), r.Notes, r.Status, r.RequestedBy).Scan(&r.CreatedAt)
+		INSERT INTO eval_runs (id, presence_id, settings_id, pack_id, case_ids, notes, status, requested_by)
+		VALUES ($1, $2, NULLIF($3,''), $4, $5, $6, $7, $8) RETURNING created_at`,
+		r.ID, r.PresenceID, r.SettingsID, r.PackID, string(ids), r.Notes, r.Status, r.RequestedBy).Scan(&r.CreatedAt)
 	if err != nil {
 		return EvalRun{}, fmt.Errorf("catalog: create eval run: %w", err)
 	}

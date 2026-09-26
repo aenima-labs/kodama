@@ -18,6 +18,7 @@ import (
 	"google.golang.org/adk/v2/tool/functiontool"
 	"google.golang.org/genai"
 
+	"github.com/aenimalabs/kodama/internal/app/settingsutil"
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/internal/harness"
@@ -528,15 +529,12 @@ func memorizerIngest(
 	// model with higher reasoning effort. Falls back to the deployment
 	// default (zero LLMSettings) if the profile has no saved settings.
 	var memorizerSettings provider.LLMSettings
-	if rawSettings, serr := presenceRepo.GetSettings(ctx, presenceID); serr != nil {
+	if row, serr := presenceRepo.GetActiveSettings(ctx, presenceID); serr != nil {
 		slog.Warn("memorizer: failed to load presence settings, using deployment default", "presence_id", presenceID, "err", serr)
-	} else if rawSettings != "" {
-		var profile provider.ProfileSettings
-		if uerr := json.Unmarshal([]byte(rawSettings), &profile); uerr != nil {
-			slog.Warn("memorizer: failed to parse presence settings, using deployment default", "presence_id", presenceID, "err", uerr)
-		} else {
-			memorizerSettings = profile.Memorizer
-		}
+	} else if doc, uerr := settingsutil.Unmarshal(row.Document); uerr != nil {
+		slog.Warn("memorizer: failed to parse presence settings, using deployment default", "presence_id", presenceID, "err", uerr)
+	} else {
+		memorizerSettings = doc.Models.Memorizer
 	}
 
 	donorMemoromeRoot := filepath.Join(memoromeRoot, slug)

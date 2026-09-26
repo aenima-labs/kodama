@@ -1,18 +1,21 @@
 package api
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
 
+	"github.com/aenimalabs/kodama/internal/app/settingsutil"
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/internal/data/catalog"
 	"github.com/aenimalabs/kodama/internal/memorome/scaffold"
 	"github.com/aenimalabs/kodama/internal/model/provider"
+	"github.com/aenimalabs/kodama/internal/prompts"
 	"github.com/nats-io/nats.go"
 )
 
@@ -109,145 +112,183 @@ func registerPresenceRoutes(mux *http.ServeMux, cfg *config.Config, presenceRepo
 		})
 	})
 
-	// The backend is the source of truth for model settings — every profile
-	// (presence) owns exactly one settings document (see
-	// provider.ProfileSettings), read/written here rather than stored
-	// per-device, so any client acting on behalf of that profile (donor app
-	// editing, listener app inheriting via POST /v1/sessions) sees the same
-	// resolved STT/Realtime-reasoning/TTS/Memorizer configuration.
 	mux.HandleFunc("GET /v1/presences/{slug}/settings", func(w http.ResponseWriter, r *http.Request) {
+		if !hasValidDonorToken(r, cfg) && !hasValidAdminToken(r, cfg) {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
 		slug := r.PathValue("slug")
 		presenceID, err := presenceRepo.ResolveSlug(r.Context(), slug)
 		if err != nil {
 			http.Error(w, "presence not found", http.StatusNotFound)
 			return
 		}
-
-		var settings provider.ProfileSettings
-		if raw, serr := presenceRepo.GetSettings(r.Context(), presenceID); serr != nil {
-			http.Error(w, "get settings: "+serr.Error(), http.StatusInternalServerError)
+		row, err := presenceRepo.GetActiveSettings(r.Context(), presenceID)
+		if errors.Is(err, catalog.ErrNotFound) {
+			http.Error(w, "no deployed settings", http.StatusNotFound)
 			return
-		} else if raw != "" {
-			if uerr := json.Unmarshal([]byte(raw), &settings); uerr != nil {
-				http.Error(w, "stored settings corrupted: "+uerr.Error(), http.StatusInternalServerError)
-				return
-			}
 		}
-
+		if err != nil {
+			http.Error(w, "get settings: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(settings)
+		json.NewEncoder(w).Encode(row)
 	})
 
 	mux.HandleFunc("PUT /v1/presences/{slug}/settings", func(w http.ResponseWriter, r *http.Request) {
-		// Require donor bearer token — model settings are configured by the
-		// donor app, not the listener app (which only ever reads/inherits
-		// them implicitly via POST /v1/sessions).
 		if !hasValidDonorToken(r, cfg) {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
-
 		slug := r.PathValue("slug")
 		presenceID, err := presenceRepo.ResolveSlug(r.Context(), slug)
 		if err != nil {
 			http.Error(w, "presence not found", http.StatusNotFound)
 			return
 		}
-
-		var settings provider.ProfileSettings
-		if err := json.NewDecoder(r.Body).Decode(&settings); err != nil {
+		var models provider.ProfileSettings
+		if err := json.NewDecoder(r.Body).Decode(&models); err != nil {
 			http.Error(w, "invalid JSON", http.StatusBadRequest)
 			return
 		}
-
-		options := provider.Options(r.Context(), cfg)
-		if err := validateProfileSettings(settings, options); err != nil {
+		row, err := upsertDonorDraft(r.Context(), cfg, presenceRepo, presenceID, models)
+		if err != nil {
 			http.Error(w, "invalid settings: "+err.Error(), http.StatusBadRequest)
 			return
 		}
-
-		raw, err := json.Marshal(settings)
-		if err != nil {
-			http.Error(w, "encode settings: "+err.Error(), http.StatusInternalServerError)
-			return
-		}
-		if err := presenceRepo.SetSettings(r.Context(), presenceID, string(raw)); err != nil {
-			http.Error(w, "set settings: "+err.Error(), http.StatusInternalServerError)
-			return
-		}
-
-		// Fan out to any live voice sessions for this profile so the next
-		// turn picks up the new STT/TTS/LLM/VAD clients without dropping
-		// the LiveKit room. Core NATS (not JetStream): if no agent is
-		// running there is no live session to update. Log-and-continue on
-		// publish failure, matching sessions.start.
-		if nc != nil {
-			payload, _ := json.Marshal(map[string]any{
-				"presence_id":    presenceID,
-				"model_settings": settings,
-			})
-			if err := nc.Publish("sessions.settings", payload); err != nil {
-				slog.Warn("failed to publish sessions.settings", "presence_id", presenceID, "err", err)
-			}
-		}
-
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(settings)
+		json.NewEncoder(w).Encode(row)
+	})
+
+	mux.HandleFunc("POST /v1/presences/{slug}/settings/{id}/deploy", func(w http.ResponseWriter, r *http.Request) {
+		if !hasValidDonorToken(r, cfg) && !hasValidAdminToken(r, cfg) {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		slug := r.PathValue("slug")
+		p, err := presenceRepo.GetBySlug(r.Context(), slug)
+		if err != nil {
+			http.Error(w, "presence not found", http.StatusNotFound)
+			return
+		}
+		settingsID := r.PathValue("id")
+		skipSchema := r.URL.Query().Get("skip_schema_if_exists") == "1"
+		row, err := deployPresenceSettings(r.Context(), presenceRepo, p, settingsID, nc, skipSchema)
+		if err != nil {
+			http.Error(w, "deploy: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(row)
 	})
 }
 
-// validateProfileSettings rejects a settings document that selects a
-// provider or model not present (and available) in the current deployment's
-// catalog, so a stale/unavailable provider can never be persisted against a
-// profile. Empty provider/model fields ("use the deployment default") are
-// always valid.
-func validateProfileSettings(s provider.ProfileSettings, options provider.ModelOptions) error {
-	if err := validateStage("stt", s.STT.Provider, s.STT.Model, "", options.STT); err != nil {
-		return err
+func catalogOf(repo data.PresenceStore) *catalog.Store {
+	type cataloguer interface {
+		Catalog() *catalog.Store
 	}
-	if err := validateStage("realtime", s.Realtime.Provider, s.Realtime.Model, "", options.LLM); err != nil {
-		return err
+	cs, ok := repo.(cataloguer)
+	if !ok {
+		return nil
 	}
-	if err := validateStage("tts", s.TTS.Provider, s.TTS.Model, s.TTS.Voice, options.TTS); err != nil {
-		return err
-	}
-	if err := validateStage("memorizer", s.Memorizer.Provider, s.Memorizer.Model, "", options.Memorizer); err != nil {
-		return err
-	}
-	return nil
+	return cs.Catalog()
 }
 
-func validateStage(stage, providerID, modelID, voiceID string, stageOptions provider.StageOptions) error {
-	if providerID == "" {
-		return nil // "use deployment default" is always valid
-	}
-	var match *provider.ProviderOption
-	for i := range stageOptions.Providers {
-		if stageOptions.Providers[i].ID == providerID {
-			match = &stageOptions.Providers[i]
-			break
+func upsertDonorDraft(ctx context.Context, cfg *config.Config, repo data.PresenceStore, presenceID string, models provider.ProfileSettings) (catalog.PresenceSettings, error) {
+	cat := catalogOf(repo)
+	base := provider.SettingsDocument{Models: models}
+	if draft, err := repo.OpenDraft(ctx, presenceID); err == nil {
+		existing, uerr := settingsutil.Unmarshal(draft.Document)
+		if uerr != nil {
+			return catalog.PresenceSettings{}, uerr
 		}
+		base.Prompts = existing.Prompts
+		base.Models = existing.Models.Overlay(models)
+		completed, cerr := settingsutil.Complete(ctx, cfg, cat, base)
+		if cerr != nil {
+			return catalog.PresenceSettings{}, cerr
+		}
+		raw, merr := settingsutil.Marshal(completed)
+		if merr != nil {
+			return catalog.PresenceSettings{}, merr
+		}
+		if err := repo.UpdatePresenceSettingsDocument(ctx, draft.ID, raw); err != nil {
+			return catalog.PresenceSettings{}, err
+		}
+		return repo.GetPresenceSettings(ctx, draft.ID)
+	} else if !errors.Is(err, catalog.ErrNotFound) {
+		return catalog.PresenceSettings{}, err
 	}
-	if match == nil {
-		return fmt.Errorf("%s: unknown provider %q", stage, providerID)
+
+	if active, err := repo.GetActiveSettings(ctx, presenceID); err == nil {
+		existing, uerr := settingsutil.Unmarshal(active.Document)
+		if uerr != nil {
+			return catalog.PresenceSettings{}, uerr
+		}
+		base.Prompts = existing.Prompts
+		base.Models = existing.Models.Overlay(models)
+	} else if errors.Is(err, catalog.ErrNotFound) {
+		def, derr := settingsutil.DefaultDocument(ctx, cfg, cat)
+		if derr != nil {
+			return catalog.PresenceSettings{}, derr
+		}
+		base.Prompts = def.Prompts
+		base.Models = def.Models.Overlay(models)
+	} else {
+		return catalog.PresenceSettings{}, err
 	}
-	if !match.Available {
-		return fmt.Errorf("%s: provider %q is not available in this deployment", stage, providerID)
+	completed, err := settingsutil.Complete(ctx, cfg, cat, base)
+	if err != nil {
+		return catalog.PresenceSettings{}, err
 	}
-	if modelID != "" && len(match.Models) > 0 && !containsChoice(match.Models, modelID) {
-		return fmt.Errorf("%s: unknown model %q for provider %q", stage, modelID, providerID)
+	raw, err := settingsutil.Marshal(completed)
+	if err != nil {
+		return catalog.PresenceSettings{}, err
 	}
-	if voiceID != "" && len(match.Voices) > 0 && !containsChoice(match.Voices, voiceID) {
-		return fmt.Errorf("%s: unknown voice %q for provider %q", stage, voiceID, providerID)
-	}
-	return nil
+	return repo.InsertPresenceSettings(ctx, presenceID, raw, "donor")
 }
 
-func containsChoice(choices []provider.ModelChoice, id string) bool {
-	for _, c := range choices {
-		if c.ID == id {
-			return true
+func deployPresenceSettings(ctx context.Context, repo data.PresenceStore, p data.Presence, settingsID string, nc *nats.Conn, skipSchema bool) (catalog.PresenceSettings, error) {
+	if err := repo.DeployPresenceSettings(ctx, p.ID, settingsID); err != nil {
+		return catalog.PresenceSettings{}, err
+	}
+	row, err := repo.GetPresenceSettings(ctx, settingsID)
+	if err != nil {
+		return catalog.PresenceSettings{}, err
+	}
+	if err := writeSettingsFiles(ctx, repo, p.Slug, p.DisplayName, row, skipSchema); err != nil {
+		return catalog.PresenceSettings{}, err
+	}
+	doc, err := settingsutil.Unmarshal(row.Document)
+	if err != nil {
+		return catalog.PresenceSettings{}, err
+	}
+	if nc != nil {
+		payload, _ := json.Marshal(map[string]any{
+			"presence_id":    p.ID,
+			"model_settings": doc.Models,
+		})
+		if err := nc.Publish("sessions.settings", payload); err != nil {
+			slog.Warn("failed to publish sessions.settings", "presence_id", p.ID, "err", err)
 		}
 	}
-	return false
+	return row, nil
+}
+
+func writeSettingsFiles(ctx context.Context, repo data.PresenceStore, slug, displayName string, row catalog.PresenceSettings, skipSchema bool) error {
+	doc, err := settingsutil.Unmarshal(row.Document)
+	if err != nil {
+		return err
+	}
+	var files map[string]string
+	if cat := catalogOf(repo); cat != nil {
+		files, err = cat.BodiesForDocument(ctx, doc.Prompts.Map())
+		if err != nil {
+			return err
+		}
+	} else {
+		files = settingsutil.FactoryBodies()
+	}
+	return prompts.WriteFiles(config.MemoromeRoot(), slug, displayName, files, prompts.WriteOptions{SkipSchemaIfExists: skipSchema})
 }

@@ -90,11 +90,11 @@ func (s LLMSettings) Key() string {
 
 // ProfileSettings is the full per-profile model configuration: four
 // independently-selectable slots (STT, Realtime reasoning, TTS, and the
-// background Memorizer), plus VAD tuning. This is both the document persisted
-// per-presence (see data.PresenceStore.GetSettings/SetSettings) and the wire
-// shape of the "model_settings" field on POST /v1/sessions and the
-// sessions.start NATS payload. Every field is optional — a zero value at any
-// level means "use the deployment default from config.yaml".
+// background Memorizer), plus VAD tuning. A versioned presence settings
+// document stores this as `models` next to prompt version citations.
+// Session start and NATS sessions.start carry the models object as
+// model_settings. Create and patch fill empty slots from deployment defaults
+// before insert; runtime loaders do not re-validate.
 type ProfileSettings struct {
 	STT       STTSettings `json:"stt"`
 	Realtime  LLMSettings `json:"realtime"`
@@ -196,11 +196,8 @@ func (s *ProfileSettings) UnmarshalJSON(data []byte) error {
 }
 
 // Overlay returns a copy of s with any non-zero fields in override applied
-// on top, field by field within each slot. Used by POST /v1/sessions to
-// layer a debug-only per-request override on top of a profile's persisted
-// settings — the persisted document remains the source of truth for every
-// field the request leaves unset, which is what lets the listener app
-// inherit a profile's settings without sending any model_settings at all.
+// on top, field by field within each slot. Donor PUT uses this to apply
+// model edits onto an existing settings document.
 func (s ProfileSettings) Overlay(override ProfileSettings) ProfileSettings {
 	return ProfileSettings{
 		STT:       overlaySTT(s.STT, override.STT),

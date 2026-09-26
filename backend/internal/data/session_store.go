@@ -25,9 +25,9 @@ func (r *SessionRepo) Create(ctx context.Context, s SessionCreate) error {
 		textMode = 1
 	}
 	_, err := r.d.Exec(ctx, `
-		INSERT INTO sessions (id, presence_id, livekit_room, listener_id, role, text_mode, model_settings)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		s.ID, s.PresenceID, s.LivekitRoom, s.ListenerID, s.Role, textMode, s.ModelSettings,
+		INSERT INTO sessions (id, presence_id, livekit_room, listener_id, role, text_mode, model_settings, settings_id)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		s.ID, s.PresenceID, s.LivekitRoom, s.ListenerID, s.Role, textMode, s.ModelSettings, s.SettingsID,
 	)
 	if err != nil {
 		return fmt.Errorf("create session %s: %w", s.ID, err)
@@ -39,7 +39,7 @@ func (r *SessionRepo) Get(ctx context.Context, sessionID string) (Session, error
 	s, err := r.scanHeader(ctx, `
 		SELECT s.id, s.presence_id, COALESCE(p.slug,''), COALESCE(p.kind,'real'),
 		       s.livekit_room, s.listener_id, COALESCE(s.role,''), s.text_mode,
-		       COALESCE(s.model_settings,''), COALESCE(s.guardrails,'{}'), s.created_at, s.ready_at, s.ended_at
+		       COALESCE(s.model_settings,''), COALESCE(s.settings_id,''), COALESCE(s.guardrails,'{}'), s.created_at, s.ready_at, s.ended_at
 		FROM sessions s
 		JOIN presences p ON p.id = s.presence_id
 		WHERE s.id = ?`, sessionID)
@@ -194,7 +194,7 @@ func (r *SessionRepo) ListByPresence(ctx context.Context, presenceID string) ([]
 	rows, err := r.d.Query(ctx, `
 		SELECT s.id, s.presence_id, COALESCE(p.slug,''), COALESCE(p.kind,'real'),
 		       s.livekit_room, s.listener_id, COALESCE(s.role,''), s.text_mode,
-		       COALESCE(s.model_settings,''), COALESCE(s.guardrails,'{}'), s.created_at, s.ready_at, s.ended_at
+		       COALESCE(s.model_settings,''), COALESCE(s.settings_id,''), COALESCE(s.guardrails,'{}'), s.created_at, s.ready_at, s.ended_at
 		FROM sessions s
 		JOIN presences p ON p.id = s.presence_id
 		WHERE s.presence_id = ?
@@ -340,7 +340,7 @@ func scanSessionRow(row sessionRowScanner) (Session, error) {
 	if err := row.Scan(
 		&s.ID, &s.PresenceID, &s.PresenceSlug, &s.Kind,
 		&s.LivekitRoom, &s.ListenerID, &s.Role, &textMode,
-		&s.ModelSettings, &s.Guardrails, &createdAt, &readyAt, &endedAt,
+		&s.ModelSettings, &s.SettingsID, &s.Guardrails, &createdAt, &readyAt, &endedAt,
 	); err != nil {
 		return Session{}, err
 	}

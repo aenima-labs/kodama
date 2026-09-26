@@ -692,7 +692,7 @@ func (r *PresenceRepo) List(ctx context.Context) ([]Presence, error) {
 
 func (r *PresenceRepo) createWithKind(ctx context.Context, displayName, slug, kind string) (string, error) {
 	id := uuid.NewString()
-	if err := r.insertRow(ctx, id, displayName, slug, kind, "", false); err != nil {
+	if err := r.insertRow(ctx, id, displayName, slug, kind, false); err != nil {
 		return "", err
 	}
 	return id, nil
@@ -703,7 +703,7 @@ const systemUserID = "00000000-0000-0000-0000-000000000001"
 // insertRow writes a presence row with a caller-chosen id. With upsert set it
 // refreshes an existing row instead of failing, which is how the platform
 // catalog keeps a SQLite mirror for the foreign keys in this file.
-func (r *PresenceRepo) insertRow(ctx context.Context, id, displayName, slug, kind, settings string, upsert bool) error {
+func (r *PresenceRepo) insertRow(ctx context.Context, id, displayName, slug, kind string, upsert bool) error {
 	_, err := r.d.Exec(ctx,
 		`INSERT INTO users (id, display_name) VALUES (?, 'system') ON CONFLICT (id) DO NOTHING`,
 		systemUserID,
@@ -719,12 +719,12 @@ func (r *PresenceRepo) insertRow(ctx context.Context, id, displayName, slug, kin
 		return fmt.Errorf("ensure system donor: %w", err)
 	}
 
-	q := `INSERT INTO presences (id, donor_id, display_name, slug, kind, settings) VALUES (?, ?, ?, ?, ?, ?)`
+	q := `INSERT INTO presences (id, donor_id, display_name, slug, kind) VALUES (?, ?, ?, ?, ?)`
 	if upsert {
 		q += ` ON CONFLICT (id) DO UPDATE SET display_name = excluded.display_name,
-		       slug = excluded.slug, kind = excluded.kind, settings = excluded.settings`
+		       slug = excluded.slug, kind = excluded.kind`
 	}
-	if _, err = r.d.Exec(ctx, q, id, systemUserID, displayName, nullIfEmpty(slug), kind, settings); err != nil {
+	if _, err = r.d.Exec(ctx, q, id, systemUserID, displayName, nullIfEmpty(slug), kind); err != nil {
 		return fmt.Errorf("create presence: %w", err)
 	}
 	return nil
@@ -769,15 +769,15 @@ func nullIfEmpty(s string) any {
 // UpsertMirror writes or refreshes the SQLite copy of a catalog presence.
 // If slug is already owned by a different id, that row is renamed so catalog
 // ids stay the source of truth (see CatalogPresenceStore.Sync).
-func (r *PresenceRepo) UpsertMirror(ctx context.Context, id, displayName, slug, kind, settings string) error {
-	err := r.insertRow(ctx, id, displayName, slug, kind, settings, true)
+func (r *PresenceRepo) UpsertMirror(ctx context.Context, id, displayName, slug, kind string) error {
+	err := r.insertRow(ctx, id, displayName, slug, kind, true)
 	if err == nil || !isUniqueConstraint(err) {
 		return err
 	}
 	if err := r.yieldSlug(ctx, slug, id); err != nil {
 		return err
 	}
-	return r.insertRow(ctx, id, displayName, slug, kind, settings, true)
+	return r.insertRow(ctx, id, displayName, slug, kind, true)
 }
 
 // DeleteByID removes a presence row by id; missing rows are not an error.
@@ -863,40 +863,6 @@ func (r *PresenceRepo) UpdateDisplayName(ctx context.Context, presenceID, displa
 	}
 	if n == 0 {
 		return fmt.Errorf("update display name: presence not found: %s", presenceID)
-	}
-	return nil
-}
-
-// GetSettings returns the raw JSON model-settings document for a presence,
-// or "" if none has been saved yet or the presence does not exist.
-func (r *PresenceRepo) GetSettings(ctx context.Context, presenceID string) (string, error) {
-	var settings string
-	err := r.d.QueryRow(ctx,
-		`SELECT settings FROM presences WHERE id = ?`, presenceID,
-	).Scan(&settings)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	if err != nil {
-		return "", fmt.Errorf("get settings: %w", err)
-	}
-	return settings, nil
-}
-
-// SetSettings overwrites the raw JSON model-settings document for a presence.
-func (r *PresenceRepo) SetSettings(ctx context.Context, presenceID, settingsJSON string) error {
-	result, err := r.d.Exec(ctx,
-		`UPDATE presences SET settings = ? WHERE id = ?`, settingsJSON, presenceID,
-	)
-	if err != nil {
-		return fmt.Errorf("set settings: %w", err)
-	}
-	n, err := result.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("set settings: rows affected: %w", err)
-	}
-	if n == 0 {
-		return fmt.Errorf("set settings: presence not found: %s", presenceID)
 	}
 	return nil
 }
