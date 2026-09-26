@@ -5,10 +5,11 @@ import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { formatDuration, formatTokens } from "@/lib/trace/format";
-import { sessionNodeId } from "@/lib/trace/to-observations";
+import { renderedView } from "@/lib/trace/rendered";
 import type { Observation, SpanNode } from "@/lib/trace/types";
 
 import { ObservationTypeBadge } from "./observation-type-badge";
+import { SpanRendered } from "./trace-span-render/span-rendered";
 
 type DetailTab = "rendered" | "attributes" | "raw";
 
@@ -25,16 +26,6 @@ function CodeBlock({ text }: { text: string }) {
 }
 
 function RawBlock({ value }: { value: unknown }) {
-  return <CodeBlock text={jsonText(value)} />;
-}
-
-function FormattedBlock({ value }: { value: unknown }) {
-  if (value === null || value === undefined) {
-    return <p className="text-muted-foreground text-xs">none</p>;
-  }
-  if (typeof value === "string") {
-    return <CodeBlock text={value} />;
-  }
   return <CodeBlock text={jsonText(value)} />;
 }
 
@@ -59,31 +50,6 @@ function AttributeRows({ attributes }: { attributes: Record<string, unknown> }) 
   );
 }
 
-type ContributionRow = {
-  index: number;
-  fields: Record<string, string>;
-};
-
-function contributionsFromAttrs(attrs: Record<string, unknown>): ContributionRow[] {
-  const byIndex = new Map<number, Record<string, string>>();
-  for (const [key, value] of Object.entries(attrs)) {
-    const match = /^contribution\.(\d+)\.(.+)$/.exec(key);
-    if (!match) {
-      continue;
-    }
-    const index = Number(match[1]);
-    let row = byIndex.get(index);
-    if (!row) {
-      row = {};
-      byIndex.set(index, row);
-    }
-    row[match[2]!] = String(value);
-  }
-  return [...byIndex.entries()]
-    .sort((a, b) => a[0] - b[0])
-    .map(([index, fields]) => ({ index, fields }));
-}
-
 function logRecord(node: SpanNode): Observation {
   return {
     id: node.id,
@@ -102,80 +68,11 @@ function logRecord(node: SpanNode): Observation {
     output_tokens: node.output_tokens,
     ttft_ns: node.ttft_ns,
     turn_id: node.turn_id,
+    events: node.events,
+    turn_user: node.turn_user,
+    turn_reply: node.turn_reply,
+    pair_note: node.pair_note,
   };
-}
-
-function PreviewFormatted({
-  observation,
-  sessionId,
-}: {
-  observation: SpanNode;
-  sessionId: string;
-}) {
-  const isSession = observation.id === sessionNodeId(sessionId);
-  const contributions = contributionsFromAttrs(observation.attributes);
-  const isAssemble = observation.name === "kodama.context.assemble";
-
-  return (
-    <div className="space-y-4">
-      {isSession ? (
-        <dl className="grid grid-cols-[minmax(0,8rem)_1fr] gap-x-4 gap-y-1 text-xs">
-          <dt className="text-muted-foreground">Presence</dt>
-          <dd className="font-mono">{String(observation.attributes.presence_slug ?? "")}</dd>
-          <dt className="text-muted-foreground">Role</dt>
-          <dd className="font-mono">{String(observation.attributes.role ?? "")}</dd>
-          <dt className="text-muted-foreground">Text mode</dt>
-          <dd className="font-mono">{String(observation.attributes.text_mode ?? "")}</dd>
-          <dt className="text-muted-foreground">Created</dt>
-          <dd className="font-mono">{String(observation.attributes.created_at ?? "")}</dd>
-          <dt className="text-muted-foreground">Ended</dt>
-          <dd className="font-mono">{String(observation.attributes.ended_at ?? "")}</dd>
-        </dl>
-      ) : null}
-      {isAssemble && contributions.length > 0 ? (
-        <section>
-          <h4 className="mb-1.5 text-xs font-medium">Contributions</h4>
-          <table className="w-full text-left font-mono text-[11px]">
-            <thead>
-              <tr className="text-muted-foreground">
-                <th className="py-1 pr-2 font-medium">#</th>
-                <th className="py-1 pr-2 font-medium">name</th>
-                <th className="py-1 pr-2 font-medium">used</th>
-                <th className="py-1 font-medium">truncated</th>
-              </tr>
-            </thead>
-            <tbody>
-              {contributions.map((row) => (
-                <tr key={row.index} className="border-t">
-                  <td className="py-1 pr-2">{row.index}</td>
-                  <td className="py-1 pr-2">{row.fields.name ?? ""}</td>
-                  <td className="py-1 pr-2">{row.fields.used ?? ""}</td>
-                  <td className="py-1">{row.fields.truncated ?? ""}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
-      ) : null}
-      {observation.input === null && observation.output === null && !isSession ? (
-        <p className="text-muted-foreground text-xs">
-          No input or output recorded on this span.
-        </p>
-      ) : null}
-      {observation.input !== null ? (
-        <section>
-          <h4 className="mb-1.5 text-xs font-medium">Input</h4>
-          <FormattedBlock value={observation.input} />
-        </section>
-      ) : null}
-      {observation.output !== null ? (
-        <section>
-          <h4 className="mb-1.5 text-xs font-medium">Output</h4>
-          <FormattedBlock value={observation.output} />
-        </section>
-      ) : null}
-    </div>
-  );
 }
 
 export function ObservationDetail({
@@ -237,7 +134,10 @@ export function ObservationDetail({
 
         <div className="min-h-0 flex-1 overflow-y-auto p-3">
           <TabsContent value="rendered" className="mt-0">
-            <PreviewFormatted observation={observation} sessionId={sessionId} />
+            <SpanRendered
+              key={observation.id}
+              view={renderedView(observation, sessionId)}
+            />
           </TabsContent>
           <TabsContent value="attributes" className="mt-0">
             <AttributeRows attributes={observation.attributes} />

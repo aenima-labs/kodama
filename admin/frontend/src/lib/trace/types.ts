@@ -24,6 +24,10 @@ export type Observation = {
   output_tokens: number | null;
   ttft_ns: number | null;
   turn_id: string;
+  events: LoopEvent[];
+  turn_user: string;
+  turn_reply: string;
+  pair_note: string;
 };
 
 export type SpanNode = Observation & {
@@ -56,6 +60,7 @@ export type LoopEvent = {
   t_ms: number;
   span_id: string;
   name: string;
+  call_id: string;
   args: Record<string, unknown> | null;
   result: unknown;
   text: string;

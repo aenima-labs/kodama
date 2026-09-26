@@ -13,6 +13,20 @@ export function strAttr(attrs: Record<string, unknown>, key: string): string {
   return typeof value === "string" ? value : "";
 }
 
+export function boolAttr(attrs: Record<string, unknown>, key: string): boolean | null {
+  const value = attrs[key];
+  if (typeof value === "boolean") {
+    return value;
+  }
+  if (value === "true") {
+    return true;
+  }
+  if (value === "false") {
+    return false;
+  }
+  return null;
+}
+
 export function intAttr(attrs: Record<string, unknown>, key: string): number | null {
   const value = attrs[key];
   if (typeof value === "number" && Number.isInteger(value)) {
