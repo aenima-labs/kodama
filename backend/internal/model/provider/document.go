@@ -54,8 +54,10 @@ type SettingsDocument struct {
 	Prompts PromptPins      `json:"prompts"`
 }
 
-// ResolveDocument fills any zero model fields from deployment defaults in
-// opts/cfg. Prompt pins are left unchanged.
+// ResolveDocument fills empty model fields from deployment defaults in
+// opts/cfg. Provider, model, and voice IDs that are not in the current
+// catalog are treated as empty so stored settings survive a catalog shrink.
+// Prompt pins are left unchanged.
 func ResolveDocument(cfg *config.Config, opts ModelOptions, doc SettingsDocument) SettingsDocument {
 	doc.Models.STT = resolveSTT(cfg, opts, doc.Models.STT)
 	doc.Models.Realtime = resolveLLM(opts.LLM, doc.Models.Realtime)
@@ -66,11 +68,9 @@ func ResolveDocument(cfg *config.Config, opts ModelOptions, doc SettingsDocument
 }
 
 func resolveSTT(cfg *config.Config, opts ModelOptions, s STTSettings) STTSettings {
-	if s.Provider == "" {
-		s.Provider = opts.STT.Default
-	}
-	if s.Model == "" {
-		s.Model = defaultModel(opts.STT, s.Provider)
+	s.Provider = resolveProviderID(opts.STT, s.Provider)
+	if p := providerByID(opts.STT, s.Provider); p != nil {
+		s.Model = pickCatalogID(s.Model, p.Models, p.DefaultModel)
 	}
 	if s.Language == "" && cfg != nil {
 		s.Language = cfg.Whisper.Language
@@ -79,14 +79,10 @@ func resolveSTT(cfg *config.Config, opts ModelOptions, s STTSettings) STTSetting
 }
 
 func resolveTTS(opts ModelOptions, s TTSSettings) TTSSettings {
-	if s.Provider == "" {
-		s.Provider = opts.TTS.Default
-	}
-	if s.Model == "" {
-		s.Model = defaultModel(opts.TTS, s.Provider)
-	}
-	if s.Voice == "" {
-		s.Voice = defaultVoice(opts.TTS, s.Provider)
+	s.Provider = resolveProviderID(opts.TTS, s.Provider)
+	if p := providerByID(opts.TTS, s.Provider); p != nil {
+		s.Model = pickCatalogID(s.Model, p.Models, p.DefaultModel)
+		s.Voice = pickCatalogID(s.Voice, p.Voices, p.DefaultVoice)
 	}
 	if s.FallbackProvider == "" {
 		if opts.TTSFallbackDefault == "" {
@@ -99,13 +95,49 @@ func resolveTTS(opts ModelOptions, s TTSSettings) TTSSettings {
 }
 
 func resolveLLM(stage StageOptions, s LLMSettings) LLMSettings {
-	if s.Provider == "" {
-		s.Provider = stage.Default
-	}
-	if s.Model == "" {
-		s.Model = defaultModel(stage, s.Provider)
+	s.Provider = resolveProviderID(stage, s.Provider)
+	if p := providerByID(stage, s.Provider); p != nil {
+		s.Model = pickCatalogID(s.Model, p.Models, p.DefaultModel)
 	}
 	return s
+}
+
+func resolveProviderID(stage StageOptions, providerID string) string {
+	if providerByID(stage, providerID) != nil {
+		return providerID
+	}
+	return stage.Default
+}
+
+// pickCatalogID keeps id when it is in choices. Unknown or empty values use
+// fallback when that ID is in the list, otherwise the first entry. An empty
+// list keeps id, or fallback when id is empty.
+func pickCatalogID(id string, choices []ModelChoice, fallback string) string {
+	if len(choices) == 0 {
+		if id != "" {
+			return id
+		}
+		return fallback
+	}
+	if id != "" && containsModelChoice(choices, id) {
+		return id
+	}
+	if fallback != "" && containsModelChoice(choices, fallback) {
+		return fallback
+	}
+	return choices[0].ID
+}
+
+func providerByID(stage StageOptions, id string) *ProviderOption {
+	if id == "" {
+		return nil
+	}
+	for i := range stage.Providers {
+		if stage.Providers[i].ID == id {
+			return &stage.Providers[i]
+		}
+	}
+	return nil
 }
 
 func resolveVAD(opts ModelOptions, s VADSettings) VADSettings {
@@ -122,36 +154,6 @@ func resolveVAD(opts ModelOptions, s VADSettings) VADSettings {
 		s.SpeechThreshold = 500
 	}
 	return s
-}
-
-func defaultModel(stage StageOptions, providerID string) string {
-	for _, p := range stage.Providers {
-		if p.ID == providerID {
-			if p.DefaultModel != "" {
-				return p.DefaultModel
-			}
-			if len(p.Models) > 0 {
-				return p.Models[0].ID
-			}
-			return ""
-		}
-	}
-	return ""
-}
-
-func defaultVoice(stage StageOptions, providerID string) string {
-	for _, p := range stage.Providers {
-		if p.ID == providerID {
-			if p.DefaultVoice != "" {
-				return p.DefaultVoice
-			}
-			if len(p.Voices) > 0 {
-				return p.Voices[0].ID
-			}
-			return ""
-		}
-	}
-	return ""
 }
 
 // ValidateComplete rejects a document that is missing a required slot or
@@ -184,13 +186,7 @@ func validateFilledStage(stage, providerID, modelID, voiceID string, stageOption
 	if providerID == "" {
 		return fmt.Errorf("%s: provider is required", stage)
 	}
-	var match *ProviderOption
-	for i := range stageOptions.Providers {
-		if stageOptions.Providers[i].ID == providerID {
-			match = &stageOptions.Providers[i]
-			break
-		}
-	}
+	match := providerByID(stageOptions, providerID)
 	if match == nil {
 		return fmt.Errorf("%s: unknown provider %q", stage, providerID)
 	}
