@@ -114,6 +114,36 @@ otel:
 	}
 }
 
+func TestLoad_OTELInstruments(t *testing.T) {
+	dir := t.TempDir()
+	writeYAML(t, dir, "base.yaml", `
+otel:
+  enabled: true
+  instruments:
+    default: true
+    openai:
+      http: false
+`)
+	writeYAML(t, dir, "local.yaml", `
+otel:
+  instruments:
+    openai:
+      http: true
+`)
+	t.Setenv("KODAMA_ENV", "local")
+	cfg, err := config.Load(dir)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	openai, ok := cfg.OTEL.Instruments["openai"].(map[string]any)
+	if !ok {
+		t.Fatalf("instruments.openai = %#v", cfg.OTEL.Instruments["openai"])
+	}
+	if openai["http"] != true {
+		t.Fatalf("instruments.openai.http = %#v, want true", openai["http"])
+	}
+}
+
 func TestLoad_OTELStoreNone(t *testing.T) {
 	dir := t.TempDir()
 	writeYAML(t, dir, "base.yaml", `

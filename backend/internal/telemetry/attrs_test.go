@@ -14,6 +14,7 @@ func TestKeepAttribute(t *testing.T) {
 		"kodama_stt_model":            {key: "kodama.stt.model", want: true},
 		"kodama_gate_input":           {key: "kodama.gate.input", want: true},
 		"kodama_first_token":          {key: "kodama.llm.first_token_unix_nano", want: true},
+		"kodama_openai_request":       {key: "kodama.openai.request", want: true},
 		"contribution":                {key: "contribution.0.name", want: true},
 		"gen_ai_model":                {key: "gen_ai.request.model", want: true},
 		"gen_ai_prompt_dropped":       {key: "gen_ai.prompt", want: false},

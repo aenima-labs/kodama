@@ -25,6 +25,9 @@ var schemaSQL string
 // ErrNotFound is returned when a lookup matches no row.
 var ErrNotFound = errors.New("catalog: not found")
 
+// ErrConflict is returned when a mutation is illegal for the current row state.
+var ErrConflict = errors.New("catalog: conflict")
+
 // Store wraps a Postgres connection pool.
 type Store struct {
 	db *sql.DB

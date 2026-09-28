@@ -54,7 +54,7 @@ func TestRunnerEnvExecIncludesConnectivity(t *testing.T) {
 	if !strings.Contains(joined, "GEARS_PLATFORM_URL=http://localhost:3000") {
 		t.Fatalf("exec runnerEnv missing PublicURL:\n%s", joined)
 	}
-	s.runner = &httpRunner{url: "http://example/run"}
+	s.runner = &httpRunner{url: "http://example"}
 	httpEnv := strings.Join(s.runnerEnv(runRequest{RunID: "r", PackID: "safety", PresenceSlug: "p"}), "\n")
 	if strings.Contains(httpEnv, "GEARS_PLATFORM_URL") || strings.Contains(httpEnv, "KODAMA_API_URL") {
 		t.Fatalf("http runnerEnv leaked connectivity:\n%s", httpEnv)
@@ -66,8 +66,8 @@ func TestHTTPRunnerPostsOverrides(t *testing.T) {
 	var gotAuth string
 	var gotBody map[string]any
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/run" {
-			t.Errorf("path = %s, want /run", r.URL.Path)
+		if r.URL.Path != "/runs" {
+			t.Errorf("path = %s, want /runs", r.URL.Path)
 		}
 		gotAuth = r.Header.Get("Authorization")
 		raw, _ := io.ReadAll(r.Body)
@@ -80,7 +80,7 @@ func TestHTTPRunnerPostsOverrides(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	r := &httpRunner{url: srv.URL + "/run", token: "job-secret"}
+	r := &httpRunner{url: srv.URL, token: "job-secret"}
 	exec, err := r.Start(context.Background(), []string{
 		"GEARS_RUN_ID=abc",
 		"GEARS_PACK=grounding",
@@ -116,9 +116,54 @@ func TestHTTPRunnerEmptyURL(t *testing.T) {
 func TestNewEvalRunnerHTTP(t *testing.T) {
 	t.Parallel()
 	got := newEvalRunner(&config.Config{Platform: config.PlatformConfig{
-		EvalRunner: "http", EvalJobURL: "http://host.docker.internal:8091/run", JobToken: "t",
+		EvalRunner: "http", EvalJobURL: "http://host.docker.internal:8091", JobToken: "t",
 	}})
 	if got.Name() != "http" {
 		t.Fatalf("Name = %q, want http", got.Name())
+	}
+}
+
+func TestHTTPRunnerCancel(t *testing.T) {
+	t.Parallel()
+	var gotPath, gotAuth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotAuth = r.Header.Get("Authorization")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"status":"canceled"}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	r := &httpRunner{url: srv.URL, token: "job-secret"}
+	if err := r.Cancel(context.Background(), "run-9", "local:run-9"); err != nil {
+		t.Fatal(err)
+	}
+	if gotPath != "/runs/run-9/cancel" {
+		t.Fatalf("path = %q", gotPath)
+	}
+	if gotAuth != "Bearer job-secret" {
+		t.Fatalf("Authorization = %q", gotAuth)
+	}
+}
+
+func TestHTTPRunnerCancelMissingRun(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"error":"not found"}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	r := &httpRunner{url: srv.URL, token: "job-secret"}
+	if err := r.Cancel(context.Background(), "run-gone", "local:run-gone"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestExecRunnerCancelBadExecution(t *testing.T) {
+	t.Parallel()
+	r := &execRunner{}
+	if err := r.Cancel(context.Background(), "id", "nope"); err == nil {
+		t.Fatal("want error")
 	}
 }

@@ -24,7 +24,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { api, type EvalRun, type PresenceSettings } from "@/lib/api";
-import { isRunDone } from "@/lib/slug";
+import { isRunComparable } from "@/lib/slug";
 
 export function PresenceEvals({
   presenceId,
@@ -163,7 +163,7 @@ export function PresenceEvals({
                     type="checkbox"
                     checked={selected.includes(run.id)}
                     onChange={() => toggle(run.id)}
-                    disabled={!isRunDone(run.status) && selected.length === 2 && !selected.includes(run.id)}
+                    disabled={!isRunComparable(run.status) || (selected.length === 2 && !selected.includes(run.id))}
                   />
                 </TableCell>
                 <TableCell className="font-mono text-xs">

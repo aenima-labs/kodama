@@ -145,3 +145,22 @@ func TestSinkDropsUnprefixedGateAttrs(t *testing.T) {
 		t.Fatalf("kodama.gate.input = %v", dumps[0].Attributes["kodama.gate.input"])
 	}
 }
+
+func TestSinkKeepsOpenAIRequest(t *testing.T) {
+	t.Parallel()
+	s := NewSink()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(s))
+	t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
+
+	_, span := tp.Tracer("test").Start(context.Background(), "openai.responses")
+	span.SetAttributes(attribute.String("kodama.openai.request", `{"method":"POST","body":{"model":"gpt-4.1"}}`))
+	span.End()
+	dumps := s.Take(span.SpanContext().TraceID().String(), span.SpanContext().SpanID().String())
+	if len(dumps) != 1 {
+		t.Fatalf("dumps = %d", len(dumps))
+	}
+	got := dumps[0].Attributes["kodama.openai.request"]
+	if got != `{"method":"POST","body":{"model":"gpt-4.1"}}` {
+		t.Fatalf("kodama.openai.request = %v", got)
+	}
+}

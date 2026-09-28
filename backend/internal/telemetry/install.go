@@ -32,14 +32,20 @@ type Config struct {
 	Enabled               bool
 	CaptureMessageContent string // eval | all | none
 	Exporter              string // none | otlp
+	Instruments           map[string]any
 }
 
 // Install sets the process TracerProvider and LoggerProvider. Always attaches
 // an in-process turn sink. Adds OTLP HTTP when exporter is otlp or
-// OTEL_EXPORTER_OTLP_ENDPOINT is set.
+// OTEL_EXPORTER_OTLP_ENDPOINT is set. Stores the instruments tree even when
+// tracing is off so Enabled() stays false for every namespace.
 func Install(ctx context.Context, cfg Config) (func(context.Context) error, error) {
+	setInstruments(cfg.Instruments, cfg.Enabled)
 	if !cfg.Enabled {
-		return func(context.Context) error { return nil }, nil
+		return func(context.Context) error {
+			setInstruments(nil, false)
+			return nil
+		}, nil
 	}
 
 	switch cfg.CaptureMessageContent {
@@ -102,6 +108,7 @@ func Install(ctx context.Context, cfg Config) (func(context.Context) error, erro
 			}
 		}
 		setSink(nil)
+		setInstruments(nil, false)
 		return first
 	}, nil
 }

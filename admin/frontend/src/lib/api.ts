@@ -254,6 +254,7 @@ export const api = {
   packs: () => request<PacksResponse>("GET", "/v1/admin/packs"),
   startRun: (presenceId: string, body: { pack_id: string; case_ids: string[]; notes: string; settings_id?: string }) =>
     request<EvalRun>("POST", `/v1/admin/presences/${presenceId}/eval-runs`, body),
+  cancelRun: (runId: string) => request<EvalRun>("POST", `/v1/admin/eval-runs/${runId}/cancel`),
   run: (runId: string) =>
     request<{ run: EvalRun; cases: EvalRunCase[] }>("GET", `/v1/admin/eval-runs/${runId}`),
   runCase: (runId: string, caseId: string) =>
