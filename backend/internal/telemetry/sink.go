@@ -9,7 +9,8 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 )
 
-// SpanDump is one ended span, with prompt/message bodies stripped.
+// SpanDump is one ended span. ADK gen_ai message bodies are stripped.
+// kodama.openai.request stays when instruments.openai.http recorded it.
 //
 // This is not an OTLP Span: kind, status, events, links, flags, resource, and
 // instrumentation scope are dropped. Width is end_unix_nano - start_unix_nano.

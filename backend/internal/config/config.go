@@ -64,12 +64,14 @@ const (
 )
 
 // OTELConfig controls process tracing. Span dumps persist in session_traces
-// when Store is sqlite; identifiers stay on the turn blob, never prompt bodies.
+// when Store is sqlite. ADK gen_ai message bodies stay off the SQL blob.
+// kodama.openai.request is stored only while instruments.openai.http is on.
 type OTELConfig struct {
-	Enabled               bool   `mapstructure:"enabled"`
-	CaptureMessageContent string `mapstructure:"capture_message_content"` // eval | all | none
-	Exporter              string `mapstructure:"exporter"`                // none | otlp
-	Store                 string `mapstructure:"store"`                   // sqlite | none
+	Enabled               bool           `mapstructure:"enabled"`
+	CaptureMessageContent string         `mapstructure:"capture_message_content"` // eval | all | none
+	Exporter              string         `mapstructure:"exporter"`                // none | otlp
+	Store                 string         `mapstructure:"store"`                   // sqlite | none
+	Instruments           map[string]any `mapstructure:"instruments"`
 }
 
 // PlatformConfig configures kodama-platform (cmd/platform): the operator desk
@@ -110,7 +112,7 @@ type PlatformConfig struct {
 	// EvalExecCommand is the shell command for eval_runner=exec; it receives
 	// the GEARS_* / KODAMA_* env vars documented in internal/app/platform/evals.go.
 	EvalExecCommand string `mapstructure:"eval_exec_command"`
-	// EvalJobURL is the POST target for eval_runner=http (gears job-server /run).
+	// EvalJobURL is the gears job-server origin for eval_runner=http.
 	EvalJobURL string `mapstructure:"eval_job_url"`
 	// Cloud Run Job coordinates for eval_runner=cloudrun.
 	EvalJobProject string `mapstructure:"eval_job_project"`

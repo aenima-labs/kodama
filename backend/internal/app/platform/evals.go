@@ -9,10 +9,13 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"sort"
+	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/aenimalabs/kodama/internal/config"
@@ -23,8 +26,8 @@ import (
 // runRequest is what the platform hands a gears job. Connectivity
 // (KODAMA_API_URL, GEARS_PLATFORM_URL, tokens) lives on the job template
 // (Cloud Run or gears docker-compose.job.yml). Per-execution overrides are
-// GEARS_RUN_ID, GEARS_PACK, GEARS_CASE_IDS, GEARS_MEMOROME. exec is the
-// exception: it has no template, so jobEnv includes connectivity too.
+// GEARS_RUN_ID, GEARS_PACK, GEARS_CASE_IDS, GEARS_MEMOROME, and GEARS_SETTINGS_ID.
+// exec is the exception: it has no template, so jobEnv includes connectivity too.
 type runRequest struct {
 	RunID        string
 	PackID       string
@@ -66,6 +69,7 @@ func (s *Server) runnerEnv(req runRequest) []string {
 type evalRunner interface {
 	Name() string
 	Start(ctx context.Context, env []string) (execution string, err error)
+	Cancel(ctx context.Context, runID, execution string) error
 }
 
 func newEvalRunner(cfg *config.Config) evalRunner {
@@ -92,6 +96,9 @@ func (noRunner) Name() string { return "none" }
 func (noRunner) Start(context.Context, []string) (string, error) {
 	return "", errors.New("no eval runner configured (platform.eval_runner)")
 }
+func (noRunner) Cancel(context.Context, string, string) error {
+	return errors.New("no eval runner configured (platform.eval_runner)")
+}
 
 // execRunner shells out on the platform host — local development against a
 // sibling gears checkout. Output goes to the platform log.
@@ -117,13 +124,33 @@ func (r *execRunner) Start(ctx context.Context, env []string) (string, error) {
 	return fmt.Sprintf("pid:%d", cmd.Process.Pid), nil
 }
 
-// httpRunner POSTs per-run overrides to a gears job-server (local Compose).
+func (r *execRunner) Cancel(_ context.Context, _, execution string) error {
+	_, pidStr, ok := strings.Cut(execution, "pid:")
+	if !ok {
+		return fmt.Errorf("exec cancel: bad execution %q", execution)
+	}
+	pid, err := strconv.Atoi(pidStr)
+	if err != nil {
+		return fmt.Errorf("exec cancel: bad execution %q", execution)
+	}
+	proc, err := os.FindProcess(pid)
+	if err != nil {
+		return err
+	}
+	return proc.Signal(syscall.SIGTERM)
+}
+
+// httpRunner POSTs per-run overrides to a gears job-server (dev Compose).
 type httpRunner struct {
 	url, token string
 	client     *http.Client
 }
 
 func (r *httpRunner) Name() string { return "http" }
+
+func (r *httpRunner) origin() string {
+	return strings.TrimRight(r.url, "/")
+}
 
 func (r *httpRunner) Start(ctx context.Context, env []string) (string, error) {
 	if r.url == "" {
@@ -145,7 +172,7 @@ func (r *httpRunner) Start(ctx context.Context, env []string) (string, error) {
 	if client == nil {
 		client = &http.Client{Timeout: 15 * time.Second}
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, r.url, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, r.origin()+"/runs", bytes.NewReader(body))
 	if err != nil {
 		return "", err
 	}
@@ -172,6 +199,37 @@ func (r *httpRunner) Start(ctx context.Context, env []string) (string, error) {
 		return "", errors.New("eval job-server: empty execution")
 	}
 	return out.Execution, nil
+}
+
+func (r *httpRunner) Cancel(ctx context.Context, runID, _ string) error {
+	if r.url == "" {
+		return errors.New("platform.eval_job_url is empty")
+	}
+	client := r.client
+	if client == nil {
+		client = &http.Client{Timeout: 15 * time.Second}
+	}
+	u := r.origin() + "/runs/" + url.PathEscape(runID) + "/cancel"
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, nil)
+	if err != nil {
+		return err
+	}
+	if r.token != "" {
+		req.Header.Set("Authorization", "Bearer "+r.token)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return fmt.Errorf("eval job-server cancel: %w", err)
+	}
+	defer resp.Body.Close()
+	payload, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode == http.StatusNotFound {
+		return nil
+	}
+	if resp.StatusCode/100 != 2 {
+		return fmt.Errorf("eval job-server cancel: status %d: %s", resp.StatusCode, string(payload))
+	}
+	return nil
 }
 
 // cloudRunJobRunner triggers a Cloud Run Job execution with env overrides via
@@ -234,6 +292,10 @@ func (r *cloudRunJobRunner) Start(ctx context.Context, env []string) (string, er
 	return op.Name, nil
 }
 
+func (r *cloudRunJobRunner) Cancel(context.Context, string, string) error {
+	return errors.New("cancel not implemented for cloudrun")
+}
+
 // ---- API ----------------------------------------------------------------------
 
 // registerEvalRoutes wires eval configuration, run log, results, compare, and
@@ -245,7 +307,9 @@ func (r *cloudRunJobRunner) Start(ctx context.Context, env []string) (string, er
 //	GET  /v1/admin/eval-runs/{id}                   — run + cases
 //	GET  /v1/admin/eval-runs/{id}/cases/{case}      — transcript + grades
 //	GET  /v1/admin/eval-runs/compare?a=&b=
+//	POST /v1/admin/eval-runs/{id}/cancel            — operator
 //	POST /v1/eval-runs/{id}/started                 — job token
+//	POST /v1/eval-runs/{id}/cases                   — job token
 //	POST /v1/eval-runs/{id}/results                 — job token
 //	POST /v1/eval-runs/{id}/error                   — job token
 func (s *Server) registerEvalRoutes(mux *http.ServeMux) {
@@ -388,6 +452,39 @@ func (s *Server) registerEvalRoutes(mux *http.ServeMux) {
 		writeJSON(w, http.StatusOK, c)
 	}))
 
+	mux.HandleFunc("POST /v1/admin/eval-runs/{id}/cancel", require(func(w http.ResponseWriter, r *http.Request) {
+		run, err := s.cat.GetEvalRun(r.Context(), r.PathValue("id"))
+		if errors.Is(err, catalog.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "run not found")
+			return
+		}
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if run.Status != catalog.RunQueued && run.Status != catalog.RunRunning {
+			writeError(w, http.StatusConflict, "run is not running")
+			return
+		}
+		if err := s.cat.MarkEvalRunCanceled(r.Context(), run.ID); err != nil {
+			if errors.Is(err, catalog.ErrConflict) {
+				writeError(w, http.StatusConflict, "run is not running")
+				return
+			}
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if err := s.runner.Cancel(r.Context(), run.ID, run.JobExecution); err != nil {
+			slog.Warn("eval run cancel runner", "run", run.ID, "err", err)
+		}
+		run, err = s.cat.GetEvalRun(r.Context(), run.ID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, run)
+	}))
+
 	// ---- Job callbacks --------------------------------------------------------
 
 	mux.HandleFunc("POST /v1/eval-runs/{id}/started", s.requireJobToken(func(w http.ResponseWriter, r *http.Request) {
@@ -405,6 +502,33 @@ func (s *Server) registerEvalRoutes(mux *http.ServeMux) {
 			exec = req.Execution
 		}
 		if err := s.cat.MarkEvalRunStarted(r.Context(), run.ID, exec); err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+
+	mux.HandleFunc("POST /v1/eval-runs/{id}/cases", s.requireJobToken(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Index       int                 `json:"index"`
+			Total       int                 `json:"total"`
+			PackVersion string              `json:"pack_version"`
+			Case        catalog.EvalRunCase `json:"case"`
+		}
+		if err := decodeJSON(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+			return
+		}
+		if req.Case.CaseID == "" {
+			writeError(w, http.StatusBadRequest, "case.case_id is required")
+			return
+		}
+		err := s.cat.AppendEvalRunCase(r.Context(), r.PathValue("id"), req.PackVersion, req.Total, req.Case)
+		if errors.Is(err, catalog.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "run not found")
+			return
+		}
+		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}

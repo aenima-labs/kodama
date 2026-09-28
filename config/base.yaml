@@ -42,7 +42,7 @@ platform:
   job_token: "dev-job-token"
   eval_runner: none                 # none | exec | http | cloudrun
   eval_exec_command: ""             # exec: e.g. "cd ../gears && uv run gears platform-run"
-  eval_job_url: ""                  # http: gears job-server, e.g. http://host.docker.internal:8091/run
+  eval_job_url: ""                  # http: gears job-server origin, e.g. http://host.docker.internal:8091
   eval_job_project: ""
   eval_job_region: europe-west1
   eval_job_name: gears-run
@@ -167,14 +167,23 @@ dev_listener_id: "00000000-0000-0000-0000-00000000d00d"
 #   echo cancellation in this pipeline, so the agent's own TTS echo must not be
 #   mistaken for the user interrupting). 0 (either) disables barge-in detection.
 # Turn traces: in-process sink always; OTLP only when exporter=otlp or
-# OTEL_EXPORTER_OTLP_ENDPOINT is set. SQLite never stores prompt bodies.
+# OTEL_EXPORTER_OTLP_ENDPOINT is set. SQLite still strips ADK gen_ai message
+# bodies. kodama.openai.request is stored only while instruments.openai.http
+# is on (local.yaml turns that leaf on).
 # capture_message_content=eval|all sets OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT
 # so ADK may emit message logs on the OTLP path; the SQL sink still strips them.
+# instruments: a bool turns that node and unmatched children on or off. Nested
+# maps override one child. The most specific bool wins; unmatched names use
+# the nearest ancestor, then default.
 otel:
   enabled: true
   capture_message_content: eval
   exporter: none
   store: sqlite   # sqlite | none — session_traces in the same SQLite file
+  instruments:
+    default: true
+    openai:
+      http: false
 
 vad:
   speech_threshold: 500

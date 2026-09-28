@@ -220,11 +220,12 @@ func TestEvalRunsAndOperators(t *testing.T) {
 		t.Fatalf("upsert should keep id and merge fields: %+v", again)
 	}
 
-	run, err := s.CreateEvalRun(ctx, p.ID, "grounding", []string{"must_not_search_when_chitchat/chitchat-001"}, "smoke", op.Email, "")
+	settingsID := uuid.NewString()
+	run, err := s.CreateEvalRun(ctx, p.ID, "grounding", []string{"must_not_search_when_chitchat/chitchat-001"}, "smoke", op.Email, settingsID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if run.Status != catalog.RunQueued || len(run.CaseIDs) != 1 {
+	if run.Status != catalog.RunQueued || len(run.CaseIDs) != 1 || run.SettingsID != settingsID {
 		t.Fatalf("run %+v", run)
 	}
 	if err := s.MarkEvalRunStarted(ctx, run.ID, "exec-1"); err != nil {
@@ -241,7 +242,7 @@ func TestEvalRunsAndOperators(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Status != catalog.RunFailed || got.NPass != 1 || got.NCases != 2 || got.PackVersion != "0.3.0" || got.FinishedAt == nil {
+	if got.Status != catalog.RunFailed || got.NPass != 1 || got.NCases != 2 || got.PackVersion != "0.3.0" || got.FinishedAt == nil || got.SettingsID != settingsID {
 		t.Fatalf("finished run %+v", got)
 	}
 	list, _ := s.ListEvalRuns(ctx, p.ID, 10)
@@ -262,8 +263,50 @@ func TestEvalRunsAndOperators(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, _ = s.GetEvalRun(ctx, other.ID)
-	if got.Status != catalog.RunError || got.Error != "job failed" {
+	if got.Status != catalog.RunError || got.Error != "job failed" || got.SettingsID != "" {
 		t.Fatalf("error run %+v", got)
+	}
+
+	live, err := s.CreateEvalRun(ctx, p.ID, "grounding", nil, "", op.Email, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MarkEvalRunStarted(ctx, live.ID, "local:"+live.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AppendEvalRunCase(ctx, live.ID, "0.3.0", 2, catalog.EvalRunCase{
+		CaseID: "c1", Passed: true, ElapsedSec: 1.2, Transcript: json.RawMessage(`{"turns":[]}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	progress, err := s.GetEvalRun(ctx, live.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if progress.Status != catalog.RunRunning || progress.NPass != 1 || progress.NCases != 2 || progress.PackVersion != "0.3.0" {
+		t.Fatalf("progress run %+v", progress)
+	}
+	if err := s.MarkEvalRunCanceled(ctx, live.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AppendEvalRunCase(ctx, live.ID, "0.3.0", 2, catalog.EvalRunCase{CaseID: "c2", Passed: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.FinishEvalRun(ctx, live.ID, "0.3.0", []catalog.EvalRunCase{{CaseID: "late", Passed: true}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MarkEvalRunError(ctx, live.ID, "too late"); err != nil {
+		t.Fatal(err)
+	}
+	canceled, err := s.GetEvalRun(ctx, live.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if canceled.Status != catalog.RunCanceled || canceled.NPass != 1 || canceled.Error != "" {
+		t.Fatalf("canceled run %+v", canceled)
+	}
+	if err := s.MarkEvalRunCanceled(ctx, live.ID); !errors.Is(err, catalog.ErrConflict) {
+		t.Fatalf("second cancel: %v", err)
 	}
 }
 

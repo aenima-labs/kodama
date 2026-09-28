@@ -11,5 +11,9 @@ export function donorSlug(displayName: string): string {
 }
 
 export function isRunDone(status: string): boolean {
-  return status === "passed" || status === "failed" || status === "error";
+  return status === "passed" || status === "failed" || status === "error" || status === "canceled";
+}
+
+export function isRunComparable(status: string): boolean {
+  return status === "passed" || status === "failed";
 }

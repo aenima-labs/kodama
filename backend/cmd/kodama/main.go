@@ -64,6 +64,7 @@ func run(ctx context.Context) error {
 		Enabled:               cfg.OTEL.Enabled,
 		CaptureMessageContent: cfg.OTEL.CaptureMessageContent,
 		Exporter:              cfg.OTEL.Exporter,
+		Instruments:           cfg.OTEL.Instruments,
 	})
 	if err != nil {
 		return fmt.Errorf("installing otel: %w", err)

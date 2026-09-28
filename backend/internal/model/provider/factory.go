@@ -28,6 +28,7 @@ import (
 	openaimodel "github.com/aenimalabs/kodama/internal/model/openai"
 	"github.com/aenimalabs/kodama/internal/model/piper"
 	"github.com/aenimalabs/kodama/internal/model/whisper"
+	"github.com/aenimalabs/kodama/internal/telemetry"
 
 	adkmodel "google.golang.org/adk/v2/model"
 	adkgemini "google.golang.org/adk/v2/model/gemini"
@@ -144,10 +145,12 @@ func BuildLLM(cfg *config.Config, overrides LLMSettings) (adkmodel.LLM, error) {
 			modelName = "gpt-5.6-luna"
 		}
 		slog.Info("provider: using OpenAI for LLM", "base_url", baseURL, "model", modelName)
+		oaiHTTP := modelHTTPClient(cfg.Ollama.TimeoutMS)
+		oaiHTTP.Transport = telemetry.HTTPCapture(oaiHTTP.Transport)
 		llm, err = adkopenai.NewModel(context.Background(), modelName, &adkopenai.ClientConfig{
 			APIKey:     cfg.Models.OpenAIAPIKey,
 			BaseURL:    baseURL,
-			HTTPClient: httpClient,
+			HTTPClient: oaiHTTP,
 		})
 
 	case "anthropic":

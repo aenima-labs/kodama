@@ -67,6 +67,21 @@ function unspecifiedCallId(callId: string): boolean {
   return callId === "" || callId === "<not specified>";
 }
 
+function openaiRequestInput(attrs: Record<string, unknown>): Record<string, unknown> | null {
+  const raw = attrs["kodama.openai.request"];
+  if (raw === undefined || raw === null || raw === "") {
+    return null;
+  }
+  if (typeof raw !== "string") {
+    throw new Error("kodama.openai.request is not a string");
+  }
+  const parsed: unknown = JSON.parse(raw);
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw new Error("kodama.openai.request is not a JSON object");
+  }
+  return parsed as Record<string, unknown>;
+}
+
 function attachToolEvents(observations: Observation[], turns: SessionTurn[]): void {
   const turnById = new Map(turns.map((t) => [t.turn_id, t]));
   for (const obs of observations) {
@@ -144,6 +159,7 @@ function spanObservation(
     const first = asNano(firstTokenRaw, "kodama.llm.first_token_unix_nano");
     ttft_ns = nsOffset(first > start ? first - start : BigInt(0), "ttft_ns");
   }
+  const input = openaiRequestInput(attrs);
   return {
     id: span.span_id,
     trace_id: traceId,
@@ -153,7 +169,7 @@ function spanObservation(
     start_offset_ns: nsOffset(start - origin, `${span.name}.start_offset_ns`),
     duration_ns: nsOffset(duration, `${span.name}.duration_ns`),
     attributes: attrs,
-    input: null,
+    input,
     output: null,
     model: strAttr(attrs, "gen_ai.request.model") || strAttr(attrs, "gen_ai.response.model"),
     provider: strAttr(attrs, "gen_ai.provider.name"),

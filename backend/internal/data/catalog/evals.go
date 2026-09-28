@@ -17,7 +17,8 @@ const (
 	RunRunning = "running"
 	RunPassed  = "passed"
 	RunFailed  = "failed"
-	RunError   = "error"
+	RunError    = "error"
+	RunCanceled = "canceled"
 )
 
 // EvalRun is one gears pack execution against a presence.
@@ -93,12 +94,20 @@ func (s *Store) CreateEvalRun(ctx context.Context, presenceID, packID string, ca
 	}
 	err := s.db.QueryRowContext(ctx, `
 		INSERT INTO eval_runs (id, presence_id, settings_id, pack_id, case_ids, notes, status, requested_by)
-		VALUES ($1, $2, NULLIF($3,''), $4, $5, $6, $7, $8) RETURNING created_at`,
+		VALUES ($1, $2, NULLIF($3,'')::uuid, $4, $5, $6, $7, $8) RETURNING created_at`,
 		r.ID, r.PresenceID, r.SettingsID, r.PackID, string(ids), r.Notes, r.Status, r.RequestedBy).Scan(&r.CreatedAt)
 	if err != nil {
 		return EvalRun{}, fmt.Errorf("catalog: create eval run: %w", err)
 	}
 	return r, nil
+}
+
+func runTerminal(status string) bool {
+	switch status {
+	case RunPassed, RunFailed, RunError, RunCanceled:
+		return true
+	}
+	return false
 }
 
 func (s *Store) GetEvalRun(ctx context.Context, id string) (EvalRun, error) {
@@ -131,11 +140,18 @@ func (s *Store) ListEvalRuns(ctx context.Context, presenceID string, limit int) 
 func (s *Store) MarkEvalRunStarted(ctx context.Context, id, jobExecution string) error {
 	res, err := s.db.ExecContext(ctx, `
 		UPDATE eval_runs SET status = $1, job_execution = $2, started_at = COALESCE(started_at, now())
-		WHERE id = $3`, RunRunning, jobExecution, id)
+		WHERE id = $3 AND status IN ($4, $5)`, RunRunning, jobExecution, id, RunQueued, RunRunning)
 	if err != nil {
 		return fmt.Errorf("catalog: mark run started: %w", err)
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
+		got, err := s.GetEvalRun(ctx, id)
+		if err != nil {
+			return err
+		}
+		if runTerminal(got.Status) {
+			return nil
+		}
 		return ErrNotFound
 	}
 	return nil
@@ -144,12 +160,38 @@ func (s *Store) MarkEvalRunStarted(ctx context.Context, id, jobExecution string)
 // MarkEvalRunError finishes a run with an error message.
 func (s *Store) MarkEvalRunError(ctx context.Context, id, msg string) error {
 	res, err := s.db.ExecContext(ctx, `
-		UPDATE eval_runs SET status = $1, error = $2, finished_at = now() WHERE id = $3`, RunError, msg, id)
+		UPDATE eval_runs SET status = $1, error = $2, finished_at = now()
+		WHERE id = $3 AND status IN ($4, $5)`, RunError, msg, id, RunQueued, RunRunning)
 	if err != nil {
 		return fmt.Errorf("catalog: mark run error: %w", err)
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
+		got, err := s.GetEvalRun(ctx, id)
+		if err != nil {
+			return err
+		}
+		if runTerminal(got.Status) {
+			return nil
+		}
 		return ErrNotFound
+	}
+	return nil
+}
+
+// MarkEvalRunCanceled finishes a queued or running run as canceled.
+func (s *Store) MarkEvalRunCanceled(ctx context.Context, id string) error {
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE eval_runs SET status = $1, finished_at = now() WHERE id = $2 AND status IN ($3, $4)`,
+		RunCanceled, id, RunQueued, RunRunning)
+	if err != nil {
+		return fmt.Errorf("catalog: mark run canceled: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		_, err := s.GetEvalRun(ctx, id)
+		if err != nil {
+			return err
+		}
+		return ErrConflict
 	}
 	return nil
 }
@@ -162,6 +204,18 @@ func (s *Store) FinishEvalRun(ctx context.Context, id, packVersion string, cases
 		return err
 	}
 	defer tx.Rollback()
+
+	var status string
+	err = tx.QueryRowContext(ctx, `SELECT status FROM eval_runs WHERE id = $1 FOR UPDATE`, id).Scan(&status)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("catalog: finish run: %w", err)
+	}
+	if runTerminal(status) {
+		return nil
+	}
 
 	if _, err := tx.ExecContext(ctx, `DELETE FROM eval_run_cases WHERE run_id = $1`, id); err != nil {
 		return fmt.Errorf("catalog: clear run cases: %w", err)
@@ -183,7 +237,7 @@ func (s *Store) FinishEvalRun(ctx context.Context, id, packVersion string, cases
 			return fmt.Errorf("catalog: insert run case %s: %w", c.CaseID, err)
 		}
 	}
-	status := RunPassed
+	status = RunPassed
 	if nPass != len(cases) {
 		status = RunFailed
 	}
@@ -196,6 +250,55 @@ func (s *Store) FinishEvalRun(ctx context.Context, id, packVersion string, cases
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrNotFound
+	}
+	return tx.Commit()
+}
+
+// AppendEvalRunCase upserts one graded case while the run is still open.
+func (s *Store) AppendEvalRunCase(ctx context.Context, id, packVersion string, total int, c EvalRunCase) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	var status string
+	err = tx.QueryRowContext(ctx, `SELECT status FROM eval_runs WHERE id = $1 FOR UPDATE`, id).Scan(&status)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("catalog: append run case: %w", err)
+	}
+	if runTerminal(status) {
+		return nil
+	}
+	if c.FailedChecks == nil {
+		c.FailedChecks = []string{}
+	}
+	failed, _ := json.Marshal(c.FailedChecks)
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO eval_run_cases (run_id, case_id, passed, failed_checks, error, elapsed_sec, transcript, grades)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		ON CONFLICT (run_id, case_id) DO UPDATE SET
+			passed = EXCLUDED.passed,
+			failed_checks = EXCLUDED.failed_checks,
+			error = EXCLUDED.error,
+			elapsed_sec = EXCLUDED.elapsed_sec,
+			transcript = EXCLUDED.transcript,
+			grades = EXCLUDED.grades`,
+		id, c.CaseID, c.Passed, string(failed), c.Error, c.ElapsedSec,
+		nullJSON(c.Transcript), nullJSON(c.Grades)); err != nil {
+		return fmt.Errorf("catalog: upsert run case %s: %w", c.CaseID, err)
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE eval_runs SET
+			n_cases = $1,
+			n_pass = (SELECT COUNT(*) FROM eval_run_cases WHERE run_id = $2 AND passed),
+			pack_version = CASE WHEN $3 = '' THEN pack_version ELSE $3 END
+		WHERE id = $2 AND status IN ($4, $5)`,
+		total, id, packVersion, RunQueued, RunRunning); err != nil {
+		return fmt.Errorf("catalog: update run progress: %w", err)
 	}
 	return tx.Commit()
 }

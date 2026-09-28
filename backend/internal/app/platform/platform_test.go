@@ -191,6 +191,28 @@ func TestAdminFlowInviteNFCAndEvals(t *testing.T) {
 	if resp.StatusCode != http.StatusAccepted || run["status"] != catalog.RunError {
 		t.Fatalf("run with no runner: %d %v", resp.StatusCode, run)
 	}
+	resp, _ = do(t, http.MethodPost, srv.URL+"/v1/admin/eval-runs/"+run["id"].(string)+"/cancel", "test-admin", nil)
+	if resp.StatusCode != http.StatusConflict {
+		t.Fatalf("cancel finished run: %d", resp.StatusCode)
+	}
+	queued, err := cat.CreateEvalRun(ctx, id, "grounding", nil, "", "test", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, body := do(t, http.MethodPost, srv.URL+"/v1/eval-runs/"+queued.ID+"/cases", "job-secret",
+		map[string]any{"index": 1, "total": 2, "pack_version": "0.1.0", "case": map[string]any{"case_id": "c1", "passed": true}})
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("progress case: %d %v", resp.StatusCode, body)
+	}
+	resp, page := do(t, http.MethodGet, srv.URL+"/v1/admin/eval-runs/"+queued.ID, "test-admin", nil)
+	gotRun := page["run"].(map[string]any)
+	if resp.StatusCode != http.StatusOK || gotRun["n_pass"].(float64) != 1 || gotRun["n_cases"].(float64) != 2 {
+		t.Fatalf("progress counts %d %v", resp.StatusCode, page)
+	}
+	resp, canceled := do(t, http.MethodPost, srv.URL+"/v1/admin/eval-runs/"+queued.ID+"/cancel", "test-admin", nil)
+	if resp.StatusCode != http.StatusOK || canceled["status"] != catalog.RunCanceled {
+		t.Fatalf("cancel queued: %d %v", resp.StatusCode, canceled)
+	}
 	resp, _ = do(t, http.MethodPost, srv.URL+"/v1/admin/presences/"+id+"/eval-runs", "test-admin",
 		map[string]any{"pack_id": "nope"})
 	if resp.StatusCode != http.StatusBadRequest {
