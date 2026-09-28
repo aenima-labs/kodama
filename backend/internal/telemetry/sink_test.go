@@ -146,7 +146,7 @@ func TestSinkDropsUnprefixedGateAttrs(t *testing.T) {
 	}
 }
 
-func TestSinkKeepsOpenAIRequest(t *testing.T) {
+func TestSinkDropsOpenAIRequestBlob(t *testing.T) {
 	t.Parallel()
 	s := NewSink()
 	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(s))
@@ -159,8 +159,38 @@ func TestSinkKeepsOpenAIRequest(t *testing.T) {
 	if len(dumps) != 1 {
 		t.Fatalf("dumps = %d", len(dumps))
 	}
-	got := dumps[0].Attributes["kodama.openai.request"]
-	if got != `{"method":"POST","body":{"model":"gpt-4.1"}}` {
-		t.Fatalf("kodama.openai.request = %v", got)
+	if _, ok := dumps[0].Attributes["kodama.openai.request"]; ok {
+		t.Fatalf("kodama.openai.request kept: %v", dumps[0].Attributes)
+	}
+}
+
+func TestSinkCopiesSpanIO(t *testing.T) {
+	t.Parallel()
+	s := NewSink()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(s))
+	t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
+
+	ctx, span := tp.Tracer("test").Start(context.Background(), "openai.responses")
+	span.SetAttributes(attribute.String("gen_ai.request.model", "gpt-5.6-luna"))
+	attachSpanIO(ctx, map[string]any{"instructions": "You are Kodama"}, []any{
+		map[string]any{"type": "message"},
+	})
+	span.End()
+	dumps := s.Take(span.SpanContext().TraceID().String(), span.SpanContext().SpanID().String())
+	if len(dumps) != 1 {
+		t.Fatalf("dumps = %d", len(dumps))
+	}
+	if dumps[0].Input["instructions"] != "You are Kodama" {
+		t.Fatalf("input = %#v", dumps[0].Input)
+	}
+	items, ok := dumps[0].Output.([]any)
+	if !ok || len(items) != 1 {
+		t.Fatalf("output = %#v", dumps[0].Output)
+	}
+	if dumps[0].Attributes["gen_ai.request.model"] != "gpt-5.6-luna" {
+		t.Fatalf("model attr = %v", dumps[0].Attributes["gen_ai.request.model"])
+	}
+	if _, ok := dumps[0].Attributes["instructions"]; ok {
+		t.Fatalf("instructions copied onto attributes: %v", dumps[0].Attributes)
 	}
 }

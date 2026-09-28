@@ -42,6 +42,8 @@ export type SpanDump = {
   start_unix_nano: unknown;
   end_unix_nano: unknown;
   attributes: Record<string, unknown>;
+  input?: Record<string, unknown> | null;
+  output?: unknown;
 };
 
 export type TraceRow = {

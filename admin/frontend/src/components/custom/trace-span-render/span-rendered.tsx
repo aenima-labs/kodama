@@ -7,7 +7,7 @@ import type { ChatLine, RenderedView } from "@/lib/trace/rendered";
 
 import { CatalogPromptBody } from "./catalog-prompt-body";
 import { IoMessage } from "./io-message";
-import { ToolCard } from "./tool-card";
+import { ToolCard, ToolDefCard } from "./tool-card";
 
 export function SpanRendered({ view }: { view: RenderedView }) {
   switch (view.kind) {
@@ -92,6 +92,7 @@ function GenerationRendered({
   const promptBadge = view.prompt
     ? [view.prompt.name, view.prompt.version].filter((s) => s !== "").join(" @ ")
     : "";
+  const { system, rest } = splitLeadingSystem(view.visible);
   return (
     <div className="flex flex-col gap-2">
       {view.prompt ? (
@@ -117,7 +118,20 @@ function GenerationRendered({
           </Button>
         </>
       ) : null}
-      {view.visible.map((line, i) => (
+      {system.map((line, i) => (
+        <ChatLineMessage key={`s-${i}`} line={line} />
+      ))}
+      {view.definitions.length > 0 ? (
+        <div className="flex flex-col gap-1">
+          <div className="text-sm font-bold capitalize">tools</div>
+          <div className="flex flex-col gap-2">
+            {view.definitions.map((def, i) => (
+              <ToolDefCard key={`${def.name}:${i}`} def={def} />
+            ))}
+          </div>
+        </div>
+      ) : null}
+      {rest.map((line, i) => (
         <ChatLineMessage key={`v-${i}`} line={line} />
       ))}
       {view.tools.length > 0 ? (
@@ -144,6 +158,18 @@ function GenerationRendered({
 
 function ChatLineMessage({ line }: { line: ChatLine }) {
   return <IoMessage role={line.role} body={line.body} badge={line.badge} isOutput={line.isOutput} />;
+}
+
+function splitLeadingSystem(lines: ChatLine[]): { system: ChatLine[]; rest: ChatLine[] } {
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (line === undefined || line.role !== "system" || line.isOutput) {
+      break;
+    }
+    i += 1;
+  }
+  return { system: lines.slice(0, i), rest: lines.slice(i) };
 }
 
 function AssembleRendered({

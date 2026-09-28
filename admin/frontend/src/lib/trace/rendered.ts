@@ -11,6 +11,12 @@ export type ToolCallView = {
   missing: boolean;
 };
 
+export type ToolDefView = {
+  name: string;
+  description: string;
+  parameters: Record<string, unknown> | null;
+};
+
 export type ChatLine = {
   role: string;
   body: string;
@@ -48,6 +54,7 @@ export type RenderedView =
       prompt: PromptRefView | null;
       history: ChatLine[];
       visible: ChatLine[];
+      definitions: ToolDefView[];
       tools: ToolCallView[];
       texts: GenerationText[];
     }
@@ -127,7 +134,157 @@ export function renderedView(obs: Observation, sessionId: string): RenderedView 
       description: strAttr(obs.attributes, "gen_ai.agent.description"),
     };
   }
+  if (obs.name === "openai.responses") {
+    return responsesView(obs);
+  }
   return { kind: "fallback", input: obs.input, output: obs.output };
+}
+
+function responsesView(obs: Observation): RenderedView {
+  const visible: ChatLine[] = [];
+  if (isRecord(obs.input)) {
+    const instructions = obs.input.instructions;
+    if (typeof instructions === "string" && instructions !== "") {
+      visible.push({ role: "system", body: instructions, badge: "", isOutput: false });
+    }
+    const items = obs.input.input;
+    if (Array.isArray(items)) {
+      for (const item of items) {
+        const line = responsesItemLine(item, false);
+        if (line !== null) {
+          visible.push(line);
+        }
+      }
+    }
+  }
+  for (const item of responsesOutputItems(obs.output)) {
+    const line = responsesItemLine(item, true);
+    if (line !== null) {
+      visible.push(line);
+    }
+  }
+  return {
+    kind: "generation",
+    prompt: null,
+    history: [],
+    visible,
+    definitions: toolDefinitions(obs.input),
+    tools: [],
+    texts: [],
+  };
+}
+
+function responsesOutputItems(output: unknown): unknown[] {
+  if (output === null || output === undefined) {
+    return [];
+  }
+  if (Array.isArray(output)) {
+    return output;
+  }
+  if (isRecord(output) && Array.isArray(output.output)) {
+    return output.output;
+  }
+  throw new Error("openai.responses output is not an item array");
+}
+
+function toolDefinitions(input: unknown): ToolDefView[] {
+  if (!isRecord(input)) {
+    return [];
+  }
+  const tools = input.tools;
+  if (tools === undefined || tools === null) {
+    return [];
+  }
+  if (!Array.isArray(tools)) {
+    throw new Error("openai.responses input.tools is not an array");
+  }
+  return tools.map((tool, i) => {
+    if (!isRecord(tool)) {
+      throw new Error(`input.tools[${i}] is not an object`);
+    }
+    return {
+      name: typeof tool.name === "string" ? tool.name : "",
+      description: typeof tool.description === "string" ? tool.description : "",
+      parameters: isRecord(tool.parameters) ? tool.parameters : null,
+    };
+  });
+}
+
+function responsesItemLine(item: unknown, isOutput: boolean): ChatLine | null {
+  if (!isRecord(item)) {
+    return null;
+  }
+  const type = typeof item.type === "string" ? item.type : "message";
+  if (type === "reasoning") {
+    const body = responsesReasoningText(item);
+    if (body === "") {
+      return null;
+    }
+    return { role: "assistant", body, badge: "reasoning", isOutput };
+  }
+  if (type === "function_call") {
+    const name = typeof item.name === "string" ? item.name : "";
+    const args =
+      typeof item.arguments === "string" ? item.arguments : stringifyUnknown(item.arguments);
+    return { role: "assistant", body: args, badge: name, isOutput };
+  }
+  if (type === "function_call_output") {
+    const body = typeof item.output === "string" ? item.output : stringifyUnknown(item.output);
+    const callId = typeof item.call_id === "string" ? item.call_id : "";
+    return { role: "tool", body, badge: callId, isOutput };
+  }
+  const role = displayRole(
+    typeof item.role === "string" ? item.role : isOutput ? "assistant" : "user",
+  );
+  return { role, body: responsesItemText(item), badge: "", isOutput };
+}
+
+function responsesItemText(item: Record<string, unknown>): string {
+  const content = item.content;
+  if (typeof content === "string") {
+    return content;
+  }
+  if (!Array.isArray(content)) {
+    return "";
+  }
+  const parts: string[] = [];
+  for (const part of content) {
+    if (isRecord(part) && typeof part.text === "string") {
+      parts.push(part.text);
+    }
+  }
+  return parts.join("");
+}
+
+function responsesReasoningText(item: Record<string, unknown>): string {
+  const parts: string[] = [];
+  const content = responsesItemText(item);
+  if (content !== "") {
+    parts.push(content);
+  }
+  const summary = item.summary;
+  if (typeof summary === "string" && summary !== "") {
+    parts.push(summary);
+  } else if (Array.isArray(summary)) {
+    for (const part of summary) {
+      if (typeof part === "string" && part !== "") {
+        parts.push(part);
+      } else if (isRecord(part) && typeof part.text === "string" && part.text !== "") {
+        parts.push(part.text);
+      }
+    }
+  }
+  return parts.join("");
+}
+
+function stringifyUnknown(value: unknown): string {
+  if (value === undefined || value === null) {
+    return "";
+  }
+  if (typeof value === "string") {
+    return value;
+  }
+  return JSON.stringify(value);
 }
 
 function displayRole(role: string): string {
@@ -255,6 +412,7 @@ function generationView(obs: Observation): RenderedView {
     prompt: promptRef(obs),
     history,
     visible,
+    definitions: [],
     tools: collapseToolCalls(obs.events),
     texts,
   };

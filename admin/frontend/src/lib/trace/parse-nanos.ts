@@ -69,7 +69,29 @@ function parseSpan(value: unknown, label: string): SpanDump {
     start_unix_nano: row.start_unix_nano,
     end_unix_nano: row.end_unix_nano,
     attributes,
+    input: optionalRecord(row.input, `${label}.input`),
+    output: optionalOutput(row.output, `${label}.output`),
   };
+}
+
+function optionalRecord(value: unknown, label: string): Record<string, unknown> | null {
+  if (value === undefined || value === null) {
+    return null;
+  }
+  return asRecord(value, label);
+}
+
+function optionalOutput(value: unknown, label: string): unknown {
+  if (value === undefined || value === null) {
+    return null;
+  }
+  if (Array.isArray(value)) {
+    return value;
+  }
+  if (typeof value === "object") {
+    return value;
+  }
+  throw new Error(`${label} is not an array or object`);
 }
 
 function parseTraceRow(value: unknown, label: string): TraceRow {

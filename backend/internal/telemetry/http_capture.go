@@ -34,14 +34,19 @@ func (t *httpCapture) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req.Method != http.MethodPost || !generationPath(req.URL.Path) || !Enabled(openaiHTTPNamespace) {
 		return t.next.RoundTrip(req)
 	}
-	doc, capErr := captureDocument(req)
+	reqBody, capErr := peekRequestBody(req)
 	if capErr != nil {
 		slog.Error("openai http capture", "err", capErr)
 	}
+	isResponses := responsesPath(req.URL.Path)
 	var resp *http.Response
 	err := Run(req.Context(), "openai.responses", func(ctx context.Context) error {
-		if doc != "" {
-			Set(ctx, attribute.String("kodama.openai.request", doc))
+		var reqObj map[string]any
+		if isResponses {
+			reqObj = decodeObject("openai http capture request", reqBody)
+			if attrs := responsesRequestAttrs(reqObj); len(attrs) > 0 {
+				Set(ctx, attrs...)
+			}
 		}
 		child := req.Clone(ctx)
 		var tripErr error
@@ -49,6 +54,19 @@ func (t *httpCapture) RoundTrip(req *http.Request) (*http.Response, error) {
 		if resp != nil {
 			Set(ctx, attribute.Int("kodama.openai.status", resp.StatusCode))
 		}
+		var respObj map[string]any
+		if isResponses && resp != nil && !eventStream(resp) {
+			raw, peekErr := peekResponseBody(resp)
+			if peekErr != nil {
+				slog.Error("openai http capture", "err", peekErr)
+			} else {
+				respObj = decodeObject("openai http capture response", raw)
+				if attrs := responsesResponseAttrs(respObj); len(attrs) > 0 {
+					Set(ctx, attrs...)
+				}
+			}
+		}
+		attachSpanIO(ctx, responsesRequestInput(reqObj), responsesResponseOutput(respObj))
 		return tripErr
 	}, WithNamespace(openaiHTTPNamespace))
 	return resp, err
@@ -59,12 +77,14 @@ func generationPath(path string) bool {
 	return strings.HasSuffix(path, "/responses") || strings.HasSuffix(path, "/chat/completions")
 }
 
-func captureDocument(req *http.Request) (string, error) {
-	body, err := peekRequestBody(req)
-	if err != nil {
-		return "", err
-	}
-	return requestDocument(req, body)
+func responsesPath(path string) bool {
+	path = strings.TrimSuffix(path, "/")
+	return strings.HasSuffix(path, "/responses")
+}
+
+func eventStream(resp *http.Response) bool {
+	ct := strings.ToLower(resp.Header.Get("Content-Type"))
+	return strings.Contains(ct, "text/event-stream")
 }
 
 func peekRequestBody(req *http.Request) ([]byte, error) {
@@ -94,46 +114,34 @@ func peekRequestBody(req *http.Request) ([]byte, error) {
 	return raw, nil
 }
 
-func requestDocument(req *http.Request, body []byte) (string, error) {
-	doc := map[string]any{
-		"method":  req.Method,
-		"url":     req.URL.String(),
-		"headers": redactedHeaders(req.Header),
+func peekResponseBody(resp *http.Response) ([]byte, error) {
+	if resp.Body == nil || resp.Body == http.NoBody {
+		return nil, nil
 	}
-	if len(body) > 0 {
-		var parsed any
-		if json.Unmarshal(body, &parsed) == nil {
-			doc["body"] = parsed
-		} else {
-			doc["body"] = string(body)
-		}
-	}
-	raw, err := json.Marshal(doc)
+	raw, err := io.ReadAll(resp.Body)
+	closeErr := resp.Body.Close()
+	resp.Body = io.NopCloser(bytes.NewReader(raw))
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	return string(raw), nil
+	if closeErr != nil {
+		return raw, closeErr
+	}
+	return raw, nil
 }
 
-func redactedHeaders(h http.Header) map[string][]string {
-	out := make(map[string][]string, len(h))
-	for k, vs := range h {
-		if redactHeaderName(k) {
-			out[k] = []string{"redacted"}
-			continue
-		}
-		cp := make([]string, len(vs))
-		copy(cp, vs)
-		out[k] = cp
+func decodeObject(logKey string, raw []byte) map[string]any {
+	if len(raw) == 0 {
+		return nil
 	}
-	return out
-}
-
-func redactHeaderName(k string) bool {
-	switch strings.ToLower(k) {
-	case "authorization", "api-key":
-		return true
-	default:
-		return false
+	var parsed any
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		slog.Error(logKey, "err", err)
+		return nil
 	}
+	obj, ok := parsed.(map[string]any)
+	if !ok {
+		return nil
+	}
+	return obj
 }
