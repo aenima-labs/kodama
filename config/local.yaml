@@ -38,7 +38,7 @@ http:
 ollama:
   timeout_ms: 120000
 
-# Full outbound OpenAI request document on openai.responses child spans.
+# Scalar OpenAI Responses probes plus conversation input/output on child spans.
 otel:
   instruments:
     openai:

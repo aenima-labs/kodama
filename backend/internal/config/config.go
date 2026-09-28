@@ -65,7 +65,8 @@ const (
 
 // OTELConfig controls process tracing. Span dumps persist in session_traces
 // when Store is sqlite. ADK gen_ai message bodies stay off the SQL blob.
-// kodama.openai.request is stored only while instruments.openai.http is on.
+// OpenAI HTTP capture stores scalar probes on the span and conversation
+// bodies on SpanDump.Input/Output while instruments.openai.http is on.
 type OTELConfig struct {
 	Enabled               bool           `mapstructure:"enabled"`
 	CaptureMessageContent string         `mapstructure:"capture_message_content"` // eval | all | none

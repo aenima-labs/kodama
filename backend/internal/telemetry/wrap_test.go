@@ -28,15 +28,26 @@ func swapInstruments(t *testing.T, tree map[string]any, on bool) {
 
 func withSpanRecorder(t *testing.T) *tracetest.SpanRecorder {
 	t.Helper()
+	rec, _ := withSinkRecorder(t)
+	return rec
+}
+
+func withSinkRecorder(t *testing.T) (*tracetest.SpanRecorder, *Sink) {
+	t.Helper()
 	rec := tracetest.NewSpanRecorder()
-	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(rec))
+	sink := NewSink()
+	tp := sdktrace.NewTracerProvider(
+		sdktrace.WithSpanProcessor(rec),
+		sdktrace.WithSpanProcessor(sink),
+	)
 	prev := otel.GetTracerProvider()
 	otel.SetTracerProvider(tp)
 	t.Cleanup(func() {
 		_ = tp.Shutdown(context.Background())
 		otel.SetTracerProvider(prev)
+		clearSpanIO()
 	})
-	return rec
+	return rec, sink
 }
 
 func TestRun_BeforeSetAfter(t *testing.T) {

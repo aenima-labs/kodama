@@ -7,10 +7,12 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // SpanDump is one ended span. ADK gen_ai message bodies are stripped.
-// kodama.openai.request stays when instruments.openai.http recorded it.
+// openai.http records scalar probes as attributes and the conversation on
+// Input/Output (not as nested attribute JSON).
 //
 // This is not an OTLP Span: kind, status, events, links, flags, resource, and
 // instrumentation scope are dropped. Width is end_unix_nano - start_unix_nano.
@@ -24,6 +26,8 @@ type SpanDump struct {
 	StartUnixNano uint64         `json:"start_unix_nano"`
 	EndUnixNano   uint64         `json:"end_unix_nano"`
 	Attributes    map[string]any `json:"attributes,omitempty"`
+	Input         map[string]any `json:"input,omitempty"`
+	Output        any            `json:"output,omitempty"`
 }
 
 // Sink buffers ended spans by trace id for session_traces.
@@ -145,7 +149,49 @@ func spanToDump(span sdktrace.ReadOnlySpan) SpanDump {
 	if len(attrs) > 0 {
 		dump.Attributes = attrs
 	}
+	dump.Input, dump.Output = takeSpanIO(dump.SpanID)
 	return dump
+}
+
+type spanIO struct {
+	Input  map[string]any
+	Output any
+}
+
+var (
+	spanIOMu   sync.Mutex
+	spanIOByID = map[string]spanIO{}
+)
+
+func attachSpanIO(ctx context.Context, input map[string]any, output any) {
+	if len(input) == 0 && output == nil {
+		return
+	}
+	sc := trace.SpanFromContext(ctx).SpanContext()
+	if !sc.IsValid() {
+		return
+	}
+	id := sc.SpanID().String()
+	spanIOMu.Lock()
+	spanIOByID[id] = spanIO{Input: input, Output: output}
+	spanIOMu.Unlock()
+}
+
+func takeSpanIO(spanID string) (map[string]any, any) {
+	spanIOMu.Lock()
+	defer spanIOMu.Unlock()
+	io, ok := spanIOByID[spanID]
+	if !ok {
+		return nil, nil
+	}
+	delete(spanIOByID, spanID)
+	return io.Input, io.Output
+}
+
+func clearSpanIO() {
+	spanIOMu.Lock()
+	spanIOByID = map[string]spanIO{}
+	spanIOMu.Unlock()
 }
 
 func unixNano(t time.Time) uint64 {

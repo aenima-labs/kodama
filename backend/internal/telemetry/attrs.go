@@ -15,6 +15,9 @@ func keepAttribute(key string) bool {
 		return true
 	}
 	if strings.HasPrefix(key, "kodama.") {
+		if key == "kodama.openai.request" || key == "kodama.openai.response" {
+			return false
+		}
 		return true
 	}
 	if strings.HasPrefix(key, "contribution.") {
