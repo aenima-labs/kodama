@@ -19,7 +19,9 @@ jobs:
   # On PRs we only run the suites touched by the diff. On any non-PR trigger
   # (workflow_call from Deploy, workflow_dispatch, etc.) every job's `if:`
   # guard below falls back to running regardless, so a deploy always gets
-  # full validation.
+  # full validation — except admin. The operator desk is not deployed on
+  # push, so its lint runs only on pull requests that touch admin/frontend
+  # and a failure there cannot block the API or donor deploys.
   changes:
     name: Detect changes
     runs-on: ubuntu-latest
@@ -200,7 +202,7 @@ jobs:
   admin:
     name: Admin frontend
     needs: changes
-    if: needs.changes.outputs.admin == 'true' || github.event_name != 'pull_request'
+    if: github.event_name == 'pull_request' && needs.changes.outputs.admin == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
