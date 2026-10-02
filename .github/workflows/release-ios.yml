@@ -151,10 +151,16 @@ jobs:
       - name: Build and upload to TestFlight
         working-directory: apps/${{ matrix.app }}/ios
         env:
-          MATCH_FORCE: ${{ github.event.inputs.force_match == 'true' && '1' || '' }}
           # Win over Info.plist detection in permission_handler_apple. A stale
           # DerivedData would ignore these; that cache is intentionally absent.
           PERMISSION_LOCATION: "0"
           PERMISSION_LOCATION_WHENINUSE: "0"
           PERMISSION_LOCATION_ALWAYS: "0"
-        run: fastlane beta
+          # Only export MATCH_FORCE when regenerating profiles. An empty
+          # value is a string, and match rejects it for the boolean `force`.
+          FORCE_MATCH: ${{ github.event.inputs.force_match }}
+        run: |
+          if [ "$FORCE_MATCH" = "true" ]; then
+            export MATCH_FORCE=1
+          fi
+          fastlane beta
