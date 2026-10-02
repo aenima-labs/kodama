@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 
+import { TraceDesk } from "@/components/custom/trace-desk";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -16,16 +17,10 @@ import {
 import { api, type EvalRun, type EvalRunCase } from "@/lib/api";
 import { isRunDone } from "@/lib/slug";
 
-export function EvalRunView({
-  presenceId,
-  runId,
-}: {
-  presenceId: string;
-  runId: string;
-}) {
+export function EvalRunView({ runId }: { runId: string }) {
   const [run, setRun] = useState<EvalRun | null>(null);
   const [cases, setCases] = useState<EvalRunCase[]>([]);
-  const [openCase, setOpenCase] = useState<EvalRunCase | null>(null);
+  const [openCaseId, setOpenCaseId] = useState<string | null>(null);
   const [error, setError] = useState<Error | null>(null);
   const [canceling, setCanceling] = useState(false);
 
@@ -60,11 +55,6 @@ export function EvalRunView({
     throw error;
   }
 
-  async function open(caseId: string) {
-    const c = await api.runCase(runId, caseId);
-    setOpenCase(c);
-  }
-
   async function cancel() {
     setCanceling(true);
     try {
@@ -80,11 +70,13 @@ export function EvalRunView({
     return <p className="text-muted-foreground text-sm">Loading run…</p>;
   }
 
+  const openCase = cases.find((c) => c.case_id === openCaseId) ?? null;
+
   return (
     <div className="space-y-4">
       <div>
         <Button asChild variant="ghost" size="sm">
-          <Link href={`/presences/${presenceId}`}>Back</Link>
+          <Link href={`/evaluations?presence=${encodeURIComponent(run.presence_id)}`}>Back</Link>
         </Button>
         <h1 className="font-mono text-lg">{run.id}</h1>
         <p className="text-muted-foreground text-sm">
@@ -114,45 +106,34 @@ export function EvalRunView({
           <TableRow>
             <TableHead>Case</TableHead>
             <TableHead>Result</TableHead>
-            <TableHead>Trace</TableHead>
             <TableHead>Failed checks</TableHead>
-            <TableHead>s</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {cases.map((c) => (
-            <TableRow key={c.case_id} className="cursor-pointer" onClick={() => open(c.case_id)}>
+            <TableRow
+              key={c.case_id}
+              className="cursor-pointer"
+              data-state={openCaseId === c.case_id ? "selected" : undefined}
+              onClick={() => setOpenCaseId(c.case_id)}
+            >
               <TableCell className="font-mono text-xs">{c.case_id}</TableCell>
               <TableCell>
                 <Badge variant={c.passed ? "secondary" : "destructive"}>
                   {c.passed ? "pass" : "fail"}
                 </Badge>
               </TableCell>
-              <TableCell>
-                {c.session_id ? (
-                  <Link
-                    href={`/traces/${c.session_id}`}
-                    className="font-mono text-xs underline"
-                    onClick={(event) => event.stopPropagation()}
-                  >
-                    Trace
-                  </Link>
-                ) : null}
-              </TableCell>
               <TableCell className="font-mono text-xs">{c.failed_checks.join(", ")}</TableCell>
-              <TableCell className="font-mono text-xs">{c.elapsed_sec.toFixed(1)}</TableCell>
             </TableRow>
           ))}
         </TableBody>
       </Table>
       {openCase ? (
-        <pre className="bg-muted max-h-[32rem] overflow-auto rounded-lg p-4 text-xs">
-          {JSON.stringify(
-            { transcript: openCase.transcript, grades: openCase.grades, error: openCase.error },
-            null,
-            2,
-          )}
-        </pre>
+        openCase.session_id ? (
+          <TraceDesk key={openCase.session_id} sessionId={openCase.session_id} />
+        ) : (
+          <p className="text-muted-foreground text-sm">No session for this case yet.</p>
+        )
       ) : null}
     </div>
   );

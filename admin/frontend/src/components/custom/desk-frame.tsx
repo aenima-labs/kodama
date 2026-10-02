@@ -1,6 +1,6 @@
 "use client";
 
-import type { CSSProperties, ReactNode } from "react";
+import { Suspense, type CSSProperties, type ReactNode } from "react";
 
 import { AppSidebar } from "@/components/custom/app-sidebar";
 import { SiteHeader } from "@/components/custom/site-header";
@@ -28,7 +28,9 @@ export function DeskFrame({
       >
         <AppSidebar operator={operator} variant="inset" />
         <SidebarInset className="min-h-0 overflow-hidden">
-          <SiteHeader />
+          <Suspense fallback={<div className="h-(--header-height) shrink-0 border-b" />}>
+            <SiteHeader />
+          </Suspense>
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4">{children}</div>
         </SidebarInset>
       </SidebarProvider>

@@ -48,7 +48,7 @@ func (w *instrumentedLLM) GenerateContent(ctx context.Context, req *adkmodel.LLM
 				span.SetAttributes(attribute.String("kodama.prompt.name", ref.Name))
 			}
 			if ref.Version != "" {
-				span.SetAttributes(attribute.String("kodama.prompt.sha256", ref.Version))
+				span.SetAttributes(attribute.String("kodama.prompt.version", ref.Version))
 			}
 		}
 		if rec := TurnRecorderFrom(ctx); rec != nil {

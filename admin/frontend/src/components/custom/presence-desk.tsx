@@ -4,9 +4,8 @@ import { useEffect, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { api, type EvalRun, type Invite, type Presence, type PresenceDetail } from "@/lib/api";
+import { api, type Invite, type Presence, type PresenceDetail } from "@/lib/api";
 import { PresenceAccess } from "@/components/custom/presence-access";
-import { PresenceEvals } from "@/components/custom/presence-evals";
 import { PresenceOverview } from "@/components/custom/presence-overview";
 import { PresenceSettingsPanel } from "@/components/custom/presence-settings";
 
@@ -39,12 +38,6 @@ export function PresenceDesk({ presenceId }: { presenceId: string }) {
     );
   }
 
-  function onStarted(run: EvalRun) {
-    setDetail((curr) =>
-      curr === null ? curr : { ...curr, eval_runs: [run, ...curr.eval_runs] },
-    );
-  }
-
   return (
     <div className="space-y-4">
       <div>
@@ -55,7 +48,6 @@ export function PresenceDesk({ presenceId }: { presenceId: string }) {
         <TabsList>
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="access">Access</TabsTrigger>
-          <TabsTrigger value="evals">Evals</TabsTrigger>
           <TabsTrigger value="settings">Settings</TabsTrigger>
         </TabsList>
         <TabsContent value="overview">
@@ -70,13 +62,6 @@ export function PresenceDesk({ presenceId }: { presenceId: string }) {
             presenceId={presenceId}
             invites={detail.invites}
             onMinted={onMinted}
-          />
-        </TabsContent>
-        <TabsContent value="evals">
-          <PresenceEvals
-            presenceId={presenceId}
-            runs={detail.eval_runs}
-            onStarted={onStarted}
           />
         </TabsContent>
         <TabsContent value="settings">

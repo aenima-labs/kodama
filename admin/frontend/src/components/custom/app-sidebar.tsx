@@ -4,10 +4,10 @@ import type { ComponentProps } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  AudioLinesIcon,
   FileTextIcon,
   GalleryVerticalEndIcon,
   LayoutGridIcon,
+  ListChecksIcon,
   PlusIcon,
   SlidersHorizontalIcon,
 } from "lucide-react";
@@ -37,10 +37,10 @@ const nav = [
       (pathname.startsWith("/presences") && pathname !== "/presences/new"),
   },
   {
-    title: "Traces",
-    href: "/traces",
-    icon: AudioLinesIcon,
-    isActive: (pathname: string) => pathname.startsWith("/traces"),
+    title: "Evaluations",
+    href: "/evaluations",
+    icon: ListChecksIcon,
+    isActive: (pathname: string) => pathname.startsWith("/evaluations"),
   },
   {
     title: "Prompts",

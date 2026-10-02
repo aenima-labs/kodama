@@ -4,7 +4,7 @@ import { ChevronRight } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import type { FlatNode } from "@/lib/trace/flatten-tree";
-import { formatDuration, formatTokens } from "@/lib/trace/format";
+import { exclusiveDurationNs, formatLatency, formatTokens } from "@/lib/trace/format";
 import type { SpanNode } from "@/lib/trace/types";
 import { cn } from "@/lib/utils";
 
@@ -98,7 +98,7 @@ export function TraceTree({
                     : null}
                 </span>
                 <span className="shrink-0 font-mono text-[10px] tabular-nums">
-                  {formatDuration(node.duration_ns)}
+                  {formatLatency(node.duration_ns, exclusiveDurationNs(node))}
                 </span>
               </div>
 

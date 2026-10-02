@@ -299,7 +299,7 @@ function promptRef(obs: Observation): PromptRefView | null {
   const fromPayload = promptFromPayload(obs.input);
   const name = strAttr(obs.attributes, "kodama.prompt.name") || fromPayload.name;
   const version =
-    fromPayload.version || strAttr(obs.attributes, "kodama.prompt.sha256");
+    fromPayload.version || strAttr(obs.attributes, "kodama.prompt.version");
   if (name === "" && version === "") {
     return null;
   }

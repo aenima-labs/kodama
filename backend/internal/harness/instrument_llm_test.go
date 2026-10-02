@@ -96,7 +96,7 @@ func TestInstrumentLLM_RequestPayloadHasNoPromptBodies(t *testing.T) {
 	if dumps[0].Attributes["kodama.prompt.name"] != "friend" {
 		t.Fatalf("prompt name = %v", dumps[0].Attributes["kodama.prompt.name"])
 	}
-	if dumps[0].Attributes["kodama.prompt.sha256"] != version {
-		t.Fatalf("prompt sha256 = %v", dumps[0].Attributes["kodama.prompt.sha256"])
+	if dumps[0].Attributes["kodama.prompt.version"] != version {
+		t.Fatalf("prompt version = %v", dumps[0].Attributes["kodama.prompt.version"])
 	}
 }
