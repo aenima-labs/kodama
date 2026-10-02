@@ -25,10 +25,15 @@ platform :ios do
       in_house: false
     )
 
+    # MATCH_FORCE=1 regenerates the profile. Delete the env var before
+    # match: fastlane maps MATCH_FORCE onto the boolean `force` option,
+    # and an empty string fails that type check.
+    force_match = ENV.delete("MATCH_FORCE") == "1"
     match(
       type: "appstore",
       api_key: api_key,
-      readonly: is_ci,
+      readonly: is_ci && !force_match,
+      force: force_match,
       # setup_ci creates a keychain named "fastlane_tmp_keychain" with an
       # empty password — target it explicitly on CI so match/codesign don't
       # fall back to the passwordless, ACL-less login.keychain.

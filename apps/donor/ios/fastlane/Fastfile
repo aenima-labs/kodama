@@ -33,8 +33,10 @@ platform :ios do
 
     # MATCH_FORCE=1 (workflow_dispatch force_match) regenerates the profile
     # after a capability change. Everyday CI stays read-only so it cannot
-    # rotate certs.
-    force_match = ENV["MATCH_FORCE"] == "1"
+    # rotate certs. Delete the env var before match: fastlane maps
+    # MATCH_FORCE onto the boolean `force` option, and an empty string
+    # fails that type check.
+    force_match = ENV.delete("MATCH_FORCE") == "1"
     match(
       type: "appstore",
       api_key: api_key,
