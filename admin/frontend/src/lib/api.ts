@@ -68,8 +68,18 @@ export type EvalRunCase = {
   failed_checks: string[];
   error: string;
   elapsed_sec: number;
+  session_id?: string;
   transcript?: unknown;
   grades?: unknown;
+};
+
+export type EvalCaseLink = {
+  run_id: string;
+  presence_id: string;
+  pack_id: string;
+  case_id: string;
+  passed: boolean;
+  session_id: string;
 };
 
 export type PresenceDetail = {
@@ -259,6 +269,16 @@ export const api = {
     request<{ run: EvalRun; cases: EvalRunCase[] }>("GET", `/v1/admin/eval-runs/${runId}`),
   runCase: (runId: string, caseId: string) =>
     request<EvalRunCase>("GET", `/v1/admin/eval-runs/${runId}/cases/${encodeURIComponent(caseId)}`),
+  evalCases: async (sessionId: string) => {
+    const doc = await request<{ cases: EvalCaseLink[] }>(
+      "GET",
+      `/v1/admin/eval-cases${queryString({ session_id: sessionId })}`,
+    );
+    if (!doc || !Array.isArray(doc.cases)) {
+      throw new Error("GET /v1/admin/eval-cases: cases is missing");
+    }
+    return doc.cases;
+  },
   compare: (a: string, b: string) =>
     request<RunComparison>(
       "GET",

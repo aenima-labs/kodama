@@ -3,19 +3,20 @@
 import { useEffect, useState } from "react";
 
 import { TraceView } from "@/components/custom/trace-view";
-import { api, type SessionDocument } from "@/lib/api";
+import { api, type EvalCaseLink, type SessionDocument } from "@/lib/api";
 import { toObservations } from "@/lib/trace/to-observations";
 import type { Forest, SessionTracesDocument } from "@/lib/trace/types";
 
 export function TraceDesk({ sessionId }: { sessionId: string }) {
   const [session, setSession] = useState<SessionDocument | null>(null);
   const [traces, setTraces] = useState<SessionTracesDocument | null>(null);
+  const [evalCases, setEvalCases] = useState<EvalCaseLink[] | null>(null);
   const [error, setError] = useState<Error | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([api.session(sessionId), api.sessionTraces(sessionId)])
-      .then(([nextSession, nextTraces]) => {
+    Promise.all([api.session(sessionId), api.sessionTraces(sessionId), api.evalCases(sessionId)])
+      .then(([nextSession, nextTraces, nextCases]) => {
         if (cancelled) {
           return;
         }
@@ -24,6 +25,7 @@ export function TraceDesk({ sessionId }: { sessionId: string }) {
         }
         setSession(nextSession);
         setTraces(nextTraces);
+        setEvalCases(nextCases);
       })
       .catch((err: unknown) => {
         if (!cancelled) {
@@ -38,7 +40,7 @@ export function TraceDesk({ sessionId }: { sessionId: string }) {
   if (error) {
     throw error;
   }
-  if (session === null || traces === null) {
+  if (session === null || traces === null || evalCases === null) {
     return <p className="text-muted-foreground text-sm">Loading session…</p>;
   }
 
@@ -47,6 +49,7 @@ export function TraceDesk({ sessionId }: { sessionId: string }) {
     <TraceView
       sessionId={session.session_id}
       presenceSlug={session.presence_slug}
+      evalCases={evalCases}
       forest={forest}
     />
   );

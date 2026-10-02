@@ -96,8 +96,13 @@ CREATE TABLE IF NOT EXISTS eval_run_cases (
     elapsed_sec   DOUBLE PRECISION NOT NULL DEFAULT 0,
     transcript    JSONB,
     grades        JSONB,
+    session_id    TEXT    NOT NULL DEFAULT '',
     PRIMARY KEY (run_id, case_id)
 );
+ALTER TABLE eval_run_cases ADD COLUMN IF NOT EXISTS session_id TEXT NOT NULL DEFAULT '';
+CREATE INDEX IF NOT EXISTS idx_eval_run_cases_session
+    ON eval_run_cases (session_id)
+    WHERE session_id <> '';
 
 -- Versioned system templates. Factory v1 is seeded from
 -- internal/prompts/*.md on catalog.Open. Bodies are authored here;
