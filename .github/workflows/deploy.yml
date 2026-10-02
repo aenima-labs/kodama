@@ -101,6 +101,10 @@ jobs:
   build-and-push:
     name: Build & push image
     needs: terraform
+    # Platform and admin builds are skipped on push. Without always(),
+    # GitHub then skips every job downstream of terraform even though
+    # terraform itself succeeded.
+    if: always() && needs.terraform.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -249,7 +253,12 @@ jobs:
       id-token: write
 
     # Deploy to dev on every push to main; skip on manual prod deploys.
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'dev')
+    # always() so a skipped platform/admin build does not skip this job
+    # after a successful image push.
+    if: >-
+      always() &&
+      needs.build-and-push.result == 'success' &&
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'dev'))
 
     steps:
       - uses: google-github-actions/auth@v2
@@ -423,7 +432,12 @@ jobs:
     needs: terraform
     runs-on: ubuntu-latest
     timeout-minutes: 25
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'dev')
+    # always() so a skipped platform/admin build does not skip the web
+    # upload after terraform has succeeded.
+    if: >-
+      always() &&
+      needs.terraform.result == 'success' &&
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'dev'))
 
     permissions:
       contents: read
