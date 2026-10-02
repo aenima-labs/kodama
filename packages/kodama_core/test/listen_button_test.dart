@@ -37,6 +37,47 @@ void main() {
     expect(await store.load(), ListenMode.toggle);
   });
 
+  test('settings.apply maps listen_mode and ignores unknown settings', () {
+    expect(
+      listenModeFromSettingsApply(setting: 'listen_mode', value: 'auto'),
+      ListenMode.auto,
+    );
+    expect(
+      listenModeFromSettingsApply(setting: 'listen_mode', value: 'hold'),
+      ListenMode.hold,
+    );
+    expect(
+      listenModeFromSettingsApply(setting: 'listen_mode', value: 'tap'),
+      ListenMode.toggle,
+    );
+    expect(
+      listenModeFromSettingsApply(setting: 'listen_mode', value: 'whisper'),
+      isNull,
+    );
+    expect(
+      listenModeFromSettingsApply(setting: 'temperature', value: 'hold'),
+      isNull,
+    );
+  });
+
+  test('listen.mode packet names the device mode', () {
+    expect(listenModeWireMessage(ListenMode.auto), {
+      'type': 'listen.mode',
+      'mode': 'auto',
+      'device': 'auto',
+    });
+    expect(listenModeWireMessage(ListenMode.hold), {
+      'type': 'listen.mode',
+      'mode': 'manual',
+      'device': 'hold',
+    });
+    expect(listenModeWireMessage(ListenMode.toggle), {
+      'type': 'listen.mode',
+      'mode': 'manual',
+      'device': 'tap',
+    });
+  });
+
   test('listen / ptt message shapes', () {
     expect(
       {'type': 'listen.mode', 'mode': 'manual'},

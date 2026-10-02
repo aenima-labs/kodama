@@ -257,10 +257,10 @@ class _PresenceChooserScreenState extends ConsumerState<PresenceChooserScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final mark = KodamaColors.mark;
+    final mark = PaperPalette.of(context).text;
 
     return Scaffold(
-      backgroundColor: KodamaColors.background,
+      backgroundColor: Colors.transparent,
       resizeToAvoidBottomInset: false,
       body: SafeArea(
         child: Column(
@@ -392,7 +392,7 @@ class _PresenceChooserScreenState extends ConsumerState<PresenceChooserScreen> {
   }
 
   Widget _peoplePane() {
-    final mark = KodamaColors.mark;
+    final mark = PaperPalette.of(context).text;
 
     if (_peopleLoading) {
       return const Center(
@@ -435,6 +435,7 @@ class _PresenceChooserScreenState extends ConsumerState<PresenceChooserScreen> {
                 onSubmitted: (_) => _submitManualHost(),
                 decoration: _chooserField(
                   'Or enter an address',
+                  mark,
                   hint: '192.168.1.5',
                 ),
               ),
@@ -468,7 +469,7 @@ class _PresenceChooserScreenState extends ConsumerState<PresenceChooserScreen> {
   }
 
   Widget _personTile(PresenceProfile person, bool last) {
-    final mark = KodamaColors.mark;
+    final mark = PaperPalette.of(context).text;
     final name = person.displayName.isNotEmpty
         ? person.displayName
         : person.slug;
@@ -559,7 +560,7 @@ class _CreatePresencePaneState extends State<_CreatePresencePane> {
 
   @override
   Widget build(BuildContext context) {
-    final mark = KodamaColors.mark;
+    final mark = PaperPalette.of(context).text;
     final bottom = 20 + MediaQuery.viewInsetsOf(context).bottom;
 
     if (!_showCreate) {
@@ -585,13 +586,17 @@ class _CreatePresencePaneState extends State<_CreatePresencePane> {
           TextField(
             controller: _personName,
             style: TextStyle(color: mark),
-            decoration: _chooserField('Name', hint: 'Elias Karvonen'),
+            decoration: _chooserField('Name', mark, hint: 'Elias Karvonen'),
           ),
           const SizedBox(height: 8),
           TextField(
             controller: _personSlug,
             style: TextStyle(color: mark),
-            decoration: _chooserField('Slug (optional)', hint: 'from the name'),
+            decoration: _chooserField(
+              'Slug (optional)',
+              mark,
+              hint: 'from the name',
+            ),
           ),
           const SizedBox(height: 10),
           TextButton(
@@ -607,8 +612,8 @@ class _CreatePresencePaneState extends State<_CreatePresencePane> {
   }
 }
 
-InputDecoration _chooserField(String label, {String? hint}) {
-  final parchment = KodamaColors.mark;
+InputDecoration _chooserField(String label, Color ink, {String? hint}) {
+  final parchment = ink;
   return InputDecoration(
     labelText: label,
     hintText: hint,

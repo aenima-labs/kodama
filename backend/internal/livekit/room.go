@@ -609,7 +609,10 @@ func rmsInt16(samples []int16) float64 {
 // focusCh, if non-nil, receives ClientFocus updates from topic
 // "questionnaire" — the donor's self-portrait form telling the agent which
 // item (if any) is currently on screen.
-func NewAgentCallback(audioCh chan<- audio.Utterance, textCh chan<- string, cfg VADConfig, controlCh chan<- bool, focusCh chan<- ClientFocus) (*lksdk.RoomCallback, *AudioSession) {
+//
+// deviceCh, if non-nil, receives the device listen mode ("auto", "hold",
+// or "tap") parsed from listen.mode packets.
+func NewAgentCallback(audioCh chan<- audio.Utterance, textCh chan<- string, cfg VADConfig, controlCh chan<- bool, focusCh chan<- ClientFocus, deviceCh chan<- string) (*lksdk.RoomCallback, *AudioSession) {
 	cb := lksdk.NewRoomCallback()
 	as := newAudioSession(audioCh, cfg)
 
@@ -654,6 +657,9 @@ func NewAgentCallback(audioCh chan<- audio.Utterance, textCh chan<- string, cfg 
 		}
 		if ctrl := ParseListenControl(udp.Topic, udp.Payload); ctrl != ListenControlNone {
 			applyListenControl(as, ctrl)
+			if device, ok := ParseListenDevice(udp.Topic, udp.Payload); ok {
+				sendListenDevice(deviceCh, device)
+			}
 			return
 		}
 		if focus, ok := ParseClientFocus(udp.Topic, udp.Payload); ok {

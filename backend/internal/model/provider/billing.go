@@ -89,9 +89,9 @@ func probeBillingLive(ctx context.Context, cfg *config.Config) map[string]billin
 			})
 		}})
 	}
-	if cfg.Models.GeminiAPIKey != "" {
+	if cfg.Models.GeminiProject != "" {
 		jobs = append(jobs, job{"gemini", func(ctx context.Context) billingStatus {
-			return cachedBilling("gemini", cfg.Models.GeminiAPIKey, func() billingStatus {
+			return cachedBilling("gemini", cfg.Models.GeminiProject+"/"+GeminiLocation(cfg), func() billingStatus {
 				return probeGemini(ctx, cfg)
 			})
 		}})
@@ -185,26 +185,22 @@ func probeOpenAI(ctx context.Context, cfg *config.Config) billingStatus {
 }
 
 func probeGemini(ctx context.Context, cfg *config.Config) billingStatus {
-	base := cfg.Models.GeminiBaseURL
-	if base == "" {
-		base = "https://generativelanguage.googleapis.com/v1beta/openai"
+	token, err := geminiAccessToken(ctx)
+	if err != nil {
+		return billingStatus{State: BillingUnknown, Detail: clipBillingDetail(err.Error())}
 	}
 	// Probe the model this deployment actually calls. A different model can
 	// answer 429 "quota exceeded, limit: 0" just because it has no free-tier
 	// allotment, which is not the account being out of credits.
-	model := cfg.Models.GeminiModel
-	if model == "" {
-		model = "gemini-3.8-flash"
-	}
 	body, _ := json.Marshal(map[string]any{
-		"model": model,
+		"model": GeminiWireModel(GeminiModelID(cfg)),
 		"messages": []map[string]string{
 			{"role": "user", "content": "hi"},
 		},
 		"max_completion_tokens": 16,
 	})
-	return probePOST(ctx, strings.TrimRight(base, "/")+"/chat/completions", body, map[string]string{
-		"Authorization": "Bearer " + cfg.Models.GeminiAPIKey,
+	return probePOST(ctx, GeminiOpenAIBase(cfg)+"/chat/completions", body, map[string]string{
+		"Authorization": "Bearer " + token,
 		"Content-Type":  "application/json",
 	})
 }

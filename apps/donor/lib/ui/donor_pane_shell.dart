@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:aenima_brand/aenima_brand.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart' as gestures;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -28,11 +30,13 @@ import 'kodama_onboarding_scaffold.dart';
 /// Persistent lock/session chrome: page content is full-bleed, and a
 /// trailing rail of tabs overlays it only while expanded.
 ///
-/// Collapsed, a faded indicator bar for the current pane sits on the right
-/// edge. Tap expands the rail (it auto-collapses after a timeout, or as
-/// soon as another pane is chosen). Press-and-hold expands for the hold;
-/// sliding along the rail selects the tab under the finger, and release
-/// collapses.
+/// Collapsed, the near end of the current pane's gold dab sits on the
+/// edge, lined up with that pane's icon — enough to grab. The dab and the
+/// icons are one sheet: pulling the dab draws the rail out with it, and
+/// the dab stays under that icon the whole way. Tap or a leftward drag
+/// opens the rail (it auto-collapses after a timeout, or as soon as
+/// another pane is chosen). Press-and-hold expands for the hold; sliding
+/// along the rail selects the tab under the finger, and release collapses.
 ///
 /// [presence] stays mounted (offstage + [TickerMode]) so the lock ensō and
 /// the live presence visual do not reset when the donor leaves and returns.
@@ -45,6 +49,7 @@ class DonorPaneShell extends ConsumerStatefulWidget {
     this.onboardingService,
     this.memoromeService,
     this.liveProgress,
+    this.sessionUnlocked = false,
   });
 
   /// Width of the solid part of the expanded overlay rail.
@@ -57,10 +62,8 @@ class DonorPaneShell extends ConsumerStatefulWidget {
   /// Overlay chrome (the progress pill) insets past the fade and the rail.
   static double get chromeInset => railWidth + fadeWidth;
 
-  /// Hit-target width of the collapsed indicator.
-  static const double collapsedHitWidth = 20;
-
-  static const double collapsedBarWidth = 3;
+  /// Hit-target width of the collapsed indicator: the dab's leading end.
+  static const double collapsedHitWidth = PaneIndicator.peek;
 
   static const double tabHeight = 48;
 
@@ -81,27 +84,46 @@ class DonorPaneShell extends ConsumerStatefulWidget {
   final MemoromeService? memoromeService;
   final OnboardingProgress? liveProgress;
 
+  /// False on the lock screen. Becoming true is the unlock, which opens the
+  /// questionnaire when that stage is already current.
+  final bool sessionUnlocked;
+
   @override
   ConsumerState<DonorPaneShell> createState() => _DonorPaneShellState();
 }
 
-class _DonorPaneShellState extends ConsumerState<DonorPaneShell> {
+class _DonorPaneShellState extends ConsumerState<DonorPaneShell>
+    with SingleTickerProviderStateMixin {
   final _overlayKey = GlobalKey();
   OnboardingStatus? _status;
+
+  /// Frontier node we already auto-opened a questionnaire for this unlock.
+  /// Cleared when the presence locks again, so the next unlock opens it.
+  String? _autoOpenedNodeId;
   bool _expanded = false;
   bool _holding = false;
   bool _holdPastThreshold = false;
+  bool _draggingPanel = false;
+  bool _sliding = false;
+  Offset? _downPos;
+  double _openAtDown = 0;
   Timer? _collapseTimer;
   Timer? _holdTimer;
+  late final AnimationController _open =
+      AnimationController(vsync: this, duration: DonorPaneShell.railAnim)
+        ..addListener(() {
+          if (mounted) setState(() {});
+        });
 
   bool get _hasPortrait => widget.onboardingService != null;
   bool get _hasMemorome => widget.memoromeService != null;
 
   bool get _formCurrent {
     final live = widget.liveProgress;
-    if (live != null && !live.complete) return live.isForm;
+    if (live != null && !live.complete) return live.opensQuestionnaire;
     final status = _status;
     if (status == null || status.complete) return false;
+    if (status.form != null) return true;
     for (final t in status.tasks) {
       if (t.id == status.nodeId) return t.isForm;
     }
@@ -137,11 +159,6 @@ class _DonorPaneShellState extends ConsumerState<DonorPaneShell> {
     DonorPane.activity,
   ];
 
-  List<DonorPane> _visibleTabs(DonorPane current) => [
-    ..._mainTabs(current),
-    ..._utilityTabs(),
-  ];
-
   @override
   void initState() {
     super.initState();
@@ -152,6 +169,7 @@ class _DonorPaneShellState extends ConsumerState<DonorPaneShell> {
   void dispose() {
     _collapseTimer?.cancel();
     _holdTimer?.cancel();
+    _open.dispose();
     super.dispose();
   }
 
@@ -168,6 +186,12 @@ class _DonorPaneShellState extends ConsumerState<DonorPaneShell> {
         oldWidget.liveProgress?.nodeType != widget.liveProgress?.nodeType) {
       _syncAvailability();
     }
+    if (oldWidget.sessionUnlocked && !widget.sessionUnlocked) {
+      _autoOpenedNodeId = null;
+    }
+    if (!oldWidget.sessionUnlocked && widget.sessionUnlocked) {
+      _scheduleOpenQuestionnaire();
+    }
   }
 
   Future<void> _refreshStatus() async {
@@ -181,9 +205,47 @@ class _DonorPaneShellState extends ConsumerState<DonorPaneShell> {
       if (!mounted) return;
       setState(() => _status = status);
       _syncAvailability();
+      _scheduleOpenQuestionnaire();
     } catch (_) {
       // Tabs that need a frontier simply stay hidden.
     }
+  }
+
+  void _scheduleOpenQuestionnaire() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _openQuestionnaireIfCurrent();
+    });
+  }
+
+  /// Opens the questionnaire when unlock finds that stage already current.
+  /// The lock screen fetches status first; the switch waits until the
+  /// presence is actually unlocked, and does not repeat for that same node.
+  void _openQuestionnaireIfCurrent() {
+    if (!widget.sessionUnlocked) return;
+    final status = _status;
+    if (status == null || status.complete) return;
+    final refId = _currentFormRef(status);
+    if (refId == null) return;
+    final nodeId = status.nodeId.isNotEmpty
+        ? status.nodeId
+        : (status.form?.nodeId ?? '');
+    if (nodeId.isNotEmpty && nodeId == _autoOpenedNodeId) return;
+    final pane = ref.read(donorPaneProvider).pane;
+    _autoOpenedNodeId = nodeId;
+    if (pane != DonorPane.presence) return;
+    ref.read(donorPaneProvider.notifier).openForm(ref: refId);
+  }
+
+  String? _currentFormRef(OnboardingStatus status) {
+    final form = status.form;
+    if (form != null && form.ref.isNotEmpty) return form.ref;
+    for (final task in status.tasks) {
+      if (task.id == status.nodeId && task.isForm && task.ref.isNotEmpty) {
+        return task.ref;
+      }
+    }
+    return null;
   }
 
   void _syncAvailability() {
@@ -200,11 +262,15 @@ class _DonorPaneShellState extends ConsumerState<DonorPaneShell> {
   void _expand() {
     _collapseTimer?.cancel();
     if (!_expanded) setState(() => _expanded = true);
+    _open.forward();
   }
 
   void _collapse() {
     _collapseTimer?.cancel();
-    if (_expanded) setState(() => _expanded = false);
+    _open.reverse().whenComplete(() {
+      if (!mounted || _open.status != AnimationStatus.dismissed) return;
+      if (_expanded) setState(() => _expanded = false);
+    });
   }
 
   void _scheduleCollapse() {
@@ -222,7 +288,6 @@ class _DonorPaneShellState extends ConsumerState<DonorPaneShell> {
     _holdTimer = Timer(DonorPaneShell.holdCollapseAfter, () {
       _holdPastThreshold = true;
     });
-    _expand();
   }
 
   void _onHandleUp() {
@@ -248,6 +313,20 @@ class _DonorPaneShellState extends ConsumerState<DonorPaneShell> {
     if (pane == null) return;
     if (ref.read(donorPaneProvider).pane == pane) return;
     ref.read(donorPaneProvider.notifier).select(pane);
+  }
+
+  /// Top of [pane]'s slot. Main tabs stack down from the status bar; utility
+  /// tabs stack up from the home indicator — the same split as [_paneAtY].
+  double _slotTop(DonorPane pane) {
+    final padding = MediaQuery.viewPaddingOf(context);
+    final height = MediaQuery.sizeOf(context).height;
+    final tabH = DonorPaneShell.tabHeight;
+    final mainIndex = _mainTabs(pane).indexOf(pane);
+    if (mainIndex >= 0) return padding.top + mainIndex * tabH;
+    final utility = _utilityTabs();
+    final utilityIndex = utility.indexOf(pane);
+    final index = utilityIndex < 0 ? 0 : utilityIndex;
+    return height - padding.bottom - utility.length * tabH + index * tabH;
   }
 
   /// Main tabs occupy the top of the rail (below the status bar); utility
@@ -288,16 +367,73 @@ class _DonorPaneShellState extends ConsumerState<DonorPaneShell> {
   }
 
   void _onOverlayDown(PointerDownEvent event) {
+    _downPos = event.position;
+    _openAtDown = _open.value;
+    _draggingPanel = false;
+    _sliding = false;
     if (!_expanded || _isHandleHit(event.position)) {
       _onHandleDown();
     }
   }
 
   void _onOverlayMove(PointerMoveEvent event) {
-    if (_holding) _selectAt(event.position);
+    final origin = _downPos;
+    if (origin == null) return;
+    final delta = event.position - origin;
+    if (delta.dy.abs() > gestures.kTouchSlop) _sliding = true;
+    if (!_draggingPanel &&
+        delta.dx.abs() > gestures.kTouchSlop &&
+        delta.dx.abs() > delta.dy.abs()) {
+      _draggingPanel = true;
+      _holdTimer?.cancel();
+      _holding = false;
+    }
+    if (_draggingPanel) {
+      final travel =
+          DonorPaneShell.railWidth - DonorPaneShell.collapsedHitWidth;
+      final t = (_openAtDown + (origin.dx - event.position.dx) / travel).clamp(
+        0.0,
+        1.0,
+      );
+      if (t > 0 && !_expanded) setState(() => _expanded = true);
+      _open.value = t;
+      if (_sliding) _selectAt(event.position);
+      return;
+    }
+    if (_holding && _sliding) {
+      if (_open.value < 1) {
+        _open.value = 1;
+        if (!_expanded) setState(() => _expanded = true);
+      }
+      _selectAt(event.position);
+    }
   }
 
   void _onOverlayUp(PointerEvent event) {
+    final origin = _downPos;
+    _downPos = null;
+    if (_draggingPanel) {
+      _draggingPanel = false;
+      _holding = false;
+      _holdTimer?.cancel();
+      if (_open.value > 0.4) {
+        _expand();
+        _scheduleCollapse();
+      } else {
+        _collapse();
+      }
+      return;
+    }
+    final moved =
+        origin != null &&
+        (event.position - origin).distance > gestures.kTouchSlop;
+    if (!moved && _holding && _open.value < 0.5) {
+      _holding = false;
+      _holdTimer?.cancel();
+      _expand();
+      _scheduleCollapse();
+      return;
+    }
     if (_holding) _onHandleUp();
   }
 
@@ -305,8 +441,27 @@ class _DonorPaneShellState extends ConsumerState<DonorPaneShell> {
   Widget build(BuildContext context) {
     final paneState = ref.watch(donorPaneProvider);
     final pane = paneState.pane;
-    final tabs = _visibleTabs(pane);
-    final tabIndex = tabs.indexOf(pane).clamp(0, tabs.length - 1);
+    final slotTop = _slotTop(pane);
+    // The rail is the page's own margin, on the same sheet as every pane.
+    final palette = PaperPalette.of(context);
+
+    final t = _open.value;
+    final railW = ui.lerpDouble(
+      DonorPaneShell.collapsedHitWidth,
+      DonorPaneShell.railWidth,
+      t,
+    )!;
+    final chromeW = ui.lerpDouble(
+      DonorPaneShell.collapsedHitWidth,
+      DonorPaneShell.chromeInset,
+      t,
+    )!;
+    // How far the sheet still sits past the screen edge. Zero when open,
+    // so a full pull lands the rail flush. The dab is painted on this
+    // sheet — the same translation as the icons — rather than grown in
+    // place, so the grab and the current icon move as one piece.
+    final sheetOverhang =
+        (1 - t) * (DonorPaneShell.railWidth - DonorPaneShell.collapsedHitWidth);
 
     return Stack(
       children: [
@@ -330,16 +485,21 @@ class _DonorPaneShellState extends ConsumerState<DonorPaneShell> {
             top: 0,
             right: 0,
             bottom: 0,
-            width: DonorPaneShell.chromeInset,
-            child: IgnorePointer(child: _RailFade(key: DonorPaneShell.railKey)),
+            width: chromeW,
+            child: IgnorePointer(
+              child: PaperRailFade(
+                key: DonorPaneShell.railKey,
+                colour: palette.ground,
+                fade: DonorPaneShell.fadeWidth / DonorPaneShell.chromeInset,
+              ),
+            ),
           ),
         Positioned(
-          top: _expanded ? 0 : MediaQuery.viewPaddingOf(context).top,
+          top: _expanded ? 0 : slotTop,
           right: 0,
           bottom: _expanded ? 0 : null,
-          width: _expanded
-              ? DonorPaneShell.railWidth
-              : DonorPaneShell.collapsedHitWidth,
+          height: _expanded ? null : DonorPaneShell.tabHeight,
+          width: _expanded ? railW : DonorPaneShell.collapsedHitWidth,
           child: Listener(
             key: _overlayKey,
             behavior: HitTestBehavior.opaque,
@@ -348,18 +508,80 @@ class _DonorPaneShellState extends ConsumerState<DonorPaneShell> {
             onPointerUp: _onOverlayUp,
             onPointerCancel: _onOverlayUp,
             child: Stack(
+              clipBehavior: Clip.hardEdge,
               alignment: Alignment.topRight,
               children: [
-                if (_expanded)
-                  Positioned.fill(
-                    child: _ExpandedRail(
-                      mainTabs: _mainTabs(pane),
-                      utilityTabs: _utilityTabs(),
-                      current: pane,
-                      onSelect: _select,
+                // One sheet: the dab and the icons share [sheetOverhang],
+                // so pulling the visible end of the stroke brings the rail
+                // with it. The clip keeps that end on screen when the rest
+                // of the sheet is still past the edge.
+                Positioned(
+                  top: 0,
+                  right: 0,
+                  bottom: _expanded ? 0 : null,
+                  height: _expanded ? null : DonorPaneShell.tabHeight,
+                  width: DonorPaneShell.railWidth,
+                  child: Transform.translate(
+                    offset: Offset(sheetOverhang, 0),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      clipBehavior: Clip.none,
+                      children: [
+                        Positioned(
+                          top: 0,
+                          right: 0,
+                          bottom: 0,
+                          width: DonorPaneShell.railWidth,
+                          child: IgnorePointer(
+                            child: TweenAnimationBuilder<double>(
+                              tween: Tween(end: slotTop),
+                              duration:
+                                  _draggingPanel ||
+                                      (_downPos != null && _holding)
+                                  ? Duration.zero
+                                  : const Duration(milliseconds: 180),
+                              curve: Curves.easeOutCubic,
+                              builder: (context, top, child) => Stack(
+                                clipBehavior: Clip.none,
+                                children: [
+                                  Positioned(
+                                    top: _expanded ? top : 0,
+                                    right: 0,
+                                    width: DonorPaneShell.railWidth,
+                                    height: DonorPaneShell.tabHeight,
+                                    child: child!,
+                                  ),
+                                ],
+                              ),
+                              child: PaneIndicator(
+                                width: DonorPaneShell.railWidth,
+                                height: DonorPaneShell.tabHeight,
+                                colour: palette.ring,
+                              ),
+                            ),
+                          ),
+                        ),
+                        if (_expanded)
+                          Positioned.fill(
+                            child: _ExpandedRail(
+                              mainTabs: _mainTabs(pane),
+                              utilityTabs: _utilityTabs(),
+                              current: pane,
+                              onSelect: _select,
+                              palette: palette,
+                            ),
+                          ),
+                      ],
                     ),
                   ),
-                _CollapsedHandle(tabIndex: tabIndex, faded: !_expanded),
+                ),
+                Positioned(
+                  top: _expanded ? slotTop : 0,
+                  right: 0,
+                  width: DonorPaneShell.collapsedHitWidth,
+                  height: DonorPaneShell.tabHeight,
+                  child: _CollapsedHandle(visible: !_expanded),
+                ),
               ],
             ),
           ),
@@ -409,13 +631,10 @@ class _DonorPaneShellState extends ConsumerState<DonorPaneShell> {
       case DonorPane.knowledgeBase:
         final memorome = widget.memoromeService;
         if (memorome == null) return const SizedBox.shrink();
-        return Theme(
-          data: KodamaTheme.dark,
-          child: Navigator(
-            onGenerateRoute: (settings) => MaterialPageRoute(
-              settings: settings,
-              builder: (_) => MemoromeBrowserScreen(memoromeService: memorome),
-            ),
+        return Navigator(
+          onGenerateRoute: (settings) => MaterialPageRoute(
+            settings: settings,
+            builder: (_) => MemoromeBrowserScreen(memoromeService: memorome),
           ),
         );
       case DonorPane.transcript:
@@ -459,6 +678,7 @@ class _ModelSettingsPane extends ConsumerWidget {
     }
     return ModelSettingsScreen(
       showCloseButton: false,
+      allowLocalModels: backend?.offersLocalModels ?? false,
       optionsService: ModelOptionsService(baseUrl: baseUrl, bearerToken: token),
       settingsService: ProfileSettingsService(
         baseUrl: baseUrl,
@@ -469,70 +689,23 @@ class _ModelSettingsPane extends ConsumerWidget {
   }
 }
 
+/// Hit target for the collapsed rail. The mark itself is the
+/// [PaneIndicator] under it.
 class _CollapsedHandle extends StatelessWidget {
-  const _CollapsedHandle({required this.tabIndex, required this.faded});
+  const _CollapsedHandle({required this.visible});
 
-  final int tabIndex;
-  final bool faded;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: DonorPaneShell.collapsedHitWidth,
-      height: (tabIndex + 1) * DonorPaneShell.tabHeight,
-      child: Stack(
-        children: [
-          Positioned(
-            top: tabIndex * DonorPaneShell.tabHeight,
-            right: 0,
-            width: DonorPaneShell.collapsedHitWidth,
-            height: DonorPaneShell.tabHeight,
-            child: Tooltip(
-              message: 'Pages',
-              triggerMode: TooltipTriggerMode.manual,
-              child: Center(
-                child: AnimatedContainer(
-                  key: DonorPaneShell.handleKey,
-                  duration: DonorPaneShell.railAnim,
-                  width: DonorPaneShell.collapsedBarWidth,
-                  height: 22,
-                  decoration: BoxDecoration(
-                    color: KodamaColors.mark.withValues(
-                      alpha: faded ? 0.28 : 0,
-                    ),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _RailFade extends StatelessWidget {
-  const _RailFade({super.key});
+  /// True while the rail is collapsed.
+  final bool visible;
 
   @override
   Widget build(BuildContext context) {
-    final bg = KodamaColors.background;
-    const fadeEnd =
-        DonorPaneShell.fadeWidth /
-        (DonorPaneShell.fadeWidth + DonorPaneShell.railWidth);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.centerLeft,
-          end: Alignment.centerRight,
-          stops: const [0, fadeEnd, 1],
-          colors: [
-            bg.withValues(alpha: 0),
-            bg.withValues(alpha: 0.92),
-            bg.withValues(alpha: 0.92),
-          ],
-        ),
+    return Tooltip(
+      message: 'Pages',
+      triggerMode: TooltipTriggerMode.manual,
+      child: SizedBox(
+        key: DonorPaneShell.handleKey,
+        width: DonorPaneShell.collapsedHitWidth,
+        height: DonorPaneShell.tabHeight,
       ),
     );
   }
@@ -544,12 +717,14 @@ class _ExpandedRail extends StatelessWidget {
     required this.utilityTabs,
     required this.current,
     required this.onSelect,
+    required this.palette,
   });
 
   final List<DonorPane> mainTabs;
   final List<DonorPane> utilityTabs;
   final DonorPane current;
   final ValueChanged<DonorPane> onSelect;
+  final PaperPalette palette;
 
   @override
   Widget build(BuildContext context) {
@@ -565,6 +740,7 @@ class _ExpandedRail extends StatelessWidget {
                 pane: tab,
                 selected: current == tab,
                 onTap: () => onSelect(tab),
+                palette: palette,
               ),
             const Spacer(),
             for (final tab in utilityTabs)
@@ -572,6 +748,7 @@ class _ExpandedRail extends StatelessWidget {
                 pane: tab,
                 selected: current == tab,
                 onTap: () => onSelect(tab),
+                palette: palette,
               ),
           ],
         ),
@@ -585,11 +762,13 @@ class _RailTab extends StatelessWidget {
     required this.pane,
     required this.selected,
     required this.onTap,
+    required this.palette,
   });
 
   final DonorPane pane;
   final bool selected;
   final VoidCallback onTap;
+  final PaperPalette palette;
 
   (IconData, String) get _spec => switch (pane) {
     DonorPane.presence => (Icons.park_outlined, 'Presence'),
@@ -598,7 +777,7 @@ class _RailTab extends StatelessWidget {
     DonorPane.ask => (Icons.edit_outlined, 'Details'),
     DonorPane.knowledgeBase => (Icons.folder_open, 'Knowledge Base'),
     DonorPane.transcript => (Icons.forum_outlined, 'Transcript'),
-    DonorPane.listening => (Icons.hearing, 'Listening'),
+    DonorPane.listening => (Icons.mic_none_outlined, 'Speaking'),
     DonorPane.modelSettings => (Icons.tune, 'Model settings'),
     DonorPane.pairBrowser => (Icons.qr_code_scanner, 'Pair a browser'),
     DonorPane.presenceVisual => (Icons.auto_awesome, 'Presence visual'),
@@ -608,39 +787,25 @@ class _RailTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final spec = _spec;
-    final color = selected
-        ? KodamaColors.mark
-        : KodamaColors.mark.withValues(alpha: 0.45);
+    final color = selected ? palette.iconOnStroke : palette.iconRest;
     return SizedBox(
       height: DonorPaneShell.tabHeight,
-      child: Stack(
-        children: [
-          AnimatedPositioned(
-            duration: const Duration(milliseconds: 180),
-            left: 0,
-            top: selected ? 13 : 24,
-            bottom: selected ? 13 : 24,
-            child: Container(
-              width: DonorPaneShell.collapsedBarWidth,
-              decoration: BoxDecoration(
-                color: selected ? KodamaColors.mark : Colors.transparent,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
+      child: Center(
+        child: IconButton(
+          // The gold dab is the feedback; a grey splash reads as plastic
+          // on paper.
+          style: const ButtonStyle(
+            overlayColor: WidgetStatePropertyAll(Colors.transparent),
           ),
-          Center(
-            child: IconButton(
-              icon: pane == DonorPane.presence
-                  ? Opacity(
-                      opacity: selected ? 1 : 0.45,
-                      child: const BonsaiMark(size: 22),
-                    )
-                  : Icon(spec.$1, color: color),
-              tooltip: spec.$2,
-              onPressed: onTap,
-            ),
-          ),
-        ],
+          icon: pane == DonorPane.presence
+              ? ColorFiltered(
+                  colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
+                  child: const BonsaiMark(size: 22),
+                )
+              : Icon(spec.$1, color: color),
+          tooltip: spec.$2,
+          onPressed: onTap,
+        ),
       ),
     );
   }

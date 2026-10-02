@@ -43,7 +43,7 @@ func TestParseQuestionnaireFocus(t *testing.T) {
 func TestNewAgentCallback_QuestionnaireFocus(t *testing.T) {
 	audioCh := make(chan audio.Utterance, 1)
 	focusCh := make(chan ClientFocus, 2)
-	cb, _ := NewAgentCallback(audioCh, nil, DefaultVADConfig(), nil, focusCh)
+	cb, _ := NewAgentCallback(audioCh, nil, DefaultVADConfig(), nil, focusCh, nil)
 	if cb.OnDataPacket == nil {
 		t.Fatal("OnDataPacket not set")
 	}

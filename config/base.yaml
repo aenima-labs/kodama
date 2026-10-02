@@ -126,8 +126,9 @@ models:
   elevenlabs_api_key: ""
   elevenlabs_voice_id: "cgSgspJ2msm6clMCkdW9"  # Jessica — playful, bright, warm
   elevenlabs_model_id: "eleven_turbo_v2_5"
-  gemini_base_url: ""  # empty = native Gemini API; set to pass genai HTTPOptions.BaseURL
-  gemini_api_key: ""
+  gemini_base_url: ""  # empty = Vertex OpenAI-compat root; tests may point this at a local server
+  gemini_project: "kodama-500509"  # Vertex project for laptop and Cloud Run (ADC, not an API key)
+  gemini_location: "global"       # regional locations cost about 10% more
   gemini_model: "gemini-3.8-flash"
   anthropic_base_url: ""      # empty = https://api.anthropic.com
   anthropic_api_key: ""

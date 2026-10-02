@@ -2,10 +2,11 @@ import 'package:aenima_brand/aenima_brand.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'paper_mode_service.dart';
+import 'paper_theme.dart';
 import 'presence/presence_mood.dart';
 import 'presence/presence_visual.dart';
 import 'presence_style_service.dart';
-import 'washi_paper.dart';
 
 /// Every presence style running at once, so they can be compared directly
 /// instead of one restart at a time.
@@ -64,19 +65,13 @@ class _PresenceGalleryScreenState extends ConsumerState<PresenceGalleryScreen> {
 
     if (widget.embedded) return body;
 
+    final palette = PaperPalette.of(context);
     return Theme(
-      data: KodamaTheme.dark,
-      child: Builder(
-        builder: (context) {
-          return Scaffold(
-            backgroundColor: Colors.transparent,
-            appBar: AppBar(title: const Text('Presence visual')),
-            body: Stack(
-              fit: StackFit.expand,
-              children: [const WashiPaper(), body],
-            ),
-          );
-        },
+      data: KodamaTheme.forBrightness(palette.brightness),
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(title: const Text('Presence visual')),
+        body: PaperSurface(child: body),
       ),
     );
   }
@@ -125,6 +120,23 @@ class _PresenceGalleryScreenState extends ConsumerState<PresenceGalleryScreen> {
               ),
             ],
           ),
+          Row(
+            children: [
+              Text('Paper', style: TextStyle(color: colors.textSecondary)),
+              const SizedBox(width: 16),
+              SegmentedButton<PaperMode>(
+                showSelectedIcon: false,
+                segments: [
+                  for (final mode in PaperMode.values)
+                    ButtonSegment(value: mode, label: Text(mode.label)),
+                ],
+                selected: {ref.watch(paperModeProvider)},
+                onSelectionChanged: (selection) => ref
+                    .read(paperModeProvider.notifier)
+                    .select(selection.single),
+              ),
+            ],
+          ),
         ],
       ),
     );
@@ -149,6 +161,8 @@ class _StyleTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.aColors;
+    final ink = PaperPalette.of(context).text;
+    final ground = PaperPalette.of(context).ground;
 
     return GestureDetector(
       onTap: onTap,
@@ -175,7 +189,7 @@ class _StyleTile extends StatelessWidget {
               bottom: 0,
               child: Container(
                 padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
-                color: KodamaColors.background.withValues(alpha: 0.82),
+                color: ground.withValues(alpha: 0.82),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
@@ -185,8 +199,8 @@ class _StyleTile extends StatelessWidget {
                         Expanded(
                           child: Text(
                             style.label,
-                            style: const TextStyle(
-                              color: KodamaColors.mark,
+                            style: TextStyle(
+                              color: ink,
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
                             ),
@@ -205,7 +219,7 @@ class _StyleTile extends StatelessWidget {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: KodamaColors.mark.withValues(alpha: 0.55),
+                        color: ink.withValues(alpha: 0.55),
                         fontSize: 11,
                       ),
                     ),

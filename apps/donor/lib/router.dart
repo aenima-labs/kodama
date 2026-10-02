@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:kodama_core/ui.dart';
 
 import 'screen/donor_screen.dart';
 import 'screen/handoff_complete_screen.dart';
@@ -14,6 +15,7 @@ import 'service/backend_profile_service.dart';
 import 'service/model_settings_service.dart';
 import 'service/session_token_store.dart';
 import 'service/web_runtime.dart';
+import 'ui/donor_paper.dart';
 import 'ui/global_session_overlay.dart';
 import 'ui/kodama_onboarding_scaffold.dart';
 
@@ -80,6 +82,7 @@ GoRouter createDonorRouter({
             );
           }
           return ModelSettingsScreen(
+            allowLocalModels: backend?.offersLocalModels ?? false,
             optionsService: ModelOptionsService(
               baseUrl: baseUrl,
               bearerToken: token,
@@ -125,6 +128,7 @@ class _KodamaDonorAppState extends ConsumerState<KodamaDonorApp> {
     ref.listenManual(sessionTokenProvider, (_, __) {
       _sessionTick.value++;
     });
+    Future.microtask(() => ref.read(paperModeProvider.notifier).restore());
   }
 
   @override
@@ -153,8 +157,9 @@ class _KodamaDonorAppState extends ConsumerState<KodamaDonorApp> {
       darkTheme: AenimaTheme.dark,
       themeMode: ThemeMode.dark,
       routerConfig: _router!,
-      builder: (context, child) =>
-          GlobalSessionOverlay(child: child ?? const SizedBox.shrink()),
+      builder: (context, child) => DonorPaper(
+        child: GlobalSessionOverlay(child: child ?? const SizedBox.shrink()),
+      ),
     );
   }
 }

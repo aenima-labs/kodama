@@ -15,7 +15,7 @@ import (
 
 	"google.golang.org/genai"
 
-	adkagent "google.golang.org/adk/v2/agent"
+	adkmodel "google.golang.org/adk/v2/model"
 	adkrunner "google.golang.org/adk/v2/runner"
 
 	"github.com/aenimalabs/kodama/internal/audio"
@@ -83,9 +83,13 @@ type VoiceSessionDeps struct {
 
 	// InterviewerRunner/FriendRunner are the adk-go runners already resolved
 	// for this session's model settings (see SessionHandler.RunnersForSettings),
-	// so the hot turn-processing path never needs to look up/build an LLM.
+	// so the hot turn-processing path never needs to look up or build an LLM.
+	// Classifier is the same realtime model with thinking off and a tiny
+	// output cap. Voice gates call it directly and do not attach the
+	// presence system prompt.
 	InterviewerRunner *adkrunner.Runner
 	FriendRunner      *adkrunner.Runner
+	Classifier        adkmodel.LLM
 
 	JS        jetstream.JetStream
 	AudioMute func(bool) // called with true while agent is speaking, false when done
@@ -136,6 +140,11 @@ type VoiceSessionDeps struct {
 	// donor's self-portrait form telling the agent which item, if any, is
 	// currently on screen. A nil channel is ignored by the Run select.
 	FocusCh <-chan kodamalivekit.ClientFocus
+
+	// DeviceCh, if set, receives the client's device listen mode
+	// ("auto", "hold", or "tap") from listen.mode packets. A nil channel
+	// is ignored by the Run select.
+	DeviceCh <-chan string
 
 	// Sessions persists TurnOutcome for GET /v1/sessions/{id}. Nil in unit
 	// tests that do not exercise the durable session document.
@@ -250,6 +259,11 @@ type VoiceSession struct {
 	turnSpan   trace.Span
 	turnCtx    context.Context
 	openTurnID string
+
+	// listenDevice is the client's last reported listen mode: "auto",
+	// "hold", or "tap". Default "auto" until a listen.mode packet arrives.
+	// Only touched from Run's select loop (including processTurn).
+	listenDevice string
 }
 
 // runnerForRole returns a snapshot of the runner resolved for this session's
@@ -281,6 +295,12 @@ func (vs *VoiceSession) friendRunner() *adkrunner.Runner {
 	return vs.deps.FriendRunner
 }
 
+func (vs *VoiceSession) classifierLLM() adkmodel.LLM {
+	vs.mu.Lock()
+	defer vs.mu.Unlock()
+	return vs.deps.Classifier
+}
+
 // ApplySettings rebuilds STT/TTS clients and realtime runners from settings
 // and swaps them in for the next turn. An in-flight Synthesize/Transcribe/Run
 // keeps the pointer it already snapshotted. Build failures return an error
@@ -295,13 +315,14 @@ func (vs *VoiceSession) ApplySettings(cfg *config.Config, settings provider.Prof
 		return fmt.Errorf("apply settings: build TTS: %w", err)
 	}
 	var interviewer, friend *adkrunner.Runner
+	var classifier adkmodel.LLM
 	if vs.deps.Handler != nil {
-		interviewer, friend, err = vs.deps.Handler.RunnersForSettings(settings.Realtime)
+		interviewer, friend, classifier, err = vs.deps.Handler.RunnersForSettings(settings.Realtime)
 		if err != nil {
 			return fmt.Errorf("apply settings: runners: %w", err)
 		}
 	}
-	vs.swapClients(sttClient, ttsClient, interviewer, friend)
+	vs.swapClients(sttClient, ttsClient, interviewer, friend, classifier)
 	vs.mu.Lock()
 	vs.deps.STTModel = settings.STT.Model
 	ttsModel := settings.TTS.Model
@@ -315,7 +336,7 @@ func (vs *VoiceSession) ApplySettings(cfg *config.Config, settings provider.Prof
 
 // swapClients replaces the session's STT/TTS/runner pointers. Nil runners are
 // left unchanged so tests can swap TTS/STT in isolation.
-func (vs *VoiceSession) swapClients(stt model.BatchSttClient, tts model.BatchTtsClient, interviewer, friend *adkrunner.Runner) {
+func (vs *VoiceSession) swapClients(stt model.BatchSttClient, tts model.BatchTtsClient, interviewer, friend *adkrunner.Runner, classifier adkmodel.LLM) {
 	vs.mu.Lock()
 	defer vs.mu.Unlock()
 	vs.deps.STT = stt
@@ -326,17 +347,21 @@ func (vs *VoiceSession) swapClients(stt model.BatchSttClient, tts model.BatchTts
 	if friend != nil {
 		vs.deps.FriendRunner = friend
 	}
+	if classifier != nil {
+		vs.deps.Classifier = classifier
+	}
 }
 
 // NewVoiceSession creates a VoiceSession.
 func NewVoiceSession(sessionID, presenceID, listenerID, role string, deps VoiceSessionDeps) *VoiceSession {
 	return &VoiceSession{
-		deps:       deps,
-		sessionID:  sessionID,
-		presenceID: presenceID,
-		listenerID: listenerID,
-		role:       role,
-		startedAt:  time.Now(),
+		deps:         deps,
+		sessionID:    sessionID,
+		presenceID:   presenceID,
+		listenerID:   listenerID,
+		role:         role,
+		startedAt:    time.Now(),
+		listenDevice: "auto",
 	}
 }
 
@@ -662,6 +687,10 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 	} else if vs.quiet {
 		slog.Info("speak-first skipped (quiet start)", "session", vs.sessionID)
 	}
+	// After the greeting (which may have advanced a say-node) or instead of
+	// one, when the session resumes already on a form. The donor app opens
+	// the questionnaire from this snapshot.
+	vs.publishOnboardingProgress(ctx)
 	vs.publishSessionReady()
 
 	const idleNudgeInterval = 45 * time.Second
@@ -721,6 +750,14 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 				continue
 			}
 			turnText := vs.pendingText
+			settingsResult, err := vs.maybeHandleDeviceSettings(ctx, turnText)
+			if err != nil {
+				slog.Error("device settings command failed", "session", vs.sessionID, "err", err)
+			}
+			if settingsResult == settingsSuperseded || settingsResult == settingsApplied {
+				vs.publishAgentState("listening")
+				continue
+			}
 			vs.pendingText = ""
 			vs.pendingSince = time.Time{}
 			slog.Info("pending turn wait exceeded with no further speech — forcing response",
@@ -730,6 +767,16 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 				slog.Error("forced pending-turn response error", "session", vs.sessionID, "err", err)
 			}
 			vs.publishAgentState("listening")
+
+		case device, ok := <-vs.deps.DeviceCh:
+			if !ok {
+				continue
+			}
+			switch device {
+			case "auto", "hold", "tap":
+				vs.listenDevice = device
+				slog.Info("device listen mode", "session", vs.sessionID, "device", device)
+			}
 
 		case focus, ok := <-vs.deps.FocusCh:
 			if !ok {
@@ -1031,7 +1078,7 @@ func (vs *VoiceSession) runSyntheticTurn(ctx context.Context, prov *provenance.S
 }
 
 // processTurn runs one VAD-flushed speech chunk through
-// STT → (addressing gate) → (end-of-turn gate) → agent → TTS.
+// STT → (device-settings gate) → (addressing gate) → (end-of-turn gate) → agent → TTS.
 // It always publishes "listening" on exit, even on error, so the client never stays stuck.
 //
 // Addressed-vs-ambient detection:
@@ -1092,6 +1139,35 @@ func (vs *VoiceSession) processTurn(ctx context.Context, utt audio.Utterance, pr
 	// below with withSpeechCancel — otherwise the very first guard would
 	// immediately misfire as "superseded".
 	vs.drainSpeechStart()
+
+	// 1a. Device settings. A pure "switch listening to hold" (and the same
+	// for any later catalog entry) is applied and confirmed here, before
+	// the silence and addressing gates, so it works while Kodama is
+	// thinking, speaking, or a pane is open — and it is not stored as
+	// biography. The pending ticker repeats this check before it forces a
+	// response.
+	candidate := text
+	if vs.pendingText != "" {
+		candidate = strings.TrimSpace(vs.pendingText + " " + text)
+	}
+	settingsResult, settingsErr := vs.maybeHandleDeviceSettings(ctx, candidate)
+	if settingsErr != nil {
+		return settingsErr
+	}
+	if settingsResult == settingsApplied {
+		return nil
+	}
+	if settingsResult == settingsSuperseded {
+		// The user is already talking again. Keep this chunk on the pending
+		// turn and do not answer it on its own.
+		if vs.pendingSince.IsZero() {
+			vs.pendingSince = turnStart
+			vs.pendingText = text
+		} else {
+			vs.pendingText = strings.TrimSpace(vs.pendingText + " " + text)
+		}
+		return nil
+	}
 
 	// 1b. Addressed-vs-ambient gate.
 	// Listeners ignore room chatter. Donors are normally always addressed,
@@ -1449,6 +1525,12 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 		vs.publishTurnFailed(turnID, err.Error())
 		vs.publishAgentError(shortAgentError("Kodama could not reply", err))
 		return err
+	}
+	if vs.role == "donor" {
+		// Runs on return, after noteOnboardingSpeech below, so a frontier
+		// that just moved into the questionnaire still reaches the app
+		// when the reply is silent.
+		defer vs.publishOnboardingProgress(ctx)
 	}
 	if checkInterrupted != nil && checkInterrupted() {
 		vs.finishTurnTrace(turnSpan, &out, turnID)
@@ -1812,7 +1894,7 @@ Reply with exactly one word: "respond" if they are speaking to you — a greetin
 
 Transcription: `
 
-	reply, err := vs.runClassifier(ctx, vs.friendRunner(), vs.sessionID+"-form-silence", classifierPrompt, text)
+	reply, err := vs.runClassifier(ctx, classifierPrompt, text)
 	if err != nil {
 		return false, err
 	}
@@ -1845,7 +1927,7 @@ Reply with exactly one word: "respond" if the speech is directed at you or is a 
 
 Transcription: `
 
-	reply, err := vs.runClassifier(ctx, vs.friendRunner(), vs.sessionID+"-classify", classifierPrompt, text)
+	reply, err := vs.runClassifier(ctx, classifierPrompt, text)
 	if err != nil {
 		return false, err
 	}
@@ -1883,7 +1965,7 @@ Reply with exactly one word: "complete" if the speaker's turn is finished, or "c
 
 Transcript so far: `
 
-	reply, err := vs.runClassifier(ctx, vs.runnerForRole(vs.role), vs.sessionID+"-eot", classifierPrompt, text)
+	reply, err := vs.runClassifier(ctx, classifierPrompt, text)
 	if err != nil {
 		return false, err
 	}
@@ -1894,42 +1976,54 @@ Transcript so far: `
 	return !strings.HasPrefix(reply, "continue"), nil
 }
 
-// runClassifier asks runner for a one-word decision. A cancelled context
-// (the user started speaking again) returns an empty reply and no error so
-// the caller can treat it as superseded. Any other model failure is returned
-// so a quota or auth error is not mistaken for an intentional "silent".
-func (vs *VoiceSession) runClassifier(ctx context.Context, runner *adkrunner.Runner, sessionKey, prompt, text string) (string, error) {
-	if runner == nil {
-		return "", fmt.Errorf("classifier runner unavailable")
+// runClassifier asks the stateless classifier client for a short decision.
+// The system text is only the gate prompt: no presence prompt, no tools, no
+// session history. A cancelled context (the user started speaking again)
+// returns an empty reply and no error so the caller can treat it as
+// superseded. Any other model failure is returned so a quota or auth error
+// is not mistaken for an intentional "silent".
+func (vs *VoiceSession) runClassifier(ctx context.Context, prompt, text string) (string, error) {
+	llm := vs.classifierLLM()
+	if llm == nil {
+		return "", fmt.Errorf("classifier model unavailable")
 	}
-	sc := vs.sessionContext()
+	if ctx.Err() != nil {
+		return "", nil
+	}
 	classifyCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
-	agentCtx := tools.WithSessionContext(classifyCtx, sc)
 	defer cancel()
 
-	input := prompt + `"` + text + `"`
-	userContent := genai.NewContentFromText(input, genai.RoleUser)
+	maxOut := int32(classifierMaxTokens)
+	req := &adkmodel.LLMRequest{
+		Contents: []*genai.Content{
+			genai.NewContentFromText(`"`+text+`"`, genai.RoleUser),
+		},
+		Config: &genai.GenerateContentConfig{
+			MaxOutputTokens:   maxOut,
+			SystemInstruction: genai.NewContentFromText(strings.TrimSpace(prompt), genai.RoleUser),
+		},
+	}
 
 	var replyBuf bytes.Buffer
 	var runErr error
-	for event, err := range runner.Run(agentCtx,
-		"classifier", sessionKey,
-		userContent, adkagent.RunConfig{},
-	) {
+	for resp, err := range llm.GenerateContent(classifyCtx, req, false) {
 		if err != nil {
 			if runErr == nil && !errors.Is(err, context.Canceled) {
 				runErr = err
 			}
 			continue
 		}
-		if event == nil || event.Content == nil {
+		if resp == nil || resp.Content == nil {
 			continue
 		}
-		for _, part := range event.Content.Parts {
+		for _, part := range resp.Content.Parts {
 			if part != nil && part.Text != "" {
 				replyBuf.WriteString(part.Text)
 			}
 		}
+	}
+	if ctx.Err() != nil {
+		return "", nil
 	}
 	reply := strings.TrimSpace(replyBuf.String())
 	if reply == "" && runErr != nil {

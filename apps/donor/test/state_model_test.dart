@@ -314,22 +314,6 @@ void main() {
     });
   });
 
-  group('shouldReconnectAfterDrop', () {
-    test('reconnects live conversation states', () {
-      expect(shouldReconnectAfterDrop(DonorState.listening), isTrue);
-      expect(shouldReconnectAfterDrop(DonorState.speaking), isTrue);
-      expect(shouldReconnectAfterDrop(DonorState.thinking), isTrue);
-      expect(shouldReconnectAfterDrop(DonorState.interrupted), isTrue);
-    });
-
-    test('does not reconnect idle, connecting, or error', () {
-      expect(shouldReconnectAfterDrop(DonorState.idle), isFalse);
-      expect(shouldReconnectAfterDrop(DonorState.discovering), isFalse);
-      expect(shouldReconnectAfterDrop(DonorState.connecting), isFalse);
-      expect(shouldReconnectAfterDrop(DonorState.error), isFalse);
-    });
-  });
-
   group('isAgentParticipant', () {
     test('matches agent- prefix', () {
       expect(isAgentParticipant('agent-398abd02'), isTrue);

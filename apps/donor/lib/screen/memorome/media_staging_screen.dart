@@ -283,7 +283,7 @@ class _MediaStagingScreenState extends ConsumerState<MediaStagingScreen> {
     final looking = _batch != null && !_batch!.analysisReady;
 
     return Scaffold(
-      backgroundColor: colors.background,
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
         title: const Text('Review upload'),
         leading: IconButton(

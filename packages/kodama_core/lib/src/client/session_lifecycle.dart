@@ -19,8 +19,7 @@ SessionLifecycleAction sessionLifecycleAction(AppLifecycleState state) {
   };
 }
 
-/// Whether [connect] should publish the microphone after joining LiveKit.
-/// False when the OS interrupted during discovering/connecting so we freeze
-/// instead of capturing in the background.
-bool shouldPublishMicAfterConnect({required bool pauseWhenLive}) =>
-    !pauseWhenLive;
+/// Whether a freshly connected session should publish the microphone.
+/// False when the app went to the background during connect, so the room
+/// joins paused instead of capturing in the background.
+bool shouldPublishMicAfterConnect({required bool foreground}) => foreground;

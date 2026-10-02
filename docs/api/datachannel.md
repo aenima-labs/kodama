@@ -48,6 +48,16 @@ Agent processing state indicator for the mic-button animation.
 { "type": "agent.state", "state": "thinking" }
 ```
 
+### `settings.apply`
+
+Tells the client to change a device setting. The donor app applies `listen_mode` and republishes `listen.mode` (including `device`), which is what updates the VAD gate. Unknown settings are ignored. The listener app does not handle this yet.
+
+```json
+{ "type": "settings.apply", "setting": "listen_mode", "value": "hold" }
+```
+
+`value` is `auto`, `hold`, or `tap`.
+
 | `state` | Meaning |
 |---------|---------|
 | `listening` | Waiting for user to speak |
@@ -86,14 +96,18 @@ Client signals session close.
 
 Device-local listen switch. **Auto** (the default) keeps server-side energy VAD. **Hold** and **tap** both wire as `manual`: the backend discards frames until the client arms capture, then flushes on end. The microphone track stays published for the whole session so arming has no LiveKit unmute delay.
 
-Published on connect and whenever the setting changes mid-session:
+Published on connect and whenever the setting changes mid-session. `mode` is the VAD gate (`auto` or `manual`). `device` is the setting the session remembers (`auto`, `hold`, or `tap`), so hold and tap stay distinct. A packet that only says `mode: auto` is treated as device auto. Manual without `device` does not change the stored device.
 
 ```json
-{ "type": "listen.mode", "mode": "auto" }
+{ "type": "listen.mode", "mode": "auto", "device": "auto" }
 ```
 
 ```json
-{ "type": "listen.mode", "mode": "manual" }
+{ "type": "listen.mode", "mode": "manual", "device": "hold" }
+```
+
+```json
+{ "type": "listen.mode", "mode": "manual", "device": "tap" }
 ```
 
 While `mode` is `manual`, the session-screen mic button starts and ends an utterance:

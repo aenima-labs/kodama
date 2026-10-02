@@ -2,15 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
 
-import 'package:aenima_brand/aenima_brand.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart' hide ConnectionState;
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:kodama_core/client.dart' hide getListenerIdentity;
 import 'package:kodama_core/ui.dart';
 import 'package:kodama_permissions/kodama_permissions.dart';
-import 'package:livekit_client/livekit_client.dart';
 
 import '../generated/config.dart';
 import '../service/backend_discovery.dart';
@@ -21,6 +19,7 @@ import '../service/onboarding_service.dart';
 import '../service/session_token_store.dart';
 import '../service/tts_playback.dart';
 import '../ui/donor_pane_shell.dart';
+import '../ui/donor_paper.dart';
 import 'presence_chooser_screen.dart';
 
 // ---- State ----------------------------------------------------------------
@@ -149,26 +148,17 @@ class DonorSessionState {
 // ---- Notifier -------------------------------------------------------------
 
 class DonorNotifier extends Notifier<DonorSessionState> {
-  Room? _room;
-  EventsListener<RoomEvent>? _roomListener;
+  /// Owns the room, the microphone, pause/resume and drop-reconnect. The
+  /// donor state below follows its phase rather than driving the mic.
+  late VoiceSessionController _voice;
+  VoicePhase _lastPhase = VoicePhase.idle;
+
+  /// Bumped by [connect]/[disconnect] so a superseded discovery stops
+  /// writing its progress over the current state.
+  int _connectGen = 0;
+
   AudioPlayer _player = AudioPlayer();
   bool _audioContextSet = false;
-
-  /// Bumped on every pause/resume so an in-flight mute cannot overwrite a
-  /// resume that already started (the OS can bounce inactive→resumed quickly).
-  int _interruptGen = 0;
-
-  /// Set when LiveKit reports a hard disconnect so [onResumed] can reconnect
-  /// instead of unmuting a dead room.
-  bool _roomDropped = false;
-
-  /// True while [disconnect] is tearing the room down so a LiveKit drop
-  /// event does not immediately start a new session.
-  bool _endingSession = false;
-
-  /// Bumped on every unexpected drop so overlapping reconnects collapse.
-  int _dropReconnectGen = 0;
-  int _dropReconnectAttempts = 0;
 
   // TTS chunk-reassembly state.
   // The backend splits each WAV blob into ≤15 KB "tts.audio" messages, each
@@ -191,11 +181,6 @@ class DonorNotifier extends Notifier<DonorSessionState> {
 
   final _backendStore = const BackendProfileStore();
 
-  /// True while the session-screen hold/tap gate is down. Republished as
-  /// listen start after the agent joins so a press that beat the worker is
-  /// not lost when listen.mode finally arrives.
-  bool _listenGateArmed = false;
-
   /// Last self-portrait item the form reported, replayed when the room or
   /// agent appears so idle nudges stay suppressed after a race or reconnect.
   final _questionnaireFocus = QuestionnaireFocusCache();
@@ -206,7 +191,32 @@ class DonorNotifier extends Notifier<DonorSessionState> {
   static const _maxLogLines = 200;
 
   @override
-  DonorSessionState build() => const DonorSessionState();
+  DonorSessionState build() {
+    // Guarded: stop() in onDispose still reports back synchronously.
+    var disposed = false;
+    _voice = VoiceSessionController(
+      roomFactory: LiveKitVoiceRoom.new,
+      foreground: ref.read(appForegroundProvider),
+      onLog: (message) {
+        if (!disposed) _log(message);
+      },
+      onChanged: () {
+        if (!disposed) _onVoiceChanged();
+      },
+      onRoomEvent: (event) {
+        if (!disposed) _onRoomEvent(event);
+      },
+    );
+    ref.listen<bool>(
+      appForegroundProvider,
+      (_, fg) => _voice.setForeground(fg),
+    );
+    ref.onDispose(() {
+      disposed = true;
+      unawaited(_voice.stop());
+    });
+    return const DonorSessionState();
+  }
 
   /// Restores persisted session choices on startup: the selected house and
   /// the last presence woken on it. A missing presence does **not** fall
@@ -290,8 +300,7 @@ class DonorNotifier extends Notifier<DonorSessionState> {
     state = state.copyWith(transcript: next, errorMessage: state.errorMessage);
   }
 
-  Future<void> connect({String? manualHost, bool quiet = false}) async {
-    _endingSession = false;
+  Future<void> connect({String? manualHost}) async {
     state = state.copyWith(
       donorState: DonorState.discovering,
       errorMessage: null,
@@ -312,213 +321,235 @@ class DonorNotifier extends Notifier<DonorSessionState> {
         return;
       }
       _log('Microphone permission granted.');
-
-      // A selected fixed backend (e.g. a GCP Cloud Run URL) skips
-      // mDNS/manual-host discovery entirely — see backend_selector_screen.dart.
-      final fixedBackend = state.selectedBackend?.kind == BackendKind.fixed
-          ? state.selectedBackend
-          : null;
-
-      BackendEndpoints? endpoints;
-      String bearerToken = resolvedBearerToken(
-        state.selectedBackend,
-        ref.read(sessionTokenProvider),
-      );
-
-      if (fixedBackend != null) {
-        _log(
-          'Using selected backend: ${fixedBackend.name} (${fixedBackend.baseUrl})',
-        );
-        // livekitUrl is unknown ahead of time for hosted backends — the
-        // session response below carries the authoritative LiveKit URL
-        // (e.g. LiveKit Cloud), so this is only a placeholder.
-        endpoints = BackendEndpoints(
-          apiUrl: fixedBackend.baseUrl,
-          livekitUrl: '',
-        );
-      } else {
-        // Resolve host via Bonjour, cache, or manual override.
-        final overrideHost = (manualHost != null && manualHost.isNotEmpty)
-            ? manualHost
-            : KodamaConfig.manualHostOverride.isNotEmpty
-            ? KodamaConfig.manualHostOverride
-            : null;
-
-        if (_knownEndpoints != null && overrideHost == null) {
-          endpoints = await ensureConnectableEndpoints(
-            _knownEndpoints!,
-            onLog: _log,
-          );
-          if (endpoints != null) {
-            _log('Reusing already-discovered backend: ${endpoints.apiUrl}');
-          }
-        }
-        endpoints ??= await discoverBackend(
-          manualHost: overrideHost,
-          onLog: _log,
-        );
-
-        if (endpoints == null) {
-          _log('Discovery failed — no backend found.');
-          state = state.copyWith(
-            donorState: DonorState.error,
-            errorMessage: 'Could not find the Kodama server on this network.',
-            showOpenSettings: false,
-          );
-          return;
-        }
-        _knownEndpoints = endpoints;
-      }
-
-      _log('Backend resolved: api=${endpoints.apiUrl}');
-      state = state.copyWith(apiUrl: endpoints.apiUrl);
-
-      state = state.copyWith(donorState: DonorState.connecting);
-      await _configureAudioSession();
-      await _configureSilentMicrophoneMute();
-
-      // Model settings (STT/Reasoning/TTS/VAD, plus the memorizer)
-      // are resolved entirely server-side from the profile's persisted
-      // settings — see model_settings_screen.dart and
-      // provider.ProfileSettings on the backend — so nothing is sent here.
-      _log(
-        'Creating session on ${fixedBackend?.id ?? localBackendId} '
-        'as ${state.activePresenceSlug} '
-        '(token length ${bearerToken.length})…',
-      );
-      if (state.activePresenceSlug.isEmpty) {
-        throw Exception('Choose who to wake before unlocking.');
-      }
-      if (bearerToken.isEmpty) {
-        throw Exception(
-          'No bearer token configured for this backend. '
-          'GCP profiles need their token baked in at build time.',
-        );
-      }
-      final session = await ApiService.createSession(
-        baseUrl: endpoints.apiUrl,
-        bearerToken: bearerToken,
-        identity: await getListenerIdentity(),
-        presenceSlug: state.activePresenceSlug,
-        quiet: quiet,
-      );
-      _log('Session created: ${session.sessionId}');
-
-      _room = Room(
-        roomOptions: const RoomOptions(
-          defaultAudioCaptureOptions: AudioCaptureOptions(
-            stopAudioCaptureOnMute: false,
-          ),
-        ),
-      );
-      _roomListener = _room!.createListener();
-      _attachRoomListeners(_roomListener!);
-
-      // For a fixed/hosted backend there is no local-network LiveKit
-      // endpoint to discover — use the server-provided URL (e.g. LiveKit
-      // Cloud). For local discovery, the discovered URL is used instead
-      // because Docker returns a localhost URL that's unreachable from a
-      // device.
-      final livekitUrl = fixedBackend != null
-          ? session.livekitUrl
-          : endpoints.livekitUrl;
-      _log('Connecting to LiveKit at $livekitUrl…');
-      await _room!.connect(livekitUrl, session.livekitToken);
-      _roomDropped = false;
-      _log('Connected to LiveKit room.');
-      await _flushQuestionnaireFocus();
-      await _flushMediaFocus();
-
-      // If the agent already joined before our listener attached, reflect it.
-      final remoteCount = _room!.remoteParticipants.length;
-      if (remoteCount > 0) {
-        _log('$remoteCount participant(s) already in room.');
-        state = state.copyWith(agentJoined: true);
-      }
-
-      // Enable mic — the agent-worker runs VAD on the continuous RTP stream.
-      await _room!.localParticipant?.setMicrophoneEnabled(true);
-      _log('Microphone published — streaming audio to backend.');
-
-      state = state.copyWith(donorState: DonorState.listening);
-      if (state.agentJoined) {
-        await _syncListenGate();
-      }
-      _log('Ready — listening.');
     } catch (e) {
-      _log('Connection error: $e');
-      if (e.toString().contains('Failed host lookup')) {
-        _knownEndpoints = null;
-      }
+      _log('Microphone permission error: $e');
       state = state.copyWith(
         donorState: DonorState.error,
         errorMessage: e.toString(),
         showOpenSettings: false,
       );
+      return;
+    }
+    final gen = ++_connectGen;
+    await _voice.start(
+      ({required reconnect}) => _prepareSession(
+        gen,
+        manualHost: reconnect ? null : manualHost,
+        quiet: reconnect,
+      ),
+    );
+  }
+
+  /// Discovers the backend and creates a session on it. Runs for the first
+  /// connect and again, quietly, for each reconnect after a drop.
+  Future<VoiceCredentials> _prepareSession(
+    int gen, {
+    String? manualHost,
+    required bool quiet,
+  }) async {
+    void ensureCurrent() {
+      if (gen != _connectGen) throw const _UserFacingError('Session ended.');
+    }
+
+    ensureCurrent();
+    state = state.copyWith(donorState: DonorState.discovering);
+    // A selected fixed backend (e.g. a GCP Cloud Run URL) skips
+    // mDNS/manual-host discovery entirely — see backend_selector_screen.dart.
+    final fixedBackend = state.selectedBackend?.kind == BackendKind.fixed
+        ? state.selectedBackend
+        : null;
+
+    BackendEndpoints? endpoints;
+    String bearerToken = resolvedBearerToken(
+      state.selectedBackend,
+      ref.read(sessionTokenProvider),
+    );
+
+    if (fixedBackend != null) {
+      _log(
+        'Using selected backend: ${fixedBackend.name} (${fixedBackend.baseUrl})',
+      );
+      // livekitUrl is unknown ahead of time for hosted backends — the
+      // session response below carries the authoritative LiveKit URL
+      // (e.g. LiveKit Cloud), so this is only a placeholder.
+      endpoints = BackendEndpoints(
+        apiUrl: fixedBackend.baseUrl,
+        livekitUrl: '',
+      );
+    } else {
+      // Resolve host via Bonjour, cache, or manual override.
+      final overrideHost = (manualHost != null && manualHost.isNotEmpty)
+          ? manualHost
+          : KodamaConfig.manualHostOverride.isNotEmpty
+          ? KodamaConfig.manualHostOverride
+          : null;
+
+      if (_knownEndpoints != null && overrideHost == null) {
+        endpoints = await ensureConnectableEndpoints(
+          _knownEndpoints!,
+          onLog: _log,
+        );
+        if (endpoints != null) {
+          _log('Reusing already-discovered backend: ${endpoints.apiUrl}');
+        }
+      }
+      endpoints ??= await discoverBackend(
+        manualHost: overrideHost,
+        onLog: _log,
+      );
+
+      if (endpoints == null) {
+        _log('Discovery failed — no backend found.');
+        throw const _UserFacingError(
+          'Could not find the Kodama server on this network.',
+        );
+      }
+      _knownEndpoints = endpoints;
+    }
+
+    ensureCurrent();
+    _log('Backend resolved: api=${endpoints.apiUrl}');
+    state = state.copyWith(
+      apiUrl: endpoints.apiUrl,
+      donorState: DonorState.connecting,
+    );
+    await _configureAudioSession();
+
+    // Model settings (STT/Reasoning/TTS/VAD, plus the memorizer)
+    // are resolved entirely server-side from the profile's persisted
+    // settings — see model_settings_screen.dart and
+    // provider.ProfileSettings on the backend — so nothing is sent here.
+    _log(
+      'Creating session on ${fixedBackend?.id ?? localBackendId} '
+      'as ${state.activePresenceSlug} '
+      '(token length ${bearerToken.length})…',
+    );
+    if (state.activePresenceSlug.isEmpty) {
+      throw Exception('Choose who to wake before unlocking.');
+    }
+    if (bearerToken.isEmpty) {
+      throw Exception(
+        'No bearer token configured for this backend. '
+        'GCP profiles need their token baked in at build time.',
+      );
+    }
+    final session = await ApiService.createSession(
+      baseUrl: endpoints.apiUrl,
+      bearerToken: bearerToken,
+      identity: await getListenerIdentity(),
+      presenceSlug: state.activePresenceSlug,
+      quiet: quiet,
+    );
+    _log('Session created: ${session.sessionId}');
+
+    // For a fixed/hosted backend there is no local-network LiveKit
+    // endpoint to discover — use the server-provided URL (e.g. LiveKit
+    // Cloud). For local discovery, the discovered URL is used instead
+    // because Docker returns a localhost URL that's unreachable from a
+    // device.
+    final livekitUrl = fixedBackend != null
+        ? session.livekitUrl
+        : endpoints.livekitUrl;
+    _log('Connecting to LiveKit at $livekitUrl…');
+    return VoiceCredentials(url: livekitUrl, token: session.livekitToken);
+  }
+
+  /// Maps the voice session's phase onto [DonorState]. The phase is the
+  /// source of truth for whether the donor is heard; `agent.state` only
+  /// refines it while live.
+  void _onVoiceChanged() {
+    if (_voice.agentPresent != state.agentJoined) {
+      state = state.copyWith(
+        agentJoined: _voice.agentPresent,
+        errorMessage: state.errorMessage,
+      );
+    }
+    final phase = _voice.phase;
+    if (phase == _lastPhase) return;
+    _lastPhase = phase;
+    switch (phase) {
+      case VoicePhase.idle:
+        break;
+      case VoicePhase.connecting:
+      case VoicePhase.reconnecting:
+        if (state.donorState != DonorState.discovering) {
+          state = state.copyWith(
+            donorState: DonorState.connecting,
+            errorMessage: state.errorMessage,
+          );
+        }
+      case VoicePhase.live:
+        state = state.copyWith(donorState: DonorState.listening);
+        _log('Ready — listening.');
+        unawaited(_syncListenGate());
+      case VoicePhase.paused:
+        _log('Session paused — microphone and TTS stopped.');
+        state = state.copyWith(
+          donorState: DonorState.interrupted,
+          amplitude: 0,
+          errorMessage: state.errorMessage,
+        );
+        unawaited(_stopTtsPlayback());
+        // A held or toggled gate cannot survive leaving the app.
+        if (state.listenArmed) {
+          setListenArmed(false);
+          unawaited(sendListenEnd());
+        }
+      case VoicePhase.error:
+        final error = _voice.error;
+        if (error.toString().contains('Failed host lookup')) {
+          _knownEndpoints = null;
+        }
+        unawaited(_stopTtsPlayback());
+        state = state.copyWith(
+          donorState: DonorState.error,
+          errorMessage: switch (error) {
+            _UserFacingError(:final message) => message,
+            VoiceReconnectExhausted() =>
+              'Kodama left the session. Hold to end, then unlock to try again.',
+            _ => error.toString(),
+          },
+          showOpenSettings: false,
+          listenArmed: false,
+        );
     }
   }
 
-  void _attachRoomListeners(EventsListener<RoomEvent> listener) {
-    listener
-      ..on<DataReceivedEvent>((event) {
-        if (event.topic == 'kodama.session') return;
-        _log(
-          'Data received (topic=${event.topic ?? '-'}, ${event.data.length} bytes).',
-        );
-        _handleDataMessage(event.data, event.topic);
-      })
-      ..on<ParticipantConnectedEvent>((event) {
-        _log('Agent joined room: ${event.participant.identity}');
-        _dropReconnectAttempts = 0;
-        state = state.copyWith(agentJoined: true);
+  void _onRoomEvent(VoiceRoomEvent event) {
+    switch (event) {
+      case VoiceDataReceived(:final data, :final topic):
+        if (topic == 'kodama.session') return;
+        _log('Data received (topic=${topic ?? '-'}, ${data.length} bytes).');
+        _handleDataMessage(data, topic);
+      case VoiceParticipantJoined(:final identity):
+        _log('Agent joined room: $identity');
         // listen.mode is a live data packet, not queued for late joiners.
         // The agent worker joins after building STT/TTS, so the connect-time
         // publish is usually lost; this is the one that actually gates VAD.
         unawaited(_syncListenGate());
-      })
-      ..on<ParticipantDisconnectedEvent>((event) {
-        _log('Participant left: ${event.participant.identity}');
+      case VoiceParticipantLeft(:final identity):
+        _log('Participant left: $identity');
+      case VoiceTrackSubscribed(:final identity, :final kind):
+        _log('Track subscribed from $identity ($kind).');
+      case VoiceAgentLevel(:final level):
+        final gated = state.donorState == DonorState.speaking ? level : 0.0;
+        if ((gated - state.amplitude).abs() < 0.001) return;
         state = state.copyWith(
-          agentJoined: false,
+          amplitude: gated,
           errorMessage: state.errorMessage,
         );
-        if (isAgentParticipant(event.participant.identity)) {
-          unawaited(_reconnectAfterDrop('agent left'));
-        }
-      })
-      ..on<TrackSubscribedEvent>((event) {
-        _log(
-          'Track subscribed from ${event.participant.identity} (${event.track.kind}).',
-        );
-      })
-      ..on<ActiveSpeakersChangedEvent>((event) {
-        final level = state.donorState == DonorState.speaking
-            ? agentSpeechLevel(event.speakers)
-            : 0.0;
-        if ((level - state.amplitude).abs() < 0.001) return;
-        state = state.copyWith(amplitude: level);
-      })
-      ..on<RoomReconnectingEvent>((_) {
+      case VoiceRoomReconnecting():
         _log('LiveKit reconnecting…');
-      })
-      ..on<RoomReconnectedEvent>((_) {
+      case VoiceRoomReconnected():
         _log('LiveKit reconnected.');
-        _roomDropped = false;
-        if (state.donorState == DonorState.interrupted) {
-          _publishSessionControl('session.pause');
-        } else {
-          _publishSessionControl('session.resume');
-          unawaited(_syncListenGate());
-        }
-      })
-      ..on<RoomDisconnectedEvent>((event) {
-        _log('LiveKit disconnected (reason=${event.reason}).');
-        _roomDropped = true;
-        unawaited(_reconnectAfterDrop('room disconnected'));
-      });
+        if (_voice.phase == VoicePhase.live) unawaited(_syncListenGate());
+      case VoiceRoomDropped() || VoiceMicLost():
+        break;
+    }
   }
 
   void clearError() {
+    unawaited(_voice.stop());
     state = state.copyWith(
       donorState: DonorState.idle,
       errorMessage: null,
@@ -555,11 +586,8 @@ class DonorNotifier extends Notifier<DonorSessionState> {
   }
 
   Future<void> disconnect() async {
-    _endingSession = true;
-    _dropReconnectGen++;
-    _dropReconnectAttempts = 0;
+    _connectGen++;
     _log('Ending session…');
-    await _teardownRoom();
     // Keep the activity log, presence slug, and backend selection so the next
     // unlock can reconnect quickly and the user can still read what happened.
     state = DonorSessionState(
@@ -571,132 +599,15 @@ class DonorNotifier extends Notifier<DonorSessionState> {
       selectedBackend: state.selectedBackend,
       sessionReady: true,
     );
-    _endingSession = false;
+    await _voice.stop();
+    await _stopTtsPlayback();
     _log('Session ended. Backend stays discovered for a quick reconnect.');
   }
 
-  Future<void> _reconnectAfterDrop(String reason) async {
-    if (_endingSession) return;
-    if (!shouldReconnectAfterDrop(state.donorState)) return;
-    if (_dropReconnectAttempts >= 3) {
-      _log('Session dropped ($reason) — giving up after 3 reconnects.');
-      state = state.copyWith(
-        donorState: DonorState.error,
-        errorMessage:
-            'Kodama left the session. Hold to end, then unlock to try again.',
-      );
-      return;
-    }
-    final gen = ++_dropReconnectGen;
-    _dropReconnectAttempts++;
-    _log('Session dropped ($reason) — reconnecting.');
-    await Future<void>.delayed(const Duration(milliseconds: 500));
-    if (gen != _dropReconnectGen || _endingSession) return;
-    await _teardownRoom();
-    if (gen != _dropReconnectGen || _endingSession) return;
-    await connect(quiet: true);
-  }
-
-  Future<void> _teardownRoom() async {
-    _interruptGen++;
-    _roomDropped = false;
-    _listenGateArmed = false;
-    try {
-      await _room?.localParticipant?.setMicrophoneEnabled(false);
-    } catch (_) {}
-    await _roomListener?.dispose();
-    _roomListener = null;
-    try {
-      await _room?.disconnect();
-    } catch (_) {}
-    _room = null;
-    await _stopTtsPlayback();
-  }
-
-  /// Pause a live session because the OS took the audio session (incoming
-  /// call, app switch, lock screen). No-op when idle/connecting/error or
-  /// already paused.
-  Future<void> onInterrupted() async {
-    switch (state.donorState) {
-      case DonorState.idle:
-      case DonorState.discovering:
-      case DonorState.connecting:
-      case DonorState.error:
-      case DonorState.interrupted:
-        return;
-      case DonorState.listening:
-      case DonorState.thinking:
-      case DonorState.deciding:
-      case DonorState.heardButSilent:
-      case DonorState.speaking:
-        break;
-    }
-    final gen = ++_interruptGen;
-    _log('Session interrupted — pausing mic and TTS.');
-    state = state.copyWith(donorState: DonorState.interrupted);
-    await _stopTtsPlayback();
-    try {
-      await _room?.localParticipant?.setMicrophoneEnabled(false);
-    } catch (e) {
-      _log('Failed to mute microphone: $e');
-    }
-    if (gen != _interruptGen) return;
-    await _publishSessionControl('session.pause');
-  }
-
-  /// Restore mic after [onInterrupted]. Reconnects the LiveKit session if
-  /// the room or agent dropped during the call. Does not reconfigure
-  /// audioplayers — LiveKit owns the session, and forcing a second takeover
-  /// plays the iOS mute-switch click on foreground.
-  Future<void> onResumed() async {
-    if (state.donorState != DonorState.interrupted) return;
-    final gen = ++_interruptGen;
-    _log('Resuming after interruption.');
-
-    final roomDead =
-        _room == null ||
-        _roomDropped ||
-        _room!.connectionState != ConnectionState.connected ||
-        !state.agentJoined;
-    if (roomDead) {
-      _log('Room or agent gone — reconnecting session.');
-      await _teardownRoom();
-      if (gen != _interruptGen) return;
-      await connect();
-      return;
-    }
-
-    await _publishSessionControl('session.resume');
-    try {
-      await _room?.localParticipant?.setMicrophoneEnabled(true);
-    } catch (e) {
-      _log('Failed to unmute microphone: $e');
-    }
-    if (gen != _interruptGen) return;
-    state = state.copyWith(donorState: DonorState.listening);
-    _log('Ready — listening.');
-  }
-
-  Future<void> _publishSessionControl(String type) async {
-    try {
-      await _room?.localParticipant?.publishData(
-        utf8.encode(jsonEncode({'type': type})),
-        reliable: true,
-        topic: 'session',
-      );
-    } catch (e) {
-      _log('Failed to publish $type: $e');
-    }
-  }
-
   Future<void> publishListenMode(ListenMode mode) async {
-    if (_room == null) return;
+    if (!_voice.hasRoom) return;
     try {
-      await _room!.localParticipant?.publishData(
-        utf8.encode(jsonEncode({'type': 'listen.mode', 'mode': mode.wireMode})),
-        reliable: true,
-        topic: 'listen',
-      );
+      await _voice.publish('listen', listenModeWireMessage(mode));
       _log('Listen mode → ${mode.wireMode}.');
     } catch (e) {
       _log('Failed to publish listen.mode: $e');
@@ -706,28 +617,28 @@ class DonorNotifier extends Notifier<DonorSessionState> {
   /// Push the current listen mode, then re-arm if the button is already down.
   Future<void> _syncListenGate() async {
     await publishListenMode(ref.read(listenModeProvider));
-    if (_listenGateArmed) await sendListenStart();
+    if (state.listenArmed) await sendListenStart();
     await _flushQuestionnaireFocus();
     await _flushMediaFocus();
   }
 
-  /// Records whether the listen button is currently held/toggled on.
+  /// Records whether the listen button is currently held/toggled on. The
+  /// single armed flag: [_syncListenGate] republishes listen start from it
+  /// after the agent joins, so a press that beat the worker is not lost.
   /// Called by `GlobalSessionOverlay` (which owns the button) rather than
   /// [sendListenStart]/[sendListenEnd] themselves, so tests and other
   /// callers can drive the two independently.
   void setListenArmed(bool armed) {
     if (state.listenArmed == armed) return;
-    state = state.copyWith(listenArmed: armed);
+    state = state.copyWith(
+      listenArmed: armed,
+      errorMessage: state.errorMessage,
+    );
   }
 
   Future<void> sendListenStart() async {
-    _listenGateArmed = true;
     try {
-      await _room?.localParticipant?.publishData(
-        utf8.encode(jsonEncode({'type': 'listen', 'state': 'start'})),
-        reliable: true,
-        topic: 'listen',
-      );
+      await _voice.publish('listen', {'type': 'listen', 'state': 'start'});
       _log('Listen start.');
     } catch (e) {
       _log('Failed to publish listen start: $e');
@@ -753,13 +664,9 @@ class DonorNotifier extends Notifier<DonorSessionState> {
   /// left to show), so the agent resumes its normal proactive behavior.
   Future<void> clearQuestionnaireFocus() async {
     _questionnaireFocus.clear();
-    if (_room == null) return;
+    if (!_voice.hasRoom) return;
     try {
-      await _room!.localParticipant?.publishData(
-        utf8.encode(jsonEncode({'type': 'questionnaire.clear'})),
-        reliable: true,
-        topic: 'questionnaire',
-      );
+      await _voice.publish('questionnaire', {'type': 'questionnaire.clear'});
     } catch (e) {
       _log('Failed to publish questionnaire.clear: $e');
     }
@@ -767,13 +674,9 @@ class DonorNotifier extends Notifier<DonorSessionState> {
 
   Future<void> _flushQuestionnaireFocus() async {
     final payload = _questionnaireFocus.payload();
-    if (payload == null || _room == null) return;
+    if (payload == null || !_voice.hasRoom) return;
     try {
-      await _room!.localParticipant?.publishData(
-        utf8.encode(jsonEncode(payload)),
-        reliable: true,
-        topic: 'questionnaire',
-      );
+      await _voice.publish('questionnaire', payload);
     } catch (e) {
       _log('Failed to publish questionnaire.focus: $e');
     }
@@ -796,13 +699,9 @@ class DonorNotifier extends Notifier<DonorSessionState> {
 
   Future<void> clearMediaFocus() async {
     _mediaFocus.clear();
-    if (_room == null) return;
+    if (!_voice.hasRoom) return;
     try {
-      await _room!.localParticipant?.publishData(
-        utf8.encode(jsonEncode({'type': 'media.clear'})),
-        reliable: true,
-        topic: 'media',
-      );
+      await _voice.publish('media', {'type': 'media.clear'});
     } catch (e) {
       _log('Failed to publish media.clear: $e');
     }
@@ -810,26 +709,17 @@ class DonorNotifier extends Notifier<DonorSessionState> {
 
   Future<void> _flushMediaFocus() async {
     final payload = _mediaFocus.payload();
-    if (payload == null || _room == null) return;
+    if (payload == null || !_voice.hasRoom) return;
     try {
-      await _room!.localParticipant?.publishData(
-        utf8.encode(jsonEncode(payload)),
-        reliable: true,
-        topic: 'media',
-      );
+      await _voice.publish('media', payload);
     } catch (e) {
       _log('Failed to publish media.focus: $e');
     }
   }
 
   Future<void> sendListenEnd() async {
-    _listenGateArmed = false;
     try {
-      await _room?.localParticipant?.publishData(
-        utf8.encode(jsonEncode({'type': 'listen', 'state': 'end'})),
-        reliable: true,
-        topic: 'listen',
-      );
+      await _voice.publish('listen', {'type': 'listen', 'state': 'end'});
       _log('Listen end.');
     } catch (e) {
       _log('Failed to publish listen end: $e');
@@ -841,19 +731,6 @@ class DonorNotifier extends Notifier<DonorSessionState> {
       await _player.dispose();
     } catch (_) {}
     _player = AudioPlayer();
-  }
-
-  /// Mute mode is LiveKit engine-wide native state. The audio device module
-  /// only exists after WebRTC initializes, so this must run after
-  /// [LiveKitClient.initialize] and before [Room.connect]. Combined with
-  /// `stopAudioCaptureOnMute: false` on the Room, interrupt/resume only
-  /// disables the track instead of tearing down Voice-Processing I/O, and
-  /// `inputMixer` does that without iOS's switch-off/on clicks.
-  Future<void> _configureSilentMicrophoneMute() async {
-    await LiveKitClient.initialize();
-    await AudioManager.instance.setMicrophoneMuteMode(
-      MicrophoneMuteMode.inputMixer,
-    );
   }
 
   Future<void> _configureAudioSession({bool force = false}) async {
@@ -884,7 +761,7 @@ class DonorNotifier extends Notifier<DonorSessionState> {
   void _handleDataMessage(List<int> data, String? topic) {
     try {
       if (topic == 'tts.audio') {
-        if (state.donorState == DonorState.interrupted) return;
+        if (_voice.phase != VoicePhase.live) return;
         _handleTtsChunk(data);
         return;
       }
@@ -906,8 +783,8 @@ class DonorNotifier extends Notifier<DonorSessionState> {
           }
         case 'agent.state':
           final s = json['state'] as String? ?? 'listening';
-          if (state.donorState == DonorState.interrupted) {
-            _log('Agent state → $s (ignored while interrupted)');
+          if (_voice.phase != VoicePhase.live) {
+            _log('Agent state → $s (ignored while ${_voice.phase.name})');
             return;
           }
           _log('Agent state → $s');
@@ -925,6 +802,17 @@ class DonorNotifier extends Notifier<DonorSessionState> {
           final msg = json['message'] as String? ?? '';
           if (msg.isNotEmpty) {
             _log(msg);
+          }
+        case 'settings.apply':
+          final mode = listenModeFromSettingsApply(
+            setting: json['setting'] as String?,
+            value: json['value'] as String?,
+          );
+          if (mode == null) {
+            _log('Settings apply ignored.');
+          } else {
+            _log('Settings apply → ${mode.label}.');
+            unawaited(ref.read(listenModeProvider.notifier).select(mode));
           }
         case 'tts.stop':
           // The backend detected the user talking over Kodama (barge-in) and
@@ -1027,7 +915,7 @@ class DonorNotifier extends Notifier<DonorSessionState> {
   }
 
   Future<void> _playTtsAudio(Uint8List wavBytes) async {
-    if (state.donorState == DonorState.interrupted) return;
+    if (_voice.phase != VoicePhase.live) return;
     try {
       await playWav(_player, wavBytes);
     } catch (e) {
@@ -1052,16 +940,13 @@ class DonorNotifier extends Notifier<DonorSessionState> {
   };
 }
 
-/// Agent worker identity is `agent-` plus the first 8 chars of the session id.
-bool isAgentParticipant(String identity) => identity.startsWith('agent-');
+/// A connect failure whose message is already fit to show the donor.
+class _UserFacingError implements Exception {
+  const _UserFacingError(this.message);
+  final String message;
 
-/// 0..1 level of the agent in [speakers], or 0 when the agent is quiet.
-double agentSpeechLevel(List<Participant> speakers) {
-  for (final speaker in speakers) {
-    if (!isAgentParticipant(speaker.identity)) continue;
-    return speaker.audioLevel.toDouble().clamp(0.0, 1.0);
-  }
-  return 0;
+  @override
+  String toString() => message;
 }
 
 /// Last self-portrait item the donor form reported. Cached even when the
@@ -1139,20 +1024,6 @@ class MediaFocusCache {
       'analysis': _analysis,
       'nudge': _nudge,
     };
-  }
-}
-
-/// Unexpected LiveKit drops during a live conversation should reconnect.
-/// Idle / connecting / error already have their own next step.
-bool shouldReconnectAfterDrop(DonorState state) {
-  switch (state) {
-    case DonorState.idle:
-    case DonorState.discovering:
-    case DonorState.connecting:
-    case DonorState.error:
-      return false;
-    default:
-      return true;
   }
 }
 
@@ -1238,47 +1109,14 @@ class DonorScreen extends ConsumerStatefulWidget {
 }
 
 class _DonorScreenState extends ConsumerState<DonorScreen> {
-  AppLifecycleListener? _lifecycle;
-  Timer? _interruptDebounce;
-
-  static const _interruptDebounceDuration = Duration(milliseconds: 400);
-
   @override
   void initState() {
     super.initState();
     // Restore the persisted backend selection and last-used presence profile.
     Future.microtask(() => ref.read(donorProvider.notifier).restoreSession());
     Future.microtask(() => ref.read(presenceStyleProvider.notifier).restore());
+    Future.microtask(() => ref.read(paperModeProvider.notifier).restore());
     Future.microtask(() => ref.read(listenModeProvider.notifier).restore());
-    _lifecycle = AppLifecycleListener(onStateChange: _onLifecycle);
-  }
-
-  void _onLifecycle(AppLifecycleState state) {
-    // Only the inactive flicker (screenshot shutter, Control Center) is
-    // debounced. Once the app is hidden — the screenshot editor, the app
-    // switcher — interrupt immediately. A 400ms timer does not fire before
-    // the UI isolate sleeps, so the LiveKit mic and TTS stay running and
-    // iOS SIGKILLs the process (main thread parked in mach_msg).
-    switch (sessionLifecycleAction(state)) {
-      case SessionLifecycleAction.debounceInterrupt:
-        _interruptDebounce?.cancel();
-        _interruptDebounce = Timer(_interruptDebounceDuration, () {
-          ref.read(donorProvider.notifier).onInterrupted();
-        });
-      case SessionLifecycleAction.interruptNow:
-        _interruptDebounce?.cancel();
-        ref.read(donorProvider.notifier).onInterrupted();
-      case SessionLifecycleAction.resume:
-        _interruptDebounce?.cancel();
-        ref.read(donorProvider.notifier).onResumed();
-    }
-  }
-
-  @override
-  void dispose() {
-    _interruptDebounce?.cancel();
-    _lifecycle?.dispose();
-    super.dispose();
   }
 
   Future<void> _openChooser(BuildContext context) async {
@@ -1320,26 +1158,26 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
     );
   }
 
+  /// Every pane shares the sheet from [DonorPaper].
   Widget _shell({required Widget presence, required DonorSessionState sess}) {
     return Scaffold(
-      backgroundColor: KodamaColors.background,
-      body: Stack(
-        fit: StackFit.expand,
-        children: [
-          const WashiPaper(),
-          DonorPaneShell(
-            presence: presence,
-            onboardingService: buildOnboardingService(sess, ref),
-            memoromeService: _memoromeService(sess),
-            liveProgress: sess.onboardingProgress,
-          ),
-        ],
+      backgroundColor: Colors.transparent,
+      body: DonorPaneShell(
+        presence: presence,
+        onboardingService: buildOnboardingService(sess, ref),
+        memoromeService: _memoromeService(sess),
+        liveProgress: sess.onboardingProgress,
+        sessionUnlocked: sess.donorState != DonorState.idle,
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    return DonorPaper(child: _session(context));
+  }
+
+  Widget _session(BuildContext context) {
     final sess = ref.watch(donorProvider);
     final notifier = ref.read(donorProvider.notifier);
     final listenMode = ref.watch(listenModeProvider);
@@ -1350,10 +1188,7 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
 
     if (sess.donorState == DonorState.idle) {
       if (!sess.sessionReady) {
-        return const Scaffold(
-          backgroundColor: KodamaColors.background,
-          body: WashiPaper(),
-        );
+        return const Scaffold(backgroundColor: Colors.transparent);
       }
       if (!sess.hasPresence) {
         return PresenceChooserScreen(
@@ -1384,91 +1219,98 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
         sess.donorState == DonorState.error &&
         (sess.errorMessage?.contains('Could not find') ?? false);
 
+    final paper = PaperPalette.resolve(
+      ref.watch(paperModeProvider),
+      MediaQuery.platformBrightnessOf(context),
+    );
+
     return _shell(
       sess: sess,
-      presence: SafeArea(
-        child: Stack(
-          children: [
-            // Full bleed: the falling styles use the whole screen, so the
-            // hold-to-end gesture covers it rather than a centered object.
-            SizedBox.expand(
-              child: HoldToTrigger(
-                duration: KMotion.draw,
-                onComplete: () {
-                  if (sess.donorState == DonorState.error) {
-                    notifier.clearError();
-                  } else {
-                    notifier.disconnect();
-                  }
-                },
-                // Debug-only: a stray double-tap must not change what a real
-                // donor is looking at mid-conversation. Release builds pick
-                // the style from the gallery instead.
-                onDoubleTap: kDebugMode
-                    ? () => ref.read(presenceStyleProvider.notifier).cycle()
-                    : null,
-                builder: (context, progress) => PresenceVisual(
-                  style: presenceStyle,
-                  mood: mood,
-                  amplitude: gatedAmplitude,
-                  errorTint: sess.donorState == DonorState.error,
-                  holdProgress: progress,
-                ),
-              ),
-            ),
-            if (sess.donorState == DonorState.interrupted)
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: ColoredBox(
-                    color: KodamaColors.background.withValues(alpha: 0.72),
+      presence: PaperSurface(
+        child: SafeArea(
+          child: Stack(
+            children: [
+              // Full bleed: the falling styles use the whole screen, so the
+              // hold-to-end gesture covers it rather than a centered object.
+              SizedBox.expand(
+                child: HoldToTrigger(
+                  duration: KMotion.draw,
+                  onComplete: () {
+                    if (sess.donorState == DonorState.error) {
+                      notifier.clearError();
+                    } else {
+                      notifier.disconnect();
+                    }
+                  },
+                  // Debug-only: a stray double-tap must not change what a real
+                  // donor is looking at mid-conversation. Release builds pick
+                  // the style from the gallery instead.
+                  onDoubleTap: kDebugMode
+                      ? () => ref.read(presenceStyleProvider.notifier).cycle()
+                      : null,
+                  builder: (context, progress) => PresenceVisual(
+                    style: presenceStyle,
+                    mood: mood,
+                    amplitude: gatedAmplitude,
+                    errorTint: sess.donorState == DonorState.error,
+                    holdProgress: progress,
                   ),
                 ),
               ),
-            if (showManualHost)
-              Positioned(
-                bottom: 24,
-                left: 0,
-                right: 0,
-                child: Center(
-                  child: IconButton(
-                    icon: Icon(
-                      Icons.wifi_off,
-                      color: KodamaColors.mark.withValues(alpha: 0.5),
+              if (sess.donorState == DonorState.interrupted)
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: ColoredBox(
+                      color: paper.ground.withValues(alpha: 0.72),
                     ),
-                    tooltip: 'Enter server address manually',
-                    onPressed: () => _showManualHostSheet(context),
                   ),
                 ),
-              ),
-            if (sess.showOpenSettings)
-              Positioned(
-                bottom: 24,
-                left: 24,
-                right: 24,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      sess.errorMessage ??
-                          'Microphone access is needed to continue.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: KodamaColors.mark.withValues(alpha: 0.8),
-                      ),
-                    ),
-                    IconButton(
+              if (showManualHost)
+                Positioned(
+                  bottom: 24,
+                  left: 0,
+                  right: 0,
+                  child: Center(
+                    child: IconButton(
                       icon: Icon(
-                        Icons.settings,
-                        color: KodamaColors.mark.withValues(alpha: 0.7),
+                        Icons.wifi_off,
+                        color: paper.text.withValues(alpha: 0.5),
                       ),
-                      tooltip: 'Open Settings',
-                      onPressed: () =>
-                          const MicrophonePermission().openSettings(),
+                      tooltip: 'Enter server address manually',
+                      onPressed: () => _showManualHostSheet(context),
                     ),
-                  ],
+                  ),
                 ),
-              ),
-          ],
+              if (sess.showOpenSettings)
+                Positioned(
+                  bottom: 24,
+                  left: 24,
+                  right: 24,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        sess.errorMessage ??
+                            'Microphone access is needed to continue.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: paper.text.withValues(alpha: 0.8),
+                        ),
+                      ),
+                      IconButton(
+                        icon: Icon(
+                          Icons.settings,
+                          color: paper.text.withValues(alpha: 0.7),
+                        ),
+                        tooltip: 'Open Settings',
+                        onPressed: () =>
+                            const MicrophonePermission().openSettings(),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );

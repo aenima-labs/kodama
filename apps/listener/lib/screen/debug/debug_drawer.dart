@@ -1,6 +1,7 @@
 import 'package:aenima_brand/aenima_brand.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:kodama_core/ui.dart';
 
 import '../../service/activity_log.dart';
 import '../../service/listen_mode_service.dart';
@@ -17,18 +18,13 @@ Future<void> openDebugDrawer(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,
-    builder: (ctx) => _DebugDrawerContent(
-      activityLog: activityLog,
-      backendUrl: backendUrl,
-    ),
+    builder: (ctx) =>
+        _DebugDrawerContent(activityLog: activityLog, backendUrl: backendUrl),
   );
 }
 
 class _DebugDrawerContent extends ConsumerWidget {
-  const _DebugDrawerContent({
-    required this.activityLog,
-    this.backendUrl,
-  });
+  const _DebugDrawerContent({required this.activityLog, this.backendUrl});
 
   final List<LogLine> activityLog;
   final String? backendUrl;
@@ -51,7 +47,9 @@ class _DebugDrawerContent extends ConsumerWidget {
                   const SizedBox(width: 8),
                   Text(
                     'Debug',
-                    style: context.aText.titleSmall?.copyWith(color: colors.textTertiary),
+                    style: context.aText.titleSmall?.copyWith(
+                      color: colors.textTertiary,
+                    ),
                   ),
                 ],
               ),
@@ -59,37 +57,23 @@ class _DebugDrawerContent extends ConsumerWidget {
             const Divider(height: 1),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-              child: Text(
-                'Listening',
-                style: context.aText.titleSmall?.copyWith(color: colors.textSecondary),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: SizedBox(
-                width: double.infinity,
-                child: SegmentedButton<ListenMode>(
-                  showSelectedIcon: false,
-                  segments: const [
-                    ButtonSegment(value: ListenMode.auto, label: Text('Auto')),
-                    ButtonSegment(value: ListenMode.hold, label: Text('Hold')),
-                    ButtonSegment(value: ListenMode.toggle, label: Text('Tap')),
-                  ],
-                  selected: {ref.watch(listenModeProvider)},
-                  onSelectionChanged: (s) =>
-                      ref.read(listenModeProvider.notifier).select(s.first),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Speaking',
+                  style: context.aText.titleSmall?.copyWith(
+                    color: colors.textSecondary,
+                  ),
                 ),
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: Text(
-                switch (ref.watch(listenModeProvider)) {
-                  ListenMode.auto => 'Kodama starts and ends your turn from voice activity.',
-                  ListenMode.hold => 'Hold the mic button while you speak.',
-                  ListenMode.toggle => 'Tap the mic to start, tap again to send.',
-                },
-                style: context.aText.bodySmall?.copyWith(color: colors.textTertiary),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+              child: SpeakModePicker(
+                selectedName: ref.watch(listenModeProvider).name,
+                onSelected: (name) => ref
+                    .read(listenModeProvider.notifier)
+                    .select(ListenMode.fromName(name)),
               ),
             ),
             ListTile(
@@ -111,7 +95,9 @@ class _DebugDrawerContent extends ConsumerWidget {
                   alignment: Alignment.centerLeft,
                   child: Text(
                     backendUrl!,
-                    style: context.aText.bodySmall?.copyWith(color: colors.textTertiary),
+                    style: context.aText.bodySmall?.copyWith(
+                      color: colors.textTertiary,
+                    ),
                   ),
                 ),
               ),

@@ -390,6 +390,73 @@ func TestPromptVersions(t *testing.T) {
 	}
 }
 
+func TestFactoryPromptRecordsChangedBody(t *testing.T) {
+	s := openStore(t)
+	ctx := context.Background()
+	rows, err := s.DB().QueryContext(ctx, `SELECT version, body FROM prompt_versions WHERE name = 'interviewer' ORDER BY version`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type saved struct {
+		version int
+		body    string
+	}
+	var before []saved
+	for rows.Next() {
+		var row saved
+		if err := rows.Scan(&row.version, &row.body); err != nil {
+			t.Fatal(err)
+		}
+		before = append(before, row)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	rows.Close()
+	if len(before) == 0 {
+		t.Fatal("expected a seeded interviewer prompt")
+	}
+	maxBefore := before[len(before)-1].version
+	if _, err := s.DB().ExecContext(ctx, `UPDATE prompt_versions SET body = 'stale interviewer' WHERE name = 'interviewer'`); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+
+	reopened, err := catalog.Open(ctx, testURL(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = reopened.DB().ExecContext(ctx, `DELETE FROM prompt_versions WHERE name = 'interviewer' AND version > $1`, maxBefore)
+		for _, row := range before {
+			_, _ = reopened.DB().ExecContext(ctx, `UPDATE prompt_versions SET body = $1 WHERE name = 'interviewer' AND version = $2`, row.body, row.version)
+		}
+		reopened.Close()
+	})
+	latest, err := reopened.LatestPrompt(ctx, "interviewer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if latest.Version != maxBefore+1 {
+		t.Fatalf("version = %d, want %d", latest.Version, maxBefore+1)
+	}
+	if !strings.Contains(latest.Body, "Auto, Hold, or Tap") {
+		t.Fatalf("new factory body missing listen-mode line: %s", latest.Body)
+	}
+	again, err := catalog.Open(ctx, testURL(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { again.Close() })
+	stuck, err := again.LatestPrompt(ctx, "interviewer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stuck.Version != latest.Version {
+		t.Fatalf("second open version = %d, want %d", stuck.Version, latest.Version)
+	}
+}
+
 func TestPresenceSettingsLifecycle(t *testing.T) {
 	s := openStore(t)
 	ctx := context.Background()

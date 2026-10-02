@@ -156,7 +156,7 @@ class _OnboardingStatusScreenState
       title: 'Self-portrait',
       showCloseButton: widget.showCloseButton,
       // A nested Builder so `context.aColors`/`Theme.of(context)` inside
-      // `_buildBody` resolve against KodamaTheme.dark (installed by
+      // `_buildBody` resolve against the page theme (installed by
       // KodamaOnboardingScaffold around its `body` slot), not whatever
       // theme is ambient above this widget.
       body: Builder(builder: (context) => _buildBody(context, context.aColors)),

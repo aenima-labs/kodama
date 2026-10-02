@@ -36,11 +36,11 @@ void main() {
 
   group('shouldPublishMicAfterConnect', () {
     test('publishes the mic when the session stayed in the foreground', () {
-      expect(shouldPublishMicAfterConnect(pauseWhenLive: false), isTrue);
+      expect(shouldPublishMicAfterConnect(foreground: true), isTrue);
     });
 
-    test('skips the mic when the OS interrupted during connect', () {
-      expect(shouldPublishMicAfterConnect(pauseWhenLive: true), isFalse);
+    test('skips the mic when the app went to background during connect', () {
+      expect(shouldPublishMicAfterConnect(foreground: false), isFalse);
     });
   });
 }

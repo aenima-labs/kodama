@@ -2,6 +2,9 @@ package provider
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -127,6 +130,66 @@ func TestProbeBillingLive_AnthropicCreditBalance(t *testing.T) {
 	st := probeBillingLive(context.Background(), cfg)["anthropic"]
 	if st.State != BillingExhausted {
 		t.Fatalf("state = %q detail %q, want exhausted", st.State, st.Detail)
+	}
+}
+
+func TestProbeBillingLive_GeminiVertex(t *testing.T) {
+	resetBillingCache()
+	t.Cleanup(resetBillingCache)
+
+	orig := geminiAccessToken
+	geminiAccessToken = func(context.Context) (string, error) { return "ya29.test", nil }
+	t.Cleanup(func() { geminiAccessToken = orig })
+
+	var gotAuth, gotModel string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/chat/completions" {
+			t.Errorf("path = %s", r.URL.Path)
+		}
+		gotAuth = r.Header.Get("Authorization")
+		raw, _ := io.ReadAll(r.Body)
+		var body struct {
+			Model string `json:"model"`
+		}
+		_ = json.Unmarshal(raw, &body)
+		gotModel = body.Model
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"ok"}}]}`))
+	}))
+	defer srv.Close()
+
+	cfg := baseConfig()
+	cfg.Models.GeminiProject = "kodama-500509"
+	cfg.Models.GeminiLocation = "global"
+	cfg.Models.GeminiModel = "gemini-3.8-flash"
+	cfg.Models.GeminiBaseURL = srv.URL
+	st := probeBillingLive(context.Background(), cfg)["gemini"]
+	if st.State != BillingOK {
+		t.Fatalf("state = %q detail %q, want ok", st.State, st.Detail)
+	}
+	if gotAuth != "Bearer ya29.test" {
+		t.Fatalf("authorization = %q", gotAuth)
+	}
+	if gotModel != "google/gemini-3.8-flash" {
+		t.Fatalf("model = %q", gotModel)
+	}
+}
+
+func TestProbeBillingLive_GeminiAuthFailureIsUnknown(t *testing.T) {
+	resetBillingCache()
+	t.Cleanup(resetBillingCache)
+
+	orig := geminiAccessToken
+	geminiAccessToken = func(context.Context) (string, error) {
+		return "", fmt.Errorf("adc missing")
+	}
+	t.Cleanup(func() { geminiAccessToken = orig })
+
+	cfg := baseConfig()
+	cfg.Models.GeminiProject = "kodama-500509"
+	st := probeBillingLive(context.Background(), cfg)["gemini"]
+	if st.State != BillingUnknown {
+		t.Fatalf("state = %q detail %q, want unknown", st.State, st.Detail)
 	}
 }
 

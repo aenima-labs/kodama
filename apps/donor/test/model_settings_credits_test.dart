@@ -139,6 +139,10 @@ void main() {
     await tester.tap(find.byType(DropdownButtonFormField<String>).first);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
-    expect(find.text('OpenAI Whisper API (out of credits)'), findsOneWidget);
+    expect(
+      find.text('OpenAI Whisper API (default, out of credits)'),
+      findsAtLeastNWidgets(1),
+    );
+    expect(find.textContaining('Default ('), findsNothing);
   });
 }

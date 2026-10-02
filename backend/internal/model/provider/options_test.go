@@ -114,6 +114,51 @@ func TestOptions_LocalProvidersAvailableWhenSidecarsReachable(t *testing.T) {
 	}
 }
 
+func TestOptions_HostedOmitsLocalProviders(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer srv.Close()
+
+	cfg := baseConfig()
+	cfg.Env = "gcp"
+	// Reachable sidecars must still be omitted: hosted presences never
+	// offer Whisper, Ollama, or Piper.
+	cfg.Whisper.BaseURL = srv.URL
+	cfg.Ollama.BaseURL = srv.URL
+	cfg.Piper.BaseURL = srv.URL
+	cfg.Models.OpenAIAPIKey = "test-key"
+	cfg.Models.STTProvider = "local"
+	cfg.Models.LLMProvider = "local"
+	cfg.Models.TTSProvider = "local"
+
+	opts := Options(context.Background(), cfg)
+
+	assertAbsent := func(providers []ProviderOption) {
+		t.Helper()
+		for _, p := range providers {
+			if p.ID == "local" {
+				t.Fatalf("hosted catalog listed local provider %q", p.Label)
+			}
+		}
+	}
+	assertAbsent(opts.STT.Providers)
+	assertAbsent(opts.LLM.Providers)
+	assertAbsent(opts.TTS.Providers)
+	assertAbsent(opts.Memorizer.Providers)
+
+	if opts.STT.Default != "openai" {
+		t.Errorf("STT default = %q, want openai", opts.STT.Default)
+	}
+	if opts.LLM.Default != "openai" {
+		t.Errorf("LLM default = %q, want openai", opts.LLM.Default)
+	}
+	if opts.TTS.Default != "openai" {
+		t.Errorf("TTS default = %q, want openai", opts.TTS.Default)
+	}
+	if opts.Memorizer.Default != "openai" {
+		t.Errorf("memorizer default = %q, want openai", opts.Memorizer.Default)
+	}
+}
+
 func TestOptions_DefaultFallsBackWhenLocalDefaultUnreachable(t *testing.T) {
 	cfg := baseConfig()
 	cfg.Models.OpenAIAPIKey = "test-key" // makes the openai STT/LLM/TTS options available
@@ -242,14 +287,14 @@ func TestOptions_DefaultModelAndVoice_FallsBackWhenUnconfigured(t *testing.T) {
 	}
 }
 
-func TestOptions_GeminiAvailableWhenKeyConfigured(t *testing.T) {
+func TestOptions_GeminiAvailableWhenProjectConfigured(t *testing.T) {
 	cfg := baseConfig()
-	cfg.Models.GeminiAPIKey = "test-key"
+	cfg.Models.GeminiProject = "kodama-500509"
 
 	opts := Options(context.Background(), cfg)
 	g := findProvider(t, opts.LLM.Providers, "gemini")
 	if !g.Available {
-		t.Errorf("expected Gemini to be available when gemini_api_key is set")
+		t.Errorf("expected Gemini to be available when gemini_project is set")
 	}
 	if g.DefaultModel != "gemini-3.8-flash" {
 		t.Errorf("Gemini DefaultModel = %q, want gemini-3.8-flash", g.DefaultModel)
@@ -260,7 +305,7 @@ func TestOptions_CurrentReasoningCatalog(t *testing.T) {
 	cfg := baseConfig()
 	cfg.Models.OpenAIAPIKey = "k"
 	cfg.Models.AnthropicAPIKey = "k"
-	cfg.Models.GeminiAPIKey = "k"
+	cfg.Models.GeminiProject = "kodama-500509"
 
 	opts := Options(context.Background(), cfg)
 

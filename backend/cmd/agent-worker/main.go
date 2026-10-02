@@ -195,7 +195,7 @@ func startVoiceSession(
 		"quiet", payload.Quiet,
 	)
 
-	interviewerRunner, friendRunner, err := handler.RunnersForSettings(payload.ModelSettings.Realtime)
+	interviewerRunner, friendRunner, classifier, err := handler.RunnersForSettings(payload.ModelSettings.Realtime)
 	if err != nil {
 		slog.Error("failed to resolve runners for session", "session_id", payload.SessionID, "err", err)
 		return
@@ -220,6 +220,7 @@ func startVoiceSession(
 		audioMuteFor  func(time.Duration)
 		speechStartCh <-chan struct{}
 		bargeInCh     <-chan struct{}
+		deviceCh      <-chan string
 	)
 
 	if payload.TextMode {
@@ -227,7 +228,8 @@ func startVoiceSession(
 	} else {
 		aCh := make(chan audio.Utterance, 8)
 		tCh := make(chan string, 8)
-		cb, as = kodamalivekit.NewAgentCallback(aCh, tCh, vadCfg, nil, nil)
+		dCh := make(chan string, 4)
+		cb, as = kodamalivekit.NewAgentCallback(aCh, tCh, vadCfg, nil, nil, dCh)
 
 		startCh := make(chan struct{}, 1)
 		bargeCh := make(chan struct{}, 1)
@@ -261,6 +263,7 @@ func startVoiceSession(
 
 		audioCh = aCh
 		textCh = tCh
+		deviceCh = dCh
 		speechStartCh = startCh
 		bargeInCh = bargeCh
 		if as != nil {
@@ -281,11 +284,13 @@ func startVoiceSession(
 			Handler:           handler,
 			InterviewerRunner: interviewerRunner,
 			FriendRunner:      friendRunner,
+			Classifier:        classifier,
 			JS:                js,
 			AudioMute:         audioMute,
 			AudioMuteFor:      audioMuteFor,
 			SpeechStartCh:     speechStartCh,
 			BargeInCh:         bargeInCh,
+			DeviceCh:          deviceCh,
 			PresenceSlug:      payload.PresenceSlug,
 			PromptVersion:     payload.PromptVersion,
 			Sessions:          handler.Sessions(),

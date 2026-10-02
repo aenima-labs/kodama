@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'ink/ink_brush.dart';
 import 'ink/stroke_texture.dart';
+import 'paper_theme.dart';
 
 /// Sumi-e ensō. Geometry (hand wobble, width envelope, open gap) stays
 /// here; ink (ribbon, lift hairs, spatter, baked texture) lives in
@@ -27,6 +28,7 @@ class EnsoBrushPainter extends CustomPainter {
     this.widthScale = 1,
     this.mottle = 0.35,
     this.textured = true,
+    this.paper,
   });
 
   /// 0..1 — how much the ink surface mottles like gold leaf. Low reads as
@@ -35,6 +37,10 @@ class EnsoBrushPainter extends CustomPainter {
 
   /// Off for tiny strokes where a texture bake is not worth it.
   final bool textured;
+
+  /// Cuts the ribbon out of the paper in [color] instead of flat ink; see
+  /// [InkBrush.stroke]. Its origin is this painter's top-left.
+  final PaperInk? paper;
 
   final Color color;
   final double sweep;
@@ -113,7 +119,8 @@ class EnsoBrushPainter extends CustomPainter {
 
     // Texture is keyed on the resting width so breath and voice don't
     // trigger re-bakes; the stamp tolerates the few percent of drift.
-    final texture = textured
+    final fill = paper?.paint(color);
+    final texture = textured && fill == null
         ? StrokeTextures.enso(
             center: center,
             radius: radius,
@@ -134,6 +141,7 @@ class EnsoBrushPainter extends CustomPainter {
       paintTip: paintTip,
       maxWidth: maxW,
       texture: texture,
+      fill: fill,
       positionAt: (t, lateral) {
         final angle = startAngle + t * arc * 2 * math.pi;
         return _pos(center, radius, angle, lateral, t);
@@ -222,5 +230,6 @@ class EnsoBrushPainter extends CustomPainter {
       oldDelegate.openGap != openGap ||
       oldDelegate.widthScale != widthScale ||
       oldDelegate.mottle != mottle ||
-      oldDelegate.textured != textured;
+      oldDelegate.textured != textured ||
+      oldDelegate.paper != paper;
 }

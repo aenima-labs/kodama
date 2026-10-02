@@ -17,6 +17,14 @@ enum ListenMode {
 
   String get wireMode => isManual ? 'manual' : 'auto';
 
+  /// Device field on `listen.mode`. Hold and tap both use wire mode
+  /// `manual`; this is how the session tells them apart.
+  String get deviceMode => switch (this) {
+    ListenMode.auto => 'auto',
+    ListenMode.hold => 'hold',
+    ListenMode.toggle => 'tap',
+  };
+
   String get label => switch (this) {
     ListenMode.auto => 'Auto',
     ListenMode.hold => 'Hold',
@@ -27,6 +35,25 @@ enum ListenMode {
     'hold' => ListenMode.hold,
     'toggle' => ListenMode.toggle,
     _ => ListenMode.auto,
+  };
+}
+
+/// JSON body for a `listen.mode` data-channel packet.
+Map<String, String> listenModeWireMessage(ListenMode mode) => {
+  'type': 'listen.mode',
+  'mode': mode.wireMode,
+  'device': mode.deviceMode,
+};
+
+/// Maps a `settings.apply` pair onto [ListenMode]. Unknown settings and
+/// values return null so the caller leaves the current mode alone.
+ListenMode? listenModeFromSettingsApply({String? setting, String? value}) {
+  if (setting != 'listen_mode') return null;
+  return switch (value) {
+    'auto' => ListenMode.auto,
+    'hold' => ListenMode.hold,
+    'tap' => ListenMode.toggle,
+    _ => null,
   };
 }
 

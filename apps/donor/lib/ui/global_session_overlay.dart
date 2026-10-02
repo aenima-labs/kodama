@@ -1,4 +1,3 @@
-import 'package:aenima_brand/aenima_brand.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:kodama_core/client.dart';
@@ -53,8 +52,9 @@ class _PopupRouteObserver extends NavigatorObserver {
 /// - A small progress pill surfaces the live onboarding node (ask or
 ///   questionnaire form) on top of the presence pane. It hides itself
 ///   while a self-portrait pane is already showing.
-/// - The matching self-portrait pane opens automatically the first time a new
-///   onboarding step goes live (see [_maybeAutoNavigate]).
+/// - The matching pane opens automatically the first time a new onboarding
+///   step goes live. Reaching the questionnaire opens that pane even if the
+///   donor is already on the self-portrait (see [_maybeAutoNavigate]).
 class GlobalSessionOverlay extends ConsumerStatefulWidget {
   const GlobalSessionOverlay({super.key, required this.child});
 
@@ -113,9 +113,6 @@ class _GlobalSessionOverlayState extends ConsumerState<GlobalSessionOverlay> {
     ) {
       if (next == DonorState.listening && prev != DonorState.listening) {
         notifier.publishListenMode(ref.read(listenModeProvider));
-      }
-      if (next == DonorState.idle || next == DonorState.error) {
-        notifier.setListenArmed(false);
       }
     });
     ref.listen<OnboardingProgress?>(
@@ -191,21 +188,26 @@ class _GlobalSessionOverlayState extends ConsumerState<GlobalSessionOverlay> {
     ref.read(donorPaneProvider.notifier).showForProgress(progress);
   }
 
-  /// Auto-opens the matching self-portrait pane the first time a *new*
-  /// onboarding step goes live. No-ops while that pane is already showing,
-  /// or if this same node was already auto-opened once.
+  /// Auto-opens the pane for a newly live onboarding step. A questionnaire
+  /// (including the skippable intro that leads into the form) switches in
+  /// even from the self-portrait. The same node ticking again does not pull
+  /// the donor back after they leave.
   void _maybeAutoNavigate(BuildContext context, OnboardingProgress? progress) {
-    if (progress == null) {
+    final decision = decideAutoNavigate(
+      progress: progress,
+      current: ref.read(donorPaneProvider),
+      lastNodeId: _lastAutoNavigatedNodeId,
+      onboardingScreenOpen: ref.read(onboardingScreenOpenCountProvider) > 0,
+    );
+    if (decision.clearRemembered) {
       _lastAutoNavigatedNodeId = null;
-      return;
+    } else if (decision.rememberNodeId != null) {
+      _lastAutoNavigatedNodeId = decision.rememberNodeId;
     }
-    if (progress.complete) return;
-    if (ref.read(onboardingScreenOpenCountProvider) > 0) return;
-    if (ref.read(donorPaneProvider).pane.isOnboarding) return;
-    final nodeId = progress.nodeId;
-    if (nodeId.isEmpty || nodeId == _lastAutoNavigatedNodeId) return;
-    _lastAutoNavigatedNodeId = nodeId;
-    ref.read(donorPaneProvider.notifier).showForProgress(progress);
+    final open = decision.open;
+    if (open != null) {
+      ref.read(donorPaneProvider.notifier).showForProgress(open);
+    }
   }
 }
 
@@ -231,8 +233,9 @@ class _OnboardingProgressPill extends StatelessWidget {
         ? Icons.edit_outlined
         : Icons.auto_stories_outlined;
 
+    final ink = PaperPalette.of(context).text;
     return Material(
-      color: KodamaColors.mark.withValues(alpha: 0.12),
+      color: ink.withValues(alpha: 0.12),
       borderRadius: BorderRadius.circular(12),
       child: InkWell(
         onTap: onTap,
@@ -242,17 +245,14 @@ class _OnboardingProgressPill extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 18, color: KodamaColors.mark),
+              Icon(icon, size: 18, color: ink),
               const SizedBox(width: 8),
               Flexible(
                 child: Text(
                   text,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: KodamaColors.mark,
-                    fontSize: 13,
-                  ),
+                  style: TextStyle(color: ink, fontSize: 13),
                 ),
               ),
             ],

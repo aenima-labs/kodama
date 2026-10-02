@@ -74,6 +74,44 @@ void main() {
       );
     });
 
+    test('local houses offer local models; hosted houses do not', () {
+      expect(
+        const BackendProfile(
+          id: localBackendId,
+          name: 'Local network',
+          kind: BackendKind.local,
+        ).offersLocalModels,
+        isTrue,
+      );
+      expect(
+        const BackendProfile(
+          id: localhostBackendId,
+          name: 'Local API',
+          kind: BackendKind.fixed,
+          baseUrl: 'http://localhost:8080',
+        ).offersLocalModels,
+        isTrue,
+      );
+      expect(
+        const BackendProfile(
+          id: 'gcp-dev',
+          name: 'GCP — dev',
+          kind: BackendKind.fixed,
+          baseUrl: 'https://dev.api.kodama.house',
+        ).offersLocalModels,
+        isFalse,
+      );
+      expect(
+        const BackendProfile(
+          id: 'gcp-prod',
+          name: 'GCP — prod',
+          kind: BackendKind.fixed,
+          baseUrl: 'https://api.kodama.house',
+        ).offersLocalModels,
+        isFalse,
+      );
+    });
+
     test('custom houses keep their name', () {
       const p = BackendProfile(
         id: 'custom-1',

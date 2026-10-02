@@ -94,7 +94,7 @@ class DonorPaneNotifier extends Notifier<DonorPaneState> {
       openAsk();
       return;
     }
-    if (progress.isForm) {
+    if (progress.opensQuestionnaire) {
       openForm(ref: progress.ref.isNotEmpty ? progress.ref : null);
       return;
     }
@@ -118,3 +118,61 @@ class DonorPaneNotifier extends Notifier<DonorPaneState> {
 final donorPaneProvider = NotifierProvider<DonorPaneNotifier, DonorPaneState>(
   DonorPaneNotifier.new,
 );
+
+/// What the session overlay should do for one progress update.
+class AutoNavigate {
+  const AutoNavigate({
+    this.rememberNodeId,
+    this.open,
+    this.clearRemembered = false,
+  });
+
+  /// Node to treat as already auto-opened, so later ticks of the same step
+  /// do not pull the donor back.
+  final String? rememberNodeId;
+
+  /// Progress to pass to [DonorPaneNotifier.showForProgress], when the pane
+  /// should change.
+  final OnboardingProgress? open;
+
+  final bool clearRemembered;
+}
+
+/// Decides whether a live onboarding snapshot should switch panes.
+///
+/// A questionnaire — a form node, or a skippable intro that already carries
+/// [OnboardingProgress.ref] — opens even when [current] is the self-portrait.
+/// Other steps stay put while an onboarding pane is already showing.
+/// [lastNodeId] suppresses a repeat open for the same step.
+AutoNavigate decideAutoNavigate({
+  required OnboardingProgress? progress,
+  required DonorPaneState current,
+  required String? lastNodeId,
+  required bool onboardingScreenOpen,
+}) {
+  if (progress == null) {
+    return const AutoNavigate(clearRemembered: true);
+  }
+  if (progress.complete || onboardingScreenOpen) {
+    return const AutoNavigate();
+  }
+  final nodeId = progress.nodeId;
+  if (nodeId.isEmpty || nodeId == lastNodeId) {
+    return const AutoNavigate();
+  }
+  if (current.pane.isOnboarding && !progress.opensQuestionnaire) {
+    return const AutoNavigate();
+  }
+  if (progress.opensQuestionnaire &&
+      current.pane == DonorPane.questionnaire &&
+      !current.viewingPastForm &&
+      _sameLiveForm(current.formRef, progress.ref)) {
+    return AutoNavigate(rememberNodeId: nodeId);
+  }
+  return AutoNavigate(rememberNodeId: nodeId, open: progress);
+}
+
+bool _sameLiveForm(String? currentRef, String progressRef) {
+  if (progressRef.isEmpty) return true;
+  return currentRef == null || currentRef == progressRef;
+}

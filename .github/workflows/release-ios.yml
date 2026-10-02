@@ -135,21 +135,26 @@ jobs:
       - name: Install fastlane
         run: gem install fastlane --no-document
 
-      # Minor speedup for repeat runs with an unchanged pubspec.lock (and
-      # Podfile.lock for the listener, which still uses CocoaPods).
-      # Not required for correctness.
-      - name: Cache Xcode DerivedData and Pods
+      # Pods only. Do not cache DerivedData: permission_handler_apple resolves
+      # PERMISSION_* once, when its Swift package manifest is first evaluated,
+      # and will not re-read Info.plist until DerivedData is cleared. Restoring
+      # a previous build kept location APIs in donor build 21 after the purpose
+      # strings were removed (ITMS-90683).
+      - name: Cache CocoaPods
         uses: actions/cache@v5
         with:
-          path: |
-            ~/Library/Developer/Xcode/DerivedData
-            apps/${{ matrix.app }}/ios/Pods
-          key: ios-build-${{ matrix.app }}-${{ hashFiles(format('apps/{0}/pubspec.lock', matrix.app), format('apps/{0}/ios/Podfile.lock', matrix.app)) }}
+          path: apps/${{ matrix.app }}/ios/Pods
+          key: ios-pods-${{ matrix.app }}-${{ hashFiles(format('apps/{0}/ios/Podfile.lock', matrix.app)) }}
           restore-keys: |
-            ios-build-${{ matrix.app }}-
+            ios-pods-${{ matrix.app }}-
 
       - name: Build and upload to TestFlight
         working-directory: apps/${{ matrix.app }}/ios
         env:
           MATCH_FORCE: ${{ github.event.inputs.force_match == 'true' && '1' || '' }}
+          # Win over Info.plist detection in permission_handler_apple. A stale
+          # DerivedData would ignore these; that cache is intentionally absent.
+          PERMISSION_LOCATION: "0"
+          PERMISSION_LOCATION_WHENINUSE: "0"
+          PERMISSION_LOCATION_ALWAYS: "0"
         run: fastlane beta

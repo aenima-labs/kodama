@@ -56,11 +56,13 @@ export function PresenceSettingsPanel({ presenceId }: { presenceId: string }) {
 
   useEffect(() => {
     let cancelled = false;
-    refresh()
-      .then((listed) => {
+    Promise.all([api.listPresenceSettings(presenceId), api.listPrompts()])
+      .then(([listed, promptDoc]) => {
         if (cancelled) {
           return;
         }
+        setRows(listed);
+        setAvailable(promptDoc.prompts ?? []);
         const pick = listed.find((r) => r.active) ?? listed[0];
         if (pick) {
           setSelectedId(pick.id);
@@ -74,23 +76,30 @@ export function PresenceSettingsPanel({ presenceId }: { presenceId: string }) {
     return () => {
       cancelled = true;
     };
-  }, [refresh]);
+  }, [presenceId]);
 
   const selected = rows?.find((r) => r.id === selectedId) ?? null;
-
-  useEffect(() => {
+  const draftKey =
+    rows === null
+      ? null
+      : selected
+        ? `${selected.id}:${JSON.stringify(selected.document ?? {})}`
+        : "";
+  const [syncedDraft, setSyncedDraft] = useState<string | null>(null);
+  if (draftKey !== null && syncedDraft !== draftKey) {
+    setSyncedDraft(draftKey);
     if (!selected) {
       setModelsText("{}");
       setPrompts(emptyDocument().prompts);
-      return;
+    } else {
+      setModelsText(JSON.stringify(selected.document?.models ?? {}, null, 2));
+      setPrompts({
+        friend: selected.document?.prompts?.friend ?? 1,
+        interviewer: selected.document?.prompts?.interviewer ?? 1,
+        schema_default: selected.document?.prompts?.schema_default ?? 1,
+      });
     }
-    setModelsText(JSON.stringify(selected.document?.models ?? {}, null, 2));
-    setPrompts({
-      friend: selected.document?.prompts?.friend ?? 1,
-      interviewer: selected.document?.prompts?.interviewer ?? 1,
-      schema_default: selected.document?.prompts?.schema_default ?? 1,
-    });
-  }, [selected]);
+  }
 
   if (error) {
     throw error;

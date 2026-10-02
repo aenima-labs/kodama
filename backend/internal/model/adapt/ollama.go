@@ -107,6 +107,9 @@ func (m *Ollama) chatRequest(req *adkmodel.LLMRequest, stream bool) (*api.ChatRe
 	if t, ok := requestTemperature(req); ok {
 		opts["temperature"] = t
 	}
+	if req.Config != nil && req.Config.MaxOutputTokens > 0 {
+		opts["num_predict"] = req.Config.MaxOutputTokens
+	}
 
 	streamCopy := stream
 	return &api.ChatRequest{

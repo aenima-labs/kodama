@@ -196,7 +196,7 @@ class _MemoromeBrowserScreenState extends State<MemoromeBrowserScreen> {
     final colors = context.aColors;
 
     return Scaffold(
-      backgroundColor: colors.background,
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
         title: const Text('Memorome'),
         actions: [

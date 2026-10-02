@@ -252,21 +252,33 @@ func ollamaModels() []ModelChoice {
 	}
 }
 
+// offersLocalModels reports whether this deployment may list Whisper,
+// Ollama, and Piper. Those sidecars exist only on the laptop stack.
+// Hosted GCP (cfg.Env == "gcp", KODAMA_ENV=gcp) must not list them at
+// all — not even marked unavailable.
+func offersLocalModels(cfg *config.Config) bool {
+	return cfg.Env != "gcp"
+}
+
 // Options builds the catalog of available providers/models/voices for every
 // stage, marking cloud providers unavailable when their API key is not
-// configured server-side and local providers unavailable when their sidecar
-// (whisper.cpp, Ollama, Piper) is not reachable — e.g. on hosted deployments
-// like GCP where no such sidecar is running. Model/voice lists are curated
-// defaults (the providers' full catalogs are much larger).
+// configured server-side. On the laptop stack, local providers are listed
+// and marked unavailable when their sidecar (whisper.cpp, Ollama, Piper)
+// is not reachable. Hosted deployments omit them entirely. Model/voice
+// lists are curated defaults (the providers' full catalogs are much larger).
 func Options(ctx context.Context, cfg *config.Config) ModelOptions {
 	hasOpenAI := cfg.Models.OpenAIAPIKey != ""
 	hasElevenLabs := cfg.Models.ElevenLabsAPIKey != ""
 	hasAnthropic := cfg.Models.AnthropicAPIKey != ""
-	hasGemini := cfg.Models.GeminiAPIKey != ""
-	sttLocalAvailable, llmLocalAvailable, ttsLocalAvailable := probeLocalSidecars(ctx, cfg)
+	hasGemini := cfg.Models.GeminiProject != ""
+	localOK := offersLocalModels(cfg)
+	var sttLocalAvailable, llmLocalAvailable, ttsLocalAvailable bool
+	if localOK {
+		sttLocalAvailable, llmLocalAvailable, ttsLocalAvailable = probeLocalSidecars(ctx, cfg)
+	}
 
 	sttDefault := cfg.Models.STTProvider
-	if sttDefault == "" {
+	if sttDefault == "" && localOK {
 		sttDefault = "local"
 	}
 	llmDefault := cfg.Models.LLMProvider
@@ -274,12 +286,13 @@ func Options(ctx context.Context, cfg *config.Config) ModelOptions {
 		llmDefault = "ollama-local"
 	}
 	ttsDefault := cfg.Models.TTSProvider
-	if ttsDefault == "" {
+	if ttsDefault == "" && localOK {
 		ttsDefault = "local"
 	}
 
-	sttProviders := []ProviderOption{
-		{
+	var sttProviders []ProviderOption
+	if localOK {
+		sttProviders = append(sttProviders, ProviderOption{
 			ID:           "local",
 			Label:        "Whisper (local)",
 			Available:    sttLocalAvailable,
@@ -290,17 +303,17 @@ func Options(ctx context.Context, cfg *config.Config) ModelOptions {
 				{ID: "medium", Label: "medium — more accurate, slower"},
 				{ID: "large-v3", Label: "large-v3 — most accurate, slowest"},
 			},
-		},
-		{
-			ID:           "openai",
-			Label:        "OpenAI Whisper API",
-			Available:    hasOpenAI,
-			DefaultModel: firstNonEmpty(cfg.Models.OpenAISTTModel, "whisper-1"),
-			Models: []ModelChoice{
-				{ID: "whisper-1", Label: "whisper-1"},
-			},
-		},
+		})
 	}
+	sttProviders = append(sttProviders, ProviderOption{
+		ID:           "openai",
+		Label:        "OpenAI Whisper API",
+		Available:    hasOpenAI,
+		DefaultModel: firstNonEmpty(cfg.Models.OpenAISTTModel, "whisper-1"),
+		Models: []ModelChoice{
+			{ID: "whisper-1", Label: "whisper-1"},
+		},
+	})
 
 	llmProviders := []ProviderOption{
 		{
@@ -310,31 +323,33 @@ func Options(ctx context.Context, cfg *config.Config) ModelOptions {
 			DefaultModel: cfg.Ollama.Model, // no hardcoded fallback — Ollama requires an explicit model
 			Models:       ollamaModels(),
 		},
-		{
-			ID:           "openai",
-			Label:        "OpenAI",
-			Available:    hasOpenAI,
-			DefaultModel: firstNonEmpty(cfg.Models.OpenAIModel, "gpt-5.6-luna"),
-			Models:       openaiModels(),
-		},
-		{
+	}
+	llmProviders = append(llmProviders, ProviderOption{
+		ID:           "openai",
+		Label:        "OpenAI",
+		Available:    hasOpenAI,
+		DefaultModel: firstNonEmpty(cfg.Models.OpenAIModel, "gpt-5.6-luna"),
+		Models:       openaiModels(),
+	},
+		ProviderOption{
 			ID:           "anthropic",
 			Label:        "Anthropic",
 			Available:    hasAnthropic,
 			DefaultModel: firstNonEmpty(cfg.Models.AnthropicModel, "claude-sonnet-5"),
 			Models:       anthropicModels(),
 		},
-		{
+		ProviderOption{
 			ID:           "gemini",
 			Label:        "Gemini",
 			Available:    hasGemini,
 			DefaultModel: firstNonEmpty(cfg.Models.GeminiModel, "gemini-3.8-flash"),
 			Models:       geminiModels(),
 		},
-	}
+	)
 
-	ttsProviders := []ProviderOption{
-		{
+	var ttsProviders []ProviderOption
+	if localOK {
+		ttsProviders = append(ttsProviders, ProviderOption{
 			ID:           "local",
 			Label:        "Piper (local)",
 			Available:    ttsLocalAvailable,
@@ -344,27 +359,28 @@ func Options(ctx context.Context, cfg *config.Config) ModelOptions {
 				{ID: "en_US-amy-medium", Label: "Amy (US English, medium)"},
 				{ID: "en_GB-alan-medium", Label: "Alan (British English, medium)"},
 			},
+		})
+	}
+	ttsProviders = append(ttsProviders, ProviderOption{
+		ID:           "openai",
+		Label:        "OpenAI TTS",
+		Available:    hasOpenAI,
+		DefaultModel: firstNonEmpty(cfg.Models.OpenAITTSModel, "tts-1"),
+		DefaultVoice: firstNonEmpty(cfg.Models.OpenAITTSVoice, "onyx"),
+		Models: []ModelChoice{
+			{ID: "tts-1", Label: "tts-1 — standard"},
+			{ID: "tts-1-hd", Label: "tts-1-hd — higher quality"},
 		},
-		{
-			ID:           "openai",
-			Label:        "OpenAI TTS",
-			Available:    hasOpenAI,
-			DefaultModel: firstNonEmpty(cfg.Models.OpenAITTSModel, "tts-1"),
-			DefaultVoice: firstNonEmpty(cfg.Models.OpenAITTSVoice, "onyx"),
-			Models: []ModelChoice{
-				{ID: "tts-1", Label: "tts-1 — standard"},
-				{ID: "tts-1-hd", Label: "tts-1-hd — higher quality"},
-			},
-			Voices: []ModelChoice{
-				{ID: "alloy", Label: "Alloy"},
-				{ID: "echo", Label: "Echo"},
-				{ID: "fable", Label: "Fable"},
-				{ID: "onyx", Label: "Onyx"},
-				{ID: "nova", Label: "Nova"},
-				{ID: "shimmer", Label: "Shimmer"},
-			},
+		Voices: []ModelChoice{
+			{ID: "alloy", Label: "Alloy"},
+			{ID: "echo", Label: "Echo"},
+			{ID: "fable", Label: "Fable"},
+			{ID: "onyx", Label: "Onyx"},
+			{ID: "nova", Label: "Nova"},
+			{ID: "shimmer", Label: "Shimmer"},
 		},
-		{
+	},
+		ProviderOption{
 			ID:           "elevenlabs",
 			Label:        "ElevenLabs",
 			Available:    hasElevenLabs,
@@ -385,7 +401,7 @@ func Options(ctx context.Context, cfg *config.Config) ModelOptions {
 				{ID: "onwK4e9ZLuTAKqWW03F9", Label: "Daniel — authoritative, British"},
 			},
 		},
-	}
+	)
 
 	applyBilling(probeBilling(ctx, cfg), sttProviders, llmProviders, ttsProviders)
 
