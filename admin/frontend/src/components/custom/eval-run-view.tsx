@@ -114,6 +114,7 @@ export function EvalRunView({
           <TableRow>
             <TableHead>Case</TableHead>
             <TableHead>Result</TableHead>
+            <TableHead>Trace</TableHead>
             <TableHead>Failed checks</TableHead>
             <TableHead>s</TableHead>
           </TableRow>
@@ -126,6 +127,17 @@ export function EvalRunView({
                 <Badge variant={c.passed ? "secondary" : "destructive"}>
                   {c.passed ? "pass" : "fail"}
                 </Badge>
+              </TableCell>
+              <TableCell>
+                {c.session_id ? (
+                  <Link
+                    href={`/traces/${c.session_id}`}
+                    className="font-mono text-xs underline"
+                    onClick={(event) => event.stopPropagation()}
+                  >
+                    Trace
+                  </Link>
+                ) : null}
               </TableCell>
               <TableCell className="font-mono text-xs">{c.failed_checks.join(", ")}</TableCell>
               <TableCell className="font-mono text-xs">{c.elapsed_sec.toFixed(1)}</TableCell>

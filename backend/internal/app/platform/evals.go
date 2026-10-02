@@ -306,6 +306,7 @@ func (r *cloudRunJobRunner) Cancel(context.Context, string, string) error {
 //	GET  /v1/admin/presences/{id}/eval-runs
 //	GET  /v1/admin/eval-runs/{id}                   — run + cases
 //	GET  /v1/admin/eval-runs/{id}/cases/{case}      — transcript + grades
+//	GET  /v1/admin/eval-cases?session_id=           — cases for a trace session
 //	GET  /v1/admin/eval-runs/compare?a=&b=
 //	POST /v1/admin/eval-runs/{id}/cancel            — operator
 //	POST /v1/eval-runs/{id}/started                 — job token
@@ -416,6 +417,28 @@ func (s *Server) registerEvalRoutes(mux *http.ServeMux) {
 			return
 		}
 		writeJSON(w, http.StatusOK, cmp)
+	}))
+
+	mux.HandleFunc("GET /v1/admin/eval-cases", require(func(w http.ResponseWriter, r *http.Request) {
+		var ids []string
+		for _, id := range r.URL.Query()["session_id"] {
+			if id != "" {
+				ids = append(ids, id)
+			}
+		}
+		if len(ids) == 0 {
+			writeError(w, http.StatusBadRequest, "session_id is required")
+			return
+		}
+		cases, err := s.cat.ListEvalCasesBySession(r.Context(), ids)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if cases == nil {
+			cases = []catalog.EvalCaseLink{}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"cases": cases})
 	}))
 
 	mux.HandleFunc("GET /v1/admin/eval-runs/{id}", require(func(w http.ResponseWriter, r *http.Request) {

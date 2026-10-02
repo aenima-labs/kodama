@@ -232,7 +232,7 @@ func TestEvalRunsAndOperators(t *testing.T) {
 		t.Fatal(err)
 	}
 	cases := []catalog.EvalRunCase{
-		{CaseID: "must_not_search_when_chitchat/chitchat-001", Passed: true, ElapsedSec: 1.5, Transcript: json.RawMessage(`{"turns":[]}`)},
+		{CaseID: "must_not_search_when_chitchat/chitchat-001", Passed: true, ElapsedSec: 1.5, SessionID: "sess-link", Transcript: json.RawMessage(`{"turns":[]}`)},
 		{CaseID: "must_cite_when_grounded/elias-work-001", Passed: false, FailedChecks: []string{"cite_paths"}, Grades: json.RawMessage(`{"grades":[]}`)},
 	}
 	if err := s.FinishEvalRun(ctx, run.ID, "0.3.0", cases); err != nil {
@@ -257,6 +257,20 @@ func TestEvalRunsAndOperators(t *testing.T) {
 	if err != nil || string(c.Transcript) != `{"turns": []}` && string(c.Transcript) != `{"turns":[]}` {
 		t.Fatalf("case transcript: %v %s", err, c.Transcript)
 	}
+	if c.SessionID != "sess-link" {
+		t.Fatalf("session_id = %q", c.SessionID)
+	}
+	links, err := s.ListEvalCasesBySession(ctx, []string{"sess-link", ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(links) != 1 || links[0].RunID != run.ID || links[0].PresenceID != p.ID || links[0].PackID != "grounding" || links[0].CaseID != c.CaseID || !links[0].Passed || links[0].SessionID != "sess-link" {
+		t.Fatalf("links %+v", links)
+	}
+	none, err := s.ListEvalCasesBySession(ctx, nil)
+	if err != nil || len(none) != 0 {
+		t.Fatalf("empty lookup: %v %d", err, len(none))
+	}
 
 	other, _ := s.CreateEvalRun(ctx, p.ID, "grounding", nil, "", op.Email, "")
 	if err := s.MarkEvalRunError(ctx, other.ID, "job failed"); err != nil {
@@ -275,9 +289,13 @@ func TestEvalRunsAndOperators(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := s.AppendEvalRunCase(ctx, live.ID, "0.3.0", 2, catalog.EvalRunCase{
-		CaseID: "c1", Passed: true, ElapsedSec: 1.2, Transcript: json.RawMessage(`{"turns":[]}`),
+		CaseID: "c1", Passed: true, ElapsedSec: 1.2, SessionID: "sess-live", Transcript: json.RawMessage(`{"turns":[]}`),
 	}); err != nil {
 		t.Fatal(err)
+	}
+	liveLinks, err := s.ListEvalCasesBySession(ctx, []string{"sess-live"})
+	if err != nil || len(liveLinks) != 1 || liveLinks[0].CaseID != "c1" || liveLinks[0].RunID != live.ID {
+		t.Fatalf("append link: %v %+v", err, liveLinks)
 	}
 	progress, err := s.GetEvalRun(ctx, live.ID)
 	if err != nil {

@@ -1,9 +1,12 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 
+import { Badge } from "@/components/ui/badge";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import type { EvalCaseLink } from "@/lib/api";
 import { flattenTree } from "@/lib/trace/flatten-tree";
 import { sessionNodeId } from "@/lib/trace/to-observations";
 import type { Forest, SpanNode } from "@/lib/trace/types";
@@ -18,10 +21,12 @@ type Mode = "tree" | "timeline";
 export function TraceView({
   sessionId,
   presenceSlug,
+  evalCases,
   forest,
 }: {
   sessionId: string;
   presenceSlug: string;
+  evalCases: EvalCaseLink[];
   forest: Forest;
 }) {
   const [mode, setMode] = useState<Mode>("tree");
@@ -64,6 +69,26 @@ export function TraceView({
             {presenceSlug}
             {forest.traceId ? ` · ${forest.traceId}` : ""}
           </p>
+          {evalCases.length > 0 ? (
+            <ul className="mt-1 space-y-0.5">
+              {evalCases.map((link) => (
+                <li
+                  key={`${link.run_id}/${link.case_id}`}
+                  className="flex items-center gap-2 font-mono text-xs"
+                >
+                  <Badge variant={link.passed ? "secondary" : "destructive"}>
+                    {link.passed ? "pass" : "fail"}
+                  </Badge>
+                  <Link
+                    href={`/presences/${link.presence_id}/runs/${link.run_id}`}
+                    className="underline"
+                  >
+                    {link.case_id}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : null}
         </div>
         <ToggleGroup
           type="single"
@@ -123,7 +148,7 @@ export function TraceView({
         </ResizablePanel>
         <ResizableHandle withHandle />
         <ResizablePanel defaultSize="58" minSize="28" className="min-h-0">
-          <ObservationDetail observation={selected} sessionId={sessionId} />
+          <ObservationDetail observation={selected} sessionId={sessionId} evalCases={evalCases} />
         </ResizablePanel>
       </ResizablePanelGroup>
     </div>

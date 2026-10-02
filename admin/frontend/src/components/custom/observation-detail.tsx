@@ -1,9 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import type { EvalCaseLink } from "@/lib/api";
 import { formatDuration, formatTokens } from "@/lib/trace/format";
 import { renderedView } from "@/lib/trace/rendered";
 import type { Observation, SpanNode } from "@/lib/trace/types";
@@ -11,7 +13,28 @@ import type { Observation, SpanNode } from "@/lib/trace/types";
 import { ObservationTypeBadge } from "./observation-type-badge";
 import { SpanRendered } from "./trace-span-render/span-rendered";
 
-type DetailTab = "rendered" | "attributes" | "raw";
+type DetailTab = "rendered" | "attributes" | "raw" | "scoring";
+
+function SessionScores({ cases }: { cases: EvalCaseLink[] }) {
+  if (cases.length === 0) {
+    return <p className="text-muted-foreground text-xs">No eval scores for this session.</p>;
+  }
+  return (
+    <ul className="space-y-2">
+      {cases.map((link) => (
+        <li key={`${link.run_id}/${link.case_id}`} className="flex items-center gap-2 font-mono text-xs">
+          <Badge variant={link.passed ? "secondary" : "destructive"}>
+            {link.passed ? "pass" : "fail"}
+          </Badge>
+          <Link href={`/presences/${link.presence_id}/runs/${link.run_id}`} className="underline">
+            {link.case_id}
+          </Link>
+          <span className="text-muted-foreground">{link.pack_id}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 function jsonText(value: unknown): string {
   return JSON.stringify(value, null, 2);
@@ -78,9 +101,11 @@ function logRecord(node: SpanNode): Observation {
 export function ObservationDetail({
   observation,
   sessionId,
+  evalCases,
 }: {
   observation: SpanNode | null;
   sessionId: string;
+  evalCases: EvalCaseLink[];
 }) {
   const [tab, setTab] = useState<DetailTab>("rendered");
 
@@ -118,7 +143,7 @@ export function ObservationDetail({
       <Tabs
         value={tab}
         onValueChange={(value) => {
-          if (value === "rendered" || value === "attributes" || value === "raw") {
+          if (value === "rendered" || value === "attributes" || value === "raw" || value === "scoring") {
             setTab(value);
           }
         }}
@@ -129,6 +154,7 @@ export function ObservationDetail({
             <TabsTrigger value="rendered">Rendered</TabsTrigger>
             <TabsTrigger value="attributes">Attributes</TabsTrigger>
             <TabsTrigger value="raw">Raw</TabsTrigger>
+            <TabsTrigger value="scoring">Scoring</TabsTrigger>
           </TabsList>
         </div>
 
@@ -144,6 +170,9 @@ export function ObservationDetail({
           </TabsContent>
           <TabsContent value="raw" className="mt-0">
             <RawBlock value={logRecord(observation)} />
+          </TabsContent>
+          <TabsContent value="scoring" className="mt-0">
+            <SessionScores cases={evalCases} />
           </TabsContent>
         </div>
       </Tabs>

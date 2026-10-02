@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -13,10 +14,10 @@ import (
 
 // Eval run statuses.
 const (
-	RunQueued  = "queued"
-	RunRunning = "running"
-	RunPassed  = "passed"
-	RunFailed  = "failed"
+	RunQueued   = "queued"
+	RunRunning  = "running"
+	RunPassed   = "passed"
+	RunFailed   = "failed"
 	RunError    = "error"
 	RunCanceled = "canceled"
 )
@@ -50,8 +51,19 @@ type EvalRunCase struct {
 	FailedChecks []string        `json:"failed_checks"`
 	Error        string          `json:"error"`
 	ElapsedSec   float64         `json:"elapsed_sec"`
+	SessionID    string          `json:"session_id,omitempty"`
 	Transcript   json.RawMessage `json:"transcript,omitempty"`
 	Grades       json.RawMessage `json:"grades,omitempty"`
+}
+
+// EvalCaseLink is a graded case joined to the Kodama session it ran in.
+type EvalCaseLink struct {
+	RunID      string `json:"run_id"`
+	PresenceID string `json:"presence_id"`
+	PackID     string `json:"pack_id"`
+	CaseID     string `json:"case_id"`
+	Passed     bool   `json:"passed"`
+	SessionID  string `json:"session_id"`
 }
 
 const runCols = `id, presence_id, COALESCE(settings_id::text,''), pack_id, pack_version, case_ids, notes, status, requested_by,
@@ -230,10 +242,10 @@ func (s *Store) FinishEvalRun(ctx context.Context, id, packVersion string, cases
 		}
 		failed, _ := json.Marshal(c.FailedChecks)
 		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO eval_run_cases (run_id, case_id, passed, failed_checks, error, elapsed_sec, transcript, grades)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+			INSERT INTO eval_run_cases (run_id, case_id, passed, failed_checks, error, elapsed_sec, transcript, grades, session_id)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
 			id, c.CaseID, c.Passed, string(failed), c.Error, c.ElapsedSec,
-			nullJSON(c.Transcript), nullJSON(c.Grades)); err != nil {
+			nullJSON(c.Transcript), nullJSON(c.Grades), c.SessionID); err != nil {
 			return fmt.Errorf("catalog: insert run case %s: %w", c.CaseID, err)
 		}
 	}
@@ -278,17 +290,18 @@ func (s *Store) AppendEvalRunCase(ctx context.Context, id, packVersion string, t
 	}
 	failed, _ := json.Marshal(c.FailedChecks)
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO eval_run_cases (run_id, case_id, passed, failed_checks, error, elapsed_sec, transcript, grades)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		INSERT INTO eval_run_cases (run_id, case_id, passed, failed_checks, error, elapsed_sec, transcript, grades, session_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 		ON CONFLICT (run_id, case_id) DO UPDATE SET
 			passed = EXCLUDED.passed,
 			failed_checks = EXCLUDED.failed_checks,
 			error = EXCLUDED.error,
 			elapsed_sec = EXCLUDED.elapsed_sec,
 			transcript = EXCLUDED.transcript,
-			grades = EXCLUDED.grades`,
+			grades = EXCLUDED.grades,
+			session_id = EXCLUDED.session_id`,
 		id, c.CaseID, c.Passed, string(failed), c.Error, c.ElapsedSec,
-		nullJSON(c.Transcript), nullJSON(c.Grades)); err != nil {
+		nullJSON(c.Transcript), nullJSON(c.Grades), c.SessionID); err != nil {
 		return fmt.Errorf("catalog: upsert run case %s: %w", c.CaseID, err)
 	}
 	if _, err := tx.ExecContext(ctx, `
@@ -306,7 +319,7 @@ func (s *Store) AppendEvalRunCase(ctx context.Context, id, packVersion string, t
 // ListEvalRunCases returns graded cases without transcripts/grades bodies.
 func (s *Store) ListEvalRunCases(ctx context.Context, runID string) ([]EvalRunCase, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT run_id, case_id, passed, failed_checks, error, elapsed_sec
+		SELECT run_id, case_id, passed, failed_checks, error, elapsed_sec, session_id
 		FROM eval_run_cases WHERE run_id = $1 ORDER BY case_id`, runID)
 	if err != nil {
 		return nil, fmt.Errorf("catalog: list run cases: %w", err)
@@ -316,7 +329,7 @@ func (s *Store) ListEvalRunCases(ctx context.Context, runID string) ([]EvalRunCa
 	for rows.Next() {
 		var c EvalRunCase
 		var failed []byte
-		if err := rows.Scan(&c.RunID, &c.CaseID, &c.Passed, &failed, &c.Error, &c.ElapsedSec); err != nil {
+		if err := rows.Scan(&c.RunID, &c.CaseID, &c.Passed, &failed, &c.Error, &c.ElapsedSec, &c.SessionID); err != nil {
 			return nil, err
 		}
 		if len(failed) > 0 {
@@ -335,9 +348,9 @@ func (s *Store) GetEvalRunCase(ctx context.Context, runID, caseID string) (EvalR
 	var c EvalRunCase
 	var failed, transcript, grades []byte
 	err := s.db.QueryRowContext(ctx, `
-		SELECT run_id, case_id, passed, failed_checks, error, elapsed_sec, transcript, grades
+		SELECT run_id, case_id, passed, failed_checks, error, elapsed_sec, session_id, transcript, grades
 		FROM eval_run_cases WHERE run_id = $1 AND case_id = $2`, runID, caseID).
-		Scan(&c.RunID, &c.CaseID, &c.Passed, &failed, &c.Error, &c.ElapsedSec, &transcript, &grades)
+		Scan(&c.RunID, &c.CaseID, &c.Passed, &failed, &c.Error, &c.ElapsedSec, &c.SessionID, &transcript, &grades)
 	if errors.Is(err, sql.ErrNoRows) {
 		return EvalRunCase{}, ErrNotFound
 	}
@@ -353,6 +366,45 @@ func (s *Store) GetEvalRunCase(ctx context.Context, runID, caseID string) (EvalR
 	c.Transcript = json.RawMessage(transcript)
 	c.Grades = json.RawMessage(grades)
 	return c, nil
+}
+
+// ListEvalCasesBySession returns graded cases whose session_id is in sessionIDs.
+// Blank ids are ignored. An empty input returns an empty list.
+func (s *Store) ListEvalCasesBySession(ctx context.Context, sessionIDs []string) ([]EvalCaseLink, error) {
+	ids := make([]string, 0, len(sessionIDs))
+	for _, id := range sessionIDs {
+		if id != "" {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return []EvalCaseLink{}, nil
+	}
+	args := make([]any, len(ids))
+	holders := make([]string, len(ids))
+	for i, id := range ids {
+		args[i] = id
+		holders[i] = fmt.Sprintf("$%d", i+1)
+	}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT c.run_id, r.presence_id::text, r.pack_id, c.case_id, c.passed, c.session_id
+		FROM eval_run_cases c
+		JOIN eval_runs r ON r.id = c.run_id
+		WHERE c.session_id IN (`+strings.Join(holders, ", ")+`)
+		ORDER BY c.case_id`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("catalog: list cases by session: %w", err)
+	}
+	defer rows.Close()
+	out := []EvalCaseLink{}
+	for rows.Next() {
+		var link EvalCaseLink
+		if err := rows.Scan(&link.RunID, &link.PresenceID, &link.PackID, &link.CaseID, &link.Passed, &link.SessionID); err != nil {
+			return nil, err
+		}
+		out = append(out, link)
+	}
+	return out, rows.Err()
 }
 
 func nullJSON(raw json.RawMessage) any {
