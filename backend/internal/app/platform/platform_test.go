@@ -183,11 +183,14 @@ func TestAdminFlowInviteNFCAndEvals(t *testing.T) {
 	if detail["presence"].(map[string]any)["status"] != catalog.StatusActive {
 		t.Fatalf("donor invite should activate: %v", detail["presence"])
 	}
+	if _, ok := detail["eval_runs"]; ok {
+		t.Fatal("presence detail includes eval_runs")
+	}
 
 	// Eval run with runner=none is recorded as error, then the job callbacks
 	// still work for a run marked queued by hand.
-	resp, run := do(t, http.MethodPost, srv.URL+"/v1/admin/presences/"+id+"/eval-runs", "test-admin",
-		map[string]any{"pack_id": "grounding", "case_ids": []string{"must_not_search_when_chitchat/chitchat-001"}})
+	resp, run := do(t, http.MethodPost, srv.URL+"/v1/admin/eval-runs", "test-admin",
+		map[string]any{"presence_id": id, "pack_id": "grounding", "case_ids": []string{"must_not_search_when_chitchat/chitchat-001"}})
 	if resp.StatusCode != http.StatusAccepted || run["status"] != catalog.RunError {
 		t.Fatalf("run with no runner: %d %v", resp.StatusCode, run)
 	}
@@ -213,8 +216,8 @@ func TestAdminFlowInviteNFCAndEvals(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || canceled["status"] != catalog.RunCanceled {
 		t.Fatalf("cancel queued: %d %v", resp.StatusCode, canceled)
 	}
-	resp, _ = do(t, http.MethodPost, srv.URL+"/v1/admin/presences/"+id+"/eval-runs", "test-admin",
-		map[string]any{"pack_id": "nope"})
+	resp, _ = do(t, http.MethodPost, srv.URL+"/v1/admin/eval-runs", "test-admin",
+		map[string]any{"presence_id": id, "pack_id": "nope"})
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("unknown pack: %d", resp.StatusCode)
 	}
@@ -266,9 +269,13 @@ func TestAdminFlowInviteNFCAndEvals(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || one["run"].(map[string]any)["n_pass"].(float64) != 2 {
 		t.Fatalf("run detail %v", one)
 	}
-	resp, _ = do(t, http.MethodGet, srv.URL+"/v1/admin/presences/"+id+"/eval-runs", "test-admin", nil)
+	resp, listed := do(t, http.MethodGet, srv.URL+"/v1/admin/eval-runs?presence_id="+id, "test-admin", nil)
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("list runs: %d", resp.StatusCode)
+		t.Fatalf("list runs: %d %v", resp.StatusCode, listed)
+	}
+	listedRuns, _ := listed["runs"].([]any)
+	if len(listedRuns) == 0 {
+		t.Fatalf("list runs empty: %v", listed)
 	}
 
 	// Registering scaffolded the memorome skeleton on the shared volume.

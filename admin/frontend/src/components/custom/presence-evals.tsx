@@ -23,49 +23,48 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { api, type EvalRun, type PresenceSettings } from "@/lib/api";
+import { api, type EvalRun, type Presence, type PresenceSettings } from "@/lib/api";
 import { isRunComparable } from "@/lib/slug";
 
-export function PresenceEvals({
+function PresenceJobForm({
   presenceId,
-  runs,
-  onStarted,
+  packs,
+  packId,
+  onPackId,
 }: {
   presenceId: string;
-  runs: EvalRun[];
-  onStarted: (run: EvalRun) => void;
+  packs: string[];
+  packId: string;
+  onPackId: (id: string) => void;
 }) {
   const router = useRouter();
-  const [packs, setPacks] = useState<string[]>([]);
-  const [runner, setRunner] = useState("");
-  const [packId, setPackId] = useState("");
   const [settingsId, setSettingsId] = useState("");
   const [settingsRows, setSettingsRows] = useState<PresenceSettings[]>([]);
   const [notes, setNotes] = useState("");
+  const [runs, setRuns] = useState<EvalRun[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
-
   const [error, setError] = useState<Error | null>(null);
 
   useEffect(() => {
-    api
-      .packs()
-      .then((res) => {
-        setPacks(res.packs);
-        setRunner(res.runner);
-        setPackId((current) => current || res.packs[0] || "");
-      })
-      .catch((err: unknown) => setError(err instanceof Error ? err : new Error(String(err))));
-  }, []);
-
-  useEffect(() => {
-    api
-      .listPresenceSettings(presenceId)
-      .then((listed) => {
+    let cancelled = false;
+    Promise.all([api.listPresenceSettings(presenceId), api.listRuns(presenceId)])
+      .then(([listed, listedRuns]) => {
+        if (cancelled) {
+          return;
+        }
         setSettingsRows(listed);
-        const active = listed.find((r) => r.active);
-        setSettingsId((current) => current || active?.id || listed[0]?.id || "");
+        const active = listed.find((row) => row.active);
+        setSettingsId(active?.id || listed[0]?.id || "");
+        setRuns(listedRuns);
       })
-      .catch((err: unknown) => setError(err instanceof Error ? err : new Error(String(err))));
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setError(err instanceof Error ? err : new Error(String(err)));
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [presenceId]);
 
   if (error) {
@@ -73,67 +72,72 @@ export function PresenceEvals({
   }
 
   async function start() {
-    const run = await api.startRun(presenceId, {
+    const run = await api.startRun({
+      presence_id: presenceId,
       pack_id: packId,
       case_ids: [],
       notes,
       settings_id: settingsId || undefined,
     });
-    onStarted(run);
-    router.push(`/presences/${presenceId}/runs/${run.id}`);
+    router.push(`/evaluations/${run.id}?presence=${encodeURIComponent(presenceId)}`);
   }
 
   function toggle(id: string) {
     setSelected((curr) => (curr.includes(id) ? curr.filter((x) => x !== id) : [...curr, id]));
   }
 
+  const left = selected[0];
+  const right = selected[1];
   const compareHref =
-    selected.length === 2
-      ? `/presences/${presenceId}/compare?a=${encodeURIComponent(selected[0])}&b=${encodeURIComponent(selected[1])}`
+    selected.length === 2 && left && right
+      ? `/evaluations/compare?presence=${encodeURIComponent(presenceId)}&a=${encodeURIComponent(left)}&b=${encodeURIComponent(right)}`
       : null;
 
   return (
-    <div className="space-y-4">
-      <p className="text-muted-foreground text-sm">Runner: {runner || "…"}</p>
+    <>
       <div className="flex max-w-md flex-col gap-3">
-        <div className="space-y-2">
-          <Label>Pack</Label>
-          <Select value={packId} onValueChange={setPackId} disabled={packs.length === 0}>
-            <SelectTrigger>
-              <SelectValue placeholder="Select pack" />
-            </SelectTrigger>
-            <SelectContent>
-              {packs.map((p) => (
-                <SelectItem key={p} value={p}>
-                  {p}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="space-y-2">
-          <Label>Settings</Label>
-          <Select value={settingsId} onValueChange={setSettingsId} disabled={settingsRows.length === 0}>
-            <SelectTrigger>
-              <SelectValue placeholder="Select settings" />
-            </SelectTrigger>
-            <SelectContent>
-              {settingsRows.map((row) => (
-                <SelectItem key={row.id} value={row.id}>
-                  {row.id.slice(0, 8)}
-                  {row.active ? " (active)" : row.frozen_at ? " (frozen)" : " (draft)"}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="run-notes">Notes</Label>
-          <Input id="run-notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
-        </div>
-        <Button type="button" onClick={start} disabled={packId === ""}>
-          Start run
-        </Button>
+      <div className="space-y-2">
+        <Label>Pack</Label>
+        <Select value={packId} onValueChange={onPackId} disabled={packs.length === 0}>
+          <SelectTrigger>
+            <SelectValue placeholder="Select pack" />
+          </SelectTrigger>
+          <SelectContent>
+            {packs.map((pack) => (
+              <SelectItem key={pack} value={pack}>
+                {pack}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="space-y-2">
+        <Label>Settings</Label>
+        <Select
+          value={settingsId || undefined}
+          onValueChange={setSettingsId}
+          disabled={settingsRows.length === 0}
+        >
+          <SelectTrigger>
+            <SelectValue placeholder="Select settings" />
+          </SelectTrigger>
+          <SelectContent>
+            {settingsRows.map((row) => (
+              <SelectItem key={row.id} value={row.id}>
+                {row.id.slice(0, 8)}
+                {row.active ? " (active)" : row.frozen_at ? " (frozen)" : " (draft)"}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="space-y-2">
+        <Label htmlFor="run-notes">Notes</Label>
+        <Input id="run-notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
+      </div>
+      <Button type="button" onClick={start} disabled={packId === ""}>
+        Start run
+      </Button>
       </div>
       {compareHref ? (
         <Button asChild variant="outline">
@@ -163,11 +167,17 @@ export function PresenceEvals({
                     type="checkbox"
                     checked={selected.includes(run.id)}
                     onChange={() => toggle(run.id)}
-                    disabled={!isRunComparable(run.status) || (selected.length === 2 && !selected.includes(run.id))}
+                    disabled={
+                      !isRunComparable(run.status) ||
+                      (selected.length === 2 && !selected.includes(run.id))
+                    }
                   />
                 </TableCell>
                 <TableCell className="font-mono text-xs">
-                  <Link href={`/presences/${presenceId}/runs/${run.id}`} className="hover:underline">
+                  <Link
+                    href={`/evaluations/${run.id}?presence=${encodeURIComponent(presenceId)}`}
+                    className="hover:underline"
+                  >
                     {run.id.slice(0, 8)}
                   </Link>
                 </TableCell>
@@ -186,6 +196,88 @@ export function PresenceEvals({
           </TableBody>
         </Table>
       )}
+    </>
+  );
+}
+
+export function EvaluationsDesk({ presenceId }: { presenceId: string }) {
+  const router = useRouter();
+  const [presences, setPresences] = useState<Presence[]>([]);
+  const [packs, setPacks] = useState<string[]>([]);
+  const [runner, setRunner] = useState("");
+  const [packId, setPackId] = useState("");
+  const [error, setError] = useState<Error | null>(null);
+
+  useEffect(() => {
+    api
+      .listPresences()
+      .then(setPresences)
+      .catch((err: unknown) => setError(err instanceof Error ? err : new Error(String(err))));
+  }, []);
+
+  useEffect(() => {
+    if (presenceId !== "" || presences.length === 0) {
+      return;
+    }
+    const first = presences[0];
+    if (first) {
+      router.replace(`/evaluations?presence=${encodeURIComponent(first.id)}`);
+    }
+  }, [presenceId, presences, router]);
+
+  useEffect(() => {
+    api
+      .packs()
+      .then((res) => {
+        setPacks(res.packs);
+        setRunner(res.runner);
+        setPackId((current) => current || res.packs[0] || "");
+      })
+      .catch((err: unknown) => setError(err instanceof Error ? err : new Error(String(err))));
+  }, []);
+
+  if (error) {
+    throw error;
+  }
+
+  function selectPresence(id: string) {
+    router.replace(`/evaluations?presence=${encodeURIComponent(id)}`);
+  }
+
+  return (
+    <div className="space-y-4">
+      <h1 className="text-lg font-semibold">Evaluations</h1>
+      <p className="text-muted-foreground text-sm">Runner: {runner || "…"}</p>
+      <div className="flex max-w-md flex-col gap-3">
+        <div className="space-y-2">
+          <Label>Presence</Label>
+          <Select
+            value={presenceId || undefined}
+            onValueChange={selectPresence}
+            disabled={presences.length === 0}
+          >
+            <SelectTrigger>
+              <SelectValue placeholder="Select presence" />
+            </SelectTrigger>
+            <SelectContent>
+              {presences.map((presence) => (
+                <SelectItem key={presence.id} value={presence.id}>
+                  {presence.display_name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
+      {presenceId !== "" ? (
+        <PresenceJobForm
+          key={presenceId}
+          presenceId={presenceId}
+          packs={packs}
+          packId={packId}
+          onPackId={setPackId}
+        />
+      ) : null}
     </div>
   );
 }

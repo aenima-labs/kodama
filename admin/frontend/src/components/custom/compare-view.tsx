@@ -15,15 +15,7 @@ import {
 } from "@/components/ui/table";
 import { api, type RunComparison } from "@/lib/api";
 
-export function CompareView({
-  presenceId,
-  a,
-  b,
-}: {
-  presenceId: string;
-  a: string;
-  b: string;
-}) {
+export function CompareView({ a, b }: { a: string; b: string }) {
   const [cmp, setCmp] = useState<RunComparison | null>(null);
   const [error, setError] = useState<Error | null>(null);
 
@@ -45,7 +37,7 @@ export function CompareView({
   return (
     <div className="space-y-4">
       <Button asChild variant="ghost" size="sm">
-        <Link href={`/presences/${presenceId}`}>Back</Link>
+        <Link href={`/evaluations?presence=${encodeURIComponent(cmp.a.presence_id)}`}>Back</Link>
       </Button>
       <h1 className="text-lg font-semibold">Compare</h1>
       <p className="text-muted-foreground font-mono text-xs">

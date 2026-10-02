@@ -6,7 +6,7 @@ import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { EvalCaseLink } from "@/lib/api";
-import { formatDuration, formatTokens } from "@/lib/trace/format";
+import { exclusiveDurationNs, formatDuration, formatLatency, formatTokens } from "@/lib/trace/format";
 import { renderedView } from "@/lib/trace/rendered";
 import type { Observation, SpanNode } from "@/lib/trace/types";
 
@@ -26,7 +26,7 @@ function SessionScores({ cases }: { cases: EvalCaseLink[] }) {
           <Badge variant={link.passed ? "secondary" : "destructive"}>
             {link.passed ? "pass" : "fail"}
           </Badge>
-          <Link href={`/presences/${link.presence_id}/runs/${link.run_id}`} className="underline">
+          <Link href={`/evaluations/${link.run_id}`} className="underline">
             {link.case_id}
           </Link>
           <span className="text-muted-foreground">{link.pack_id}</span>
@@ -125,8 +125,7 @@ export function ObservationDetail({
           <span className="truncate font-mono text-xs font-medium">{observation.name}</span>
         </div>
         <div className="text-muted-foreground flex flex-wrap items-center gap-2 font-mono text-[10px]">
-          <span>{formatDuration(observation.duration_ns)}</span>
-          <span>+{formatDuration(observation.start_offset_ns)}</span>
+          <span>{formatLatency(observation.duration_ns, exclusiveDurationNs(observation))}</span>
           {observation.model ? (
             <Badge variant="outline" className="font-mono text-[10px]">
               {observation.model}

@@ -29,7 +29,7 @@ func isValidSlug(slug string) bool {
 //
 //	GET    /v1/admin/presences                  — real presences with status/notes
 //	POST   /v1/admin/presences                  — register {slug, display_name, notes}
-//	GET    /v1/admin/presences/{id}             — presence + invites + keys + recent runs
+//	GET    /v1/admin/presences/{id}             — presence + invites + keys
 //	PATCH  /v1/admin/presences/{id}             — {display_name?, status?, notes?}
 //	POST   /v1/admin/presences/{id}/activate
 //	DELETE /v1/admin/presences/{id}
@@ -115,18 +115,14 @@ func (s *Server) registerAdminRoutes(mux *http.ServeMux) {
 		}
 		invites, _ := s.cat.ListInvites(r.Context(), id)
 		keys, _ := s.cat.ListNFCKeys(r.Context(), id)
-		runs, _ := s.cat.ListEvalRuns(r.Context(), id, 20)
 		if invites == nil {
 			invites = []catalog.Invite{}
 		}
 		if keys == nil {
 			keys = []catalog.NFCKey{}
 		}
-		if runs == nil {
-			runs = []catalog.EvalRun{}
-		}
 		writeJSON(w, http.StatusOK, map[string]any{
-			"presence": p, "invites": invites, "keys": keys, "eval_runs": runs,
+			"presence": p, "invites": invites, "keys": keys,
 		})
 	}))
 

@@ -302,8 +302,8 @@ func (r *cloudRunJobRunner) Cancel(context.Context, string, string) error {
 // the job callbacks.
 //
 //	GET  /v1/admin/packs
-//	POST /v1/admin/presences/{id}/eval-runs         — {pack_id, case_ids, notes}
-//	GET  /v1/admin/presences/{id}/eval-runs
+//	POST /v1/admin/eval-runs                        — {presence_id, pack_id, case_ids, notes, settings_id}
+//	GET  /v1/admin/eval-runs?presence_id=
 //	GET  /v1/admin/eval-runs/{id}                   — run + cases
 //	GET  /v1/admin/eval-runs/{id}/cases/{case}      — transcript + grades
 //	GET  /v1/admin/eval-cases?session_id=           — cases for a trace session
@@ -323,9 +323,9 @@ func (s *Server) registerEvalRoutes(mux *http.ServeMux) {
 		})
 	}))
 
-	mux.HandleFunc("POST /v1/admin/presences/{id}/eval-runs", require(func(w http.ResponseWriter, r *http.Request) {
-		presenceID := r.PathValue("id")
+	mux.HandleFunc("POST /v1/admin/eval-runs", require(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
+			PresenceID string   `json:"presence_id"`
 			PackID     string   `json:"pack_id"`
 			CaseIDs    []string `json:"case_ids"`
 			Notes      string   `json:"notes"`
@@ -335,6 +335,11 @@ func (s *Server) registerEvalRoutes(mux *http.ServeMux) {
 			writeError(w, http.StatusBadRequest, "invalid JSON")
 			return
 		}
+		if req.PresenceID == "" {
+			writeError(w, http.StatusBadRequest, "presence_id is required")
+			return
+		}
+		presenceID := req.PresenceID
 		if !containsString(s.cfg.Platform.PackList(), req.PackID) {
 			writeError(w, http.StatusBadRequest, "unknown pack_id; see GET /v1/admin/packs")
 			return
@@ -388,8 +393,13 @@ func (s *Server) registerEvalRoutes(mux *http.ServeMux) {
 		writeJSON(w, http.StatusAccepted, run)
 	}))
 
-	mux.HandleFunc("GET /v1/admin/presences/{id}/eval-runs", require(func(w http.ResponseWriter, r *http.Request) {
-		runs, err := s.cat.ListEvalRuns(r.Context(), r.PathValue("id"), 200)
+	mux.HandleFunc("GET /v1/admin/eval-runs", require(func(w http.ResponseWriter, r *http.Request) {
+		presenceID := r.URL.Query().Get("presence_id")
+		if presenceID == "" {
+			writeError(w, http.StatusBadRequest, "presence_id is required")
+			return
+		}
+		runs, err := s.cat.ListEvalRuns(r.Context(), presenceID, 200)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
@@ -397,7 +407,7 @@ func (s *Server) registerEvalRoutes(mux *http.ServeMux) {
 		if runs == nil {
 			runs = []catalog.EvalRun{}
 		}
-		writeJSON(w, http.StatusOK, runs)
+		writeJSON(w, http.StatusOK, map[string]any{"runs": runs})
 	}))
 
 	// Registered before /v1/admin/eval-runs/{id} so "compare" is not taken as an id.

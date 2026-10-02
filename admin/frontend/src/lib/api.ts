@@ -86,7 +86,6 @@ export type PresenceDetail = {
   presence: Presence;
   invites: Invite[];
   keys: unknown[];
-  eval_runs: EvalRun[];
 };
 
 export type CaseDiff = {
@@ -120,19 +119,6 @@ export type PacksResponse = {
   runner: string;
 };
 
-export type SessionSummary = {
-  session_id: string;
-  presence_id: string;
-  presence_slug: string;
-  kind: string;
-  role: string;
-  text_mode: boolean;
-  created_at: string;
-  ended_at: string | null;
-  status: string;
-  turn_count: number;
-};
-
 export type SessionDocument = {
   session_id: string;
   presence_id: string;
@@ -144,12 +130,6 @@ export type SessionDocument = {
   ended_at: string | null;
   status: string;
   turns: unknown[];
-};
-
-export type ListSessionsFilter = {
-  presence_id?: string;
-  kind?: string;
-  limit?: number;
 };
 
 export type PromptListing = {
@@ -262,13 +242,26 @@ export const api = {
   mintInvite: (presenceId: string, role: string) =>
     request<Invite>("POST", `/v1/admin/presences/${presenceId}/invites`, { role }),
   packs: () => request<PacksResponse>("GET", "/v1/admin/packs"),
-  startRun: (presenceId: string, body: { pack_id: string; case_ids: string[]; notes: string; settings_id?: string }) =>
-    request<EvalRun>("POST", `/v1/admin/presences/${presenceId}/eval-runs`, body),
+  startRun: (body: {
+    presence_id: string;
+    pack_id: string;
+    case_ids: string[];
+    notes: string;
+    settings_id?: string;
+  }) => request<EvalRun>("POST", "/v1/admin/eval-runs", body),
+  listRuns: async (presenceId: string) => {
+    const doc = await request<{ runs: EvalRun[] }>(
+      "GET",
+      `/v1/admin/eval-runs${queryString({ presence_id: presenceId })}`,
+    );
+    if (!doc || !Array.isArray(doc.runs)) {
+      throw new Error("GET /v1/admin/eval-runs: runs is missing");
+    }
+    return doc.runs;
+  },
   cancelRun: (runId: string) => request<EvalRun>("POST", `/v1/admin/eval-runs/${runId}/cancel`),
   run: (runId: string) =>
     request<{ run: EvalRun; cases: EvalRunCase[] }>("GET", `/v1/admin/eval-runs/${runId}`),
-  runCase: (runId: string, caseId: string) =>
-    request<EvalRunCase>("GET", `/v1/admin/eval-runs/${runId}/cases/${encodeURIComponent(caseId)}`),
   evalCases: async (sessionId: string) => {
     const doc = await request<{ cases: EvalCaseLink[] }>(
       "GET",
@@ -284,20 +277,6 @@ export const api = {
       "GET",
       `/v1/admin/eval-runs/compare?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}`,
     ),
-  listSessions: async (filter: ListSessionsFilter = {}) => {
-    const doc = await request<{ sessions: SessionSummary[] }>(
-      "GET",
-      `/v1/admin/sessions${queryString({
-        presence_id: filter.presence_id,
-        kind: filter.kind,
-        limit: filter.limit,
-      })}`,
-    );
-    if (!doc || !Array.isArray(doc.sessions)) {
-      throw new Error("GET /v1/admin/sessions: sessions is missing");
-    }
-    return doc.sessions;
-  },
   session: (id: string) =>
     request<SessionDocument>("GET", `/v1/admin/sessions/${encodeURIComponent(id)}`),
   sessionTraces: async (id: string) => {
