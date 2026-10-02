@@ -19,11 +19,16 @@ class ModelSettingsScreen extends StatefulWidget {
   /// False when hosted inside [DonorPaneShell] — leaving is a rail switch.
   final bool showCloseButton;
 
+  /// False for a hosted house. Local sidecars are omitted even when the
+  /// API still returns them marked unavailable.
+  final bool allowLocalModels;
+
   const ModelSettingsScreen({
     super.key,
     required this.optionsService,
     required this.settingsService,
     this.showCloseButton = true,
+    this.allowLocalModels = true,
   });
 
   @override
@@ -50,7 +55,10 @@ class _ModelSettingsScreenState extends State<ModelSettingsScreen> {
       _error = null;
     });
     try {
-      final options = await widget.optionsService.fetch();
+      final fetched = await widget.optionsService.fetch();
+      final options = widget.allowLocalModels
+          ? fetched
+          : fetched.withoutLocalProviders();
       final settings = await widget.settingsService.fetch();
       if (!mounted) return;
       setState(() {
@@ -166,8 +174,8 @@ class _ModelSettingsScreenState extends State<ModelSettingsScreen> {
           'These settings apply to this profile — the backend stores them, '
           'so the listener app inherits them automatically too. Changes apply '
           'to the next reply in a live call (and to any later session). '
-          'Leave a field on "Default" to use the backend\'s deployment '
-          'config — the dropdown shows what that resolves to.',
+          'The option marked default is the deployment\'s choice — leave it '
+          'selected to follow that config.',
           style: context.aText.bodySmall?.copyWith(color: colors.textTertiary),
         ),
         const SizedBox(height: 20),
@@ -241,28 +249,46 @@ class _ModelSettingsScreenState extends State<ModelSettingsScreen> {
         const SizedBox(height: 8),
         _Dropdown<String>(
           label: 'TTS fallback',
-          value: _settings.tts.fallbackProvider,
+          value: _shownChoice(
+            _settings.tts.fallbackProvider,
+            _ttsFallbackDefaultId(options.ttsFallbackDefault),
+            const ['off', 'openai'],
+          ),
           items: [
             DropdownMenuItem(
-              value: '',
-              child: Text(
-                'Default (${_ttsFallbackLabel(options.ttsFallbackDefault)})',
+              value: 'off',
+              child: _OptionLabel(
+                label: 'Off',
+                isDefault:
+                    _ttsFallbackDefaultId(options.ttsFallbackDefault) == 'off',
               ),
             ),
-            const DropdownMenuItem(value: 'off', child: Text('Off')),
             DropdownMenuItem(
               value: 'openai',
               enabled: _openaiTtsAvailable(options),
-              child: Text(
-                _openaiTtsAvailable(options)
-                    ? 'OpenAI'
-                    : 'OpenAI (unavailable)',
+              child: _OptionLabel(
+                label: 'OpenAI',
+                isDefault:
+                    _ttsFallbackDefaultId(options.ttsFallbackDefault) ==
+                    'openai',
+                note: _openaiTtsAvailable(options) ? null : 'unavailable',
+                dim: !_openaiTtsAvailable(options),
               ),
             ),
           ],
-          onChanged: (v) => _update(
-            (s) => s.copyWith(tts: s.tts.copyWith(fallbackProvider: v ?? '')),
-          ),
+          onChanged: (v) {
+            if (v == null) return;
+            _update(
+              (s) => s.copyWith(
+                tts: s.tts.copyWith(
+                  fallbackProvider: _storedChoice(
+                    v,
+                    _ttsFallbackDefaultId(options.ttsFallbackDefault),
+                  ),
+                ),
+              ),
+            );
+          },
         ),
         const Divider(height: 32),
         Text(
@@ -309,11 +335,34 @@ List<ProviderOption> _exhaustedProviders(ModelOptions options) {
   return out;
 }
 
-String _providerMenuLabel(ProviderOption p) {
-  if (!p.available) return '${p.label} (unavailable)';
-  if (p.billing == 'exhausted') return '${p.label} (out of credits)';
-  return p.label;
+String? _providerNote(ProviderOption p) {
+  if (!p.available) return 'unavailable';
+  if (p.billing == 'exhausted') return 'out of credits';
+  return null;
 }
+
+/// Empty or "off" both mean fallback is off.
+String _ttsFallbackDefaultId(String id) {
+  if (id.isEmpty || id == 'off') return 'off';
+  return id;
+}
+
+/// An empty stored value follows [deploymentDefault], so the control
+/// selects that option instead of a separate "Default" row.
+String? _shownChoice(
+  String stored,
+  String deploymentDefault,
+  Iterable<String> ids,
+) {
+  final known = ids.toSet();
+  if (stored.isNotEmpty && known.contains(stored)) return stored;
+  if (known.contains(deploymentDefault)) return deploymentDefault;
+  return null;
+}
+
+/// Picking the deployment's own option clears the override.
+String _storedChoice(String picked, String deploymentDefault) =>
+    picked == deploymentDefault ? '' : picked;
 
 class _CreditWarningBanner extends StatelessWidget {
   final List<ProviderOption> providers;
@@ -339,12 +388,6 @@ class _CreditWarningBanner extends StatelessWidget {
       ),
     );
   }
-}
-
-String _ttsFallbackLabel(String id) {
-  if (id.isEmpty || id == 'off') return 'Off';
-  if (id == 'openai') return 'OpenAI';
-  return id;
 }
 
 bool _openaiTtsAvailable(ModelOptions options) {
@@ -655,7 +698,6 @@ class _MaxTokensFieldState extends State<_MaxTokensField> {
         labelText: 'Max output tokens',
         hintText: hint,
         isDense: true,
-        border: const OutlineInputBorder(),
       ),
       onChanged: (v) => widget.onChanged(int.tryParse(v) ?? 0),
     );
@@ -700,13 +742,6 @@ class _StageSection extends StatelessWidget {
           ? stage.providers.first
           : const ProviderOption(id: '', label: 'None'),
     );
-    final defaultProviderLabel = _labelForProvider(
-      stage.providers,
-      stage.defaultProvider,
-    );
-    final modelDefaultLabel = provider.defaultModelLabel;
-    final voiceDefaultLabel = provider.defaultVoiceLabel;
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -725,50 +760,53 @@ class _StageSection extends StatelessWidget {
         const SizedBox(height: 8),
         _Dropdown<String>(
           label: 'Provider',
-          // Bound to the raw (possibly-empty) selection, not the resolved
-          // effective provider — otherwise "Default" is never shown as
-          // selected once a deployment default exists, making it look like
-          // the user explicitly chose that provider.
-          value: selectedProvider,
+          value: _shownChoice(
+            selectedProvider,
+            stage.defaultProvider,
+            stage.providers.map((p) => p.id),
+          ),
           items: [
-            DropdownMenuItem(
-              value: '',
-              child: Text(
-                defaultProviderLabel != null
-                    ? 'Default ($defaultProviderLabel)'
-                    : 'Default',
-              ),
-            ),
-            ...stage.providers.map(
-              (p) => DropdownMenuItem(
+            for (final p in stage.providers)
+              DropdownMenuItem(
                 value: p.id,
                 enabled: p.available,
-                child: Text(_providerMenuLabel(p)),
+                child: _OptionLabel(
+                  label: p.label,
+                  isDefault: p.id == stage.defaultProvider,
+                  note: _providerNote(p),
+                  dim: !p.available,
+                ),
               ),
-            ),
           ],
-          onChanged: (v) => onProviderChanged(v ?? ''),
+          onChanged: (v) {
+            if (v == null) return;
+            onProviderChanged(_storedChoice(v, stage.defaultProvider));
+          },
         ),
         if (provider.models.isNotEmpty) ...[
           const SizedBox(height: 8),
           _Dropdown<String>(
             key: ValueKey('model-${provider.id}'),
             label: modelLabel,
-            value: selectedModel,
+            value: _shownChoice(
+              selectedModel,
+              provider.defaultModel,
+              provider.models.map((m) => m.id),
+            ),
             items: [
-              DropdownMenuItem(
-                value: '',
-                child: Text(
-                  modelDefaultLabel != null
-                      ? 'Default ($modelDefaultLabel)'
-                      : 'Default',
+              for (final m in provider.models)
+                DropdownMenuItem(
+                  value: m.id,
+                  child: _OptionLabel(
+                    label: m.label,
+                    isDefault: m.id == provider.defaultModel,
+                  ),
                 ),
-              ),
-              ...provider.models.map(
-                (m) => DropdownMenuItem(value: m.id, child: Text(m.label)),
-              ),
             ],
-            onChanged: (v) => onModelChanged(v ?? ''),
+            onChanged: (v) {
+              if (v == null) return;
+              onModelChanged(_storedChoice(v, provider.defaultModel));
+            },
           ),
         ],
         if (onVoiceChanged != null && provider.voices.isNotEmpty) ...[
@@ -776,21 +814,25 @@ class _StageSection extends StatelessWidget {
           _Dropdown<String>(
             key: ValueKey('voice-${provider.id}'),
             label: 'Voice',
-            value: selectedVoice ?? '',
+            value: _shownChoice(
+              selectedVoice ?? '',
+              provider.defaultVoice,
+              provider.voices.map((v) => v.id),
+            ),
             items: [
-              DropdownMenuItem(
-                value: '',
-                child: Text(
-                  voiceDefaultLabel != null
-                      ? 'Default ($voiceDefaultLabel)'
-                      : 'Default',
+              for (final v in provider.voices)
+                DropdownMenuItem(
+                  value: v.id,
+                  child: _OptionLabel(
+                    label: v.label,
+                    isDefault: v.id == provider.defaultVoice,
+                  ),
                 ),
-              ),
-              ...provider.voices.map(
-                (v) => DropdownMenuItem(value: v.id, child: Text(v.label)),
-              ),
             ],
-            onChanged: (v) => onVoiceChanged!(v ?? ''),
+            onChanged: (v) {
+              if (v == null) return;
+              onVoiceChanged!(_storedChoice(v, provider.defaultVoice));
+            },
           ),
         ],
         if (provider.billing == 'exhausted') ...[
@@ -805,18 +847,53 @@ class _StageSection extends StatelessWidget {
       ],
     );
   }
+}
 
-  static String? _labelForProvider(List<ProviderOption> providers, String id) {
-    for (final p in providers) {
-      if (p.id == id) return p.label;
-    }
-    return null;
+/// One menu row. The deployment default is the option itself, with
+/// "(default)" in a dimmer ink — never a second copy of the same choice.
+class _OptionLabel extends StatelessWidget {
+  final String label;
+  final bool isDefault;
+  final String? note;
+  final bool dim;
+
+  const _OptionLabel({
+    required this.label,
+    this.isDefault = false,
+    this.note,
+    this.dim = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.aColors;
+    final base = context.aText.bodyMedium;
+    final notes = <String>[
+      if (isDefault) 'default',
+      if (note != null && note!.isNotEmpty) note!,
+    ];
+    return Text.rich(
+      TextSpan(
+        style: base?.copyWith(
+          color: dim ? colors.textTertiary : colors.textPrimary,
+        ),
+        children: [
+          TextSpan(text: label),
+          if (notes.isNotEmpty)
+            TextSpan(
+              text: ' (${notes.join(', ')})',
+              style: base?.copyWith(color: colors.textTertiary),
+            ),
+        ],
+      ),
+      overflow: TextOverflow.ellipsis,
+    );
   }
 }
 
 class _Dropdown<T> extends StatelessWidget {
   final String label;
-  final T value;
+  final T? value;
   final List<DropdownMenuItem<T>> items;
   final ValueChanged<T?> onChanged;
 
@@ -830,15 +907,36 @@ class _Dropdown<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return DropdownButtonFormField<T>(
-      initialValue: value,
-      decoration: InputDecoration(
-        labelText: label,
-        isDense: true,
-        border: const OutlineInputBorder(),
+    final colors = context.aColors;
+    final theme = Theme.of(context);
+    final menuColor = colors.surfaceVariant;
+    return Theme(
+      data: theme.copyWith(
+        canvasColor: menuColor,
+        focusColor: colors.accent.withValues(alpha: 0.18),
+        hoverColor: colors.elevation8,
+        splashColor: colors.accent.withValues(alpha: 0.12),
+        disabledColor: colors.textTertiary,
+        iconTheme: IconThemeData(color: colors.textSecondary),
+        colorScheme: theme.colorScheme.copyWith(
+          primary: colors.accent,
+          onSurface: colors.textPrimary,
+          surface: menuColor,
+          outline: colors.separator,
+        ),
       ),
-      items: items,
-      onChanged: onChanged,
+      child: DropdownButtonFormField<T>(
+        initialValue: value,
+        isExpanded: true,
+        dropdownColor: menuColor,
+        borderRadius: BorderRadius.circular(10),
+        iconEnabledColor: colors.textSecondary,
+        iconDisabledColor: colors.textTertiary,
+        style: context.aText.bodyMedium?.copyWith(color: colors.textPrimary),
+        decoration: InputDecoration(labelText: label, isDense: true),
+        items: items,
+        onChanged: onChanged,
+      ),
     );
   }
 }

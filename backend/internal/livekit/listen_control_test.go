@@ -23,6 +23,7 @@ func TestParseListenControl(t *testing.T) {
 		{"wrong topic", "session", `{"type":"listen","state":"start"}`, ListenControlNone},
 		{"unknown mode", "listen", `{"type":"listen.mode","mode":"foo"}`, ListenControlNone},
 		{"bad json", "listen", `{`, ListenControlNone},
+		{"device does not change the gate", "listen", `{"type":"listen.mode","mode":"manual","device":"hold"}`, ListenControlManual},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -34,9 +35,53 @@ func TestParseListenControl(t *testing.T) {
 	}
 }
 
+func TestParseListenDevice(t *testing.T) {
+	cases := []struct {
+		name    string
+		topic   string
+		payload string
+		want    string
+		ok      bool
+	}{
+		{"hold", "listen", `{"type":"listen.mode","mode":"manual","device":"hold"}`, "hold", true},
+		{"tap", "listen", `{"type":"listen.mode","mode":"manual","device":"tap"}`, "tap", true},
+		{"auto field", "listen", `{"type":"listen.mode","mode":"auto","device":"auto"}`, "auto", true},
+		{"auto inferred", "listen", `{"type":"listen.mode","mode":"auto"}`, "auto", true},
+		{"manual without device", "listen", `{"type":"listen.mode","mode":"manual"}`, "", false},
+		{"start is not a mode", "listen", `{"type":"listen","state":"start"}`, "", false},
+		{"wrong topic", "session", `{"type":"listen.mode","mode":"auto","device":"hold"}`, "", false},
+		{"unknown device", "listen", `{"type":"listen.mode","mode":"manual","device":"push"}`, "", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := ParseListenDevice(tc.topic, []byte(tc.payload))
+			if ok != tc.ok || got != tc.want {
+				t.Fatalf("ParseListenDevice(%q, %s) = %q, %v; want %q, %v", tc.topic, tc.payload, got, ok, tc.want, tc.ok)
+			}
+		})
+	}
+}
+
+func TestNewAgentCallback_ForwardsListenDevice(t *testing.T) {
+	deviceCh := make(chan string, 1)
+	cb, _ := NewAgentCallback(make(chan audio.Utterance, 1), nil, DefaultVADConfig(), nil, nil, deviceCh)
+	cb.OnDataPacket(&lksdk.UserDataPacket{
+		Topic:   "listen",
+		Payload: []byte(`{"type":"listen.mode","mode":"manual","device":"tap"}`),
+	}, lksdk.DataReceiveParams{})
+	select {
+	case got := <-deviceCh:
+		if got != "tap" {
+			t.Fatalf("device = %q, want tap", got)
+		}
+	default:
+		t.Fatal("expected device on channel")
+	}
+}
+
 func TestNewAgentCallback_ListenControlArmFlush(t *testing.T) {
 	audioCh := make(chan audio.Utterance, 1)
-	cb, as := NewAgentCallback(audioCh, nil, DefaultVADConfig(), nil, nil)
+	cb, as := NewAgentCallback(audioCh, nil, DefaultVADConfig(), nil, nil, nil)
 	if as == nil {
 		t.Skip("opus decoder unavailable in this environment")
 	}

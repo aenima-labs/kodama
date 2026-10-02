@@ -35,9 +35,10 @@ abstract final class KMotion {
   /// How long the finished idle ensō rests fully inked before the fade.
   static const idleLinger = Duration(milliseconds: 1200);
 
-  /// How long the fully-drawn idle ensō dries back out, ready for the
-  /// next seek. Long enough to read as ink lifting, not a blink.
-  static const idleFade = Duration(milliseconds: 900);
+  /// How long the fully-drawn idle ensō dries back into the paper, ready
+  /// for the next seek: lift and edges first, the belly last. Long enough
+  /// to watch it sink in rather than blink out.
+  static const idleFade = Duration(milliseconds: 1600);
 
   /// How long "KODAMA" holds under the tree once a hold completes,
   /// between fade-in and fade-out, just before unlocking.

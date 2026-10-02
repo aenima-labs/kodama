@@ -21,6 +21,47 @@ const (
 	pttTopic    = "ptt"
 )
 
+// ParseListenDevice returns the device listen mode on a listen.mode packet:
+// "auto", "hold", or "tap". A packet that only says mode=auto is treated as
+// device auto, so a client that has not started sending device still clears
+// a previous manual mode. Manual without device is not reported — hold and
+// tap share that wire mode.
+func ParseListenDevice(topic string, payload []byte) (string, bool) {
+	if topic != listenTopic && topic != pttTopic {
+		return "", false
+	}
+	var msg struct {
+		Type   string `json:"type"`
+		Mode   string `json:"mode"`
+		Device string `json:"device"`
+	}
+	if err := json.Unmarshal(payload, &msg); err != nil {
+		return "", false
+	}
+	if msg.Type != "listen.mode" {
+		return "", false
+	}
+	switch msg.Device {
+	case "auto", "hold", "tap":
+		return msg.Device, true
+	}
+	if msg.Mode == "auto" {
+		return "auto", true
+	}
+	return "", false
+}
+
+func sendListenDevice(ch chan<- string, device string) {
+	if ch == nil || device == "" {
+		return
+	}
+	select {
+	case ch <- device:
+	default:
+		slog.Warn("listen device channel full — dropping", "device", device)
+	}
+}
+
 // ParseListenControl returns a listen-mode or PTT gate command. Topics
 // "listen" and "ptt" are both accepted; PTT start/end are aliases for the
 // listen start/end gate. Unknown payloads return None.

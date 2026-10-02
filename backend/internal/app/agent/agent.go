@@ -224,7 +224,7 @@ func startVoiceSession(
 		slog.Error("failed to build TTS client for session", "session_id", payload.SessionID, "err", err)
 		return
 	}
-	interviewerRunner, friendRunner, err := handler.RunnersForSettings(payload.ModelSettings.Realtime)
+	interviewerRunner, friendRunner, classifier, err := handler.RunnersForSettings(payload.ModelSettings.Realtime)
 	if err != nil {
 		slog.Error("failed to resolve runners for session", "session_id", payload.SessionID, "err", err)
 		return
@@ -261,6 +261,7 @@ func startVoiceSession(
 		textCh    <-chan string
 		controlCh <-chan bool
 		focusCh   <-chan kodamalivekit.ClientFocus
+		deviceCh  <-chan string
 		audioMute func(bool)
 	)
 
@@ -271,7 +272,8 @@ func startVoiceSession(
 		tCh := make(chan string, 8)
 		cCh := make(chan bool, 4)
 		fCh := make(chan kodamalivekit.ClientFocus, 4)
-		cb, as = kodamalivekit.NewAgentCallback(aCh, tCh, sessionVadCfg, cCh, fCh)
+		dCh := make(chan string, 4)
+		cb, as = kodamalivekit.NewAgentCallback(aCh, tCh, sessionVadCfg, cCh, fCh, dCh)
 		origOnDisconnected := cb.OnDisconnected
 		cb.OnDisconnected = func() {
 			if origOnDisconnected != nil {
@@ -318,6 +320,7 @@ func startVoiceSession(
 		textCh = tCh
 		controlCh = cCh
 		focusCh = fCh
+		deviceCh = dCh
 		if as != nil {
 			audioMute = as.SetMuted
 		}
@@ -335,12 +338,14 @@ func startVoiceSession(
 			Handler:           handler,
 			InterviewerRunner: interviewerRunner,
 			FriendRunner:      friendRunner,
+			Classifier:        classifier,
 			JS:                js,
 			AudioMute:         audioMute,
 			PresenceSlug:      payload.PresenceSlug,
 			PromptVersion:     payload.PromptVersion,
 			ControlCh:         controlCh,
 			FocusCh:           focusCh,
+			DeviceCh:          deviceCh,
 			Sessions:          handler.Sessions(),
 			Traces:            handler.Traces(),
 			NATS:              nc,

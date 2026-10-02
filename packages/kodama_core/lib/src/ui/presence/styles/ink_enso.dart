@@ -1,10 +1,12 @@
 import 'dart:math' as math;
 
+import 'package:aenima_brand/aenima_brand.dart';
 import 'package:flutter/material.dart';
 
 import '../../enso_brush_painter.dart';
 import '../../ink/ink_brush.dart';
 import '../../motion.dart';
+import '../../paper_theme.dart';
 import '../presence_clock.dart';
 
 /// The signature presence: a living ensō that shares its brush with the
@@ -12,9 +14,13 @@ import '../presence_clock.dart';
 /// ghost, a drawing-on, a breath, an opening mouth, a rotating gap — not
 /// a dimmer copy of the same picture.
 class InkEnsoPainter extends CustomPainter {
-  InkEnsoPainter(this.frame);
+  InkEnsoPainter(this.frame, {this.paper});
 
   final PresenceFrame frame;
+
+  /// When set, the ring is cut out of the paper and dries into it; see
+  /// [EnsoBrushPainter.paper].
+  final PaperInk? paper;
 
   static const _radiusFactor = 0.40;
 
@@ -35,10 +41,14 @@ class InkEnsoPainter extends CustomPainter {
       1.0,
     );
     // Warmth is capped short of parchment: the brush gets warmer and
-    // heavier as the session heats up, but never turns white.
-    final color = drive
-        .ink(0.55 * drive.warmth)
-        .withValues(alpha: (0.5 + 0.5 * drive.presence).clamp(0.0, 1.0));
+    // heavier as the session heats up, but never turns white. On paper
+    // the ring is the lock screen's gold leaf, only tinged by the ramp.
+    final ramp = drive.ink(0.55 * drive.warmth);
+    final color =
+        (paper != null && !drive.errorTint
+                ? Color.lerp(ramp, KodamaColors.gold, 0.8)!
+                : ramp)
+            .withValues(alpha: (0.5 + 0.5 * drive.presence).clamp(0.0, 1.0));
     final seed = 7;
 
     if (drive.errorTint) {
@@ -67,6 +77,7 @@ class InkEnsoPainter extends CustomPainter {
       widthScale: widthScale,
       // Matte ink when cool, leaf as the session warms.
       mottle: 0.3 + 0.6 * drive.warmth,
+      paper: paper,
     ).paint(canvas, size);
 
     if (drive.flow > 0.4) {

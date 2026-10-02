@@ -151,34 +151,38 @@ class AenimaColors extends ThemeExtension<AenimaColors> {
   /// full [AenimaColors] set so every semantic-token-driven component
   /// (`AButton`, `ACard`, `AEmptyState`, form fields, …) picks up the
   /// donor app's Kodama identity automatically when this is installed as
-  /// the active [ThemeExtension] — see `KodamaTheme.dark`.
-  factory AenimaColors.kodama() => AenimaColors(
-        background: KodamaColors.background,
-        surface: Color.alphaBlend(
-          KodamaColors.mark.withValues(alpha: 0.08),
-          KodamaColors.background,
-        ),
-        surfaceVariant: Color.alphaBlend(
-          KodamaColors.mark.withValues(alpha: 0.14),
-          KodamaColors.background,
-        ),
-        accent: KodamaColors.accent,
-        accentMuted: KodamaColors.accent.withValues(alpha: 0.55),
-        highlight: KodamaColors.brand,
-        textPrimary: KodamaColors.mark,
-        textSecondary: KodamaColors.mark.withValues(alpha: 0.65),
-        textTertiary: KodamaColors.mark.withValues(alpha: 0.40),
-        textInverse: KodamaColors.background,
-        textOnAccent: KodamaColors.mark,
-        separator: KodamaColors.mark.withValues(alpha: 0.14),
-        overlay: KodamaColors.background.withValues(alpha: 0.65),
-        error: KodamaColors.error,
-        success: KodamaColors.success,
-        warning: BrandPalette.warning,
-        elevation2: KodamaColors.mark.withValues(alpha: 0.06),
-        elevation4: KodamaColors.mark.withValues(alpha: 0.12),
-        elevation8: KodamaColors.mark.withValues(alpha: 0.22),
-      );
+  /// the active [ThemeExtension] — see `KodamaTheme`.
+  ///
+  /// [brightness] picks which side of the sheet is the ground: dark is
+  /// parchment ink on forest, light is forest ink on parchment.
+  factory AenimaColors.kodama({
+    Brightness brightness = Brightness.dark,
+  }) {
+    final dark = brightness == Brightness.dark;
+    final ground = dark ? KodamaColors.background : KodamaColors.mark;
+    final ink = dark ? KodamaColors.mark : KodamaColors.background;
+    return AenimaColors(
+      background: ground,
+      surface: Color.alphaBlend(ink.withValues(alpha: 0.08), ground),
+      surfaceVariant: Color.alphaBlend(ink.withValues(alpha: 0.14), ground),
+      accent: KodamaColors.accent,
+      accentMuted: KodamaColors.accent.withValues(alpha: 0.55),
+      highlight: KodamaColors.brand,
+      textPrimary: ink,
+      textSecondary: ink.withValues(alpha: 0.65),
+      textTertiary: ink.withValues(alpha: 0.40),
+      textInverse: ground,
+      textOnAccent: KodamaColors.mark,
+      separator: ink.withValues(alpha: 0.14),
+      overlay: ground.withValues(alpha: 0.65),
+      error: KodamaColors.error,
+      success: KodamaColors.success,
+      warning: BrandPalette.warning,
+      elevation2: ink.withValues(alpha: 0.06),
+      elevation4: ink.withValues(alpha: 0.12),
+      elevation8: ink.withValues(alpha: 0.22),
+    );
+  }
 
   // ---- ThemeExtension API --------------------------------------------------
 

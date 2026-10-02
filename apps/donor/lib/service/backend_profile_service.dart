@@ -50,6 +50,11 @@ class BackendProfile {
     return KodamaConfig.bearerToken;
   }
 
+  /// Whisper, Ollama, and Piper exist only beside a laptop-stack API.
+  /// Hosted houses (GCP dev/prod) must not offer them in model settings.
+  bool get offersLocalModels =>
+      kind == BackendKind.local || id == localhostBackendId;
+
   /// Short house label for the lock screen and chooser chips.
   /// Testers still need Here / Dev / Prod.
   String get houseLabel {

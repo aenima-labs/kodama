@@ -34,7 +34,7 @@ func TestParseSessionControl(t *testing.T) {
 func TestNewAgentCallback_SessionPauseResume(t *testing.T) {
 	audioCh := make(chan audio.Utterance, 1)
 	controlCh := make(chan bool, 2)
-	cb, _ := NewAgentCallback(audioCh, nil, DefaultVADConfig(), controlCh, nil)
+	cb, _ := NewAgentCallback(audioCh, nil, DefaultVADConfig(), controlCh, nil, nil)
 	if cb.OnDataPacket == nil {
 		t.Fatal("OnDataPacket not set")
 	}

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../mark/mark_geometry.dart';
+import '../paper_theme.dart';
 import '../mark/stardust_sphere_painter.dart';
 import 'presence_clock.dart';
 import 'presence_mood.dart';
@@ -61,13 +62,14 @@ class PresenceVisual extends StatelessWidget {
   /// shrinks as the donor holds, so completing the hold *is* the action.
   final double holdProgress;
 
-  CustomPainter _painterFor(PresenceFrame frame) => switch (style) {
-    PresenceStyle.bonsaiStardust => StardustSpherePainter(frame),
-    PresenceStyle.inkEnso => InkEnsoPainter(frame),
-    PresenceStyle.leafFall => LeafFallPainter(frame),
-    PresenceStyle.sumiInk => SumiInkPainter(frame),
-    PresenceStyle.echoRings => EchoRingsPainter(frame),
-  };
+  CustomPainter _painterFor(PresenceFrame frame, PaperInk? paper) =>
+      switch (style) {
+        PresenceStyle.bonsaiStardust => StardustSpherePainter(frame),
+        PresenceStyle.inkEnso => InkEnsoPainter(frame, paper: paper),
+        PresenceStyle.leafFall => LeafFallPainter(frame),
+        PresenceStyle.sumiInk => SumiInkPainter(frame),
+        PresenceStyle.echoRings => EchoRingsPainter(frame),
+      };
 
   @override
   Widget build(BuildContext context) {
@@ -79,9 +81,7 @@ class PresenceVisual extends StatelessWidget {
         final Widget canvas = RepaintBoundary(
           child: style == PresenceStyle.bonsaiStardust
               ? _BonsaiStardust(frame: frame)
-              : SizedBox.expand(
-                  child: CustomPaint(painter: _painterFor(frame)),
-                ),
+              : _StyleCanvas(painter: (paper) => _painterFor(frame, paper)),
         );
         if (holdProgress <= 0) return canvas;
         return Opacity(
@@ -89,6 +89,30 @@ class PresenceVisual extends StatelessWidget {
           child: Transform.scale(scale: 1 - holdProgress * 0.15, child: canvas),
         );
       },
+    );
+  }
+}
+
+/// Full-bleed canvas for a style painter, handing it the paper under a
+/// [PaperSheet] so ink can be cut from the same sheet as the ground.
+class _StyleCanvas extends StatefulWidget {
+  const _StyleCanvas({required this.painter});
+
+  final CustomPainter Function(PaperInk? paper) painter;
+
+  @override
+  State<_StyleCanvas> createState() => _StyleCanvasState();
+}
+
+class _StyleCanvasState extends State<_StyleCanvas> {
+  final _key = GlobalKey();
+
+  @override
+  Widget build(BuildContext context) {
+    final paper = PaperSheet.maybeOf(context)?.inkFor(_key);
+    return SizedBox.expand(
+      key: _key,
+      child: CustomPaint(painter: widget.painter(paper)),
     );
   }
 }

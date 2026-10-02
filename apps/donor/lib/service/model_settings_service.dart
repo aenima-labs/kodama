@@ -424,6 +424,32 @@ class ModelOptions {
     vadSpeechThresholdDefault:
         (j['vad']?['speech_threshold_default'] as num?)?.toDouble() ?? 0,
   );
+
+  /// Drops Whisper, Ollama, and Piper. Hosted houses never offer those
+  /// sidecars; an older API may still return them marked unavailable.
+  ModelOptions withoutLocalProviders() {
+    StageOptions strip(StageOptions stage) {
+      return StageOptions(
+        providers: [
+          for (final p in stage.providers)
+            if (p.id != 'local') p,
+        ],
+        defaultProvider: stage.defaultProvider == 'local'
+            ? ''
+            : stage.defaultProvider,
+      );
+    }
+
+    return ModelOptions(
+      stt: strip(stt),
+      llm: strip(llm),
+      tts: strip(tts),
+      ttsFallbackDefault: ttsFallbackDefault,
+      memorizer: strip(memorizer),
+      vadEndSilenceFramesDefault: vadEndSilenceFramesDefault,
+      vadSpeechThresholdDefault: vadSpeechThresholdDefault,
+    );
+  }
 }
 
 /// Fetches the model-options catalog from the backend.

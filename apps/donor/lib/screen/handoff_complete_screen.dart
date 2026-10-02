@@ -76,6 +76,7 @@ class _HandoffCompleteScreenState extends ConsumerState<HandoffCompleteScreen> {
   Widget build(BuildContext context) {
     final colors = context.aColors;
     return Scaffold(
+      backgroundColor: Colors.transparent,
       appBar: AppBar(title: const Text('Pair browser')),
       body: Center(
         child: Padding(

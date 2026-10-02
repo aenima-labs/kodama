@@ -128,7 +128,7 @@ resource "google_project_service" "apis" {
     "cloudresourcemanager.googleapis.com",
     "storage.googleapis.com",
     "apikeys.googleapis.com",
-    "generativelanguage.googleapis.com",
+    "aiplatform.googleapis.com",
   ])
   service            = each.key
   disable_on_destroy = false
@@ -271,50 +271,12 @@ resource "google_service_account" "cloud_run" {
   display_name = "Kodama Cloud Run SA (${var.env})"
 }
 
-# Identity the Gemini auth key is bound to. Gemini rejects unrestricted
-# standard API keys (Sept 2026); a service-account-bound auth key is the
-# supported shape. Requests made with the key run as this SA.
-resource "google_service_account" "gemini" {
-  account_id   = "kodama-gemini"
-  display_name = "Kodama Gemini API auth key"
-}
-
-resource "google_project_iam_member" "gemini_consumer" {
+# Vertex Gemini bills the Cloud Run runtime identity. Laptop calls use the
+# developer's own IAM on the same project, not this binding.
+resource "google_project_iam_member" "run_vertex_user" {
   project = var.project_id
-  role    = "roles/serviceusage.serviceUsageConsumer"
-  member  = "serviceAccount:${google_service_account.gemini.email}"
-}
-
-# Gemini Developer API key, created by Terraform (unlike OpenAI/Anthropic,
-# which are pasted via deploy.set-secret). Restricted to the Generative
-# Language API and bound to kodama-gemini so it is an auth key.
-resource "google_apikeys_key" "gemini" {
-  name                  = "kodama-gemini"
-  display_name          = "Kodama Gemini API"
-  service_account_email = google_service_account.gemini.email
-
-  restrictions {
-    api_targets {
-      service = "generativelanguage.googleapis.com"
-    }
-  }
-
-  depends_on = [google_project_service.apis]
-}
-
-resource "google_secret_manager_secret" "gemini_api_key" {
-  secret_id = "kodama-gemini-api-key"
-
-  replication {
-    auto {}
-  }
-
-  depends_on = [google_project_service.apis]
-}
-
-resource "google_secret_manager_secret_version" "gemini_api_key" {
-  secret      = google_secret_manager_secret.gemini_api_key.id
-  secret_data = google_apikeys_key.gemini.key_string
+  role    = "roles/aiplatform.user"
+  member  = "serviceAccount:${google_service_account.cloud_run.email}"
 }
 
 # Allow Cloud Run SA to read secrets.
@@ -524,15 +486,6 @@ resource "google_cloud_run_v2_service" "kodama" {
           }
         }
       }
-      env {
-        name = "KODAMA_MODELS__GEMINI_API_KEY"
-        value_source {
-          secret_key_ref {
-            secret  = google_secret_manager_secret.gemini_api_key.secret_id
-            version = "latest"
-          }
-        }
-      }
       # Platform catalog (Postgres): presences and invite-minted device tokens.
       env {
         name = "KODAMA_DATABASE__URL"
@@ -710,7 +663,7 @@ resource "google_cloud_run_v2_service" "kodama" {
   depends_on = [
     google_project_service.apis,
     google_secret_manager_secret_version.initial,
-    google_secret_manager_secret_version.gemini_api_key,
+    google_project_iam_member.run_vertex_user,
     google_storage_bucket.appdata,
   ]
 }

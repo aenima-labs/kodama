@@ -15,6 +15,7 @@ import (
 
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/internal/model/provider"
 	"github.com/aenimalabs/kodama/internal/queue"
 	"github.com/nats-io/nats.go/jetstream"
 )
@@ -214,14 +215,17 @@ func visionEnabled(cfg *config.Config) bool {
 	case "openai":
 		return cfg.Models.OpenAIAPIKey != ""
 	case "gemini":
-		return cfg.Models.GeminiAPIKey != ""
+		return cfg.Models.GeminiProject != ""
 	default:
 		return false
 	}
 }
 
 func captionImage(ctx context.Context, cfg *config.Config, mimeType string, content []byte) (visionReply, error) {
-	url, model, apiKey, chatPath := visionEndpoint(cfg)
+	url, model, apiKey, chatPath, err := visionEndpoint(ctx, cfg)
+	if err != nil {
+		return visionReply{}, err
+	}
 	if url == "" {
 		return visionReply{}, fmt.Errorf("no vision endpoint")
 	}
@@ -290,7 +294,7 @@ func captionImage(ctx context.Context, cfg *config.Config, mimeType string, cont
 	return reply, nil
 }
 
-func visionEndpoint(cfg *config.Config) (url, model, apiKey, chatPath string) {
+func visionEndpoint(ctx context.Context, cfg *config.Config) (url, model, apiKey, chatPath string, err error) {
 	p := strings.ToLower(strings.TrimSpace(cfg.Models.LLMProvider))
 	switch p {
 	case "openai":
@@ -302,18 +306,15 @@ func visionEndpoint(cfg *config.Config) (url, model, apiKey, chatPath string) {
 		if model == "" {
 			model = "gpt-4o-mini"
 		}
-		return strings.TrimRight(base, "/") + "/v1/chat/completions", model, cfg.Models.OpenAIAPIKey, "/v1/chat/completions"
+		return strings.TrimRight(base, "/") + "/v1/chat/completions", model, cfg.Models.OpenAIAPIKey, "/v1/chat/completions", nil
 	case "gemini":
-		base := cfg.Models.GeminiBaseURL
-		if base == "" {
-			base = "https://generativelanguage.googleapis.com/v1beta/openai"
+		token, tokenErr := provider.GeminiAccessToken(ctx)
+		if tokenErr != nil {
+			return "", "", "", "", tokenErr
 		}
-		model = cfg.Models.GeminiModel
-		if model == "" {
-			model = "gemini-3.8-flash"
-		}
-		return strings.TrimRight(base, "/") + "/chat/completions", model, cfg.Models.GeminiAPIKey, "/chat/completions"
+		model = provider.GeminiWireModel(provider.GeminiModelID(cfg))
+		return provider.GeminiOpenAIBase(cfg) + "/chat/completions", model, token, "/chat/completions", nil
 	default:
-		return "", "", "", ""
+		return "", "", "", "", nil
 	}
 }

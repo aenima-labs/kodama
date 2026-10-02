@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:kodama_core/client.dart';
+import 'package:kodama_core/ui.dart';
 
 import '../../ui/kodama_onboarding_scaffold.dart';
 
@@ -19,7 +20,7 @@ class ListeningScreen extends ConsumerWidget {
     final mode = ref.watch(listenModeProvider);
 
     return KodamaOnboardingScaffold(
-      title: 'Listening',
+      title: 'Speaking',
       showCloseButton: showCloseButton,
       body: ListView(
         padding: const EdgeInsets.fromLTRB(
@@ -30,34 +31,17 @@ class ListeningScreen extends ConsumerWidget {
         ),
         children: [
           Text(
-            'How Kodama hears you on this device.',
+            'How you talk to Kodama on this device.',
             style: context.aText.bodyMedium?.copyWith(
               color: colors.textSecondary,
             ),
           ),
           const SizedBox(height: ASpacing.lg),
-          SegmentedButton<ListenMode>(
-            showSelectedIcon: false,
-            segments: const [
-              ButtonSegment(value: ListenMode.auto, label: Text('Auto')),
-              ButtonSegment(value: ListenMode.hold, label: Text('Hold')),
-              ButtonSegment(value: ListenMode.toggle, label: Text('Tap')),
-            ],
-            selected: {mode},
-            onSelectionChanged: (s) =>
-                ref.read(listenModeProvider.notifier).select(s.first),
-          ),
-          const SizedBox(height: ASpacing.md),
-          Text(
-            switch (mode) {
-              ListenMode.auto =>
-                'Kodama starts and ends your turn from voice activity.',
-              ListenMode.hold => 'Hold the mic button while you speak.',
-              ListenMode.toggle => 'Tap the mic to start, tap again to send.',
-            },
-            style: context.aText.bodySmall?.copyWith(
-              color: colors.textTertiary,
-            ),
+          SpeakModePicker(
+            selectedName: mode.name,
+            onSelected: (name) => ref
+                .read(listenModeProvider.notifier)
+                .select(ListenMode.fromName(name)),
           ),
         ],
       ),

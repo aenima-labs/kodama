@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:aenima_brand/aenima_brand.dart';
 import 'package:flutter/material.dart';
 
+import '../paper_theme.dart';
 import '../presence/presence_clock.dart';
 import 'mark_geometry.dart';
 
@@ -21,12 +22,21 @@ import 'mark_geometry.dart';
 /// [presenceHash], its travel from the integrated phases. Nothing is stored
 /// between paints.
 class StardustSpherePainter extends CustomPainter {
-  StardustSpherePainter(this.frame, {this.opacity = 1});
+  StardustSpherePainter(this.frame, {this.opacity = 1, this.mote});
 
   final PresenceFrame frame;
 
   /// 0..1. Lock screen fades the field in without hiding the tree.
   final double opacity;
+
+  /// Mote tint. Defaults to pale gold, which glows on a dark ground.
+  final Color? mote;
+
+  static final _defaultMote = Color.lerp(
+    KodamaColors.gold,
+    const Color(0xFFFFF6D8),
+    0.4,
+  )!;
 
   static const _pool = 56;
   static const _variants = 4;
@@ -84,7 +94,10 @@ class StardustSpherePainter extends CustomPainter {
       );
       canvas.restore();
     }
-    final image = recorder.endRecording().toImageSync(side * shapes.length, side);
+    final image = recorder.endRecording().toImageSync(
+      side * shapes.length,
+      side,
+    );
     _sprite = image;
     _spriteBuilt = _spriteVersion;
     return image;
@@ -160,7 +173,8 @@ class StardustSpherePainter extends CustomPainter {
 
       final wob = frame.time * (0.4 + 0.6 * h3) + h4 * math.pi * 2;
       final wobAmp = 0.045 * (0.35 + 0.65 * drive.turbulence);
-      p += _V(math.sin(wob), math.cos(wob * 0.7), math.sin(wob * 0.45 + 1.3)) *
+      p +=
+          _V(math.sin(wob), math.cos(wob * 0.7), math.sin(wob * 0.45 + 1.3)) *
           wobAmp;
       p *= 1 + 0.12 * gust;
       p = _abovePot(p, MarkGeometry.dustFloor);
@@ -189,8 +203,7 @@ class StardustSpherePainter extends CustomPainter {
       final at = Offset(center.dx + p.x * radius, center.dy - p.y * radius);
       final r = (1.2 + 1.55 * h2) * (0.68 + 0.36 * depthT) * (1 + 0.1 * gust);
       final a = alpha.clamp(0.0, 1.0);
-      final gold = Color.lerp(KodamaColors.gold, const Color(0xFFFFF6D8), 0.4)!
-          .withValues(alpha: a);
+      final gold = (mote ?? _defaultMote).withValues(alpha: a);
       final reach = r * 1.15;
       final variant = (h3 * _variants).floor().clamp(0, _variants - 1);
       final cell = variant * _spriteSide;
@@ -247,11 +260,7 @@ class _V {
 
   _V operator *(double s) => _V(x * s, y * s, z * s);
 
-  _V cross(_V o) => _V(
-    y * o.z - z * o.y,
-    z * o.x - x * o.z,
-    x * o.y - y * o.x,
-  );
+  _V cross(_V o) => _V(y * o.z - z * o.y, z * o.x - x * o.z, x * o.y - y * o.x);
 }
 
 _V _onShell(double shell, double theta, double phi) {
@@ -356,6 +365,9 @@ class BonsaiStardust extends StatefulWidget {
 
   final PresenceFrame frame;
   final double size;
+
+  /// Gold raster instead of parchment. Under a [PaperSheet] the tree is
+  /// cut out of the paper in the palette's colour either way.
   final bool gold;
   final double opacity;
 
@@ -439,14 +451,21 @@ class _BonsaiStardustState extends State<BonsaiStardust> {
     super.dispose();
   }
 
+  final _paintKey = GlobalKey();
+
   @override
   Widget build(BuildContext context) {
+    final sheet = PaperSheet.maybeOf(context);
     return CustomPaint(
+      key: _paintKey,
       size: Size.square(widget.size),
       painter: _TreeThenDustPainter(
         image: _treeAtSize(View.of(context).devicePixelRatio),
         frame: widget.frame,
         opacity: widget.opacity,
+        paper: sheet?.inkFor(_paintKey),
+        treeColor: sheet?.palette.tree ?? KodamaColors.gold,
+        mote: sheet?.palette.mote,
       ),
     );
   }
@@ -457,24 +476,55 @@ class _TreeThenDustPainter extends CustomPainter {
     required this.image,
     required this.frame,
     required this.opacity,
+    required this.paper,
+    required this.treeColor,
+    required this.mote,
   });
 
   final ui.Image? image;
   final PresenceFrame frame;
   final double opacity;
+  final PaperInk? paper;
+  final Color treeColor;
+  final Color? mote;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final dust = StardustSpherePainter(frame, opacity: opacity);
+    final dust = StardustSpherePainter(frame, opacity: opacity, mote: mote);
     dust.paintPass(canvas, size, pass: StardustPass.behind);
     final tree = image;
     if (tree != null) {
-      canvas.drawImageRect(
-        tree,
-        Rect.fromLTWH(0, 0, tree.width.toDouble(), tree.height.toDouble()),
-        Offset.zero & size,
-        Paint()..filterQuality = FilterQuality.none,
+      final rect = Offset.zero & size;
+      final src = Rect.fromLTWH(
+        0,
+        0,
+        tree.width.toDouble(),
+        tree.height.toDouble(),
       );
+      final paper = this.paper;
+      if (paper == null) {
+        canvas.drawImageRect(
+          tree,
+          src,
+          rect,
+          Paint()..filterQuality = FilterQuality.none,
+        );
+      } else {
+        // Silhouette first, paper srcIn on top: a dstIn stamp left the
+        // antialiased rim of the fill rect behind as hairlines.
+        canvas.saveLayer(rect, Paint());
+        canvas.drawImageRect(
+          tree,
+          src,
+          rect,
+          Paint()..filterQuality = FilterQuality.none,
+        );
+        canvas.drawRect(
+          rect,
+          paper.paint(treeColor)..blendMode = BlendMode.srcIn,
+        );
+        canvas.restore();
+      }
     }
     dust.paintPass(canvas, size, pass: StardustPass.front);
   }

@@ -113,16 +113,13 @@ uv run inv deploy.set-secret --name=kodama-listener-token --value='<choose_a_sec
 uv run inv deploy.set-secret --name=kodama-openai-api-key     --value='sk-...'
 uv run inv deploy.set-secret --name=kodama-elevenlabs-api-key --value='...'
 uv run inv deploy.set-secret --name=kodama-anthropic-api-key  --value='sk-ant-...'
-
-# Gemini is different: Terraform creates a service-account-bound auth key
-# (google_apikeys_key.gemini) and writes it to kodama-gemini-api-key. Do not
-# paste a Studio key over that secret — a terraform apply will restore it.
-# Enable billing on kodama-500509 if Gemini calls return 429/403.
 ```
+
+Gemini is Vertex on project `kodama-500509` (`models.gemini_project` in `config/base.yaml`), not a Developer API key and not AI Studio Prepay. Cloud Run calls it as `kodama-run-{env}` (`roles/aiplatform.user`). A laptop stack uses the same project with the developer's Application Default Credentials. `terraform apply` removes the old `kodama-gemini` key, service account, and `kodama-gemini-api-key` secret.
 
 There is no `kodama-db-url-*` secret. SQLite is a file at `KODAMA_DATABASE__PATH=/data/kodama.db`; Litestream replicates it to `LITESTREAM_GCS_BUCKET`. Schema is applied by the binary on open (`internal/data/schema.sql` + `migrateAddColumns`).
 
-No `deploy.yml` changes are needed to overlay existing secrets — that workflow only overlays the LiveKit secret and the donor/listener bearer tokens; every other secret's Cloud Run wiring lives in Terraform's `env {}` blocks and persists across deploys (`lifecycle.ignore_changes` on the image only). Adding a brand-new *pasted* provider key (OpenAI, Anthropic, ElevenLabs) requires a `terraform apply` followed by exactly one `deploy.set-secret` call. The Gemini key is created by Terraform itself — `deploy.apply` is enough.
+No `deploy.yml` changes are needed to overlay existing secrets — that workflow only overlays the LiveKit secret and the donor/listener bearer tokens; every other secret's Cloud Run wiring lives in Terraform's `env {}` blocks and persists across deploys (`lifecycle.ignore_changes` on the image only). Adding a brand-new *pasted* provider key (OpenAI, Anthropic, ElevenLabs) requires a `terraform apply` followed by exactly one `deploy.set-secret` call. Gemini has no secret: grant `roles/aiplatform.user` with `deploy.apply`, then deploy the image that calls Vertex.
 
 ### 6. Initial deployment
 

@@ -37,9 +37,11 @@
 		<string>Kodama discovers the local session server on your Wi-Fi network.</string>
 		<!-- Do not add NSLocation*UsageDescription keys. permission_handler_apple
 		     compiles location APIs, including always-authorization, when any of
-		     those keys are present, and App Store Connect then requires
-		     NSLocationAlwaysAndWhenInUseUsageDescription (ITMS-90683). The donor
-		     app only requests the microphone. -->
+		     those keys are present. The donor app does not use location. The
+		     TestFlight workflow forces PERMISSION_LOCATION,
+		     PERMISSION_LOCATION_WHENINUSE, and PERMISSION_LOCATION_ALWAYS off.
+		     Those macros are resolved once, so DerivedData must not be reused
+		     after this plist changes. -->
 		<key>NSMicrophoneUsageDescription</key>
 		<string>Kodama needs microphone access to record your voice during donation sessions.</string>
 		<key>NSCameraUsageDescription</key>

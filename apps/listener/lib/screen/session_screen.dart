@@ -2,12 +2,29 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:aenima_brand/aenima_brand.dart';
-import 'package:flutter/material.dart' hide ConnectionState;
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:kodama_core/client.dart'
+    show
+        LiveKitVoiceRoom,
+        VoiceAgentLevel,
+        VoiceCredentials,
+        VoiceDataReceived,
+        VoiceMicLost,
+        VoiceParticipantJoined,
+        VoiceParticipantLeft,
+        VoicePhase,
+        VoiceReconnectExhausted,
+        VoiceRoomDropped,
+        VoiceRoomEvent,
+        VoiceRoomReconnected,
+        VoiceRoomReconnecting,
+        VoiceSessionController,
+        VoiceTrackSubscribed,
+        appForegroundProvider;
 import 'package:kodama_core/ui.dart' hide ListenButton;
 import 'package:kodama_permissions/kodama_permissions.dart';
-import 'package:livekit_client/livekit_client.dart';
 
 import '../service/activity_log.dart';
 import '../service/api_service.dart';
@@ -44,15 +61,6 @@ SessionMood sessionMoodFor(AgentState state) => switch (state) {
   AgentState.interrupted => SessionMood.interrupted,
   AgentState.error => SessionMood.error,
 };
-
-/// 0..1 level of the agent in [speakers], or 0 when the agent is quiet.
-double _agentSpeechLevel(List<Participant> speakers) {
-  for (final speaker in speakers) {
-    if (!speaker.identity.startsWith('agent-')) continue;
-    return speaker.audioLevel.toDouble().clamp(0.0, 1.0);
-  }
-  return 0;
-}
 
 class RevealCard {
   final String path;
@@ -94,6 +102,9 @@ class SessionState {
   /// frame does not flash the chooser in front of a saved presence.
   final bool sessionReady;
 
+  /// True while the listen button is held/toggled on.
+  final bool listenArmed;
+
   bool get hasPresence => presenceSlug.isNotEmpty;
 
   const SessionState({
@@ -107,6 +118,7 @@ class SessionState {
     this.activityLog = const [],
     this.selectedBackend,
     this.sessionReady = false,
+    this.listenArmed = false,
   });
 
   SessionState copyWith({
@@ -120,6 +132,7 @@ class SessionState {
     List<LogLine>? activityLog,
     BackendProfile? selectedBackend,
     bool? sessionReady,
+    bool? listenArmed,
   }) => SessionState(
     agentState: agentState ?? this.agentState,
     amplitude: amplitude ?? this.amplitude,
@@ -131,31 +144,53 @@ class SessionState {
     activityLog: activityLog ?? this.activityLog,
     selectedBackend: selectedBackend ?? this.selectedBackend,
     sessionReady: sessionReady ?? this.sessionReady,
+    listenArmed: listenArmed ?? this.listenArmed,
   );
 }
 
 // ---- Notifier (Riverpod 3) -----------------------------------------------
 
 class SessionNotifier extends Notifier<SessionState> {
-  Room? _room;
-  EventsListener<RoomEvent>? _roomListener;
+  /// Owns the room, the microphone, pause/resume and drop-reconnect. The
+  /// agent state below follows its phase rather than driving the mic.
+  late VoiceSessionController _voice;
+  VoicePhase _lastPhase = VoicePhase.idle;
+
+  /// Bumped by [connect]/[disconnect] so a superseded session setup is
+  /// dropped.
+  int _connectGen = 0;
 
   final _backendStore = const BackendProfileStore();
 
   static const _maxLogLines = 200;
 
-  /// Bumped on every pause/resume so an in-flight mute cannot overwrite a
-  /// resume that already started.
-  int _interruptGen = 0;
-
-  /// Set when LiveKit reports a hard disconnect so [onResumed] can reconnect
-  /// instead of unmuting a dead room.
-  bool _roomDropped = false;
-  bool _agentJoined = false;
-  bool _listenGateArmed = false;
-
   @override
-  SessionState build() => const SessionState();
+  SessionState build() {
+    // Guarded: stop() in onDispose still reports back synchronously.
+    var disposed = false;
+    _voice = VoiceSessionController(
+      roomFactory: LiveKitVoiceRoom.new,
+      foreground: ref.read(appForegroundProvider),
+      onLog: (message) {
+        if (!disposed) _log(message);
+      },
+      onChanged: () {
+        if (!disposed) _onVoiceChanged();
+      },
+      onRoomEvent: (event) {
+        if (!disposed) _onRoomEvent(event);
+      },
+    );
+    ref.listen<bool>(
+      appForegroundProvider,
+      (_, fg) => _voice.setForeground(fg),
+    );
+    ref.onDispose(() {
+      disposed = true;
+      unawaited(_voice.stop());
+    });
+    return const SessionState();
+  }
 
   /// Restores persisted choices on startup: the selected house and the last
   /// presence visited on it. A missing presence does **not** fall back to
@@ -248,83 +283,134 @@ class SessionNotifier extends Notifier<SessionState> {
         );
         return;
       }
-
-      // restoreSession() normally populates this before the first connect, but
-      // fall back to the store so a very fast tap can't slip through with no
-      // backend resolved.
-      final backend = state.selectedBackend ?? await _backendStore.selected();
-      if (state.presenceSlug.isEmpty) {
-        throw Exception('Choose who to visit before connecting.');
-      }
-      _log(
-        'Creating session on ${backend.name} (${backend.baseUrl}) '
-        'as ${state.presenceSlug} '
-        '(token length ${backend.effectiveBearerToken.length})…',
-      );
-      if (backend.effectiveBearerToken.isEmpty) {
-        throw Exception(
-          'No bearer token configured for ${backend.name}. '
-          'GCP profiles need their token baked in at build time.',
-        );
-      }
-      final session = await ApiService.createSession(
-        baseUrl: backend.baseUrl,
-        bearerToken: backend.effectiveBearerToken,
-        presenceSlug: state.presenceSlug,
-      );
-      _log('Session created: ${session.sessionId}');
-
-      // Mute mode is LiveKit engine-wide native state. The audio device
-      // module only exists after WebRTC initializes, so this must run after
-      // LiveKitClient.initialize and before Room.connect. Combined with
-      // stopAudioCaptureOnMute: false below, interrupt/resume only disables
-      // the track instead of tearing down Voice-Processing I/O, and
-      // inputMixer does that without iOS's switch-off/on clicks.
-      await LiveKitClient.initialize();
-      await AudioManager.instance.setMicrophoneMuteMode(
-        MicrophoneMuteMode.inputMixer,
-      );
-      _room = Room(
-        roomOptions: const RoomOptions(
-          defaultAudioCaptureOptions: AudioCaptureOptions(
-            stopAudioCaptureOnMute: false,
-          ),
-        ),
-      );
-      _roomListener = _room!.createListener();
-      _attachRoomListeners(_roomListener!);
-
-      _log('Connecting to LiveKit at ${session.livekitUrl}…');
-      await _room!.connect(session.livekitUrl, session.livekitToken);
-      _roomDropped = false;
-      if (_room!.remoteParticipants.isNotEmpty) {
-        _agentJoined = true;
-      }
-      await _room!.localParticipant?.setMicrophoneEnabled(true);
-      _log('Connected — microphone published.');
-
-      state = state.copyWith(agentState: AgentState.listening);
-      if (_agentJoined) {
-        await _syncListenGate();
-      }
     } catch (e) {
-      _log('Connection error: $e');
+      _log('Microphone permission error: $e');
       state = state.copyWith(
         agentState: AgentState.error,
         errorMessage: e.toString(),
         showOpenSettings: false,
       );
+      return;
+    }
+    final gen = ++_connectGen;
+    await _voice.start(({required reconnect}) => _prepareSession(gen));
+  }
+
+  /// Creates a backend session. Runs for the first connect and again for
+  /// each reconnect after a drop.
+  Future<VoiceCredentials> _prepareSession(int gen) async {
+    // restoreSession() normally populates this before the first connect, but
+    // fall back to the store so a very fast tap can't slip through with no
+    // backend resolved.
+    final backend = state.selectedBackend ?? await _backendStore.selected();
+    if (gen != _connectGen) throw StateError('Session ended.');
+    if (state.presenceSlug.isEmpty) {
+      throw Exception('Choose who to visit before connecting.');
+    }
+    _log(
+      'Creating session on ${backend.name} (${backend.baseUrl}) '
+      'as ${state.presenceSlug} '
+      '(token length ${backend.effectiveBearerToken.length})…',
+    );
+    if (backend.effectiveBearerToken.isEmpty) {
+      throw Exception(
+        'No bearer token configured for ${backend.name}. '
+        'GCP profiles need their token baked in at build time.',
+      );
+    }
+    final session = await ApiService.createSession(
+      baseUrl: backend.baseUrl,
+      bearerToken: backend.effectiveBearerToken,
+      presenceSlug: state.presenceSlug,
+    );
+    _log('Session created: ${session.sessionId}');
+    _log('Connecting to LiveKit at ${session.livekitUrl}…');
+    return VoiceCredentials(
+      url: session.livekitUrl,
+      token: session.livekitToken,
+    );
+  }
+
+  /// Maps the voice session's phase onto [AgentState]. The phase is the
+  /// source of truth for whether the listener is heard; `agent.state` only
+  /// refines it while live.
+  void _onVoiceChanged() {
+    final phase = _voice.phase;
+    if (phase == _lastPhase) return;
+    _lastPhase = phase;
+    switch (phase) {
+      case VoicePhase.idle:
+        break;
+      case VoicePhase.connecting:
+      case VoicePhase.reconnecting:
+        state = state.copyWith(
+          agentState: AgentState.connecting,
+          errorMessage: state.errorMessage,
+        );
+      case VoicePhase.live:
+        state = state.copyWith(agentState: AgentState.listening);
+        _log('Ready — listening.');
+        unawaited(_syncListenGate());
+      case VoicePhase.paused:
+        _log('Session paused — microphone stopped.');
+        state = state.copyWith(
+          agentState: AgentState.interrupted,
+          amplitude: 0,
+          errorMessage: state.errorMessage,
+        );
+        // A held or toggled gate cannot survive leaving the app.
+        if (state.listenArmed) {
+          setListenArmed(false);
+          unawaited(sendListenEnd());
+        }
+      case VoicePhase.error:
+        final error = _voice.error;
+        state = state.copyWith(
+          agentState: AgentState.error,
+          errorMessage: error is VoiceReconnectExhausted
+              ? 'Kodama left the session. Tap to try again.'
+              : error.toString(),
+          showOpenSettings: false,
+          listenArmed: false,
+        );
+    }
+  }
+
+  void _onRoomEvent(VoiceRoomEvent event) {
+    switch (event) {
+      case VoiceDataReceived(:final data, :final topic):
+        _handleDataMessage(data, topic);
+      case VoiceParticipantJoined(:final identity):
+        _log('Agent joined room: $identity');
+        // listen.mode is not queued for late joiners; the agent usually
+        // connects after STT/TTS setup, so republish here to gate VAD.
+        unawaited(_syncListenGate());
+      case VoiceParticipantLeft(:final identity):
+        _log('Participant left: $identity');
+      case VoiceAgentLevel(:final level):
+        final gated = state.agentState == AgentState.speaking ? level : 0.0;
+        if ((gated - state.amplitude).abs() < 0.001) return;
+        state = state.copyWith(
+          amplitude: gated,
+          errorMessage: state.errorMessage,
+        );
+      case VoiceRoomReconnecting():
+        _log('LiveKit reconnecting…');
+      case VoiceRoomReconnected():
+        _log('LiveKit reconnected.');
+        if (_voice.phase == VoicePhase.live) unawaited(_syncListenGate());
+      case VoiceRoomDropped() || VoiceMicLost() || VoiceTrackSubscribed():
+        break;
     }
   }
 
   Future<void> publishListenMode(ListenMode mode) async {
-    if (_room == null) return;
+    if (!_voice.hasRoom) return;
     try {
-      await _room!.localParticipant?.publishData(
-        utf8.encode(jsonEncode({'type': 'listen.mode', 'mode': mode.wireMode})),
-        reliable: true,
-        topic: 'listen',
-      );
+      await _voice.publish('listen', {
+        'type': 'listen.mode',
+        'mode': mode.wireMode,
+      });
       _log('Listen mode → ${mode.wireMode}.');
     } catch (e) {
       _log('Failed to publish listen.mode: $e');
@@ -333,46 +419,33 @@ class SessionNotifier extends Notifier<SessionState> {
 
   Future<void> _syncListenGate() async {
     await publishListenMode(ref.read(listenModeProvider));
-    if (_listenGateArmed) await sendListenStart();
+    if (state.listenArmed) await sendListenStart();
   }
 
-  Future<void> sendListenStart() async {
-    _listenGateArmed = true;
-    final payload = utf8.encode(
-      jsonEncode({'type': 'listen', 'state': 'start'}),
-    );
-    final ptt = utf8.encode(jsonEncode({'type': 'ptt', 'state': 'start'}));
-    await _room?.localParticipant?.publishData(
-      payload,
-      reliable: true,
-      topic: 'listen',
-    );
-    await _room?.localParticipant?.publishData(
-      ptt,
-      reliable: true,
-      topic: 'ptt',
+  void setListenArmed(bool armed) {
+    if (state.listenArmed == armed) return;
+    state = state.copyWith(
+      listenArmed: armed,
+      errorMessage: state.errorMessage,
     );
   }
 
-  Future<void> sendListenEnd() async {
-    _listenGateArmed = false;
-    final payload = utf8.encode(jsonEncode({'type': 'listen', 'state': 'end'}));
-    final ptt = utf8.encode(jsonEncode({'type': 'ptt', 'state': 'end'}));
-    await _room?.localParticipant?.publishData(
-      payload,
-      reliable: true,
-      topic: 'listen',
-    );
-    await _room?.localParticipant?.publishData(
-      ptt,
-      reliable: true,
-      topic: 'ptt',
-    );
+  Future<void> sendListenStart() => _sendListen('start');
+
+  Future<void> sendListenEnd() => _sendListen('end');
+
+  Future<void> _sendListen(String edge) async {
+    try {
+      await _voice.publish('listen', {'type': 'listen', 'state': edge});
+      await _voice.publish('ptt', {'type': 'ptt', 'state': edge});
+    } catch (e) {
+      _log('Failed to publish listen $edge: $e');
+    }
   }
 
   Future<void> disconnect() async {
+    _connectGen++;
     _log('Ending session…');
-    await _teardownRoom();
     // Keep the activity log, presence slug, and backend selection so the next
     // connect reuses them and the user can still read what happened.
     state = SessionState(
@@ -382,136 +455,7 @@ class SessionNotifier extends Notifier<SessionState> {
       selectedBackend: state.selectedBackend,
       sessionReady: true,
     );
-  }
-
-  Future<void> _teardownRoom() async {
-    _interruptGen++;
-    _roomDropped = false;
-    _agentJoined = false;
-    _listenGateArmed = false;
-    try {
-      await _room?.localParticipant?.setMicrophoneEnabled(false);
-    } catch (_) {}
-    await _roomListener?.dispose();
-    _roomListener = null;
-    try {
-      await _room?.disconnect();
-    } catch (_) {}
-    _room = null;
-  }
-
-  /// Pause a live session because the OS took the audio session (incoming
-  /// call, app switch, lock screen). No-op when idle/connecting/error or
-  /// already paused.
-  Future<void> onInterrupted() async {
-    switch (state.agentState) {
-      case AgentState.idle:
-      case AgentState.connecting:
-      case AgentState.error:
-      case AgentState.interrupted:
-        return;
-      case AgentState.listening:
-      case AgentState.thinking:
-      case AgentState.deciding:
-      case AgentState.heardButSilent:
-      case AgentState.speaking:
-        break;
-    }
-    final gen = ++_interruptGen;
-    _log('Session interrupted — pausing mic.');
-    state = state.copyWith(agentState: AgentState.interrupted);
-    try {
-      await _room?.localParticipant?.setMicrophoneEnabled(false);
-    } catch (e) {
-      _log('Failed to mute microphone: $e');
-    }
-    if (gen != _interruptGen) return;
-    await _publishSessionControl('session.pause');
-  }
-
-  /// Restore the mic after [onInterrupted]. Reconnects the LiveKit session
-  /// if the room or agent dropped during the call.
-  Future<void> onResumed() async {
-    if (state.agentState != AgentState.interrupted) return;
-    final gen = ++_interruptGen;
-    _log('Resuming after interruption.');
-
-    final roomDead =
-        _room == null ||
-        _roomDropped ||
-        _room!.connectionState != ConnectionState.connected ||
-        !_agentJoined;
-    if (roomDead) {
-      _log('Room or agent gone — reconnecting session.');
-      await _teardownRoom();
-      if (gen != _interruptGen) return;
-      await connect();
-      return;
-    }
-
-    await _publishSessionControl('session.resume');
-    try {
-      await _room?.localParticipant?.setMicrophoneEnabled(true);
-    } catch (e) {
-      _log('Failed to unmute microphone: $e');
-    }
-    if (gen != _interruptGen) return;
-    state = state.copyWith(agentState: AgentState.listening);
-    _log('Ready — listening.');
-  }
-
-  Future<void> _publishSessionControl(String type) async {
-    try {
-      await _room?.localParticipant?.publishData(
-        utf8.encode(jsonEncode({'type': type})),
-        reliable: true,
-        topic: 'session',
-      );
-    } catch (e) {
-      _log('Failed to publish $type: $e');
-    }
-  }
-
-  void _attachRoomListeners(EventsListener<RoomEvent> listener) {
-    listener
-      ..on<DataReceivedEvent>((event) {
-        _handleDataMessage(event.data, event.topic);
-      })
-      ..on<ParticipantConnectedEvent>((event) {
-        _log('Agent joined room: ${event.participant.identity}');
-        _agentJoined = true;
-        // listen.mode is not queued for late joiners; the agent usually
-        // connects after STT/TTS setup, so republish here to gate VAD.
-        unawaited(_syncListenGate());
-      })
-      ..on<ParticipantDisconnectedEvent>((event) {
-        _log('Participant left: ${event.participant.identity}');
-        _agentJoined = false;
-      })
-      ..on<RoomDisconnectedEvent>((event) {
-        _log('LiveKit disconnected (reason=${event.reason}).');
-        _roomDropped = true;
-      })
-      ..on<RoomReconnectingEvent>((_) {
-        _log('LiveKit reconnecting…');
-      })
-      ..on<RoomReconnectedEvent>((_) {
-        _log('LiveKit reconnected.');
-        _roomDropped = false;
-        if (state.agentState == AgentState.interrupted) {
-          _publishSessionControl('session.pause');
-        } else {
-          _publishSessionControl('session.resume');
-          unawaited(_syncListenGate());
-        }
-      })
-      ..on<ActiveSpeakersChangedEvent>((event) {
-        final level = state.agentState == AgentState.speaking
-            ? _agentSpeechLevel(event.speakers)
-            : 0.0;
-        if ((level - state.amplitude).abs() < 0.001) return;
-        state = state.copyWith(amplitude: level);
-      });
+    await _voice.stop();
   }
 
   void _handleDataMessage(List<int> data, String? topic) {
@@ -527,8 +471,8 @@ class SessionNotifier extends Notifier<SessionState> {
       switch (type) {
         case 'agent.state':
           final s = json['state'] as String? ?? 'listening';
-          if (state.agentState == AgentState.interrupted) {
-            _log('Agent state → $s (ignored while interrupted)');
+          if (_voice.phase != VoicePhase.live) {
+            _log('Agent state → $s (ignored while ${_voice.phase.name})');
             return;
           }
           _log('Agent state → $s');
@@ -599,43 +543,12 @@ class SessionScreen extends ConsumerStatefulWidget {
 }
 
 class _SessionScreenState extends ConsumerState<SessionScreen> {
-  bool _listenArmed = false;
-  AppLifecycleListener? _lifecycle;
-  Timer? _interruptDebounce;
-
-  static const _interruptDebounceDuration = Duration(milliseconds: 400);
-
   @override
   void initState() {
     super.initState();
     // Restore the persisted backend selection and last-used presence profile.
     Future.microtask(() => ref.read(sessionProvider.notifier).restoreSession());
     Future.microtask(() => ref.read(listenModeProvider.notifier).restore());
-    _lifecycle = AppLifecycleListener(onStateChange: _onLifecycle);
-  }
-
-  void _onLifecycle(AppLifecycleState state) {
-    switch (state) {
-      case AppLifecycleState.inactive:
-      case AppLifecycleState.hidden:
-      case AppLifecycleState.paused:
-        _interruptDebounce?.cancel();
-        _interruptDebounce = Timer(_interruptDebounceDuration, () {
-          ref.read(sessionProvider.notifier).onInterrupted();
-        });
-      case AppLifecycleState.resumed:
-        _interruptDebounce?.cancel();
-        ref.read(sessionProvider.notifier).onResumed();
-      default:
-        break;
-    }
-  }
-
-  @override
-  void dispose() {
-    _interruptDebounce?.cancel();
-    _lifecycle?.dispose();
-    super.dispose();
   }
 
   Future<void> _openChooser(BuildContext context) async {
@@ -670,8 +583,8 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
 
     ref.listen<ListenMode>(listenModeProvider, (prev, next) {
       notifier.publishListenMode(next);
-      if (!next.isManual && _listenArmed) {
-        setState(() => _listenArmed = false);
+      if (!next.isManual && ref.read(sessionProvider).listenArmed) {
+        notifier.setListenArmed(false);
       }
     });
     ref.listen<AgentState>(sessionProvider.select((s) => s.agentState), (
@@ -680,9 +593,6 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     ) {
       if (next == AgentState.listening && prev != AgentState.listening) {
         notifier.publishListenMode(ref.read(listenModeProvider));
-      }
-      if (next == AgentState.idle || next == AgentState.error) {
-        _listenArmed = false;
       }
     });
 
@@ -794,16 +704,16 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
             ] else if (listenMode.isManual)
               ListenButton(
                 mode: listenMode,
-                armed: _listenArmed,
+                armed: sess.listenArmed,
                 enabled:
                     sess.agentState == AgentState.listening ||
                     sess.agentState == AgentState.speaking,
                 onStart: () {
-                  setState(() => _listenArmed = true);
+                  notifier.setListenArmed(true);
                   notifier.sendListenStart();
                 },
                 onEnd: () {
-                  setState(() => _listenArmed = false);
+                  notifier.setListenArmed(false);
                   notifier.sendListenEnd();
                 },
               ),

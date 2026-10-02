@@ -40,6 +40,37 @@ func seedFactoryPrompts(ctx context.Context, db *sql.DB) error {
 		if err != nil {
 			return fmt.Errorf("catalog: seed prompt %s v1: %w", name, err)
 		}
+		if err := recordFactoryPrompt(ctx, db, name, body); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// recordFactoryPrompt stores the factory body as the next version when no
+// existing row has that text. Version 1 is left untouched so an already
+// deployed pin keeps its body until a presence settings row pins the new one.
+func recordFactoryPrompt(ctx context.Context, db *sql.DB, name, body string) error {
+	var n int
+	if err := db.QueryRowContext(ctx,
+		`SELECT count(*) FROM prompt_versions WHERE name = $1 AND body = $2`,
+		name, body).Scan(&n); err != nil {
+		return fmt.Errorf("catalog: factory prompt %s: %w", name, err)
+	}
+	if n > 0 {
+		return nil
+	}
+	var latest int
+	if err := db.QueryRowContext(ctx,
+		`SELECT COALESCE(MAX(version), 0) FROM prompt_versions WHERE name = $1`,
+		name).Scan(&latest); err != nil {
+		return fmt.Errorf("catalog: factory prompt %s version: %w", name, err)
+	}
+	if _, err := db.ExecContext(ctx, `
+		INSERT INTO prompt_versions (name, version, body, created_by)
+		VALUES ($1, $2, $3, 'factory')`,
+		name, latest+1, body); err != nil {
+		return fmt.Errorf("catalog: factory prompt %s v%d: %w", name, latest+1, err)
 	}
 	return nil
 }

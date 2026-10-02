@@ -123,7 +123,7 @@ class _MemoromeReaderScreenState extends State<MemoromeReaderScreen> {
         _goBack();
       },
       child: Scaffold(
-        backgroundColor: colors.background,
+        backgroundColor: Colors.transparent,
         appBar: AppBar(
           title: Text(
             name,

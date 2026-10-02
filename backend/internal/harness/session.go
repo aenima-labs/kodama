@@ -44,11 +44,27 @@ type Deps struct {
 	Onboarding *onboarding.Engine
 }
 
-// runnerSet holds one built adk-go runner per Kodama role, all sharing the
-// same underlying LLM (see SessionHandler.RunnersForSettings).
+// classifierMaxTokens caps a gate reply. One word or "set tap" fits; a
+// spoken paragraph does not.
+const classifierMaxTokens = 32
+
+// classifierLLMSettings is the realtime slot with thinking off and a tiny
+// output cap. Anthropic reads thinking mode from the client, so this has to
+// be its own BuildLLM instance.
+func classifierLLMSettings(o provider.LLMSettings) provider.LLMSettings {
+	o.MaxTokens = classifierMaxTokens
+	o.ThinkingMode = ""
+	o.ThinkingEffort = ""
+	o.ThinkingBudget = 0
+	return o
+}
+
+// runnerSet holds one built adk-go runner per Kodama role, plus the
+// stateless classifier client for the same realtime model.
 type runnerSet struct {
 	interviewer *adkrunner.Runner // donor role: Kodama as interviewer
 	friend      *adkrunner.Runner // listener role: Kodama as grounded friend
+	classifier  adkmodel.LLM      // voice gates; no tools, no presence prompt
 }
 
 // SessionHandler processes incoming session-start NATS messages.
@@ -281,6 +297,11 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 	if err != nil {
 		return nil, fmt.Errorf("building default runner set: %w", err)
 	}
+	classLLM, err := provider.BuildLLM(cfg, classifierLLMSettings(provider.LLMSettings{}))
+	if err != nil {
+		return nil, fmt.Errorf("building classifier LLM: %w", err)
+	}
+	defaultRunners.classifier = classLLM
 	h.runnerCache.Store(provider.LLMSettings{}.Key(), defaultRunners)
 
 	return h, nil
@@ -351,27 +372,33 @@ func (h *SessionHandler) buildRunnerSet(llm adkmodel.LLM, o provider.LLMSettings
 	return runnerSet{interviewer: interviewerRunner, friend: friendRunner}, nil
 }
 
-// RunnersForSettings returns the (interviewer, friend) runner pair for the
-// given per-session realtime-reasoning settings, building and caching a new
-// LLM/runner set the first time a given settings key is seen. Pass a zero
-// LLMSettings to get the deployment-default LLM.
-func (h *SessionHandler) RunnersForSettings(o provider.LLMSettings) (interviewer, friend *adkrunner.Runner, err error) {
+// RunnersForSettings returns the interviewer, friend, and stateless classifier
+// client for the given per-session realtime-reasoning settings, building and
+// caching a new LLM/runner set the first time a given settings key is seen.
+// Pass a zero LLMSettings to get the deployment-default LLM. The classifier
+// uses the same provider and model with thinking off and a tiny output cap.
+func (h *SessionHandler) RunnersForSettings(o provider.LLMSettings) (interviewer, friend *adkrunner.Runner, classifier adkmodel.LLM, err error) {
 	key := o.Key()
 	if cached, ok := h.runnerCache.Load(key); ok {
 		set := cached.(runnerSet)
-		return set.interviewer, set.friend, nil
+		return set.interviewer, set.friend, set.classifier, nil
 	}
 
 	llm, err := provider.BuildLLM(h.cfg, o)
 	if err != nil {
-		return nil, nil, fmt.Errorf("runners for settings: build LLM: %w", err)
+		return nil, nil, nil, fmt.Errorf("runners for settings: build LLM: %w", err)
 	}
 	set, err := h.buildRunnerSet(llm, o)
 	if err != nil {
-		return nil, nil, fmt.Errorf("runners for settings: build runner set: %w", err)
+		return nil, nil, nil, fmt.Errorf("runners for settings: build runner set: %w", err)
 	}
+	classLLM, err := provider.BuildLLM(h.cfg, classifierLLMSettings(o))
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("runners for settings: build classifier LLM: %w", err)
+	}
+	set.classifier = classLLM
 	h.runnerCache.Store(key, set)
-	return set.interviewer, set.friend, nil
+	return set.interviewer, set.friend, set.classifier, nil
 }
 
 // BuildSessionContext creates a SessionContext for a given session, for injection into tool calls.
@@ -416,7 +443,7 @@ func (h *SessionHandler) Traces() TraceStore {
 // session may have per-session model overrides — VoiceSession resolves and
 // caches those once at session start rather than calling this per turn.
 func (h *SessionHandler) RunnerForRole(role string) *adkrunner.Runner {
-	interviewer, friend, err := h.RunnersForSettings(provider.LLMSettings{})
+	interviewer, friend, _, err := h.RunnersForSettings(provider.LLMSettings{})
 	if err != nil {
 		// The default runner set is built and cached in NewSessionHandler, so
 		// this should never actually hit the build path (and thus never fail).

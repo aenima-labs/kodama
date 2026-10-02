@@ -178,19 +178,23 @@ func BuildLLM(cfg *config.Config, overrides LLMSettings) (adkmodel.LLM, error) {
 		})
 
 	case "gemini":
-		modelName := cfg.Models.GeminiModel
-		if modelName == "" {
-			modelName = "gemini-3.8-flash"
+		if cfg.Models.GeminiProject == "" {
+			return nil, fmt.Errorf("provider: llm_provider=gemini requires gemini_project")
 		}
+		modelName := GeminiModelID(cfg)
+		location := GeminiLocation(cfg)
 		clientCfg := &genai.ClientConfig{
-			APIKey:     cfg.Models.GeminiAPIKey,
+			Backend:    genai.BackendVertexAI,
+			Project:    cfg.Models.GeminiProject,
+			Location:   location,
 			HTTPClient: httpClient,
 		}
-		if cfg.Models.GeminiBaseURL != "" {
-			clientCfg.HTTPOptions.BaseURL = cfg.Models.GeminiBaseURL
+		// The passed client does not attach Google credentials on its own.
+		if credErr := clientCfg.UseDefaultCredentials(); credErr != nil {
+			return nil, fmt.Errorf("provider: gemini credentials: %w", credErr)
 		}
-		slog.Info("provider: using Gemini for LLM",
-			"base_url", cfg.Models.GeminiBaseURL, "model", modelName)
+		slog.Info("provider: using Vertex Gemini for LLM",
+			"project", cfg.Models.GeminiProject, "location", location, "model", modelName)
 		llm, err = adkgemini.NewModel(context.Background(), modelName, clientCfg)
 
 	default:

@@ -14,7 +14,7 @@ EXTERNAL SOURCES:
     :path: ".symlinks/plugins/nfc_manager/ios"
 
 SPEC CHECKSUMS:
-  Flutter: cabc95a1d2626b1b06e7179b784ebcf0c0cde467
+  Flutter: 71a624a5bc0c04062bf19101d501e466baf2fb47
   nfc_manager: d7da7cb781f7744b94df5fe9dbca904ac4a0939e
 
 PODFILE CHECKSUM: eb3d65b0a25a974182eb9a36bc1e699d87d22230

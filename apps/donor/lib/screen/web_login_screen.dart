@@ -93,6 +93,7 @@ class _WebLoginScreenState extends ConsumerState<WebLoginScreen> {
     final payload = _handoff == null ? null : handoffQrPayload(_handoff!.code);
 
     return Scaffold(
+      backgroundColor: Colors.transparent,
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 420),

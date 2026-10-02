@@ -210,12 +210,16 @@ type ModelsConfig struct {
 	// ElevenLabsModelID is the ElevenLabs model. Default: "eleven_turbo_v2_5".
 	ElevenLabsModelID string `mapstructure:"elevenlabs_model_id"`
 
-	// GeminiBaseURL overrides the native Gemini API root (genai
-	// HTTPOptions.BaseURL). Empty uses the genai client's default.
+	// GeminiBaseURL overrides the Vertex OpenAI-compat root used by the
+	// billing probe and vision captions. Empty uses the project endpoint.
+	// The chat LLM uses the genai Vertex client and ignores this.
 	GeminiBaseURL string `mapstructure:"gemini_base_url"`
-	// GeminiAPIKey is the key for Google Gemini (Generative Language API).
-	GeminiAPIKey string `mapstructure:"gemini_api_key"`
-	// GeminiModel is the chat-completion model for Gemini. Default: "gemini-3.8-flash".
+	// GeminiProject is the GCP project billed for Vertex Gemini calls.
+	// Laptop and Cloud Run share this value; auth is Application Default Credentials.
+	GeminiProject string `mapstructure:"gemini_project"`
+	// GeminiLocation is the Vertex location. Empty means "global".
+	GeminiLocation string `mapstructure:"gemini_location"`
+	// GeminiModel is the chat model id. Default: "gemini-3.8-flash".
 	GeminiModel string `mapstructure:"gemini_model"`
 
 	// AnthropicBaseURL allows pointing at a custom Anthropic-compatible

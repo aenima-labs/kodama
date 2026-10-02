@@ -207,6 +207,37 @@ func TestOllama_TemperatureFromRequestConfig(t *testing.T) {
 	}
 }
 
+func TestOllama_MaxOutputTokensSetsNumPredict(t *testing.T) {
+	t.Parallel()
+	var gotBody map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Errorf("read body: %v", err)
+		}
+		if err := json.Unmarshal(raw, &gotBody); err != nil {
+			t.Errorf("decode body: %v", err)
+		}
+		_, _ = w.Write([]byte(`{"message":{"role":"assistant","content":"ok"},"done":true}` + "\n"))
+	}))
+	t.Cleanup(srv.Close)
+
+	m := newTestOllama(t, srv.URL, "gemma4:e4b")
+	req := &adkmodel.LLMRequest{
+		Config:   &genai.GenerateContentConfig{MaxOutputTokens: 32},
+		Contents: []*genai.Content{genai.NewContentFromText("hi", genai.RoleUser)},
+	}
+	for _, err := range m.GenerateContent(t.Context(), req, false) {
+		if err != nil {
+			t.Fatalf("GenerateContent: %v", err)
+		}
+	}
+	opts, _ := gotBody["options"].(map[string]any)
+	if opts["num_predict"] != float64(32) {
+		t.Fatalf("options = %#v", opts)
+	}
+}
+
 func newTestOllama(t *testing.T, baseURL, modelName string) *Ollama {
 	t.Helper()
 	u, err := url.Parse(baseURL)

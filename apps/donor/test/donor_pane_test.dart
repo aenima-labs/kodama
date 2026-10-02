@@ -61,6 +61,58 @@ const _introStatus = {
 };
 
 void main() {
+  test('showForProgress selects questionnaire for a skippable intro', () {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    container
+        .read(donorPaneProvider.notifier)
+        .showForProgress(
+          const OnboardingProgress(
+            complete: false,
+            section: 'questionnaire',
+            nodeId: 'l1_session_1_intro',
+            nodeType: 'say',
+            ref: 'hexaco-pi-r',
+          ),
+        );
+    expect(container.read(donorPaneProvider).pane, DonorPane.questionnaire);
+    expect(container.read(donorPaneProvider).formRef, 'hexaco-pi-r');
+  });
+
+  test('reaching the questionnaire opens it from the self-portrait', () {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final notifier = container.read(donorPaneProvider.notifier);
+    notifier.select(DonorPane.selfPortrait);
+
+    final intro = const OnboardingProgress(
+      complete: false,
+      section: 'questionnaire',
+      nodeId: 'l1_session_1_intro',
+      nodeType: 'say',
+      ref: 'hexaco-pi-r',
+    );
+    final decision = decideAutoNavigate(
+      progress: intro,
+      current: container.read(donorPaneProvider),
+      lastNodeId: 'explain_kodama',
+      onboardingScreenOpen: false,
+    );
+    expect(decision.open, intro);
+    expect(decision.rememberNodeId, 'l1_session_1_intro');
+
+    notifier.showForProgress(intro);
+    expect(container.read(donorPaneProvider).pane, DonorPane.questionnaire);
+
+    final again = decideAutoNavigate(
+      progress: intro,
+      current: container.read(donorPaneProvider),
+      lastNodeId: decision.rememberNodeId,
+      onboardingScreenOpen: false,
+    );
+    expect(again.open, isNull);
+  });
+
   test('showForProgress selects questionnaire for a live form', () {
     final container = ProviderContainer();
     addTearDown(container.dispose);
@@ -184,6 +236,138 @@ void main() {
     expect(find.byTooltip('Details'), findsNothing);
   });
 
+  testWidgets('a questionnaire intro is not bounced back to the self-portrait', (
+    tester,
+  ) async {
+    final client = MockClient((request) async {
+      if (request.url.path.endsWith('/onboarding')) {
+        return http.Response(jsonEncode(_formStatus), 200);
+      }
+      if (request.url.path.endsWith('/onboarding/form')) {
+        return http.Response(
+          jsonEncode({
+            'bank': 'instrument',
+            'ref': 'hexaco-pi-r',
+            'node_id': 'hexaco_form',
+            'answered': 0,
+            'total': 1,
+            'items': [
+              {'id': '1', 'text': 'I enjoy being around other people.'},
+            ],
+            'scale': {'min': 1, 'max': 5, 'labels': ['no', 'yes']},
+          }),
+          200,
+        );
+      }
+      return http.Response('unexpected', 404);
+    });
+    const intro = OnboardingProgress(
+      complete: false,
+      section: 'questionnaire',
+      nodeId: 'l1_session_1_intro',
+      nodeType: 'say',
+      ref: 'hexaco-pi-r',
+    );
+    await tester.pumpWidget(
+      _wrap(
+        DonorPaneShell(
+          presence: const Text('presence'),
+          onboardingService: _service(client),
+          liveProgress: intro,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(DonorPaneShell)),
+    );
+    container.read(donorPaneProvider.notifier).showForProgress(intro);
+    await tester.pumpAndSettle();
+    expect(find.text('I enjoy being around other people.'), findsOneWidget);
+
+    await tester.pumpWidget(
+      _wrap(
+        DonorPaneShell(
+          presence: const Text('presence'),
+          onboardingService: _service(client),
+          liveProgress: const OnboardingProgress(
+            complete: false,
+            section: 'questionnaire',
+            nodeId: 'hexaco_form',
+            nodeType: 'form',
+            ref: 'hexaco-pi-r',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(container.read(donorPaneProvider).pane, DonorPane.questionnaire);
+    expect(find.text('I enjoy being around other people.'), findsOneWidget);
+    expect(find.text('Self-portrait sessions'), findsNothing);
+  });
+
+  testWidgets('unlock opens the questionnaire when that stage is current', (
+    tester,
+  ) async {
+    final client = MockClient((request) async {
+      if (request.url.path.endsWith('/onboarding')) {
+        return http.Response(
+          jsonEncode({
+            ..._formStatus,
+            'node_id': 'l1_session_1_intro',
+            'node_type': 'say',
+            'form': {
+              'bank': 'instrument',
+              'ref': 'hexaco-pi-r',
+              'node_id': 'hexaco_form',
+              'answered': 0,
+              'total': 1,
+            },
+          }),
+          200,
+        );
+      }
+      if (request.url.path.endsWith('/onboarding/form')) {
+        return http.Response(
+          jsonEncode({
+            'bank': 'instrument',
+            'ref': 'hexaco-pi-r',
+            'node_id': 'hexaco_form',
+            'answered': 0,
+            'total': 1,
+            'items': [
+              {'id': '1', 'text': 'I enjoy being around other people.'},
+            ],
+            'scale': {'min': 1, 'max': 5, 'labels': ['no', 'yes']},
+          }),
+          200,
+        );
+      }
+      return http.Response('unexpected', 404);
+    });
+    var unlocked = false;
+    Widget shell() => _wrap(
+      DonorPaneShell(
+        presence: const Text('presence'),
+        onboardingService: _service(client),
+        sessionUnlocked: unlocked,
+      ),
+    );
+
+    await tester.pumpWidget(shell());
+    await tester.pumpAndSettle();
+    expect(find.text('presence'), findsOneWidget);
+
+    unlocked = true;
+    await tester.pumpWidget(shell());
+    await tester.pumpAndSettle();
+
+    expect(find.text('I enjoy being around other people.'), findsOneWidget);
+    expect(find.text('presence'), findsNothing);
+  });
+
   testWidgets('expanded rail is flush with the right edge', (tester) async {
     final client = MockClient((request) async {
       return http.Response(jsonEncode(_introStatus), 200);
@@ -233,11 +417,10 @@ void main() {
     final gesture = await tester.startGesture(
       tester.getCenter(find.byTooltip('Pages')),
     );
-    await tester.pump();
-    expect(find.byKey(DonorPaneShell.railKey), findsOneWidget);
-
+    // A vertical slide opens the rail and selects the tab under the finger.
     await gesture.moveBy(const Offset(0, DonorPaneShell.tabHeight));
     await tester.pump();
+    expect(find.byKey(DonorPaneShell.railKey), findsOneWidget);
     expect(container.read(donorPaneProvider).pane, DonorPane.selfPortrait);
 
     await gesture.up();
@@ -281,5 +464,37 @@ void main() {
       tester.getRect(find.byTooltip('Presence')).top,
       greaterThanOrEqualTo(59),
     );
+  });
+
+  testWidgets('collapsed Speaking indicator lines up with its icon', (
+    tester,
+  ) async {
+    final client = MockClient((request) async {
+      return http.Response(jsonEncode(_introStatus), 200);
+    });
+    await tester.pumpWidget(
+      _wrap(
+        DonorPaneShell(
+          presence: const Text('presence'),
+          onboardingService: _service(client),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Pages'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Speaking'));
+    await tester.pumpAndSettle();
+
+    final collapsed = tester.getRect(find.byKey(DonorPaneShell.handleKey));
+    // Speaking is a utility tab. A flat index from the top would park the
+    // mark in the gap under the main tabs (presence, self-portrait, transcript).
+    expect(collapsed.top, greaterThan(3 * DonorPaneShell.tabHeight));
+
+    await tester.tap(find.byTooltip('Pages'));
+    await tester.pumpAndSettle();
+    final icon = tester.getRect(find.byTooltip('Speaking'));
+    expect(collapsed.center.dy, closeTo(icon.center.dy, 0.5));
   });
 }

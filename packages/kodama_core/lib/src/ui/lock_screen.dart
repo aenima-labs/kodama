@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 
-import 'package:aenima_brand/aenima_brand.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
@@ -9,9 +8,9 @@ import 'hold_gesture.dart';
 import 'mark/mark_geometry.dart';
 import 'mark/stardust_sphere_painter.dart';
 import 'motion.dart';
+import 'paper_theme.dart';
 import 'presence/presence_clock.dart';
 import 'presence/presence_mood.dart';
-import 'washi_paper.dart';
 
 /// The gate in front of every session. Stands in for tapping the physical
 /// NFC-enabled bonsai: press and hold the tree, and the ensō ring fills
@@ -28,6 +27,10 @@ import 'washi_paper.dart';
 ///
 /// Below the mark, the presence being woken is named as first-class
 /// identity (not debug chrome). Tapping the name re-opens the chooser.
+///
+/// Everything is drawn on cold-press paper in the [PaperPalette] for the
+/// nearest [PaperModeScope]: gold leaf on parchment or on forest-deep. The
+/// ring and the tree are cut out of the same sheet as the ground.
 class LockScreen extends StatefulWidget {
   const LockScreen({
     super.key,
@@ -35,13 +38,9 @@ class LockScreen extends StatefulWidget {
     this.presenceName,
     this.houseLabel,
     this.onChangePresence,
-    this.gold = false,
   });
 
   final VoidCallback onUnlock;
-
-  /// Gold tree raster (listener) instead of parchment.
-  final bool gold;
 
   /// Display name of the presence that a completed hold will wake.
   final String? presenceName;
@@ -112,6 +111,8 @@ class _LockScreenState extends State<LockScreen> with TickerProviderStateMixin {
           if (status == AnimationStatus.completed) widget.onUnlock();
         });
 
+  final _markKey = GlobalKey();
+
   bool _wasHolding = false;
   double _frozenCycleT = 0;
   int _frozenSeed = 0;
@@ -145,6 +146,11 @@ class _LockScreenState extends State<LockScreen> with TickerProviderStateMixin {
   /// ensō. Stays at 1 while "KODAMA" fades out.
   double _reveal(double t) => (t * _wordmarkMs / _fadeMs).clamp(0.0, 1.0);
 
+  /// 0..1 how far the completed ensō has dried into the paper. Slower than
+  /// [_reveal]: it sinks in while "KODAMA" is shown.
+  double _dryAfterHold(double t) =>
+      (t * _wordmarkMs / (_fadeMs + _holdMs)).clamp(0.0, 1.0);
+
   /// Opacity of the title under the tree: fade in, hold, fade out.
   double _kodamaOpacity(double t) {
     final ms = t * _wordmarkMs;
@@ -168,235 +174,227 @@ class _LockScreenState extends State<LockScreen> with TickerProviderStateMixin {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.transparent,
-      body: Stack(
+      body: PaperSurface(
+        child: Builder(
+          builder: (context) => _body(PaperSheet.maybeOf(context)!),
+        ),
+      ),
+    );
+  }
+
+  Widget _body(PaperSheet sheet) {
+    final palette = sheet.palette;
+    final paper = sheet.inkFor(_markKey);
+    return SafeArea(
+      child: Stack(
         children: [
-          const WashiPaper(),
-          SafeArea(
-            child: Stack(
-              children: [
-                Center(
-                  child: HoldToTrigger(
-                    onComplete: _onHoldComplete,
-                    onProgress: (p) {
-                      if (p == _holdProgress) return;
-                      setState(() => _holdProgress = p);
-                    },
-                    builder: (context, progress) {
-                      final holding = progress > 0;
-                      if (holding && !_wasHolding) {
-                        _frozenCycleT = _ensoCycle.value;
-                        _frozenSeed = _liveSeed;
-                      }
-                      _wasHolding = holding;
+          Center(
+            child: HoldToTrigger(
+              onComplete: _onHoldComplete,
+              onProgress: (p) {
+                if (p == _holdProgress) return;
+                setState(() => _holdProgress = p);
+              },
+              builder: (context, progress) {
+                final holding = progress > 0;
+                if (holding && !_wasHolding) {
+                  _frozenCycleT = _ensoCycle.value;
+                  _frozenSeed = _liveSeed;
+                }
+                _wasHolding = holding;
 
-                      return AnimatedBuilder(
-                        animation: Listenable.merge([_ensoCycle, _wordmark]),
-                        builder: (context, _) {
-                          // Recomputed every tick so the idle ring keeps
-                          // seeking / drawing / fading while nothing is held;
-                          // holding pauses mid-cycle instead of jumping.
-                          final cycleT = holding
-                              ? _frozenCycleT
-                              : _ensoCycle.value;
-                          final seeking = cycleT < _seekFraction;
-                          final seed = holding ? _frozenSeed : _liveSeed;
-                          // A fresh place on the ring each lap, held for the
-                          // whole stroke so the plant doesn't crawl.
-                          final spin =
-                              math.sin(seed * 12.9898 + 4.141) * 43758.5453;
-                          final startAngle =
-                              2 * math.pi * (spin - spin.floorToDouble());
-                          final drawCurve = SwordDrawCurve.forSeed(seed);
+                return AnimatedBuilder(
+                  animation: Listenable.merge([_ensoCycle, _wordmark]),
+                  builder: (context, _) {
+                    // Recomputed every tick so the idle ring keeps
+                    // seeking / drawing / fading while nothing is held;
+                    // holding pauses mid-cycle instead of jumping.
+                    final cycleT = holding ? _frozenCycleT : _ensoCycle.value;
+                    final seeking = cycleT < _seekFraction;
+                    final seed = holding ? _frozenSeed : _liveSeed;
+                    // A fresh place on the ring each lap, held for the
+                    // whole stroke so the plant doesn't crawl.
+                    final spin = math.sin(seed * 12.9898 + 4.141) * 43758.5453;
+                    final startAngle =
+                        2 * math.pi * (spin - spin.floorToDouble());
+                    final drawCurve = SwordDrawCurve.forSeed(seed);
 
-                          final double idleSweep;
-                          if (seeking) {
-                            idleSweep = 0;
-                          } else if (cycleT < _fadeStart) {
-                            final drawT =
-                                ((cycleT - _seekFraction) / _drawFraction)
-                                    .clamp(0.0, 1.0);
-                            idleSweep = drawCurve.transform(drawT);
-                          } else {
-                            idleSweep = 1;
-                          }
-                          final idleFadeT = KMotion.idleFadeCurve.transform(
-                            ((cycleT - _fadeStart) / (1 - _fadeStart)).clamp(
-                              0.0,
-                              1.0,
-                            ),
-                          );
-                          final idleStrokeFade = 1 - idleFadeT;
+                    final double idleSweep;
+                    if (seeking) {
+                      idleSweep = 0;
+                    } else if (cycleT < _fadeStart) {
+                      final drawT = ((cycleT - _seekFraction) / _drawFraction)
+                          .clamp(0.0, 1.0);
+                      idleSweep = drawCurve.transform(drawT);
+                    } else {
+                      idleSweep = 1;
+                    }
+                    final idleFadeT = KMotion.idleFadeCurve.transform(
+                      ((cycleT - _fadeStart) / (1 - _fadeStart)).clamp(
+                        0.0,
+                        1.0,
+                      ),
+                    );
+                    final idleStrokeFade = 1 - idleFadeT;
 
-                          final idleRingOpacity = holding
-                              ? (1 -
-                                    (progress / _holdFadeThreshold).clamp(
-                                      0.0,
-                                      1.0,
-                                    ))
-                              : 1.0;
-                          final holdRingOpacity =
-                              (progress / _holdFadeThreshold).clamp(0.0, 1.0);
+                    final idleRingOpacity = holding
+                        ? (1 - (progress / _holdFadeThreshold).clamp(0.0, 1.0))
+                        : 1.0;
+                    final holdRingOpacity = (progress / _holdFadeThreshold)
+                        .clamp(0.0, 1.0);
 
-                          final reveal = _reveal(_wordmark.value);
-                          final kodamaOpacity = _kodamaOpacity(_wordmark.value);
+                    final reveal = _reveal(_wordmark.value);
+                    final dried = _dryAfterHold(_wordmark.value);
+                    final kodamaOpacity = _kodamaOpacity(_wordmark.value);
 
-                          final idleColor = Color.lerp(
-                            KodamaColors.brand,
-                            KodamaColors.accent,
-                            0.62,
-                          )!.withValues(alpha: 0.55);
-                          const strokeWidth = 3.0;
-                          final bump = drawCurve.bump;
-                          EnsoBrushPainter brush({
-                            required Color color,
-                            required double sweep,
-                            double dry = 0,
-                            double? flickT,
-                            double gapScale = 1,
-                            double mottle = 0.3,
-                          }) => EnsoBrushPainter(
-                            color: color,
-                            sweep: sweep,
-                            startAngle: startAngle,
-                            strokeWidth: strokeWidth,
-                            seed: seed,
-                            radiusFactor: _ringRadiusFactor,
-                            dry: dry,
-                            flickT: flickT,
-                            gapScale: gapScale,
-                            mottle: mottle,
-                          );
+                    // Leaf in both papers; the invitation is a touch
+                    // quieter than the hold that answers it.
+                    final idleColor = palette.ring.withValues(alpha: 0.82);
+                    const strokeWidth = 3.0;
+                    final bump = drawCurve.bump;
+                    EnsoBrushPainter brush({
+                      required Color color,
+                      required double sweep,
+                      double dry = 0,
+                      double? flickT,
+                      double gapScale = 1,
+                      double mottle = 0.3,
+                    }) => EnsoBrushPainter(
+                      color: color,
+                      sweep: sweep,
+                      startAngle: startAngle,
+                      strokeWidth: strokeWidth,
+                      seed: seed,
+                      radiusFactor: _ringRadiusFactor,
+                      dry: dry,
+                      flickT: flickT,
+                      gapScale: gapScale,
+                      mottle: mottle,
+                      paper: paper,
+                    );
 
-                          return SizedBox(
-                            width: _markBoxSize,
-                            height: _markBoxSize,
-                            child: Stack(
-                              clipBehavior: Clip.none,
-                              alignment: Alignment.center,
-                              children: [
-                                Positioned.fill(
-                                  child: Opacity(
-                                    opacity:
-                                        idleRingOpacity *
+                    return SizedBox(
+                      key: _markKey,
+                      width: _markBoxSize,
+                      height: _markBoxSize,
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        alignment: Alignment.center,
+                        children: [
+                          // On paper the ink dries into the sheet
+                          // (see InkBrush.stroke); flat ink can only
+                          // fade.
+                          Positioned.fill(
+                            child: Opacity(
+                              opacity: paper != null
+                                  ? idleRingOpacity
+                                  : idleRingOpacity *
                                         idleStrokeFade *
                                         (1 - reveal),
-                                    child: RepaintBoundary(
-                                      child: CustomPaint(
-                                        painter: brush(
-                                          color: idleColor,
-                                          sweep: idleSweep,
-                                          dry: idleFadeT,
-                                        ),
-                                      ),
-                                    ),
+                              child: RepaintBoundary(
+                                child: CustomPaint(
+                                  painter: brush(
+                                    color: idleColor,
+                                    sweep: idleSweep,
+                                    dry: math.max(idleFadeT, dried),
                                   ),
                                 ),
-                                if (holdRingOpacity > 0)
-                                  Positioned.fill(
-                                    child: Opacity(
-                                      opacity: holdRingOpacity * (1 - reveal),
-                                      child: RepaintBoundary(
-                                        child: CustomPaint(
-                                          painter: brush(
-                                            // Saturates by opacity plus a
-                                            // small warm lift, never toward
-                                            // parchment: a white ring reads
-                                            // as light, not ink.
-                                            color:
-                                                Color.lerp(
-                                                  KodamaColors.accent,
-                                                  KodamaColors.mark,
-                                                  0.22 * progress,
-                                                )!.withValues(
-                                                  alpha: 0.6 + 0.4 * progress,
-                                                ),
-                                            sweep: drawCurve.transform(
-                                              progress,
-                                            ),
-                                            flickT: progress > bump
-                                                ? bump
-                                                : null,
-                                            gapScale: progress < 0.88
-                                                ? 1.0
-                                                : 1 -
-                                                      ((progress - 0.88) / 0.12)
-                                                          .clamp(0.0, 1.0),
-                                            // Gold leaf as the hold fills.
-                                            mottle: 0.5 + 0.5 * progress,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  )
-                                else
-                                  const SizedBox.shrink(),
-                                SizedBox(
-                                  width: _markImageSize,
-                                  height: _markImageSize,
-                                  child: PresenceClock(
-                                    mood: _stardustMood,
-                                    builder: (context, frame) => BonsaiStardust(
-                                      frame: frame,
-                                      size: _markImageSize,
-                                      gold: widget.gold,
-                                      opacity: reveal,
-                                    ),
-                                  ),
-                                ),
-                                if (kodamaOpacity > 0.01)
-                                  Positioned(
-                                    top: _markBoxSize + 8,
-                                    left: -120,
-                                    right: -120,
-                                    child: Opacity(
-                                      opacity: kodamaOpacity,
-                                      child: Text(
-                                        'KODAMA',
-                                        textAlign: TextAlign.center,
-                                        style: GoogleFonts.cinzel(
-                                          color: KodamaColors.mark,
-                                          fontSize: 32,
-                                          fontWeight: FontWeight.w600,
-                                          letterSpacing: 8,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                              ],
+                              ),
                             ),
-                          );
-                        },
-                      );
-                    },
-                  ),
-                ),
-                if (widget.presenceName != null &&
-                    widget.presenceName!.isNotEmpty)
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    // Fixed clearance from the safe-area edge rather than a
-                    // fraction of screen height, so the identity cluster reads
-                    // as its own zone — not an appendage of the hold circle —
-                    // with consistent breathing room across device sizes.
-                    bottom: 40,
-                    child: Center(
-                      child: AnimatedBuilder(
-                        animation: _wordmark,
-                        builder: (context, _) => Opacity(
-                          opacity: _identityOpacity,
-                          child: _IdentityCluster(
-                            name: widget.presenceName!,
-                            house: widget.houseLabel,
-                            onTap: widget.onChangePresence,
                           ),
-                        ),
+                          if (holdRingOpacity > 0)
+                            Positioned.fill(
+                              child: Opacity(
+                                opacity: paper != null
+                                    ? holdRingOpacity
+                                    : holdRingOpacity * (1 - reveal),
+                                child: RepaintBoundary(
+                                  child: CustomPaint(
+                                    painter: brush(
+                                      color: palette.ring.withValues(
+                                        alpha: 0.88 + 0.12 * progress,
+                                      ),
+                                      sweep: drawCurve.transform(progress),
+                                      dry: dried,
+                                      flickT: progress > bump ? bump : null,
+                                      gapScale: progress < 0.88
+                                          ? 1.0
+                                          : 1 -
+                                                ((progress - 0.88) / 0.12)
+                                                    .clamp(0.0, 1.0),
+                                      // Gold leaf as the hold fills.
+                                      mottle: 0.5 + 0.5 * progress,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            )
+                          else
+                            const SizedBox.shrink(),
+                          SizedBox(
+                            width: _markImageSize,
+                            height: _markImageSize,
+                            child: PresenceClock(
+                              mood: _stardustMood,
+                              builder: (context, frame) => BonsaiStardust(
+                                frame: frame,
+                                size: _markImageSize,
+                                gold: true,
+                                opacity: reveal,
+                              ),
+                            ),
+                          ),
+                          if (kodamaOpacity > 0.01)
+                            Positioned(
+                              top: _markBoxSize + 8,
+                              left: -120,
+                              right: -120,
+                              child: Opacity(
+                                opacity: kodamaOpacity,
+                                child: Text(
+                                  'KODAMA',
+                                  textAlign: TextAlign.center,
+                                  style: GoogleFonts.cinzel(
+                                    color: palette.text,
+                                    fontSize: 32,
+                                    fontWeight: FontWeight.w600,
+                                    letterSpacing: 8,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
-                    ),
-                  ),
-              ],
+                    );
+                  },
+                );
+              },
             ),
           ),
+          if (widget.presenceName != null && widget.presenceName!.isNotEmpty)
+            Positioned(
+              left: 0,
+              right: 0,
+              // Fixed clearance from the safe-area edge rather than a
+              // fraction of screen height, so the identity cluster reads
+              // as its own zone — not an appendage of the hold circle —
+              // with consistent breathing room across device sizes.
+              bottom: 40,
+              child: Center(
+                child: AnimatedBuilder(
+                  animation: _wordmark,
+                  builder: (context, _) => Opacity(
+                    opacity: _identityOpacity,
+                    child: _IdentityCluster(
+                      name: widget.presenceName!,
+                      house: widget.houseLabel,
+                      onTap: widget.onChangePresence,
+                      palette: palette,
+                    ),
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -404,11 +402,17 @@ class _LockScreenState extends State<LockScreen> with TickerProviderStateMixin {
 }
 
 class _IdentityCluster extends StatelessWidget {
-  const _IdentityCluster({required this.name, this.house, this.onTap});
+  const _IdentityCluster({
+    required this.name,
+    required this.palette,
+    this.house,
+    this.onTap,
+  });
 
   final String name;
   final String? house;
   final VoidCallback? onTap;
+  final PaperPalette palette;
 
   @override
   Widget build(BuildContext context) {
@@ -424,7 +428,7 @@ class _IdentityCluster extends StatelessWidget {
               name,
               textAlign: TextAlign.center,
               style: GoogleFonts.cinzel(
-                color: KodamaColors.mark,
+                color: palette.text,
                 fontSize: 20,
                 fontWeight: FontWeight.w500,
                 letterSpacing: 1.4,
@@ -435,7 +439,7 @@ class _IdentityCluster extends StatelessWidget {
               Text(
                 house!,
                 style: GoogleFonts.sourceSans3(
-                  color: KodamaColors.accent.withValues(alpha: 0.45),
+                  color: palette.text.withValues(alpha: 0.45),
                   fontSize: 12,
                   letterSpacing: 1.8,
                   fontWeight: FontWeight.w500,

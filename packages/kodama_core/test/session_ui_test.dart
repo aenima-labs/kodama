@@ -219,7 +219,10 @@ void main() {
       expect(speaking.density, greaterThan(thinking.density));
       expect(speaking.orbit, greaterThan(idle.orbit));
 
-      for (final mood in [SessionMood.heardButSilent, SessionMood.interrupted]) {
+      for (final mood in [
+        SessionMood.heardButSilent,
+        SessionMood.interrupted,
+      ]) {
         final dust = PresenceDrive.forMood(mood);
         expect(dust.drift, idle.drift, reason: mood.name);
         expect(dust.orbit, idle.orbit, reason: mood.name);

@@ -351,6 +351,11 @@ class OnboardingProgress {
 
   bool get isAsk => nodeType == 'ask';
   bool get isForm => nodeType == 'form';
+
+  /// True when an instrument can be filled right now. A skippable say-intro
+  /// that leads into a form is not itself [isForm], but the progress payload
+  /// still carries [ref].
+  bool get opensQuestionnaire => isForm || ref.isNotEmpty;
 }
 
 class OnboardingService {
