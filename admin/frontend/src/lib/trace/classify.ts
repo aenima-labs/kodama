@@ -52,6 +52,9 @@ export function classify(name: string, attrs: Record<string, unknown>): Observat
   }
 
   const kodamaOp = strAttr(attrs, "kodama.operation");
+  if (kodamaOp === "tool") {
+    return "TOOL";
+  }
   if (kodamaOp === "guardrail" || name.startsWith("kodama.guardrail.")) {
     return "GUARDRAIL";
   }

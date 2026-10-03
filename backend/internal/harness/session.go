@@ -22,7 +22,6 @@ import (
 	adkrunner "google.golang.org/adk/v2/runner"
 	adksession "google.golang.org/adk/v2/session"
 	adktool "google.golang.org/adk/v2/tool"
-	"google.golang.org/adk/v2/tool/functiontool"
 )
 
 // Deps holds the external dependencies for the SessionHandler.
@@ -116,8 +115,8 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 
 	// --- Shared tools for the listener (friend) runner ---
 
-	memoromeSearchTool, err := functiontool.New(
-		functiontool.Config{
+	memoromeSearchTool, err := tools.New(
+		tools.Config{
 			Name:        "memorome_search",
 			Description: "Search compiled memorome pages. Default subject is the donor's life (never compiled/kodama/). Pass subject=kodama to search Kodama's compiled memory of listener conversations. Returns path, title, excerpt, and relevance score. Always call this (donor subject) before making a factual claim about the person's life.",
 		},
@@ -127,8 +126,8 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 		return nil, fmt.Errorf("building memorome_search tool: %w", err)
 	}
 
-	memoromeReadTool, err := functiontool.New(
-		functiontool.Config{
+	memoromeReadTool, err := tools.New(
+		tools.Config{
 			Name:        "memorome_read",
 			Description: "Read the full content of a compiled memorome page by its path.",
 		},
@@ -138,8 +137,8 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 		return nil, fmt.Errorf("building memorome_read tool: %w", err)
 	}
 
-	memoromeListTool, err := functiontool.New(
-		functiontool.Config{
+	memoromeListTool, err := tools.New(
+		tools.Config{
 			Name:        "memorome_list",
 			Description: "List compiled memorome pages under a folder prefix, e.g. compiled/entities/. Use to browse available pages.",
 		},
@@ -149,8 +148,8 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 		return nil, fmt.Errorf("building memorome_list tool: %w", err)
 	}
 
-	recallListenerTool, err := functiontool.New(
-		functiontool.Config{
+	recallListenerTool, err := tools.New(
+		tools.Config{
 			Name:        "recall_listener",
 			Description: "Search past conversation turns for things the listener has shared. Use to recall the listener's name, location, or other facts they mentioned.",
 		},
@@ -160,8 +159,8 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 		return nil, fmt.Errorf("building recall_listener tool: %w", err)
 	}
 
-	recentTurnsTool, err := functiontool.New(
-		functiontool.Config{
+	recentTurnsTool, err := tools.New(
+		tools.Config{
 			Name:        "recent_turns",
 			Description: "Return the most recent k conversation turns with this listener.",
 		},
@@ -171,8 +170,8 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 		return nil, fmt.Errorf("building recent_turns tool: %w", err)
 	}
 
-	citeTool, err := functiontool.New(
-		functiontool.Config{
+	citeTool, err := tools.New(
+		tools.Config{
 			Name:        "cite",
 			Description: "Record that you are grounding your next statement in a specific compiled memorome page. Call before speaking any factual claim about the person's life.",
 		},
@@ -192,8 +191,8 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 		return nil, fmt.Errorf("building cite tool: %w", err)
 	}
 
-	abstainTool, err := functiontool.New(
-		functiontool.Config{
+	abstainTool, err := tools.New(
+		tools.Config{
 			Name:        "abstain",
 			Description: "Emit an in-character abstention when the compiled memorome has no relevant information about a claim.",
 		},
@@ -213,8 +212,8 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 	// against the live frontier server-side rather than trusting the
 	// prompt, so a confused or adversarial model call is rejected, not
 	// silently accepted.
-	onboardingRecordTool, err := functiontool.New(
-		functiontool.Config{
+	onboardingRecordTool, err := tools.New(
+		tools.Config{
 			Name:        "onboarding_record",
 			Description: "Record a fact learned from the donor during onboarding (e.g. their preferred name, or consent). Use only fact keys mentioned in the ONBOARDING STATE briefing.",
 		},
@@ -224,8 +223,8 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 		return nil, fmt.Errorf("building onboarding_record tool: %w", err)
 	}
 
-	onboardingCompleteTool, err := functiontool.New(
-		functiontool.Config{
+	onboardingCompleteTool, err := tools.New(
+		tools.Config{
 			Name:        "onboarding_complete_node",
 			Description: "Mark the current onboarding step complete once its goal has genuinely been covered in conversation. Only the step named in the ONBOARDING STATE briefing (or an on-request step you just answered) may be completed.",
 		},
@@ -235,8 +234,8 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 		return nil, fmt.Errorf("building onboarding_complete_node tool: %w", err)
 	}
 
-	onboardingSkipTool, err := functiontool.New(
-		functiontool.Config{
+	onboardingSkipTool, err := tools.New(
+		tools.Config{
 			Name:        "onboarding_skip_node",
 			Description: "Skip the current onboarding step if the donor doesn't want to engage with it. Only allowed for steps marked skippable in the ONBOARDING STATE briefing.",
 		},
@@ -246,8 +245,8 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 		return nil, fmt.Errorf("building onboarding_skip_node tool: %w", err)
 	}
 
-	onboardingAnswerTool, err := functiontool.New(
-		functiontool.Config{
+	onboardingAnswerTool, err := tools.New(
+		tools.Config{
 			Name:        "onboarding_answer",
 			Description: "Record the donor's answer to one questionnaire item or interview question during a form-type onboarding step. bank is \"instrument\" or \"module\"; ref and item_id come from the current step.",
 		},

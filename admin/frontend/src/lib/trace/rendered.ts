@@ -481,6 +481,22 @@ function toolView(obs: Observation): RenderedView {
   if (collapsed.length === 1) {
     return { kind: "tool", call: collapsed[0]! };
   }
+  const args = isRecord(obs.input) ? obs.input : null;
+  const hasOutput = obs.output !== null && obs.output !== undefined;
+  if (args !== null || hasOutput) {
+    const name = strAttr(obs.attributes, "gen_ai.tool.name");
+    return {
+      kind: "tool",
+      call: {
+        number: null,
+        name: name !== "" ? name : obs.name,
+        callId: strAttr(obs.attributes, "gen_ai.tool.call.id"),
+        args,
+        result: obs.output,
+        missing: false,
+      },
+    };
+  }
   return {
     kind: "tool",
     call: {
