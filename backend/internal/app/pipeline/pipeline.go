@@ -15,7 +15,6 @@ import (
 
 	adkagent "google.golang.org/adk/v2/agent"
 	adktool "google.golang.org/adk/v2/tool"
-	"google.golang.org/adk/v2/tool/functiontool"
 	"google.golang.org/genai"
 
 	"github.com/aenimalabs/kodama/internal/app/settingsutil"
@@ -627,7 +626,7 @@ func buildMemorizerTools(
 	memoromeLogRepo *data.MemoromeLogRepo,
 	js jetstream.JetStream,
 ) ([]adktool.Tool, error) {
-	memoromeSearchTool, err := functiontool.New(functiontool.Config{
+	memoromeSearchTool, err := tools.New(tools.Config{
 		Name:        "memorome_search",
 		Description: "Search the compiled memorome for relevant pages.",
 	}, tools.MemoromeSearch)
@@ -635,7 +634,7 @@ func buildMemorizerTools(
 		return nil, err
 	}
 
-	memoromeReadTool, err := functiontool.New(functiontool.Config{
+	memoromeReadTool, err := tools.New(tools.Config{
 		Name:        "memorome_read",
 		Description: "Read a compiled memorome page by path.",
 	}, tools.MemoromeRead)
@@ -643,7 +642,7 @@ func buildMemorizerTools(
 		return nil, err
 	}
 
-	memoromeListTool, err := functiontool.New(functiontool.Config{
+	memoromeListTool, err := tools.New(tools.Config{
 		Name:        "memorome_list",
 		Description: "List pages under a folder prefix.",
 	}, tools.MemoromeList)
@@ -651,7 +650,7 @@ func buildMemorizerTools(
 		return nil, err
 	}
 
-	memoromeWriteTool, err := functiontool.New(functiontool.Config{
+	memoromeWriteTool, err := tools.New(tools.Config{
 		Name:        "memorome_write",
 		Description: "Create or overwrite a compiled memorome page. Prefix path with compiled/ (donor pages) or compiled/kodama/ (listener-conversation memory). Do not mix subjects.",
 	}, func(ctx adkagent.Context, args struct {
@@ -684,7 +683,7 @@ func buildMemorizerTools(
 		return nil, err
 	}
 
-	memoromeAppendTool, err := functiontool.New(functiontool.Config{
+	memoromeAppendTool, err := tools.New(tools.Config{
 		Name:        "memorome_append",
 		Description: "Append content to an existing compiled memorome page. Creates the file if it does not exist.",
 	}, func(ctx adkagent.Context, args struct {
@@ -721,7 +720,7 @@ func buildMemorizerTools(
 		return nil, err
 	}
 
-	logAppendTool, err := functiontool.New(functiontool.Config{
+	logAppendTool, err := tools.New(tools.Config{
 		Name:        "log_append",
 		Description: "Append an entry to the memorome maintenance log. Always call after writing or updating a page.",
 	}, func(ctx adkagent.Context, args struct {
