@@ -8,9 +8,12 @@ import (
 	"context"
 	"database/sql"
 	_ "embed"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 
 	"github.com/google/uuid"
 	_ "github.com/mattn/go-sqlite3"
@@ -22,9 +25,15 @@ var sqliteSchema string
 // DB wraps *sql.DB and provides the interface used by all repos and subsystems.
 // It replaces *pgxpool.Pool throughout the codebase.
 type DB struct {
-	db   *sql.DB
-	path string
+	db    *sql.DB
+	path  string
+	ftsMu sync.Mutex
 }
+
+// ftsIndexTokenizer is the analyzer for both search indexes. The query
+// scratch table uses the same unicode61 options without porter; MATCH
+// applies porter once. Keep this string identical to schema.sql.
+const ftsIndexTokenizer = "porter unicode61 remove_diacritics 1"
 
 // OpenSQLite opens (or creates) the SQLite database at path, ensures the
 // parent directory exists, applies the embedded schema (idempotent), and
@@ -69,6 +78,11 @@ func OpenSQLite(path string) (*DB, error) {
 	if err := rewriteCompiledPaths(db); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("rewrite compiled paths: %w", err)
+	}
+
+	if err := ensureIndexTokenizer(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("fts tokenizer: %w", err)
 	}
 
 	return &DB{db: db, path: path}, nil
@@ -122,7 +136,80 @@ func migrateAddColumns(db *sql.DB) error {
 	if err := addColumnIfMissing(db, "media", "description", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		return err
 	}
-	return addColumnIfMissing(db, "conversations", "turn_id", "TEXT NOT NULL DEFAULT ''")
+	if err := addColumnIfMissing(db, "conversations", "turn_id", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	if err := addColumnIfMissing(db, "conversations", "embedding_model", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	return addColumnIfMissing(db, "memorome_pages", "embedding_model", "TEXT NOT NULL DEFAULT ''")
+}
+
+// ensureIndexTokenizer rebuilds a search index whose tokenizer is not
+// ftsIndexTokenizer. CREATE VIRTUAL TABLE IF NOT EXISTS leaves an older
+// index in place, so an existing database would keep the unstemmed analyzer.
+func ensureIndexTokenizer(db *sql.DB) error {
+	const tables = 2
+	names := [tables]string{"memorome_pages_fts", "conversations_fts"}
+	stale := false
+	for _, name := range names {
+		ok, err := ftsUsesTokenizer(db, name, ftsIndexTokenizer)
+		if err != nil {
+			return err
+		}
+		if ok {
+			continue
+		}
+		stale = true
+		if err := dropFTS(db, name); err != nil {
+			return err
+		}
+	}
+	if !stale {
+		return nil
+	}
+	if _, err := db.Exec(sqliteSchema); err != nil {
+		return fmt.Errorf("recreate fts: %w", err)
+	}
+	for _, name := range names {
+		if _, err := db.Exec(`INSERT INTO ` + name + `(` + name + `) VALUES('rebuild')`); err != nil {
+			return fmt.Errorf("rebuild %s: %w", name, err)
+		}
+	}
+	return nil
+}
+
+func ftsUsesTokenizer(db *sql.DB, name, tokenizer string) (bool, error) {
+	var sqlText sql.NullString
+	err := db.QueryRow(`SELECT sql FROM sqlite_master WHERE name = ?`, name).Scan(&sqlText)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return sqlText.Valid && strings.Contains(sqlText.String, tokenizer), nil
+}
+
+func dropFTS(db *sql.DB, name string) error {
+	var triggers []string
+	switch name {
+	case "memorome_pages_fts":
+		triggers = []string{"memorome_pages_ai", "memorome_pages_ad", "memorome_pages_au"}
+	case "conversations_fts":
+		triggers = []string{"conversations_ai", "conversations_ad", "conversations_au"}
+	default:
+		return fmt.Errorf("unknown fts table %s", name)
+	}
+	for _, tr := range triggers {
+		if _, err := db.Exec(`DROP TRIGGER IF EXISTS ` + tr); err != nil {
+			return fmt.Errorf("drop %s: %w", tr, err)
+		}
+	}
+	if _, err := db.Exec(`DROP TABLE IF EXISTS ` + name); err != nil {
+		return fmt.Errorf("drop %s: %w", name, err)
+	}
+	return nil
 }
 
 // BackfillLegacyPresenceSettings copies presences.settings into frozen active

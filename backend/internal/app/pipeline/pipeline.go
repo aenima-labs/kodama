@@ -43,16 +43,14 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, _ *nats.Conn, js 
 	}
 	memoromeRoot := config.MemoromeRoot()
 
-	embedModel := cfg.Ollama.EmbedModel
-	if cfg.Models.EmbedProvider == "openai" {
-		embedModel = cfg.Models.OpenAIEmbedModel
-		if embedModel == "" {
-			embedModel = "text-embedding-3-small"
-		}
+	if n, err := db.ClearStaleEmbeddings(ctx, embedder.Model()); err != nil {
+		return fmt.Errorf("pipeline: clear stale embeddings: %w", err)
+	} else if n > 0 {
+		slog.Info("pipeline: cleared stale embeddings", "rows", n)
 	}
 	slog.Info("pipeline worker starting",
 		"embed_provider", cfg.Models.EmbedProvider,
-		"embed_model", embedModel,
+		"embed_model", embedder.Model(),
 		"memorome_root", memoromeRoot,
 	)
 
@@ -177,11 +175,11 @@ func embedConversation(ctx context.Context, id string, repo *data.ConversationRe
 	if err != nil {
 		return nil // already embedded or not found
 	}
-	vec, err := emb.EmbedText(ctx, text)
+	vec, err := emb.EmbedDocument(ctx, text)
 	if err != nil {
 		return fmt.Errorf("embed conversation: %w", err)
 	}
-	return repo.UpdateEmbedding(ctx, id, vec)
+	return repo.UpdateEmbedding(ctx, id, emb.Model(), vec)
 }
 
 func embedMemoromePage(ctx context.Context, id string, repo *data.MemoromePageRepo, emb model.Embedder) error {
@@ -192,11 +190,11 @@ func embedMemoromePage(ctx context.Context, id string, repo *data.MemoromePageRe
 	if err != nil {
 		return nil // already embedded or not found
 	}
-	vec, err := emb.EmbedText(ctx, content)
+	vec, err := emb.EmbedDocument(ctx, content)
 	if err != nil {
 		return fmt.Errorf("embed memorome page: %w", err)
 	}
-	return repo.UpdateEmbedding(ctx, id, vec)
+	return repo.UpdateEmbedding(ctx, id, emb.Model(), vec)
 }
 
 const embedMaxDeliver = 5

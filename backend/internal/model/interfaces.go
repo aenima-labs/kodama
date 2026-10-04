@@ -26,9 +26,9 @@ type BatchTtsClient interface {
 
 // SttEvent is one event emitted by an active STT stream.
 type SttEvent struct {
-	Partial   string  // intermediate partial transcript
-	Final     string  // final transcript for an utterance
-	EndOfTurn bool    // STT detected end-of-turn
+	Partial    string // intermediate partial transcript
+	Final      string // final transcript for an utterance
+	EndOfTurn  bool   // STT detected end-of-turn
 	Confidence float32
 }
 
@@ -68,7 +68,7 @@ type ToolResult struct {
 
 // Message is one chat message in the LLM context.
 type Message struct {
-	Role       string      // "system" | "user" | "assistant" | "tool"
+	Role       string // "system" | "user" | "assistant" | "tool"
 	Content    string
 	ToolCalls  []ToolCall  // populated for role=assistant with tool calls
 	ToolResult *ToolResult // populated for role=tool
@@ -103,6 +103,11 @@ type TtsClient interface {
 // ---- Embedder -------------------------------------------------------------
 
 // Embedder computes dense vector embeddings.
+// EmbedDocument is for text that is stored. EmbedQuery is for a search.
+// Model is the id stored beside the vector so a later search can skip
+// vectors from a different model.
 type Embedder interface {
-	EmbedText(ctx context.Context, text string) ([]float32, error)
+	EmbedDocument(ctx context.Context, text string) ([]float32, error)
+	EmbedQuery(ctx context.Context, text string) ([]float32, error)
+	Model() string
 }

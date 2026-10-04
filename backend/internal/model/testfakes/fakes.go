@@ -126,8 +126,8 @@ type fakeTtsStream struct {
 }
 
 func (s *fakeTtsStream) PushText(_ context.Context, _ string) error { return nil }
-func (s *fakeTtsStream) AudioChunks() <-chan []byte                  { return s.ch }
-func (s *fakeTtsStream) Close() error                                { return nil }
+func (s *fakeTtsStream) AudioChunks() <-chan []byte                 { return s.ch }
+func (s *fakeTtsStream) Close() error                               { return nil }
 
 // --- Embedder fake ---------------------------------------------------------
 
@@ -137,7 +137,20 @@ type FakeEmbedder struct {
 	Dim int
 }
 
-func (f *FakeEmbedder) EmbedText(_ context.Context, _ string) ([]float32, error) {
+// Model is a fixed id so tests can tell this embedder from a real one.
+func (f *FakeEmbedder) Model() string { return "fake" }
+
+// EmbedDocument returns a vector for stored text.
+func (f *FakeEmbedder) EmbedDocument(ctx context.Context, text string) ([]float32, error) {
+	return f.embed(ctx, text)
+}
+
+// EmbedQuery returns a vector for a search.
+func (f *FakeEmbedder) EmbedQuery(ctx context.Context, text string) ([]float32, error) {
+	return f.embed(ctx, text)
+}
+
+func (f *FakeEmbedder) embed(_ context.Context, _ string) ([]float32, error) {
 	dim := f.Dim
 	if dim == 0 {
 		dim = 768

@@ -112,10 +112,11 @@ CREATE TABLE IF NOT EXISTS conversations (
     listener_id  TEXT,
     mode         TEXT    NOT NULL DEFAULT '',
     role         TEXT    NOT NULL DEFAULT '',
-    turn_id      TEXT    NOT NULL DEFAULT '',
-    content_text TEXT    NOT NULL DEFAULT '',
-    embedding    BLOB,
-    created_at   INTEGER NOT NULL DEFAULT (unixepoch('now'))
+    turn_id          TEXT    NOT NULL DEFAULT '',
+    content_text     TEXT    NOT NULL DEFAULT '',
+    embedding        BLOB,
+    embedding_model  TEXT    NOT NULL DEFAULT '',
+    created_at       INTEGER NOT NULL DEFAULT (unixepoch('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_conversations_listener_presence
     ON conversations (listener_id, presence_id, created_at DESC);
@@ -131,7 +132,8 @@ CREATE INDEX IF NOT EXISTS idx_conversations_presence_mode
 CREATE VIRTUAL TABLE IF NOT EXISTS conversations_fts USING fts5(
     content_text,
     content=conversations,
-    content_rowid=rowid
+    content_rowid=rowid,
+    tokenize='porter unicode61 remove_diacritics 1'
 );
 CREATE TRIGGER IF NOT EXISTS conversations_ai AFTER INSERT ON conversations BEGIN
     INSERT INTO conversations_fts(rowid, content_text)
@@ -150,14 +152,15 @@ END;
 
 -- ---- Memorome pages ------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS memorome_pages (
-    id          TEXT    NOT NULL PRIMARY KEY,
-    presence_id TEXT    NOT NULL,
-    path        TEXT    NOT NULL,
-    title       TEXT    NOT NULL DEFAULT '',
-    content     TEXT    NOT NULL DEFAULT '',
-    embedding   BLOB,
-    file_mtime  INTEGER NOT NULL DEFAULT (unixepoch('now')),
-    indexed_at  INTEGER NOT NULL DEFAULT (unixepoch('now')),
+    id               TEXT    NOT NULL PRIMARY KEY,
+    presence_id      TEXT    NOT NULL,
+    path             TEXT    NOT NULL,
+    title            TEXT    NOT NULL DEFAULT '',
+    content          TEXT    NOT NULL DEFAULT '',
+    embedding        BLOB,
+    embedding_model  TEXT    NOT NULL DEFAULT '',
+    file_mtime       INTEGER NOT NULL DEFAULT (unixepoch('now')),
+    indexed_at       INTEGER NOT NULL DEFAULT (unixepoch('now')),
     UNIQUE (presence_id, path)
 );
 CREATE INDEX IF NOT EXISTS idx_memorome_pages_presence
@@ -170,7 +173,8 @@ CREATE VIRTUAL TABLE IF NOT EXISTS memorome_pages_fts USING fts5(
     title,
     content,
     content=memorome_pages,
-    content_rowid=rowid
+    content_rowid=rowid,
+    tokenize='porter unicode61 remove_diacritics 1'
 );
 CREATE TRIGGER IF NOT EXISTS memorome_pages_ai AFTER INSERT ON memorome_pages BEGIN
     INSERT INTO memorome_pages_fts(rowid, title, content)
@@ -186,6 +190,14 @@ CREATE TRIGGER IF NOT EXISTS memorome_pages_au AFTER UPDATE ON memorome_pages BE
     INSERT INTO memorome_pages_fts(rowid, title, content)
         VALUES (new.rowid, new.title, new.content);
 END;
+
+-- Query-side analysis. unicode61 only: the search indexes above wrap this
+-- tokenizer with porter, so MATCH stems each term once.
+CREATE VIRTUAL TABLE IF NOT EXISTS fts_query_text USING fts5(
+    text,
+    tokenize='unicode61 remove_diacritics 1'
+);
+CREATE VIRTUAL TABLE IF NOT EXISTS fts_query_text_v USING fts5vocab(fts_query_text, 'instance');
 
 -- ---- Memorome log (append-only) ------------------------------------------------
 CREATE TABLE IF NOT EXISTS memorome_log (

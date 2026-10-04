@@ -62,10 +62,11 @@ type ConversationStore interface {
 	// Save inserts a turn with embedding=NULL and returns the new row ID.
 	Save(ctx context.Context, t Turn) (string, error)
 	// UpdateEmbedding sets the embedding for a given turn ID (idempotent if already set).
-	UpdateEmbedding(ctx context.Context, id string, vec []float32) error
+	UpdateEmbedding(ctx context.Context, id, model string, vec []float32) error
 	// RecallByListener retrieves past turns for this listener+presence, ranked by ANN similarity.
-	// Falls back to BM25 for rows without embeddings.
-	RecallByListener(ctx context.Context, listenerID, presenceID string, queryVec []float32, k int) ([]Turn, error)
+	// Falls back to BM25 for rows without embeddings. embedModel limits the cosine
+	// leg to vectors written by that model; empty means no model filter.
+	RecallByListener(ctx context.Context, listenerID, presenceID string, queryVec []float32, embedModel string, k int) ([]Turn, error)
 	// RecallByListenerFTS retrieves past turns by BM25 full-text search.
 	RecallByListenerFTS(ctx context.Context, listenerID, presenceID, query string, k int) ([]Turn, error)
 	// Recent returns the most recent k turns for this listener+presence (chronological).
@@ -90,12 +91,13 @@ type MemoromePageStore interface {
 	// Upsert inserts or updates a compiled page. vec may be nil (embedded asynchronously).
 	Upsert(ctx context.Context, presenceID, path, title, content string, mtime time.Time) (string, error)
 	// UpdateEmbedding sets the embedding for a given page ID (idempotent).
-	UpdateEmbedding(ctx context.Context, id string, vec []float32) error
+	UpdateEmbedding(ctx context.Context, id, model string, vec []float32) error
 	// DeleteByPath removes a page by path.
 	DeleteByPath(ctx context.Context, presenceID, path string) error
 	// Search performs hybrid BM25 + ANN search, merged with RRF.
 	// A zero PageFilter is donor compiled only (excludes compiled/kodama/).
-	Search(ctx context.Context, presenceID, query string, queryVec []float32, k int, filter PageFilter) ([]MemoromeHit, error)
+	// embedModel limits the cosine leg to vectors written by that model; empty means no model filter.
+	Search(ctx context.Context, presenceID, query string, queryVec []float32, embedModel string, k int, filter PageFilter) ([]MemoromeHit, error)
 	// Get retrieves a full page by path.
 	Get(ctx context.Context, presenceID, path string) (*MemoromePage, error)
 	// List returns page paths under a folder prefix, e.g. "compiled/entities/".
