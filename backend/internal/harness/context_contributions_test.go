@@ -376,9 +376,11 @@ type fakeMemoromePages struct{}
 func (fakeMemoromePages) Upsert(context.Context, string, string, string, string, time.Time) (string, error) {
 	return "", nil
 }
-func (fakeMemoromePages) UpdateEmbedding(context.Context, string, []float32) error { return nil }
-func (fakeMemoromePages) DeleteByPath(context.Context, string, string) error       { return nil }
-func (fakeMemoromePages) Search(context.Context, string, string, []float32, int, data.PageFilter) ([]data.MemoromeHit, error) {
+func (fakeMemoromePages) UpdateEmbedding(context.Context, string, string, []float32) error {
+	return nil
+}
+func (fakeMemoromePages) DeleteByPath(context.Context, string, string) error { return nil }
+func (fakeMemoromePages) Search(context.Context, string, string, []float32, string, int, data.PageFilter) ([]data.MemoromeHit, error) {
 	return nil, nil
 }
 func (fakeMemoromePages) Get(_ context.Context, _, path string) (*data.MemoromePage, error) {

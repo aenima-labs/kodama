@@ -77,6 +77,11 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("build embedder: %w", err)
 	}
+	if n, err := db.ClearStaleEmbeddings(ctx, embedder.Model()); err != nil {
+		return fmt.Errorf("clear stale embeddings: %w", err)
+	} else if n > 0 {
+		slog.Info("cleared stale embeddings", "rows", n)
+	}
 
 	// NATS + JetStream
 	nc, err := nats.Connect(cfg.NATS.URL)
@@ -198,11 +203,11 @@ func embedConversation(ctx context.Context, id string, repo *data.ConversationRe
 	if err != nil {
 		return nil // already embedded or not found — skip
 	}
-	vec, err := emb.EmbedText(ctx, text)
+	vec, err := emb.EmbedDocument(ctx, text)
 	if err != nil {
 		return fmt.Errorf("embed conversation: %w", err)
 	}
-	return repo.UpdateEmbedding(ctx, id, vec)
+	return repo.UpdateEmbedding(ctx, id, emb.Model(), vec)
 }
 
 func embedMemoromePage(ctx context.Context, id string, repo *data.MemoromePageRepo, emb model.Embedder) error {
@@ -213,11 +218,11 @@ func embedMemoromePage(ctx context.Context, id string, repo *data.MemoromePageRe
 	if err != nil {
 		return nil // already embedded or not found
 	}
-	vec, err := emb.EmbedText(ctx, content)
+	vec, err := emb.EmbedDocument(ctx, content)
 	if err != nil {
 		return fmt.Errorf("embed memorome page: %w", err)
 	}
-	return repo.UpdateEmbedding(ctx, id, vec)
+	return repo.UpdateEmbedding(ctx, id, emb.Model(), vec)
 }
 
 // ---- Maintainer consumer ----------------------------------------------------

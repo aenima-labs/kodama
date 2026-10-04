@@ -50,8 +50,20 @@ type embedResponse struct {
 	} `json:"data"`
 }
 
-// EmbedText returns a dense vector for the given text.
-func (e *Embedder) EmbedText(ctx context.Context, text string) ([]float32, error) {
+// Model is the embedding model id stored beside each vector.
+func (e *Embedder) Model() string { return e.model }
+
+// EmbedDocument embeds text that will be stored. OpenAI embeddings have no task prefix.
+func (e *Embedder) EmbedDocument(ctx context.Context, text string) ([]float32, error) {
+	return e.embed(ctx, text)
+}
+
+// EmbedQuery embeds a search. OpenAI embeddings have no task prefix.
+func (e *Embedder) EmbedQuery(ctx context.Context, text string) ([]float32, error) {
+	return e.embed(ctx, text)
+}
+
+func (e *Embedder) embed(ctx context.Context, text string) ([]float32, error) {
 	if text == "" {
 		return nil, fmt.Errorf("openai embed: empty text")
 	}

@@ -4,6 +4,7 @@ package data
 
 import (
 	"context"
+	"database/sql"
 	"path/filepath"
 	"testing"
 )
@@ -137,5 +138,50 @@ func TestOpenSQLiteMigratesLegacyWikiPagesAndFTS(t *testing.T) {
 	hasLegacy, err := tableExists(reopened.db, "wiki_pages")
 	if err != nil || hasLegacy {
 		t.Fatalf("wiki_pages still present: has=%v err=%v", hasLegacy, err)
+	}
+}
+
+func TestOpenSQLiteRestemsLegacyFTS(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy.db")
+	raw, err := sql.Open("sqlite3", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, stmt := range []string{
+		`CREATE TABLE memorome_pages (
+			id TEXT PRIMARY KEY,
+			presence_id TEXT NOT NULL,
+			path TEXT NOT NULL,
+			title TEXT NOT NULL DEFAULT '',
+			content TEXT NOT NULL DEFAULT '',
+			embedding BLOB,
+			file_mtime INTEGER NOT NULL DEFAULT 0,
+			indexed_at INTEGER NOT NULL DEFAULT 0,
+			UNIQUE (presence_id, path)
+		)`,
+		`CREATE VIRTUAL TABLE memorome_pages_fts USING fts5(title, content, content=memorome_pages, content_rowid=rowid)`,
+		`INSERT INTO memorome_pages (id, presence_id, path, title, content)
+		 VALUES ('p1', 'pres', 'compiled/events/railway.md', 'Railway', 'the railways')`,
+	} {
+		if _, err := raw.Exec(stmt); err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+	if err := raw.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	db, err := OpenSQLite(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	hits, err := NewMemoromePageRepo(db).Search(context.Background(), "pres", "railway", nil, "", 5, PageFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hits) != 1 || hits[0].Path != "compiled/events/railway.md" {
+		t.Fatalf("hits = %#v", hits)
 	}
 }

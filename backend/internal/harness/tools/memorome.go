@@ -34,11 +34,12 @@ type SessionContext struct {
 	PresenceSlug string
 	// MemoromeRoot is the memorome volume root used to persist persona-spec.md.
 	MemoromeRoot string
-	Embedder  interface {
-		EmbedText(ctx context.Context, text string) ([]float32, error)
+	Embedder     interface {
+		EmbedQuery(ctx context.Context, text string) ([]float32, error)
+		Model() string
 	}
 	Conversations data.ConversationStore
-	MemoromePages     data.MemoromePageStore
+	MemoromePages data.MemoromePageStore
 
 	// Onboarding is nil for sessions/roles that don't drive the onboarding
 	// graph (only the donor/interviewer role does today). Tool handlers and
@@ -96,17 +97,19 @@ func MemoromeSearch(ctx adkagent.Context, input MemoromeSearchInput) (MemoromeSe
 	}
 
 	var queryVec []float32
-	if sc.Embedder != nil {
-		v, err := sc.Embedder.EmbedText(ctx, input.Query)
+	var embedModel string
+	if sc.Embedder != nil && input.Query != "" {
+		v, err := sc.Embedder.EmbedQuery(ctx, input.Query)
 		if err != nil {
 			slog.Warn("memorome_search: embedding failed, using BM25 only", "err", err)
 		} else {
 			queryVec = v
+			embedModel = sc.Embedder.Model()
 		}
 	}
 
 	filter := memorome.SearchFilter(sc.Role, input.Subject, sc.SearchSubject)
-	hits, err := sc.MemoromePages.Search(ctx, sc.PresenceID, input.Query, queryVec, input.K, filter)
+	hits, err := sc.MemoromePages.Search(ctx, sc.PresenceID, input.Query, queryVec, embedModel, input.K, filter)
 	if err != nil {
 		return MemoromeSearchOutput{}, fmt.Errorf("memorome_search: %w", err)
 	}
@@ -226,12 +229,14 @@ func RecallListener(ctx adkagent.Context, input RecallListenerInput) (RecallList
 	}
 
 	var queryVec []float32
+	var embedModel string
 	if sc.Embedder != nil && input.Query != "" {
-		v, err := sc.Embedder.EmbedText(ctx, input.Query)
+		v, err := sc.Embedder.EmbedQuery(ctx, input.Query)
 		if err != nil {
 			slog.Warn("recall_listener: embedding failed, using FTS", "err", err)
 		} else {
 			queryVec = v
+			embedModel = sc.Embedder.Model()
 		}
 	}
 
@@ -240,7 +245,7 @@ func RecallListener(ctx adkagent.Context, input RecallListenerInput) (RecallList
 		err   error
 	)
 	if len(queryVec) > 0 {
-		turns, err = sc.Conversations.RecallByListener(ctx, sc.ListenerID, sc.PresenceID, queryVec, input.K)
+		turns, err = sc.Conversations.RecallByListener(ctx, sc.ListenerID, sc.PresenceID, queryVec, embedModel, input.K)
 	} else {
 		turns, err = sc.Conversations.RecallByListenerFTS(ctx, sc.ListenerID, sc.PresenceID, input.Query, input.K)
 	}

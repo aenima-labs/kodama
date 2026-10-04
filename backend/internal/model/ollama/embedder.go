@@ -43,8 +43,26 @@ type embedResponse struct {
 	Embedding []float32 `json:"embedding"`
 }
 
-// EmbedText returns a 768-dim embedding vector for the given text.
-func (e *Embedder) EmbedText(ctx context.Context, text string) ([]float32, error) {
+// Model is the embedding model id stored beside each vector.
+func (e *Embedder) Model() string { return e.modelName }
+
+// EmbedDocument prefixes indexed text with the nomic document task.
+func (e *Embedder) EmbedDocument(ctx context.Context, text string) ([]float32, error) {
+	if text == "" {
+		return nil, fmt.Errorf("embed: empty text")
+	}
+	return e.embed(ctx, "search_document: "+text)
+}
+
+// EmbedQuery prefixes a search with the nomic query task.
+func (e *Embedder) EmbedQuery(ctx context.Context, text string) ([]float32, error) {
+	if text == "" {
+		return nil, fmt.Errorf("embed: empty text")
+	}
+	return e.embed(ctx, "search_query: "+text)
+}
+
+func (e *Embedder) embed(ctx context.Context, text string) ([]float32, error) {
 	if text == "" {
 		return nil, fmt.Errorf("embed: empty text")
 	}

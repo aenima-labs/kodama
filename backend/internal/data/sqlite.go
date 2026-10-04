@@ -93,10 +93,10 @@ func (r *ConversationRepo) Save(ctx context.Context, t Turn) (string, error) {
 	return id, nil
 }
 
-func (r *ConversationRepo) UpdateEmbedding(ctx context.Context, id string, vec []float32) error {
+func (r *ConversationRepo) UpdateEmbedding(ctx context.Context, id, model string, vec []float32) error {
 	_, err := r.d.Exec(ctx,
-		`UPDATE conversations SET embedding = ? WHERE id = ? AND embedding IS NULL`,
-		encodeVec(vec), id,
+		`UPDATE conversations SET embedding = ?, embedding_model = ? WHERE id = ? AND embedding IS NULL`,
+		encodeVec(vec), model, id,
 	)
 	return err
 }
@@ -104,20 +104,24 @@ func (r *ConversationRepo) UpdateEmbedding(ctx context.Context, id string, vec [
 // RecallByListener retrieves past turns for this listener+presence, ranked by
 // cosine similarity when a query vector is provided, or by recency otherwise.
 func (r *ConversationRepo) RecallByListener(
-	ctx context.Context, listenerID, presenceID string, queryVec []float32, k int,
+	ctx context.Context, listenerID, presenceID string, queryVec []float32, embedModel string, k int,
 ) ([]Turn, error) {
 	if len(queryVec) == 0 {
 		return r.RecallByListenerFTS(ctx, listenerID, presenceID, "", k)
 	}
 
-	// Load all turns for this listener+presence that have embeddings.
-	rows, err := r.d.Query(ctx, `
+	// Load turns for this listener+presence that have embeddings from this model.
+	q := `
 		SELECT id, session_id, presence_id, COALESCE(listener_id,''), mode, role,
 		       content_text, COALESCE(turn_id,''), embedding, created_at
 		FROM conversations
-		WHERE listener_id = ? AND presence_id = ? AND embedding IS NOT NULL`,
-		listenerID, presenceID,
-	)
+		WHERE listener_id = ? AND presence_id = ? AND embedding IS NOT NULL`
+	args := []any{listenerID, presenceID}
+	if embedModel != "" {
+		q += ` AND embedding_model = ?`
+		args = append(args, embedModel)
+	}
+	rows, err := r.d.Query(ctx, q, args...)
 	if err != nil {
 		return nil, fmt.Errorf("recall by listener: %w", err)
 	}
@@ -140,6 +144,9 @@ func (r *ConversationRepo) RecallByListener(
 		}
 		t.CreatedAt = unixToTime(createdAt)
 		t.Embedding = decodeVec(embBytes)
+		if len(t.Embedding) != len(queryVec) {
+			continue
+		}
 		score := cosine(queryVec, t.Embedding)
 		candidates = append(candidates, candidate{t, score})
 	}
@@ -167,6 +174,13 @@ func (r *ConversationRepo) RecallByListenerFTS(
 		rows *sql.Rows
 		err  error
 	)
+	if strings.TrimSpace(query) != "" {
+		match, matchErr := r.d.ftsOrQuery(ctx, query)
+		if matchErr != nil {
+			return nil, matchErr
+		}
+		query = match
+	}
 	if query == "" {
 		rows, err = r.d.Query(ctx, `
 			SELECT id, session_id, presence_id, COALESCE(listener_id,''), mode, role,
@@ -366,12 +380,36 @@ func (r *MemoromePageRepo) Upsert(
 	return id, nil
 }
 
-func (r *MemoromePageRepo) UpdateEmbedding(ctx context.Context, id string, vec []float32) error {
+func (r *MemoromePageRepo) UpdateEmbedding(ctx context.Context, id, model string, vec []float32) error {
 	_, err := r.d.Exec(ctx,
-		`UPDATE memorome_pages SET embedding = ? WHERE id = ? AND embedding IS NULL`,
-		encodeVec(vec), id,
+		`UPDATE memorome_pages SET embedding = ?, embedding_model = ? WHERE id = ? AND embedding IS NULL`,
+		encodeVec(vec), model, id,
 	)
 	return err
+}
+
+// ClearStaleEmbeddings nulls vectors whose model id is not the one the
+// running embedder will write. The embed backfill republishes NULL blobs.
+func (d *DB) ClearStaleEmbeddings(ctx context.Context, model string) (int64, error) {
+	if model == "" {
+		return 0, fmt.Errorf("clear stale embeddings: empty model")
+	}
+	var n int64
+	for _, table := range []string{"memorome_pages", "conversations"} {
+		res, err := d.Exec(ctx,
+			`UPDATE `+table+` SET embedding = NULL, embedding_model = '' WHERE embedding IS NOT NULL AND embedding_model != ?`,
+			model,
+		)
+		if err != nil {
+			return n, fmt.Errorf("clear stale embeddings on %s: %w", table, err)
+		}
+		affected, err := res.RowsAffected()
+		if err != nil {
+			return n, fmt.Errorf("clear stale embeddings on %s: %w", table, err)
+		}
+		n += affected
+	}
+	return n, nil
 }
 
 func (r *MemoromePageRepo) DeleteByPath(ctx context.Context, presenceID, path string) error {
@@ -401,8 +439,10 @@ func (r *MemoromePageRepo) GetMtime(ctx context.Context, presenceID, path string
 // BM25 leg uses FTS5; ANN leg loads embeddings and scores in Go (brute-force
 // cosine). Both legs are safe for corpora in the hundreds-to-low-thousands
 // range typical of a single donor's memorome.
+// embedModel limits the cosine leg to vectors written by that model. An
+// empty embedModel does not filter on model.
 func (r *MemoromePageRepo) Search(
-	ctx context.Context, presenceID, query string, queryVec []float32, k int, filter PageFilter,
+	ctx context.Context, presenceID, query string, queryVec []float32, embedModel string, k int, filter PageFilter,
 ) ([]MemoromeHit, error) {
 	rrfScores := make(map[string]float64)
 	excerpts := make(map[string]string)
@@ -413,9 +453,14 @@ func (r *MemoromePageRepo) Search(
 	pathClauseW, filterArgs := PathFilterSQL(filter, "w.path")
 	pathClause, _ := PathFilterSQL(filter, "path")
 
+	match, err := r.d.ftsOrQuery(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+
 	// BM25 leg via FTS5 — subquery pattern avoids issues with mixed FTS/non-FTS WHEREs.
-	if query != "" {
-		bm25Args := append([]any{query, presenceID}, filterArgs...)
+	if match != "" {
+		bm25Args := append([]any{match, presenceID}, filterArgs...)
 		bm25Args = append(bm25Args, k*2)
 		rows, err := r.d.Query(ctx, `
 			SELECT w.id, w.path, w.title,
@@ -431,60 +476,77 @@ func (r *MemoromePageRepo) Search(
 			LIMIT ?`,
 			bm25Args...,
 		)
-		if err == nil {
-			defer rows.Close()
-			rank := int64(1)
-			for rows.Next() {
-				var id, p, t, exc string
-				if err := rows.Scan(&id, &p, &t, &exc); err == nil {
-					rrfScores[id] += 1.0 / float64(rank+rrfK)
-					paths[id] = p
-					titles[id] = t
-					excerpts[id] = exc
-					rank++
-				}
+		if err != nil {
+			return nil, fmt.Errorf("memorome search keywords: %w", err)
+		}
+		defer rows.Close()
+		rank := int64(1)
+		for rows.Next() {
+			var id, p, t, exc string
+			if err := rows.Scan(&id, &p, &t, &exc); err != nil {
+				return nil, fmt.Errorf("memorome search keywords: %w", err)
 			}
+			rrfScores[id] += 1.0 / float64(rank+rrfK)
+			paths[id] = p
+			titles[id] = t
+			excerpts[id] = exc
+			rank++
+		}
+		if err := rows.Err(); err != nil {
+			return nil, fmt.Errorf("memorome search keywords: %w", err)
 		}
 	}
 
-	// ANN leg: brute-force cosine over rows with embeddings
+	// ANN leg: brute-force cosine over rows with embeddings from this model.
 	if len(queryVec) > 0 {
-		annArgs := append([]any{presenceID}, filterArgs...)
-		rows, err := r.d.Query(ctx, `
+		annSQL := `
 			SELECT id, path, title, SUBSTR(content, 1, 300) AS excerpt, embedding
 			FROM memorome_pages
-			WHERE presence_id = ? AND embedding IS NOT NULL`+pathClause,
-			annArgs...,
-		)
-		if err == nil {
-			defer rows.Close()
-			type annCandidate struct {
-				id, path, title, excerpt string
-				score                    float64
+			WHERE presence_id = ? AND embedding IS NOT NULL`
+		annArgs := []any{presenceID}
+		if embedModel != "" {
+			annSQL += ` AND embedding_model = ?`
+			annArgs = append(annArgs, embedModel)
+		}
+		annSQL += pathClause
+		annArgs = append(annArgs, filterArgs...)
+		rows, err := r.d.Query(ctx, annSQL, annArgs...)
+		if err != nil {
+			return nil, fmt.Errorf("memorome search cosine: %w", err)
+		}
+		defer rows.Close()
+		type annCandidate struct {
+			id, path, title, excerpt string
+			score                    float64
+		}
+		var candidates []annCandidate
+		for rows.Next() {
+			var id, path, title, excerpt string
+			var embBytes []byte
+			if err := rows.Scan(&id, &path, &title, &excerpt, &embBytes); err != nil {
+				return nil, fmt.Errorf("memorome search cosine: %w", err)
 			}
-			var candidates []annCandidate
-			for rows.Next() {
-				var id, path, title, excerpt string
-				var embBytes []byte
-				if err := rows.Scan(&id, &path, &title, &excerpt, &embBytes); err == nil {
-					vec := decodeVec(embBytes)
-					score := cosine(queryVec, vec)
-					candidates = append(candidates, annCandidate{id, path, title, excerpt, score})
-				}
+			vec := decodeVec(embBytes)
+			if len(vec) != len(queryVec) {
+				continue
 			}
-			sort.Slice(candidates, func(i, j int) bool {
-				return candidates[i].score > candidates[j].score
-			})
-			if len(candidates) > k*2 {
-				candidates = candidates[:k*2]
-			}
-			for rank, c := range candidates {
-				rrfScores[c.id] += 1.0 / float64(int64(rank)+rrfK)
-				if _, ok := paths[c.id]; !ok {
-					paths[c.id] = c.path
-					titles[c.id] = c.title
-					excerpts[c.id] = c.excerpt
-				}
+			candidates = append(candidates, annCandidate{id, path, title, excerpt, cosine(queryVec, vec)})
+		}
+		if err := rows.Err(); err != nil {
+			return nil, fmt.Errorf("memorome search cosine: %w", err)
+		}
+		sort.Slice(candidates, func(i, j int) bool {
+			return candidates[i].score > candidates[j].score
+		})
+		if len(candidates) > k*2 {
+			candidates = candidates[:k*2]
+		}
+		for rank, c := range candidates {
+			rrfScores[c.id] += 1.0 / float64(int64(rank)+rrfK)
+			if _, ok := paths[c.id]; !ok {
+				paths[c.id] = c.path
+				titles[c.id] = c.title
+				excerpts[c.id] = c.excerpt
 			}
 		}
 	}

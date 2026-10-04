@@ -335,7 +335,7 @@ func TestMemoromePageRepo_UpsertAndSearch(t *testing.T) {
 	}
 
 	// FTS search.
-	hits, err := memoromeRepo.Search(ctx, presenceID, "Welcome", nil, 5, data.PageFilter{})
+	hits, err := memoromeRepo.Search(ctx, presenceID, "Welcome", nil, "", 5, data.PageFilter{})
 	if err != nil {
 		t.Fatalf("Search: %v", err)
 	}
@@ -388,7 +388,7 @@ func TestMemoromePageRepo_SearchSubjectIsolation(t *testing.T) {
 		t.Fatalf("upsert kodama: %v", err)
 	}
 
-	donorHits, err := repo.Search(ctx, presenceID, "lake", nil, 10, data.DonorCompiledFilter())
+	donorHits, err := repo.Search(ctx, presenceID, "lake", nil, "", 10, data.DonorCompiledFilter())
 	if err != nil {
 		t.Fatalf("donor search: %v", err)
 	}
@@ -396,7 +396,7 @@ func TestMemoromePageRepo_SearchSubjectIsolation(t *testing.T) {
 		t.Fatalf("donor search should exclude kodama pages, got %+v", donorHits)
 	}
 
-	kodamaHits, err := repo.Search(ctx, presenceID, "lake", nil, 10, data.KodamaCompiledFilter())
+	kodamaHits, err := repo.Search(ctx, presenceID, "lake", nil, "", 10, data.KodamaCompiledFilter())
 	if err != nil {
 		t.Fatalf("kodama search: %v", err)
 	}
@@ -404,7 +404,7 @@ func TestMemoromePageRepo_SearchSubjectIsolation(t *testing.T) {
 		t.Fatalf("kodama search should only hit kodama pages, got %+v", kodamaHits)
 	}
 
-	defaultHits, err := repo.Search(ctx, presenceID, "lake", nil, 10, data.PageFilter{})
+	defaultHits, err := repo.Search(ctx, presenceID, "lake", nil, "", 10, data.PageFilter{})
 	if err != nil {
 		t.Fatalf("zero filter search: %v", err)
 	}
@@ -449,12 +449,12 @@ func TestEmbeddingRoundTrip(t *testing.T) {
 
 	// Store a small embedding.
 	vec := []float32{0.1, 0.2, 0.3}
-	if err := memoromeRepo.UpdateEmbedding(ctx, id, vec); err != nil {
+	if err := memoromeRepo.UpdateEmbedding(ctx, id, "", vec); err != nil {
 		t.Fatalf("UpdateEmbedding: %v", err)
 	}
 
 	// ANN search (brute-force cosine) should return the page.
-	hits, err := memoromeRepo.Search(ctx, presenceID, "", vec, 5, data.PageFilter{})
+	hits, err := memoromeRepo.Search(ctx, presenceID, "", vec, "", 5, data.PageFilter{})
 	if err != nil {
 		t.Fatalf("Search with vec: %v", err)
 	}
@@ -508,4 +508,178 @@ func TestPresenceRepo_EvalKindIsolation(t *testing.T) {
 	if _, err := repo.GetBySlug(ctx, "eval-trial-1"); err == nil {
 		t.Fatal("expected purged slug to be gone")
 	}
+}
+
+func TestMemoromePageRepo_SearchOrAcrossPages(t *testing.T) {
+	t.Parallel()
+	db := openTestDB(t)
+	ctx := context.Background()
+	presenceID := mustPresence(t, db, "Elias", "elias")
+	repo := data.NewMemoromePageRepo(db)
+	now := time.Now()
+	mustUpsert(t, repo, ctx, presenceID, "compiled/entities/finnish-state-railways.md", "Finnish State Railways",
+		"Elias's employer for thirty-four years at the Finnish State Railways.", now)
+	mustUpsert(t, repo, ctx, presenceID, "compiled/events/railway-career.md", "Railway Career",
+		"Elias worked on the railway. The career ran from 1967.", now)
+
+	hits, err := repo.Search(ctx, presenceID,
+		"Elias Karvonen employer Finnish State Railways railway career",
+		nil, "", 5, data.PageFilter{})
+	if err != nil {
+		t.Fatalf("Search: %v", err)
+	}
+	got := hitPaths(hits)
+	for _, path := range []string{
+		"compiled/entities/finnish-state-railways.md",
+		"compiled/events/railway-career.md",
+	} {
+		if !got[path] {
+			t.Fatalf("missing %s in %#v", path, got)
+		}
+	}
+}
+
+func TestMemoromePageRepo_SearchTokenizer(t *testing.T) {
+	t.Parallel()
+	db := openTestDB(t)
+	ctx := context.Background()
+	presenceID := mustPresence(t, db, "Elias", "elias")
+	repo := data.NewMemoromePageRepo(db)
+	mustUpsert(t, repo, ctx, presenceID, "compiled/entities/lake.md", "Lake",
+		"Elias watched the railways at Pyhäjärvi.", time.Now())
+
+	for _, query := range []string{"RAILWAYS", "railway", "Pyhajarvi", "Pyhäjärvi", "Elias's", `"Elias"`, "title:Elias"} {
+		hits, err := repo.Search(ctx, presenceID, query, nil, "", 5, data.PageFilter{})
+		if err != nil {
+			t.Fatalf("Search %q: %v", query, err)
+		}
+		if !hitPaths(hits)["compiled/entities/lake.md"] {
+			t.Fatalf("Search %q missed the page: %#v", query, hits)
+		}
+	}
+
+	hits, err := repo.Search(ctx, presenceID, "...", nil, "", 5, data.PageFilter{})
+	if err != nil {
+		t.Fatalf("punctuation Search: %v", err)
+	}
+	if len(hits) != 0 {
+		t.Fatalf("punctuation query returned %#v", hits)
+	}
+}
+
+func TestConversationRepo_FTSStem(t *testing.T) {
+	t.Parallel()
+	db := openTestDB(t)
+	ctx := context.Background()
+	presenceID := mustPresence(t, db, "Elias", "elias")
+	repo := data.NewConversationRepo(db)
+	if _, err := repo.Save(ctx, data.Turn{
+		SessionID:   "s",
+		PresenceID:  presenceID,
+		ListenerID:  "listener-1",
+		Mode:        "interaction",
+		Role:        "listener",
+		TurnID:      "t1",
+		ContentText: "he talked about the railways",
+	}); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	hits, err := repo.RecallByListenerFTS(ctx, "listener-1", presenceID, "railway", 5)
+	if err != nil {
+		t.Fatalf("RecallByListenerFTS: %v", err)
+	}
+	if len(hits) != 1 {
+		t.Fatalf("got %d hits, want 1", len(hits))
+	}
+}
+
+func TestMemoromePageRepo_SearchSkipsUnusableVectors(t *testing.T) {
+	t.Parallel()
+	db := openTestDB(t)
+	ctx := context.Background()
+	presenceID := mustPresence(t, db, "Elias", "elias")
+	pages := data.NewMemoromePageRepo(db)
+	now := time.Now()
+	idA := mustUpsert(t, pages, ctx, presenceID, "compiled/a.md", "A", "alpha page", now)
+	idB := mustUpsert(t, pages, ctx, presenceID, "compiled/b.md", "B", "beta page", now)
+	vecA := []float32{1, 0, 0}
+	vecB := []float32{0, 1, 0}
+	if err := pages.UpdateEmbedding(ctx, idA, "nomic-embed-text", vecA); err != nil {
+		t.Fatalf("embed A: %v", err)
+	}
+	if err := pages.UpdateEmbedding(ctx, idB, "text-embedding-3-small", vecB); err != nil {
+		t.Fatalf("embed B: %v", err)
+	}
+
+	hits, err := pages.Search(ctx, presenceID, "", vecA, "nomic-embed-text", 5, data.PageFilter{})
+	if err != nil {
+		t.Fatalf("Search nomic: %v", err)
+	}
+	if paths := hitPaths(hits); len(paths) != 1 || !paths["compiled/a.md"] {
+		t.Fatalf("nomic search = %#v", paths)
+	}
+
+	hits, err = pages.Search(ctx, presenceID, "", vecB, "text-embedding-3-small", 5, data.PageFilter{})
+	if err != nil {
+		t.Fatalf("Search openai: %v", err)
+	}
+	if paths := hitPaths(hits); len(paths) != 1 || !paths["compiled/b.md"] {
+		t.Fatalf("openai search = %#v", paths)
+	}
+
+	hits, err = pages.Search(ctx, presenceID, "", []float32{1, 0}, "nomic-embed-text", 5, data.PageFilter{})
+	if err != nil {
+		t.Fatalf("Search short vec: %v", err)
+	}
+	if len(hits) != 0 {
+		t.Fatalf("wrong dimension returned %#v", hits)
+	}
+
+	n, err := db.ClearStaleEmbeddings(ctx, "nomic-embed-text")
+	if err != nil {
+		t.Fatalf("ClearStaleEmbeddings: %v", err)
+	}
+	if n != 1 {
+		t.Fatalf("cleared %d rows, want 1", n)
+	}
+	hits, err = pages.Search(ctx, presenceID, "", vecB, "text-embedding-3-small", 5, data.PageFilter{})
+	if err != nil {
+		t.Fatalf("Search after clear: %v", err)
+	}
+	if len(hits) != 0 {
+		t.Fatalf("stale model still returned %#v", hits)
+	}
+	hits, err = pages.Search(ctx, presenceID, "", vecA, "nomic-embed-text", 5, data.PageFilter{})
+	if err != nil {
+		t.Fatalf("Search kept model: %v", err)
+	}
+	if paths := hitPaths(hits); len(paths) != 1 || !paths["compiled/a.md"] {
+		t.Fatalf("kept model search = %#v", paths)
+	}
+}
+
+func mustPresence(t *testing.T, db *data.DB, name, slug string) string {
+	t.Helper()
+	id, err := data.NewPresenceRepo(db).Create(context.Background(), name, slug)
+	if err != nil {
+		t.Fatalf("Create presence: %v", err)
+	}
+	return id
+}
+
+func mustUpsert(t *testing.T, repo *data.MemoromePageRepo, ctx context.Context, presenceID, path, title, content string, mtime time.Time) string {
+	t.Helper()
+	id, err := repo.Upsert(ctx, presenceID, path, title, content, mtime)
+	if err != nil {
+		t.Fatalf("Upsert %s: %v", path, err)
+	}
+	return id
+}
+
+func hitPaths(hits []data.MemoromeHit) map[string]bool {
+	out := make(map[string]bool, len(hits))
+	for _, h := range hits {
+		out[h.Path] = true
+	}
+	return out
 }

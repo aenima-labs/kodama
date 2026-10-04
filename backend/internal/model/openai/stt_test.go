@@ -69,6 +69,7 @@ func TestOpenAITTS_HappyPath(t *testing.T) {
 
 func TestOpenAIEmbedder_HappyPath(t *testing.T) {
 	t.Parallel()
+	var inputs []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/embeddings" {
 			t.Errorf("path = %q, want /v1/embeddings", r.URL.Path)
@@ -76,6 +77,13 @@ func TestOpenAIEmbedder_HappyPath(t *testing.T) {
 		if r.Header.Get("Authorization") != "Bearer embed-key" {
 			t.Errorf("missing or wrong auth header: %q", r.Header.Get("Authorization"))
 		}
+		var body struct {
+			Input string `json:"input"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("decode body: %v", err)
+		}
+		inputs = append(inputs, body.Input)
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]any{
 			"data": []map[string]any{
@@ -86,20 +94,31 @@ func TestOpenAIEmbedder_HappyPath(t *testing.T) {
 	defer srv.Close()
 
 	c := openaimodel.NewEmbedder(srv.URL, "embed-key", "text-embedding-3-small")
-	got, err := c.EmbedText(context.Background(), "hello")
-	if err != nil {
-		t.Fatalf("EmbedText: %v", err)
+	if c.Model() != "text-embedding-3-small" {
+		t.Fatalf("model = %q", c.Model())
 	}
-	if len(got) != 3 || got[0] != 0.1 {
-		t.Errorf("embedding = %v, want [0.1 0.2 0.3]", got)
+	for _, call := range []func(context.Context, string) ([]float32, error){c.EmbedDocument, c.EmbedQuery} {
+		got, err := call(context.Background(), "hello")
+		if err != nil {
+			t.Fatalf("embed: %v", err)
+		}
+		if len(got) != 3 || got[0] != 0.1 {
+			t.Errorf("embedding = %v, want [0.1 0.2 0.3]", got)
+		}
+	}
+	if len(inputs) != 2 || inputs[0] != "hello" || inputs[1] != "hello" {
+		t.Fatalf("inputs = %#v, want raw text with no task prefix", inputs)
 	}
 }
 
 func TestOpenAIEmbedder_EmptyText(t *testing.T) {
 	t.Parallel()
 	c := openaimodel.NewEmbedder("http://example.invalid", "key", "")
-	if _, err := c.EmbedText(context.Background(), ""); err == nil {
-		t.Fatal("expected error on empty text")
+	if _, err := c.EmbedDocument(context.Background(), ""); err == nil {
+		t.Fatal("expected error on empty document text")
+	}
+	if _, err := c.EmbedQuery(context.Background(), ""); err == nil {
+		t.Fatal("expected error on empty query text")
 	}
 }
 
@@ -111,7 +130,7 @@ func TestOpenAIEmbedder_ServerError(t *testing.T) {
 	defer srv.Close()
 
 	c := openaimodel.NewEmbedder(srv.URL, "key", "")
-	if _, err := c.EmbedText(context.Background(), "hello"); err == nil {
+	if _, err := c.EmbedDocument(context.Background(), "hello"); err == nil {
 		t.Fatal("expected error on 429 response")
 	}
 }
