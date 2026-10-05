@@ -271,6 +271,8 @@ func registerEvalRoutes(
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = w.Write([]byte(body))
 	})
+
+	registerEvalMCP(mux, cfg, memoromeRepo, presenceRepo, nil)
 }
 
 func confineMemoromePath(dstDir, rel string) (string, error) {
