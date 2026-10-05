@@ -394,6 +394,7 @@ func (s *Server) registerEvalRoutes(mux *http.ServeMux) {
 			return
 		}
 		run, _ = s.cat.GetEvalRun(r.Context(), run.ID)
+		s.audit(r.Context(), presenceID, operatorFrom(r).Email, "eval_started", map[string]string{"run_id": run.ID, "pack_id": req.PackID})
 		slog.Info("eval run started", "run", run.ID, "pack", req.PackID, "presence", p.Slug, "execution", execution)
 		writeJSON(w, http.StatusAccepted, run)
 	}))
@@ -527,7 +528,11 @@ func (s *Server) registerEvalRoutes(mux *http.ServeMux) {
 
 	mux.HandleFunc("POST /v1/eval-runs/{id}/started", s.requireJobToken(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			Execution string `json:"execution"`
+			Execution      string `json:"execution"`
+			RunnerVersion  string `json:"runner_version"`
+			PackDigest     string `json:"pack_digest"`
+			JudgeModel     string `json:"judge_model"`
+			SimulatorModel string `json:"simulator_model"`
 		}
 		_ = decodeJSON(r, &req)
 		run, err := s.cat.GetEvalRun(r.Context(), r.PathValue("id"))
@@ -543,6 +548,10 @@ func (s *Server) registerEvalRoutes(mux *http.ServeMux) {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
+		_ = s.cat.SetEvalRunProvenance(r.Context(), run.ID, catalog.EvalProvenance{
+			RunnerVersion: req.RunnerVersion, PackDigest: req.PackDigest,
+			JudgeModel: req.JudgeModel, SimulatorModel: req.SimulatorModel,
+		})
 		w.WriteHeader(http.StatusNoContent)
 	}))
 
@@ -591,6 +600,7 @@ func (s *Server) registerEvalRoutes(mux *http.ServeMux) {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
+		s.storeEvalUsage(r.Context(), r.PathValue("id"), req.Cases)
 		slog.Info("eval run finished", "run", r.PathValue("id"), "cases", len(req.Cases))
 		w.WriteHeader(http.StatusNoContent)
 	}))
@@ -721,6 +731,46 @@ func difference(a, b []string) []string {
 		}
 	}
 	return out
+}
+
+func (s *Server) storeEvalUsage(ctx context.Context, runID string, cases []catalog.EvalRunCase) {
+	ids := make([]string, 0, len(cases))
+	for _, c := range cases {
+		if c.SessionID != "" {
+			ids = append(ids, c.SessionID)
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	base := strings.TrimRight(s.cfg.Platform.APIBaseURL, "/")
+	token := s.cfg.Auth.AdminToken
+	if base == "" || token == "" {
+		return
+	}
+	q := url.Values{}
+	for _, id := range ids {
+		q.Add("session_id", id)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/v1/admin/sessions/usage?"+q.Encode(), nil)
+	if err != nil {
+		return
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		slog.Warn("eval usage", "run", runID, "err", err)
+		return
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		slog.Warn("eval usage", "run", runID, "status", resp.StatusCode)
+		return
+	}
+	if err := s.cat.SetEvalRunUsage(ctx, runID, body); err != nil {
+		slog.Warn("eval usage store", "run", runID, "err", err)
+	}
 }
 
 func containsString(list []string, v string) bool {

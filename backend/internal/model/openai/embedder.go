@@ -8,6 +8,8 @@ import (
 	"io"
 	"net/http"
 	"time"
+
+	"github.com/aenimalabs/kodama/internal/usage"
 )
 
 // Embedder calls the OpenAI /v1/embeddings endpoint.
@@ -48,6 +50,9 @@ type embedResponse struct {
 	Data []struct {
 		Embedding []float32 `json:"embedding"`
 	} `json:"data"`
+	Usage struct {
+		PromptTokens int `json:"prompt_tokens"`
+	} `json:"usage"`
 }
 
 // Model is the embedding model id stored beside each vector.
@@ -104,5 +109,8 @@ func (e *Embedder) embed(ctx context.Context, text string) ([]float32, error) {
 	if len(result.Data) == 0 || len(result.Data[0].Embedding) == 0 {
 		return nil, fmt.Errorf("openai embed: empty embedding returned by model")
 	}
+	usage.Record(usage.WithComponent(ctx, "embedding"), usage.Event{
+		Provider: "openai", Model: e.model, InputTokens: int64(result.Usage.PromptTokens),
+	})
 	return result.Data[0].Embedding, nil
 }

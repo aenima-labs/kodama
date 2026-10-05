@@ -2,13 +2,14 @@
 
 > **Status:** Active
 > **Owner:** Anton Chernov
-> **Last updated:** 2026-09-25
-> **Version:** 2.8
+> **Last updated:** 2026-10-05
+> **Version:** 2.9
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 2.9     | 2026-10-05 | Anton  | Shared donor/listener session in `kodama_core`. Hosted listener web signs in with the same QR handoff as donor, minting a listener-role device token. Listener icon tree is gold leaf. |
 | 2.8     | 2026-09-25 | Anton  | W-017: versioned presence settings documents (models + prompt citations, one active deploy). |
 | 2.7     | 2026-09-23 | Anton  | W-016: presence-scoped prompt registry (Postgres versions, presence pins, on-disk markdown). |
 | 2.6     | 2026-09-23 | Anton  | W-015: admin `/traces` session list and 2-pane inspector. |

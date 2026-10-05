@@ -66,7 +66,7 @@ The Flutter family app a donor uses to create their presence, run onboarding ove
 
 ### listener app
 
-The Flutter family app a listener uses to hold a voice conversation with a presence. Ships as iOS and macOS; no web target yet.
+The Flutter family app a listener uses to hold a voice conversation with a presence. Ships as iOS, macOS, and web (`listener.kodama.house`). A hosted browser signs in by showing a QR that the listener phone app approves.
 
 - **Not:** a second donor-style profile; not the platform desk.
 - **Identifiers:** `apps/listener`, `inv listener.run`, role `listener`.

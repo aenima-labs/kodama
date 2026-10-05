@@ -1,17 +1,25 @@
 "use client";
 
-import { use } from "react";
-
-import { CompareView } from "@/components/custom/compare-view";
+import { use, useEffect } from "react";
+import { useRouter } from "next/navigation";
 
 export default function Page({
   searchParams,
 }: {
-  searchParams: Promise<{ a?: string; b?: string }>;
+  searchParams: Promise<{ presence?: string; a?: string; b?: string }>;
 }) {
   const query = use(searchParams);
-  if (!query.a || !query.b) {
-    throw new Error("compare requires query a and b run ids");
-  }
-  return <CompareView a={query.a} b={query.b} />;
+  const router = useRouter();
+
+  useEffect(() => {
+    if (query.presence && query.a && query.b) {
+      router.replace(
+        `/presences/${query.presence}/evals/compare?a=${encodeURIComponent(query.a)}&b=${encodeURIComponent(query.b)}`,
+      );
+      return;
+    }
+    router.replace(query.presence ? `/presences/${query.presence}/evals` : "/");
+  }, [query.a, query.b, query.presence, router]);
+
+  return <p className="text-muted-foreground text-sm">Opening comparison…</p>;
 }

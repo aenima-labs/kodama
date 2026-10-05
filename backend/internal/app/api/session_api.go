@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/aenimalabs/kodama/internal/app/settingsutil"
+	"github.com/aenimalabs/kodama/internal/buildinfo"
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/internal/data/catalog"
@@ -170,14 +171,16 @@ func registerSessionRoutesJoinTimeout(
 		)
 
 		if err := sessions.Create(r.Context(), data.SessionCreate{
-			ID:            sessionID,
-			PresenceID:    presenceID,
-			LivekitRoom:   roomName,
-			ListenerID:    listenerID,
-			Role:          role,
-			TextMode:      req.TextMode,
-			ModelSettings: string(settingsJSON),
-			SettingsID:    active.ID,
+			ID:             sessionID,
+			PresenceID:     presenceID,
+			LivekitRoom:    roomName,
+			ListenerID:     listenerID,
+			Role:           role,
+			TextMode:       req.TextMode,
+			ModelSettings:  string(settingsJSON),
+			SettingsID:     active.ID,
+			BackendVersion: buildinfo.String(),
+			ClientVersion:  clientVersion(r),
 		}); err != nil {
 			slog.Error("create session", "err", err)
 			http.Error(w, "internal error", http.StatusInternalServerError)
@@ -596,29 +599,57 @@ type sessionListDocument struct {
 }
 
 type sessionSummaryView struct {
-	SessionID    string  `json:"session_id"`
-	PresenceID   string  `json:"presence_id"`
-	PresenceSlug string  `json:"presence_slug"`
-	Kind         string  `json:"kind"`
-	Role         string  `json:"role"`
-	TextMode     bool    `json:"text_mode"`
-	CreatedAt    string  `json:"created_at"`
-	EndedAt      *string `json:"ended_at"`
-	Status       string  `json:"status"`
-	TurnCount    int     `json:"turn_count"`
+	SessionID      string  `json:"session_id"`
+	PresenceID     string  `json:"presence_id"`
+	PresenceSlug   string  `json:"presence_slug"`
+	Kind           string  `json:"kind"`
+	Role           string  `json:"role"`
+	TextMode       bool    `json:"text_mode"`
+	CreatedAt      string  `json:"created_at"`
+	ReadyAt        *string `json:"ready_at,omitempty"`
+	EndedAt        *string `json:"ended_at"`
+	HeartbeatAt    *string `json:"heartbeat_at,omitempty"`
+	Status         string  `json:"status"`
+	TurnCount      int     `json:"turn_count"`
+	ActiveSeconds  int     `json:"active_seconds"`
+	SpeechSeconds  float64 `json:"speech_seconds"`
+	UserTurns      int     `json:"user_turns"`
+	InputTokens    int64   `json:"input_tokens"`
+	OutputTokens   int64   `json:"output_tokens"`
+	CachedTokens   int64   `json:"cached_tokens"`
+	SettingsID     string  `json:"settings_id"`
+	BackendVersion string  `json:"backend_version"`
+	ClientVersion  string  `json:"client_version"`
 }
 
 func sessionSummaryViewFrom(s data.SessionSummary) sessionSummaryView {
 	v := sessionSummaryView{
-		SessionID:    s.ID,
-		PresenceID:   s.PresenceID,
-		PresenceSlug: s.PresenceSlug,
-		Kind:         s.Kind,
-		Role:         s.Role,
-		TextMode:     s.TextMode,
-		CreatedAt:    s.CreatedAt.UTC().Format(time.RFC3339),
-		Status:       s.Status,
-		TurnCount:    s.TurnCount,
+		SessionID:      s.ID,
+		PresenceID:     s.PresenceID,
+		PresenceSlug:   s.PresenceSlug,
+		Kind:           s.Kind,
+		Role:           s.Role,
+		TextMode:       s.TextMode,
+		CreatedAt:      s.CreatedAt.UTC().Format(time.RFC3339),
+		Status:         s.Status,
+		TurnCount:      s.TurnCount,
+		ActiveSeconds:  s.ActiveSeconds,
+		SpeechSeconds:  s.SpeechSeconds,
+		UserTurns:      s.UserTurns,
+		InputTokens:    s.InputTokens,
+		OutputTokens:   s.OutputTokens,
+		CachedTokens:   s.CachedTokens,
+		SettingsID:     s.SettingsID,
+		BackendVersion: s.BackendVersion,
+		ClientVersion:  s.ClientVersion,
+	}
+	if s.ReadyAt != nil {
+		ready := s.ReadyAt.UTC().Format(time.RFC3339)
+		v.ReadyAt = &ready
+	}
+	if s.HeartbeatAt != nil {
+		beat := s.HeartbeatAt.UTC().Format(time.RFC3339)
+		v.HeartbeatAt = &beat
 	}
 	if s.EndedAt != nil {
 		ended := s.EndedAt.UTC().Format(time.RFC3339)

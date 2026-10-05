@@ -6,9 +6,9 @@ import (
 	"strings"
 )
 
-// withCORS allows browser origins used by the donor Flutter web app:
-// localhost (any port) for `flutter run -d chrome`, and the hosted
-// donor.kodama.house / dev.donor.kodama.house origins. Preflight OPTIONS
+// withCORS allows browser origins used by the family Flutter web apps:
+// localhost (any port) for `flutter run -d chrome`, and the hosted donor
+// and listener origins. Preflight OPTIONS
 // is answered here because the method-specific ServeMux patterns (GET /v1/…)
 // would otherwise 404 the preflight.
 func withCORS(next http.Handler) http.Handler {
@@ -17,7 +17,7 @@ func withCORS(next http.Handler) http.Handler {
 		if allowCORSOrigin(origin) {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
-			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 			w.Header().Set("Access-Control-Max-Age", "600")
 			w.Header().Add("Vary", "Origin")
 		}
@@ -41,7 +41,8 @@ func allowCORSOrigin(origin string) bool {
 	switch host {
 	case "localhost", "127.0.0.1", "::1":
 		return u.Scheme == "http" || u.Scheme == "https"
-	case "donor.kodama.house", "dev.donor.kodama.house":
+	case "donor.kodama.house", "dev.donor.kodama.house",
+		"listener.kodama.house", "dev.listener.kodama.house":
 		return u.Scheme == "https"
 	default:
 		return false

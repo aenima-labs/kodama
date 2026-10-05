@@ -24,22 +24,27 @@ const (
 
 // EvalRun is one gears pack execution against a presence.
 type EvalRun struct {
-	ID           string     `json:"id"`
-	PresenceID   string     `json:"presence_id"`
-	SettingsID   string     `json:"settings_id,omitempty"`
-	PackID       string     `json:"pack_id"`
-	PackVersion  string     `json:"pack_version"`
-	CaseIDs      []string   `json:"case_ids"`
-	Notes        string     `json:"notes"`
-	Status       string     `json:"status"`
-	RequestedBy  string     `json:"requested_by"`
-	JobExecution string     `json:"job_execution"`
-	NPass        int        `json:"n_pass"`
-	NCases       int        `json:"n_cases"`
-	Error        string     `json:"error"`
-	CreatedAt    time.Time  `json:"created_at"`
-	StartedAt    *time.Time `json:"started_at,omitempty"`
-	FinishedAt   *time.Time `json:"finished_at,omitempty"`
+	ID             string          `json:"id"`
+	PresenceID     string          `json:"presence_id"`
+	SettingsID     string          `json:"settings_id,omitempty"`
+	PackID         string          `json:"pack_id"`
+	PackVersion    string          `json:"pack_version"`
+	CaseIDs        []string        `json:"case_ids"`
+	Notes          string          `json:"notes"`
+	Status         string          `json:"status"`
+	RequestedBy    string          `json:"requested_by"`
+	JobExecution   string          `json:"job_execution"`
+	NPass          int             `json:"n_pass"`
+	NCases         int             `json:"n_cases"`
+	Error          string          `json:"error"`
+	CreatedAt      time.Time       `json:"created_at"`
+	StartedAt      *time.Time      `json:"started_at,omitempty"`
+	FinishedAt     *time.Time      `json:"finished_at,omitempty"`
+	Usage          json.RawMessage `json:"usage,omitempty"`
+	RunnerVersion  string          `json:"runner_version"`
+	PackDigest     string          `json:"pack_digest"`
+	JudgeModel     string          `json:"judge_model"`
+	SimulatorModel string          `json:"simulator_model"`
 }
 
 // EvalRunCase is one graded case inside a run. Transcript and Grades are the
@@ -67,14 +72,16 @@ type EvalCaseLink struct {
 }
 
 const runCols = `id, presence_id, COALESCE(settings_id::text,''), pack_id, pack_version, case_ids, notes, status, requested_by,
-	job_execution, n_pass, n_cases, error, created_at, started_at, finished_at`
+	job_execution, n_pass, n_cases, error, created_at, started_at, finished_at,
+	COALESCE(usage, '{}'), COALESCE(runner_version,''), COALESCE(pack_digest,''), COALESCE(judge_model,''), COALESCE(simulator_model,'')`
 
 func scanRun(row interface{ Scan(...any) error }) (EvalRun, error) {
 	var r EvalRun
-	var caseIDs []byte
+	var caseIDs, usage []byte
 	var started, finished sql.NullTime
 	err := row.Scan(&r.ID, &r.PresenceID, &r.SettingsID, &r.PackID, &r.PackVersion, &caseIDs, &r.Notes, &r.Status,
-		&r.RequestedBy, &r.JobExecution, &r.NPass, &r.NCases, &r.Error, &r.CreatedAt, &started, &finished)
+		&r.RequestedBy, &r.JobExecution, &r.NPass, &r.NCases, &r.Error, &r.CreatedAt, &started, &finished,
+		&usage, &r.RunnerVersion, &r.PackDigest, &r.JudgeModel, &r.SimulatorModel)
 	if errors.Is(err, sql.ErrNoRows) {
 		return EvalRun{}, ErrNotFound
 	}
@@ -91,6 +98,9 @@ func scanRun(row interface{ Scan(...any) error }) (EvalRun, error) {
 	}
 	r.StartedAt = nullTime(started)
 	r.FinishedAt = nullTime(finished)
+	if len(usage) > 0 && string(usage) != "{}" {
+		r.Usage = usage
+	}
 	return r, nil
 }
 
@@ -165,6 +175,41 @@ func (s *Store) MarkEvalRunStarted(ctx context.Context, id, jobExecution string)
 			return nil
 		}
 		return ErrNotFound
+	}
+	return nil
+}
+
+// EvalProvenance is the gears identity posted with the started callback.
+type EvalProvenance struct {
+	RunnerVersion  string
+	PackDigest     string
+	JudgeModel     string
+	SimulatorModel string
+}
+
+// SetEvalRunProvenance stores runner and pack identity. Empty fields are left unchanged.
+func (s *Store) SetEvalRunProvenance(ctx context.Context, id string, p EvalProvenance) error {
+	_, err := s.db.ExecContext(ctx, `
+		UPDATE eval_runs SET
+			runner_version = CASE WHEN $2 = '' THEN runner_version ELSE $2 END,
+			pack_digest = CASE WHEN $3 = '' THEN pack_digest ELSE $3 END,
+			judge_model = CASE WHEN $4 = '' THEN judge_model ELSE $4 END,
+			simulator_model = CASE WHEN $5 = '' THEN simulator_model ELSE $5 END
+		WHERE id = $1`, id, p.RunnerVersion, p.PackDigest, p.JudgeModel, p.SimulatorModel)
+	if err != nil {
+		return fmt.Errorf("catalog: set eval provenance: %w", err)
+	}
+	return nil
+}
+
+// SetEvalRunUsage stores the summed session usage for a finished run.
+func (s *Store) SetEvalRunUsage(ctx context.Context, id string, usage []byte) error {
+	if len(usage) == 0 {
+		usage = []byte("{}")
+	}
+	_, err := s.db.ExecContext(ctx, `UPDATE eval_runs SET usage = $2::jsonb WHERE id = $1`, id, string(usage))
+	if err != nil {
+		return fmt.Errorf("catalog: set eval usage: %w", err)
 	}
 	return nil
 }

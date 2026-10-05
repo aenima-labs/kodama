@@ -67,7 +67,7 @@ export function TraceView({
                 <Badge variant={link.passed ? "secondary" : "destructive"}>
                   {link.passed ? "pass" : "fail"}
                 </Badge>
-                <Link href={`/evaluations/${link.run_id}`} className="underline">
+                <Link href={`/presences/${link.presence_id}/evals/runs/${link.run_id}`} className="underline">
                   {link.case_id}
                 </Link>
               </li>

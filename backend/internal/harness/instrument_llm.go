@@ -3,6 +3,7 @@ package harness
 import (
 	"context"
 	"iter"
+	"time"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -10,6 +11,7 @@ import (
 	"google.golang.org/genai"
 
 	promptctx "github.com/aenimalabs/kodama/internal/harness/context"
+	"github.com/aenimalabs/kodama/internal/usage"
 )
 
 // InstrumentLLM wraps an ADK LLM so each GenerateContent records llm.request
@@ -55,11 +57,38 @@ func (w *instrumentedLLM) GenerateContent(ctx context.Context, req *adkmodel.LLM
 			rec.NoteLLMSpan(ctx)
 			rec.RecordLLMRequest(llmRequestPayload(ctx, req, w.provider, w.temperature, w.inner.Name()))
 		}
+		model := w.inner.Name()
+		if req != nil && req.Model != "" {
+			model = req.Model
+		}
+		start := time.Now()
+		var ttft float64
+		var in, out, cached int32
 		for resp, err := range w.inner.GenerateContent(ctx, req, stream) {
+			if resp != nil && ttft == 0 {
+				ttft = time.Since(start).Seconds()
+			}
+			if resp != nil && resp.UsageMetadata != nil {
+				u := resp.UsageMetadata
+				if u.PromptTokenCount > in {
+					in = u.PromptTokenCount
+				}
+				if u.CandidatesTokenCount > out {
+					out = u.CandidatesTokenCount
+				}
+				if u.CachedContentTokenCount > cached {
+					cached = u.CachedContentTokenCount
+				}
+			}
 			if !yield(resp, err) {
-				return
+				break
 			}
 		}
+		usage.Record(ctx, usage.Event{
+			Provider: w.provider, Model: model,
+			InputTokens: int64(in), OutputTokens: int64(out), CachedTokens: int64(cached),
+			TTFTSeconds: ttft,
+		})
 	}
 }
 

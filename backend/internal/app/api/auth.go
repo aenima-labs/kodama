@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"net/http"
+	"strings"
 
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
@@ -50,15 +51,29 @@ func stringsEqualFoldPrefix(s, prefix string) bool {
 // hasValidDonorToken reports whether r carries a donor-role bearer: the
 // deployment donor_token, or a hashed device token with role=donor.
 func hasValidDonorToken(r *http.Request, cfg *config.Config) bool {
+	role, ok := approverRole(r, cfg)
+	return ok && role == "donor"
+}
+
+// approverRole is the role of a non-empty bearer: a static donor or listener
+// token, or a device token minted for one of those roles. An empty configured
+// token never matches.
+func approverRole(r *http.Request, cfg *config.Config) (string, bool) {
 	token := bearerToken(r)
 	if token == "" {
-		return false
+		return "", false
 	}
-	if token == cfg.Auth.DonorToken {
-		return true
+	switch {
+	case cfg.Auth.DonorToken != "" && token == cfg.Auth.DonorToken:
+		return "donor", true
+	case cfg.Auth.ListenerToken != "" && token == cfg.Auth.ListenerToken:
+		return "listener", true
 	}
 	role, ok := lookupDeviceRole(r.Context(), token)
-	return ok && role == "donor"
+	if ok && (role == "donor" || role == "listener") {
+		return role, true
+	}
+	return "", false
 }
 
 func lookupDeviceRole(ctx context.Context, token string) (string, bool) {
@@ -72,10 +87,53 @@ func lookupDeviceRole(ctx context.Context, token string) (string, bool) {
 	}
 	if requestAuth.cat != nil {
 		if t, err := requestAuth.cat.LookupDeviceToken(ctx, token); err == nil {
+			touchClient(ctx, token)
 			return t.Role, true
 		}
 	}
 	return "", false
+}
+
+type clientCtxKey struct{}
+
+func withClientHeader(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		version, platform := clientParts(r.Header.Get("X-Kodama-Client"))
+		ctx := context.WithValue(r.Context(), clientCtxKey{}, [2]string{version, platform})
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+func clientParts(raw string) (version, platform string) {
+	fields := strings.Fields(raw)
+	if len(fields) > 0 {
+		version = fields[0]
+	}
+	if len(fields) > 1 {
+		platform = fields[1]
+	}
+	return version, platform
+}
+
+func clientVersion(r *http.Request) string {
+	version, _ := clientParts(r.Header.Get("X-Kodama-Client"))
+	return version
+}
+
+func touchClient(ctx context.Context, token string) {
+	if requestAuth == nil || token == "" {
+		return
+	}
+	pair, _ := ctx.Value(clientCtxKey{}).([2]string)
+	if pair[0] == "" && pair[1] == "" {
+		return
+	}
+	if requestAuth.cat != nil {
+		_ = requestAuth.cat.TouchDeviceClient(ctx, token, pair[0], pair[1])
+	}
+	if requestAuth.db != nil {
+		_ = data.TouchDeviceClient(ctx, requestAuth.db, token, pair[0], pair[1])
+	}
 }
 
 func resolveSessionReader(cfg *config.Config, db *data.DB, ctx context.Context, token string) (isEval, isAdmin, ok bool) {

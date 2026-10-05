@@ -1,0 +1,10 @@
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "app.kodama.listener",
+    "sha256_cert_fingerprints": [
+      "39:6C:E4:CF:88:2F:19:C4:F6:E3:35:91:4E:6F:42:92:A7:AD:0B:3F:E2:5E:8F:B9:2B:A6:59:37:C5:31:79:3B"
+    ]
+  }
+}]

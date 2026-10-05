@@ -1,8 +1,8 @@
 """Kodama brand mark / app icon generator (apps/donor/, apps/listener/).
 
 Composites the traced bonsai (`assets/brand/tree/mark.svg`) onto a flat
-ground. Donor: parchment tree on ochre gold. Listener: gold tree on
-forest-deep. Neither icon has a disc or paper grain. Æ and D are gone.
+ground. Donor: parchment tree on ochre. Listener: gold-leaf tree
+(`KodamaColors.gold`) on forest-deep. Neither icon has a disc or paper grain. Æ and D are gone.
 
 `brand.marks` also bumps each app's build number so the next install
 replaces the cached home-screen icon.
@@ -38,9 +38,13 @@ LISTENER_DIR = ROOT / "apps" / "listener"
 FOREST_DEEP = (0x1F, 0x24, 0x18, 0xFF)
 PARCHMENT = (0xF4, 0xED, 0xE0, 0xFF)
 OCHRE = (0x8A, 0x6F, 0x3F, 0xFF)
+# Gold leaf (KodamaColors.gold). Brighter than OCHRE, which reads brown on
+# forest-deep; the in-app tree is already drawn in this gold.
+GOLD = (0xC9, 0xA2, 0x4E, 0xFF)
 
 INK_HEX = "#F4EDE0"
 RING_HEX = "#8A6F3F"
+GOLD_HEX = "#C9A24E"
 
 CANVAS_SIZE = 1024
 
@@ -92,9 +96,9 @@ def _render_glyph(
 
 
 def _ground(size: int, *, donor: bool) -> Image.Image:
-    """Flat icon ground. Donor is ochre gold; listener is forest-deep.
+    """Flat icon ground. Donor is ochre; listener is forest-deep.
 
-    Ochre is the gold the parchment tree already reads on (the old disc).
+    Ochre is the ground the parchment tree already reads on (the old disc).
     A lighter gold leaf would swallow the cream silhouette. No paper grain:
     the icon should read as a single colour at launcher size.
     """
@@ -129,7 +133,7 @@ def _tree_layer(*, gold: bool, size: int = CANVAS_SIZE) -> Image.Image:
         )
     svg = _strip_ring(TREE_SVG.read_text())
     if gold:
-        svg = svg.replace(INK_HEX, RING_HEX)
+        svg = svg.replace(INK_HEX, GOLD_HEX)
     return _rsvg(svg, size, "brand_tree_gold" if gold else "brand_tree_parchment")
 
 
@@ -156,7 +160,7 @@ def render_mark(
     transparent: bool,
     safe_zone: bool = False,
 ) -> Image.Image:
-    """Listener: gold tree on forest-deep. Donor: parchment tree on ochre gold.
+    """Listener: gold-leaf tree on forest-deep. Donor: parchment tree on ochre.
 
     `safe_zone` shrinks the tree into Android's guaranteed-visible circle.
     Opaque variants composite onto the app's ground.
@@ -261,6 +265,90 @@ def _save_web_icon(fg: Image.Image, path: Path, size: int, *, donor: bool) -> No
     thumb.save(path)
 
 
+# Dart field on BrandPalette -> (python module, python name).
+_PALETTE_COPIES = {
+    "kodamaForestDeep": [
+        ("tasks.brand", "FOREST_DEEP"),
+        ("tasks._architecture", "FOREST_DEEP"),
+    ],
+    "kodamaParchment": [
+        ("tasks.brand", "PARCHMENT"),
+        ("tasks._architecture", "PARCHMENT"),
+    ],
+    "kodamaOchre": [
+        ("tasks.brand", "OCHRE"),
+        ("tasks._architecture", "OCHRE"),
+    ],
+    "kodamaGold": [("tasks.brand", "GOLD")],
+}
+
+
+def _palette_hex() -> dict[str, str]:
+    """Named Kodama colors from BrandPalette, the single source of truth."""
+    import re as _re
+
+    src = (ROOT / "packages" / "aenima_brand" / "lib" / "src" / "primitives" / "brand_palette.dart").read_text()
+    found = {}
+    for name, _ in _PALETTE_COPIES.items():
+        match = _re.search(rf"static const {name} = Color\(0x([0-9A-Fa-f]{{8}})\)", src)
+        if match is None:
+            raise RuntimeError(f"BrandPalette has no {name}")
+        found[name] = "#" + match.group(1)[2:].upper()
+    return found
+
+
+@task
+def check(c):
+    """Fail if a copied brand color disagrees with BrandPalette.
+
+    Python tasks, pubspecs and web manifests repeat the Kodama hexes because
+    they cannot import Dart. This is the check that they still match.
+    """
+    import importlib
+
+    header(c, "Checking brand color copies against BrandPalette...")
+    palette = _palette_hex()
+    problems = []
+
+    for dart_name, copies in _PALETTE_COPIES.items():
+        expected = palette[dart_name]
+        for module_name, attr in copies:
+            value = getattr(importlib.import_module(module_name), attr)
+            if isinstance(value, tuple):
+                got = "#{:02X}{:02X}{:02X}".format(*value[:3])
+            else:
+                got = str(value).upper()
+            if got != expected:
+                problems.append(f"{module_name}.{attr} is {got}, BrandPalette.{dart_name} is {expected}")
+
+    forest = palette["kodamaForestDeep"]
+    ochre = palette["kodamaOchre"]
+    for app, splash, icon_bg in (
+        ("donor", forest, ochre),
+        ("listener", forest, forest),
+    ):
+        pubspec = (ROOT / "apps" / app / "pubspec.yaml").read_text()
+        if f'color: "{splash}"' not in pubspec and f"color: '{splash}'" not in pubspec:
+            problems.append(f"apps/{app}/pubspec.yaml splash color is not {splash}")
+        if f'adaptive_icon_background: "{icon_bg}"' not in pubspec:
+            problems.append(f"apps/{app}/pubspec.yaml adaptive icon background is not {icon_bg}")
+        index = ROOT / "apps" / app / "web" / "index.html"
+        if index.exists() and f'content="{forest}"' not in index.read_text():
+            problems.append(f"apps/{app}/web/index.html theme-color is not {forest}")
+        manifest = ROOT / "apps" / app / "web" / "manifest.json"
+        if manifest.exists():
+            text = manifest.read_text()
+            for key in ("background_color", "theme_color"):
+                if f'"{key}": "{forest}"' not in text:
+                    problems.append(f"{manifest.relative_to(ROOT)} {key} is not {forest}")
+
+    if problems:
+        for problem in problems:
+            info(c, f"  {problem}")
+        raise SystemExit(1)
+    success(c, "Brand color copies match BrandPalette.")
+
+
 @task
 def marks(c):
     """Regenerate every donor/listener icon and mark PNG from the bonsai SVG."""
@@ -307,21 +395,21 @@ def marks(c):
                 c.run("dart run flutter_launcher_icons", pty=False)
 
     # flutter_launcher_icons overwrites web icons from the opaque source;
-    # rewrite them so maskable uses the safe-zone foreground on ochre gold.
-    if (DONOR_DIR / "web").is_dir():
-        web_icons = DONOR_DIR / "web" / "icons"
+    # rewrite them so maskable uses the safe-zone foreground.
+    for app_dir, mark, fg, donor in (
+        (DONOR_DIR, donor_mark, donor_fg, True),
+        (LISTENER_DIR, listener_mark, listener_fg, False),
+    ):
+        if not (app_dir / "web").is_dir():
+            continue
+        web_icons = app_dir / "web" / "icons"
         web_icons.mkdir(parents=True, exist_ok=True)
-        _save_web_icon(donor_mark, DONOR_DIR / "web" / "favicon.png", 32, donor=True)
-        info(c, f"  Wrote {DONOR_DIR / 'web' / 'favicon.png'}")
+        _save_web_icon(mark, app_dir / "web" / "favicon.png", 32, donor=donor)
+        info(c, f"  Wrote {app_dir / 'web' / 'favicon.png'}")
         for icon_size in (192, 512):
+            _save_web_icon(mark, web_icons / f"Icon-{icon_size}.png", icon_size, donor=donor)
             _save_web_icon(
-                donor_mark, web_icons / f"Icon-{icon_size}.png", icon_size, donor=True
-            )
-            _save_web_icon(
-                donor_fg,
-                web_icons / f"Icon-maskable-{icon_size}.png",
-                icon_size,
-                donor=True,
+                fg, web_icons / f"Icon-maskable-{icon_size}.png", icon_size, donor=donor
             )
             info(c, f"  Wrote {web_icons / f'Icon-{icon_size}.png'}")
 
@@ -410,7 +498,7 @@ def _icon_composer_group(layer: dict) -> dict:
 @task
 def icon_composer(c):
     """Regenerate the iOS 26 Icon Composer `.icon` packages (washi / tree)
-    for both apps. Donor ground is ochre gold; listener stays forest-deep."""
+    for both apps. Donor ground is ochre; listener stays forest-deep."""
     check_prerequisites(["rsvg-convert"])
     header(c, "Exporting iOS 26 Icon Composer packages...")
 
@@ -432,7 +520,7 @@ def icon_composer(c):
         layer_specs.append(
             _icon_composer_layer("Washi", "washi.png", None, ground)
         )
-        tree_fill = PARCHMENT if donor else OCHRE
+        tree_fill = PARCHMENT if donor else GOLD
         layer_imgs["tree"].save(assets_dir / "tree.png")
         layer_specs.append(
             _icon_composer_layer("Tree", "tree.png", tree_fill, ICON_COMPOSER_TINTED_TREE)

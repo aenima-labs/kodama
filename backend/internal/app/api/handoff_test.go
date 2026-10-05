@@ -1,11 +1,13 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/aenimalabs/kodama/internal/config"
@@ -115,5 +117,85 @@ func TestHandoffQRLoginFlow(t *testing.T) {
 	role, err := data.LookupDeviceTokenRole(context.Background(), db, token)
 	if err != nil || role != "donor" {
 		t.Fatalf("device token role = %q err=%v", role, err)
+	}
+	if first["role"] != "donor" {
+		t.Fatalf("issued role = %v, want donor", first["role"])
+	}
+}
+
+func TestHandoffListenerRole(t *testing.T) {
+	db, err := data.OpenSQLite(filepath.Join(t.TempDir(), "kodama.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+
+	cfg := &config.Config{Auth: config.AuthConfig{
+		DonorToken:    "dev-donor-token",
+		ListenerToken: "dev-listener-token",
+	}}
+	prev := requestAuth
+	bindRequestAuth(cfg, db, nil)
+	t.Cleanup(func() { requestAuth = prev })
+
+	mux := http.NewServeMux()
+	registerHandoffRoutes(mux, cfg, db)
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	startReq, _ := http.NewRequest(http.MethodPost, srv.URL+"/v1/handoff",
+		strings.NewReader(`{"role":"listener"}`))
+	startReq.Header.Set("Content-Type", "application/json")
+	startResp, err := http.DefaultClient.Do(startReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var start struct {
+		ID   string `json:"id"`
+		Code string `json:"code"`
+	}
+	if err := json.NewDecoder(startResp.Body).Decode(&start); err != nil {
+		t.Fatal(err)
+	}
+	startResp.Body.Close()
+
+	// A donor phone cannot approve a listener browser.
+	wrong, _ := http.NewRequest(http.MethodPost, srv.URL+"/v1/handoff/"+start.Code+"/complete", nil)
+	wrong.Header.Set("Authorization", "Bearer dev-donor-token")
+	wrongResp, err := http.DefaultClient.Do(wrong)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrongResp.Body.Close()
+	if wrongResp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("donor approving listener = %d, want 401", wrongResp.StatusCode)
+	}
+
+	ok, _ := http.NewRequest(http.MethodPost, srv.URL+"/v1/handoff/"+start.Code+"/complete", bytes.NewReader(nil))
+	ok.Header.Set("Authorization", "Bearer dev-listener-token")
+	okResp, err := http.DefaultClient.Do(ok)
+	if err != nil {
+		t.Fatal(err)
+	}
+	okResp.Body.Close()
+	if okResp.StatusCode != http.StatusNoContent {
+		t.Fatalf("listener complete = %d, want 204", okResp.StatusCode)
+	}
+
+	poll, err := http.Get(srv.URL + "/v1/handoff/" + start.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer poll.Body.Close()
+	var body map[string]any
+	if err := json.NewDecoder(poll.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	if body["status"] != "completed" || body["role"] != "listener" || body["token"] == "" {
+		t.Fatalf("poll = %v", body)
+	}
+	role, err := data.LookupDeviceTokenRole(context.Background(), db, body["token"].(string))
+	if err != nil || role != "listener" {
+		t.Fatalf("stored role = %q err=%v", role, err)
 	}
 }

@@ -26,7 +26,7 @@ import {
 import { api, type EvalRun, type Presence, type PresenceSettings } from "@/lib/api";
 import { isRunComparable } from "@/lib/slug";
 
-function PresenceJobForm({
+export function PresenceJobForm({
   presenceId,
   packs,
   packId,
@@ -79,7 +79,7 @@ function PresenceJobForm({
       notes,
       settings_id: settingsId || undefined,
     });
-    router.push(`/evaluations/${run.id}?presence=${encodeURIComponent(presenceId)}`);
+    router.push(`/presences/${presenceId}/evals/runs/${run.id}`);
   }
 
   function toggle(id: string) {
@@ -90,7 +90,7 @@ function PresenceJobForm({
   const right = selected[1];
   const compareHref =
     selected.length === 2 && left && right
-      ? `/evaluations/compare?presence=${encodeURIComponent(presenceId)}&a=${encodeURIComponent(left)}&b=${encodeURIComponent(right)}`
+      ? `/presences/${presenceId}/evals/compare?a=${encodeURIComponent(left)}&b=${encodeURIComponent(right)}`
       : null;
 
   return (
@@ -175,7 +175,7 @@ function PresenceJobForm({
                 </TableCell>
                 <TableCell className="font-mono text-xs">
                   <Link
-                    href={`/evaluations/${run.id}?presence=${encodeURIComponent(presenceId)}`}
+                    href={`/presences/${presenceId}/evals/runs/${run.id}`}
                     className="hover:underline"
                   >
                     {run.id.slice(0, 8)}
@@ -216,12 +216,13 @@ export function EvaluationsDesk({ presenceId }: { presenceId: string }) {
   }, []);
 
   useEffect(() => {
-    if (presenceId !== "" || presences.length === 0) {
+    if (presenceId !== "") {
+      router.replace(`/presences/${presenceId}/evals`);
       return;
     }
     const first = presences[0];
     if (first) {
-      router.replace(`/evaluations?presence=${encodeURIComponent(first.id)}`);
+      router.replace(`/presences/${first.id}/evals`);
     }
   }, [presenceId, presences, router]);
 

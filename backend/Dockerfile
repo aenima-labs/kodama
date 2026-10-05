@@ -11,7 +11,12 @@ RUN go mod download
 
 COPY backend/ .
 # -tags sqlite_fts5 enables FTS5 full-text search in the embedded SQLite.
-RUN go build -tags sqlite_fts5 -trimpath -o /bin/kodama ./cmd/kodama
+ARG VERSION=dev
+ARG COMMIT=unknown
+ARG BUILD_TIME=
+RUN go build -tags sqlite_fts5 -trimpath \
+    -ldflags "-X github.com/aenimalabs/kodama/internal/buildinfo.Version=${VERSION} -X github.com/aenimalabs/kodama/internal/buildinfo.Commit=${COMMIT} -X github.com/aenimalabs/kodama/internal/buildinfo.Time=${BUILD_TIME}" \
+    -o /bin/kodama ./cmd/kodama
 
 # ---- Litestream download stage ----------------------------------------------
 # TARGETARCH is set automatically by buildx to match --platform (e.g. amd64,

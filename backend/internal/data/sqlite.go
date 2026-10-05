@@ -881,6 +881,18 @@ func (r *PresenceRepo) CreateEval(ctx context.Context, displayName, slug string)
 	return r.createWithKind(ctx, displayName, slug, PresenceKindEval)
 }
 
+// SetSourcePresence records the real presence an eval clone was copied from.
+func (r *PresenceRepo) SetSourcePresence(ctx context.Context, id, sourceID string) error {
+	if id == "" || sourceID == "" {
+		return nil
+	}
+	_, err := r.d.Exec(ctx, `UPDATE presences SET source_presence_id = ? WHERE id = ?`, sourceID, id)
+	if err != nil {
+		return fmt.Errorf("set source presence: %w", err)
+	}
+	return nil
+}
+
 // GetDisplayName returns the display name for a presence ID, or "" if not found.
 func (r *PresenceRepo) GetDisplayName(ctx context.Context, presenceID string) (string, error) {
 	var name string

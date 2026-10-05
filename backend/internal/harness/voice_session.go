@@ -32,6 +32,7 @@ import (
 	"github.com/aenimalabs/kodama/internal/prompts"
 	"github.com/aenimalabs/kodama/internal/queue"
 	"github.com/aenimalabs/kodama/internal/telemetry"
+	"github.com/aenimalabs/kodama/internal/usage"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 
@@ -73,13 +74,15 @@ func llmRunTimeout(textMode bool) time.Duration {
 
 // VoiceSessionDeps holds the external services for the voice session.
 type VoiceSessionDeps struct {
-	Room     *lksdk.Room
-	AudioCh  <-chan audio.Utterance // receives VAD/PTT-flushed WAV frames from the LiveKit RTP track
-	STT      model.BatchSttClient   // speech-to-text (local whisper or cloud), already resolved for this session's model settings
-	TTS      model.BatchTtsClient   // text-to-speech (local piper or cloud), already resolved for this session's model settings
-	STTModel string
-	TTSModel string
-	Handler  *SessionHandler
+	Room        *lksdk.Room
+	AudioCh     <-chan audio.Utterance // receives VAD/PTT-flushed WAV frames from the LiveKit RTP track
+	STT         model.BatchSttClient   // speech-to-text (local whisper or cloud), already resolved for this session's model settings
+	TTS         model.BatchTtsClient   // text-to-speech (local piper or cloud), already resolved for this session's model settings
+	STTModel    string
+	STTProvider string
+	TTSModel    string
+	TTSProvider string
+	Handler     *SessionHandler
 
 	// InterviewerRunner/FriendRunner are the adk-go runners already resolved
 	// for this session's model settings (see SessionHandler.RunnersForSettings),
@@ -255,6 +258,13 @@ type VoiceSession struct {
 	// background). Run drops audio frames, skips idle nudges, and does not
 	// force pending turns until session.resume.
 	paused atomic.Bool
+
+	accountMu      sync.Mutex
+	activeMark     time.Time
+	pendingActive  int
+	usageAcc       *usage.Accumulator
+	metricPresence string
+	metricKind     string
 
 	turnSpan   trace.Span
 	turnCtx    context.Context
@@ -470,7 +480,14 @@ func (vs *VoiceSession) transcribe(ctx context.Context, wav []byte) (string, int
 	defer cancel()
 	text, err := vs.stt().Transcribe(timeoutCtx, wav, "audio.wav")
 	text = cleanText(text)
-	sttSpan.SetAttributes(attribute.Int("kodama.stt.chars", len(text)))
+	sttSpan.SetAttributes(
+		attribute.Int("kodama.stt.chars", len(text)),
+		attribute.String("kodama.stt.provider", vs.deps.STTProvider),
+	)
+	usage.Record(sttCtx, usage.Event{
+		Component: "stt", Provider: vs.deps.STTProvider, Model: vs.sttModelName(),
+		AudioSeconds: audio.PlaybackDuration(wav).Seconds(), Characters: len(text),
+	})
 	return text, time.Since(sttStart).Milliseconds(), err
 }
 
@@ -489,6 +506,13 @@ func (vs *VoiceSession) synthesize(ctx context.Context, text string) ([]byte, in
 	timeoutCtx, cancel := context.WithTimeout(ttsCtx, piperTimeout)
 	defer cancel()
 	audioOut, err := vs.tts().Synthesize(timeoutCtx, text)
+	ttsSpan.SetAttributes(attribute.String("kodama.tts.provider", vs.deps.TTSProvider))
+	if err == nil {
+		usage.Record(ttsCtx, usage.Event{
+			Component: "tts", Provider: vs.deps.TTSProvider, Model: vs.ttsModelName(),
+			AudioSeconds: audio.PlaybackDuration(audioOut).Seconds(), Characters: len(text),
+		})
+	}
 	return audioOut, time.Since(ttsStart).Milliseconds(), err
 }
 
@@ -582,6 +606,7 @@ func (vs *VoiceSession) SetPaused(pause bool) {
 	if vs == nil {
 		return
 	}
+	vs.captureActive()
 	was := vs.paused.Swap(pause)
 	if was == pause {
 		return
@@ -623,6 +648,8 @@ func (vs *VoiceSession) IsPaused() bool {
 // prompt. It does NOT apply on the listener side, while the self-portrait
 // form is focused, or anywhere in the questionnaire section.
 func (vs *VoiceSession) Run(ctx context.Context) error {
+	ctx = vs.startAccounting(ctx)
+	go vs.heartbeat(ctx)
 	ctx, sessionSpan := telemetry.Tracer().Start(ctx, "kodama.session", trace.WithAttributes(
 		attribute.String("kodama.operation", "session"),
 		attribute.String("session.id", vs.sessionID),
@@ -1990,7 +2017,7 @@ func (vs *VoiceSession) runClassifier(ctx context.Context, prompt, text string) 
 	if ctx.Err() != nil {
 		return "", nil
 	}
-	classifyCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	classifyCtx, cancel := context.WithTimeout(usage.WithComponent(ctx, "classifier"), 8*time.Second)
 	defer cancel()
 
 	maxOut := int32(classifierMaxTokens)

@@ -80,7 +80,7 @@ func (s *Server) registerAdminRoutes(mux *http.ServeMux) {
 			writeError(w, http.StatusBadRequest, "slug and display_name are required")
 			return
 		}
-		p := catalog.Presence{Slug: req.Slug, DisplayName: req.DisplayName, Notes: req.Notes}
+		p := catalog.Presence{Slug: req.Slug, DisplayName: req.DisplayName, Notes: req.Notes, CreatedBy: operatorFrom(r).Email}
 		if err := s.cat.InsertPresence(r.Context(), p); err != nil {
 			if catalog.IsUniqueViolation(err) {
 				writeError(w, http.StatusConflict, "slug already exists")
@@ -98,6 +98,7 @@ func (s *Server) registerAdminRoutes(mux *http.ServeMux) {
 			slog.Warn("scaffold memorome failed", "slug", req.Slug, "root", s.memoromeRoot, "err", err)
 		}
 		s.autoDeployLatest(r.Context(), created, operatorFrom(r).Email)
+		s.audit(r.Context(), created.ID, operatorFrom(r).Email, "created", map[string]string{"slug": req.Slug})
 		slog.Info("presence registered", "slug", req.Slug, "by", operatorFrom(r).Email)
 		writeJSON(w, http.StatusCreated, created)
 	}))
@@ -167,6 +168,7 @@ func (s *Server) registerAdminRoutes(mux *http.ServeMux) {
 		if !apply(err) {
 			return
 		}
+		s.audit(r.Context(), id, operatorFrom(r).Email, "updated", req)
 		writeJSON(w, http.StatusOK, p)
 	}))
 
@@ -180,6 +182,7 @@ func (s *Server) registerAdminRoutes(mux *http.ServeMux) {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
+		s.audit(r.Context(), r.PathValue("id"), operatorFrom(r).Email, "activated", nil)
 		w.WriteHeader(http.StatusNoContent)
 	}))
 
@@ -235,6 +238,7 @@ func (s *Server) registerAdminRoutes(mux *http.ServeMux) {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
+		s.audit(r.Context(), id, operatorFrom(r).Email, "invite_minted", map[string]string{"role": inv.Role, "invite_id": inv.ID})
 		writeJSON(w, http.StatusCreated, inv)
 	}))
 
@@ -269,6 +273,7 @@ func (s *Server) registerAdminRoutes(mux *http.ServeMux) {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
+		s.audit(r.Context(), r.PathValue("id"), operatorFrom(r).Email, "nfc_registered", map[string]string{"key_id": key.ID, "label": key.Label})
 		writeJSON(w, http.StatusCreated, key)
 	}))
 
@@ -304,6 +309,20 @@ func (s *Server) registerAdminRoutes(mux *http.ServeMux) {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}))
+
+	mux.HandleFunc("GET /v1/admin/presences/{id}/devices", require(s.handleListDevices))
+	mux.HandleFunc("POST /v1/admin/devices/{id}/revoke", require(s.handleRevokeDevice))
+	mux.HandleFunc("GET /v1/admin/presences/{id}/summary", require(s.handlePresenceSummary))
+	mux.HandleFunc("GET /v1/admin/presences/{id}/activity", require(s.handlePresenceActivity))
+	mux.HandleFunc("GET /v1/admin/presences/{id}/eval-stats", require(s.handlePresenceEvalStats))
+	mux.HandleFunc("GET /v1/admin/presences/{id}/memorome/tree", require(s.handleMemoromeTree))
+	mux.HandleFunc("GET /v1/admin/presences/{id}/memorome/file", require(s.handleMemoromeFile))
+	mux.HandleFunc("GET /v1/admin/presences/{id}/memorome/media", require(s.handleMemoromeMedia))
+	mux.HandleFunc("GET /v1/admin/presences/{id}/memorome/log", require(s.handleMemoromeLog))
+	mux.HandleFunc("GET /v1/admin/presences/{id}/onboarding", require(s.handleOnboarding))
+	mux.HandleFunc("GET /v1/admin/presences/{id}/onboarding/facts", require(s.handleOnboardingFacts))
+	mux.HandleFunc("GET /v1/admin/presences/{id}/onboarding/visits", require(s.handleOnboardingVisits))
+	mux.HandleFunc("GET /v1/admin/presences/{id}/onboarding/responses", require(s.handleOnboardingResponses))
 
 	mux.HandleFunc("GET /v1/admin/operators", require(func(w http.ResponseWriter, r *http.Request) {
 		ops, err := s.cat.ListOperators(r.Context())

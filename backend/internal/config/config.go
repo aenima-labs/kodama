@@ -121,6 +121,9 @@ type PlatformConfig struct {
 	EvalJobName    string `mapstructure:"eval_job_name"`
 	// Packs lists the gears packs the desk offers, comma-separated ids.
 	Packs string `mapstructure:"packs"`
+	// PrometheusURL is the Prometheus HTTP API (local container or the
+	// Managed Prometheus query endpoint). Empty disables usage charts.
+	PrometheusURL string `mapstructure:"prometheus_url"`
 }
 
 // AllowedDomainList splits AllowedDomains into lowercase domains.

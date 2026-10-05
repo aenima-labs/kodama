@@ -16,7 +16,7 @@ import (
 
 // memoromeReader is the slice of MemoromePageStore the eval MCP tools use.
 type memoromeReader interface {
-	Search(ctx context.Context, presenceID, query string, queryVec []float32, k int, filter data.PageFilter) ([]data.MemoromeHit, error)
+	Search(ctx context.Context, presenceID, query string, queryVec []float32, embedModel string, k int, filter data.PageFilter) ([]data.MemoromeHit, error)
 	Get(ctx context.Context, presenceID, path string) (*data.MemoromePage, error)
 	List(ctx context.Context, presenceID, folderPrefix string) ([]string, error)
 }
@@ -212,7 +212,7 @@ func (t evalMCPTools) search(ctx context.Context, _ *mcp.CallToolRequest, in sea
 			vec = v
 		}
 	}
-	hits, err := t.pages.Search(ctx, t.presence.ID, query, vec, k, filter)
+	hits, err := t.pages.Search(ctx, t.presence.ID, query, vec, "", k, filter)
 	if err != nil {
 		return nil, searchOut{}, err
 	}

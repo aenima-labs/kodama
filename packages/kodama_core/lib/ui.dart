@@ -1,11 +1,19 @@
 // Kodama session language: lock screen, presence visuals, listen button,
 // house switch, and motion tokens.
+export 'src/ui/activity_log_screen.dart';
+export 'src/ui/auth/handoff_complete_screen.dart';
+export 'src/ui/auth/pair_browser_scan_screen.dart';
+export 'src/ui/auth/web_login_screen.dart';
 export 'src/ui/enso_brush_painter.dart';
 export 'src/ui/hold_gesture.dart';
 export 'src/ui/house_switch.dart';
+export 'src/ui/kodama_page_scaffold.dart';
+export 'src/ui/kodama_paper.dart';
 export 'src/ui/listen_button.dart';
 export 'src/ui/listen_button_position.dart';
+export 'src/ui/listening_screen.dart';
 export 'src/ui/lock_screen.dart';
+export 'src/ui/manual_host_sheet.dart';
 export 'src/ui/mark/bonsai_mark.dart';
 export 'src/ui/mark/kodama_loading_view.dart';
 export 'src/ui/mark/stardust_sphere_painter.dart';
@@ -17,7 +25,8 @@ export 'src/ui/paper_theme.dart';
 export 'src/ui/motion.dart';
 export 'src/ui/presence/presence_mood.dart';
 export 'src/ui/presence/presence_visual.dart';
+export 'src/ui/presence_chooser/presence_chooser_screen.dart';
 export 'src/ui/presence_gallery_screen.dart';
+export 'src/ui/session_listen_overlay.dart';
 export 'src/ui/speak_mode_picker.dart';
 export 'src/ui/presence_style_service.dart';
-export 'src/ui/washi_paper.dart';

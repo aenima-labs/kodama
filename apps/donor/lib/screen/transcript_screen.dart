@@ -4,12 +4,8 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:kodama_core/client.dart';
+import 'package:kodama_core/ui.dart';
 
-import '../service/backend_profile_service.dart';
-import '../service/session_token_store.dart';
-import '../ui/kodama_onboarding_scaffold.dart';
-import 'donor_screen.dart' show donorProvider;
-import 'transcript_merge.dart';
 
 /// First-class conversation transcript, always on the main rail.
 ///
@@ -61,12 +57,12 @@ class _TranscriptScreenState extends ConsumerState<TranscriptScreen> {
   }
 
   _TranscriptCreds? _creds() {
-    final sess = ref.read(donorProvider);
+    final sess = ref.read(sessionProvider);
     final backend = sess.selectedBackend;
     final baseUrl =
         sess.apiUrl ??
         (backend?.kind == BackendKind.fixed ? backend!.baseUrl : null);
-    if (baseUrl == null || baseUrl.isEmpty || sess.activePresenceSlug.isEmpty) {
+    if (baseUrl == null || baseUrl.isEmpty || sess.presenceSlug.isEmpty) {
       return null;
     }
     final token = resolvedBearerToken(backend, ref.read(sessionTokenProvider));
@@ -74,7 +70,7 @@ class _TranscriptScreenState extends ConsumerState<TranscriptScreen> {
     return _TranscriptCreds(
       baseUrl: baseUrl,
       token: token,
-      slug: sess.activePresenceSlug,
+      slug: sess.presenceSlug,
     );
   }
 
@@ -237,15 +233,15 @@ class _TranscriptScreenState extends ConsumerState<TranscriptScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final slug = ref.watch(donorProvider.select((s) => s.activePresenceSlug));
-    final apiUrl = ref.watch(donorProvider.select((s) => s.apiUrl));
+    final slug = ref.watch(sessionProvider.select((s) => s.presenceSlug));
+    final apiUrl = ref.watch(sessionProvider.select((s) => s.apiUrl));
     final backendId = ref.watch(
-      donorProvider.select((s) => s.selectedBackend?.id),
+      sessionProvider.select((s) => s.selectedBackend?.id),
     );
     final loadKey = '$slug|$apiUrl|$backendId';
     if (loadKey != _requestKey) _scheduleLoad(loadKey);
 
-    ref.listen(donorProvider.select((s) => s.transcript.length), (prev, next) {
+    ref.listen(sessionProvider.select((s) => s.transcript.length), (prev, next) {
       if (prev == next || !_autoscroll) return;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || !_autoscroll || !_scroll.hasClients) return;
@@ -253,11 +249,11 @@ class _TranscriptScreenState extends ConsumerState<TranscriptScreen> {
       });
     });
 
-    final live = ref.watch(donorProvider.select((s) => s.transcript));
+    final live = ref.watch(sessionProvider.select((s) => s.transcript));
     final merged = mergeTranscriptHistory(history: _history, live: live);
     final rows = _rows(merged);
 
-    return KodamaOnboardingScaffold(
+    return KodamaPageScaffold(
       title: 'Transcript',
       showCloseButton: widget.showCloseButton,
       actions: [

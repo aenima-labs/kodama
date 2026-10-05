@@ -1,24 +1,29 @@
-import 'package:aenima_brand/aenima_brand.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'screen/session_screen.dart';
+import 'package:flutter_web_plugins/url_strategy.dart';
+import 'package:kodama_core/client.dart';
 
-void main() {
+import 'generated/config.dart';
+import 'router.dart';
+
+export 'router.dart' show KodamaListenerApp;
+
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const ProviderScope(child: KodamaListenerApp()));
-}
-
-class KodamaListenerApp extends StatelessWidget {
-  const KodamaListenerApp({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Kodama',
-      theme: AenimaTheme.light,
-      darkTheme: AenimaTheme.dark,
-      themeMode: ThemeMode.system,
-      home: const SessionScreen(),
-    );
-  }
+  KodamaClient.app = 'listener';
+  KodamaClient.version = '1.1.0+3';
+  KodamaClient.platform = kIsWeb ? 'web' : defaultTargetPlatform.name.toLowerCase();
+  KodamaConfig.install(kodamaConfig);
+  // Path URLs so a pairing link at /l/handoff/:code survives the host
+  // rewriting every path to index.html.
+  usePathUrlStrategy();
+  final container = ProviderContainer();
+  await container.read(sessionTokenProvider.notifier).restore();
+  runApp(
+    UncontrolledProviderScope(
+      container: container,
+      child: const KodamaListenerApp(),
+    ),
+  );
 }

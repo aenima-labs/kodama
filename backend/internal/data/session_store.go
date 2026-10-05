@@ -25,9 +25,10 @@ func (r *SessionRepo) Create(ctx context.Context, s SessionCreate) error {
 		textMode = 1
 	}
 	_, err := r.d.Exec(ctx, `
-		INSERT INTO sessions (id, presence_id, livekit_room, listener_id, role, text_mode, model_settings, settings_id)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		INSERT INTO sessions (id, presence_id, livekit_room, listener_id, role, text_mode, model_settings, settings_id, backend_version, client_version)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		s.ID, s.PresenceID, s.LivekitRoom, s.ListenerID, s.Role, textMode, s.ModelSettings, s.SettingsID,
+		s.BackendVersion, s.ClientVersion,
 	)
 	if err != nil {
 		return fmt.Errorf("create session %s: %w", s.ID, err)
@@ -235,7 +236,10 @@ func listRecentLimit(n int) int {
 func (r *SessionRepo) ListRecent(ctx context.Context, filter ListRecentFilter) ([]SessionSummary, error) {
 	rows, err := r.d.Query(ctx, `
 		SELECT s.id, s.presence_id, COALESCE(p.slug,''), COALESCE(p.kind,'real'),
-		       COALESCE(s.role,''), s.text_mode, s.created_at, s.ready_at, s.ended_at,
+		       COALESCE(s.role,''), s.text_mode, s.created_at, s.ready_at, s.ended_at, s.heartbeat_at,
+		       COALESCE(s.active_seconds,0), COALESCE(s.speech_seconds,0), COALESCE(s.user_turns,0),
+		       COALESCE(s.input_tokens,0), COALESCE(s.output_tokens,0), COALESCE(s.cached_tokens,0),
+		       COALESCE(s.settings_id,''), COALESCE(s.backend_version,''), COALESCE(s.client_version,''),
 		       (SELECT COUNT(*) FROM session_turns t WHERE t.session_id = s.id)
 		FROM sessions s
 		JOIN presences p ON p.id = s.presence_id
@@ -256,15 +260,26 @@ func (r *SessionRepo) ListRecent(ctx context.Context, filter ListRecentFilter) (
 		var s SessionSummary
 		var textMode int
 		var createdAt int64
-		var readyAt, endedAt sql.NullInt64
+		var readyAt, endedAt, heartbeatAt sql.NullInt64
 		if err := rows.Scan(
 			&s.ID, &s.PresenceID, &s.PresenceSlug, &s.Kind,
-			&s.Role, &textMode, &createdAt, &readyAt, &endedAt, &s.TurnCount,
+			&s.Role, &textMode, &createdAt, &readyAt, &endedAt, &heartbeatAt,
+			&s.ActiveSeconds, &s.SpeechSeconds, &s.UserTurns,
+			&s.InputTokens, &s.OutputTokens, &s.CachedTokens,
+			&s.SettingsID, &s.BackendVersion, &s.ClientVersion, &s.TurnCount,
 		); err != nil {
 			return nil, fmt.Errorf("scan session summary: %w", err)
 		}
 		s.TextMode = textMode != 0
 		s.CreatedAt = unixToTime(createdAt)
+		if readyAt.Valid {
+			t := unixToTime(readyAt.Int64)
+			s.ReadyAt = &t
+		}
+		if heartbeatAt.Valid {
+			t := unixToTime(heartbeatAt.Int64)
+			s.HeartbeatAt = &t
+		}
 		if endedAt.Valid {
 			t := unixToTime(endedAt.Int64)
 			s.EndedAt = &t

@@ -37,7 +37,7 @@ export function CompareView({ a, b }: { a: string; b: string }) {
   return (
     <div className="space-y-4">
       <Button asChild variant="ghost" size="sm">
-        <Link href={`/evaluations?presence=${encodeURIComponent(cmp.a.presence_id)}`}>Back</Link>
+        <Link href={`/presences/${cmp.a.presence_id}/evals`}>Back</Link>
       </Button>
       <h1 className="text-lg font-semibold">Compare</h1>
       <p className="text-muted-foreground font-mono text-xs">
