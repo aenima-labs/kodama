@@ -46,6 +46,11 @@ func (s *Server) runOverrides(req runRequest) []string {
 	if req.SettingsID != "" {
 		env = append(env, "GEARS_SETTINGS_ID="+req.SettingsID)
 	}
+	for _, key := range []string{"GEARS_JUDGE_MODEL", "GEARS_SIMULATOR_MODEL"} {
+		if v := os.Getenv(key); v != "" {
+			env = append(env, key+"="+v)
+		}
+	}
 	return env
 }
 
