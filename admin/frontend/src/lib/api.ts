@@ -26,8 +26,11 @@ export type Presence = {
   status: string;
   notes: string;
   active_settings_id?: string;
+  created_by: string;
+  source_presence_id?: string;
   created_at: string;
   updated_at: string;
+  activated_at?: string;
 };
 
 export type Invite = {
@@ -82,10 +85,156 @@ export type EvalCaseLink = {
   session_id: string;
 };
 
+export type NFCKey = {
+  id: string;
+  uid: string;
+  public_id: string;
+  presence_id: string;
+  label: string;
+  revoked_at?: string;
+  last_seen_at?: string;
+  created_at: string;
+};
+
+export type Device = {
+  id: string;
+  role: string;
+  presence_id: string;
+  created_at: string;
+  last_used?: string;
+  client_version: string;
+  client_platform: string;
+  revoked_at?: string;
+};
+
 export type PresenceDetail = {
   presence: Presence;
   invites: Invite[];
-  keys: unknown[];
+  keys: NFCKey[];
+};
+
+export type UsageBucket = {
+  component: string;
+  provider: string;
+  model: string;
+  placement: string;
+  input_tokens: number;
+  output_tokens: number;
+  cached_tokens: number;
+  audio_seconds: number;
+  characters: number;
+};
+
+export type RuntimeSummary = {
+  live: boolean;
+  online_since?: string;
+  live_role?: string;
+  live_session_id?: string;
+  last_talked_at?: string;
+  stale_sessions: number;
+  session_count: number;
+  conversation_seconds: number;
+  user_turns: number;
+  donor_sessions: number;
+  listener_sessions: number;
+  input_tokens: number;
+  output_tokens: number;
+  cached_tokens: number;
+  eval_input_tokens: number;
+  eval_output_tokens: number;
+  eval_cached_tokens: number;
+  breakdown: UsageBucket[];
+  sparkline: { day: string; sessions: number; seconds: number }[];
+  backend_version: string;
+  data: {
+    raw_files: number;
+    raw_bytes: number;
+    compiled_files: number;
+    compiled_bytes: number;
+    transcripts: number;
+    media_count: number;
+    last_compiled_at?: string;
+    backlog: number;
+  };
+};
+
+export type OnboardingTask = {
+  id: string;
+  section: string;
+  type: string;
+  goal?: string;
+  state: string;
+  answered?: number;
+  total?: number;
+};
+
+export type OnboardingStatus = {
+  complete: boolean;
+  section?: string;
+  node_id?: string;
+  graph_version: number;
+  tasks: OnboardingTask[];
+};
+
+export type EvalStats = {
+  trend: { run_id: string; pack_id: string; status: string; n_pass: number; n_cases: number; created_at: string }[];
+  packs: { pack_id: string; status: string; n_pass: number; n_cases: number; run_id: string }[];
+  rules: { rule: string; n_pass: number; n_cases: number }[];
+  flaky: { case_id: string; n_pass: number; n_fail: number }[];
+};
+
+export type ActivityEvent = {
+  at: string;
+  kind: string;
+  actor?: string;
+  summary: string;
+  ref?: string;
+};
+
+export type PresenceSummary = {
+  build?: string;
+  runtime?: RuntimeSummary;
+  runtime_error?: string;
+  onboarding?: OnboardingStatus;
+  onboarding_updated_at?: string;
+  sections?: { section: string; seconds: number; completed: number; skipped: number; abandoned: number }[];
+  settings?: PresenceSettings;
+  prompt_shas?: Record<string, string>;
+  evals?: EvalStats;
+  devices?: Device[];
+  attention?: { kind: string; message: string }[];
+  activity?: ActivityEvent[];
+  token_series?: unknown;
+};
+
+export type SessionListItem = {
+  session_id: string;
+  presence_id: string;
+  presence_slug: string;
+  kind: string;
+  role: string;
+  text_mode: boolean;
+  created_at: string;
+  ready_at?: string;
+  ended_at: string | null;
+  status: string;
+  turn_count: number;
+  active_seconds: number;
+  speech_seconds: number;
+  user_turns: number;
+  input_tokens: number;
+  output_tokens: number;
+  cached_tokens: number;
+  settings_id: string;
+  backend_version: string;
+  client_version: string;
+};
+
+export type MemoromeFile = {
+  path: string;
+  section: string;
+  size_bytes: number;
+  modified: string;
 };
 
 export type CaseDiff = {
@@ -311,4 +460,44 @@ export const api = {
     request<PresenceSettings>("POST", `/v1/admin/presences/${id}/settings/${settingsId}/deploy`),
   deletePresenceSettings: (id: string, settingsId: string) =>
     request<void>("DELETE", `/v1/admin/presences/${id}/settings/${settingsId}`),
+  summary: (id: string) => request<PresenceSummary>("GET", `/v1/admin/presences/${id}/summary`),
+  activity: (id: string) =>
+    request<{ events: ActivityEvent[] }>("GET", `/v1/admin/presences/${id}/activity`),
+  evalStats: (id: string) => request<EvalStats>("GET", `/v1/admin/presences/${id}/eval-stats`),
+  devices: (id: string) => request<Device[]>("GET", `/v1/admin/presences/${id}/devices`),
+  revokeDevice: (id: string) => request<void>("POST", `/v1/admin/devices/${id}/revoke`),
+  registerKey: (presenceId: string, body: { uid: string; public_id: string; label: string }) =>
+    request<NFCKey>("POST", `/v1/admin/presences/${presenceId}/keys`, body),
+  revokeKey: (id: string) => request<void>("POST", `/v1/admin/keys/${id}/revoke`),
+  memoromeTree: (id: string) => request<MemoromeFile[]>("GET", `/v1/admin/presences/${id}/memorome/tree`),
+  memoromeFile: (id: string, path: string) =>
+    requestText("GET", `/v1/admin/presences/${id}/memorome/file${queryString({ path })}`),
+  memoromeLog: (id: string) =>
+    request<{ entries: { id: number; session_id: string; op: string; path: string; summary: string; occurred_at: string }[] }>(
+      "GET",
+      `/v1/admin/presences/${id}/memorome/log`,
+    ),
+  onboarding: (id: string) => request<OnboardingStatus>("GET", `/v1/admin/presences/${id}/onboarding`),
+  onboardingFacts: (id: string) =>
+    request<{ facts: { key: string; value: string; source: string; recorded_at: string }[] }>(
+      "GET",
+      `/v1/admin/presences/${id}/onboarding/facts`,
+    ),
+  onboardingVisits: (id: string) =>
+    request<{ visits: { section: string; node_id: string; entered_at: string; exited_at?: string; outcome: string }[] }>(
+      "GET",
+      `/v1/admin/presences/${id}/onboarding/visits`,
+    ),
+  onboardingResponses: (id: string) =>
+    request<{ responses: { instrument_id: string; item_id: string; response: string; source: string; recorded_at: string }[] }>(
+      "GET",
+      `/v1/admin/presences/${id}/onboarding/responses`,
+    ),
+  listSessions: async (presenceId: string) => {
+    const doc = await request<{ sessions: SessionListItem[] }>(
+      "GET",
+      `/v1/admin/sessions${queryString({ presence_id: presenceId, kind: "real", limit: 200 })}`,
+    );
+    return doc.sessions ?? [];
+  },
 };

@@ -7,8 +7,7 @@ import 'package:kodama_core/ui.dart';
 import '../../service/onboarding_labels.dart';
 import '../../service/onboarding_screen_tracker.dart';
 import '../../service/onboarding_service.dart';
-import '../../ui/kodama_onboarding_scaffold.dart';
-import '../donor_screen.dart' show DonorNotifier, donorProvider;
+import '../../service/donor_live.dart';
 
 /// A scrollable self-portrait transcript: every item already answered in
 /// this session scrolls above as a compact Q&A row (tap one to edit it —
@@ -22,7 +21,7 @@ import '../donor_screen.dart' show DonorNotifier, donorProvider;
 ///
 /// Also keeps the live voice agent (which stays connected underneath this
 /// screen) informed of which item is on screen via
-/// `DonorNotifier.publishQuestionnaireFocus`/`clearQuestionnaireFocus`, so
+/// `DonorLiveNotifier.publishQuestionnaireFocus`/`clearQuestionnaireFocus`, so
 /// it doesn't proactively raise a new topic while the donor is filling
 /// this out, and has the right context if they do speak — see
 /// `docs/api/datachannel.md`'s `questionnaire.focus` entry.
@@ -72,13 +71,13 @@ class _QuestionnaireFormScreenState
   // Dart lazy-inits those on first access, so a swipe-away before the
   // form loads would run `ref.read` inside dispose() and throw.
   late final OnboardingScreenOpenCountNotifier _openCount;
-  late final DonorNotifier _voiceNotifier;
+  late final DonorLiveNotifier _voiceNotifier;
 
   @override
   void initState() {
     super.initState();
     _openCount = ref.read(onboardingScreenOpenCountProvider.notifier);
-    _voiceNotifier = ref.read(donorProvider.notifier);
+    _voiceNotifier = ref.read(donorLiveProvider.notifier);
     // Deferred: providers can't be modified mid-build, and initState runs
     // during this screen's very first build.
     Future.microtask(_openCount.increment);
@@ -289,7 +288,7 @@ class _QuestionnaireFormScreenState
   @override
   Widget build(BuildContext context) {
     final form = _form;
-    return KodamaOnboardingScaffold(
+    return KodamaPageScaffold(
       title: form != null && form.ref.isNotEmpty
           ? friendlyFormTitle(form.ref)
           : 'Self-portrait',

@@ -25,6 +25,7 @@ import (
 	"github.com/aenimalabs/kodama/internal/model"
 	"github.com/aenimalabs/kodama/internal/model/provider"
 	"github.com/aenimalabs/kodama/internal/queue"
+	"github.com/aenimalabs/kodama/internal/telemetry"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 
@@ -59,6 +60,23 @@ func run(ctx context.Context) error {
 
 	slog.SetDefault(config.NewLogger(cfg.Log))
 	slog.Info("logging configured", "level", cfg.Log.Level, "format", cfg.Log.Format)
+	otelShutdown, err := telemetry.Install(ctx, telemetry.Config{
+		Enabled:               cfg.OTEL.Enabled,
+		CaptureMessageContent: cfg.OTEL.CaptureMessageContent,
+		Exporter:              cfg.OTEL.Exporter,
+		Instruments:           cfg.OTEL.Instruments,
+	})
+	if err != nil {
+		return fmt.Errorf("installing otel: %w", err)
+	}
+	defer func() { _ = otelShutdown(context.Background()) }()
+	metricsAddr := os.Getenv("KODAMA_METRICS_ADDR")
+	if metricsAddr == "" {
+		metricsAddr = ":9092"
+	}
+	if metricsAddr != "off" {
+		telemetry.ServeMetrics(ctx, metricsAddr)
+	}
 
 	// Database
 	db, err := data.OpenSQLite(cfg.DB.Path)
@@ -382,7 +400,9 @@ func memorizerIngest(
 	prompt := formatTranscriptPrompt(sessionID, turns)
 	userContent := genai.NewContentFromText(prompt, genai.RoleUser)
 
-	agentCtx := tools.WithSessionContext(ctx, sc)
+	usageCtx, flushUsage := pipeline.BindMemorizerUsage(ctx, convRepo, presenceRepo, presenceID, sessionID)
+	defer flushUsage()
+	agentCtx := tools.WithSessionContext(usageCtx, sc)
 
 	for _, runErr := range runner.Run(agentCtx, "memorizer", sessionID, userContent, adkagent.RunConfig{}) {
 		if runErr != nil {

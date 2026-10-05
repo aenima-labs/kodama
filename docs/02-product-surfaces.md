@@ -94,7 +94,7 @@ Operator-only. Not a family product; donors and listeners never see it. Hosted a
 
 | Feature | Why |
 |---------|-----|
-| Donor / listener apps redeeming invites | Family apps still use static tokens; follow-up |
+| Donor / listener apps redeeming invites | Hosted web uses QR handoff device tokens; invite-code redeem is still a follow-up |
 | NFC tap-to-wake in family apps | `NfcWakeBinder` exists in `kodama_core`, not wired |
 | Hosting the gears Python report UI | The desk is the UI; gears stays the runner |
 | Memorome search on Postgres | FTS/embeddings stay in SQLite |

@@ -19,12 +19,18 @@ abstract final class KodamaColors {
   /// system; reserved for future headings/signature surfaces).
   static const brand = BrandPalette.kodamaMoss;
 
-  /// Ochre — the donor disc and the listener tree.
+  /// Ochre — the donor icon ground.
   static const accent = BrandPalette.kodamaOchre;
 
-  /// Gold leaf — the ensō and the stardust. Lighter and yellower than
-  /// [accent], which reads brown on forest-deep.
+  /// Gold leaf — the ensō, the stardust and the listener icon tree. Lighter
+  /// and yellower than [accent], which reads brown on forest-deep.
   static const gold = BrandPalette.kodamaGold;
+
+  /// Deeper gold — the stardust mote on parchment.
+  static const goldDeep = BrandPalette.kodamaGoldDeep;
+
+  /// Pale gold — the stardust glow on forest-deep.
+  static const goldPale = BrandPalette.kodamaGoldPale;
 
   /// Leaf — complete / covered states on forest-deep. Lifted moss; never
   /// the Aenima neon green ([BrandPalette.success]).

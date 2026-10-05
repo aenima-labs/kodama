@@ -20,7 +20,7 @@ type fakeMemorome struct {
 	presence string
 }
 
-func (f *fakeMemorome) Search(_ context.Context, presenceID, _ string, queryVec []float32, _ int, filter data.PageFilter) ([]data.MemoromeHit, error) {
+func (f *fakeMemorome) Search(_ context.Context, presenceID, _ string, queryVec []float32, _ string, _ int, filter data.PageFilter) ([]data.MemoromeHit, error) {
 	if presenceID != f.presence {
 		return nil, errors.New("wrong presence")
 	}

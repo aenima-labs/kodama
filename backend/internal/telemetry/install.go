@@ -40,6 +40,9 @@ type Config struct {
 // OTEL_EXPORTER_OTLP_ENDPOINT is set. Stores the instruments tree even when
 // tracing is off so Enabled() stays false for every namespace.
 func Install(ctx context.Context, cfg Config) (func(context.Context) error, error) {
+	if err := InstallMetrics(); err != nil {
+		return nil, fmt.Errorf("otel metrics: %w", err)
+	}
 	setInstruments(cfg.Instruments, cfg.Enabled)
 	if !cfg.Enabled {
 		return func(context.Context) error {

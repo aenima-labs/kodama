@@ -24,6 +24,7 @@ import (
 	"github.com/aenimalabs/kodama/internal/model/provider"
 	"github.com/aenimalabs/kodama/internal/model/whisper"
 	"github.com/aenimalabs/kodama/internal/queue"
+	"github.com/aenimalabs/kodama/internal/telemetry"
 	lksdk "github.com/livekit/server-sdk-go/v2"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
@@ -55,6 +56,23 @@ func run(ctx context.Context) error {
 
 	slog.SetDefault(config.NewLogger(cfg.Log))
 	slog.Info("logging configured", "level", cfg.Log.Level, "format", cfg.Log.Format)
+	otelShutdown, err := telemetry.Install(ctx, telemetry.Config{
+		Enabled:               cfg.OTEL.Enabled,
+		CaptureMessageContent: cfg.OTEL.CaptureMessageContent,
+		Exporter:              cfg.OTEL.Exporter,
+		Instruments:           cfg.OTEL.Instruments,
+	})
+	if err != nil {
+		return fmt.Errorf("installing otel: %w", err)
+	}
+	defer func() { _ = otelShutdown(context.Background()) }()
+	metricsAddr := os.Getenv("KODAMA_METRICS_ADDR")
+	if metricsAddr == "" {
+		metricsAddr = ":9091"
+	}
+	if metricsAddr != "off" {
+		telemetry.ServeMetrics(ctx, metricsAddr)
+	}
 
 	// Database
 	db, err := data.OpenSQLite(cfg.DB.Path)
@@ -280,7 +298,9 @@ func startVoiceSession(
 			STT:               whisperClient,
 			TTS:               piperClient,
 			STTModel:          payload.ModelSettings.STT.Model,
+			STTProvider:       payload.ModelSettings.STT.Provider,
 			TTSModel:          ttsModelName(payload.ModelSettings),
+			TTSProvider:       payload.ModelSettings.TTS.Provider,
 			Handler:           handler,
 			InterviewerRunner: interviewerRunner,
 			FriendRunner:      friendRunner,

@@ -61,11 +61,11 @@ Local compose runs three containers (`livekit`, `audio`, `kodama`). Ollama stays
 
 ## 1. Mobile apps (Flutter)
 
-- **Two apps:** `apps/donor/` (story donation / onboarding) and `apps/listener/` (companion conversation). Shared brand in `packages/aenima_brand`.
+- **Two apps:** `apps/donor/` (story donation / onboarding) and `apps/listener/` (companion conversation). Shared session, login and UI live in `packages/kodama_core`; the design tokens live in `packages/aenima_brand`.
 - **LiveKit** carries inbound audio as a WebRTC Opus track. Outbound TTS currently goes over a data channel (`tts.audio`); switching that to an outbound RTP track is the remaining audio-path gap.
 - **Config generated** at build time by `uv run inv donor.config-gen` / `listener.config-gen`. Donor TestFlight builds can point at hosted `api.kodama.house`.
 - Donor app discovers a local backend via **Bonjour/mDNS** (`_kodama._tcp`). The mDNS beacon runs inside the `kodama` binary.
-- Auth is a static bearer token (`auth.donor_token` / `auth.listener_token`) baked into generated config. Real per-user auth is deferred.
+- Native and loopback builds use a static bearer token (`auth.donor_token` / `auth.listener_token`) baked into generated config. Hosted web (`donor.kodama.house`, `listener.kodama.house`) bakes none: the browser shows a QR, the matching phone app approves it, and `POST /v1/handoff` mints a device token of that role.
 
 ---
 

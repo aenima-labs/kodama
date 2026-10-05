@@ -76,7 +76,7 @@ export function EvalRunView({ runId }: { runId: string }) {
     <div className="space-y-4">
       <div>
         <Button asChild variant="ghost" size="sm">
-          <Link href={`/evaluations?presence=${encodeURIComponent(run.presence_id)}`}>Back</Link>
+          <Link href={`/presences/${run.presence_id}/evals`}>Back</Link>
         </Button>
         <h1 className="font-mono text-lg">{run.id}</h1>
         <p className="text-muted-foreground text-sm">

@@ -26,7 +26,7 @@ function SessionScores({ cases }: { cases: EvalCaseLink[] }) {
           <Badge variant={link.passed ? "secondary" : "destructive"}>
             {link.passed ? "pass" : "fail"}
           </Badge>
-          <Link href={`/evaluations/${link.run_id}`} className="underline">
+          <Link href={`/presences/${link.presence_id}/evals/runs/${link.run_id}`} className="underline">
             {link.case_id}
           </Link>
           <span className="text-muted-foreground">{link.pack_id}</span>

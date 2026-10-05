@@ -6,7 +6,6 @@ import 'package:kodama_core/ui.dart';
 import '../../service/onboarding_labels.dart';
 import '../../service/onboarding_screen_tracker.dart';
 import '../../service/onboarding_service.dart';
-import '../../ui/kodama_onboarding_scaffold.dart';
 
 /// Native form for onboarding `ask` nodes (preferred name, pronouns,
 /// safety contact). Submits the whole field set in one POST so optional
@@ -132,7 +131,7 @@ class _AskFormScreenState extends ConsumerState<AskFormScreen> {
   @override
   Widget build(BuildContext context) {
     final ask = _ask;
-    return KodamaOnboardingScaffold(
+    return KodamaPageScaffold(
       title: ask != null ? friendlyAskTitle(ask.nodeId) : 'A few details',
       showCloseButton: widget.showCloseButton,
       body: Builder(builder: _body),

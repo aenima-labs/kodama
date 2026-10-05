@@ -68,8 +68,9 @@ config/           YAML configuration (base + per-env + secrets)
 docs/             Architecture, stack, design decisions
 docs/archive/     Snapshot of v1 cloud architecture docs
 backend/          Go monorepo (api, agent-worker, pipeline-worker)
-apps/donor/       Flutter app — donor role (Kodama as interviewer)
-apps/listener/    Flutter app — listener role (Kodama as grounded friend)
+apps/donor/       Flutter app — donor role (Kodama as interviewer), including web
+apps/listener/    Flutter app — listener role (Kodama as grounded friend), including web
+packages/         kodama_core (shared session, login, UI), aenima_brand (tokens), kodama_permissions
 infra/            docker-compose.yml + service Dockerfiles
 tasks/            Pyinvoke task modules
 ```

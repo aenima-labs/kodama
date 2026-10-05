@@ -32,10 +32,10 @@ func hashToken(raw string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func CreateHandoff(ctx context.Context, db *DB, id, code string, expires time.Time) error {
+func CreateHandoff(ctx context.Context, db *DB, id, code, role string, expires time.Time) error {
 	_, err := db.Exec(ctx,
-		`INSERT INTO handoffs (id, code, status, expires_at) VALUES (?, ?, ?, ?)`,
-		id, code, HandoffPending, expires.Unix(),
+		`INSERT INTO handoffs (id, code, status, role, expires_at) VALUES (?, ?, ?, ?, ?)`,
+		id, code, HandoffPending, role, expires.Unix(),
 	)
 	if err != nil {
 		return fmt.Errorf("insert handoff: %w", err)
@@ -122,4 +122,15 @@ func LookupDeviceTokenRole(ctx context.Context, db *DB, rawToken string) (string
 		hashToken(rawToken),
 	)
 	return role, nil
+}
+
+// TouchDeviceClient records the app version that presented this bearer.
+func TouchDeviceClient(ctx context.Context, db *DB, rawToken, version, platform string) error {
+	if db == nil || (version == "" && platform == "") {
+		return nil
+	}
+	_, err := db.Exec(ctx, `
+		UPDATE device_tokens SET client_version = ?, client_platform = ?
+		WHERE token_hash = ?`, version, platform, hashToken(rawToken))
+	return err
 }

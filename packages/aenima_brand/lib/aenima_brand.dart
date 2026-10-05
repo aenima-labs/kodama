@@ -18,6 +18,7 @@ export 'src/tokens/aenima_effects.dart';
 export 'src/tokens/aenima_spacing.dart';
 export 'src/tokens/aenima_typography.dart';
 export 'src/tokens/kodama_colors.dart';
+export 'src/tokens/paint_mask.dart';
 
 // BuildContext extensions
 export 'src/context_ext.dart';

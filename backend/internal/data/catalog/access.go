@@ -147,7 +147,8 @@ func (s *Store) ConsumeInvite(ctx context.Context, code string) (rawToken, role,
 	// First consumed donor invite activates a provisioning presence.
 	if role == "donor" {
 		if _, err := tx.ExecContext(ctx, `
-			UPDATE presences SET status = $1, updated_at = now()
+			UPDATE presences SET status = $1, updated_at = now(),
+				activated_at = COALESCE(activated_at, now())
 			WHERE id = $2 AND status = $3`, StatusActive, presenceID, StatusProvisioning); err != nil {
 			return "", "", "", fmt.Errorf("catalog: activate presence: %w", err)
 		}
@@ -164,7 +165,8 @@ func (s *Store) LookupDeviceToken(ctx context.Context, raw string) (DeviceToken,
 	var t DeviceToken
 	var presence sql.NullString
 	err := s.db.QueryRowContext(ctx, `
-		UPDATE device_tokens SET last_used = now() WHERE token_hash = $1
+		UPDATE device_tokens SET last_used = now()
+		WHERE token_hash = $1 AND revoked_at IS NULL
 		RETURNING id, role, presence_id`, HashToken(raw)).Scan(&t.ID, &t.Role, &presence)
 	if errors.Is(err, sql.ErrNoRows) {
 		return DeviceToken{}, ErrNotFound
@@ -258,6 +260,67 @@ func (s *Store) RelabelNFCKey(ctx context.Context, id, label string) error {
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrNotFound
+	}
+	return nil
+}
+
+// Device is a family-app token bound to a presence. The raw bearer is never returned.
+type Device struct {
+	ID             string     `json:"id"`
+	Role           string     `json:"role"`
+	PresenceID     string     `json:"presence_id"`
+	CreatedAt      time.Time  `json:"created_at"`
+	LastUsed       *time.Time `json:"last_used,omitempty"`
+	ClientVersion  string     `json:"client_version"`
+	ClientPlatform string     `json:"client_platform"`
+	RevokedAt      *time.Time `json:"revoked_at,omitempty"`
+}
+
+func (s *Store) ListDevices(ctx context.Context, presenceID string) ([]Device, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT id, role, COALESCE(presence_id::text,''), created_at, last_used,
+		       COALESCE(client_version,''), COALESCE(client_platform,''), revoked_at
+		FROM device_tokens WHERE presence_id = $1 ORDER BY created_at DESC`, presenceID)
+	if err != nil {
+		return nil, fmt.Errorf("catalog: list devices: %w", err)
+	}
+	defer rows.Close()
+	var out []Device
+	for rows.Next() {
+		var d Device
+		var last, revoked sql.NullTime
+		if err := rows.Scan(&d.ID, &d.Role, &d.PresenceID, &d.CreatedAt, &last, &d.ClientVersion, &d.ClientPlatform, &revoked); err != nil {
+			return nil, err
+		}
+		d.LastUsed = nullTime(last)
+		d.RevokedAt = nullTime(revoked)
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) RevokeDevice(ctx context.Context, id string) error {
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE device_tokens SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL`, id)
+	if err != nil {
+		return fmt.Errorf("catalog: revoke device: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// TouchDeviceClient records the app version that presented this bearer.
+func (s *Store) TouchDeviceClient(ctx context.Context, raw, version, platform string) error {
+	if version == "" && platform == "" {
+		return nil
+	}
+	_, err := s.db.ExecContext(ctx, `
+		UPDATE device_tokens SET client_version = $2, client_platform = $3
+		WHERE token_hash = $1 AND revoked_at IS NULL`, HashToken(raw), version, platform)
+	if err != nil {
+		return fmt.Errorf("catalog: touch device client: %w", err)
 	}
 	return nil
 }

@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -17,6 +18,9 @@ func TestAllowCORSOrigin(t *testing.T) {
 		{"http://127.0.0.1:8080", true},
 		{"https://donor.kodama.house", true},
 		{"https://dev.donor.kodama.house", true},
+		{"https://listener.kodama.house", true},
+		{"https://dev.listener.kodama.house", true},
+		{"http://listener.kodama.house", false},
 		{"http://donor.kodama.house", false},
 		{"https://evil.example", false},
 	}
@@ -49,5 +53,9 @@ func TestCORSPreflight(t *testing.T) {
 	}
 	if got := resp.Header.Get("Access-Control-Allow-Origin"); got != "http://localhost:5555" {
 		t.Errorf("Allow-Origin = %q", got)
+	}
+	methods := resp.Header.Get("Access-Control-Allow-Methods")
+	if !strings.Contains(methods, "PATCH") {
+		t.Errorf("Allow-Methods = %q, want PATCH", methods)
 	}
 }

@@ -32,11 +32,7 @@ class StardustSpherePainter extends CustomPainter {
   /// Mote tint. Defaults to pale gold, which glows on a dark ground.
   final Color? mote;
 
-  static final _defaultMote = Color.lerp(
-    KodamaColors.gold,
-    const Color(0xFFFFF6D8),
-    0.4,
-  )!;
+  static const _defaultMote = KodamaColors.goldPale;
 
   static const _pool = 56;
   static const _variants = 4;
@@ -82,13 +78,7 @@ class StardustSpherePainter extends CustomPainter {
           ..shader = ui.Gradient.radial(
             center,
             glow,
-            const [
-              Color(0xFFFFFFFF),
-              Color(0xFFFFFFFF),
-              Color(0x8CFFFFFF),
-              Color(0x26FFFFFF),
-              Color(0x00FFFFFF),
-            ],
+            PaintMask.spriteFalloff,
             const [0.0, 0.30, 0.52, 0.78, 1.0],
           ),
       );

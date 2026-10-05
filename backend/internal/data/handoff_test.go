@@ -18,7 +18,7 @@ func TestHandoffAndDeviceToken(t *testing.T) {
 	t.Cleanup(db.Close)
 
 	expires := time.Now().Add(5 * time.Minute)
-	if err := data.CreateHandoff(ctx, db, "hid", "ABC123XY", expires); err != nil {
+	if err := data.CreateHandoff(ctx, db, "hid", "ABC123XY", "donor", expires); err != nil {
 		t.Fatal(err)
 	}
 	h, err := data.GetHandoffByCode(ctx, db, "ABC123XY")

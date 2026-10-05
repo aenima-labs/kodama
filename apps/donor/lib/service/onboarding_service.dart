@@ -315,7 +315,7 @@ class OnboardingAsk {
   );
 }
 
-/// Live data-channel snapshot stored on [DonorSessionState].
+/// Live data-channel snapshot stored on [DonorLiveNotifier].
 class OnboardingProgress {
   final bool complete;
   final String section;

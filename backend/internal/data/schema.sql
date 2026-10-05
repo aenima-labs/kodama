@@ -28,6 +28,9 @@ CREATE TABLE IF NOT EXISTS presences (
     -- kind is 'real' (donor/listener product profiles) or 'eval' (isolated
     -- trial clones). Product list/session paths never mix the two.
     kind               TEXT    NOT NULL DEFAULT 'real',
+    -- source_presence_id is set on kind=eval clones so usage can be attributed
+    -- to the real presence the trial was copied from.
+    source_presence_id TEXT    NOT NULL DEFAULT '',
     created_at         INTEGER NOT NULL DEFAULT (unixepoch('now'))
 );
 
@@ -60,10 +63,20 @@ CREATE TABLE IF NOT EXISTS sessions (
     model_settings  TEXT    NOT NULL DEFAULT '',
     settings_id     TEXT    NOT NULL DEFAULT '',
     guardrails      TEXT    NOT NULL DEFAULT '{}',
-    ready_at        INTEGER,
-    ended_at        INTEGER,
-    maintained_at   INTEGER,
-    created_at      INTEGER NOT NULL DEFAULT (unixepoch('now'))
+    ready_at         INTEGER,
+    ended_at         INTEGER,
+    maintained_at    INTEGER,
+    heartbeat_at     INTEGER,
+    active_seconds   INTEGER NOT NULL DEFAULT 0,
+    speech_seconds   REAL    NOT NULL DEFAULT 0,
+    user_turns       INTEGER NOT NULL DEFAULT 0,
+    input_tokens     INTEGER NOT NULL DEFAULT 0,
+    output_tokens    INTEGER NOT NULL DEFAULT 0,
+    cached_tokens    INTEGER NOT NULL DEFAULT 0,
+    usage_breakdown  TEXT    NOT NULL DEFAULT '[]',
+    backend_version  TEXT    NOT NULL DEFAULT '',
+    client_version   TEXT    NOT NULL DEFAULT '',
+    created_at       INTEGER NOT NULL DEFAULT (unixepoch('now'))
 );
 -- idx_sessions_maintained is created in Go (migrateAddColumns in db.go),
 -- not here: on a database that predates the maintained_at column, this
@@ -361,8 +374,10 @@ CREATE TABLE IF NOT EXISTS device_tokens (
     id         TEXT    NOT NULL PRIMARY KEY,
     token_hash TEXT    NOT NULL UNIQUE,
     role       TEXT    NOT NULL,
-    created_at INTEGER NOT NULL DEFAULT (unixepoch('now')),
-    last_used  INTEGER
+    created_at      INTEGER NOT NULL DEFAULT (unixepoch('now')),
+    last_used       INTEGER,
+    client_version  TEXT    NOT NULL DEFAULT '',
+    client_platform TEXT    NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_device_tokens_hash ON device_tokens (token_hash);
 

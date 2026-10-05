@@ -196,6 +196,19 @@ resource "google_project_iam_member" "run_cloudsql_client" {
   member  = "serviceAccount:${google_service_account.cloud_run.email}"
 }
 
+# The GMP sidecar on kodama-api writes metrics; the platform queries them.
+resource "google_project_iam_member" "run_metric_writer" {
+  project = var.project_id
+  role    = "roles/monitoring.metricWriter"
+  member  = "serviceAccount:${google_service_account.cloud_run.email}"
+}
+
+resource "google_project_iam_member" "platform_metric_reader" {
+  project = var.project_id
+  role    = "roles/monitoring.viewer"
+  member  = "serviceAccount:${google_service_account.platform.email}"
+}
+
 # Scaffolding a memorome writes to the shared appdata bucket (GCS FUSE).
 resource "google_storage_bucket_iam_member" "platform_appdata_rw" {
   bucket = google_storage_bucket.appdata.name
@@ -309,6 +322,10 @@ resource "google_cloud_run_v2_service" "platform" {
       env {
         name  = "KODAMA_PLATFORM__API_BASE_URL"
         value = "https://${local.backend_domain}"
+      }
+      env {
+        name  = "KODAMA_PLATFORM__PROMETHEUS_URL"
+        value = "https://monitoring.googleapis.com/v1/projects/${var.project_id}/location/global/prometheus"
       }
       env {
         name  = "KODAMA_PLATFORM__EVAL_JOB_NAME"

@@ -48,13 +48,13 @@ type MemoromePage struct {
 
 // MemoromeLogEntry is one row in the memorome changelog.
 type MemoromeLogEntry struct {
-	ID         int64
-	PresenceID string
-	SessionID  string
-	Op         string
-	Path       string
-	Summary    string
-	OccurredAt time.Time
+	ID         int64     `json:"id"`
+	PresenceID string    `json:"presence_id"`
+	SessionID  string    `json:"session_id"`
+	Op         string    `json:"op"`
+	Path       string    `json:"path"`
+	Summary    string    `json:"summary"`
+	OccurredAt time.Time `json:"occurred_at"`
 }
 
 // ConversationStore stores and queries session turns.
@@ -116,14 +116,16 @@ type MemoromeLogStore interface {
 
 // SessionCreate is the header written at POST /v1/sessions.
 type SessionCreate struct {
-	ID            string
-	PresenceID    string
-	LivekitRoom   string
-	ListenerID    string
-	Role          string
-	TextMode      bool
-	ModelSettings string // raw JSON snapshot of resolved provider.ProfileSettings
-	SettingsID    string
+	ID             string
+	PresenceID     string
+	LivekitRoom    string
+	ListenerID     string
+	Role           string
+	TextMode       bool
+	ModelSettings  string // raw JSON snapshot of resolved provider.ProfileSettings
+	SettingsID     string
+	BackendVersion string
+	ClientVersion  string
 }
 
 // SessionTurnRecord is one persisted turn outcome. Outcome is the JSON
@@ -207,16 +209,27 @@ type ListRecentFilter struct {
 
 // SessionSummary is a session header plus turn_count for the admin traces list.
 type SessionSummary struct {
-	ID           string
-	PresenceID   string
-	PresenceSlug string
-	Kind         string
-	Role         string
-	TextMode     bool
-	CreatedAt    time.Time
-	EndedAt      *time.Time
-	Status       string
-	TurnCount    int
+	ID             string
+	PresenceID     string
+	PresenceSlug   string
+	Kind           string
+	Role           string
+	TextMode       bool
+	CreatedAt      time.Time
+	EndedAt        *time.Time
+	Status         string
+	TurnCount      int
+	ReadyAt        *time.Time
+	HeartbeatAt    *time.Time
+	ActiveSeconds  int
+	SpeechSeconds  float64
+	UserTurns      int
+	InputTokens    int64
+	OutputTokens   int64
+	CachedTokens   int64
+	SettingsID     string
+	BackendVersion string
+	ClientVersion  string
 }
 
 // Presence kinds — product vs isolated eval trial clones.

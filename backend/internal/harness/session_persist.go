@@ -5,9 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/internal/harness/guardrails"
+	"github.com/aenimalabs/kodama/internal/telemetry"
+	"github.com/aenimalabs/kodama/internal/usage"
 )
 
 // NormalizeTurnOutcome replaces nil slices with empty slices so GET JSON never
@@ -84,16 +87,116 @@ func (vs *VoiceSession) persistTurn(ctx context.Context, turnID, userText string
 	if err := vs.deps.Sessions.AppendTurn(ctx, vs.sessionID, turnID, userText, blob); err != nil {
 		return fmt.Errorf("persist turn %s: %w", turnID, err)
 	}
+	if out.Kind == "" || out.Kind == "user" {
+		if books, ok := vs.deps.Sessions.(sessionBooks); ok {
+			_ = books.AddUserTurns(ctx, vs.sessionID, 1)
+		}
+	}
 	return nil
 }
 
 func (vs *VoiceSession) closeSession() {
+	vs.flushAccounting()
 	if vs.deps.Sessions == nil {
 		return
 	}
 	if err := vs.deps.Sessions.Close(context.Background(), vs.sessionID); err != nil {
 		slog.Warn("close session", "session_id", vs.sessionID, "err", err)
 	}
+}
+
+// sessionBooks is the optional usage API on SessionRepo. Test stubs omit it.
+type sessionBooks interface {
+	Heartbeat(ctx context.Context, sessionID string) error
+	AddActiveSeconds(ctx context.Context, sessionID string, seconds int) error
+	AddUserTurns(ctx context.Context, sessionID string, n int) error
+	MergeUsage(ctx context.Context, sessionID string, delta data.UsageDelta) error
+	PresenceMetric(ctx context.Context, presenceID string) (kind, source string, err error)
+}
+
+func (vs *VoiceSession) startAccounting(ctx context.Context) context.Context {
+	kind, source := "real", ""
+	if books, ok := vs.deps.Sessions.(sessionBooks); ok {
+		if k, s, err := books.PresenceMetric(ctx, vs.presenceID); err == nil {
+			kind, source = k, s
+		}
+	}
+	label := vs.presenceID
+	if kind == data.PresenceKindEval && source != "" {
+		label = source
+	}
+	vs.metricKind = kind
+	vs.metricPresence = label
+	vs.usageAcc = usage.NewAccumulator()
+	vs.activeMark = time.Now()
+	return usage.WithAccumulator(usage.WithMeta(ctx, usage.Meta{
+		PresenceID: label,
+		Kind:       kind,
+		Component:  "realtime",
+		SessionID:  vs.sessionID,
+	}), vs.usageAcc)
+}
+
+func (vs *VoiceSession) captureActive() {
+	vs.accountMu.Lock()
+	defer vs.accountMu.Unlock()
+	if vs.activeMark.IsZero() {
+		vs.activeMark = time.Now()
+		return
+	}
+	elapsed := int(time.Since(vs.activeMark).Seconds())
+	vs.activeMark = time.Now()
+	if elapsed > 0 && !vs.IsPaused() {
+		vs.pendingActive += elapsed
+	}
+}
+
+func (vs *VoiceSession) takeActive() int {
+	vs.accountMu.Lock()
+	defer vs.accountMu.Unlock()
+	n := vs.pendingActive
+	vs.pendingActive = 0
+	return n
+}
+
+func (vs *VoiceSession) heartbeat(ctx context.Context) {
+	tick := time.NewTicker(30 * time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			vs.captureActive()
+			books, ok := vs.deps.Sessions.(sessionBooks)
+			if !ok {
+				continue
+			}
+			_ = books.Heartbeat(context.Background(), vs.sessionID)
+			if n := vs.takeActive(); n > 0 {
+				_ = books.AddActiveSeconds(context.Background(), vs.sessionID, n)
+			}
+		}
+	}
+}
+
+func (vs *VoiceSession) flushAccounting() {
+	if vs.usageAcc == nil && vs.metricPresence == "" {
+		return
+	}
+	vs.captureActive()
+	seconds := vs.takeActive()
+	if books, ok := vs.deps.Sessions.(sessionBooks); ok {
+		if vs.usageAcc != nil {
+			_ = books.MergeUsage(context.Background(), vs.sessionID, vs.usageAcc.Delta())
+			vs.usageAcc = nil
+		}
+		if seconds > 0 {
+			_ = books.AddActiveSeconds(context.Background(), vs.sessionID, seconds)
+		}
+	}
+	telemetry.RecordSession(vs.metricPresence, vs.metricKind, vs.role, float64(seconds))
+	vs.metricPresence = ""
 }
 
 // enableHTTPTurns subscribes to sessions.{id}.turn and marks the session ready

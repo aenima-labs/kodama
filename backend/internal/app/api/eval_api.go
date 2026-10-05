@@ -99,6 +99,15 @@ func registerEvalRoutes(
 		}
 
 		presenceID, err := presenceRepo.CreateEval(r.Context(), displayName, slug)
+		if err == nil {
+			if setter, ok := presenceRepo.(interface {
+				SetSourcePresence(context.Context, string, string) error
+			}); ok {
+				if serr := setter.SetSourcePresence(r.Context(), presenceID, source.ID); serr != nil {
+					slog.Warn("eval trial: source presence", "slug", slug, "err", serr)
+				}
+			}
+		}
 		if err != nil {
 			if strings.Contains(err.Error(), "unique") || strings.Contains(err.Error(), "UNIQUE") {
 				http.Error(w, "slug already exists", http.StatusConflict)

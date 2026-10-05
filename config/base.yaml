@@ -47,6 +47,7 @@ platform:
   eval_job_region: europe-west1
   eval_job_name: gears-run
   packs: "grounding,safety"
+  prometheus_url: ""                # local compose sets http://prometheus:9090
 
 nats:
   url: nats://localhost:4222

@@ -170,7 +170,7 @@ class _StyleTile extends StatelessWidget {
         color: Colors.transparent,
         foregroundDecoration: BoxDecoration(
           border: Border.all(
-            color: selected ? KodamaColors.accent : colors.separator,
+            color: selected ? colors.accent : colors.separator,
             width: selected ? 2 : 1,
           ),
         ),
@@ -207,11 +207,7 @@ class _StyleTile extends StatelessWidget {
                           ),
                         ),
                         if (selected)
-                          const Icon(
-                            Icons.check,
-                            size: 14,
-                            color: KodamaColors.accent,
-                          ),
+                          Icon(Icons.check, size: 14, color: colors.accent),
                       ],
                     ),
                     Text(

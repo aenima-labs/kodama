@@ -4,9 +4,6 @@ import 'package:google_fonts/google_fonts.dart';
 
 import 'motion.dart';
 
-const gcpDevBackendId = 'gcp-dev';
-const gcpProdBackendId = 'gcp-prod';
-
 class HouseSwitchOption {
   const HouseSwitchOption({
     required this.id,
@@ -95,8 +92,9 @@ class _HouseSwitchState extends State<HouseSwitch> {
 
   @override
   Widget build(BuildContext context) {
-    final mark = KodamaColors.mark;
-    final accent = KodamaColors.accent;
+    final colors = context.aColors;
+    final mark = colors.textPrimary;
+    final accent = colors.accent;
     final n = _options.length;
     if (n == 0) return const SizedBox.shrink();
 

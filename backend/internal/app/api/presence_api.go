@@ -87,6 +87,19 @@ func registerPresenceRoutes(mux *http.ServeMux, cfg *config.Config, presenceRepo
 		}
 
 		presenceID, err := presenceRepo.Create(r.Context(), req.DisplayName, req.Slug)
+		if err == nil {
+			if setter, ok := presenceRepo.(interface {
+				SetCreatedBy(context.Context, string, string) error
+			}); ok {
+				by := "donor"
+				if requestAuth != nil && requestAuth.cat != nil {
+					if t, lerr := requestAuth.cat.LookupDeviceToken(r.Context(), bearerToken(r)); lerr == nil && t.ID != "" {
+						by = "donor:" + t.ID
+					}
+				}
+				_ = setter.SetCreatedBy(r.Context(), presenceID, by)
+			}
+		}
 		if err != nil {
 			msg := strings.ToLower(err.Error())
 			if strings.Contains(msg, "unique") || strings.Contains(msg, "duplicate") {

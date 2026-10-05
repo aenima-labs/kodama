@@ -6,7 +6,6 @@ import 'package:kodama_core/ui.dart';
 import '../../service/onboarding_labels.dart';
 import '../../service/onboarding_screen_tracker.dart';
 import '../../service/onboarding_service.dart';
-import '../../ui/kodama_onboarding_scaffold.dart';
 import 'ask_form_screen.dart';
 import 'questionnaire_form_screen.dart';
 
@@ -152,12 +151,12 @@ class _OnboardingStatusScreenState
 
   @override
   Widget build(BuildContext context) {
-    return KodamaOnboardingScaffold(
+    return KodamaPageScaffold(
       title: 'Self-portrait',
       showCloseButton: widget.showCloseButton,
       // A nested Builder so `context.aColors`/`Theme.of(context)` inside
       // `_buildBody` resolve against the page theme (installed by
-      // KodamaOnboardingScaffold around its `body` slot), not whatever
+      // KodamaPageScaffold around its `body` slot), not whatever
       // theme is ambient above this widget.
       body: Builder(builder: (context) => _buildBody(context, context.aColors)),
     );

@@ -35,6 +35,12 @@ class AenimaColors extends ThemeExtension<AenimaColors> {
     required this.elevation2,
     required this.elevation4,
     required this.elevation8,
+    required this.mediaBackdrop,
+    required this.onMedia,
+    required this.mediaScrim,
+    required this.onMediaMuted,
+    required this.qrSurface,
+    required this.shadow,
   });
 
   // ---- Backgrounds ---------------------------------------------------------
@@ -101,12 +107,35 @@ class AenimaColors extends ThemeExtension<AenimaColors> {
   /// 8 dp elevation surface overlay.
   final Color elevation8;
 
+  // ---- Media and fixed surfaces ----------------------------------------------
+  //
+  // The same in every theme: photos and video sit on black, and a QR code
+  // needs a light quiet zone around it whatever the app looks like.
+
+  /// Backdrop behind full-screen photos and video.
+  final Color mediaBackdrop;
+
+  /// Foreground on [mediaBackdrop] (app bar title, icons).
+  final Color onMedia;
+
+  /// Caption bar laid over media.
+  final Color mediaScrim;
+
+  /// Caption text on [mediaScrim].
+  final Color onMediaMuted;
+
+  /// Quiet zone behind a QR code. Must stay light for scanners.
+  final Color qrSurface;
+
+  /// Base color of drop shadows.
+  final Color shadow;
+
   // ---- Factories -----------------------------------------------------------
 
   factory AenimaColors.dark() => AenimaColors(
         background: BrandPalette.deepNavy,
         surface: BrandPalette.charcoal,
-        surfaceVariant: const Color(0xFF363650),
+        surfaceVariant: BrandPalette.surfaceRaised,
         accent: BrandPalette.nordicSage,
         accentMuted: BrandPalette.sageLight,
         highlight: BrandPalette.warmCopper,
@@ -114,7 +143,7 @@ class AenimaColors extends ThemeExtension<AenimaColors> {
         textSecondary: BrandPalette.onDark65,
         textTertiary: BrandPalette.onDark40,
         textInverse: BrandPalette.deepNavy,
-        textOnAccent: Colors.white,
+        textOnAccent: BrandPalette.white,
         separator: BrandPalette.onDark12,
         overlay: BrandPalette.scrimDark,
         error: BrandPalette.error,
@@ -123,20 +152,26 @@ class AenimaColors extends ThemeExtension<AenimaColors> {
         elevation2: BrandPalette.onDark06,
         elevation4: BrandPalette.onDark12,
         elevation8: BrandPalette.onDark24,
+        mediaBackdrop: BrandPalette.black,
+        onMedia: BrandPalette.white,
+        mediaScrim: BrandPalette.black.withValues(alpha: 0.87),
+        onMediaMuted: BrandPalette.white.withValues(alpha: 0.70),
+        qrSurface: BrandPalette.white,
+        shadow: BrandPalette.black,
       );
 
   factory AenimaColors.light() => AenimaColors(
         background: BrandPalette.warmWhite,
         surface: BrandPalette.lightGray,
-        surfaceVariant: Colors.white,
+        surfaceVariant: BrandPalette.white,
         accent: BrandPalette.nordicSage,
-        accentMuted: const Color(0xFF4F7170),
+        accentMuted: BrandPalette.sageDeep,
         highlight: BrandPalette.warmCopper,
         textPrimary: BrandPalette.onLight88,
         textSecondary: BrandPalette.onLight65,
         textTertiary: BrandPalette.onLight40,
         textInverse: BrandPalette.warmWhite,
-        textOnAccent: Colors.white,
+        textOnAccent: BrandPalette.white,
         separator: BrandPalette.onLight12,
         overlay: BrandPalette.scrimLight,
         error: BrandPalette.error,
@@ -145,6 +180,12 @@ class AenimaColors extends ThemeExtension<AenimaColors> {
         elevation2: BrandPalette.onLight06,
         elevation4: BrandPalette.onLight12,
         elevation8: BrandPalette.onLight24,
+        mediaBackdrop: BrandPalette.black,
+        onMedia: BrandPalette.white,
+        mediaScrim: BrandPalette.black.withValues(alpha: 0.87),
+        onMediaMuted: BrandPalette.white.withValues(alpha: 0.70),
+        qrSurface: BrandPalette.white,
+        shadow: BrandPalette.black,
       );
 
   /// Kodama forest/parchment register (see [KodamaColors]), packaged as a
@@ -181,6 +222,12 @@ class AenimaColors extends ThemeExtension<AenimaColors> {
       elevation2: ink.withValues(alpha: 0.06),
       elevation4: ink.withValues(alpha: 0.12),
       elevation8: ink.withValues(alpha: 0.22),
+      mediaBackdrop: BrandPalette.black,
+      onMedia: BrandPalette.white,
+      mediaScrim: BrandPalette.black.withValues(alpha: 0.87),
+      onMediaMuted: BrandPalette.white.withValues(alpha: 0.70),
+      qrSurface: BrandPalette.white,
+      shadow: BrandPalette.black,
     );
   }
 
@@ -207,6 +254,12 @@ class AenimaColors extends ThemeExtension<AenimaColors> {
     Color? elevation2,
     Color? elevation4,
     Color? elevation8,
+    Color? mediaBackdrop,
+    Color? onMedia,
+    Color? mediaScrim,
+    Color? onMediaMuted,
+    Color? qrSurface,
+    Color? shadow,
   }) {
     return AenimaColors(
       background: background ?? this.background,
@@ -228,6 +281,12 @@ class AenimaColors extends ThemeExtension<AenimaColors> {
       elevation2: elevation2 ?? this.elevation2,
       elevation4: elevation4 ?? this.elevation4,
       elevation8: elevation8 ?? this.elevation8,
+      mediaBackdrop: mediaBackdrop ?? this.mediaBackdrop,
+      onMedia: onMedia ?? this.onMedia,
+      mediaScrim: mediaScrim ?? this.mediaScrim,
+      onMediaMuted: onMediaMuted ?? this.onMediaMuted,
+      qrSurface: qrSurface ?? this.qrSurface,
+      shadow: shadow ?? this.shadow,
     );
   }
 
@@ -254,6 +313,12 @@ class AenimaColors extends ThemeExtension<AenimaColors> {
       elevation2: Color.lerp(elevation2, other.elevation2, t)!,
       elevation4: Color.lerp(elevation4, other.elevation4, t)!,
       elevation8: Color.lerp(elevation8, other.elevation8, t)!,
+      mediaBackdrop: Color.lerp(mediaBackdrop, other.mediaBackdrop, t)!,
+      onMedia: Color.lerp(onMedia, other.onMedia, t)!,
+      mediaScrim: Color.lerp(mediaScrim, other.mediaScrim, t)!,
+      onMediaMuted: Color.lerp(onMediaMuted, other.onMediaMuted, t)!,
+      qrSurface: Color.lerp(qrSurface, other.qrSurface, t)!,
+      shadow: Color.lerp(shadow, other.shadow, t)!,
     );
   }
 }

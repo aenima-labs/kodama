@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import 'kodama_client.dart';
+
 class NfcResolveResult {
   final String presenceId;
   final String presenceSlug;
@@ -32,10 +34,7 @@ class NfcApi {
   }) async {
     final resp = await http.post(
       Uri.parse('$baseUrl/v1/nfc/resolve'),
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer $bearerToken',
-      },
+      headers: KodamaClient.headers(bearerToken, json: true),
       body: jsonEncode({
         if (uid.isNotEmpty) 'uid': uid,
         if (publicId.isNotEmpty) 'public_id': publicId,
