@@ -95,12 +95,14 @@ function crumbs(pathname: string, presence: string | null, presenceName: string 
 export function SiteHeader() {
   const pathname = usePathname();
   const presence = useSearchParams().get("presence");
-  const [presenceName, setPresenceName] = useState<string | null>(null);
+  const [loadedPresence, setLoadedPresence] = useState<{
+    id: string;
+    name: string | null;
+  } | null>(null);
   const presenceId = pathname.startsWith("/presences/") ? pathname.split("/")[2] : "";
 
   useEffect(() => {
     if (!presenceId || presenceId === "new") {
-      setPresenceName(null);
       return;
     }
     let cancelled = false;
@@ -108,18 +110,21 @@ export function SiteHeader() {
       .presence(presenceId)
       .then((detail) => {
         if (!cancelled) {
-          setPresenceName(detail.presence.display_name);
+          setLoadedPresence({ id: presenceId, name: detail.presence.display_name });
         }
       })
       .catch(() => {
         if (!cancelled) {
-          setPresenceName(null);
+          setLoadedPresence({ id: presenceId, name: null });
         }
       });
     return () => {
       cancelled = true;
     };
   }, [presenceId]);
+
+  const presenceName =
+    loadedPresence?.id === presenceId && presenceId !== "new" ? loadedPresence.name : null;
 
   const items = crumbs(pathname, presence, presenceName);
 
