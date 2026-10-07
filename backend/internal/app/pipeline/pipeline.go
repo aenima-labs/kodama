@@ -662,17 +662,17 @@ func buildMemorizerTools(
 			return nil, err
 		}
 		absPath := filepath.Join(donorMemoromeRoot, args.Path)
-		if err := atomicWrite(absPath, []byte(args.Content)); err != nil {
+		pageID, exported, err := memorome.StorePage(ctx, memoromeRepo, presenceID, args.Path, args.Content, time.Now())
+		if err != nil {
+			return nil, err
+		}
+		if err := atomicWrite(absPath, []byte(exported)); err != nil {
 			return nil, err
 		}
 		if err := memoromeLogRepo.Append(ctx, presenceID, sessionID, "update", args.Path, "memorizer wrote"); err != nil {
 			return nil, err
 		}
 		if err := appendLogMD(donorMemoromeRoot, "update", args.Path, "memorizer wrote"); err != nil {
-			return nil, err
-		}
-		pageID, err := memoromeRepo.Upsert(ctx, presenceID, args.Path, tools.ExtractTitle(args.Content, args.Path), args.Content, time.Now())
-		if err != nil {
 			return nil, err
 		}
 		if err := queue.PublishEmbed(ctx, js, queue.EmbedMemoromeSubject, pageID); err != nil {
@@ -695,21 +695,17 @@ func buildMemorizerTools(
 			return nil, err
 		}
 		absPath := filepath.Join(donorMemoromeRoot, args.Path)
-		if err := appendFileBytes(absPath, []byte(args.Content)); err != nil {
+		pageID, exported, err := memorome.AppendPage(ctx, memoromeRepo, presenceID, args.Path, args.Content, time.Now())
+		if err != nil {
+			return nil, err
+		}
+		if err := atomicWrite(absPath, []byte(exported)); err != nil {
 			return nil, err
 		}
 		if err := memoromeLogRepo.Append(ctx, presenceID, sessionID, "append", args.Path, "memorizer appended"); err != nil {
 			return nil, err
 		}
 		if err := appendLogMD(donorMemoromeRoot, "append", args.Path, "memorizer appended"); err != nil {
-			return nil, err
-		}
-		contentBytes, err := os.ReadFile(absPath)
-		if err != nil {
-			return nil, err
-		}
-		pageID, err := memoromeRepo.Upsert(ctx, presenceID, args.Path, tools.ExtractTitle(string(contentBytes), args.Path), string(contentBytes), time.Now())
-		if err != nil {
 			return nil, err
 		}
 		if err := queue.PublishEmbed(ctx, js, queue.EmbedMemoromeSubject, pageID); err != nil {

@@ -122,9 +122,9 @@ type readIn struct {
 }
 
 type readOut struct {
-	Path    string `json:"path"`
-	Title   string `json:"title"`
-	Content string `json:"content"`
+	Path     string         `json:"path"`
+	Content  string         `json:"content"`
+	Metadata map[string]any `json:"metadata"`
 }
 
 type searchIn struct {
@@ -134,10 +134,12 @@ type searchIn struct {
 }
 
 type searchHit struct {
-	Path    string  `json:"path"`
-	Title   string  `json:"title"`
-	Excerpt string  `json:"excerpt"`
-	Score   float64 `json:"score"`
+	Path         string         `json:"path"`
+	Excerpt      string         `json:"excerpt"`
+	ExcerptStart int            `json:"excerpt_start"`
+	ExcerptEnd   int            `json:"excerpt_end"`
+	Score        float64        `json:"score"`
+	Metadata     map[string]any `json:"metadata"`
 }
 
 type searchOut struct {
@@ -187,7 +189,11 @@ func (t evalMCPTools) read(ctx context.Context, _ *mcp.CallToolRequest, in readI
 	if err != nil {
 		return nil, readOut{}, err
 	}
-	return nil, readOut{Path: page.Path, Title: page.Title, Content: page.Content}, nil
+	meta, err := data.ParsePageMetadata(page.Metadata)
+	if err != nil {
+		return nil, readOut{}, err
+	}
+	return nil, readOut{Path: page.Path, Content: page.Content, Metadata: meta}, nil
 }
 
 func (t evalMCPTools) search(ctx context.Context, _ *mcp.CallToolRequest, in searchIn) (*mcp.CallToolResult, searchOut, error) {
@@ -218,8 +224,17 @@ func (t evalMCPTools) search(ctx context.Context, _ *mcp.CallToolRequest, in sea
 	}
 	out := searchOut{Results: make([]searchHit, 0, len(hits))}
 	for _, h := range hits {
+		meta, err := data.ParsePageMetadata(h.Metadata)
+		if err != nil {
+			return nil, searchOut{}, err
+		}
 		out.Results = append(out.Results, searchHit{
-			Path: h.Path, Title: h.Title, Excerpt: h.Excerpt, Score: h.RRFScore,
+			Path:         h.Path,
+			Excerpt:      h.Excerpt,
+			ExcerptStart: h.ExcerptStart,
+			ExcerptEnd:   h.ExcerptEnd,
+			Score:        h.RRFScore,
+			Metadata:     meta,
 		})
 	}
 	return nil, out, nil

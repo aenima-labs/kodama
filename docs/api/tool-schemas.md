@@ -10,7 +10,9 @@ There is no `retrieve_evidence` tool. Retrieval is `memorome_search` / `memorome
 
 ## `memorome_search`
 
-Hybrid FTS5 + embedding-BLOB cosine, fused with RRF.
+Hybrid FTS5 + embedding-BLOB cosine over the page body, fused with RRF. The markdown front matter is an export of the row's `metadata` and is not part of the embedding or the excerpt.
+
+Each hit is `path`, `metadata`, `excerpt`, `excerpt_start`, `excerpt_end` (byte offsets into the body), and `score`. A keyword hit's excerpt is the matched span. A title-only or embedding-only hit's excerpt is the leading window of the body.
 
 ```json
 {
@@ -27,6 +29,8 @@ Hybrid FTS5 + embedding-BLOB cosine, fused with RRF.
 ```
 
 ## `memorome_read`
+
+Returns `path`, `content` (the body), and `metadata`. `content` does not include the YAML front matter.
 
 ```json
 {

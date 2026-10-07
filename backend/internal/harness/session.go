@@ -118,7 +118,7 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 	memoromeSearchTool, err := tools.New(
 		tools.Config{
 			Name:        "memorome_search",
-			Description: "Search compiled memorome pages. Default subject is the donor's life (never compiled/kodama/). Pass subject=kodama to search Kodama's compiled memory of listener conversations. Returns path, title, excerpt, and relevance score. Always call this (donor subject) before making a factual claim about the person's life.",
+			Description: "Search compiled memorome pages. Default subject is the donor's life (never compiled/kodama/). Pass subject=kodama to search Kodama's compiled memory of listener conversations. Returns path, metadata, a matched excerpt with byte offsets into the page body, and a relevance score. Always call this (donor subject) before making a factual claim about the person's life.",
 		},
 		tools.MemoromeSearch,
 	)
@@ -129,7 +129,7 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 	memoromeReadTool, err := tools.New(
 		tools.Config{
 			Name:        "memorome_read",
-			Description: "Read the full content of a compiled memorome page by its path.",
+			Description: "Read a compiled memorome page by its path. Returns the body and the page metadata. The body does not include front matter.",
 		},
 		tools.MemoromeRead,
 	)

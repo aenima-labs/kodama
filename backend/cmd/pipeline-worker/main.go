@@ -484,12 +484,15 @@ func buildMemorizerTools(
 			return nil, err
 		}
 		absPath := filepath.Join(donorMemoromeRoot, args.Path)
-		if err := atomicWrite(absPath, []byte(args.Content)); err != nil {
+		_, exported, err := memorome.StorePage(ctx, memoromeRepo, presenceID, args.Path, args.Content, time.Now())
+		if err != nil {
+			return nil, err
+		}
+		if err := atomicWrite(absPath, []byte(exported)); err != nil {
 			return nil, err
 		}
 		_ = memoromeLogRepo.Append(ctx, presenceID, sessionID, "update", args.Path, "memorizer wrote")
 		_ = appendLogMD(donorMemoromeRoot, "update", args.Path, "memorizer wrote")
-		_, _ = memoromeRepo.Upsert(ctx, presenceID, args.Path, tools.ExtractTitle(args.Content, args.Path), args.Content, time.Now())
 		return map[string]string{"status": "ok", "path": args.Path}, nil
 	})
 	if err != nil {
@@ -507,13 +510,15 @@ func buildMemorizerTools(
 			return nil, err
 		}
 		absPath := filepath.Join(donorMemoromeRoot, args.Path)
-		if err := appendFile(absPath, []byte(args.Content)); err != nil {
+		_, exported, err := memorome.AppendPage(ctx, memoromeRepo, presenceID, args.Path, args.Content, time.Now())
+		if err != nil {
+			return nil, err
+		}
+		if err := atomicWrite(absPath, []byte(exported)); err != nil {
 			return nil, err
 		}
 		_ = memoromeLogRepo.Append(ctx, presenceID, sessionID, "append", args.Path, "memorizer appended")
 		_ = appendLogMD(donorMemoromeRoot, "append", args.Path, "memorizer appended")
-		contentBytes, _ := os.ReadFile(absPath)
-		_, _ = memoromeRepo.Upsert(ctx, presenceID, args.Path, tools.ExtractTitle(string(contentBytes), args.Path), string(contentBytes), time.Now())
 		return map[string]string{"status": "ok", "path": args.Path}, nil
 	})
 	if err != nil {
