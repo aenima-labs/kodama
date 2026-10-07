@@ -58,8 +58,8 @@ func TestEvalMCPToolsScopeToTheTrial(t *testing.T) {
 	pages := &fakeMemorome{
 		presence: "p-eval",
 		get: map[string]*data.MemoromePage{
-			"compiled/events/railway-career.md": {Path: "compiled/events/railway-career.md", Title: "Railway", Content: "Elias worked on the railway."},
-			"compiled/kodama/index.md":          {Path: "compiled/kodama/index.md", Title: "Kodama", Content: "listener notes"},
+			"compiled/events/railway-career.md": {Path: "compiled/events/railway-career.md", Title: "Railway", Content: "Elias worked on the railway.", Metadata: `{"title":"Railway"}`},
+			"compiled/kodama/index.md":          {Path: "compiled/kodama/index.md", Title: "Kodama", Content: "listener notes", Metadata: `{"title":"Kodama"}`},
 		},
 		list: []string{"compiled/events/railway-career.md", "compiled/kodama/index.md"},
 		hits: []data.MemoromeHit{{Path: "compiled/events/railway-career.md", Title: "Railway", Excerpt: "Elias", RRFScore: 0.5}},
@@ -86,14 +86,14 @@ func TestEvalMCPToolsScopeToTheTrial(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if page.Content == "" || page.Title != "Railway" {
+	if page.Content == "" || page.Metadata["title"] != "Railway" {
 		t.Fatalf("read: %#v", page)
 	}
 	_, kodamaPage, err := tools.read(ctx, nil, readIn{Path: "compiled/kodama/index.md", Subject: "kodama"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if kodamaPage.Title != "Kodama" {
+	if kodamaPage.Metadata["title"] != "Kodama" {
 		t.Fatalf("kodama read: %#v", kodamaPage)
 	}
 

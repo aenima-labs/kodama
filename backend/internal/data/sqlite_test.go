@@ -5,7 +5,9 @@ package data_test
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -317,7 +319,7 @@ func TestMemoromePageRepo_UpsertAndSearch(t *testing.T) {
 
 	memoromeRepo := data.NewMemoromePageRepo(db)
 
-	id, err := memoromeRepo.Upsert(ctx, presenceID, "compiled/home.md", "Home", "Welcome to the memorome", time.Now())
+	id, err := memoromeRepo.Upsert(ctx, presenceID, "compiled/home.md", "Welcome to the memorome", metaJSON(t, "Home"), time.Now())
 	if err != nil {
 		t.Fatalf("Upsert: %v", err)
 	}
@@ -353,7 +355,7 @@ func TestMemoromePageRepo_UpsertAndSearch(t *testing.T) {
 	}
 
 	// Upsert again (update path).
-	id2, err := memoromeRepo.Upsert(ctx, presenceID, "compiled/home.md", "Home Updated", "New content", time.Now())
+	id2, err := memoromeRepo.Upsert(ctx, presenceID, "compiled/home.md", "New content", metaJSON(t, "Home Updated"), time.Now())
 	if err != nil {
 		t.Fatalf("Upsert update: %v", err)
 	}
@@ -370,6 +372,68 @@ func TestMemoromePageRepo_UpsertAndSearch(t *testing.T) {
 	}
 }
 
+func TestMemoromePageRepo_SearchExcerptSpan(t *testing.T) {
+	t.Parallel()
+	db := openTestDB(t)
+	ctx := context.Background()
+	presenceID := mustPresence(t, db, "Elias", "elias-span")
+	repo := data.NewMemoromePageRepo(db)
+
+	body := strings.Repeat("word ", 80) + "They met at a dance in Tampere in 1972."
+	meta, err := json.Marshal(map[string]any{
+		"title": "Aino Karvonen",
+		"tags":  []string{"entity", "person"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.Upsert(ctx, presenceID, "compiled/entities/aino-karvonen.md", body, string(meta), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	hits, err := repo.Search(ctx, presenceID, "Tampere", nil, "", 5, data.PageFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hits) != 1 {
+		t.Fatalf("hits = %#v", hits)
+	}
+	hit := hits[0]
+	if !strings.Contains(hit.Excerpt, "Tampere") || strings.Contains(hit.Excerpt, "tags:") {
+		t.Fatalf("excerpt = %q", hit.Excerpt)
+	}
+	if hit.Excerpt != body[hit.ExcerptStart:hit.ExcerptEnd] {
+		t.Fatalf("excerpt %q != body[%d:%d]", hit.Excerpt, hit.ExcerptStart, hit.ExcerptEnd)
+	}
+	parsed, err := data.ParsePageMetadata(hit.Metadata)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parsed["title"] != "Aino Karvonen" {
+		t.Fatalf("metadata = %#v", parsed)
+	}
+
+	lead := "The page opens with a quiet morning."
+	if _, err := repo.Upsert(ctx, presenceID, "compiled/entities/aino.md", lead, metaJSON(t, "Aino Karvonen"), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	hits, err = repo.Search(ctx, presenceID, "Aino", nil, "", 5, data.PageFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var titleHit *data.MemoromeHit
+	for i := range hits {
+		if hits[i].Path == "compiled/entities/aino.md" {
+			titleHit = &hits[i]
+		}
+	}
+	if titleHit == nil {
+		t.Fatalf("title match missing: %#v", hits)
+	}
+	if titleHit.ExcerptStart != 0 || titleHit.Excerpt != lead[:titleHit.ExcerptEnd] {
+		t.Fatalf("title-only span = %d:%d %q", titleHit.ExcerptStart, titleHit.ExcerptEnd, titleHit.Excerpt)
+	}
+}
+
 func TestMemoromePageRepo_SearchSubjectIsolation(t *testing.T) {
 	db := openTestDB(t)
 	ctx := context.Background()
@@ -381,10 +445,10 @@ func TestMemoromePageRepo_SearchSubjectIsolation(t *testing.T) {
 	}
 	repo := data.NewMemoromePageRepo(db)
 	now := time.Now()
-	if _, err := repo.Upsert(ctx, presenceID, "compiled/events/lake.md", "Lake", "the smell of the lake", now); err != nil {
+	if _, err := repo.Upsert(ctx, presenceID, "compiled/events/lake.md", "the smell of the lake", metaJSON(t, "Lake"), now); err != nil {
 		t.Fatalf("upsert donor: %v", err)
 	}
-	if _, err := repo.Upsert(ctx, presenceID, "compiled/kodama/themes/lake.md", "Listener lake", "the smell of the lake as a listener told it", now); err != nil {
+	if _, err := repo.Upsert(ctx, presenceID, "compiled/kodama/themes/lake.md", "the smell of the lake as a listener told it", metaJSON(t, "Listener lake"), now); err != nil {
 		t.Fatalf("upsert kodama: %v", err)
 	}
 
@@ -445,7 +509,7 @@ func TestEmbeddingRoundTrip(t *testing.T) {
 	presenceID, _ := presenceRepo.Create(ctx, "Eve", "eve")
 
 	memoromeRepo := data.NewMemoromePageRepo(db)
-	id, _ := memoromeRepo.Upsert(ctx, presenceID, "compiled/a.md", "A", "content", time.Now())
+	id, _ := memoromeRepo.Upsert(ctx, presenceID, "compiled/a.md", "content", metaJSON(t, "A"), time.Now())
 
 	// Store a small embedding.
 	vec := []float32{0.1, 0.2, 0.3}
@@ -669,11 +733,20 @@ func mustPresence(t *testing.T, db *data.DB, name, slug string) string {
 
 func mustUpsert(t *testing.T, repo *data.MemoromePageRepo, ctx context.Context, presenceID, path, title, content string, mtime time.Time) string {
 	t.Helper()
-	id, err := repo.Upsert(ctx, presenceID, path, title, content, mtime)
+	id, err := repo.Upsert(ctx, presenceID, path, content, metaJSON(t, title), mtime)
 	if err != nil {
 		t.Fatalf("Upsert %s: %v", path, err)
 	}
 	return id
+}
+
+func metaJSON(t *testing.T, title string) string {
+	t.Helper()
+	b, err := json.Marshal(map[string]string{"title": title})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }
 
 func hitPaths(hits []data.MemoromeHit) map[string]bool {

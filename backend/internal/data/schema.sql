@@ -170,6 +170,7 @@ CREATE TABLE IF NOT EXISTS memorome_pages (
     path             TEXT    NOT NULL,
     title            TEXT    NOT NULL DEFAULT '',
     content          TEXT    NOT NULL DEFAULT '',
+    metadata         TEXT    NOT NULL DEFAULT '',
     embedding        BLOB,
     embedding_model  TEXT    NOT NULL DEFAULT '',
     file_mtime       INTEGER NOT NULL DEFAULT (unixepoch('now')),

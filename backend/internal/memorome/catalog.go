@@ -132,7 +132,10 @@ func pageTitleSummary(absPath, relSlash string) (title, summary string) {
 	if err != nil {
 		return fallbackTitle(relSlash), ""
 	}
-	fm, _ := splitFrontmatter(string(raw))
+	fm, _, err := splitFrontmatter(string(raw))
+	if err != nil {
+		return fallbackTitle(relSlash), ""
+	}
 	title = strings.TrimSpace(stringField(fm, "title"))
 	if title == "" {
 		title = fallbackTitle(relSlash)
@@ -145,10 +148,10 @@ func fallbackTitle(relSlash string) string {
 	return strings.TrimSuffix(base, filepath.Ext(base))
 }
 
-func splitFrontmatter(content string) (map[string]any, string) {
+func splitFrontmatter(content string) (map[string]any, string, error) {
 	s := strings.TrimPrefix(content, "\ufeff")
 	if !strings.HasPrefix(s, "---\n") && !strings.HasPrefix(s, "---\r\n") {
-		return nil, content
+		return nil, content, nil
 	}
 	rest := s
 	if strings.HasPrefix(s, "---\r\n") {
@@ -158,7 +161,7 @@ func splitFrontmatter(content string) (map[string]any, string) {
 	}
 	idx := strings.Index(rest, "\n---")
 	if idx < 0 {
-		return nil, content
+		return nil, "", fmt.Errorf("front matter is not closed")
 	}
 	yamlBytes := rest[:idx]
 	body := rest[idx+len("\n---"):]
@@ -166,9 +169,9 @@ func splitFrontmatter(content string) (map[string]any, string) {
 	body = strings.TrimPrefix(body, "\n")
 	var m map[string]any
 	if err := yaml.Unmarshal([]byte(yamlBytes), &m); err != nil {
-		return nil, content
+		return nil, "", fmt.Errorf("front matter: %w", err)
 	}
-	return m, body
+	return m, body, nil
 }
 
 func stringField(m map[string]any, key string) string {

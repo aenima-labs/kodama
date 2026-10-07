@@ -69,14 +69,14 @@ Pages stay the unit of storage. Retrieval is a **hybrid** over one compiled **su
 |----------|------------|--------|
 | Catalogue traversal | `compiled/index.md` (clickable in the donor reader; engine-refreshed after ingest so every compiled page is listed) | **Shipped** |
 | Lexical (FTS5 / BM25) | `memorome_pages_fts`; one RRF leg | **Shipped** |
-| Semantic (dense) | Whole-page embedding BLOB; cosine; other RRF leg | **Shipped** (OD-004 model mixing) |
+| Semantic (dense) | Whole-page **body** embedding BLOB (front matter excluded); cosine; other RRF leg | **Shipped** (OD-004 model mixing) |
 | Metadata filtering | tags, `status`, folder, dates, `importance` | **Roadmap** (today: `presence_id` + compiled-subject prefix) |
 | Knowledge graph | Typed `links:` on pages → `memorome_links` | **Schema-only** (this pass); tables/tools W-009 |
 | Cue index | FTS over link `cues` → page | **Schema-only**; table W-009 |
 | Graph expansion | 1-hop from seed hits, weighted by link `importance` | **Roadmap** (Phase 2) |
 | Ambient recall | Same pipeline, ambience instead of a query | **Roadmap** (W-003 + W-009) |
 
-`memorome_search` today: FTS5 + cosine RRF. Planned: extra seed legs (cue match, metadata), then 1-hop expansion, then RRF fuse, then the typed pack policy. A `memorome_neighbors` tool walks links without a query (catalogue-shaped, not search-shaped).
+`memorome_search` is hybrid FTS5 + cosine RRF over the page body. The row is the record: `content` is the body, `metadata` is the only copy of the page fields (title, tags, status, links, and the rest). The markdown file is an export of that row; its YAML front matter is not indexed and is not embedded. A keyword hit returns the matched span (`excerpt`, `excerpt_start`, `excerpt_end`, byte offsets into the body). A title-only or embedding-only hit returns the leading window of the body. The embedding is that body, not the raw file. Planned: extra seed legs (cue match, metadata filters), then 1-hop expansion, then RRF fuse, then the typed pack policy. A `memorome_neighbors` tool walks links without a query (catalogue-shaped, not search-shaped).
 
 Superseded pages are **excluded from default recall** and included when the question is historical ("what did you used to think") — KDL-02's dated positions with attribution fall out of this.
 

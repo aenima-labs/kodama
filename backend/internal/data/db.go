@@ -181,7 +181,10 @@ func migrateAddColumns(db *sql.DB) error {
 	if err := addColumnIfMissing(db, "conversations", "embedding_model", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		return err
 	}
-	return addColumnIfMissing(db, "memorome_pages", "embedding_model", "TEXT NOT NULL DEFAULT ''")
+	if err := addColumnIfMissing(db, "memorome_pages", "embedding_model", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	return addColumnIfMissing(db, "memorome_pages", "metadata", "TEXT NOT NULL DEFAULT ''")
 }
 
 // ensureIndexTokenizer rebuilds a search index whose tokenizer is not
