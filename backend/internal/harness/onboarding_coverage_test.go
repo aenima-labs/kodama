@@ -187,11 +187,17 @@ func TestNoteOnboardingSpeech_NilEngineNoPanic(t *testing.T) {
 
 func TestBuildWorkingMemory_PassesDeliveredNodeID(t *testing.T) {
 	sc, _ := startedIntroContext(t)
-	first, _ := buildWorkingMemory(context.Background(), sc, promptctx.Request{Role: "donor"})
+	first, err := renderWorkingMemory(context.Background(), sc, promptctx.Request{Role: "donor"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !strings.Contains(first, "Current step goal:") {
 		t.Fatalf("empty deliveredNodeID should pursue the goal, got %q", first)
 	}
-	already, _ := buildWorkingMemory(context.Background(), sc, promptctx.Request{Role: "donor", DeliveredNodeID: "greet"})
+	already, err := renderWorkingMemory(context.Background(), sc, promptctx.Request{Role: "donor", DeliveredNodeID: "greet"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !strings.Contains(already, "already delivered") {
 		t.Fatalf("matching deliveredNodeID should use already-covered variant, got %q", already)
 	}

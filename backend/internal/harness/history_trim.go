@@ -51,9 +51,9 @@ const realtimeOutputReserveChars = 2000
 // realtimeMaxInputChars) is unbounded and grows with conversation length.
 // This callback is the backstop for long sessions, dropping the oldest
 // history first and never touching the current turn's content, system
-// instruction, or the model's ability to reply. Working memory is injected
-// after this callback (see injectWorkingMemoryCallback) so it cannot be
-// dropped as oldest history.
+// instruction, or the model's ability to reply. A working-memory content
+// already in the request is kept. The first model call injects that block
+// after this callback, so it is not part of the trimmable history then.
 //
 // This is truncation, not summarization — a dropped turn is simply gone
 // from the live LLM context (the durable transcript is unaffected; it's
@@ -80,12 +80,23 @@ func trimHistoryBeforeModelCallback(label string) func(ctx adkagent.Context, req
 		lastIdx := len(req.Contents) - 1
 		currentTurnChars := contentChars(req.Contents[lastIdx])
 
-		freeHistoryBudget := realtimeMaxInputChars - systemChars - currentTurnChars - realtimeOutputReserveChars
+		var history []*genai.Content
+		var pinned []*genai.Content
+		pinnedChars := 0
+		for _, c := range req.Contents[:lastIdx] {
+			if isWorkingMemoryContent(c) {
+				pinned = append(pinned, c)
+				pinnedChars += contentChars(c)
+				continue
+			}
+			history = append(history, c)
+		}
+
+		freeHistoryBudget := realtimeMaxInputChars - systemChars - currentTurnChars - pinnedChars - realtimeOutputReserveChars
 		if freeHistoryBudget < 0 {
 			freeHistoryBudget = 0
 		}
 
-		history := req.Contents[:lastIdx]
 		historyChars := 0
 		for _, c := range history {
 			historyChars += contentChars(c)
@@ -111,8 +122,9 @@ func trimHistoryBeforeModelCallback(label string) func(ctx adkagent.Context, req
 			dropped++
 		}
 
-		trimmed := make([]*genai.Content, 0, len(kept)+1)
+		trimmed := make([]*genai.Content, 0, len(kept)+len(pinned)+1)
 		trimmed = append(trimmed, kept...)
+		trimmed = append(trimmed, pinned...)
 		trimmed = append(trimmed, req.Contents[lastIdx])
 
 		slog.Info("realtime history truncated",

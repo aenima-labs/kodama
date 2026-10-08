@@ -1,4 +1,4 @@
-# {{DONOR_NAME}} — Memorome Schema
+# {{.DonorName}} — Memorome Schema
 
 This file is the convention guide the memorizer reads at the start of
 every ingest pass, before touching any page. It defines how content is
@@ -35,12 +35,12 @@ compiled/
   log.md                 — append-only changelog for donor pages
   open-questions.md      — contradictions and stale claims found during lint;
                             not auto-resolved. Coverage gaps live in voids/, not here.
-  entities/               — named people, places, organisations {{DONOR_NAME}} mentions (semantic)
+  entities/               — named people, places, organisations {{.DonorName}} mentions (semantic)
   events/                 — specific life events (slug filenames, e.g. meeting-aino.md) (episodic)
   themes/                 — recurring values, beliefs, ways of life (semantic)
   implications/           — inferred conclusions, never stated as fact (see below)
-  voids/                  — named coverage gaps in {{DONOR_NAME}}'s life
-  voice/                  — how {{DONOR_NAME}} speaks: mannerisms, phrases, vocabulary
+  voids/                  — named coverage gaps in {{.DonorName}}'s life
+  voice/                  — how {{.DonorName}} speaks: mannerisms, phrases, vocabulary
                             plus two engine-owned pages you must not overwrite:
                             `voice/persona-spec.md` (mechanical L1 scores) and
                             `voice/identity.md` (typed onboarding facts: name,
@@ -55,7 +55,7 @@ compiled/
     entities/ events/ themes/ voids/
     synthesis/current.md
   synthesis/
-    life-overview.md      — the running narrative synthesis of {{DONOR_NAME}}
+    life-overview.md      — the running narrative synthesis of {{.DonorName}}
     current.md            — the SHORT donor session-start working-memory brief
 
 raw/
@@ -72,7 +72,7 @@ One presence, two compiled subjects, one SCHEMA, one indexer, one tool family:
 | Donor | `compiled/` excluding `compiled/kodama/` | donation-mode sessions | interviewer; friend cite-or-abstain |
 | Kodama | `compiled/kodama/` | interaction-mode sessions | `memorome_search(subject=kodama)` |
 
-Do **not** file listener-said facts as if {{DONOR_NAME}} said them. Do **not** cite `compiled/kodama/` as {{DONOR_NAME}}'s biography. There is no per-listener compiled profile and no listener media. Existing `compiled/listeners/<uuid>.md` pages may remain until ingest migrates their content into `compiled/kodama/`.
+Do **not** file listener-said facts as if {{.DonorName}} said them. Do **not** cite `compiled/kodama/` as {{.DonorName}}'s biography. There is no per-listener compiled profile and no listener media. Existing `compiled/listeners/<uuid>.md` pages may remain until ingest migrates their content into `compiled/kodama/`.
 
 ## Page frontmatter
 
@@ -84,7 +84,7 @@ title: <human-readable title>
 tags: [<comma-separated tags>]
 status: unverified            # verified | inferred | superseded
 importance: medium           # low | medium | high — donor-weighted, not search rank
-importance_context: ""       # why this page matters to {{DONOR_NAME}}, if known
+importance_context: ""       # why this page matters to {{.DonorName}}, if known
 asserted: <YYYY-MM-DD>       # when they said the current body (session date)
 valid_from: <YYYY-MM-DD>     # when it held in their life (optional)
 valid_to: <YYYY-MM-DD>       # omit if still current
@@ -103,7 +103,7 @@ recall skips it. Do not use `refs:` — that field is deprecated; put
 associations in `links:`.
 
 **Relevance** (FTS/cosine) is computed at search time. **Importance** is
-stored: how much this matters to {{DONOR_NAME}}, with `importance_context`
+stored: how much this matters to {{.DonorName}}, with `importance_context`
 and, on each link, `stated_by: donor | inferred`.
 
 ### `links:`
@@ -128,7 +128,7 @@ Kinds (use these; do not invent near-synonyms):
 - association (flashbulb — no shared words or entities required): `recalled_with`, `reminds_of`
 - revision: `supersedes`, `contradicts`
 
-`cues` are {{DONOR_NAME}}'s personal triggers. Record them whenever they name
+`cues` are {{.DonorName}}'s personal triggers. Record them whenever they name
 one ("whenever I hear…", "that reminds me of", a smell, a place, a song).
 `sources` on a link is the provenance of the *association*, not only of the pages.
 
@@ -186,7 +186,7 @@ may still read superseded pages and must date them.
    `compiled/voice/persona-spec.md`: those are mechanical renders of structured
    stores (onboarding facts / L1 scores). Narrative about the person goes in
    `entities/` and `synthesis/`.
-3. Record associations {{DONOR_NAME}} makes ("that reminds me of", unrelated
+3. Record associations {{.DonorName}} makes ("that reminds me of", unrelated
    co-mentions, "whenever I…") as `recalled_with` / `reminds_of` links with
    `cues`. If a stated belief or fact changes, append a `revisions:` entry
    and rewrite the body — never a silent overwrite.
@@ -231,7 +231,7 @@ updated: YYYY-MM-DD
 
 # What Kodama currently knows
 
-<2-4 sentences: who {{DONOR_NAME}} is, in the fewest words that matter>
+<2-4 sentences: who {{.DonorName}} is, in the fewest words that matter>
 
 ## Recently covered
 
@@ -242,14 +242,14 @@ updated: YYYY-MM-DD
 <0-2 bullets: something they started saying but didn't finish, worth a follow-up>
 ```
 
-### New session in **interaction mode** (a listener talks to Kodama about {{DONOR_NAME}})
+### New session in **interaction mode** (a listener talks to Kodama about {{.DonorName}})
 
 1. Write only under `compiled/kodama/` (entities, events, themes, voids, synthesis).
    Same page shape as the donor subject: frontmatter, `links:`, `revisions:`, voids.
    One corpus for all listeners — do not create `compiled/listeners/<uuid>.md`.
 2. You may read donor compiled pages to know what is already known about
-   {{DONOR_NAME}}. Never copy listener-said facts into donor compiled as if
-   {{DONOR_NAME}} said them. Never write under `compiled/entities/` etc.
+   {{.DonorName}}. Never copy listener-said facts into donor compiled as if
+   {{.DonorName}} said them. Never write under `compiled/entities/` etc.
 3. If the listener asked something with no coverage and the session
    abstained, file `compiled/kodama/voids/<slug>.md` with `origin: listener_miss`
    (do not invent an answer). Do not file that void on the donor subject until
@@ -258,7 +258,7 @@ updated: YYYY-MM-DD
    append to `compiled/kodama/log.md`. The engine rebuilds the kodama index
    after this pass.
 
-### New session in **donation mode** ({{DONOR_NAME}} tells their own stories)
+### New session in **donation mode** ({{.DonorName}} tells their own stories)
 
 1. Extract new facts into the relevant `entities/`, `events/`, `themes/`,
    `voice/` pages. Create new pages per the new-page-vs-edit heuristic above.
@@ -304,7 +304,7 @@ thinly). Citeable: "that was never a subject they spoke about." Origins:
 
 - `template` — seeded from the onboarding template (you do not create these)
 - `orphan` — mentioned, no page
-- `deferral` — "{{DONOR_NAME}} said they would tell this another time"
+- `deferral` — "{{.DonorName}} said they would tell this another time"
 - `listener_miss` — a listener asked; there was nothing to cite
 - `donor_unknown` — they said they never knew / never cared (**negative
   knowledge**). Keep the void so world knowledge cannot fill the hole.
@@ -337,7 +337,7 @@ general knowledge stand in.
 ## Cite-or-abstain enforcement
 
 The voice agent uses `compiled/` as its sole source of truth about
-{{DONOR_NAME}}'s life when speaking to a listener. Every factual claim must
+{{.DonorName}}'s life when speaking to a listener. Every factual claim must
 trace to a `sources` entry. World knowledge from the model's weights is not
 part of the memorome and must never be cited or presented as something the
 donor said or believed. Never write speculative content as fact — if

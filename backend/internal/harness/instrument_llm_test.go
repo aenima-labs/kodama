@@ -15,7 +15,7 @@ import (
 )
 
 func TestInstrumentLLM_RequestPayloadHasNoPromptBodies(t *testing.T) {
-	version := PromptHash("friend-body")
+	version := "3"
 	rec := NewTurnRecorder(false, nil)
 	s := telemetry.NewSink()
 	tp := trace.NewTracerProvider(trace.WithSpanProcessor(s))

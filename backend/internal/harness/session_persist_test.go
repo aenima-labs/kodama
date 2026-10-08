@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/aenimalabs/kodama/internal/data"
-	promptctx "github.com/aenimalabs/kodama/internal/harness/context"
 	"github.com/aenimalabs/kodama/internal/telemetry"
 	natsserver "github.com/nats-io/nats-server/v2/server"
 	"github.com/nats-io/nats.go"
@@ -281,11 +280,15 @@ func TestPersistTurn_JSONHasNoPromptBodies(t *testing.T) {
 				SpanID:  "a2",
 				Payload: map[string]any{
 					"document_chars": 912,
-					"contributions": []promptctx.ContributionRecord{{
-						Name: "session_brief", Slot: "brief", Priority: 100,
-						Reserved: 600, Budget: 1400, Used: 912, Truncated: false,
-						Sources: []promptctx.SourceRef{{Path: "compiled/synthesis/current.md", SHA256: "c0ffee"}},
-					}},
+					"contributions": []any{
+						map[string]any{
+							"name": "session_brief", "slot": "brief", "priority": 100,
+							"reserved": 600, "budget": 1400, "used": 912, "truncated": false,
+							"sources": []any{
+								map[string]any{"path": "compiled/synthesis/current.md", "sha256": "c0ffee"},
+							},
+						},
+					},
 				},
 			},
 			{

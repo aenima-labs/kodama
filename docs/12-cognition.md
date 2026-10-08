@@ -48,19 +48,17 @@ The fast path **reads**. It never waits on a background LLM and never writes com
 
 Working memory is a **per-turn snapshot**, not a string frozen into ADK history.
 
-1. `promptctx.Assembler` merges independent `Contribution`s under a character budget (`Reserved` floors, then equal share of leftover).
-2. Each contribution declares a **slot** (`control`, `brief`, later `now` / `episodic` / `semantic` / `implied` / `topics`).
-3. The assembler emits a YAML document (sentinel `# kodama-working-memory`) so slots stay named as more recall kinds appear.
-4. A `BeforeModelCallback` injects that document into the *outgoing* LLM request (after history trim) and does **not** append it to the ADK session. User text stored in history stays the user's text.
-5. Session start is the same path with empty `TurnText`. There is no second, frozen brief.
+1. Collectors fill structured views (session brief, onboarding frontier). They do not format prompt sentences.
+2. `promptctx` renders those views from embedded `text/template` files when the text is first written into the model request: the user message at the start of the turn, the system instruction and the working-memory document on the first model call.
+3. The working-memory document is YAML (sentinel `# kodama-working-memory`) with named slots (`control`, `brief`, later `now` / `episodic` / `semantic` / `implied` / `topics`). The assembler budgets the rendered slot text (`Reserved` floors, then equal share of leftover) and truncates from the end of a slot.
+4. A later model call in the same turn, including a tool loop, leaves that request text as written. It does not render again and does not paste a saved string back in. The document is not stored in the ADK session. The next turn collects views again.
+5. Session start checks the role file and records whether an onboarding frontier is active. It does not render a document just to log it.
 
-`Contribution.Render` must stay cheap and non-blocking. An LLM-driven process is a **backthought** (or a memorizer pass), never a contribution.
-
-`Assemble` receives a `Request` (role, turn text, conversation/presence/listener ids, delivered onboarding node) so future recall contributions can be conversation-conditioned. Today's contributions (session brief, onboarding) still ignore most of that.
+`Assemble` receives a `Request` (role, turn text, conversation/presence/listener ids, delivered onboarding node) so future recall contributions can be conversation-conditioned. Today's collectors (session brief, onboarding) still ignore most of that.
 
 **Today's slots:** `brief` (deterministic `compiled/synthesis/current.md` + recent turns) and `control` (onboarding state, donor role only). `recall.*`, `topics`, `guardrail` are not built.
 
-System templates `friend`, `interviewer`, and `schema_default` are versioned in the Postgres catalog (`prompt_versions`). A presence settings document cites three version numbers; deploy writes `{slug}/prompts/friend.md`, `{slug}/prompts/interviewer.md`, and `{slug}/SCHEMA.md` (`schema_default` fills `{{DONOR_NAME}}` at write). Session start reads the role file from disk and records the settings id plus the cited prompt version; a `BeforeModelCallback` copies that body onto `SystemInstruction` because the shared ADK runners cannot bake a per-presence Instruction. `PromptRef.Version` is the integer from the settings document when known, otherwise SHA-256 of the loaded bytes. In-flight sessions keep the body they loaded; a deploy is visible on the next session. Turn blobs cite name + version only (no prompt bodies).
+System templates `friend`, `interviewer`, and `schema_default` are versioned in the Postgres catalog (`prompt_versions`). A presence settings document cites three version numbers; deploy writes `{slug}/prompts/friend.md`, `{slug}/prompts/interviewer.md`, and `{slug}/SCHEMA.md` (`schema_default` fills `{{.DonorName}}` at write). Session start reads the role file from disk and records the settings id plus the cited prompt version. A missing pin fails session start. A `BeforeModelCallback` copies the loaded file onto `SystemInstruction` on the first model call, because the shared ADK runners cannot bake a per-presence Instruction. `PromptRef.Version` is that catalog integer. In-flight sessions keep the body they loaded; a deploy is visible on the next session. Turn blobs cite name + version only (no prompt bodies).
 
 TODO: tool registry. Tools are `functiontool.New` registrations in `session.go` with schemas inferred from Go input structs in `harness/tools` (plus a one-line Description). Assembler sources are memorome path + content hash. Reconstruction cannot replay a tool schema after the Go struct changes.
 

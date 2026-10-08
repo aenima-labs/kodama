@@ -1,8 +1,6 @@
 package platform
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -80,7 +78,6 @@ func (s *Server) handlePresenceSummary(w http.ResponseWriter, r *http.Request) {
 		for _, row := range settings {
 			if row.Active {
 				out["settings"] = row
-				out["prompt_shas"] = s.promptSHAs(r, row)
 				break
 			}
 		}
@@ -103,35 +100,6 @@ func (s *Server) handlePresenceSummary(w http.ResponseWriter, r *http.Request) {
 
 func presenceTokenQuery(presenceID string) string {
 	return `sum by (component, placement, kind) (increase(kodama_model_tokens_total{presence_id="` + presenceID + `"}[30d]))`
-}
-
-func (s *Server) promptSHAs(r *http.Request, row catalog.PresenceSettings) map[string]string {
-	out := map[string]string{}
-	// The document is JSON. Pins are read by the desk from settings.document;
-	// sha is filled when the prompt body is in the catalog.
-	var doc struct {
-		Prompts struct {
-			Friend        int `json:"friend"`
-			Interviewer   int `json:"interviewer"`
-			SchemaDefault int `json:"schema_default"`
-		} `json:"prompts"`
-	}
-	if json.Unmarshal(row.Document, &doc) != nil {
-		return out
-	}
-	for name, version := range map[string]int{
-		"friend": doc.Prompts.Friend, "interviewer": doc.Prompts.Interviewer, "schema_default": doc.Prompts.SchemaDefault,
-	} {
-		if version <= 0 {
-			continue
-		}
-		pv, err := s.cat.GetPrompt(r.Context(), name, version)
-		if err != nil {
-			continue
-		}
-		out[name] = promptSHA(pv.Body)
-	}
-	return out
 }
 
 func (s *Server) attention(r *http.Request, p catalog.Presence, summary map[string]any) []map[string]string {
@@ -296,11 +264,6 @@ func (s *Server) handleOnboardingVisits(w http.ResponseWriter, r *http.Request) 
 
 func (s *Server) handleOnboardingResponses(w http.ResponseWriter, r *http.Request) {
 	s.proxyPresence(w, r, "/onboarding/responses")
-}
-
-func promptSHA(body string) string {
-	sum := sha256.Sum256([]byte(body))
-	return hex.EncodeToString(sum[:8])
 }
 
 type capture struct {

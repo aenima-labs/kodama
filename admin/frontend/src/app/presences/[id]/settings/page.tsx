@@ -31,15 +31,6 @@ export default function Page() {
             ? `Deployed by ${settings.created_by || "—"} · frozen ${formatWhen(settings.frozen_at)}`
             : "No deployed row."}
         </p>
-        {summary?.prompt_shas ? (
-          <ul className="font-mono text-xs">
-            {Object.entries(summary.prompt_shas).map(([name, sha]) => (
-              <li key={name}>
-                {name} {sha}
-              </li>
-            ))}
-          </ul>
-        ) : null}
         <p className="text-muted-foreground text-sm">
           Backend {summary?.runtime?.backend_version || "—"} · graph {summary?.onboarding?.graph_version ?? "—"} · desk{" "}
           {summary?.build || "—"}

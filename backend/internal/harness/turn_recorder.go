@@ -10,7 +10,6 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
-	promptctx "github.com/aenimalabs/kodama/internal/harness/context"
 	"github.com/aenimalabs/kodama/internal/harness/guardrails"
 	"github.com/aenimalabs/kodama/internal/harness/provenance"
 	"github.com/aenimalabs/kodama/internal/telemetry"
@@ -180,23 +179,6 @@ func (r *TurnRecorder) NoteLLMSpan(ctx context.Context) {
 	if sp := trace.SpanFromContext(ctx); sp != nil && sp.SpanContext().IsValid() {
 		r.genSpan = sp
 	}
-}
-
-func (r *TurnRecorder) RecordAssembled(snap promptctx.AssembleSnapshot) {
-	payload := map[string]any{
-		"document_chars": snap.DocumentChars,
-		"contributions":  snap.Contributions,
-	}
-	if snap.Contributions == nil {
-		payload["contributions"] = []promptctx.ContributionRecord{}
-	}
-	r.out.Events = append(r.out.Events, LoopEvent{
-		Type:    loopEventAssembled,
-		TMs:     r.elapsedMs(),
-		TraceID: snap.TraceID,
-		SpanID:  snap.SpanID,
-		Payload: payload,
-	})
 }
 
 func (r *TurnRecorder) RecordLLMRequest(payload map[string]any) {

@@ -13,6 +13,7 @@ package promptctx
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -107,39 +108,6 @@ type Contribution interface {
 	Render(ctx context.Context, req Request, budget int) (string, error)
 }
 
-// SourceRef is a memorome page a contribution read. Path plus content hash;
-// the rendered excerpt is not stored.
-type SourceRef struct {
-	Path   string `json:"path"`
-	SHA256 string `json:"sha256"`
-}
-
-// ContributionRecord is the durable assembler snapshot for one contribution.
-// It has no rendered text.
-type ContributionRecord struct {
-	Name      string      `json:"name"`
-	Slot      string      `json:"slot"`
-	Priority  int         `json:"priority"`
-	Reserved  int         `json:"reserved"`
-	Budget    int         `json:"budget"`
-	Used      int         `json:"used"`
-	Truncated bool        `json:"truncated"`
-	Sources   []SourceRef `json:"sources,omitempty"`
-}
-
-// AssembleSnapshot is document length plus per-contribution records.
-type AssembleSnapshot struct {
-	DocumentChars int                  `json:"document_chars"`
-	Contributions []ContributionRecord `json:"contributions"`
-	TraceID       string               `json:"-"`
-	SpanID        string               `json:"-"`
-}
-
-// SourceReporter is an optional Contribution that reports memorome pages it read.
-type SourceReporter interface {
-	Sources() []SourceRef
-}
-
 // Assembler merges Contributions under a total character budget.
 type Assembler struct {
 	// Budget is the total character budget across all contributions in one
@@ -153,8 +121,7 @@ type Assembler struct {
 
 // Assemble renders contributions in descending Priority order (stable for
 // equal priorities), groups non-empty results by Slot, and returns a YAML
-// working-memory document (or "" if nothing rendered) plus contribution
-// records without rendered text.
+// working-memory document (or "" if nothing rendered).
 //
 // Budget allocation is two-pass so a contribution's Reserved() floor is
 // never starved by another contribution's optional richness, regardless of
@@ -175,7 +142,7 @@ type Assembler struct {
 // discretion — Assemble itself skips a failing contribution and continues
 // with the others, since one contribution failing (e.g. a store read timing
 // out) should never take down the whole turn.
-func (a Assembler) Assemble(ctx context.Context, req Request, contributions ...Contribution) (string, []ContributionRecord, []error) {
+func (a Assembler) Assemble(ctx context.Context, req Request, contributions ...Contribution) (string, []error) {
 	ordered := make([]Contribution, len(contributions))
 	copy(ordered, contributions)
 	stableSortByPriorityDesc(ordered)
@@ -196,7 +163,6 @@ func (a Assembler) Assemble(ctx context.Context, req Request, contributions ...C
 
 	remainingContributors := len(ordered)
 	slots := map[Slot][]string{}
-	var records []ContributionRecord
 	var errs []error
 	for i, c := range ordered {
 		// Each still-unrendered contribution gets an equal share of
@@ -238,28 +204,20 @@ func (a Assembler) Assemble(ctx context.Context, req Request, contributions ...C
 			slot = SlotBrief
 		}
 		slots[slot] = append(slots[slot], text)
-		rec := ContributionRecord{
-			Name:      c.Name(),
-			Slot:      string(slot),
-			Priority:  c.Priority(),
-			Reserved:  c.Reserved(),
-			Budget:    budget,
-			Used:      used,
-			Truncated: used == budget,
-		}
-		if sr, ok := c.(SourceReporter); ok {
-			rec.Sources = sr.Sources()
-		}
-		records = append(records, rec)
 	}
-	return FormatWorkingMemory(slots), records, errs
+	text, err := FormatWorkingMemory(slots)
+	if err != nil {
+		errs = append(errs, err)
+		return "", errs
+	}
+	return text, errs
 }
 
 // FormatWorkingMemory encodes filled slots as a YAML document prefixed
 // with WorkingMemorySentinel. Empty input returns "". Slot keys are the
 // contract the model (and later recall kinds) see; do not rename them
 // without updating prompts/interviewer.md and prompts/friend.md.
-func FormatWorkingMemory(slots map[Slot][]string) string {
+func FormatWorkingMemory(slots map[Slot][]string) (string, error) {
 	doc := workingMemoryDoc{
 		Control:  joinSlot(slots[SlotControl]),
 		Brief:    joinSlot(slots[SlotBrief]),
@@ -270,20 +228,13 @@ func FormatWorkingMemory(slots map[Slot][]string) string {
 		Topics:   joinSlot(slots[SlotTopics]),
 	}
 	if doc == (workingMemoryDoc{}) {
-		return ""
+		return "", nil
 	}
 	raw, err := yaml.Marshal(&doc)
 	if err != nil {
-		// Fallback: never fail a turn over an envelope encode.
-		var parts []string
-		for _, s := range []string{doc.Control, doc.Brief, doc.Now, doc.Episodic, doc.Semantic, doc.Implied, doc.Topics} {
-			if s != "" {
-				parts = append(parts, s)
-			}
-		}
-		return WorkingMemorySentinel + "\n" + strings.Join(parts, "\n\n")
+		return "", fmt.Errorf("working memory: %w", err)
 	}
-	return WorkingMemorySentinel + "\n" + string(raw)
+	return WorkingMemorySentinel + "\n" + string(raw), nil
 }
 
 type workingMemoryDoc struct {
@@ -304,31 +255,10 @@ func joinSlot(parts []string) string {
 }
 
 // IsWorkingMemory reports whether s is (or starts with) an assembled
-// working-memory document. Used by the BeforeModelCallback to strip a
-// previously injected block from a request so replacement is idempotent.
+// working-memory document. History trim leaves that content in place, and
+// the before-model callback does not replace it once it is in the request.
 func IsWorkingMemory(s string) bool {
 	return strings.HasPrefix(strings.TrimSpace(s), WorkingMemorySentinel)
-}
-
-type wmKey struct{}
-
-// WithWorkingMemory attaches an assembled working-memory document to ctx
-// so the realtime BeforeModelCallback can inject it into the outgoing
-// LLM request without writing it into the adk session.
-func WithWorkingMemory(ctx context.Context, wm string) context.Context {
-	if ctx == nil || wm == "" {
-		return ctx
-	}
-	return context.WithValue(ctx, wmKey{}, wm)
-}
-
-// WorkingMemoryFrom returns the document attached by WithWorkingMemory, or "".
-func WorkingMemoryFrom(ctx context.Context) string {
-	if ctx == nil {
-		return ""
-	}
-	s, _ := ctx.Value(wmKey{}).(string)
-	return s
 }
 
 // stableSortByPriorityDesc sorts by Priority() descending, preserving

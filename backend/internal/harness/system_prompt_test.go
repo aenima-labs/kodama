@@ -9,12 +9,14 @@ import (
 	adkmodel "google.golang.org/adk/v2/model"
 	"google.golang.org/genai"
 
+	promptctx "github.com/aenimalabs/kodama/internal/harness/context"
 	"github.com/aenimalabs/kodama/internal/prompts"
 )
 
 func TestInjectSystemInstruction_SetsConfig(t *testing.T) {
 	t.Parallel()
-	ctx := WithSystemPrompt(context.Background(), "presence body")
+	m := promptctx.NewMaterialize(promptctx.Turn{System: promptctx.NewSystemSource("presence body")})
+	ctx := promptctx.WithMaterialize(context.Background(), m)
 	req := &adkmodel.LLMRequest{}
 	injectSystemInstruction(ctx, req)
 	if req.Config == nil || req.Config.SystemInstruction == nil {
@@ -58,7 +60,7 @@ func TestLoadSystemPrompt_MissingFile(t *testing.T) {
 	}
 }
 
-func TestLoadSystemPrompt_PinVersionAndSHAFallback(t *testing.T) {
+func TestLoadSystemPrompt_RequiresCatalogVersion(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("KODAMA_MEMOROME_ROOT", root)
 	slug := "donor-load"
@@ -72,19 +74,16 @@ func TestLoadSystemPrompt_PinVersionAndSHAFallback(t *testing.T) {
 	if err := pinned.loadSystemPrompt(); err != nil {
 		t.Fatal(err)
 	}
-	if pinned.systemPrompt != "hello friend" {
-		t.Fatalf("body %q", pinned.systemPrompt)
+	if pinned.systemSource.Text() != "hello friend" {
+		t.Fatalf("body %q", pinned.systemSource.Text())
 	}
 	if pinned.loadedPromptRef.Name != prompts.Friend || pinned.loadedPromptRef.Version != "3" {
 		t.Fatalf("ref %+v", pinned.loadedPromptRef)
 	}
 
-	hashed := NewVoiceSession("sess", "pres", "l1", "listener", VoiceSessionDeps{PresenceSlug: slug})
-	if err := hashed.loadSystemPrompt(); err != nil {
-		t.Fatal(err)
-	}
-	if hashed.loadedPromptRef.Version != PromptHash("hello friend") {
-		t.Fatalf("sha version %q", hashed.loadedPromptRef.Version)
+	missing := NewVoiceSession("sess", "pres", "l1", "listener", VoiceSessionDeps{PresenceSlug: slug})
+	if err := missing.loadSystemPrompt(); err == nil {
+		t.Fatal("expected missing catalog version")
 	}
 }
 

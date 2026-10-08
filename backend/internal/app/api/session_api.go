@@ -127,10 +127,12 @@ func registerSessionRoutesJoinTimeout(
 			return
 		}
 		resolvedSettings := doc.Models
-		promptVersion := ""
-		if v := doc.Prompts.Version(prompts.NameForRole(role)); v >= 1 {
-			promptVersion = strconv.Itoa(v)
+		v := doc.Prompts.Version(prompts.NameForRole(role))
+		if v < 1 {
+			http.Error(w, "presence prompt is not pinned", http.StatusConflict)
+			return
 		}
+		promptVersion := strconv.Itoa(v)
 
 		listenerID := req.Identity
 		if listenerID == "" {

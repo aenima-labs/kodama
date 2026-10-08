@@ -378,7 +378,7 @@ A complete versioned runtime document for a presence: resolved model slots plus 
 
 ### prompt pin
 
-Historical name for citing a catalog prompt version on a presence. The integer now lives in the presence settings document (`prompts.friend` / `interviewer` / `schema_default`); the agent runs the markdown files on the presence volume. Turn blobs store the citation as `PromptRef.Version` when known, otherwise SHA-256 of the loaded bytes.
+Historical name for citing a catalog prompt version on a presence. The integer now lives in the presence settings document (`prompts.friend` / `interviewer` / `schema_default`); the agent runs the markdown files on the presence volume. Turn blobs store that integer as `PromptRef.Version`. A missing pin fails session start.
 
 - **Not:** the factory markdown in the binary; not a live-reload of an in-flight session; not classifier/onboarding/media prompts.
 - **Identifiers:** `prompt_versions`, `presence_settings.document.prompts`, `/v1/admin/prompts`, `{slug}/prompts/`.

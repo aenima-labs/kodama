@@ -199,7 +199,6 @@ export type PresenceSummary = {
   onboarding_updated_at?: string;
   sections?: { section: string; seconds: number; completed: number; skipped: number; abandoned: number }[];
   settings?: PresenceSettings;
-  prompt_shas?: Record<string, string>;
   evals?: EvalStats;
   devices?: Device[];
   attention?: { kind: string; message: string }[];
