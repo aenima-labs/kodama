@@ -2,7 +2,9 @@ package prompts
 
 import (
 	_ "embed"
+	"fmt"
 	"strings"
+	"text/template"
 )
 
 //go:embed friend.md
@@ -28,11 +30,20 @@ func Factory(name string) string {
 	}
 }
 
-// FillSchemaMD substitutes {{DONOR_NAME}} in a schema_default body.
-func FillSchemaMD(body, donorName string) string {
+// FillSchemaMD substitutes {{.DonorName}} in a schema_default body.
+// An empty name becomes "this person".
+func FillSchemaMD(body, donorName string) (string, error) {
 	name := donorName
 	if name == "" {
 		name = "this person"
 	}
-	return strings.ReplaceAll(strings.TrimSpace(body), "{{DONOR_NAME}}", name)
+	tmpl, err := template.New("schema").Parse(strings.TrimSpace(body))
+	if err != nil {
+		return "", fmt.Errorf("schema template: %w", err)
+	}
+	var b strings.Builder
+	if err := tmpl.Execute(&b, struct{ DonorName string }{DonorName: name}); err != nil {
+		return "", fmt.Errorf("schema template: %w", err)
+	}
+	return b.String(), nil
 }

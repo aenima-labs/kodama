@@ -2,7 +2,6 @@ package promptctx
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -43,7 +42,7 @@ func (f fakeContribution) Render(_ context.Context, _ Request, budget int) (stri
 func assemble(t *testing.T, budget int, cs ...Contribution) string {
 	t.Helper()
 	asm := Assembler{Budget: budget}
-	text, _, errs := asm.Assemble(context.Background(), Request{}, cs...)
+	text, errs := asm.Assemble(context.Background(), Request{}, cs...)
 	if len(errs) != 0 {
 		t.Fatalf("unexpected errors: %v", errs)
 	}
@@ -118,7 +117,7 @@ func TestAssemble_ErrorFromOneContributionDoesNotBlockOthers(t *testing.T) {
 	ok := fakeContribution{name: "ok", slot: SlotControl, priority: 90, want: "still here"}
 
 	asm := Assembler{Budget: 1000}
-	text, _, errs := asm.Assemble(context.Background(), Request{}, failing, ok)
+	text, errs := asm.Assemble(context.Background(), Request{}, failing, ok)
 	if len(errs) != 1 {
 		t.Fatalf("expected exactly one error, got %v", errs)
 	}
@@ -144,7 +143,7 @@ func TestAssemble_ReservedNeverExceedsBudget(t *testing.T) {
 	}
 }
 
-func TestAssemble_TruncatedContributionSetsFlag(t *testing.T) {
+func TestAssemble_TruncatesToBudget(t *testing.T) {
 	long := fakeContribution{
 		name:     "session_brief",
 		slot:     SlotBrief,
@@ -153,48 +152,41 @@ func TestAssemble_TruncatedContributionSetsFlag(t *testing.T) {
 		want:     strings.Repeat("x", 500),
 	}
 	asm := Assembler{Budget: 100}
-	_, recs, errs := asm.Assemble(context.Background(), Request{}, long)
+	text, errs := asm.Assemble(context.Background(), Request{}, long)
 	if len(errs) != 0 {
 		t.Fatalf("errs = %v", errs)
 	}
-	if len(recs) != 1 {
-		t.Fatalf("records = %d, want 1", len(recs))
-	}
-	r := recs[0]
-	if !r.Truncated {
-		t.Fatalf("truncated = false, used=%d budget=%d", r.Used, r.Budget)
-	}
-	if r.Used > r.Budget {
-		t.Fatalf("used %d > budget %d", r.Used, r.Budget)
-	}
-	body, err := json.Marshal(recs)
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
-	if strings.Contains(string(body), strings.Repeat("x", 20)) {
-		t.Fatalf("record JSON contains rendered text: %s", body)
+	if n := strings.Count(text, "x"); n == 0 || n > 100 {
+		t.Fatalf("contribution used %d chars, budget 100: %q", n, truncateForTest(text))
 	}
 }
 
 func TestFormatWorkingMemory_EmptyIsEmpty(t *testing.T) {
-	if got := FormatWorkingMemory(nil); got != "" {
-		t.Fatalf("expected empty, got %q", got)
+	got, err := FormatWorkingMemory(nil)
+	if err != nil || got != "" {
+		t.Fatalf("expected empty, got %q err %v", got, err)
 	}
-	if got := FormatWorkingMemory(map[Slot][]string{}); got != "" {
-		t.Fatalf("expected empty, got %q", got)
+	got, err = FormatWorkingMemory(map[Slot][]string{})
+	if err != nil || got != "" {
+		t.Fatalf("expected empty, got %q err %v", got, err)
 	}
 }
 
-func TestWorkingMemoryContextRoundTrip(t *testing.T) {
-	ctx := WithWorkingMemory(context.Background(), "hello")
-	if got := WorkingMemoryFrom(ctx); got != "hello" {
-		t.Fatalf("got %q", got)
+func TestMaterializeSeals(t *testing.T) {
+	if MaterializeFrom(nil) != nil {
+		t.Fatal("nil ctx")
 	}
-	if got := WorkingMemoryFrom(context.Background()); got != "" {
-		t.Fatalf("empty ctx: %q", got)
+	m := NewMaterialize(Turn{})
+	ctx := WithMaterialize(context.Background(), m)
+	if MaterializeFrom(ctx) != m {
+		t.Fatal("round trip")
 	}
-	if got := WorkingMemoryFrom(nil); got != "" {
-		t.Fatalf("nil ctx: %q", got)
+	if m.Sealed() {
+		t.Fatal("sealed before write")
+	}
+	m.Seal()
+	if !m.Sealed() {
+		t.Fatal("expected sealed")
 	}
 }
 

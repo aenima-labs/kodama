@@ -35,7 +35,7 @@ func TestWriteReadRoundTripAndSchemaFill(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(schema, "{{DONOR_NAME}}") {
+	if strings.Contains(schema, "{{.DonorName}}") {
 		t.Fatal("SCHEMA.md still has placeholder")
 	}
 	if !strings.Contains(schema, "Ada") {

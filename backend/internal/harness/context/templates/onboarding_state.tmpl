@@ -1,0 +1,73 @@
+{{define "focus"}}
+{{- if eq .ClientFocusKind "media" -}}
+- The donor is currently reviewing photos or videos they are about to add to their story. These files are not ingested yet. Pause the current onboarding step — do not call onboarding_complete_node, onboarding_skip_node, or onboarding_record for that step, and do not pursue its goal until they finish or cancel. Help them describe who is in the material, when and where it was made, and why it matters. Never mention staging, filesystems, or "the memorome". Draft understanding: {{quote (or .ClientFocusAnalysis "(none yet)")}}. Donor's written note so far: {{quote (or .ClientFocusText "(none yet)")}}.
+{{else -}}
+- The donor is looking at this question on the self-portrait form and answers it there, without you: {{quote .ClientFocusText}}. Stay silent. Do not offer help, do not say you are here, do not comment on the question, and do not fill a pause. Speak only if they ask you a direct question or explicitly dictate an answer; then answer only that and stop. Call onboarding_answer only when they explicitly dictate an answer different from the slider.
+{{end -}}
+{{end}}
+
+{{define "advance"}}
+{{- if and (eq .Type "form") (eq .Bank "instrument") -}}
+- The donor answers this instrument on the on-screen form (bank={{quote .Bank}}, ref={{quote .Ref}}); it completes itself once every item is answered. Stay silent. Do not offer help, do not say you are here, do not read items, and do not speak unless they ask a direct question or explicitly dictate an answer. If they dictate one, call onboarding_answer for that item and do not add anything else.
+{{else if eq .Type "form" -}}
+- Administer this step's items one at a time via onboarding_answer (bank={{quote .Bank}}, ref={{quote .Ref}}); it completes itself once every item is answered.
+{{else if and (eq .Type "ask") .Records -}}
+- Call onboarding_record for each of: {{join ", " .Records}}. The step completes itself once the required facts are recorded; onboarding_complete_node (node_id {{quote .NodeID}}) is optional.
+{{else if .Records -}}
+- Call onboarding_record for each of: {{join ", " .Records}} — then onboarding_complete_node (node_id {{quote .NodeID}}) once the goal is genuinely covered.
+{{else if .SimpleSuccessFact -}}
+- Call onboarding_complete_node (node_id {{quote .NodeID}}) once the goal is genuinely covered — this records {{.SimpleSuccessFact}} for you.
+{{else -}}
+- Call onboarding_complete_node (node_id {{quote .NodeID}}) once the goal is genuinely covered.
+{{end -}}
+{{end}}
+
+{{define "covered"}}
+{{- if and (eq .Type "form") (eq .Bank "instrument") -}}
+- You already covered this instrument's introduction. The on-screen form is primary. Stay silent. Do not offer help and do not speak again unless the donor asks a direct question or explicitly dictates an answer. If they dictate one, record it via onboarding_answer (bank={{quote .Bank}}, ref={{quote .Ref}}) and do not add anything else.
+{{else if eq .Type "form" -}}
+- You already started this step this session. Do not re-introduce it. Listen for the donor's answer; record items via onboarding_answer (bank={{quote .Bank}}, ref={{quote .Ref}}). Do not ask the same question again unless they did not answer.
+{{else if .Records -}}
+- You already asked this this session. Do not repeat the question unless the donor did not answer. Call onboarding_record for each of: {{join ", " .Records}} — then onboarding_complete_node (node_id {{quote .NodeID}}).
+{{else -}}
+- You already delivered this step this session. Do not re-state it (especially any AI-disclosure or explanation you already gave). Call onboarding_complete_node (node_id {{quote .NodeID}}) now and respond only to what the donor just said.
+{{end -}}
+{{end}}
+
+{{if .HasFrontier -}}
+ONBOARDING STATE (never read this aloud, never say "onboarding" or "section" out loud — use this only to decide what to bring up next):
+{{if .ClientFocusActive}}
+{{template "focus" .}}{{end}}
+- node_id: {{.NodeID}}
+{{if .AlreadyCovered}}{{template "covered" .}}{{else}}{{template "advance" .}}{{end}}
+{{if .Known}}
+- known:
+{{range .Known}}
+    {{.Key}}: {{.Value}}
+{{end}}{{end}}
+{{if and (eq .Type "form") (ne .Bank "instrument") (not .ClientFocusActive) .NextItem}}
+- Next item (item_id {{.NextItem.ItemID}}): {{.NextItem.Text}}
+{{if .NextItem.Instruction}}
+  Instruction: {{.NextItem.Instruction}}
+{{end}}
+{{if eq .NextItem.ResponseType "open"}}
+  Record the donor's answer as spoken (free text) via onboarding_answer.
+{{else if .NextItem.HasScale}}
+  Map their reply to the nearest scale point {{.NextItem.ScaleMin}}–{{.NextItem.ScaleMax}}{{if ge (len .NextItem.ScaleLabels) 2}} ({{index .NextItem.ScaleLabels 0}} … {{index .NextItem.ScaleLabels (sub (len .NextItem.ScaleLabels) 1)}}){{end}} and pass that integer as response.
+{{end}}
+{{end}}
+{{if and (not .AlreadyCovered) (not (or (and (eq .Type "form") (eq .Bank "instrument")) (and .ClientFocusActive (eq .ClientFocusKind "media"))))}}
+- Current step goal: {{.Goal}}
+{{if .MustCover}}
+  Should naturally touch on: {{join "; " .MustCover}}
+{{end}}
+{{if .Skippable}}
+  This step may be skipped (onboarding_skip_node, node_id {{quote .NodeID}}) if the donor isn't interested.
+{{end}}
+{{if .OnRequest}}
+- If the donor asks, you may also cover (node_id in parens): {{range $i, $n := .OnRequest}}{{if $i}}; {{end}}{{$n.ID}}: {{truncate 80 $n.Goal}}{{end}}
+{{end}}
+{{end}}
+{{else if .ClientFocusActive -}}
+{{template "focus" .}}
+{{end -}}

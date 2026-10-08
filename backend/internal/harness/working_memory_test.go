@@ -31,7 +31,7 @@ func TestInjectWorkingMemory_InsertsBeforeLastUserTurn(t *testing.T) {
 	}
 }
 
-func TestInjectWorkingMemory_ReplacesPreviousBlock(t *testing.T) {
+func TestInjectWorkingMemory_LeavesExistingBlock(t *testing.T) {
 	stale := genai.NewContentFromText(promptctx.WorkingMemorySentinel+"\nbrief: old\n", genai.RoleUser)
 	req := &adkmodel.LLMRequest{
 		Contents: []*genai.Content{
@@ -41,21 +41,15 @@ func TestInjectWorkingMemory_ReplacesPreviousBlock(t *testing.T) {
 	}
 	fresh := promptctx.WorkingMemorySentinel + "\nbrief: new\n"
 	injectWorkingMemory(req, fresh)
-	wmCount := 0
-	for _, c := range req.Contents {
-		if isWorkingMemoryContent(c) {
-			wmCount++
-			if !strings.Contains(c.Parts[0].Text, "brief: new") {
-				t.Fatalf("expected fresh WM, got %q", c.Parts[0].Text)
-			}
-		}
+	if len(req.Contents) != 2 {
+		t.Fatalf("expected the existing block to stay, got %d", len(req.Contents))
 	}
-	if wmCount != 1 {
-		t.Fatalf("expected exactly one WM block, got %d in %#v", wmCount, req.Contents)
+	if !strings.Contains(req.Contents[0].Parts[0].Text, "brief: old") {
+		t.Fatalf("expected the first block to stay, got %q", req.Contents[0].Parts[0].Text)
 	}
 }
 
-func TestInjectWorkingMemory_EmptyStripsLeakedBlock(t *testing.T) {
+func TestInjectWorkingMemory_EmptyLeavesExistingBlock(t *testing.T) {
 	req := &adkmodel.LLMRequest{
 		Contents: []*genai.Content{
 			genai.NewContentFromText(promptctx.WorkingMemorySentinel+"\nbrief: leftover\n", genai.RoleUser),
@@ -63,10 +57,10 @@ func TestInjectWorkingMemory_EmptyStripsLeakedBlock(t *testing.T) {
 		},
 	}
 	injectWorkingMemory(req, "")
-	if len(req.Contents) != 1 {
-		t.Fatalf("expected only the user turn, got %d", len(req.Contents))
+	if len(req.Contents) != 2 {
+		t.Fatalf("expected the existing block to stay, got %d", len(req.Contents))
 	}
-	if req.Contents[0].Parts[0].Text != "hello" {
+	if !strings.Contains(req.Contents[0].Parts[0].Text, "brief: leftover") {
 		t.Fatalf("got %q", req.Contents[0].Parts[0].Text)
 	}
 }
