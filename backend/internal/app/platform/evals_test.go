@@ -160,6 +160,36 @@ func TestHTTPRunnerCancelMissingRun(t *testing.T) {
 	}
 }
 
+func TestHTTPRunnerCaseDefinition(t *testing.T) {
+	t.Parallel()
+	var gotPath, gotAuth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotAuth = r.Header.Get("Authorization")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"must_abstain_when_silent/elias-favorite-color-001"}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	r := &httpRunner{url: srv.URL, token: "job-secret"}
+	body, status, err := r.caseDefinition(context.Background(), "grounding", "must_abstain_when_silent/elias-favorite-color-001")
+	if err != nil || status != http.StatusOK {
+		t.Fatalf("status %d err %v", status, err)
+	}
+	if gotPath != "/packs/grounding/cases/must_abstain_when_silent/elias-favorite-color-001" {
+		t.Fatalf("path = %q", gotPath)
+	}
+	if gotAuth != "Bearer job-secret" {
+		t.Fatalf("Authorization = %q", gotAuth)
+	}
+	if !strings.Contains(string(body), "elias-favorite-color-001") {
+		t.Fatalf("body = %s", body)
+	}
+	if _, _, err := r.caseDefinition(context.Background(), "grounding", "not-a-case"); err == nil {
+		t.Fatal("want error for a case id without a slash")
+	}
+}
+
 func TestExecRunnerCancelBadExecution(t *testing.T) {
 	t.Parallel()
 	r := &execRunner{}

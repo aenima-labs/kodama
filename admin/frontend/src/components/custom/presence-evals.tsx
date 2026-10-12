@@ -40,6 +40,7 @@ export function PresenceJobForm({
   const router = useRouter();
   const [settingsId, setSettingsId] = useState("");
   const [settingsRows, setSettingsRows] = useState<PresenceSettings[]>([]);
+  const [loadedPresenceId, setLoadedPresenceId] = useState<string | null>(null);
   const [notes, setNotes] = useState("");
   const [runs, setRuns] = useState<EvalRun[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
@@ -54,8 +55,9 @@ export function PresenceJobForm({
         }
         setSettingsRows(listed);
         const active = listed.find((row) => row.active);
-        setSettingsId(active?.id || listed[0]?.id || "");
+        setSettingsId(active?.id || "");
         setRuns(listedRuns);
+        setLoadedPresenceId(presenceId);
       })
       .catch((err: unknown) => {
         if (!cancelled) {
@@ -71,13 +73,20 @@ export function PresenceJobForm({
     throw error;
   }
 
+  const deployed = settingsRows.some((row) => row.active);
+  const settingsReady = loadedPresenceId === presenceId;
+  const canStart = settingsReady && deployed && packId !== "" && settingsId !== "";
+
   async function start() {
+    if (!canStart) {
+      return;
+    }
     const run = await api.startRun({
       presence_id: presenceId,
       pack_id: packId,
       case_ids: [],
       notes,
-      settings_id: settingsId || undefined,
+      settings_id: settingsId,
     });
     router.push(`/presences/${presenceId}/evals/runs/${run.id}`);
   }
@@ -135,7 +144,15 @@ export function PresenceJobForm({
         <Label htmlFor="run-notes">Notes</Label>
         <Input id="run-notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
       </div>
-      <Button type="button" onClick={start} disabled={packId === ""}>
+      {settingsReady && !deployed ? (
+        <p className="text-muted-foreground text-sm">
+          Deploy settings before starting a run.{" "}
+          <Link href={`/presences/${presenceId}/settings`} className="hover:underline">
+            Settings
+          </Link>
+        </p>
+      ) : null}
+      <Button type="button" onClick={start} disabled={!canStart}>
         Start run
       </Button>
       </div>

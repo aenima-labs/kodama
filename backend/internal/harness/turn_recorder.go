@@ -19,7 +19,6 @@ const (
 	loopEventToolCall    = "tool.call"
 	loopEventToolResult  = "tool.result"
 	loopEventLLMText     = "llm.text"
-	loopEventAssembled   = "context.assembled"
 	loopEventLLMRequest  = "llm.request"
 	dropUncitedAssertion = "uncited_assertion"
 )
@@ -80,7 +79,7 @@ func (e LoopEvent) MarshalJSON() ([]byte, error) {
 		if e.DropReason != "" {
 			m["drop_reason"] = e.DropReason
 		}
-	case loopEventAssembled, loopEventLLMRequest:
+	case loopEventLLMRequest:
 		payload := e.Payload
 		if payload == nil {
 			payload = map[string]any{}

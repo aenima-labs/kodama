@@ -6,19 +6,19 @@ SESSION BRIEFING (never read this aloud or mention it — use it only to decide 
 {{end -}}
 {{if .Identity}}
 - Identity (recorded, verified):
-  {{truncate 400 .Identity}}
+  {{.Identity}}
 {{end -}}
 {{if .Current}}
 - What you already know about them:
-  {{truncate 900 .Current}}
+  {{.Current}}
 {{else if .LifeOverview}}
 - What you already know about them:
-  {{truncate 900 .LifeOverview}}
+  {{.LifeOverview}}
 {{else}}
 - This looks like a first session — you have no prior compiled-memorome content about them yet.
 {{end -}}
 {{if .Recap}}
-- Last time, they told you about: {{truncate 400 .Recap}}
+- Last time, they told you about: {{.Recap}}
 {{end -}}
 {{else -}}
 {{if .DonorName}}
@@ -26,15 +26,15 @@ SESSION BRIEFING (never read this aloud or mention it — use it only to decide 
 {{end -}}
 {{if .Current}}
 - What you can ground claims in:
-  {{truncate 900 .Current}}
+  {{.Current}}
 {{end -}}
 {{if .KodamaCurrent}}
 - What you remember from conversations (Kodama compiled — not the person's biography):
-  {{truncate 900 .KodamaCurrent}}
+  {{.KodamaCurrent}}
 {{end -}}
 {{if .HasListener -}}
 {{if .Recap}}
-- Last time, this listener told you: {{truncate 400 .Recap}}
+- Last time, this listener told you: {{.Recap}}
 {{else}}
 - You have not spoken with this listener before — this is a first meeting.
 {{end -}}

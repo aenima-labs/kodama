@@ -1,15 +1,24 @@
 "use client";
 
-import { Suspense, useState } from "react";
+import { Suspense, useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
-import type { ChatLine, RenderedView } from "@/lib/trace/rendered";
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
+import type { ChatLine, RenderedView, SourceRow, ToolDefView } from "@/lib/trace/rendered";
 
+import { RawJson } from "../raw-json";
 import { CatalogPromptBody } from "./catalog-prompt-body";
 import { IoMessage } from "./io-message";
 import { ToolCard, ToolDefCard } from "./tool-card";
 
 export function SpanRendered({ view }: { view: RenderedView }) {
+  if (view.kind === "generation") {
+    return <GenerationRendered view={view} />;
+  }
+  return <div className="h-full overflow-y-auto p-3">{renderRest(view)}</div>;
+}
+
+function renderRest(view: Exclude<RenderedView, { kind: "generation" }>): ReactNode {
   switch (view.kind) {
     case "turn":
       return (
@@ -18,8 +27,6 @@ export function SpanRendered({ view }: { view: RenderedView }) {
           <IoMessage role="assistant" body={view.reply} isOutput />
         </div>
       );
-    case "generation":
-      return <GenerationRendered view={view} />;
     case "tool":
       return <ToolCard call={view.call} />;
     case "guardrail":
@@ -47,8 +54,6 @@ export function SpanRendered({ view }: { view: RenderedView }) {
           <IoMessage role={view.mode === "stt" ? "user" : "assistant"} body={view.text} isOutput={view.mode === "tts"} />
         </div>
       );
-    case "assemble":
-      return <AssembleRendered view={view} />;
     case "provenance":
       return (
         <div className="flex flex-col gap-3">
@@ -83,18 +88,21 @@ export function SpanRendered({ view }: { view: RenderedView }) {
   }
 }
 
+type OpenText = { key: string; title: string; text: string };
+
 function GenerationRendered({
   view,
 }: {
   view: Extract<RenderedView, { kind: "generation" }>;
 }) {
   const [hideHistory, setHideHistory] = useState(false);
+  const [open, setOpen] = useState<OpenText | null>(null);
   const promptBadge = view.prompt
     ? [view.prompt.name, view.prompt.version].filter((s) => s !== "").join(" @ ")
     : "";
   const { system, rest } = splitLeadingSystem(view.visible);
-  return (
-    <div className="flex flex-col gap-2">
+  const main = (
+    <div className="flex flex-col gap-2 p-3">
       {view.prompt ? (
         <IoMessage role="system" badge={promptBadge} copyText={promptBadge}>
           {view.prompt.catalogVersion !== null && view.prompt.name !== "" ? (
@@ -106,7 +114,9 @@ function GenerationRendered({
       ) : null}
       {view.history.length > 0 ? (
         <>
-          {hideHistory ? null : view.history.map((line, i) => <ChatLineMessage key={`h-${i}`} line={line} />)}
+          {hideHistory ? null : view.history.map((line, i) => (
+            <ChatLineMessage key={`h-${i}`} line={line} openKey={open?.key ?? ""} onOpen={setOpen} />
+          ))}
           <Button
             type="button"
             variant="link"
@@ -119,20 +129,11 @@ function GenerationRendered({
         </>
       ) : null}
       {system.map((line, i) => (
-        <ChatLineMessage key={`s-${i}`} line={line} />
+        <ChatLineMessage key={`s-${i}`} line={line} openKey={open?.key ?? ""} onOpen={setOpen} />
       ))}
-      {view.definitions.length > 0 ? (
-        <div className="flex flex-col gap-1">
-          <div className="text-sm font-bold capitalize">tools</div>
-          <div className="flex flex-col gap-2">
-            {view.definitions.map((def, i) => (
-              <ToolDefCard key={`${def.name}:${i}`} def={def} />
-            ))}
-          </div>
-        </div>
-      ) : null}
+      {view.definitions.length > 0 ? <ToolDefinitions definitions={view.definitions} /> : null}
       {rest.map((line, i) => (
-        <ChatLineMessage key={`v-${i}`} line={line} />
+        <ChatLineMessage key={`v-${i}`} line={line} openKey={open?.key ?? ""} onOpen={setOpen} />
       ))}
       {view.tools.length > 0 ? (
         <div className="flex flex-col gap-1">
@@ -154,10 +155,246 @@ function GenerationRendered({
       ))}
     </div>
   );
+  return (
+    <ResizablePanelGroup key={open ? "split" : "full"} orientation="vertical" className="h-full min-h-0">
+      <ResizablePanel defaultSize={open ? "62" : "100"} minSize="25">
+        <div className="h-full overflow-y-auto">{main}</div>
+      </ResizablePanel>
+      {open ? (
+        <>
+          <ResizableHandle withHandle />
+          <ResizablePanel defaultSize="38" minSize="16">
+            <div className="flex h-full min-h-0 flex-col border-t">
+              <div className="flex items-center justify-between gap-2 px-3 py-1">
+                <span className="truncate font-mono text-xs">{open.title}</span>
+                <Button
+                  type="button"
+                  variant="link"
+                  size="xs"
+                  className="text-muted-foreground h-4 px-1"
+                  onClick={() => setOpen(null)}
+                >
+                  Close
+                </Button>
+              </div>
+              <pre className="min-h-0 flex-1 overflow-auto px-3 pb-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap">
+                {open.text}
+              </pre>
+            </div>
+          </ResizablePanel>
+        </>
+      ) : null}
+    </ResizablePanelGroup>
+  );
 }
 
-function ChatLineMessage({ line }: { line: ChatLine }) {
-  return <IoMessage role={line.role} body={line.body} badge={line.badge} isOutput={line.isOutput} />;
+function ToolDefinitions({ definitions }: { definitions: ToolDefView[] }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="flex items-center gap-2">
+        <div className="text-sm font-bold capitalize">tools</div>
+        <Button
+          type="button"
+          variant="link"
+          size="xs"
+          className="text-muted-foreground h-4 w-fit px-1"
+          onClick={() => setOpen((current) => !current)}
+        >
+          {open ? "Hide descriptions" : "Show descriptions"}
+        </Button>
+      </div>
+      {open ? (
+        <div className="flex flex-col gap-2">
+          {definitions.map((def, i) => (
+            <ToolDefCard key={`${def.name}:${i}`} def={def} />
+          ))}
+        </div>
+      ) : (
+        <ul className="flex flex-col">
+          {definitions.map((def, i) => (
+            <li key={`${def.name}:${i}`} className="text-foreground font-mono text-xs">
+              {def.name}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function ChatLineMessage({
+  line,
+  openKey,
+  onOpen,
+}: {
+  line: ChatLine;
+  openKey: string;
+  onOpen: (next: OpenText | null) => void;
+}) {
+  const slots = line.sources && line.sources.length > 0 ? workingMemorySlots(line.body) : {};
+  return (
+    <div className="flex flex-col gap-1">
+      {line.sources && line.sources.length > 0 ? (
+        <SourceLines rows={line.sources} slots={slots} openKey={openKey} onOpen={onOpen} />
+      ) : null}
+      {line.note ? <p className="text-muted-foreground text-xs whitespace-pre-wrap">{line.note}</p> : null}
+      <IoMessage role={line.role} body={line.body} badge={line.badge} isOutput={line.isOutput} />
+    </div>
+  );
+}
+
+function sourceLine(row: SourceRow): string {
+  const parts = [row.slot, row.field];
+  if (row.source) {
+    parts.push(row.source);
+  }
+  const measure: string[] = [];
+  if (row.chars > 0) {
+    measure.push(String(row.chars));
+  }
+  if (row.cap > 0) {
+    measure.push(`cap ${row.cap}`);
+  }
+  if (row.kept > 0) {
+    measure.push(`kept ${row.kept}`);
+  }
+  if (measure.length > 0) {
+    parts.push(measure.join(" "));
+  }
+  if (row.note) {
+    parts.push(row.note);
+  }
+  return parts.join("  ");
+}
+
+const textFields = new Set(["identity", "current", "life_overview", "kodama_current", "recap", "donor_name"]);
+
+function SourceLines({
+  rows,
+  slots,
+  openKey,
+  onOpen,
+}: {
+  rows: SourceRow[];
+  slots: Record<string, string>;
+  openKey: string;
+  onOpen: (next: OpenText | null) => void;
+}) {
+  return (
+    <div className="flex flex-col">
+      {rows.map((row, i) => {
+        const opened = textForRow(row, slots);
+        const label = sourceLine(row);
+        const key = `${row.slot}:${row.field}:${i}`;
+        if (opened === null) {
+          return (
+            <p key={key} className="text-muted-foreground font-mono text-xs">
+              {label}
+            </p>
+          );
+        }
+        const selected = openKey === key;
+        return (
+          <button
+            key={key}
+            type="button"
+            className={`text-left font-mono text-xs ${selected ? "text-foreground underline" : "text-muted-foreground hover:text-foreground"}`}
+            onClick={() => onOpen(selected ? null : { key, title: opened.title, text: opened.text })}
+          >
+            {label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function textForRow(row: SourceRow, slots: Record<string, string>): { title: string; text: string } | null {
+  const title = `${row.slot} ${row.field}`;
+  if (row.text !== "") {
+    return { title, text: row.text };
+  }
+  if (row.note === "page missing" || row.note === "no listener") {
+    return null;
+  }
+  if (row.field === "donor_name" && row.note !== "") {
+    return { title, text: row.note };
+  }
+  if (!textFields.has(row.field)) {
+    return null;
+  }
+  const slot = slots[row.slot];
+  if (slot === undefined || slot === "") {
+    return null;
+  }
+  return { title: row.slot, text: slot };
+}
+
+function workingMemorySlots(body: string): Record<string, string> {
+  const lines = body.split("\n");
+  const slots: Record<string, string> = {};
+  let i = lines[0]?.startsWith("# kodama-working-memory") ? 1 : 0;
+  while (i < lines.length) {
+    const line = lines[i] ?? "";
+    const head = /^([A-Za-z0-9_]+):\s*(.*)$/.exec(line);
+    if (head === null || line.startsWith(" ")) {
+      i += 1;
+      continue;
+    }
+    const key = head[1] ?? "";
+    const rest = head[2] ?? "";
+    if (rest === "|" || rest === "|-" || rest === ">" || rest === ">-") {
+      i += 1;
+      const block: string[] = [];
+      let indent = -1;
+      while (i < lines.length) {
+        const next = lines[i] ?? "";
+        if (next === "") {
+          block.push("");
+          i += 1;
+          continue;
+        }
+        const spaces = /^( +)/.exec(next);
+        if (spaces === null) {
+          break;
+        }
+        if (indent < 0) {
+          indent = spaces[1]?.length ?? 0;
+        }
+        if (indent > 0 && !next.startsWith(" ".repeat(indent))) {
+          break;
+        }
+        block.push(next.slice(indent));
+        i += 1;
+      }
+      while (block.length > 0 && block[block.length - 1] === "") {
+        block.pop();
+      }
+      slots[key] = block.join("\n");
+      continue;
+    }
+    slots[key] = unquoteYaml(rest);
+    i += 1;
+  }
+  return slots;
+}
+
+function unquoteYaml(value: string): string {
+  if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) {
+    try {
+      const parsed: unknown = JSON.parse(value);
+      if (typeof parsed === "string") {
+        return parsed;
+      }
+    } catch {
+      return value.slice(1, -1);
+    }
+  }
+  if (value.length >= 2 && value.startsWith("'") && value.endsWith("'")) {
+    return value.slice(1, -1);
+  }
+  return value;
 }
 
 function splitLeadingSystem(lines: ChatLine[]): { system: ChatLine[]; rest: ChatLine[] } {
@@ -170,61 +407,6 @@ function splitLeadingSystem(lines: ChatLine[]): { system: ChatLine[]; rest: Chat
     i += 1;
   }
   return { system: lines.slice(0, i), rest: lines.slice(i) };
-}
-
-function AssembleRendered({
-  view,
-}: {
-  view: Extract<RenderedView, { kind: "assemble" }>;
-}) {
-  if (view.rows.length === 0 && view.documentChars === "") {
-    return <p className="text-muted-foreground text-xs">No contributions recorded on this span.</p>;
-  }
-  return (
-    <div className="space-y-3">
-      {view.documentChars !== "" ? (
-        <p className="font-mono text-xs">document_chars {view.documentChars}</p>
-      ) : null}
-      <table className="w-full text-left font-mono text-[11px]">
-        <thead>
-          <tr className="text-muted-foreground">
-            <th className="py-1 pr-2 font-medium">#</th>
-            <th className="py-1 pr-2 font-medium">name</th>
-            {view.full ? (
-              <>
-                <th className="py-1 pr-2 font-medium">slot</th>
-                <th className="py-1 pr-2 font-medium">priority</th>
-                <th className="py-1 pr-2 font-medium">reserved</th>
-                <th className="py-1 pr-2 font-medium">budget</th>
-              </>
-            ) : null}
-            <th className="py-1 pr-2 font-medium">used</th>
-            <th className="py-1 font-medium">truncated</th>
-            {view.full ? <th className="py-1 pl-2 font-medium">sources</th> : null}
-          </tr>
-        </thead>
-        <tbody>
-          {view.rows.map((row) => (
-            <tr key={row.index} className="border-t">
-              <td className="py-1 pr-2">{row.index}</td>
-              <td className="py-1 pr-2">{row.name}</td>
-              {view.full ? (
-                <>
-                  <td className="py-1 pr-2">{row.slot}</td>
-                  <td className="py-1 pr-2">{row.priority}</td>
-                  <td className="py-1 pr-2">{row.reserved}</td>
-                  <td className="py-1 pr-2">{row.budget}</td>
-                </>
-              ) : null}
-              <td className="py-1 pr-2">{row.used}</td>
-              <td className="py-1">{row.truncated}</td>
-              {view.full ? <td className="py-1 pl-2">{row.sources}</td> : null}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
 }
 
 function FallbackRendered({ input, output }: { input: unknown; output: unknown }) {
@@ -255,10 +437,16 @@ function FormattedBlock({ value }: { value: unknown }) {
   if (value === null || value === undefined) {
     return <p className="text-muted-foreground text-xs">none</p>;
   }
-  const text = typeof value === "string" ? value : JSON.stringify(value, null, 2);
+  if (typeof value === "object") {
+    return (
+      <div className="bg-muted/40 overflow-x-auto rounded-md p-3">
+        <RawJson value={value} />
+      </div>
+    );
+  }
   return (
     <pre className="bg-muted/40 overflow-x-auto rounded-md p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap">
-      {text}
+      {String(value)}
     </pre>
   );
 }

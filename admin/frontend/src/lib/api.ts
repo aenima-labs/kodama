@@ -76,6 +76,65 @@ export type EvalRunCase = {
   grades?: unknown;
 };
 
+export type ObservedCall = {
+  turn: number | null;
+  turn_id: string;
+  name: string;
+  args: Record<string, unknown>;
+};
+
+export type GradeCheck =
+  | {
+      kind: "tool_called";
+      passed: boolean;
+      turn: number | null;
+      turn_id: string;
+      names: string[];
+      args: Record<string, string[]>;
+      calls: ObservedCall[];
+    }
+  | {
+      kind: "tool_not_called";
+      passed: boolean;
+      turn: number | null;
+      turn_id: string;
+      names: string[];
+      called: string[];
+    }
+  | {
+      kind: "contains_any" | "contains_all" | "not_contains_any";
+      passed: boolean;
+      turn: number | null;
+      turn_id: string;
+      needles: string[];
+      hits: string[];
+    }
+  | {
+      kind: "regex_present" | "regex_absent";
+      passed: boolean;
+      turn: number | null;
+      turn_id: string;
+      pattern: string;
+      matched: string;
+    }
+  | {
+      kind: "reply_present";
+      passed: boolean;
+      turn: number | null;
+      turn_id: string;
+    };
+
+export type CaseGrade = {
+  grader: string;
+  kind?: string;
+  passed: boolean;
+  soft?: boolean;
+  turn?: number | null;
+  turn_id?: string;
+  reasoning?: string;
+  checks?: GradeCheck[];
+};
+
 export type EvalCaseLink = {
   run_id: string;
   presence_id: string;
@@ -83,6 +142,41 @@ export type EvalCaseLink = {
   case_id: string;
   passed: boolean;
   session_id: string;
+  grades?: CaseGrade[];
+};
+
+export type CaseTurn = {
+  user: string | { prompt: string; persona?: string | null };
+};
+
+export type CaseMatcher = Record<string, unknown>;
+
+export type CaseGrader = {
+  id: string;
+  origin: string;
+  scope: { level: string; turns?: number[] | null; last?: boolean };
+  soft: boolean;
+  description: string;
+  match: CaseMatcher[] | null;
+  judge: {
+    prompt: string;
+    scale: string | { min: number; max: number; pass_at: number };
+    tools: string[];
+    model?: string | null;
+  } | null;
+};
+
+export type CaseDefinition = {
+  id: string;
+  pack_id: string;
+  rule: { id: string; title: string; description: string; severity: string | string[] };
+  description: string;
+  persona: string;
+  memorome: string;
+  fail_fast: boolean;
+  turns: CaseTurn[];
+  graders: CaseGrader[];
+  patches: { path: string; file?: string | null; append?: string | null }[];
 };
 
 export type NFCKey = {
@@ -410,6 +504,11 @@ export const api = {
   cancelRun: (runId: string) => request<EvalRun>("POST", `/v1/admin/eval-runs/${runId}/cancel`),
   run: (runId: string) =>
     request<{ run: EvalRun; cases: EvalRunCase[] }>("GET", `/v1/admin/eval-runs/${runId}`),
+  packCase: (packId: string, caseId: string) =>
+    request<CaseDefinition>(
+      "GET",
+      `/v1/admin/pack-case${queryString({ pack_id: packId, case_id: caseId })}`,
+    ),
   evalCases: async (sessionId: string) => {
     const doc = await request<{ cases: EvalCaseLink[] }>(
       "GET",

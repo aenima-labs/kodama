@@ -157,6 +157,40 @@ func (r *httpRunner) origin() string {
 	return strings.TrimRight(r.url, "/")
 }
 
+// caseDefinition GETs the pack case the job server loaded from disk.
+// status is the job-server status. body is its JSON, definition or error.
+func (r *httpRunner) caseDefinition(ctx context.Context, packID, caseID string) (body []byte, status int, err error) {
+	if r.url == "" {
+		return nil, 0, errors.New("platform.eval_job_url is empty")
+	}
+	ruleID, caseName, ok := strings.Cut(caseID, "/")
+	if !ok || ruleID == "" || caseName == "" || strings.Contains(caseName, "/") || strings.Contains(packID, "/") {
+		return nil, 0, fmt.Errorf("pack case %s/%s", packID, caseID)
+	}
+	endpoint := r.origin() + "/packs/" + url.PathEscape(packID) + "/cases/" + url.PathEscape(ruleID) + "/" + url.PathEscape(caseName)
+	client := r.client
+	if client == nil {
+		client = &http.Client{Timeout: 15 * time.Second}
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, 0, err
+	}
+	if r.token != "" {
+		req.Header.Set("Authorization", "Bearer "+r.token)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, 0, fmt.Errorf("eval job-server: %w", err)
+	}
+	defer resp.Body.Close()
+	payload, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, resp.StatusCode, err
+	}
+	return payload, resp.StatusCode, nil
+}
+
 func (r *httpRunner) Start(ctx context.Context, env []string) (string, error) {
 	if r.url == "" {
 		return "", errors.New("platform.eval_job_url is empty")
@@ -312,12 +346,50 @@ func (r *cloudRunJobRunner) Cancel(context.Context, string, string) error {
 //	GET  /v1/admin/eval-runs/{id}                   — run + cases
 //	GET  /v1/admin/eval-runs/{id}/cases/{case}      — transcript + grades
 //	GET  /v1/admin/eval-cases?session_id=           — cases for a trace session
+//	GET  /v1/admin/pack-case?pack_id=&case_id=      — case definition from the job server
 //	GET  /v1/admin/eval-runs/compare?a=&b=
 //	POST /v1/admin/eval-runs/{id}/cancel            — operator
 //	POST /v1/eval-runs/{id}/started                 — job token
 //	POST /v1/eval-runs/{id}/cases                   — job token
 //	POST /v1/eval-runs/{id}/results                 — job token
 //	POST /v1/eval-runs/{id}/error                   — job token
+func (s *Server) handlePackCase(w http.ResponseWriter, r *http.Request) {
+	packID := r.URL.Query().Get("pack_id")
+	caseID := r.URL.Query().Get("case_id")
+	ruleID, caseName, ok := strings.Cut(caseID, "/")
+	if packID == "" || !ok || ruleID == "" || caseName == "" || strings.Contains(caseName, "/") || strings.Contains(packID, "/") {
+		writeError(w, http.StatusBadRequest, "pack_id and case_id are required")
+		return
+	}
+	runner, ok := s.runner.(*httpRunner)
+	if !ok || runner.url == "" {
+		writeError(w, http.StatusServiceUnavailable, "eval job server is not configured")
+		return
+	}
+	body, status, err := runner.caseDefinition(r.Context(), packID, caseID)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	if status/100 != 2 {
+		msg := strings.TrimSpace(string(body))
+		var wrapped struct {
+			Error string `json:"error"`
+		}
+		if json.Unmarshal(body, &wrapped) == nil && wrapped.Error != "" {
+			msg = wrapped.Error
+		}
+		if status < 400 || status > 599 {
+			status = http.StatusBadGateway
+		}
+		writeError(w, status, msg)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(body)
+}
+
 func (s *Server) registerEvalRoutes(mux *http.ServeMux) {
 	require := s.requireOperator
 
@@ -434,6 +506,8 @@ func (s *Server) registerEvalRoutes(mux *http.ServeMux) {
 		}
 		writeJSON(w, http.StatusOK, cmp)
 	}))
+
+	mux.HandleFunc("GET /v1/admin/pack-case", require(s.handlePackCase))
 
 	mux.HandleFunc("GET /v1/admin/eval-cases", require(func(w http.ResponseWriter, r *http.Request) {
 		var ids []string

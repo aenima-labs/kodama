@@ -11,7 +11,7 @@ import type {
   SpanNode,
 } from "./types";
 
-const OUTPUT_EVENTS = new Set(["llm.text", "tool.result", "context.assembled"]);
+const OUTPUT_EVENTS = new Set(["llm.text", "tool.result"]);
 
 export function sessionNodeId(sessionId: string): string {
   return `session:${sessionId}`;

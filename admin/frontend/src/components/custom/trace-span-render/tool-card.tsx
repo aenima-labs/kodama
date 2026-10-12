@@ -4,6 +4,7 @@ import type { ToolCallView, ToolDefView } from "@/lib/trace/rendered";
 
 import { CopyButton } from "./copy-button";
 import { KvTable } from "./kv-table";
+import { ParameterDefinition } from "./parameter-definition";
 
 export function ToolCard({ call }: { call: ToolCallView }) {
   const copyText = JSON.stringify(
@@ -66,10 +67,12 @@ export function ToolDefCard({ def }: { def: ToolDefView }) {
       {def.description !== "" ? (
         <p className="text-muted-foreground py-2 text-xs whitespace-pre-wrap">{def.description}</p>
       ) : null}
-      <div className="py-2">
-        <div className="text-muted-foreground mb-1.5 text-xs font-bold">Parameters</div>
-        <KvTable value={def.parameters} />
-      </div>
+      {def.parameters !== null ? (
+        <div className="py-2">
+          <div className="text-muted-foreground mb-1.5 text-xs font-bold">Parameters</div>
+          <ParameterDefinition value={def.parameters} />
+        </div>
+      ) : null}
     </div>
   );
 }

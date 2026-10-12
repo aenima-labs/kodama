@@ -1,55 +1,25 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
 
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import type { EvalCaseLink } from "@/lib/api";
 import { exclusiveDurationNs, formatDuration, formatLatency, formatTokens } from "@/lib/trace/format";
 import { renderedView } from "@/lib/trace/rendered";
 import type { Observation, SpanNode } from "@/lib/trace/types";
 
 import { ObservationTypeBadge } from "./observation-type-badge";
+import { RawJson } from "./raw-json";
 import { SpanRendered } from "./trace-span-render/span-rendered";
 
-type DetailTab = "rendered" | "attributes" | "raw" | "scoring";
+type DetailTab = "rendered" | "attributes" | "raw";
 
-function SessionScores({ cases }: { cases: EvalCaseLink[] }) {
-  if (cases.length === 0) {
-    return <p className="text-muted-foreground text-xs">No eval scores for this session.</p>;
-  }
+function RawBlock({ value }: { value: object }) {
   return (
-    <ul className="space-y-2">
-      {cases.map((link) => (
-        <li key={`${link.run_id}/${link.case_id}`} className="flex items-center gap-2 font-mono text-xs">
-          <Badge variant={link.passed ? "secondary" : "destructive"}>
-            {link.passed ? "pass" : "fail"}
-          </Badge>
-          <Link href={`/presences/${link.presence_id}/evals/runs/${link.run_id}`} className="underline">
-            {link.case_id}
-          </Link>
-          <span className="text-muted-foreground">{link.pack_id}</span>
-        </li>
-      ))}
-    </ul>
+    <div className="bg-muted/40 overflow-x-auto rounded-md p-3">
+      <RawJson value={value} />
+    </div>
   );
-}
-
-function jsonText(value: unknown): string {
-  return JSON.stringify(value, null, 2);
-}
-
-function CodeBlock({ text }: { text: string }) {
-  return (
-    <pre className="bg-muted/40 overflow-x-auto rounded-md p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap">
-      {text}
-    </pre>
-  );
-}
-
-function RawBlock({ value }: { value: unknown }) {
-  return <CodeBlock text={jsonText(value)} />;
 }
 
 function AttributeRows({ attributes }: { attributes: Record<string, unknown> }) {
@@ -64,8 +34,8 @@ function AttributeRows({ attributes }: { attributes: Record<string, unknown> }) 
           <dt className="text-muted-foreground truncate" title={key}>
             {key}
           </dt>
-          <dd className="break-all">
-            {typeof value === "object" ? jsonText(value) : String(value)}
+          <dd className="min-w-0 break-all">
+            {value !== null && typeof value === "object" ? <RawJson value={value} /> : String(value)}
           </dd>
         </div>
       ))}
@@ -101,11 +71,9 @@ function logRecord(node: SpanNode): Observation {
 export function ObservationDetail({
   observation,
   sessionId,
-  evalCases,
 }: {
   observation: SpanNode | null;
   sessionId: string;
-  evalCases: EvalCaseLink[];
 }) {
   const [tab, setTab] = useState<DetailTab>("rendered");
 
@@ -142,7 +110,7 @@ export function ObservationDetail({
       <Tabs
         value={tab}
         onValueChange={(value) => {
-          if (value === "rendered" || value === "attributes" || value === "raw" || value === "scoring") {
+          if (value === "rendered" || value === "attributes" || value === "raw") {
             setTab(value);
           }
         }}
@@ -153,25 +121,21 @@ export function ObservationDetail({
             <TabsTrigger value="rendered">Rendered</TabsTrigger>
             <TabsTrigger value="attributes">Attributes</TabsTrigger>
             <TabsTrigger value="raw">Raw</TabsTrigger>
-            <TabsTrigger value="scoring">Scoring</TabsTrigger>
           </TabsList>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto p-3">
-          <TabsContent value="rendered" className="mt-0">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <TabsContent value="rendered" className="mt-0 flex min-h-0 flex-1 flex-col overflow-hidden">
             <SpanRendered
               key={observation.id}
               view={renderedView(observation, sessionId)}
             />
           </TabsContent>
-          <TabsContent value="attributes" className="mt-0">
+          <TabsContent value="attributes" className="mt-0 min-h-0 flex-1 overflow-y-auto p-3">
             <AttributeRows attributes={observation.attributes} />
           </TabsContent>
-          <TabsContent value="raw" className="mt-0">
+          <TabsContent value="raw" className="mt-0 min-h-0 flex-1 overflow-y-auto p-3">
             <RawBlock value={logRecord(observation)} />
-          </TabsContent>
-          <TabsContent value="scoring" className="mt-0">
-            <SessionScores cases={evalCases} />
           </TabsContent>
         </div>
       </Tabs>

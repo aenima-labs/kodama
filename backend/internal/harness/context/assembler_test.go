@@ -42,11 +42,11 @@ func (f fakeContribution) Render(_ context.Context, _ Request, budget int) (stri
 func assemble(t *testing.T, budget int, cs ...Contribution) string {
 	t.Helper()
 	asm := Assembler{Budget: budget}
-	text, errs := asm.Assemble(context.Background(), Request{}, cs...)
+	got, errs := asm.Assemble(context.Background(), Request{}, cs...)
 	if len(errs) != 0 {
 		t.Fatalf("unexpected errors: %v", errs)
 	}
-	return text
+	return got.Text
 }
 
 // TestAssemble_ReservedFloorSurvivesHighPriorityRichness is the core
@@ -117,7 +117,8 @@ func TestAssemble_ErrorFromOneContributionDoesNotBlockOthers(t *testing.T) {
 	ok := fakeContribution{name: "ok", slot: SlotControl, priority: 90, want: "still here"}
 
 	asm := Assembler{Budget: 1000}
-	text, errs := asm.Assemble(context.Background(), Request{}, failing, ok)
+	got, errs := asm.Assemble(context.Background(), Request{}, failing, ok)
+	text := got.Text
 	if len(errs) != 1 {
 		t.Fatalf("expected exactly one error, got %v", errs)
 	}
@@ -152,7 +153,8 @@ func TestAssemble_TruncatesToBudget(t *testing.T) {
 		want:     strings.Repeat("x", 500),
 	}
 	asm := Assembler{Budget: 100}
-	text, errs := asm.Assemble(context.Background(), Request{}, long)
+	got, errs := asm.Assemble(context.Background(), Request{}, long)
+	text := got.Text
 	if len(errs) != 0 {
 		t.Fatalf("errs = %v", errs)
 	}

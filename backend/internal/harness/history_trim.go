@@ -7,6 +7,8 @@ import (
 	adkagent "google.golang.org/adk/v2/agent"
 	adkmodel "google.golang.org/adk/v2/model"
 	"google.golang.org/genai"
+
+	promptctx "github.com/aenimalabs/kodama/internal/harness/context"
 )
 
 // realtimeMaxInputChars is a conservative, hand-picked ceiling on the total
@@ -62,7 +64,7 @@ const realtimeOutputReserveChars = 2000
 // can still make use of is a deliberately deferred follow-up (see the
 // plan's "out of scope" note).
 func trimHistoryBeforeModelCallback(label string) func(ctx adkagent.Context, req *adkmodel.LLMRequest) (*adkmodel.LLMResponse, error) {
-	return func(_ adkagent.Context, req *adkmodel.LLMRequest) (*adkmodel.LLMResponse, error) {
+	return func(ctx adkagent.Context, req *adkmodel.LLMRequest) (*adkmodel.LLMResponse, error) {
 		if req == nil || len(req.Contents) == 0 {
 			return nil, nil
 		}
@@ -127,6 +129,9 @@ func trimHistoryBeforeModelCallback(label string) func(ctx adkagent.Context, req
 		trimmed = append(trimmed, pinned...)
 		trimmed = append(trimmed, req.Contents[lastIdx])
 
+		if dropped > 0 {
+			promptctx.MaterializeFrom(ctx).SetHistoryDropped(dropped)
+		}
 		slog.Info("realtime history truncated",
 			"label", label,
 			"dropped_turns", dropped,
