@@ -17,11 +17,12 @@ func injectWorkingMemoryCallback() func(ctx adkagent.Context, req *adkmodel.LLMR
 		if m == nil || m.Sealed() || req == nil {
 			return nil, nil
 		}
-		wm, err := promptctx.RenderWorkingMemory(m.Turn())
+		wm, cuts, err := promptctx.RenderWorkingMemory(m.Turn())
 		if err != nil {
 			return nil, err
 		}
 		injectWorkingMemory(req, wm)
+		emitComposed(ctx, composeDoc(ctx, req, m.Turn(), wm, cuts, m.HistoryDropped()))
 		m.Seal()
 		return nil, nil
 	}

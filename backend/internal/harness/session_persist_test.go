@@ -274,24 +274,6 @@ func TestPersistTurn_JSONHasNoPromptBodies(t *testing.T) {
 		LLMTotalMs: 1962,
 		Events: []LoopEvent{
 			{
-				Type:    loopEventAssembled,
-				TMs:     12,
-				TraceID: "4bfa9c1e7d2a40b0a11e8c3d5f6a7b8c",
-				SpanID:  "a2",
-				Payload: map[string]any{
-					"document_chars": 912,
-					"contributions": []any{
-						map[string]any{
-							"name": "session_brief", "slot": "brief", "priority": 100,
-							"reserved": 600, "budget": 1400, "used": 912, "truncated": false,
-							"sources": []any{
-								map[string]any{"path": "compiled/synthesis/current.md", "sha256": "c0ffee"},
-							},
-						},
-					},
-				},
-			},
-			{
 				Type:    loopEventLLMRequest,
 				TMs:     18,
 				TraceID: "4bfa9c1e7d2a40b0a11e8c3d5f6a7b8c",

@@ -46,6 +46,23 @@ func runHook(name string, fn func() error) {
 	}
 }
 
+// Observe starts a child span named name, runs fn, and stores fn's result as
+// the span input. A disabled namespace calls fn and returns: no span and no
+// JSON copy. A marshal failure is logged; Observe still returns fn's result.
+func Observe[T any](ctx context.Context, name, namespace string, fn func(context.Context) (T, error)) (T, error) {
+	if namespace != "" && !Enabled(namespace) {
+		return fn(ctx)
+	}
+	ctx, span := Tracer().Start(ctx, name)
+	defer span.End()
+	out, err := fn(ctx)
+	if err != nil {
+		return out, err
+	}
+	AttachIO(ctx, out, nil)
+	return out, nil
+}
+
 // Set writes attributes on the span already in ctx. Inside Run, that span is
 // the one Run started.
 func Set(ctx context.Context, attrs ...attribute.KeyValue) {

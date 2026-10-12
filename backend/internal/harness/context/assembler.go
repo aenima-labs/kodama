@@ -119,9 +119,17 @@ type Assembler struct {
 	Budget int
 }
 
+// Assembly is one working-memory document and the slot bodies written into it.
+// Slots holds the truncated text for each slot that rendered. The YAML
+// envelope is Text. A slot that rendered nothing is absent, so its length is 0.
+type Assembly struct {
+	Text  string
+	Slots map[Slot]string
+}
+
 // Assemble renders contributions in descending Priority order (stable for
 // equal priorities), groups non-empty results by Slot, and returns a YAML
-// working-memory document (or "" if nothing rendered).
+// working-memory document (or an empty Text if nothing rendered).
 //
 // Budget allocation is two-pass so a contribution's Reserved() floor is
 // never starved by another contribution's optional richness, regardless of
@@ -142,7 +150,7 @@ type Assembler struct {
 // discretion — Assemble itself skips a failing contribution and continues
 // with the others, since one contribution failing (e.g. a store read timing
 // out) should never take down the whole turn.
-func (a Assembler) Assemble(ctx context.Context, req Request, contributions ...Contribution) (string, []error) {
+func (a Assembler) Assemble(ctx context.Context, req Request, contributions ...Contribution) (Assembly, []error) {
 	ordered := make([]Contribution, len(contributions))
 	copy(ordered, contributions)
 	stableSortByPriorityDesc(ordered)
@@ -208,9 +216,20 @@ func (a Assembler) Assemble(ctx context.Context, req Request, contributions ...C
 	text, err := FormatWorkingMemory(slots)
 	if err != nil {
 		errs = append(errs, err)
-		return "", errs
+		return Assembly{}, errs
 	}
-	return text, errs
+	return Assembly{Text: text, Slots: joinedSlots(slots)}, errs
+}
+
+func joinedSlots(slots map[Slot][]string) map[Slot]string {
+	if len(slots) == 0 {
+		return nil
+	}
+	out := make(map[Slot]string, len(slots))
+	for slot, parts := range slots {
+		out[slot] = joinSlot(parts)
+	}
+	return out
 }
 
 // FormatWorkingMemory encodes filled slots as a YAML document prefixed

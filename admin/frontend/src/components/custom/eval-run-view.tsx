@@ -3,24 +3,41 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 
+import { ChevronRight } from "lucide-react";
+
 import { TraceDesk } from "@/components/custom/trace-desk";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 import { api, type EvalRun, type EvalRunCase } from "@/lib/api";
 import { isRunDone } from "@/lib/slug";
+import { cn } from "@/lib/utils";
+
+type RuleGroup = {
+  ruleId: string;
+  cases: { item: EvalRunCase; name: string }[];
+};
+
+function groupByRule(cases: EvalRunCase[]): RuleGroup[] {
+  const groups = new Map<string, RuleGroup>();
+  for (const item of cases) {
+    const slash = item.case_id.indexOf("/");
+    const ruleId = slash === -1 ? item.case_id : item.case_id.slice(0, slash);
+    const name = slash === -1 ? item.case_id : item.case_id.slice(slash + 1);
+    const group = groups.get(ruleId);
+    if (group) {
+      group.cases.push({ item, name });
+    } else {
+      groups.set(ruleId, { ruleId, cases: [{ item, name }] });
+    }
+  }
+  return [...groups.values()];
+}
 
 export function EvalRunView({ runId }: { runId: string }) {
   const [run, setRun] = useState<EvalRun | null>(null);
   const [cases, setCases] = useState<EvalRunCase[]>([]);
   const [openCaseId, setOpenCaseId] = useState<string | null>(null);
+  const [collapsedRules, setCollapsedRules] = useState<Set<string>>(() => new Set());
   const [error, setError] = useState<Error | null>(null);
   const [canceling, setCanceling] = useState(false);
 
@@ -71,6 +88,19 @@ export function EvalRunView({ runId }: { runId: string }) {
   }
 
   const openCase = cases.find((c) => c.case_id === openCaseId) ?? null;
+  const groups = groupByRule(cases);
+
+  function toggleRule(ruleId: string) {
+    setCollapsedRules((current) => {
+      const next = new Set(current);
+      if (next.has(ruleId)) {
+        next.delete(ruleId);
+      } else {
+        next.add(ruleId);
+      }
+      return next;
+    });
+  }
 
   return (
     <div className="space-y-4">
@@ -101,33 +131,50 @@ export function EvalRunView({ runId }: { runId: string }) {
         </div>
         {run.error ? <p className="text-destructive text-sm">{run.error}</p> : null}
       </div>
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>Case</TableHead>
-            <TableHead>Result</TableHead>
-            <TableHead>Failed checks</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {cases.map((c) => (
-            <TableRow
-              key={c.case_id}
-              className="cursor-pointer"
-              data-state={openCaseId === c.case_id ? "selected" : undefined}
-              onClick={() => setOpenCaseId(c.case_id)}
-            >
-              <TableCell className="font-mono text-xs">{c.case_id}</TableCell>
-              <TableCell>
-                <Badge variant={c.passed ? "secondary" : "destructive"}>
-                  {c.passed ? "pass" : "fail"}
-                </Badge>
-              </TableCell>
-              <TableCell className="font-mono text-xs">{c.failed_checks.join(", ")}</TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+      <div className="rounded-md border">
+        {groups.map((group) => {
+          const collapsed = collapsedRules.has(group.ruleId);
+          const nFail = group.cases.filter((row) => !row.item.passed).length;
+          const nPass = group.cases.length - nFail;
+          return (
+            <div key={group.ruleId} className="border-b last:border-b-0">
+              <button
+                type="button"
+                className="hover:bg-muted/50 flex w-full items-center gap-2 px-2 py-1.5 text-left"
+                aria-expanded={!collapsed}
+                onClick={() => toggleRule(group.ruleId)}
+              >
+                <ChevronRight className={cn("size-3 shrink-0", collapsed ? "" : "rotate-90")} />
+                <span className="font-mono text-xs">{group.ruleId}</span>
+                <span className="text-muted-foreground font-mono text-xs">
+                  {nPass} pass{nFail > 0 ? ` · ${nFail} fail` : ""}
+                </span>
+              </button>
+              {collapsed
+                ? null
+                : group.cases.map(({ item, name }) => (
+                    <button
+                      key={item.case_id}
+                      type="button"
+                      className={cn(
+                        "hover:bg-muted/50 grid w-full grid-cols-[minmax(12rem,1fr)_5rem_minmax(0,1.5fr)] items-center gap-x-3 py-1.5 pr-2 pl-9 text-left",
+                        openCaseId === item.case_id ? "bg-muted" : "",
+                      )}
+                      onClick={() => setOpenCaseId(item.case_id)}
+                    >
+                      <span className="truncate font-mono text-xs">{name}</span>
+                      <Badge variant={item.passed ? "secondary" : "destructive"} className="justify-self-start">
+                        {item.passed ? "pass" : "fail"}
+                      </Badge>
+                      <span className="text-muted-foreground min-w-0 font-mono text-xs">
+                        {item.failed_checks.join(", ")}
+                      </span>
+                    </button>
+                  ))}
+            </div>
+          );
+        })}
+      </div>
       {openCase ? (
         openCase.session_id ? (
           <TraceDesk key={openCase.session_id} sessionId={openCase.session_id} />

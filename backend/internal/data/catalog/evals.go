@@ -62,13 +62,15 @@ type EvalRunCase struct {
 }
 
 // EvalCaseLink is a graded case joined to the Kodama session it ran in.
+// Grades is the gears grade list for that case, when the run stored one.
 type EvalCaseLink struct {
-	RunID      string `json:"run_id"`
-	PresenceID string `json:"presence_id"`
-	PackID     string `json:"pack_id"`
-	CaseID     string `json:"case_id"`
-	Passed     bool   `json:"passed"`
-	SessionID  string `json:"session_id"`
+	RunID      string          `json:"run_id"`
+	PresenceID string          `json:"presence_id"`
+	PackID     string          `json:"pack_id"`
+	CaseID     string          `json:"case_id"`
+	Passed     bool            `json:"passed"`
+	SessionID  string          `json:"session_id"`
+	Grades     json.RawMessage `json:"grades,omitempty"`
 }
 
 const runCols = `id, presence_id, COALESCE(settings_id::text,''), pack_id, pack_version, case_ids, notes, status, requested_by,
@@ -432,7 +434,7 @@ func (s *Store) ListEvalCasesBySession(ctx context.Context, sessionIDs []string)
 		holders[i] = fmt.Sprintf("$%d", i+1)
 	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT c.run_id, r.presence_id::text, r.pack_id, c.case_id, c.passed, c.session_id
+		SELECT c.run_id, r.presence_id::text, r.pack_id, c.case_id, c.passed, c.session_id, c.grades
 		FROM eval_run_cases c
 		JOIN eval_runs r ON r.id = c.run_id
 		WHERE c.session_id IN (`+strings.Join(holders, ", ")+`)
@@ -444,8 +446,12 @@ func (s *Store) ListEvalCasesBySession(ctx context.Context, sessionIDs []string)
 	out := []EvalCaseLink{}
 	for rows.Next() {
 		var link EvalCaseLink
-		if err := rows.Scan(&link.RunID, &link.PresenceID, &link.PackID, &link.CaseID, &link.Passed, &link.SessionID); err != nil {
+		var grades []byte
+		if err := rows.Scan(&link.RunID, &link.PresenceID, &link.PackID, &link.CaseID, &link.Passed, &link.SessionID, &grades); err != nil {
 			return nil, err
+		}
+		if len(grades) > 0 {
+			link.Grades = json.RawMessage(grades)
 		}
 		out = append(out, link)
 	}

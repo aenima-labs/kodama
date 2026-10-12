@@ -143,6 +143,79 @@ func TestRun_HookErrorDoesNotReplaceFn(t *testing.T) {
 	}
 }
 
+func TestObserve_DisabledSkipsSpan(t *testing.T) {
+	rec := withSpanRecorder(t)
+	swapInstruments(t, map[string]any{"default": true}, false)
+
+	type sample struct {
+		Name string
+	}
+	got, err := Observe(context.Background(), "kodama.context.assemble", "context.assemble", func(ctx context.Context) (sample, error) {
+		if trace.SpanFromContext(ctx).IsRecording() {
+			t.Error("fn saw a recording span")
+		}
+		return sample{Name: "ada"}, nil
+	})
+	if err != nil {
+		t.Fatalf("Observe: %v", err)
+	}
+	if got.Name != "ada" {
+		t.Fatalf("got = %+v", got)
+	}
+	if len(rec.Ended()) != 0 {
+		t.Fatalf("ended spans = %d", len(rec.Ended()))
+	}
+}
+
+func TestObserve_StoresStruct(t *testing.T) {
+	_, sink := withSinkRecorder(t)
+	swapInstruments(t, map[string]any{"default": true}, true)
+
+	type sample struct {
+		Name string
+	}
+	ctx, parent := Tracer().Start(context.Background(), "parent")
+	got, err := Observe(ctx, "kodama.context.assemble", "context.assemble", func(context.Context) (sample, error) {
+		return sample{Name: "ada"}, nil
+	})
+	if err != nil {
+		t.Fatalf("Observe: %v", err)
+	}
+	if got.Name != "ada" {
+		t.Fatalf("got = %+v", got)
+	}
+	parent.End()
+	dumps := sink.Take(parent.SpanContext().TraceID().String(), parent.SpanContext().SpanID().String())
+	var input map[string]any
+	for _, d := range dumps {
+		if d.Name == "kodama.context.assemble" {
+			input = d.Input
+		}
+	}
+	if input["Name"] != "ada" {
+		t.Fatalf("input = %#v", input)
+	}
+}
+
+func TestObserve_MarshalFailureStillReturns(t *testing.T) {
+	_ = withSpanRecorder(t)
+	swapInstruments(t, map[string]any{"default": true}, true)
+
+	type bad struct {
+		Ch chan int
+	}
+	want := bad{Ch: make(chan int)}
+	got, err := Observe(context.Background(), "kodama.context.assemble", "context.assemble", func(context.Context) (bad, error) {
+		return want, nil
+	})
+	if err != nil {
+		t.Fatalf("Observe: %v", err)
+	}
+	if got.Ch != want.Ch {
+		t.Fatal("result was not returned")
+	}
+}
+
 func TestRun_HookPanicDoesNotReplaceFn(t *testing.T) {
 	_ = withSpanRecorder(t)
 	swapInstruments(t, map[string]any{"default": true}, true)

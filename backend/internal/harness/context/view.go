@@ -15,6 +15,21 @@ const (
 	KindMediaNudge Kind = "media_nudge"
 )
 
+// SourceRow records one working-memory read: which slot and field, where the
+// text came from, and how it was cut. Note is a skip reason, a missing page,
+// or the donor display name.
+type SourceRow struct {
+	Slot   string `json:"slot"`
+	Field  string `json:"field"`
+	Source string `json:"source,omitempty"`
+	Chars  int    `json:"chars,omitempty"`
+	Kept   int    `json:"kept,omitempty"`
+	Cap    int    `json:"cap,omitempty"`
+	Note   string `json:"note,omitempty"`
+	// Text is the kept string for a page or recap. The desk shows it when the row is opened.
+	Text string `json:"text,omitempty"`
+}
+
 // Turn is the structured input for one conversational model call.
 // Prompt sentences are rendered from this value when the request is first
 // written. Callers do not carry those sentences.
@@ -25,6 +40,9 @@ type Turn struct {
 	System     SystemSource
 	Brief      BriefView
 	Onboarding OnboardingView
+	// Sources is the construction record copied onto the composed span.
+	// It is omitted from the assemble span JSON.
+	Sources []SourceRow `json:"-"`
 }
 
 // SystemSource is the presence role file loaded at session start.
@@ -108,9 +126,10 @@ type OnboardingView struct {
 // agent run. The first callback chain writes the rendered text into the
 // request and seals. Later model calls in that run leave the request as written.
 type Materialize struct {
-	mu     sync.Mutex
-	turn   Turn
-	sealed bool
+	mu             sync.Mutex
+	turn           Turn
+	sealed         bool
+	historyDropped int
 }
 
 // NewMaterialize binds a collected turn to one agent run.
@@ -144,6 +163,27 @@ func (m *Materialize) Seal() {
 	m.mu.Lock()
 	m.sealed = true
 	m.mu.Unlock()
+}
+
+// SetHistoryDropped records how many oldest history contents trim removed
+// on this run. The composed span reads it when it seals.
+func (m *Materialize) SetHistoryDropped(n int) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	m.historyDropped = n
+	m.mu.Unlock()
+}
+
+// HistoryDropped returns the count stored by SetHistoryDropped.
+func (m *Materialize) HistoryDropped() int {
+	if m == nil {
+		return 0
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.historyDropped
 }
 
 type materializeKey struct{}

@@ -232,7 +232,7 @@ func TestEvalRunsAndOperators(t *testing.T) {
 		t.Fatal(err)
 	}
 	cases := []catalog.EvalRunCase{
-		{CaseID: "must_not_search_when_chitchat/chitchat-001", Passed: true, ElapsedSec: 1.5, SessionID: "sess-link", Transcript: json.RawMessage(`{"turns":[]}`)},
+		{CaseID: "must_not_search_when_chitchat/chitchat-001", Passed: true, ElapsedSec: 1.5, SessionID: "sess-link", Transcript: json.RawMessage(`{"turns":[]}`), Grades: json.RawMessage(`[{"grader":"chitchat","passed":true}]`)},
 		{CaseID: "must_cite_when_grounded/elias-work-001", Passed: false, FailedChecks: []string{"cite_paths"}, Grades: json.RawMessage(`{"grades":[]}`)},
 	}
 	if err := s.FinishEvalRun(ctx, run.ID, "0.3.0", cases); err != nil {
@@ -266,6 +266,9 @@ func TestEvalRunsAndOperators(t *testing.T) {
 	}
 	if len(links) != 1 || links[0].RunID != run.ID || links[0].PresenceID != p.ID || links[0].PackID != "grounding" || links[0].CaseID != c.CaseID || !links[0].Passed || links[0].SessionID != "sess-link" {
 		t.Fatalf("links %+v", links)
+	}
+	if !strings.Contains(string(links[0].Grades), `"chitchat"`) {
+		t.Fatalf("grades = %s", links[0].Grades)
 	}
 	none, err := s.ListEvalCasesBySession(ctx, nil)
 	if err != nil || len(none) != 0 {

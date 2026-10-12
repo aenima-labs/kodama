@@ -906,34 +906,40 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 }
 
 func (vs *VoiceSession) collectTurn(ctx context.Context, kind promptctx.Kind, userText string) (*promptctx.Materialize, error) {
-	if vs.deps.Handler != nil {
-		name, err := vs.deps.Handler.PresenceDisplayName(ctx, vs.presenceID)
+	turn, err := telemetry.Observe(ctx, "kodama.context.assemble", "context.assemble", func(ctx context.Context) (promptctx.Turn, error) {
+		if vs.deps.Handler != nil {
+			name, err := vs.deps.Handler.PresenceDisplayName(ctx, vs.presenceID)
+			if err != nil {
+				return promptctx.Turn{}, err
+			}
+			if name != "" {
+				vs.donorName = name
+			}
+		}
+		turn, err := collectTurnViews(ctx, vs.sessionContext(), promptctx.Request{
+			Role:                vs.role,
+			TurnText:            userText,
+			ConversationID:      vs.sessionID,
+			PresenceID:          vs.presenceID,
+			ListenerID:          vs.listenerID,
+			DonorName:           vs.donorName,
+			DeliveredNodeID:     vs.onboardingSpokenNodeID,
+			ClientFocusActive:   vs.clientFocus.Active,
+			ClientFocusKind:     vs.clientFocus.Kind,
+			ClientFocusText:     vs.clientFocus.Text,
+			ClientFocusAnalysis: vs.clientFocus.Analysis,
+		})
 		if err != nil {
-			return nil, err
+			return promptctx.Turn{}, err
 		}
-		if name != "" {
-			vs.donorName = name
-		}
-	}
-	turn, err := collectTurnViews(ctx, vs.sessionContext(), promptctx.Request{
-		Role:                vs.role,
-		TurnText:            userText,
-		ConversationID:      vs.sessionID,
-		PresenceID:          vs.presenceID,
-		ListenerID:          vs.listenerID,
-		DonorName:           vs.donorName,
-		DeliveredNodeID:     vs.onboardingSpokenNodeID,
-		ClientFocusActive:   vs.clientFocus.Active,
-		ClientFocusKind:     vs.clientFocus.Kind,
-		ClientFocusText:     vs.clientFocus.Text,
-		ClientFocusAnalysis: vs.clientFocus.Analysis,
+		turn.Kind = kind
+		turn.UserText = userText
+		turn.System = vs.systemSource
+		return turn, nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	turn.Kind = kind
-	turn.UserText = userText
-	turn.System = vs.systemSource
 	return promptctx.NewMaterialize(turn), nil
 }
 
@@ -942,11 +948,13 @@ func (vs *VoiceSession) collectTurn(ctx context.Context, kind promptctx.Kind, us
 // the adk session. Working memory is written into the first model request
 // of that run and left there.
 func (vs *VoiceSession) speakFirst(ctx context.Context, prov *provenance.State) error {
-	mat, err := vs.collectTurn(ctx, promptctx.KindSpeakFirst, "")
-	if err != nil {
-		return err
-	}
-	return vs.runSyntheticTurn(ctx, prov, "session_start", vs.sessionID, mat)
+	return vs.traceSynthetic(ctx, func(ctx context.Context) error {
+		mat, err := vs.collectTurn(ctx, promptctx.KindSpeakFirst, "")
+		if err != nil {
+			return err
+		}
+		return vs.runSyntheticTurn(ctx, prov, "session_start", vs.sessionID, mat)
+	})
 }
 
 func (vs *VoiceSession) onboardingInstrumentForm(ctx context.Context) bool {
@@ -987,19 +995,35 @@ func (vs *VoiceSession) onboardingFrontier(ctx context.Context) (onboarding.Fron
 
 // sendIdleNudge sends a gentle conversational prompt after a period of silence.
 func (vs *VoiceSession) sendIdleNudge(ctx context.Context, prov *provenance.State) error {
-	mat, err := vs.collectTurn(ctx, promptctx.KindIdleNudge, "")
-	if err != nil {
-		return err
-	}
-	return vs.runSyntheticTurn(ctx, prov, "idle_nudge", vs.sessionID+"-idle_nudge", mat)
+	return vs.traceSynthetic(ctx, func(ctx context.Context) error {
+		mat, err := vs.collectTurn(ctx, promptctx.KindIdleNudge, "")
+		if err != nil {
+			return err
+		}
+		return vs.runSyntheticTurn(ctx, prov, "idle_nudge", vs.sessionID+"-idle_nudge", mat)
+	})
 }
 
 func (vs *VoiceSession) sendMediaNudge(ctx context.Context, prov *provenance.State) error {
-	mat, err := vs.collectTurn(ctx, promptctx.KindMediaNudge, "")
-	if err != nil {
-		return err
-	}
-	return vs.runSyntheticTurn(ctx, prov, "media_nudge", vs.sessionID+"-media_nudge", mat)
+	return vs.traceSynthetic(ctx, func(ctx context.Context) error {
+		mat, err := vs.collectTurn(ctx, promptctx.KindMediaNudge, "")
+		if err != nil {
+			return err
+		}
+		return vs.runSyntheticTurn(ctx, prov, "media_nudge", vs.sessionID+"-media_nudge", mat)
+	})
+}
+
+// traceSynthetic opens a kodama.turn, runs fn, and stores that subtree.
+// Speak-first, idle, and media calls sit on the session span otherwise, and
+// Drop at session end discards them.
+func (vs *VoiceSession) traceSynthetic(ctx context.Context, fn func(context.Context) error) error {
+	turnID := vs.mintTurnID(time.Now())
+	turnCtx, turnSpan := vs.ensureTurnSpan(ctx, turnID, 0)
+	err := fn(turnCtx)
+	out := &TurnOutcome{}
+	vs.finishTurnTrace(turnSpan, out, turnID)
+	return err
 }
 
 // runSyntheticTurn runs a turn with a synthetic user message (no real audio).
@@ -1500,11 +1524,7 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 	}
 
 	sc := vs.sessionContext()
-	assembleCtx, assembleSpan := telemetry.Tracer().Start(turnCtx, "kodama.context.assemble", trace.WithAttributes(
-		attribute.String("kodama.operation", "assemble"),
-	))
-	mat, err := vs.collectTurn(assembleCtx, promptctx.KindLive, turnText)
-	assembleSpan.End()
+	mat, err := vs.collectTurn(turnCtx, promptctx.KindLive, turnText)
 	if err != nil {
 		failed := TurnOutcome{Kind: kind, Addressed: addressed}
 		vs.finishTurnTrace(turnSpan, &failed, turnID)
