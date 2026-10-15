@@ -1586,6 +1586,9 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 		vs.publishAgentNotice("Reply cancelled — speech started again before Kodama finished.")
 		return nil
 	}
+	if err := vs.releaseUncitedNonClaim(turnCtx, enforceProvenance, &out); err != nil {
+		slog.Warn("uncited claim classifier", "session", vs.sessionID, "turn_id", turnID, "err", err)
+	}
 	_, outSpan := telemetry.Tracer().Start(turnCtx, "kodama.guardrail.output", trace.WithAttributes(
 		attribute.String("kodama.operation", "guardrail"),
 	))
@@ -1940,6 +1943,33 @@ Transcription: `
 	}
 	slog.Debug("questionnaire silence classifier", "session", vs.sessionID, "result", reply)
 	return questionnaireClassifierWantsReply(reply), nil
+}
+
+// uncitedReplyIsClear is true only for an explicit "clear".
+// Anything else, including an empty classifier reply, keeps the drop.
+func uncitedReplyIsClear(classifierReply string) bool {
+	fields := strings.Fields(strings.ToLower(classifierReply))
+	return len(fields) > 0 && fields[0] == "clear"
+}
+
+const uncitedClaimPrompt = `Does this reply assert a specific fact about the donor's life, words, relationships, or promises?
+
+Reply with exactly one word: "claim" if it does, "clear" if it does not.`
+
+// releaseUncitedNonClaim delivers a provenance-dropped draft when it states no donor-life fact.
+// A classifier error leaves the reply dropped.
+func (vs *VoiceSession) releaseUncitedNonClaim(ctx context.Context, enforce bool, out *TurnOutcome) error {
+	if !enforce || strings.TrimSpace(out.Reply) != "" || strings.TrimSpace(out.RawReply) == "" || out.Abstained || len(out.CitePaths) > 0 {
+		return nil
+	}
+	verdict, err := vs.runClassifier(ctx, uncitedClaimPrompt, out.RawReply)
+	if err != nil {
+		return err
+	}
+	if uncitedReplyIsClear(verdict) {
+		ReleaseUncitedNonClaim(out)
+	}
+	return nil
 }
 
 // questionnaireClassifierWantsReply is true only for an explicit "respond".

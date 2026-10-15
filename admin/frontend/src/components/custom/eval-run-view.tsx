@@ -112,6 +112,9 @@ export function EvalRunView({ runId }: { runId: string }) {
         <p className="text-muted-foreground text-sm">
           {run.pack_id} {run.pack_version}
         </p>
+        {run.case_ids.length > 0 ? (
+          <p className="font-mono text-xs">{run.case_ids.join(", ")}</p>
+        ) : null}
         <div className="flex items-center gap-2">
           <Badge variant="outline">{run.status}</Badge>
           <span className="font-mono text-xs">

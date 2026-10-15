@@ -23,7 +23,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { api, type EvalRun, type Presence, type PresenceSettings } from "@/lib/api";
+import { api, type EvalRun, type PackIndex, type Presence, type PresenceSettings } from "@/lib/api";
 import { isRunComparable } from "@/lib/slug";
 
 export function PresenceJobForm({
@@ -42,6 +42,10 @@ export function PresenceJobForm({
   const [settingsRows, setSettingsRows] = useState<PresenceSettings[]>([]);
   const [loadedPresenceId, setLoadedPresenceId] = useState<string | null>(null);
   const [notes, setNotes] = useState("");
+  const [index, setIndex] = useState<PackIndex | null>(null);
+  const [indexError, setIndexError] = useState("");
+  const [ruleIds, setRuleIds] = useState<string[]>([]);
+  const [caseIds, setCaseIds] = useState<string[]>([]);
   const [runs, setRuns] = useState<EvalRun[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
   const [error, setError] = useState<Error | null>(null);
@@ -69,6 +73,36 @@ export function PresenceJobForm({
     };
   }, [presenceId]);
 
+  useEffect(() => {
+    if (packId === "") {
+      setIndex(null);
+      setIndexError("");
+      setRuleIds([]);
+      setCaseIds([]);
+      return;
+    }
+    let cancelled = false;
+    setIndex(null);
+    setIndexError("");
+    setRuleIds([]);
+    setCaseIds([]);
+    api
+      .packIndex(packId)
+      .then((doc) => {
+        if (!cancelled) {
+          setIndex(doc);
+        }
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setIndexError(err instanceof Error ? err.message : String(err));
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [packId]);
+
   if (error) {
     throw error;
   }
@@ -84,11 +118,28 @@ export function PresenceJobForm({
     const run = await api.startRun({
       presence_id: presenceId,
       pack_id: packId,
-      case_ids: [],
+      case_ids: filterCaseIds(index, ruleIds, caseIds),
       notes,
       settings_id: settingsId,
     });
     router.push(`/presences/${presenceId}/evals/runs/${run.id}`);
+  }
+
+  function toggleRule(ruleId: string) {
+    setRuleIds((current) => {
+      if (current.includes(ruleId)) {
+        setCaseIds((picked) => picked.filter((id) => !id.startsWith(`${ruleId}/`)));
+        return current.filter((id) => id !== ruleId);
+      }
+      return [...current, ruleId];
+    });
+  }
+
+  function toggleCase(ruleId: string, caseId: string) {
+    setRuleIds((current) => (current.includes(ruleId) ? current : [...current, ruleId]));
+    setCaseIds((current) =>
+      current.includes(caseId) ? current.filter((id) => id !== caseId) : [...current, caseId],
+    );
   }
 
   function toggle(id: string) {
@@ -144,6 +195,15 @@ export function PresenceJobForm({
         <Label htmlFor="run-notes">Notes</Label>
         <Input id="run-notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
       </div>
+      <PackFilter
+        index={index}
+        indexError={indexError}
+        packId={packId}
+        ruleIds={ruleIds}
+        caseIds={caseIds}
+        onToggleRule={toggleRule}
+        onToggleCase={toggleCase}
+      />
       {settingsReady && !deployed ? (
         <p className="text-muted-foreground text-sm">
           Deploy settings before starting a run.{" "}
@@ -172,6 +232,7 @@ export function PresenceJobForm({
               <TableHead />
               <TableHead>Run</TableHead>
               <TableHead>Pack</TableHead>
+              <TableHead>Cases</TableHead>
               <TableHead>Status</TableHead>
               <TableHead>Pass</TableHead>
             </TableRow>
@@ -201,6 +262,9 @@ export function PresenceJobForm({
                 <TableCell className="font-mono text-xs">
                   {run.pack_id}
                   {run.pack_version ? ` ${run.pack_version}` : ""}
+                </TableCell>
+                <TableCell className="max-w-48 truncate font-mono text-xs" title={run.case_ids.join(", ")}>
+                  {run.case_ids.length === 0 ? "all" : run.case_ids.join(", ")}
                 </TableCell>
                 <TableCell>
                   <Badge variant="outline">{run.status}</Badge>
@@ -296,6 +360,94 @@ export function EvaluationsDesk({ presenceId }: { presenceId: string }) {
           onPackId={setPackId}
         />
       ) : null}
+    </div>
+  );
+}
+
+function filterCaseIds(index: PackIndex | null, ruleIds: string[], caseIds: string[]): string[] {
+  if (index === null || ruleIds.length === 0) {
+    return [];
+  }
+  const chosen: string[] = [];
+  for (const rule of index.rules) {
+    if (!ruleIds.includes(rule.id)) {
+      continue;
+    }
+    const picked = rule.cases.filter((item) => caseIds.includes(item.id));
+    if (picked.length === 0) {
+      chosen.push(...rule.cases.map((item) => item.id));
+    } else {
+      chosen.push(...picked.map((item) => item.id));
+    }
+  }
+  return chosen;
+}
+
+function PackFilter({
+  index,
+  indexError,
+  packId,
+  ruleIds,
+  caseIds,
+  onToggleRule,
+  onToggleCase,
+}: {
+  index: PackIndex | null;
+  indexError: string;
+  packId: string;
+  ruleIds: string[];
+  caseIds: string[];
+  onToggleRule: (ruleId: string) => void;
+  onToggleCase: (ruleId: string, caseId: string) => void;
+}) {
+  const chosen = filterCaseIds(index, ruleIds, caseIds);
+  return (
+    <div className="space-y-2">
+      <Label>Rules</Label>
+      {indexError ? <p className="text-destructive text-sm">{indexError}</p> : null}
+      {index === null && indexError === "" && packId !== "" ? (
+        <p className="text-muted-foreground text-sm">Loading cases…</p>
+      ) : null}
+      {index ? (
+        <ul className="max-h-64 space-y-2 overflow-y-auto text-sm">
+          {index.rules.map((rule) => (
+            <li key={rule.id}>
+              <label className="flex items-start gap-2">
+                <input
+                  type="checkbox"
+                  checked={ruleIds.includes(rule.id)}
+                  onChange={() => onToggleRule(rule.id)}
+                />
+                <span>
+                  <span className="font-mono">{rule.id}</span>
+                  {rule.title ? <span className="text-muted-foreground"> {rule.title}</span> : null}
+                </span>
+              </label>
+              {ruleIds.includes(rule.id) ? (
+                <ul className="mt-1 space-y-1 border-l pl-5">
+                  {rule.cases.map((item) => (
+                    <li key={item.id}>
+                      <label className="flex items-start gap-2">
+                        <input
+                          type="checkbox"
+                          checked={caseIds.includes(item.id)}
+                          onChange={() => onToggleCase(rule.id, item.id)}
+                        />
+                        <span className="font-mono">{item.id.slice(rule.id.length + 1)}</span>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <p className="text-muted-foreground text-xs">
+        {chosen.length === 0
+          ? "No rule selected. The run includes every case in the pack."
+          : `${chosen.length} cases`}
+      </p>
     </div>
   );
 }

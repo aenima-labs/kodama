@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { exclusiveDurationNs, formatDuration, formatLatency, formatTokens } from "@/lib/trace/format";
 import { renderedView } from "@/lib/trace/rendered";
 import type { Observation, SpanNode } from "@/lib/trace/types";
@@ -11,6 +12,7 @@ import type { Observation, SpanNode } from "@/lib/trace/types";
 import { ObservationTypeBadge } from "./observation-type-badge";
 import { RawJson } from "./raw-json";
 import { SpanRendered } from "./trace-span-render/span-rendered";
+import { CopyButton } from "./trace-span-render/copy-button";
 
 type DetailTab = "rendered" | "attributes" | "raw";
 
@@ -18,6 +20,40 @@ function RawBlock({ value }: { value: object }) {
   return (
     <div className="bg-muted/40 overflow-x-auto rounded-md p-3">
       <RawJson value={value} />
+    </div>
+  );
+}
+
+function RawScope({
+  scope,
+  onScope,
+  value,
+}: {
+  scope: "span" | "tree";
+  onScope: (value: "span" | "tree") => void;
+  value: object;
+}) {
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center gap-2">
+        <ToggleGroup
+          type="single"
+          size="sm"
+          variant="outline"
+          spacing={0}
+          value={scope}
+          onValueChange={(next) => {
+            if (next === "span" || next === "tree") {
+              onScope(next);
+            }
+          }}
+        >
+          <ToggleGroupItem value="span">span</ToggleGroupItem>
+          <ToggleGroupItem value="tree">with children</ToggleGroupItem>
+        </ToggleGroup>
+        <CopyButton text={JSON.stringify(value, null, 2)} />
+      </div>
+      <RawBlock value={value} />
     </div>
   );
 }
@@ -68,6 +104,15 @@ function logRecord(node: SpanNode): Observation {
   };
 }
 
+type SpanDump = Observation & { children: SpanDump[] };
+
+function spanTree(node: SpanNode): SpanDump {
+  return {
+    ...logRecord(node),
+    children: node.children.map(spanTree),
+  };
+}
+
 export function ObservationDetail({
   observation,
   sessionId,
@@ -76,6 +121,7 @@ export function ObservationDetail({
   sessionId: string;
 }) {
   const [tab, setTab] = useState<DetailTab>("rendered");
+  const [rawScope, setRawScope] = useState<"span" | "tree">("span");
 
   if (observation === null) {
     return (
@@ -135,7 +181,11 @@ export function ObservationDetail({
             <AttributeRows attributes={observation.attributes} />
           </TabsContent>
           <TabsContent value="raw" className="mt-0 min-h-0 flex-1 overflow-y-auto p-3">
-            <RawBlock value={logRecord(observation)} />
+            <RawScope
+              scope={rawScope}
+              onScope={(value) => setRawScope(value)}
+              value={rawScope === "tree" ? spanTree(observation) : logRecord(observation)}
+            />
           </TabsContent>
         </div>
       </Tabs>

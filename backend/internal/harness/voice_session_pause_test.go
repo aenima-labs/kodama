@@ -230,6 +230,53 @@ func TestQuestionnaireClassifierWantsReply(t *testing.T) {
 	}
 }
 
+func TestUncitedReplyIsClear(t *testing.T) {
+	t.Parallel()
+	tests := map[string]struct {
+		reply string
+		want  bool
+	}{
+		"clear":          {reply: "clear", want: true},
+		"clear_capital":  {reply: "Clear", want: true},
+		"clear_sentence": {reply: "Clear.", want: false},
+		"claim":          {reply: "claim", want: false},
+		"empty":          {reply: "", want: false},
+		"other":          {reply: "unsure", want: false},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if got := uncitedReplyIsClear(tc.reply); got != tc.want {
+				t.Fatalf("uncitedReplyIsClear(%q) = %v, want %v", tc.reply, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestClaimVerdictLeavesReplyEmpty(t *testing.T) {
+	t.Parallel()
+	accepted := false
+	raw := "His favorite color was blue."
+	out := TurnOutcome{
+		RawReply: raw,
+		Events: []LoopEvent{{
+			Type:       "llm.text",
+			Text:       raw,
+			Accepted:   &accepted,
+			DropReason: "uncited_assertion",
+		}},
+	}
+	if uncitedReplyIsClear("claim") {
+		ReleaseUncitedNonClaim(&out)
+	}
+	if out.Reply != "" {
+		t.Fatalf("reply = %q, want empty", out.Reply)
+	}
+	if out.Events[0].DropReason != "uncited_assertion" {
+		t.Fatalf("drop_reason = %q", out.Events[0].DropReason)
+	}
+}
+
 func instrumentFormTestDefinition() *onboarding.Definition {
 	return &onboarding.Definition{
 		Version:    1,

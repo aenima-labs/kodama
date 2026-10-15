@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"strings"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -270,6 +271,22 @@ func (r *TurnRecorder) RecordText(text string) {
 	})
 	if accepted {
 		r.replyBuf.WriteString(text)
+	}
+}
+
+// ReleaseUncitedNonClaim delivers a dropped draft that the classifier judged free of donor-life claims.
+func ReleaseUncitedNonClaim(out *TurnOutcome) {
+	if strings.TrimSpace(out.RawReply) == "" {
+		return
+	}
+	out.Reply = out.RawReply
+	out.Segments = []guardrails.Segment{{Channel: guardrails.ChannelPersona, Text: out.RawReply}}
+	for i := range out.Events {
+		ev := &out.Events[i]
+		if ev.Type == loopEventLLMText && ev.DropReason == dropUncitedAssertion {
+			ev.Accepted = boolPtr(true)
+			ev.DropReason = ""
+		}
 	}
 }
 

@@ -166,6 +166,7 @@ func recordToolSideEffects(out *TurnOutcome, citeSeen map[string]struct{}, prov 
 		}
 	case "abstain":
 		out.Abstained = true
+		prov.RecordAbstain()
 		if reason, _ := args["reason"].(string); reason != "" {
 			out.AbstainReason = reason
 		}
