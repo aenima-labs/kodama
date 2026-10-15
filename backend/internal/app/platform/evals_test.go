@@ -160,6 +160,36 @@ func TestHTTPRunnerCancelMissingRun(t *testing.T) {
 	}
 }
 
+func TestHTTPRunnerPackIndex(t *testing.T) {
+	t.Parallel()
+	var gotPath, gotAuth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotAuth = r.Header.Get("Authorization")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"grounding"}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	r := &httpRunner{url: srv.URL, token: "job-secret"}
+	body, status, err := r.packIndex(context.Background(), "grounding")
+	if err != nil || status != http.StatusOK {
+		t.Fatalf("status %d err %v", status, err)
+	}
+	if gotPath != "/packs/grounding" {
+		t.Fatalf("path = %q", gotPath)
+	}
+	if gotAuth != "Bearer job-secret" {
+		t.Fatalf("Authorization = %q", gotAuth)
+	}
+	if !strings.Contains(string(body), "grounding") {
+		t.Fatalf("body = %s", body)
+	}
+	if _, _, err := r.packIndex(context.Background(), "ground/ing"); err == nil {
+		t.Fatal("want error for a pack id with a slash")
+	}
+}
+
 func TestHTTPRunnerCaseDefinition(t *testing.T) {
 	t.Parallel()
 	var gotPath, gotAuth string

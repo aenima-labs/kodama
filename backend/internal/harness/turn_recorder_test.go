@@ -37,6 +37,66 @@ func TestTurnRecorder_UncitedTextIsStoredNotSpoken(t *testing.T) {
 	}
 }
 
+func TestTurnRecorder_AbstainThenHedgeIsSpoken(t *testing.T) {
+	t.Parallel()
+	rec := harness.NewTurnRecorder(true, nil)
+	rec.RecordToolCall("abstain", "c1", map[string]any{
+		"reason": "The compiled memory contains no reliable information about Elias's favorite color.",
+	})
+	want := "I don’t have reliable information about Elias’s favorite color."
+	rec.RecordText(want)
+	out := rec.Outcome()
+
+	if out.Reply != want || out.RawReply != want {
+		t.Fatalf("reply=%q raw_reply=%q", out.Reply, out.RawReply)
+	}
+	if !out.Abstained {
+		t.Fatal("abstained = false")
+	}
+	if out.AbstainReason != "The compiled memory contains no reliable information about Elias's favorite color." {
+		t.Fatalf("abstain_reason = %q", out.AbstainReason)
+	}
+	var text *harness.LoopEvent
+	for i := range out.Events {
+		if out.Events[i].Type == "llm.text" {
+			text = &out.Events[i]
+			break
+		}
+	}
+	if text == nil || text.Accepted == nil || !*text.Accepted {
+		t.Fatalf("llm.text accepted = %+v", text)
+	}
+	if text.DropReason != "" {
+		t.Fatalf("drop_reason = %q, want empty", text.DropReason)
+	}
+}
+
+func TestReleaseUncitedNonClaim_ClearFillsReply(t *testing.T) {
+	t.Parallel()
+	accepted := false
+	raw := "Hi! I’m doing well, thank you."
+	out := harness.TurnOutcome{
+		RawReply: raw,
+		Events: []harness.LoopEvent{{
+			Type:       "llm.text",
+			Text:       raw,
+			Accepted:   &accepted,
+			DropReason: "uncited_assertion",
+		}},
+	}
+	harness.ReleaseUncitedNonClaim(&out)
+	if out.Reply != raw {
+		t.Fatalf("reply = %q, want %q", out.Reply, raw)
+	}
+	ev := out.Events[0]
+	if ev.Accepted == nil || !*ev.Accepted || ev.DropReason != "" {
+		t.Fatalf("event = %+v, want accepted with no drop reason", ev)
+	}
+	if len(out.Segments) != 1 || out.Segments[0].Channel != "persona" || out.Segments[0].Text != raw {
+		t.Fatalf("segments = %+v", out.Segments)
+	}
+}
+
 func TestTurnRecorder_CiteThenTextIsSpoken(t *testing.T) {
 	t.Parallel()
 	rec := harness.NewTurnRecorder(true, nil)

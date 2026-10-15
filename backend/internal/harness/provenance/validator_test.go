@@ -38,6 +38,22 @@ func TestValidator(t *testing.T) {
 			},
 			wantErr: true,
 		},
+		"hedge_after_abstain_is_allowed": {
+			actions: []func(*provenance.State) error{
+				func(s *provenance.State) error { s.RecordAbstain(); return nil },
+				func(s *provenance.State) error {
+					return s.RecordToken("I don’t have reliable information about Elias’s favorite color.")
+				},
+			},
+		},
+		"reset_clears_abstain": {
+			actions: []func(*provenance.State) error{
+				func(s *provenance.State) error { s.RecordAbstain(); return nil },
+				func(s *provenance.State) error { s.Reset(); return nil },
+				func(s *provenance.State) error { return s.RecordToken("I don’t have that.") },
+			},
+			wantErr: true,
+		},
 	}
 
 	for name, tc := range tests {

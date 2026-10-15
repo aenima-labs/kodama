@@ -166,6 +166,22 @@ export type CaseGrader = {
   } | null;
 };
 
+export type PackCaseRef = {
+  id: string;
+  description: string;
+};
+
+export type PackRuleRef = {
+  id: string;
+  title: string;
+  cases: PackCaseRef[];
+};
+
+export type PackIndex = {
+  id: string;
+  rules: PackRuleRef[];
+};
+
 export type CaseDefinition = {
   id: string;
   pack_id: string;
@@ -484,6 +500,8 @@ export const api = {
   mintInvite: (presenceId: string, role: string) =>
     request<Invite>("POST", `/v1/admin/presences/${presenceId}/invites`, { role }),
   packs: () => request<PacksResponse>("GET", "/v1/admin/packs"),
+  packIndex: (packId: string) =>
+    request<PackIndex>("GET", `/v1/admin/pack${queryString({ pack_id: packId })}`),
   startRun: (body: {
     presence_id: string;
     pack_id: string;

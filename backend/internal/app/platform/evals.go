@@ -191,6 +191,37 @@ func (r *httpRunner) caseDefinition(ctx context.Context, packID, caseID string) 
 	return payload, resp.StatusCode, nil
 }
 
+func (r *httpRunner) packIndex(ctx context.Context, packID string) (body []byte, status int, err error) {
+	if r.url == "" {
+		return nil, 0, errors.New("platform.eval_job_url is empty")
+	}
+	if packID == "" || strings.Contains(packID, "/") {
+		return nil, 0, fmt.Errorf("pack %s", packID)
+	}
+	endpoint := r.origin() + "/packs/" + url.PathEscape(packID)
+	client := r.client
+	if client == nil {
+		client = &http.Client{Timeout: 15 * time.Second}
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, 0, err
+	}
+	if r.token != "" {
+		req.Header.Set("Authorization", "Bearer "+r.token)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, 0, fmt.Errorf("eval job-server: %w", err)
+	}
+	defer resp.Body.Close()
+	payload, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, resp.StatusCode, err
+	}
+	return payload, resp.StatusCode, nil
+}
+
 func (r *httpRunner) Start(ctx context.Context, env []string) (string, error) {
 	if r.url == "" {
 		return "", errors.New("platform.eval_job_url is empty")
@@ -346,6 +377,7 @@ func (r *cloudRunJobRunner) Cancel(context.Context, string, string) error {
 //	GET  /v1/admin/eval-runs/{id}                   — run + cases
 //	GET  /v1/admin/eval-runs/{id}/cases/{case}      — transcript + grades
 //	GET  /v1/admin/eval-cases?session_id=           — cases for a trace session
+//	GET  /v1/admin/pack?pack_id=                    — rules and cases from the job server
 //	GET  /v1/admin/pack-case?pack_id=&case_id=      — case definition from the job server
 //	GET  /v1/admin/eval-runs/compare?a=&b=
 //	POST /v1/admin/eval-runs/{id}/cancel            — operator
@@ -353,6 +385,22 @@ func (r *cloudRunJobRunner) Cancel(context.Context, string, string) error {
 //	POST /v1/eval-runs/{id}/cases                   — job token
 //	POST /v1/eval-runs/{id}/results                 — job token
 //	POST /v1/eval-runs/{id}/error                   — job token
+func (s *Server) handlePackIndex(w http.ResponseWriter, r *http.Request) {
+	packID := r.URL.Query().Get("pack_id")
+	if packID == "" || strings.Contains(packID, "/") {
+		writeError(w, http.StatusBadRequest, "pack_id is required")
+		return
+	}
+	runner, ok := s.runner.(*httpRunner)
+	if !ok || runner.url == "" {
+		writeError(w, http.StatusServiceUnavailable, "eval job server is not configured")
+		return
+	}
+	writeJobBody(w, func() ([]byte, int, error) {
+		return runner.packIndex(r.Context(), packID)
+	})
+}
+
 func (s *Server) handlePackCase(w http.ResponseWriter, r *http.Request) {
 	packID := r.URL.Query().Get("pack_id")
 	caseID := r.URL.Query().Get("case_id")
@@ -366,7 +414,13 @@ func (s *Server) handlePackCase(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "eval job server is not configured")
 		return
 	}
-	body, status, err := runner.caseDefinition(r.Context(), packID, caseID)
+	writeJobBody(w, func() ([]byte, int, error) {
+		return runner.caseDefinition(r.Context(), packID, caseID)
+	})
+}
+
+func writeJobBody(w http.ResponseWriter, fetch func() ([]byte, int, error)) {
+	body, status, err := fetch()
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
@@ -392,6 +446,9 @@ func (s *Server) handlePackCase(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) registerEvalRoutes(mux *http.ServeMux) {
 	require := s.requireOperator
+
+	mux.HandleFunc("GET /v1/admin/pack", require(s.handlePackIndex))
+	mux.HandleFunc("GET /v1/admin/pack-case", require(s.handlePackCase))
 
 	mux.HandleFunc("GET /v1/admin/packs", require(func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -506,8 +563,6 @@ func (s *Server) registerEvalRoutes(mux *http.ServeMux) {
 		}
 		writeJSON(w, http.StatusOK, cmp)
 	}))
-
-	mux.HandleFunc("GET /v1/admin/pack-case", require(s.handlePackCase))
 
 	mux.HandleFunc("GET /v1/admin/eval-cases", require(func(w http.ResponseWriter, r *http.Request) {
 		var ids []string

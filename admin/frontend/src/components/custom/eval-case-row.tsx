@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { stringify } from "yaml";
 
 import { Badge } from "@/components/ui/badge";
 import {
@@ -16,6 +17,11 @@ import {
   type ObservedCall,
 } from "@/lib/api";
 
+import { RawJson } from "./raw-json";
+import { CopyButton } from "./trace-span-render/copy-button";
+
+type CasePane = "rendered" | "json" | "yaml";
+
 export function EvalCaseRow({
   link,
   onFocusTurn,
@@ -23,17 +29,16 @@ export function EvalCaseRow({
   link: EvalCaseLink;
   onFocusTurn?: (turnId: string) => void;
 }) {
+  const router = useRouter();
   const [open, setOpen] = useState(false);
+  const [rerunning, setRerunning] = useState(false);
+  const [rerunError, setRerunError] = useState("");
+  const [pane, setPane] = useState<CasePane>("rendered");
   const [definition, setDefinition] = useState<CaseDefinition | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  function toggle() {
-    if (open) {
-      setOpen(false);
-      return;
-    }
-    setOpen(true);
+  function load() {
     if (definition !== null || loading) {
       return;
     }
@@ -52,37 +57,125 @@ export function EvalCaseRow({
       });
   }
 
+  function show(next: CasePane) {
+    setPane(next);
+    setOpen(true);
+    load();
+  }
+
+  function onCaseName() {
+    if (open && pane === "rendered") {
+      setOpen(false);
+      return;
+    }
+    show("rendered");
+  }
+
+  const grades = caseGrades(link.grades);
+
+  async function rerun() {
+    setRerunError("");
+    setRerunning(true);
+    try {
+      const run = await api.startRun({
+        presence_id: link.presence_id,
+        pack_id: link.pack_id,
+        case_ids: [link.case_id],
+        notes: "",
+      });
+      router.push(`/presences/${link.presence_id}/evals/runs/${run.id}`);
+    } catch (err: unknown) {
+      setRerunError(err instanceof Error ? err.message : String(err));
+      setRerunning(false);
+    }
+  }
+
   return (
     <li className="font-mono text-xs">
       <div className="flex items-center gap-2">
         <Badge variant={link.passed ? "secondary" : "destructive"}>
           {link.passed ? "pass" : "fail"}
         </Badge>
-        <button type="button" className="underline" onClick={toggle}>
+        <button type="button" className="underline" onClick={onCaseName}>
           {link.case_id}
         </button>
-        <Link
-          href={`/presences/${link.presence_id}/evals/runs/${link.run_id}`}
-          className="text-muted-foreground underline"
+        <button
+          type="button"
+          className={open && pane === "json" ? "underline" : "text-muted-foreground underline"}
+          onClick={() => show("json")}
         >
-          run
-        </Link>
+          json
+        </button>
+        <button
+          type="button"
+          className={open && pane === "yaml" ? "underline" : "text-muted-foreground underline"}
+          onClick={() => show("yaml")}
+        >
+          yaml
+        </button>
+        <button
+          type="button"
+          className="text-muted-foreground underline disabled:opacity-50"
+          disabled={rerunning}
+          onClick={() => {
+            void rerun();
+          }}
+        >
+          re-run
+        </button>
       </div>
+      {rerunError ? <p className="text-destructive font-sans">{rerunError}</p> : null}
       {open ? (
         <div className="mt-2 mb-3 space-y-3 border-l pl-3 font-sans">
           {loading ? <p className="text-muted-foreground">Loading case definition…</p> : null}
           {error ? <p className="text-destructive">{error}</p> : null}
-          {definition ? (
-            <CaseDefinitionView
-              definition={definition}
-              grades={caseGrades(link.grades)}
-              onFocusTurn={onFocusTurn}
-            />
+          {definition && pane === "rendered" ? (
+            <CaseDefinitionView definition={definition} grades={grades} onFocusTurn={onFocusTurn} />
+          ) : null}
+          {definition && pane !== "rendered" ? (
+            <CaseDump format={pane} definition={definition} passed={link.passed} grades={grades} />
           ) : null}
         </div>
       ) : null}
     </li>
   );
+}
+
+function CaseDump({
+  format,
+  definition,
+  passed,
+  grades,
+}: {
+  format: "json" | "yaml";
+  definition: CaseDefinition;
+  passed: boolean;
+  grades: CaseGrade[];
+}) {
+  const doc = caseDocument(definition, passed, grades);
+  const text = format === "json" ? JSON.stringify(doc, null, 2) : stringify(doc, { lineWidth: 0 });
+  return (
+    <div className="space-y-1">
+      <CopyButton text={text} />
+      {format === "json" ? (
+        <div className="bg-muted/40 overflow-x-auto rounded-md p-3">
+          <RawJson value={doc} />
+        </div>
+      ) : (
+        <pre className="bg-muted/40 overflow-x-auto rounded-md p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap">
+          {text}
+        </pre>
+      )}
+    </div>
+  );
+}
+
+function caseDocument(definition: CaseDefinition, passed: boolean, grades: CaseGrade[]) {
+  return {
+    passed,
+    case: definition,
+    grades,
+  };
 }
 
 function CaseDefinitionView({
@@ -128,7 +221,7 @@ function CaseDefinitionView({
       </div>
       <div>
         <p className="text-muted-foreground mb-1">graders</p>
-        <ul className="space-y-2">
+        <ul className="space-y-3 border-l pl-3">
           {definition.graders.map((grader) => (
             <li key={`${grader.origin}/${grader.id}`}>
               <GraderLine
@@ -140,6 +233,7 @@ function CaseDefinitionView({
           ))}
         </ul>
       </div>
+      <ExtraGrades definition={definition} grades={grades} onFocusTurn={onFocusTurn} />
       {definition.patches.length > 0 ? (
         <div>
           <p className="text-muted-foreground mb-1">patches</p>
@@ -158,6 +252,52 @@ function CaseDefinitionView({
   );
 }
 
+function ExtraGrades({
+  definition,
+  grades,
+  onFocusTurn,
+}: {
+  definition: CaseDefinition;
+  grades: CaseGrade[];
+  onFocusTurn?: (turnId: string) => void;
+}) {
+  const known = new Set(definition.graders.map((grader) => grader.id));
+  const extra = grades.filter((grade) => !known.has(grade.grader));
+  if (extra.length === 0) {
+    return null;
+  }
+  return (
+    <div>
+      <p className="text-muted-foreground mb-1">outcomes</p>
+      <ul className="space-y-2 border-l pl-3">
+        {extra.map((grade, index) => (
+          <li key={`${grade.grader}-${index}`}>
+            <p>
+              <ResultBadge result={grade.passed ? "pass" : "fail"} />
+              <span className="font-mono">{grade.grader}</span>
+              {grade.kind ? <span className="text-muted-foreground"> {grade.kind}</span> : null}
+            </p>
+            <ul className="mt-1 space-y-1 border-l pl-3">
+              {(grade.checks ?? []).map((check, checkIndex) => (
+                <li key={checkIndex}>
+                  <CheckBlock check={check} onFocusTurn={onFocusTurn} />
+                </li>
+              ))}
+              {grade.reasoning ? (
+                <li className="whitespace-pre-wrap">
+                  <TurnLabel turn={grade.turn ?? null} turnId={grade.turn_id ?? ""} onFocusTurn={onFocusTurn} />
+                  {grade.turn_id || grade.turn != null ? " " : null}
+                  {grade.reasoning}
+                </li>
+              ) : null}
+            </ul>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function GraderLine({
   grader,
   grades,
@@ -169,50 +309,225 @@ function GraderLine({
 }) {
   const scope = scopeText(grader);
   const result = graderResult(grades);
-  const checks = grades.flatMap((grade) => grade.checks ?? []);
+  const matchers = grader.match ?? [];
+  const leftover = extraChecks(grades, matchers.length);
   return (
     <div>
       <p>
-        {result ? (
-          <Badge variant={result === "pass" ? "secondary" : "destructive"} className="mr-1">
-            {result}
-          </Badge>
-        ) : null}
+        {result ? <ResultBadge result={result} /> : null}
         <span className="font-mono">{grader.id}</span>
         <span className="text-muted-foreground"> {grader.origin}</span>
         {grader.soft ? <span className="text-muted-foreground"> soft</span> : null}
         {scope ? <span className="text-muted-foreground"> {scope}</span> : null}
       </p>
-      {checks.map((check, index) => (
-        <CheckBlock key={index} check={check} onFocusTurn={onFocusTurn} />
-      ))}
-      {grades.map((grade, index) =>
-        grade.kind === "judge" && grade.reasoning ? (
-          <p key={`judge-${index}`} className="whitespace-pre-wrap">
-            <TurnLabel turn={grade.turn ?? null} turnId={grade.turn_id ?? ""} onFocusTurn={onFocusTurn} />
-            {grade.turn_id || grade.turn != null ? " " : null}
-            {grade.reasoning}
-          </p>
-        ) : null,
-      )}
-      {grader.description ? <p>{grader.description}</p> : null}
-      {grader.match
-        ? grader.match.map((matcher, index) => (
-            <p key={index} className="font-mono">
-              {matcherText(matcher)}
-            </p>
-          ))
-        : null}
-      {grader.judge ? (
-        <p>
-          judge {scaleText(grader.judge.scale)}
-          {grader.judge.model ? ` ${grader.judge.model}` : ""}
-          {grader.judge.tools.length > 0 ? ` tools ${grader.judge.tools.join(", ")}` : ""}
-          <span className="mt-1 block whitespace-pre-wrap">{grader.judge.prompt}</span>
-        </p>
+      {grader.description ? <p className="mt-1">{grader.description}</p> : null}
+      {matchers.length > 0 || grader.judge || leftover.length > 0 ? (
+        <ul className="mt-1 space-y-2 border-l pl-3">
+          {matchers.map((matcher, index) => (
+            <li key={index}>
+              <MatcherNode matcher={matcher} checks={checksAt(grades, index)} onFocusTurn={onFocusTurn} />
+            </li>
+          ))}
+          {grader.judge ? (
+            <li>
+              <JudgeNode grader={grader} grades={grades} onFocusTurn={onFocusTurn} />
+            </li>
+          ) : null}
+          {leftover.map((check, index) => (
+            <li key={`extra-${index}`}>
+              <CheckBlock check={check} onFocusTurn={onFocusTurn} />
+            </li>
+          ))}
+        </ul>
       ) : null}
     </div>
   );
+}
+
+function MatcherNode({
+  matcher,
+  checks,
+  onFocusTurn,
+}: {
+  matcher: CaseMatcher;
+  checks: GradeCheck[];
+  onFocusTurn?: (turnId: string) => void;
+}) {
+  const result = checks.length === 0 ? null : checks.some((check) => !check.passed) ? "fail" : "pass";
+  return (
+    <div>
+      <p>
+        {result ? <ResultBadge result={result} /> : null}
+        <span className="font-mono">{matcherKind(matcher)}</span>
+      </p>
+      <MatcherSpec matcher={matcher} />
+      {checks.length > 0 ? (
+        <ul className="mt-1 space-y-1 border-l pl-3">
+          {checks.map((check, index) => (
+            <li key={index}>
+              <p>
+                <ResultBadge result={check.passed ? "pass" : "fail"} />
+                <TurnLabel turn={check.turn} turnId={check.turn_id} onFocusTurn={onFocusTurn} />
+              </p>
+              <OutcomeBody check={check} onFocusTurn={onFocusTurn} />
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+function JudgeNode({
+  grader,
+  grades,
+  onFocusTurn,
+}: {
+  grader: CaseGrader;
+  grades: CaseGrade[];
+  onFocusTurn?: (turnId: string) => void;
+}) {
+  const judge = grader.judge;
+  if (!judge) {
+    return null;
+  }
+  const result = graderResult(grades);
+  return (
+    <div>
+      <p>
+        {result ? <ResultBadge result={result} /> : null}
+        <span className="font-mono">judge</span>
+        <span className="text-muted-foreground"> {scaleText(judge.scale)}</span>
+        {judge.model ? <span className="text-muted-foreground"> {judge.model}</span> : null}
+        {judge.tools.length > 0 ? (
+          <span className="text-muted-foreground"> tools {judge.tools.join(", ")}</span>
+        ) : null}
+      </p>
+      <p className="mt-1 whitespace-pre-wrap">{judge.prompt}</p>
+      {grades.length > 0 ? (
+        <ul className="mt-1 space-y-1 border-l pl-3">
+          {grades.map((grade, index) => (
+            <li key={index}>
+              <p>
+                <ResultBadge result={grade.passed ? "pass" : "fail"} />
+                <TurnLabel turn={grade.turn ?? null} turnId={grade.turn_id ?? ""} onFocusTurn={onFocusTurn} />
+              </p>
+              {grade.reasoning ? <p className="whitespace-pre-wrap">{grade.reasoning}</p> : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+function ResultBadge({ result }: { result: "pass" | "fail" }) {
+  return (
+    <Badge variant={result === "pass" ? "secondary" : "destructive"} className="mr-1">
+      {result}
+    </Badge>
+  );
+}
+
+function matcherKind(matcher: CaseMatcher): string {
+  const key = Object.keys(matcher).find((name) => matcher[name] != null);
+  return key ?? "match";
+}
+
+function MatcherSpec({ matcher }: { matcher: CaseMatcher }) {
+  const kind = matcherKind(matcher);
+  return (
+    <div className="pl-3">
+      <SpecValue value={matcher[kind]} />
+    </div>
+  );
+}
+
+function SpecValue({ value }: { value: unknown }) {
+  if (Array.isArray(value)) {
+    return <p className="font-mono">{value.map((item) => specItem(item)).join(" | ")}</p>;
+  }
+  if (value !== null && typeof value === "object") {
+    return (
+      <dl className="grid grid-cols-[8rem_1fr] gap-x-2 font-mono">
+        {Object.entries(value).map(([key, item]) => (
+          <div key={key} className="contents">
+            <dt className="text-muted-foreground">{key}</dt>
+            <dd className="break-all">{specItem(item)}</dd>
+          </div>
+        ))}
+      </dl>
+    );
+  }
+  if (value == null) {
+    return null;
+  }
+  return <p className="font-mono">{String(value)}</p>;
+}
+
+function specItem(value: unknown): string {
+  if (typeof value === "string") {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => (typeof item === "string" ? item : JSON.stringify(item))).join(" | ");
+  }
+  return JSON.stringify(value);
+}
+
+function checksAt(grades: CaseGrade[], index: number): GradeCheck[] {
+  return grades.flatMap((grade) => {
+    const check = grade.checks?.[index];
+    return check ? [check] : [];
+  });
+}
+
+function extraChecks(grades: CaseGrade[], used: number): GradeCheck[] {
+  return grades.flatMap((grade) => (grade.checks ?? []).slice(used));
+}
+
+function OutcomeBody({
+  check,
+  onFocusTurn,
+}: {
+  check: GradeCheck;
+  onFocusTurn?: (turnId: string) => void;
+}) {
+  if (check.kind === "tool_called") {
+    if (check.calls.length === 0) {
+      return <p className="text-muted-foreground">no tool calls</p>;
+    }
+    return (
+      <div className="space-y-1">
+        {groupCalls(check.calls).map((group) => (
+          <div key={`${group.turn ?? "session"}-${group.turnId}`}>
+            {group.turn === check.turn && group.turnId === check.turn_id ? null : (
+              <TurnLabel turn={group.turn} turnId={group.turnId} onFocusTurn={onFocusTurn} />
+            )}
+            {group.calls.map((call, index) => (
+              <div key={index} className="pl-2">
+                <p className="font-mono">{call.name}</p>
+                <ArgRows args={call.args} />
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+    );
+  }
+  if (check.kind === "tool_not_called") {
+    return (
+      <p className="font-mono">{check.called.length > 0 ? `called ${check.called.join(", ")}` : "not called"}</p>
+    );
+  }
+  if (check.kind === "contains_any" || check.kind === "contains_all" || check.kind === "not_contains_any") {
+    const hitLabel = check.kind === "contains_all" ? "missing" : check.kind === "not_contains_any" ? "forbidden" : "found";
+    return <p className="font-mono">{check.hits.length > 0 ? `${hitLabel} ${check.hits.join(" | ")}` : hitLabel}</p>;
+  }
+  if (check.kind === "regex_present" || check.kind === "regex_absent") {
+    return <p className="font-mono">{check.matched ? `matched ${check.matched}` : "no match"}</p>;
+  }
+  return null;
 }
 
 function CheckBlock({
@@ -516,17 +831,6 @@ function scopeText(grader: CaseGrader): string {
     return grader.scope.level;
   }
   return "";
-}
-
-function matcherText(matcher: CaseMatcher): string {
-  const parts: string[] = [];
-  for (const [key, value] of Object.entries(matcher)) {
-    if (value == null) {
-      continue;
-    }
-    parts.push(`${key} ${typeof value === "string" ? value : JSON.stringify(value)}`);
-  }
-  return parts.join("; ");
 }
 
 function scaleText(scale: string | { min: number; max: number; pass_at: number }): string {

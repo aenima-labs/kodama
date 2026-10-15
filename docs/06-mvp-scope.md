@@ -1,6 +1,6 @@
 # Kodama — Current scope
 
-> **Last updated:** 2026-09-25
+> **Last updated:** 2026-10-15
 
 This document is the working definition of done for the voice loop and the donor corpus as they exist today — not the April 2026 prototype checklist. Roadmap phasing and workstreams live in [docs/11-worklog.md](11-worklog.md) and the Drive Product Roadmap. Cognition architecture lives in [docs/12-cognition.md](12-cognition.md).
 
@@ -144,3 +144,4 @@ GCP-dev smoke test is the same loop against TestFlight + `dev.api.kodama.house`,
 5. **History trim is drop-oldest** — `history_trim.go` is a 24k-char ceiling, not summarization. W-002.
 6. **Local wipe** — `corpus.wipe` is a deprecated no-op. Use `uv run inv dev.reset` to wipe SQLite + NATS volumes.
 7. **Hosted embed/ingest not verified on Cloud Run this session** — A3/A4 code is in tree; hybrid search and retryable ingest need a deploy (`uv run inv deploy.build && uv run inv deploy.run --env=dev`, plus `uv run inv deploy.apply` for the new `KODAMA_MODELS__EMBED_PROVIDER` env). Do not treat FTS-only logs as a code bug after that deploy.
+8. **Provenance licenses the tool call, not the claims in the sentence** — `RecordCite` (`cite`, `memorome_read`) and `RecordAbstain` (`abstain`) mark the turn, and every later token is spoken. After `abstain`, a reply can still assert a missing fact ("I don't know his color. It was blue."). After `cite` of one page, a sentence can add a fact that page does not contain. `guardrails.Output` keyword-checks KDL-01 and KDL-04 only. The KDL-14 judge scores fabrication after the reply is delivered. Before TTS, each spoken claim has to be entailed by the cited page bodies. On an abstain turn that cited nothing, the only licensed proposition is that the memorome does not answer the topic. KDL-14 S1 quotes, promises, bequests, and claims about living persons need the span present in the page.
