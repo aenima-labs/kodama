@@ -58,6 +58,9 @@ export function classify(name: string, attrs: Record<string, unknown>): Observat
   if (kodamaOp === "guardrail" || name.startsWith("kodama.guardrail.")) {
     return "GUARDRAIL";
   }
+  if (kodamaOp === "classifier" || name.startsWith("kodama.classifier.")) {
+    return "CLASSIFIER";
+  }
   if (kodamaOp === "stt" || name === "kodama.stt") {
     return "STT";
   }

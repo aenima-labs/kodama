@@ -133,7 +133,10 @@ func TestSettingsOutcome(t *testing.T) {
 }
 
 func TestSettingsClassifierPromptIncludesCurrent(t *testing.T) {
-	prompt := settingsClassifierPrompt("hold")
+	prompt, err := settingsClassifierPrompt("hold")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !strings.Contains(prompt, "Current value: hold.") {
 		t.Fatalf("prompt missing current value: %s", prompt)
 	}
