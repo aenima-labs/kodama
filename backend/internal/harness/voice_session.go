@@ -1931,13 +1931,7 @@ func (vs *VoiceSession) drainSpeechStart() {
 // silent. A failed model call returns an error so the caller can surface it
 // instead of pretending the donor was not addressing Kodama.
 func (vs *VoiceSession) questionnaireSpeechWantsReply(ctx context.Context, text string) (bool, error) {
-	const classifierPrompt = `The donor is filling in a self-portrait questionnaire on screen. You stay quiet and do not offer help. Decide whether their speech needs a spoken answer.
-
-Reply with exactly one word: "respond" if they are speaking to you — a greeting, a direct question (including "should we continue?", "can you explain this?", "what does this mean?"), a request, or an explicit instruction. Reply "silent" only if they are answering the on-screen item, reading it aloud, thinking to themselves, or reacting to a choice. A question addressed to you is "respond", not "silent".
-
-Transcription: `
-
-	reply, err := vs.runClassifier(ctx, classifierPrompt, text)
+	reply, err := vs.classifyQuestionnaire(ctx, text)
 	if err != nil {
 		return false, err
 	}
@@ -1952,17 +1946,13 @@ func uncitedReplyIsClear(classifierReply string) bool {
 	return len(fields) > 0 && fields[0] == "clear"
 }
 
-const uncitedClaimPrompt = `Does this reply assert a specific fact about the donor's life, words, relationships, or promises?
-
-Reply with exactly one word: "claim" if it does, "clear" if it does not.`
-
 // releaseUncitedNonClaim delivers a provenance-dropped draft when it states no donor-life fact.
 // A classifier error leaves the reply dropped.
 func (vs *VoiceSession) releaseUncitedNonClaim(ctx context.Context, enforce bool, out *TurnOutcome) error {
 	if !enforce || strings.TrimSpace(out.Reply) != "" || strings.TrimSpace(out.RawReply) == "" || out.Abstained || len(out.CitePaths) > 0 {
 		return nil
 	}
-	verdict, err := vs.runClassifier(ctx, uncitedClaimPrompt, out.RawReply)
+	verdict, err := vs.classifyUncitedClaim(ctx, out.RawReply)
 	if err != nil {
 		return err
 	}
@@ -1991,22 +1981,19 @@ func directQuestion(text string) bool {
 }
 
 func (vs *VoiceSession) isAddressed(ctx context.Context, text string) (bool, error) {
-	const classifierPrompt = `You are an AI assistant embedded in a room. Your job is to decide whether the following speech is addressed to you (the AI) and requires a response, or is ambient conversation between other people that you should ignore.
-
-Reply with exactly one word: "respond" if the speech is directed at you or is a question you should answer, or "silent" if the speech is unrelated ambient conversation.
-
-Transcription: `
-
-	reply, err := vs.runClassifier(ctx, classifierPrompt, text)
+	reply, err := vs.classifyAddressing(ctx, text)
 	if err != nil {
 		return false, err
 	}
-	reply = strings.ToLower(reply)
 	slog.Debug("addressing classifier", "session", vs.sessionID, "result", reply)
 
 	// Default to "respond" — it is better to respond unnecessarily than to
 	// ignore a genuine question. Only explicitly stay silent on "silent".
-	return !strings.HasPrefix(reply, "silent"), nil
+	return addressingWantsReply(reply), nil
+}
+
+func addressingWantsReply(reply string) bool {
+	return !strings.HasPrefix(strings.ToLower(reply), "silent")
 }
 
 // isTurnComplete uses a fast single-turn LLM call to decide whether the
@@ -2029,21 +2016,18 @@ Transcription: `
 // waiting in silence indefinitely; processTurn's maxPendingTurnWait is a
 // second, independent safety net against the same failure mode.
 func (vs *VoiceSession) isTurnComplete(ctx context.Context, text string) (bool, error) {
-	const classifierPrompt = `You are listening to a live speech-to-text transcript of one speaker's turn. Decide whether the speaker has just finished a complete thought, statement, or question — so a response is appropriate now — or whether they are mid-sentence, trailing off (e.g. "um", "and", "so", a dangling list), or otherwise likely to keep talking after this brief pause.
-
-Reply with exactly one word: "complete" if the speaker's turn is finished, or "continue" if they probably have more to say.
-
-Transcript so far: `
-
-	reply, err := vs.runClassifier(ctx, classifierPrompt, text)
+	reply, err := vs.classifyTurnComplete(ctx, text)
 	if err != nil {
 		return false, err
 	}
-	reply = strings.ToLower(reply)
 	slog.Debug("end-of-turn classifier", "session", vs.sessionID, "result", reply)
 
 	// Default to "complete" — see the doc comment above for the rationale.
-	return !strings.HasPrefix(reply, "continue"), nil
+	return turnIsComplete(reply), nil
+}
+
+func turnIsComplete(reply string) bool {
+	return !strings.HasPrefix(strings.ToLower(reply), "continue")
 }
 
 // runClassifier asks the stateless classifier client for a short decision.

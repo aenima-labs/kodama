@@ -3,6 +3,7 @@ export type ObservationType =
   | "AGENT"
   | "TOOL"
   | "GUARDRAIL"
+  | "CLASSIFIER"
   | "STT"
   | "TTS"
   | "SPAN";
