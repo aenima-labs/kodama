@@ -1,4 +1,4 @@
-import type { SessionTracesDocument, SpanDump, TraceRow } from "./types";
+import type { SessionTracesDocument, SpanDump, SpanStatus, TraceRow } from "./types";
 
 /** Quote integer `*unix_nano` fields so JSON.parse keeps them as strings. */
 const UNIX_NANO_NUMBER = /"([^"\\]*unix_nano)"\s*:\s*(-?\d+)\b/g;
@@ -71,6 +71,22 @@ function parseSpan(value: unknown, label: string): SpanDump {
     attributes,
     input: optionalRecord(row.input, `${label}.input`),
     output: optionalOutput(row.output, `${label}.output`),
+    status: parseStatus(row.status),
+    error: row.error === undefined ? null : row.error,
+  };
+}
+
+function parseStatus(value: unknown): SpanStatus | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const row = value as Record<string, unknown>;
+  if (typeof row.code !== "string" || row.code === "") {
+    return null;
+  }
+  return {
+    code: row.code,
+    message: typeof row.message === "string" ? row.message : "",
   };
 }
 

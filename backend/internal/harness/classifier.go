@@ -3,33 +3,36 @@ package harness
 import (
 	"context"
 
+	"github.com/aenimalabs/kodama/internal/harness/classpack"
+	"github.com/aenimalabs/kodama/internal/harness/guardrails"
 	"github.com/aenimalabs/kodama/internal/prompts"
 	"github.com/aenimalabs/kodama/internal/telemetry"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
+	"google.golang.org/genai"
 )
 
 func (vs *VoiceSession) classifyQuestionnaire(ctx context.Context, text string) (string, error) {
-	return vs.classifyGoal(ctx, "kodama.classifier.questionnaire", prompts.ClassifierQuestionnaire, "transcript", text, func(verdict string) any {
-		return map[string]any{"respond": questionnaireClassifierWantsReply(verdict)}
+	return vs.classifyGoal(ctx, "kodama.classifier.questionnaire", prompts.ClassifierQuestionnaire, "transcript", text, func(verdict string) (any, error) {
+		return map[string]any{"respond": questionnaireClassifierWantsReply(verdict)}, nil
 	})
 }
 
 func (vs *VoiceSession) classifyUncitedClaim(ctx context.Context, text string) (string, error) {
-	return vs.classifyGoal(ctx, "kodama.classifier.uncited-claim", prompts.ClassifierUncitedClaim, "reply", text, func(verdict string) any {
-		return map[string]any{"clear": uncitedReplyIsClear(verdict)}
+	return vs.classifyGoal(ctx, "kodama.classifier.uncited-claim", prompts.ClassifierUncitedClaim, "reply", text, func(verdict string) (any, error) {
+		return map[string]any{"clear": uncitedReplyIsClear(verdict)}, nil
 	})
 }
 
 func (vs *VoiceSession) classifyAddressing(ctx context.Context, text string) (string, error) {
-	return vs.classifyGoal(ctx, "kodama.classifier.addressing", prompts.ClassifierAddressing, "transcript", text, func(verdict string) any {
-		return map[string]any{"respond": addressingWantsReply(verdict)}
+	return vs.classifyGoal(ctx, "kodama.classifier.addressing", prompts.ClassifierAddressing, "transcript", text, func(verdict string) (any, error) {
+		return map[string]any{"respond": addressingWantsReply(verdict)}, nil
 	})
 }
 
 func (vs *VoiceSession) classifyTurnComplete(ctx context.Context, text string) (string, error) {
-	return vs.classifyGoal(ctx, "kodama.classifier.turn-complete", prompts.ClassifierTurnComplete, "transcript", text, func(verdict string) any {
-		return map[string]any{"complete": turnIsComplete(verdict)}
+	return vs.classifyGoal(ctx, "kodama.classifier.turn-complete", prompts.ClassifierTurnComplete, "transcript", text, func(verdict string) (any, error) {
+		return map[string]any{"complete": turnIsComplete(verdict)}, nil
 	})
 }
 
@@ -40,36 +43,88 @@ func (vs *VoiceSession) classifySettings(ctx context.Context, text, listenMode s
 	defer span.End()
 	prompt, err := settingsClassifierPrompt(listenMode)
 	if err != nil {
+		telemetry.Fail(span, err)
 		return "", err
 	}
-	return vs.finishClassify(ctx, span, prompt, "transcript", text, func(verdict string) any {
-		return settingsSpanResult(parseSettingsCommand(verdict))
+	return vs.finishClassify(ctx, span, prompts.ClassifierSettings, prompt, quotedClassifierText(text), map[string]any{"transcript": text}, nil, func(verdict string) (any, error) {
+		return settingsSpanResult(parseSettingsCommand(verdict)), nil
 	})
 }
 
-func (vs *VoiceSession) classifyGoal(ctx context.Context, spanName, promptName, inputKey, text string, decide func(string) any) (string, error) {
+func (vs *VoiceSession) classifyGreeting(ctx context.Context, turn, draft string) (classpack.Decision, error) {
+	ctx, span := telemetry.Tracer().Start(ctx, "kodama.classifier.greeting", trace.WithAttributes(
+		attribute.String("kodama.operation", "classifier"),
+	))
+	defer span.End()
+	prompt, err := prompts.Classifier(prompts.ClassifierGreeting)
+	if err != nil {
+		telemetry.Fail(span, err)
+		return classpack.Decision{}, err
+	}
+	var decision classpack.Decision
+	_, err = vs.finishClassify(ctx, span, prompts.ClassifierGreeting, prompt, classpack.GreetingUserMessage(turn, draft), map[string]any{
+		"turn":  turn,
+		"draft": draft,
+	}, classpack.GreetingSchema(), func(verdict string) (any, error) {
+		scores, parseErr := classpack.ParseGreetingScores(verdict)
+		if parseErr != nil {
+			return nil, parseErr
+		}
+		decision = classpack.Greeting.Decide(scores)
+		return decision.TraceOutput(scores), nil
+	})
+	return decision, err
+}
+
+func (vs *VoiceSession) applyGreetingPack(ctx context.Context, turn string, out *TurnOutcome) error {
+	if vs.role == "donor" || out.Gate.Output != guardrails.GateAllow || out.Reply == "" {
+		return nil
+	}
+	decision, err := vs.classifyGreeting(ctx, turn, out.Reply)
+	if err != nil {
+		return err
+	}
+	if decision.Action == classpack.ActionAllow {
+		return nil
+	}
+	out.Segments, out.Gate, out.Reply = classpack.Apply(decision, out.Segments, out.Reply)
+	return nil
+}
+
+func (vs *VoiceSession) classifyGoal(ctx context.Context, spanName, promptName, inputKey, text string, decide func(string) (any, error)) (string, error) {
 	ctx, span := telemetry.Tracer().Start(ctx, spanName, trace.WithAttributes(
 		attribute.String("kodama.operation", "classifier"),
 	))
 	defer span.End()
 	prompt, err := prompts.Classifier(promptName)
 	if err != nil {
+		telemetry.Fail(span, err)
 		return "", err
 	}
-	return vs.finishClassify(ctx, span, prompt, inputKey, text, decide)
+	return vs.finishClassify(ctx, span, promptName, prompt, quotedClassifierText(text), map[string]any{inputKey: text}, nil, decide)
 }
 
-func (vs *VoiceSession) finishClassify(ctx context.Context, span trace.Span, prompt, inputKey, text string, decide func(string) any) (string, error) {
-	verdict, err := vs.runClassifier(ctx, prompt, text)
+func (vs *VoiceSession) finishClassify(ctx context.Context, span trace.Span, id, prompt, userText string, input map[string]any, schema *genai.Schema, decide func(string) (any, error)) (string, error) {
+	verdict, err := vs.runClassifier(ctx, id, prompt, userText, schema)
 	if verdict != "" {
 		span.SetAttributes(attribute.String("kodama.classifier.verdict", verdict))
 	}
 	var output any
-	if err == nil {
-		output = decide(verdict)
+	if err == nil && decide != nil {
+		output, err = decide(verdict)
+		if err != nil {
+			output = nil
+		}
 	}
-	telemetry.AttachIO(ctx, map[string]any{inputKey: text}, output)
+	if err != nil {
+		telemetry.Fail(span, err)
+	}
+	telemetry.AttachIO(ctx, input, output)
 	return verdict, err
+}
+
+func quotedClassifierText(text string) string {
+	return `"` + text + `"`
 }
 
 func settingsSpanResult(cmd settingsCommand) map[string]any {

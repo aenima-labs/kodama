@@ -224,7 +224,7 @@ func startVoiceSession(
 		slog.Error("failed to build TTS client for session", "session_id", payload.SessionID, "err", err)
 		return
 	}
-	interviewerRunner, friendRunner, classifier, err := handler.RunnersForSettings(payload.ModelSettings.Realtime)
+	interviewerRunner, friendRunner, err := handler.RunnersForSettings(payload.ModelSettings.Realtime)
 	if err != nil {
 		slog.Error("failed to resolve runners for session", "session_id", payload.SessionID, "err", err)
 		return
@@ -340,7 +340,6 @@ func startVoiceSession(
 			Handler:           handler,
 			InterviewerRunner: interviewerRunner,
 			FriendRunner:      friendRunner,
-			Classifier:        classifier,
 			JS:                js,
 			AudioMute:         audioMute,
 			PresenceSlug:      payload.PresenceSlug,

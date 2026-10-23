@@ -1,3 +1,4 @@
+import { spanErrorStack } from "../eval-run-error";
 import { boolAttr, strAttr } from "./classify";
 import { sessionNodeId } from "./to-observations";
 import type { LoopEvent, Observation } from "./types";
@@ -48,6 +49,15 @@ export type GenerationText = {
   dropReason: string;
 };
 
+export type ErrorView = {
+  message: string;
+  type: string;
+  param: string;
+  code: string;
+  statusMessage: string;
+  stack: string;
+};
+
 export type RenderedView =
   | { kind: "turn"; user: string; reply: string }
   | {
@@ -58,6 +68,7 @@ export type RenderedView =
       definitions: ToolDefView[];
       tools: ToolCallView[];
       texts: GenerationText[];
+      error?: ErrorView;
     }
   | { kind: "tool"; call: ToolCallView }
   | {
@@ -66,6 +77,7 @@ export type RenderedView =
       gate: string;
       kdlId: string;
       text: string;
+      error?: ErrorView;
     }
   | { kind: "speech"; mode: "stt" | "tts"; model: string; chars: string; text: string }
   | {
@@ -77,7 +89,7 @@ export type RenderedView =
     }
   | { kind: "agent"; name: string; description: string }
   | { kind: "session"; fields: { label: string; value: string }[] }
-  | { kind: "fallback"; input: unknown; output: unknown };
+  | { kind: "fallback"; input: unknown; output: unknown; error?: ErrorView };
 
 export function catalogVersionOf(version: string): number | null {
   if (!/^[1-9]\d*$/.test(version)) {
@@ -137,7 +149,7 @@ export function renderedView(obs: Observation, sessionId: string): RenderedView 
   if (obs.name === "openai.responses") {
     return responsesView(obs);
   }
-  return { kind: "fallback", input: obs.input, output: obs.output };
+  return { kind: "fallback", input: obs.input, output: obs.output, error: errorView(obs) };
 }
 
 function responsesView(obs: Observation): RenderedView {
@@ -176,7 +188,26 @@ function responsesView(obs: Observation): RenderedView {
     definitions: toolDefinitions(obs.input),
     tools: [],
     texts: [],
+    error: errorView(obs),
   };
+}
+
+function errorView(obs: Observation): ErrorView {
+  const record = isRecord(obs.error) ? obs.error : null;
+  const message = textField(record?.message) || (typeof obs.error === "string" ? obs.error : "");
+  const statusMessage = obs.status?.code === "error" ? (obs.status.message ?? "") : "";
+  return {
+    message,
+    type: textField(record?.type),
+    param: textField(record?.param),
+    code: textField(record?.code),
+    statusMessage: statusMessage === message ? "" : statusMessage,
+    stack: spanErrorStack(obs.error),
+  };
+}
+
+function textField(value: unknown): string {
+  return typeof value === "string" ? value : "";
 }
 
 const workingMemorySentinel = "# kodama-working-memory";
@@ -579,6 +610,7 @@ function guardrailView(obs: Observation): RenderedView {
     gate,
     kdlId: strAttr(obs.attributes, "kodama.kdl_id"),
     text: side === "input" ? obs.turn_user : obs.turn_reply,
+    error: errorView(obs),
   };
 }
 

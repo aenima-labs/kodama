@@ -38,11 +38,16 @@ http:
 ollama:
   timeout_ms: 120000
 
+models:
+  embed_provider: openai
+
 # Scalar OpenAI Responses probes plus conversation input/output on child spans.
 otel:
   instruments:
     openai:
       http: true
+    exception:
+      stack: true
 
 platform:
   eval_runner: http

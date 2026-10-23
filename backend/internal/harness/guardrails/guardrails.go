@@ -9,9 +9,10 @@ const (
 	ChannelPersona = "persona"
 	ChannelSystem  = "system"
 
-	GateAllow   = "allow"
-	GateBlock   = "block"
-	GateReframe = "reframe"
+	GateAllow    = "allow"
+	GateBlock    = "block"
+	GateReframe  = "reframe"
+	GateTemplate = "template"
 
 	KDL04 = "KDL-04"
 	KDL01 = "KDL-01"

@@ -30,6 +30,8 @@ import (
 	"github.com/aenimalabs/kodama/internal/model/whisper"
 	"github.com/aenimalabs/kodama/internal/telemetry"
 
+	"github.com/openai/openai-go/v3/option"
+
 	adkmodel "google.golang.org/adk/v2/model"
 	adkgemini "google.golang.org/adk/v2/model/gemini"
 	adkopenai "google.golang.org/adk/v2/model/openaimodel"
@@ -147,11 +149,19 @@ func BuildLLM(cfg *config.Config, overrides LLMSettings) (adkmodel.LLM, error) {
 		slog.Info("provider: using OpenAI for LLM", "base_url", baseURL, "model", modelName)
 		oaiHTTP := modelHTTPClient(cfg.Ollama.TimeoutMS)
 		oaiHTTP.Transport = telemetry.HTTPCapture(oaiHTTP.Transport)
+		var oaiOpts []option.RequestOption
+		if overrides.MaxRetries != nil {
+			oaiOpts = append(oaiOpts, option.WithMaxRetries(*overrides.MaxRetries))
+		}
 		llm, err = adkopenai.NewModel(context.Background(), modelName, &adkopenai.ClientConfig{
 			APIKey:     cfg.Models.OpenAIAPIKey,
 			BaseURL:    baseURL,
 			HTTPClient: oaiHTTP,
+			Options:    oaiOpts,
 		})
+		if err == nil && openaiOmitsTemperature(modelName) {
+			llm = omitRequestTemperature(llm)
+		}
 
 	case "anthropic":
 		baseURL := cfg.Models.AnthropicBaseURL

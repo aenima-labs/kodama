@@ -3,6 +3,7 @@ package telemetry
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"go.opentelemetry.io/otel"
@@ -234,4 +235,97 @@ func TestRun_HookPanicDoesNotReplaceFn(t *testing.T) {
 	if err != nil {
 		t.Fatalf("err = %v, want nil", err)
 	}
+}
+
+func TestRun_FailedSpanStoresMessageWithoutStack(t *testing.T) {
+	_, sink := withSinkRecorder(t)
+	swapInstruments(t, map[string]any{
+		"default":   true,
+		"exception": map[string]any{"stack": false},
+	}, true)
+
+	ctx, parent := Tracer().Start(context.Background(), "parent")
+	err := Run(ctx, "kodama.tool.memorome_search", func(context.Context) error {
+		return errors.New("missing page")
+	})
+	if err == nil || err.Error() != "missing page" {
+		t.Fatalf("err = %v", err)
+	}
+	parent.End()
+	got := spanDumpByName(t, sink, parent.SpanContext().TraceID().String(), parent.SpanContext().SpanID().String(), "kodama.tool.memorome_search")
+	if got.Status.Code != "error" || got.Status.Message != "missing page" {
+		t.Fatalf("status = %+v", got.Status)
+	}
+	obj, ok := got.Error.(map[string]any)
+	if !ok || obj["message"] != "missing page" {
+		t.Fatalf("error = %#v", got.Error)
+	}
+	if _, ok := obj["stack"]; ok {
+		t.Fatalf("stack stored with flag off: %#v", obj)
+	}
+}
+
+func TestFail_StackWhenFlagOn(t *testing.T) {
+	_, sink := withSinkRecorder(t)
+	swapInstruments(t, map[string]any{
+		"default":   true,
+		"exception": map[string]any{"stack": true},
+	}, true)
+
+	_, span := Tracer().Start(context.Background(), "kodama.classifier.uncited-claim")
+	Fail(span, errors.New("context deadline exceeded"))
+	span.End()
+	got := spanDumpByName(t, sink, ctxTrace(span), span.SpanContext().SpanID().String(), "kodama.classifier.uncited-claim")
+	obj, ok := got.Error.(map[string]any)
+	if !ok || obj["message"] != "context deadline exceeded" {
+		t.Fatalf("error = %#v", got.Error)
+	}
+	stack, _ := obj["stack"].(string)
+	if !strings.Contains(stack, "TestFail_StackWhenFlagOn") {
+		t.Fatalf("stack = %q", stack)
+	}
+}
+
+func TestSpanDump_MergesOpenAIErrorWithStack(t *testing.T) {
+	_, sink := withSinkRecorder(t)
+	swapInstruments(t, map[string]any{
+		"exception": map[string]any{"stack": true},
+	}, true)
+
+	ctx, span := Tracer().Start(context.Background(), "openai.responses")
+	attachSpanError(ctx, map[string]any{
+		"message": "Unsupported parameter",
+		"type":    "invalid_request_error",
+		"param":   "temperature",
+		"code":    "unsupported_parameter",
+	})
+	Fail(span, errors.New("context deadline exceeded"))
+	span.End()
+	got := spanDumpByName(t, sink, ctxTrace(span), span.SpanContext().SpanID().String(), "openai.responses")
+	obj, ok := got.Error.(map[string]any)
+	if !ok {
+		t.Fatalf("error = %#v", got.Error)
+	}
+	if obj["message"] != "Unsupported parameter" || obj["type"] != "invalid_request_error" || obj["param"] != "temperature" || obj["code"] != "unsupported_parameter" {
+		t.Fatalf("error = %#v", obj)
+	}
+	stack, _ := obj["stack"].(string)
+	if !strings.Contains(stack, "TestSpanDump_MergesOpenAIErrorWithStack") {
+		t.Fatalf("stack = %q", stack)
+	}
+}
+
+func ctxTrace(span trace.Span) string {
+	return span.SpanContext().TraceID().String()
+}
+
+func spanDumpByName(t *testing.T, sink *Sink, traceID, parentID, name string) SpanDump {
+	t.Helper()
+	for _, dump := range sink.Take(traceID, parentID) {
+		if dump.Name == name {
+			return dump
+		}
+	}
+	t.Fatalf("span %s missing", name)
+	return SpanDump{}
 }

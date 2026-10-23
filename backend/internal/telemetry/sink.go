@@ -2,10 +2,12 @@ package telemetry
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
 )
@@ -14,9 +16,11 @@ import (
 // openai.http records scalar probes as attributes and the conversation on
 // Input/Output (not as nested attribute JSON).
 //
-// This is not an OTLP Span: kind, status, events, links, flags, resource, and
-// instrumentation scope are dropped. Width is end_unix_nano - start_unix_nano.
-// TODO: persist OTLP span fields (kind, status, events, links, resource/scope).
+// This is not an OTLP Span: kind, links, flags, resource, and
+// instrumentation scope are dropped. Exception events are copied into Error.
+// Status is kept. Width is
+// end_unix_nano - start_unix_nano.
+// TODO: persist OTLP span fields (kind, events, links, resource/scope).
 // TODO: map stored spans to Langfuse observation rows (type,
 // parent_observation_id, input/output, model, usage) for admin viz.
 type SpanDump struct {
@@ -28,6 +32,14 @@ type SpanDump struct {
 	Attributes    map[string]any `json:"attributes,omitempty"`
 	Input         map[string]any `json:"input,omitempty"`
 	Output        any            `json:"output,omitempty"`
+	Status        SpanStatus     `json:"status,omitempty"`
+	Error         any            `json:"error,omitempty"`
+}
+
+// SpanStatus is the OTEL status recorded on an ended span.
+type SpanStatus struct {
+	Code    string `json:"code,omitempty"`
+	Message string `json:"message,omitempty"`
 }
 
 // Sink buffers ended spans by trace id for session_traces.
@@ -149,13 +161,83 @@ func spanToDump(span sdktrace.ReadOnlySpan) SpanDump {
 	if len(attrs) > 0 {
 		dump.Attributes = attrs
 	}
-	dump.Input, dump.Output = takeSpanIO(dump.SpanID)
+	message, typ, stack := exceptionFields(span)
+	if st := span.Status(); st.Code != codes.Unset {
+		dump.Status = SpanStatus{
+			Code:    strings.ToLower(st.Code.String()),
+			Message: st.Description,
+		}
+		if st.Code == codes.Error && message == "" {
+			message = st.Description
+		}
+	}
+	dump.Input, dump.Output, dump.Error = takeSpanIO(dump.SpanID)
+	dump.Error = mergeSpanError(dump.Error, message, typ, stack)
 	return dump
+}
+
+func exceptionFields(span sdktrace.ReadOnlySpan) (message, typ, stack string) {
+	for _, ev := range span.Events() {
+		if ev.Name != "exception" {
+			continue
+		}
+		for _, kv := range ev.Attributes {
+			val := kv.Value.AsString()
+			if val == "" {
+				continue
+			}
+			switch string(kv.Key) {
+			case "exception.message":
+				message = val
+			case "exception.type":
+				typ = val
+			case "exception.stacktrace":
+				stack = val
+			}
+		}
+	}
+	return message, typ, stack
+}
+
+func mergeSpanError(attached any, message, typ, stack string) any {
+	base := map[string]any{}
+	if attached != nil {
+		obj, ok := attached.(map[string]any)
+		if !ok {
+			return attached
+		}
+		for k, v := range obj {
+			base[k] = v
+		}
+	}
+	if message != "" && stringFieldEmpty(base, "message") {
+		base["message"] = message
+	}
+	if typ != "" && stringFieldEmpty(base, "type") {
+		base["type"] = typ
+	}
+	if stack != "" {
+		base["stack"] = stack
+	}
+	if len(base) == 0 {
+		return nil
+	}
+	return base
+}
+
+func stringFieldEmpty(obj map[string]any, key string) bool {
+	v, ok := obj[key]
+	if !ok {
+		return true
+	}
+	text, ok := v.(string)
+	return ok && text == ""
 }
 
 type spanIO struct {
 	Input  map[string]any
 	Output any
+	Error  any
 }
 
 var (
@@ -177,15 +259,31 @@ func attachSpanIO(ctx context.Context, input map[string]any, output any) {
 	spanIOMu.Unlock()
 }
 
-func takeSpanIO(spanID string) (map[string]any, any) {
+func attachSpanError(ctx context.Context, errObj any) {
+	if errObj == nil {
+		return
+	}
+	sc := trace.SpanFromContext(ctx).SpanContext()
+	if !sc.IsValid() {
+		return
+	}
+	id := sc.SpanID().String()
+	spanIOMu.Lock()
+	io := spanIOByID[id]
+	io.Error = errObj
+	spanIOByID[id] = io
+	spanIOMu.Unlock()
+}
+
+func takeSpanIO(spanID string) (map[string]any, any, any) {
 	spanIOMu.Lock()
 	defer spanIOMu.Unlock()
 	io, ok := spanIOByID[spanID]
 	if !ok {
-		return nil, nil
+		return nil, nil, nil
 	}
 	delete(spanIOByID, spanID)
-	return io.Input, io.Output
+	return io.Input, io.Output, io.Error
 }
 
 func clearSpanIO() {

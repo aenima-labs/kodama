@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aenimalabs/kodama/internal/telemetry"
 	"github.com/google/uuid"
 )
 
@@ -37,6 +38,7 @@ type EvalRun struct {
 	NPass          int             `json:"n_pass"`
 	NCases         int             `json:"n_cases"`
 	Error          string          `json:"error"`
+	ErrorStack     string          `json:"error_stack"`
 	CreatedAt      time.Time       `json:"created_at"`
 	StartedAt      *time.Time      `json:"started_at,omitempty"`
 	FinishedAt     *time.Time      `json:"finished_at,omitempty"`
@@ -75,7 +77,8 @@ type EvalCaseLink struct {
 
 const runCols = `id, presence_id, COALESCE(settings_id::text,''), pack_id, pack_version, case_ids, notes, status, requested_by,
 	job_execution, n_pass, n_cases, error, created_at, started_at, finished_at,
-	COALESCE(usage, '{}'), COALESCE(runner_version,''), COALESCE(pack_digest,''), COALESCE(judge_model,''), COALESCE(simulator_model,'')`
+	COALESCE(usage, '{}'), COALESCE(runner_version,''), COALESCE(pack_digest,''), COALESCE(judge_model,''), COALESCE(simulator_model,''),
+	COALESCE(error_stack,'')`
 
 func scanRun(row interface{ Scan(...any) error }) (EvalRun, error) {
 	var r EvalRun
@@ -83,7 +86,7 @@ func scanRun(row interface{ Scan(...any) error }) (EvalRun, error) {
 	var started, finished sql.NullTime
 	err := row.Scan(&r.ID, &r.PresenceID, &r.SettingsID, &r.PackID, &r.PackVersion, &caseIDs, &r.Notes, &r.Status,
 		&r.RequestedBy, &r.JobExecution, &r.NPass, &r.NCases, &r.Error, &r.CreatedAt, &started, &finished,
-		&usage, &r.RunnerVersion, &r.PackDigest, &r.JudgeModel, &r.SimulatorModel)
+		&usage, &r.RunnerVersion, &r.PackDigest, &r.JudgeModel, &r.SimulatorModel, &r.ErrorStack)
 	if errors.Is(err, sql.ErrNoRows) {
 		return EvalRun{}, ErrNotFound
 	}
@@ -217,10 +220,14 @@ func (s *Store) SetEvalRunUsage(ctx context.Context, id string, usage []byte) er
 }
 
 // MarkEvalRunError finishes a run with an error message.
-func (s *Store) MarkEvalRunError(ctx context.Context, id, msg string) error {
+// stack is stored only when otel.instruments.exception.stack is on.
+func (s *Store) MarkEvalRunError(ctx context.Context, id, msg, stack string) error {
+	if !telemetry.Enabled("exception.stack") {
+		stack = ""
+	}
 	res, err := s.db.ExecContext(ctx, `
-		UPDATE eval_runs SET status = $1, error = $2, finished_at = now()
-		WHERE id = $3 AND status IN ($4, $5)`, RunError, msg, id, RunQueued, RunRunning)
+		UPDATE eval_runs SET status = $1, error = $2, error_stack = $3, finished_at = now()
+		WHERE id = $4 AND status IN ($5, $6)`, RunError, msg, stack, id, RunQueued, RunRunning)
 	if err != nil {
 		return fmt.Errorf("catalog: mark run error: %w", err)
 	}

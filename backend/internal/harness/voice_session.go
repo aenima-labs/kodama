@@ -88,9 +88,8 @@ type VoiceSessionDeps struct {
 	// InterviewerRunner/FriendRunner are the adk-go runners already resolved
 	// for this session's model settings (see SessionHandler.RunnersForSettings),
 	// so the hot turn-processing path never needs to look up or build an LLM.
-	// Classifier is the same realtime model with thinking off and a tiny
-	// output cap. Voice gates call it directly and do not attach the
-	// presence system prompt.
+	// Classifier is the unit-test client used when Handler has no config.
+	// A session with a config resolves each gate from models.classifiers.
 	InterviewerRunner *adkrunner.Runner
 	FriendRunner      *adkrunner.Runner
 	Classifier        adkmodel.LLM
@@ -307,10 +306,18 @@ func (vs *VoiceSession) friendRunner() *adkrunner.Runner {
 	return vs.deps.FriendRunner
 }
 
-func (vs *VoiceSession) classifierLLM() adkmodel.LLM {
+func (vs *VoiceSession) classifierClient(id string) (adkmodel.LLM, provider.LLMSettings, error) {
 	vs.mu.Lock()
-	defer vs.mu.Unlock()
-	return vs.deps.Classifier
+	handler := vs.deps.Handler
+	override := vs.deps.Classifier
+	vs.mu.Unlock()
+	if handler != nil && handler.cfg != nil {
+		return handler.ClassifierClient(id)
+	}
+	if override != nil {
+		return override, provider.LLMSettings{Provider: "test", Model: "fake", MaxTokens: 32, Temperature: 0}, nil
+	}
+	return nil, provider.LLMSettings{}, fmt.Errorf("classifier %s: model unavailable", id)
 }
 
 // ApplySettings rebuilds STT/TTS clients and realtime runners from settings
@@ -327,14 +334,13 @@ func (vs *VoiceSession) ApplySettings(cfg *config.Config, settings provider.Prof
 		return fmt.Errorf("apply settings: build TTS: %w", err)
 	}
 	var interviewer, friend *adkrunner.Runner
-	var classifier adkmodel.LLM
 	if vs.deps.Handler != nil {
-		interviewer, friend, classifier, err = vs.deps.Handler.RunnersForSettings(settings.Realtime)
+		interviewer, friend, err = vs.deps.Handler.RunnersForSettings(settings.Realtime)
 		if err != nil {
 			return fmt.Errorf("apply settings: runners: %w", err)
 		}
 	}
-	vs.swapClients(sttClient, ttsClient, interviewer, friend, classifier)
+	vs.swapClients(sttClient, ttsClient, interviewer, friend)
 	vs.mu.Lock()
 	vs.deps.STTModel = settings.STT.Model
 	ttsModel := settings.TTS.Model
@@ -348,7 +354,7 @@ func (vs *VoiceSession) ApplySettings(cfg *config.Config, settings provider.Prof
 
 // swapClients replaces the session's STT/TTS/runner pointers. Nil runners are
 // left unchanged so tests can swap TTS/STT in isolation.
-func (vs *VoiceSession) swapClients(stt model.BatchSttClient, tts model.BatchTtsClient, interviewer, friend *adkrunner.Runner, classifier adkmodel.LLM) {
+func (vs *VoiceSession) swapClients(stt model.BatchSttClient, tts model.BatchTtsClient, interviewer, friend *adkrunner.Runner) {
 	vs.mu.Lock()
 	defer vs.mu.Unlock()
 	vs.deps.STT = stt
@@ -358,9 +364,6 @@ func (vs *VoiceSession) swapClients(stt model.BatchSttClient, tts model.BatchTts
 	}
 	if friend != nil {
 		vs.deps.FriendRunner = friend
-	}
-	if classifier != nil {
-		vs.deps.Classifier = classifier
 	}
 }
 
@@ -492,6 +495,9 @@ func (vs *VoiceSession) transcribe(ctx context.Context, wav []byte) (string, err
 		AudioSeconds: audio.PlaybackDuration(wav).Seconds(), Characters: len(text),
 	})
 	slog.Info("stt", "session", vs.sessionID, "stt_ms", time.Since(sttStart).Milliseconds(), "chars", len(text))
+	if err != nil {
+		telemetry.Fail(sttSpan, err)
+	}
 	return text, err
 }
 
@@ -518,6 +524,9 @@ func (vs *VoiceSession) synthesize(ctx context.Context, text string) ([]byte, er
 		})
 	}
 	slog.Info("tts", "session", vs.sessionID, "tts_ms", time.Since(ttsStart).Milliseconds(), "chars", len(text))
+	if err != nil {
+		telemetry.Fail(ttsSpan, err)
+	}
 	return audioOut, err
 }
 
@@ -780,11 +789,7 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 				continue
 			}
 			turnText := vs.pendingText
-			settingsResult, err := vs.maybeHandleDeviceSettings(ctx, turnText)
-			if err != nil {
-				slog.Error("device settings command failed", "session", vs.sessionID, "err", err)
-			}
-			if settingsResult == settingsSuperseded || settingsResult == settingsApplied {
+			if !vs.pendingSettingsAllowsReply(ctx, turnText) {
 				vs.publishAgentState("listening")
 				continue
 			}
@@ -1204,6 +1209,9 @@ func (vs *VoiceSession) processTurn(ctx context.Context, utt audio.Utterance, pr
 	}
 	settingsResult, settingsErr := vs.maybeHandleDeviceSettings(ctx, candidate)
 	if settingsErr != nil {
+		if settingsResult != settingsApplied {
+			vs.abandonSettingsClassifier(settingsErr)
+		}
 		return settingsErr
 	}
 	if settingsResult == settingsApplied {
@@ -1526,15 +1534,7 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 	sc := vs.sessionContext()
 	mat, err := vs.collectTurn(turnCtx, promptctx.KindLive, turnText)
 	if err != nil {
-		failed := TurnOutcome{Kind: kind, Addressed: addressed}
-		vs.finishTurnTrace(turnSpan, &failed, turnID)
-		if perr := vs.persistTurn(ctx, turnID, turnText, failed, err.Error()); perr != nil {
-			slog.Error("persist turn.failed", "session", vs.sessionID, "turn_id", turnID, "err", perr)
-			return perr
-		}
-		vs.publishTurnFailed(turnID, err.Error())
-		vs.publishAgentError(shortAgentError("Kodama could not reply", err))
-		return err
+		return vs.failOpenTurn(ctx, turnSpan, turnID, turnText, kind, addressed, err)
 	}
 
 	runCtx, cancelRun := context.WithTimeout(turnCtx, llmRunTimeout(vs.textMode))
@@ -1560,15 +1560,7 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 		PromptRef:         vs.promptRef(),
 	})
 	if err != nil {
-		failed := TurnOutcome{Kind: kind, Addressed: addressed}
-		vs.finishTurnTrace(turnSpan, &failed, turnID)
-		if perr := vs.persistTurn(ctx, turnID, turnText, failed, err.Error()); perr != nil {
-			slog.Error("persist turn.failed", "session", vs.sessionID, "turn_id", turnID, "err", perr)
-			return perr
-		}
-		vs.publishTurnFailed(turnID, err.Error())
-		vs.publishAgentError(shortAgentError("Kodama could not reply", err))
-		return err
+		return vs.failOpenTurn(ctx, turnSpan, turnID, turnText, kind, addressed, err)
 	}
 	if vs.role == "donor" {
 		// Runs on return, after noteOnboardingSpeech below, so a frontier
@@ -1586,20 +1578,9 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 		vs.publishAgentNotice("Reply cancelled — speech started again before Kodama finished.")
 		return nil
 	}
-	if err := vs.releaseUncitedNonClaim(turnCtx, enforceProvenance, &out); err != nil {
-		slog.Warn("uncited claim classifier", "session", vs.sessionID, "turn_id", turnID, "err", err)
+	if err := vs.gateReply(turnCtx, turnSpan, turnID, turnText, kind, addressed, enforceProvenance, &out); err != nil {
+		return err
 	}
-	_, outSpan := telemetry.Tracer().Start(turnCtx, "kodama.guardrail.output", trace.WithAttributes(
-		attribute.String("kodama.operation", "guardrail"),
-	))
-	out.Segments, out.Gate, out.Reply = guardrails.Output(turnText, out.Segments, out.Reply)
-	out.Kind = kind
-	out.Addressed = addressed
-	outSpan.SetAttributes(
-		attribute.String("kodama.gate.output", out.Gate.Output),
-		attribute.String("kodama.kdl_id", out.Gate.KDLID),
-	)
-	outSpan.End()
 	if perr := vs.persistTurn(ctx, turnID, turnText, out, ""); perr != nil {
 		vs.finishTurnTrace(turnSpan, &out, turnID)
 		slog.Error("persist turn.completed", "session", vs.sessionID, "turn_id", turnID, "err", perr)
@@ -1946,8 +1927,78 @@ func uncitedReplyIsClear(classifierReply string) bool {
 	return len(fields) > 0 && fields[0] == "clear"
 }
 
+// failOpenTurn persists an empty reply with the error, publishes turn.failed,
+// and does not publish turn.completed.
+func (vs *VoiceSession) failOpenTurn(ctx context.Context, turnSpan trace.Span, turnID, turnText, kind string, addressed bool, cause error) error {
+	failed := TurnOutcome{Kind: kind, Addressed: addressed}
+	telemetry.Fail(turnSpan, cause)
+	vs.finishTurnTrace(turnSpan, &failed, turnID)
+	if perr := vs.persistTurn(ctx, turnID, turnText, failed, cause.Error()); perr != nil {
+		slog.Error("persist turn.failed", "session", vs.sessionID, "turn_id", turnID, "err", perr)
+		return perr
+	}
+	vs.publishTurnFailed(turnID, cause.Error())
+	vs.publishAgentError(shortAgentError("Kodama could not reply", cause))
+	return cause
+}
+
+// gateReply runs the uncited-claim release, the keyword output gate, and the
+// greeting pack. A classifier error marks kodama.guardrail.output and fails
+// the turn.
+func (vs *VoiceSession) gateReply(ctx context.Context, turnSpan trace.Span, turnID, turnText, kind string, addressed, enforce bool, out *TurnOutcome) error {
+	_, outSpan := telemetry.Tracer().Start(ctx, "kodama.guardrail.output", trace.WithAttributes(
+		attribute.String("kodama.operation", "guardrail"),
+	))
+	if err := vs.releaseUncitedNonClaim(ctx, enforce, out); err != nil {
+		telemetry.Fail(outSpan, err)
+		outSpan.End()
+		return vs.failOpenTurn(ctx, turnSpan, turnID, turnText, kind, addressed, err)
+	}
+	out.Segments, out.Gate, out.Reply = guardrails.Output(turnText, out.Segments, out.Reply)
+	if err := vs.applyGreetingPack(ctx, turnText, out); err != nil {
+		outSpan.SetAttributes(
+			attribute.String("kodama.gate.output", out.Gate.Output),
+			attribute.String("kodama.kdl_id", out.Gate.KDLID),
+		)
+		telemetry.Fail(outSpan, err)
+		outSpan.End()
+		return vs.failOpenTurn(ctx, turnSpan, turnID, turnText, kind, addressed, err)
+	}
+	out.Kind = kind
+	out.Addressed = addressed
+	outSpan.SetAttributes(
+		attribute.String("kodama.gate.output", out.Gate.Output),
+		attribute.String("kodama.kdl_id", out.Gate.KDLID),
+	)
+	outSpan.End()
+	return nil
+}
+
+// pendingSettingsAllowsReply reports whether a waited-out pending turn should
+// go to the interviewer. A settings classifier error does not.
+func (vs *VoiceSession) pendingSettingsAllowsReply(ctx context.Context, turnText string) bool {
+	settingsResult, err := vs.maybeHandleDeviceSettings(ctx, turnText)
+	if err != nil {
+		slog.Error("device settings command failed", "session", vs.sessionID, "err", err)
+		if settingsResult != settingsApplied {
+			vs.abandonSettingsClassifier(err)
+		}
+		return false
+	}
+	if settingsResult == settingsSuperseded || settingsResult == settingsApplied {
+		return false
+	}
+	return true
+}
+
+func (vs *VoiceSession) abandonSettingsClassifier(err error) {
+	vs.publishAgentError(shortAgentError("Could not classify that device setting", err))
+	vs.pendingText = ""
+	vs.pendingSince = time.Time{}
+}
+
 // releaseUncitedNonClaim delivers a provenance-dropped draft when it states no donor-life fact.
-// A classifier error leaves the reply dropped.
+// A classifier error fails the turn.
 func (vs *VoiceSession) releaseUncitedNonClaim(ctx context.Context, enforce bool, out *TurnOutcome) error {
 	if !enforce || strings.TrimSpace(out.Reply) != "" || strings.TrimSpace(out.RawReply) == "" || out.Abstained || len(out.CitePaths) > 0 {
 		return nil
@@ -2030,16 +2081,19 @@ func turnIsComplete(reply string) bool {
 	return !strings.HasPrefix(strings.ToLower(reply), "continue")
 }
 
-// runClassifier asks the stateless classifier client for a short decision.
+// runClassifier asks the classifier client for id for a short decision.
 // The system text is only the gate prompt: no presence prompt, no tools, no
 // session history. A cancelled context (the user started speaking again)
 // returns an empty reply and no error so the caller can treat it as
 // superseded. Any other model failure is returned so a quota or auth error
 // is not mistaken for an intentional "silent".
-func (vs *VoiceSession) runClassifier(ctx context.Context, prompt, text string) (string, error) {
-	llm := vs.classifierLLM()
+func (vs *VoiceSession) runClassifier(ctx context.Context, id, prompt, userText string, schema *genai.Schema) (string, error) {
+	llm, settings, err := vs.classifierClient(id)
+	if err != nil {
+		return "", err
+	}
 	if llm == nil {
-		return "", fmt.Errorf("classifier model unavailable")
+		return "", fmt.Errorf("classifier %s: model unavailable", id)
 	}
 	if ctx.Err() != nil {
 		return "", nil
@@ -2047,15 +2101,24 @@ func (vs *VoiceSession) runClassifier(ctx context.Context, prompt, text string) 
 	classifyCtx, cancel := context.WithTimeout(usage.WithComponent(ctx, "classifier"), 8*time.Second)
 	defer cancel()
 
-	maxOut := int32(classifierMaxTokens)
+	temp := float32(settings.Temperature)
+	cfg := &genai.GenerateContentConfig{
+		MaxOutputTokens:   int32(settings.MaxTokens),
+		Temperature:       &temp,
+		SystemInstruction: genai.NewContentFromText(strings.TrimSpace(prompt), genai.RoleUser),
+	}
+	if err := applyClassifierThinking(cfg, settings.ThinkingEffort); err != nil {
+		return "", err
+	}
+	if schema != nil {
+		cfg.ResponseMIMEType = "application/json"
+		cfg.ResponseSchema = schema
+	}
 	req := &adkmodel.LLMRequest{
 		Contents: []*genai.Content{
-			genai.NewContentFromText(`"`+text+`"`, genai.RoleUser),
+			genai.NewContentFromText(userText, genai.RoleUser),
 		},
-		Config: &genai.GenerateContentConfig{
-			MaxOutputTokens:   maxOut,
-			SystemInstruction: genai.NewContentFromText(strings.TrimSpace(prompt), genai.RoleUser),
-		},
+		Config: cfg,
 	}
 
 	var replyBuf bytes.Buffer
@@ -2084,6 +2147,29 @@ func (vs *VoiceSession) runClassifier(ctx context.Context, prompt, text string) 
 		return "", runErr
 	}
 	return reply, nil
+}
+
+// applyClassifierThinking copies thinking_effort onto the request.
+// OpenAI reads this config; "none" is ThinkingBudget 0, which ADK sends as
+// reasoning.effort none. A level would outrank that budget, so none sets
+// the budget alone. An empty effort sends no thinking config.
+func applyClassifierThinking(cfg *genai.GenerateContentConfig, effort string) error {
+	switch effort {
+	case "":
+		return nil
+	case "none":
+		cfg.ThinkingConfig = &genai.ThinkingConfig{ThinkingBudget: genai.Ptr(int32(0))}
+		return nil
+	case "low":
+		cfg.ThinkingConfig = &genai.ThinkingConfig{ThinkingLevel: genai.ThinkingLevelLow}
+	case "medium":
+		cfg.ThinkingConfig = &genai.ThinkingConfig{ThinkingLevel: genai.ThinkingLevelMedium}
+	case "high":
+		cfg.ThinkingConfig = &genai.ThinkingConfig{ThinkingLevel: genai.ThinkingLevelHigh}
+	default:
+		return fmt.Errorf("classifier thinking_effort %q", effort)
+	}
+	return nil
 }
 
 // publishJSON marshals v and publishes it as a reliable data-channel message,
