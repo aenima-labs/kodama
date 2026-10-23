@@ -34,6 +34,19 @@ func TestRunOverridesOmitConnectivity(t *testing.T) {
 	if !strings.Contains(joined, "GEARS_RUN_ID=run-1") || !strings.Contains(joined, "GEARS_PACK=grounding") {
 		t.Fatalf("runOverrides missing run keys:\n%s", joined)
 	}
+	if !strings.Contains(joined, "GEARS_MAX_SEQUENTIAL_CASE_ERRORS=3") {
+		t.Fatalf("runOverrides missing default crash streak:\n%s", joined)
+	}
+}
+
+func TestRunOverridesSequentialLimitZero(t *testing.T) {
+	t.Parallel()
+	zero := 0
+	s := &Server{cfg: &config.Config{Platform: config.PlatformConfig{MaxSequentialCaseErrors: &zero}}}
+	env := strings.Join(s.runOverrides(runRequest{RunID: "r", PackID: "safety"}), "\n")
+	if !strings.Contains(env, "GEARS_MAX_SEQUENTIAL_CASE_ERRORS=0") {
+		t.Fatalf("runOverrides = %s", env)
+	}
 }
 
 func TestRunnerEnvExecIncludesConnectivity(t *testing.T) {

@@ -101,6 +101,8 @@ function logRecord(node: SpanNode): Observation {
     turn_user: node.turn_user,
     turn_reply: node.turn_reply,
     pair_note: node.pair_note,
+    status: node.status,
+    error: node.error,
   };
 }
 

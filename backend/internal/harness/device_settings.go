@@ -530,8 +530,7 @@ func (vs *VoiceSession) maybeHandleDeviceSettings(ctx context.Context, text stri
 		return settingsSuperseded, nil
 	}
 	if err != nil {
-		slog.Warn("settings classifier failed — treating as conversation", "session", vs.sessionID, "err", err)
-		return settingsIgnored, nil
+		return settingsIgnored, err
 	}
 	cmd := parseSettingsCommand(reply)
 	if !cmd.isCommand() {

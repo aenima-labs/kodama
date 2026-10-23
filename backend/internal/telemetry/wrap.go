@@ -5,8 +5,23 @@ import (
 	"log/slog"
 
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 )
+
+// Fail records err on span. The message is always stored. The stack trace is
+// written on the exception event only when otel.instruments.exception.stack is on.
+func Fail(span trace.Span, err error) {
+	if span == nil || err == nil {
+		return
+	}
+	opts := []trace.EventOption{}
+	if Enabled("exception.stack") {
+		opts = append(opts, trace.WithStackTrace(true))
+	}
+	span.RecordError(err, opts...)
+	span.SetStatus(codes.Error, err.Error())
+}
 
 // Run starts a child span named name, runs fn with that span on ctx, and ends
 // the span. WithNamespace skips the span and hooks when that namespace is off.
@@ -29,6 +44,9 @@ func Run(ctx context.Context, name string, fn func(context.Context) error, opts 
 		runHook("before", func() error { return cfg.before(ctx) })
 	}
 	err := fn(ctx)
+	if err != nil {
+		Fail(span, err)
+	}
 	if cfg.after != nil {
 		runHook("after", func() error { return cfg.after(ctx, err) })
 	}
@@ -57,6 +75,7 @@ func Observe[T any](ctx context.Context, name, namespace string, fn func(context
 	defer span.End()
 	out, err := fn(ctx)
 	if err != nil {
+		Fail(span, err)
 		return out, err
 	}
 	AttachIO(ctx, out, nil)

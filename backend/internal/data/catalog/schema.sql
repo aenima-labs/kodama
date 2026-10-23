@@ -105,6 +105,7 @@ CREATE TABLE IF NOT EXISTS eval_runs (
     n_pass        INTEGER     NOT NULL DEFAULT 0,
     n_cases       INTEGER     NOT NULL DEFAULT 0,
     error         TEXT        NOT NULL DEFAULT '',
+    error_stack   TEXT        NOT NULL DEFAULT '',
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     started_at      TIMESTAMPTZ,
     finished_at     TIMESTAMPTZ,
@@ -116,6 +117,7 @@ CREATE TABLE IF NOT EXISTS eval_runs (
 );
 CREATE INDEX IF NOT EXISTS idx_eval_runs_presence ON eval_runs (presence_id, created_at DESC);
 ALTER TABLE eval_runs ADD COLUMN IF NOT EXISTS settings_id UUID;
+ALTER TABLE eval_runs ADD COLUMN IF NOT EXISTS error_stack TEXT NOT NULL DEFAULT '';
 ALTER TABLE eval_runs ADD COLUMN IF NOT EXISTS usage JSONB NOT NULL DEFAULT '{}';
 ALTER TABLE eval_runs ADD COLUMN IF NOT EXISTS runner_version TEXT NOT NULL DEFAULT '';
 ALTER TABLE eval_runs ADD COLUMN IF NOT EXISTS pack_digest TEXT NOT NULL DEFAULT '';

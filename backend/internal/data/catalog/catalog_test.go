@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/aenimalabs/kodama/internal/data/catalog"
+	"github.com/aenimalabs/kodama/internal/telemetry"
 	"github.com/google/uuid"
 )
 
@@ -276,11 +277,11 @@ func TestEvalRunsAndOperators(t *testing.T) {
 	}
 
 	other, _ := s.CreateEvalRun(ctx, p.ID, "grounding", nil, "", op.Email, "")
-	if err := s.MarkEvalRunError(ctx, other.ID, "job failed"); err != nil {
+	if err := s.MarkEvalRunError(ctx, other.ID, "job failed", "Traceback: hidden"); err != nil {
 		t.Fatal(err)
 	}
 	got, _ = s.GetEvalRun(ctx, other.ID)
-	if got.Status != catalog.RunError || got.Error != "job failed" || got.SettingsID != "" {
+	if got.Status != catalog.RunError || got.Error != "job failed" || got.ErrorStack != "" || got.SettingsID != "" {
 		t.Fatalf("error run %+v", got)
 	}
 
@@ -316,7 +317,7 @@ func TestEvalRunsAndOperators(t *testing.T) {
 	if err := s.FinishEvalRun(ctx, live.ID, "0.3.0", []catalog.EvalRunCase{{CaseID: "late", Passed: true}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.MarkEvalRunError(ctx, live.ID, "too late"); err != nil {
+	if err := s.MarkEvalRunError(ctx, live.ID, "too late", "ignored"); err != nil {
 		t.Fatal(err)
 	}
 	canceled, err := s.GetEvalRun(ctx, live.ID)
@@ -502,5 +503,47 @@ func TestPresenceSettingsLifecycle(t *testing.T) {
 	}
 	if err := s.FreezePresenceSettings(ctx, active.ID); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestMarkEvalRunErrorStoresStackWhenFlagOn(t *testing.T) {
+	s := openStore(t)
+	ctx := context.Background()
+	shutdown, err := telemetry.Install(ctx, telemetry.Config{
+		Enabled:  true,
+		Exporter: "none",
+		Instruments: map[string]any{
+			"default":   true,
+			"exception": map[string]any{"stack": true},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = shutdown(context.Background()) })
+
+	p := catalog.Presence{ID: uuid.NewString(), Slug: "stack-" + uuid.NewString()[:8], DisplayName: "Stack"}
+	if err := s.InsertPresence(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.DeletePresence(ctx, p.ID) })
+	op, err := s.UpsertOperator(ctx, "stack@kodama.house", "Stack", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := s.CreateEvalRun(ctx, p.ID, "grounding", nil, "", op.Email, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const stack = "Traceback (most recent call last):\nRuntimeError: boom\n"
+	if err := s.MarkEvalRunError(ctx, run.ID, "RuntimeError: boom", stack); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetEvalRun(ctx, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Error != "RuntimeError: boom" || got.ErrorStack != stack {
+		t.Fatalf("error = %q stack = %q", got.Error, got.ErrorStack)
 	}
 }

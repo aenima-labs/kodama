@@ -23,15 +23,11 @@ func joinText(parts []string) string {
 	return strings.Join(parts, "\n\n")
 }
 
-// requestTemperature reads the sampling temperature the factory decorator
-// writes onto req.Config. Zero and a nil config mean omit the field.
+// requestTemperature reads the sampling temperature on req.Config.
+// A nil pointer omits the field. A pointer to 0 sends 0.
 func requestTemperature(req *adkmodel.LLMRequest) (float64, bool) {
 	if req == nil || req.Config == nil || req.Config.Temperature == nil {
 		return 0, false
 	}
-	t := float64(*req.Config.Temperature)
-	if t == 0 {
-		return 0, false
-	}
-	return t, true
+	return float64(*req.Config.Temperature), true
 }

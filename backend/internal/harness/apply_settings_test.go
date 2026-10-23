@@ -21,7 +21,7 @@ func TestSwapClients_TTSSnapshot(t *testing.T) {
 	vs := NewVoiceSession("sess", "pres", "listener", "donor", VoiceSessionDeps{TTS: old})
 
 	snap := vs.tts()
-	vs.swapClients(vs.stt(), next, nil, nil, nil)
+	vs.swapClients(vs.stt(), next, nil, nil)
 
 	if got := vs.tts().(*idTTS).id; got != "new" {
 		t.Errorf("tts() after swap = %q, want new", got)

@@ -59,6 +59,7 @@ export type EvalRun = {
   n_pass: number;
   n_cases: number;
   error: string;
+  error_stack: string;
   created_at: string;
   started_at?: string;
   finished_at?: string;

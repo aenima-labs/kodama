@@ -9,6 +9,7 @@ import { TraceDesk } from "@/components/custom/trace-desk";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { api, type EvalRun, type EvalRunCase } from "@/lib/api";
+import { runErrorHeadline, runErrorTrace } from "@/lib/eval-run-error";
 import { isRunDone } from "@/lib/slug";
 import { cn } from "@/lib/utils";
 
@@ -102,6 +103,9 @@ export function EvalRunView({ runId }: { runId: string }) {
     });
   }
 
+  const errorHeadline = runErrorHeadline(run.error);
+  const errorTrace = runErrorTrace(run.error, run.error_stack ?? "");
+
   return (
     <div className="space-y-4">
       <div>
@@ -132,7 +136,13 @@ export function EvalRunView({ runId }: { runId: string }) {
             </Button>
           ) : null}
         </div>
-        {run.error ? <p className="text-destructive text-sm">{run.error}</p> : null}
+        {errorHeadline ? <p className="text-destructive text-sm">{errorHeadline}</p> : null}
+        {errorTrace ? (
+          <details>
+            <summary className="text-muted-foreground cursor-pointer text-sm">more info</summary>
+            <pre className="mt-2 overflow-x-auto font-mono text-xs whitespace-pre-wrap">{errorTrace}</pre>
+          </details>
+        ) : null}
       </div>
       <div className="rounded-md border">
         {groups.map((group) => {
@@ -169,8 +179,8 @@ export function EvalRunView({ runId }: { runId: string }) {
                       <Badge variant={item.passed ? "secondary" : "destructive"} className="justify-self-start">
                         {item.passed ? "pass" : "fail"}
                       </Badge>
-                      <span className="text-muted-foreground min-w-0 font-mono text-xs">
-                        {item.failed_checks.join(", ")}
+                      <span className="text-muted-foreground min-w-0 truncate font-mono text-xs">
+                        {item.error !== "" ? item.error : item.failed_checks.join(", ")}
                       </span>
                     </button>
                   ))}

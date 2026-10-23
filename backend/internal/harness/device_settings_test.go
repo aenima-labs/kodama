@@ -2,8 +2,10 @@ package harness
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aenimalabs/kodama/internal/model"
 )
@@ -195,6 +197,39 @@ func TestApplySettingsCommandSpeaksAndRemembers(t *testing.T) {
 	}
 	if vs.listenDevice != "tap" {
 		t.Fatalf("device = %q, want tap", vs.listenDevice)
+	}
+}
+
+func TestSettingsClassifierErrorDoesNotReply(t *testing.T) {
+	fake := &recordingClassifier{err: errors.New("temperature rejected")}
+	tts := &fakeTTS{}
+	vs := NewVoiceSession("s1", "p1", "", "donor", VoiceSessionDeps{Classifier: fake, TTS: tts})
+	vs.pendingText = "I used to hold the microphone"
+	vs.pendingSince = time.Now().Add(-time.Minute)
+	if vs.pendingSettingsAllowsReply(context.Background(), vs.pendingText) {
+		t.Fatal("settings error continued into a reply")
+	}
+	if len(tts.texts) != 0 {
+		t.Fatalf("spoke %v", tts.texts)
+	}
+	if vs.pendingText != "" || !vs.pendingSince.IsZero() {
+		t.Fatalf("pending stayed open: %q %v", vs.pendingText, vs.pendingSince)
+	}
+	if vs.listenDevice != "auto" {
+		t.Fatalf("device = %q", vs.listenDevice)
+	}
+}
+
+func TestSettingsClassifierDeclineStillAllowsReply(t *testing.T) {
+	fake := &recordingClassifier{reply: "none"}
+	vs := NewVoiceSession("s1", "p1", "", "donor", VoiceSessionDeps{Classifier: fake})
+	vs.pendingText = "I used to hold the microphone"
+	vs.pendingSince = time.Now()
+	if !vs.pendingSettingsAllowsReply(context.Background(), vs.pendingText) {
+		t.Fatal("a declined command must stay conversation")
+	}
+	if vs.pendingText == "" {
+		t.Fatal("pending turn was cleared")
 	}
 }
 

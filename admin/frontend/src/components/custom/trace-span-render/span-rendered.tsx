@@ -4,7 +4,7 @@ import { Suspense, useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
-import type { ChatLine, RenderedView, SourceRow, ToolDefView } from "@/lib/trace/rendered";
+import type { ChatLine, ErrorView, RenderedView, SourceRow, ToolDefView } from "@/lib/trace/rendered";
 
 import { RawJson } from "../raw-json";
 import { CatalogPromptBody } from "./catalog-prompt-body";
@@ -32,6 +32,7 @@ function renderRest(view: Exclude<RenderedView, { kind: "generation" }>): ReactN
     case "guardrail":
       return (
         <div className="flex flex-col gap-3">
+          <ErrorBlock error={view.error} />
           <FieldList
             fields={[
               { label: "Gate", value: view.gate },
@@ -84,7 +85,7 @@ function renderRest(view: Exclude<RenderedView, { kind: "generation" }>): ReactN
     case "session":
       return <FieldList fields={view.fields} />;
     case "fallback":
-      return <FallbackRendered input={view.input} output={view.output} />;
+      return <FallbackRendered input={view.input} output={view.output} error={view.error} />;
   }
 }
 
@@ -103,6 +104,7 @@ function GenerationRendered({
   const { system, rest } = splitLeadingSystem(view.visible);
   const main = (
     <div className="flex flex-col gap-2 p-3">
+      <ErrorBlock error={view.error} />
       {view.prompt ? (
         <IoMessage role="system" badge={promptBadge} copyText={promptBadge}>
           {view.prompt.catalogVersion !== null && view.prompt.name !== "" ? (
@@ -409,14 +411,24 @@ function splitLeadingSystem(lines: ChatLine[]): { system: ChatLine[]; rest: Chat
   return { system: lines.slice(0, i), rest: lines.slice(i) };
 }
 
-function FallbackRendered({ input, output }: { input: unknown; output: unknown }) {
-  if (input === null && output === null) {
+function FallbackRendered({
+  input,
+  output,
+  error,
+}: {
+  input: unknown;
+  output: unknown;
+  error: ErrorView | undefined;
+}) {
+  const shown = errorShown(error);
+  if (input === null && output === null && !shown) {
     return (
       <p className="text-muted-foreground text-xs">No input or output recorded on this span.</p>
     );
   }
   return (
     <div className="space-y-4">
+      <ErrorBlock error={error} />
       {input !== null ? (
         <section>
           <h4 className="mb-1.5 text-xs font-medium">Input</h4>
@@ -448,6 +460,58 @@ function FormattedBlock({ value }: { value: unknown }) {
     <pre className="bg-muted/40 overflow-x-auto rounded-md p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap">
       {String(value)}
     </pre>
+  );
+}
+
+function ErrorBlock({ error }: { error: ErrorView | undefined }) {
+  if (!errorShown(error) || error === undefined) {
+    return null;
+  }
+  const fields = [
+    { label: "Message", value: error.message },
+    { label: "Type", value: error.type },
+    { label: "Parameter", value: error.param },
+    { label: "Code", value: error.code },
+  ].filter((field) => field.value !== "");
+  return (
+    <section className="border-destructive/40 bg-destructive/5 space-y-1.5 rounded-md border p-2">
+      <h4 className="text-destructive text-xs font-medium">Error</h4>
+      {fields.length > 0 ? (
+        <dl className="grid grid-cols-[minmax(0,8rem)_1fr] gap-x-4 gap-y-1 text-xs">
+          {fields.map((field) => (
+            <div key={field.label} className="contents">
+              <dt className="text-muted-foreground">{field.label}</dt>
+              <dd className="font-mono break-all">{field.value}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
+      {error.statusMessage !== "" ? (
+        <p className="text-destructive text-xs">{error.statusMessage}</p>
+      ) : null}
+      {error.stack !== "" ? (
+        <details>
+          <summary className="text-muted-foreground cursor-pointer text-xs">more info</summary>
+          <pre className="mt-1 overflow-x-auto font-mono text-[11px] leading-relaxed whitespace-pre-wrap">
+            {error.stack}
+          </pre>
+        </details>
+      ) : null}
+    </section>
+  );
+}
+
+function errorShown(error: ErrorView | undefined): boolean {
+  if (error === undefined) {
+    return false;
+  }
+  return (
+    error.message !== "" ||
+    error.type !== "" ||
+    error.param !== "" ||
+    error.code !== "" ||
+    error.statusMessage !== "" ||
+    error.stack !== ""
   );
 }
 

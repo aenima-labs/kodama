@@ -34,3 +34,23 @@ func (t *temperatureLLM) GenerateContent(ctx context.Context, req *adkmodel.LLMR
 	}
 	return t.inner.GenerateContent(ctx, req, stream)
 }
+
+// omitTemperatureLLM clears a request temperature before the inner model
+// builds the provider body. GPT-5.6 Luna rejects the parameter. Other
+// model ids keep the temperature on the request.
+type omitTemperatureLLM struct {
+	inner adkmodel.LLM
+}
+
+func omitRequestTemperature(inner adkmodel.LLM) adkmodel.LLM {
+	return &omitTemperatureLLM{inner: inner}
+}
+
+func (o *omitTemperatureLLM) Name() string { return o.inner.Name() }
+
+func (o *omitTemperatureLLM) GenerateContent(ctx context.Context, req *adkmodel.LLMRequest, stream bool) iter.Seq2[*adkmodel.LLMResponse, error] {
+	if req != nil && req.Config != nil {
+		req.Config.Temperature = nil
+	}
+	return o.inner.GenerateContent(ctx, req, stream)
+}

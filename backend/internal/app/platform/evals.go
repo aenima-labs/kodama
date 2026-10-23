@@ -26,7 +26,8 @@ import (
 // runRequest is what the platform hands a gears job. Connectivity
 // (KODAMA_API_URL, GEARS_PLATFORM_URL, tokens) lives on the job template
 // (Cloud Run or gears docker-compose.job.yml). Per-execution overrides are
-// GEARS_RUN_ID, GEARS_PACK, GEARS_CASE_IDS, GEARS_MEMOROME, and GEARS_SETTINGS_ID.
+// GEARS_RUN_ID, GEARS_PACK, GEARS_CASE_IDS, GEARS_MEMOROME, GEARS_SETTINGS_ID,
+// and GEARS_MAX_SEQUENTIAL_CASE_ERRORS.
 // exec is the exception: it has no template, so jobEnv includes connectivity too.
 type runRequest struct {
 	RunID        string
@@ -46,6 +47,10 @@ func (s *Server) runOverrides(req runRequest) []string {
 	if req.SettingsID != "" {
 		env = append(env, "GEARS_SETTINGS_ID="+req.SettingsID)
 	}
+	env = append(env, fmt.Sprintf(
+		"GEARS_MAX_SEQUENTIAL_CASE_ERRORS=%d",
+		s.cfg.Platform.SequentialCaseErrorLimit(),
+	))
 	for _, key := range []string{"GEARS_JUDGE_MODEL", "GEARS_SIMULATOR_MODEL"} {
 		if v := os.Getenv(key); v != "" {
 			env = append(env, key+"="+v)
@@ -513,7 +518,7 @@ func (s *Server) registerEvalRoutes(mux *http.ServeMux) {
 			RunID: run.ID, PackID: req.PackID, CaseIDs: req.CaseIDs, PresenceSlug: p.Slug, SettingsID: settings.ID,
 		}))
 		if err != nil {
-			_ = s.cat.MarkEvalRunError(r.Context(), run.ID, err.Error())
+			_ = s.cat.MarkEvalRunError(r.Context(), run.ID, err.Error(), "")
 			run, _ = s.cat.GetEvalRun(r.Context(), run.ID)
 			writeJSON(w, http.StatusAccepted, run)
 			return
@@ -737,12 +742,13 @@ func (s *Server) registerEvalRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/eval-runs/{id}/error", s.requireJobToken(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Error string `json:"error"`
+			Stack string `json:"stack"`
 		}
 		_ = decodeJSON(r, &req)
 		if req.Error == "" {
 			req.Error = "job failed"
 		}
-		err := s.cat.MarkEvalRunError(r.Context(), r.PathValue("id"), req.Error)
+		err := s.cat.MarkEvalRunError(r.Context(), r.PathValue("id"), req.Error, req.Stack)
 		if errors.Is(err, catalog.ErrNotFound) {
 			writeError(w, http.StatusNotFound, "run not found")
 			return

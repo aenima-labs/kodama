@@ -167,6 +167,8 @@ function spanObservation(
     turn_user: "",
     turn_reply: "",
     pair_note: "",
+    status: span.status?.code ? { code: span.status.code, message: span.status.message ?? "" } : null,
+    error: span.error ?? null,
   };
 }
 
@@ -386,6 +388,8 @@ export function toObservations(session: SessionDocument, traces: SessionTracesDo
     turn_user: "",
     turn_reply: "",
     pair_note: "",
+    status: null,
+    error: null,
   };
 
   for (const obs of observations) {

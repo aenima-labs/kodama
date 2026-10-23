@@ -47,6 +47,9 @@ platform:
   eval_job_region: europe-west1
   eval_job_name: gears-run
   packs: "grounding,safety"
+  # Abort an eval run after this many cases crash in a row. A grader failure
+  # does not count and resets the streak. 0 never aborts for this reason.
+  max_sequential_case_errors: 3
   prometheus_url: ""                # local compose sets http://prometheus:9090
 
 nats:
@@ -135,6 +138,29 @@ models:
   anthropic_api_key: ""
   anthropic_model: "claude-sonnet-5"
   anthropic_max_tokens: 4096  # Anthropic requires max_tokens on every request
+  # Gates. Not llm_provider and not the presence realtime slot.
+  # An id with no block uses default as a whole. A partial block fails load.
+  # Luna defaults reasoning.effort to medium, and that reasoning counts against
+  # max_tokens. A reasoning-only response has no message text.
+  # max_retries is how many times the OpenAI client retries that classifier
+  # after a 429 or 5xx. Omit for 3. 0 tries once. Other providers ignore it.
+  classifiers:
+    default:
+      provider: openai
+      model: gpt-5.6-luna
+      temperature: 0
+      max_tokens: 32
+      max_retries: 3
+      thinking_mode: ""
+      thinking_effort: none
+    greeting:
+      provider: openai
+      model: gpt-5.6-luna
+      temperature: 0
+      max_tokens: 128
+      max_retries: 3
+      thinking_mode: ""
+      thinking_effort: none
 
 # Git-shipped memorome fixtures (Elias). Empty walks up from cwd; the
 # image and compose set /memorome-starter.
@@ -172,6 +198,8 @@ dev_listener_id: "00000000-0000-0000-0000-00000000d00d"
 # OTEL_EXPORTER_OTLP_ENDPOINT is set. SQLite still strips ADK gen_ai message
 # bodies. openai.http (on in local.yaml) records scalar Responses probes on
 # the span and the conversation on SpanDump input/output.
+# exception.stack (on in local.yaml) stores the stack on the span exception
+# event and on eval_runs.error_stack. The error message is stored either way.
 # capture_message_content=eval|all sets OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT
 # so ADK may emit message logs on the OTLP path; the SQL sink still strips them.
 # instruments: a bool turns that node and unmatched children on or off. Nested
@@ -186,6 +214,8 @@ otel:
     default: true
     openai:
       http: false
+    exception:
+      stack: false
 
 vad:
   speech_threshold: 500

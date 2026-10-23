@@ -13,6 +13,14 @@ import { ROW_HEIGHT } from "./trace-rows";
 
 const RAIL = "bg-muted-foreground/40";
 
+function spanFailed(node: SpanNode): boolean {
+  return node.status?.code === "error" || node.error != null;
+}
+
+function descendantFailed(node: SpanNode): boolean {
+  return node.children.some((child) => spanFailed(child) || descendantFailed(child));
+}
+
 export function TraceTree({
   rows,
   selectedId,
@@ -32,6 +40,8 @@ export function TraceTree({
         const hasChildren = node.children.length > 0;
         const isCollapsed = collapsed.has(node.id);
         const isSelected = node.id === selectedId;
+        const failed = spanFailed(node);
+        const hiddenFailure = isCollapsed && descendantFailed(node);
         return (
           <div
             key={node.id}
@@ -88,9 +98,15 @@ export function TraceTree({
               </div>
 
               <div className="flex min-w-0 flex-1 items-center gap-2 pr-1">
-                <span className="truncate font-mono" title={node.name}>
+                <span
+                  className={cn("truncate font-mono", failed && "text-destructive")}
+                  title={node.name}
+                >
                   {node.name}
                 </span>
+                {hiddenFailure && !failed ? (
+                  <span className="text-destructive shrink-0 text-[10px]">error</span>
+                ) : null}
                 <span className="text-muted-foreground ml-auto shrink-0 font-mono text-[10px]">
                   {node.type === "GENERATION" &&
                   (node.input_tokens !== null || node.output_tokens !== null)

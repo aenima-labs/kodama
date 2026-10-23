@@ -74,6 +74,11 @@ type LLMSettings struct {
 	// ThinkingBudget is used when ThinkingMode == "extended": the token
 	// budget for internal reasoning (must stay below MaxTokens).
 	ThinkingBudget int `json:"thinking_budget,omitempty"`
+
+	// MaxRetries, when set, is the OpenAI client retry count for this slot.
+	// Nil leaves the SDK default. Classifiers set it from models.classifiers.
+	// It is not part of a presence settings document.
+	MaxRetries *int `json:"-"`
 }
 
 // IsZero reports whether every field is at its zero value.
@@ -83,9 +88,14 @@ func (s LLMSettings) IsZero() bool { return s == LLMSettings{} }
 // client GenerateContent actually builds. Two slots with the same key can
 // safely share a built runner/client.
 func (s LLMSettings) Key() string {
+	retries := ""
+	if s.MaxRetries != nil {
+		retries = strconv.Itoa(*s.MaxRetries)
+	}
 	return s.Provider + "|" + s.Model + "|" + fmtFloat(s.Temperature) + "|" +
 		strconv.Itoa(s.MaxTokens) + "|" + fmtFloat(s.TopP) + "|" +
-		s.ThinkingMode + "|" + s.ThinkingEffort + "|" + strconv.Itoa(s.ThinkingBudget)
+		s.ThinkingMode + "|" + s.ThinkingEffort + "|" + strconv.Itoa(s.ThinkingBudget) + "|" +
+		retries
 }
 
 // ProfileSettings is the full per-profile model configuration: four

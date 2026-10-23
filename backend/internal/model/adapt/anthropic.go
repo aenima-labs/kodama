@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"strings"
 
 	"github.com/anthropics/anthropic-sdk-go"
 	"github.com/anthropics/anthropic-sdk-go/option"
@@ -151,6 +152,13 @@ func (m *Anthropic) messageParams(req *adkmodel.LLMRequest) (anthropic.MessageNe
 			params.Temperature = anthropic.Float(t)
 		}
 	}
+	schema, err := outputSchema(req)
+	if err != nil {
+		return anthropic.MessageNewParams{}, err
+	}
+	if schema != nil {
+		params.OutputConfig.Format = anthropic.JSONOutputFormatParam{Schema: schema}
+	}
 	return params, nil
 }
 
@@ -250,6 +258,59 @@ func anthropicTools(req *adkmodel.LLMRequest) ([]anthropic.ToolUnionParam, error
 		}
 	}
 	return out, nil
+}
+
+func outputSchema(req *adkmodel.LLMRequest) (map[string]any, error) {
+	if req == nil || req.Config == nil || req.Config.ResponseSchema == nil {
+		return nil, nil
+	}
+	raw, err := json.Marshal(req.Config.ResponseSchema)
+	if err != nil {
+		return nil, fmt.Errorf("anthropic: marshal response schema: %w", err)
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		return nil, fmt.Errorf("anthropic: unmarshal response schema: %w", err)
+	}
+	lowercaseSchemaTypes(decoded)
+	markClosedObjects(decoded)
+	return decoded, nil
+}
+
+func lowercaseSchemaTypes(val any) {
+	switch v := val.(type) {
+	case map[string]any:
+		if t, ok := v["type"].(string); ok {
+			v["type"] = strings.ToLower(t)
+		}
+		for _, child := range v {
+			lowercaseSchemaTypes(child)
+		}
+	case []any:
+		for _, child := range v {
+			lowercaseSchemaTypes(child)
+		}
+	}
+}
+
+func markClosedObjects(val any) {
+	schema, ok := val.(map[string]any)
+	if !ok {
+		return
+	}
+	if schema["type"] == "object" {
+		if _, exists := schema["additionalProperties"]; !exists {
+			schema["additionalProperties"] = false
+		}
+	}
+	if props, ok := schema["properties"].(map[string]any); ok {
+		for _, child := range props {
+			markClosedObjects(child)
+		}
+	}
+	if items, ok := schema["items"].(map[string]any); ok {
+		markClosedObjects(items)
+	}
 }
 
 func anthropicInputSchema(schema *genai.Schema) (anthropic.ToolInputSchemaParam, error) {

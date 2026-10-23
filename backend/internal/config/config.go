@@ -121,6 +121,10 @@ type PlatformConfig struct {
 	EvalJobName    string `mapstructure:"eval_job_name"`
 	// Packs lists the gears packs the desk offers, comma-separated ids.
 	Packs string `mapstructure:"packs"`
+	// MaxSequentialCaseErrors is how many cases may crash in a row before the
+	// eval run aborts and is marked error. Nil means 3. 0 disables the abort.
+	// A grader failure does not count.
+	MaxSequentialCaseErrors *int `mapstructure:"max_sequential_case_errors"`
 	// PrometheusURL is the Prometheus HTTP API (local container or the
 	// Managed Prometheus query endpoint). Empty disables usage charts.
 	PrometheusURL string `mapstructure:"prometheus_url"`
@@ -134,6 +138,15 @@ func (p PlatformConfig) AllowedDomainList() []string {
 // AllowedEmailList splits AllowedEmails into lowercase addresses.
 func (p PlatformConfig) AllowedEmailList() []string {
 	return splitCommaLower(p.AllowedEmails)
+}
+
+// SequentialCaseErrorLimit is the crash streak that aborts an eval run.
+// Nil config means 3. 0 means the run keeps going after case crashes.
+func (p PlatformConfig) SequentialCaseErrorLimit() int {
+	if p.MaxSequentialCaseErrors == nil {
+		return 3
+	}
+	return *p.MaxSequentialCaseErrors
 }
 
 func splitCommaLower(s string) []string {
@@ -236,6 +249,68 @@ type ModelsConfig struct {
 	// Anthropic (unlike OpenAI/Ollama) requires this field on every call.
 	// Default: 4096.
 	AnthropicMaxTokens int `mapstructure:"anthropic_max_tokens"`
+
+	// Classifiers is the provider, model, and generation settings for each
+	// gate. "default" is required. An absent id uses that block as a whole.
+	// A block that omits provider, model, or max_tokens is a config error.
+	// These fields are never filled from llm_provider or a presence realtime slot.
+	Classifiers map[string]ClassifierSettings `mapstructure:"classifiers"`
+}
+
+// ClassifierSettings is one classifier's model selection. Temperature 0 and
+// an empty thinking mode are explicit values, not missing fields.
+type ClassifierSettings struct {
+	Provider       string  `mapstructure:"provider"`
+	Model          string  `mapstructure:"model"`
+	Temperature    float64 `mapstructure:"temperature"`
+	MaxTokens      int     `mapstructure:"max_tokens"`
+	TopP           float64 `mapstructure:"top_p"`
+	ThinkingMode   string  `mapstructure:"thinking_mode"`
+	ThinkingEffort string  `mapstructure:"thinking_effort"`
+	ThinkingBudget int     `mapstructure:"thinking_budget"`
+	// MaxRetries is how many times the OpenAI client retries this classifier
+	// after a 429 or 5xx. Nil means 3. 0 tries once. Other providers ignore it.
+	MaxRetries *int `mapstructure:"max_retries"`
+}
+
+// RetryLimit is the OpenAI retry count for this classifier. Nil means 3.
+func (c ClassifierSettings) RetryLimit() int {
+	if c.MaxRetries == nil {
+		return 3
+	}
+	return *c.MaxRetries
+}
+
+// Classifier returns the settings for id. An id with no block gets default
+// as a whole. A partial block, including default, is an error.
+func (m ModelsConfig) Classifier(id string) (ClassifierSettings, error) {
+	if err := m.ValidateClassifiers(); err != nil {
+		return ClassifierSettings{}, err
+	}
+	if block, ok := m.Classifiers[id]; ok {
+		return block, nil
+	}
+	return m.Classifiers["default"], nil
+}
+
+// ValidateClassifiers requires default, and requires every present block to
+// name its provider, model, and max tokens.
+func (m ModelsConfig) ValidateClassifiers() error {
+	if len(m.Classifiers) == 0 {
+		return fmt.Errorf("models.classifiers.default is required")
+	}
+	if _, ok := m.Classifiers["default"]; !ok {
+		return fmt.Errorf("models.classifiers.default is required")
+	}
+	for id, block := range m.Classifiers {
+		if block.Provider == "" || block.Model == "" || block.MaxTokens <= 0 {
+			return fmt.Errorf("models.classifiers.%s requires provider, model, and max_tokens", id)
+		}
+		if block.MaxRetries != nil && *block.MaxRetries < 0 {
+			return fmt.Errorf("models.classifiers.%s max_retries must be >= 0", id)
+		}
+	}
+	return nil
 }
 
 // AuthConfig holds per-role static bearer tokens for local dev.
@@ -483,6 +558,14 @@ func Load(configDir string) (*Config, error) {
 	}
 	if cfg.OTEL.Store != OTELStoreSQLite && cfg.OTEL.Store != OTELStoreNone {
 		return nil, fmt.Errorf("otel.store: %q, want sqlite or none", cfg.OTEL.Store)
+	}
+	if cfg.Models.Classifiers != nil {
+		if err := cfg.Models.ValidateClassifiers(); err != nil {
+			return nil, err
+		}
+	}
+	if cfg.Platform.MaxSequentialCaseErrors != nil && *cfg.Platform.MaxSequentialCaseErrors < 0 {
+		return nil, fmt.Errorf("platform.max_sequential_case_errors must be >= 0")
 	}
 	return &cfg, nil
 }

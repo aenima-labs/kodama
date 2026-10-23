@@ -12,6 +12,7 @@ const (
 	ClassifierAddressing    = "addressing"
 	ClassifierTurnComplete  = "turn-complete"
 	ClassifierSettings      = "settings"
+	ClassifierGreeting      = "greeting"
 )
 
 // classifierNames is the closed set of gate prompts. They are not in Names:
@@ -22,6 +23,7 @@ var classifierNames = []string{
 	ClassifierAddressing,
 	ClassifierTurnComplete,
 	ClassifierSettings,
+	ClassifierGreeting,
 }
 
 //go:embed classifier/*.md
