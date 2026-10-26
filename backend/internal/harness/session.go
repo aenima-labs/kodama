@@ -22,6 +22,7 @@ import (
 	adkrunner "google.golang.org/adk/v2/runner"
 	adksession "google.golang.org/adk/v2/session"
 	adktool "google.golang.org/adk/v2/tool"
+	"google.golang.org/genai"
 )
 
 // Deps holds the external dependencies for the SessionHandler.
@@ -57,8 +58,8 @@ type SessionHandler struct {
 
 	// interviewerTools/friendTools are shared across every runner set — only
 	// the underlying LLM differs per session settings. System instruction is
-	// empty on the runner; injectSystemInstructionCallback copies the
-	// presence file loaded at session start onto each request.
+	// empty on the runner. materializeBeforeModel writes the presence file
+	// and the briefing onto every model call.
 	interviewerTools []adktool.Tool
 	friendTools      []adktool.Tool
 
@@ -304,9 +305,7 @@ func (h *SessionHandler) buildRunnerSet(llm adkmodel.LLM, o provider.LLMSettings
 		Instruction: "",
 		Tools:       h.interviewerTools,
 		BeforeModelCallbacks: []llmagent.BeforeModelCallback{
-			injectSystemInstructionCallback(),
-			trimHistoryBeforeModelCallback("interviewer"),
-			injectWorkingMemoryCallback(),
+			materializeBeforeModel("interviewer"),
 		},
 	})
 	if err != nil {
@@ -334,9 +333,7 @@ func (h *SessionHandler) buildRunnerSet(llm adkmodel.LLM, o provider.LLMSettings
 		Instruction: "",
 		Tools:       h.friendTools,
 		BeforeModelCallbacks: []llmagent.BeforeModelCallback{
-			injectSystemInstructionCallback(),
-			trimHistoryBeforeModelCallback("friend"),
-			injectWorkingMemoryCallback(),
+			materializeBeforeModel("friend"),
 		},
 	})
 	if err != nil {
@@ -454,6 +451,78 @@ func (h *SessionHandler) Sessions() data.SessionStore {
 // Traces returns the turn trace store, or nil when otel.store is none.
 func (h *SessionHandler) Traces() TraceStore {
 	return h.traces
+}
+
+// StoreGuardedReply replaces the last model text in the ADK session with the
+// reply that passed the output gate. The next turn's history is that reply.
+func (h *SessionHandler) StoreGuardedReply(ctx context.Context, role, sessionID, reply string) error {
+	if h == nil || h.sessionSvc == nil || sessionID == "" {
+		return nil
+	}
+	app := "kodama-listener"
+	if role == "donor" {
+		app = "kodama-donor"
+	}
+	resp, err := h.sessionSvc.Get(ctx, &adksession.GetRequest{
+		AppName:   app,
+		UserID:    "recipient",
+		SessionID: sessionID,
+	})
+	if err != nil {
+		return fmt.Errorf("guarded reply: %w", err)
+	}
+	if resp == nil || resp.Session == nil || resp.Session.Events() == nil {
+		return fmt.Errorf("guarded reply: session %s has no events", sessionID)
+	}
+	events := resp.Session.Events()
+	for i := events.Len() - 1; i >= 0; i-- {
+		ev := events.At(i)
+		if ev == nil || ev.Content == nil {
+			continue
+		}
+		if ev.Content.Role != genai.RoleModel && ev.Content.Role != "model" {
+			continue
+		}
+		if !contentHasText(ev.Content) {
+			continue
+		}
+		ev.Content.Parts = replaceModelText(ev.Content.Parts, reply)
+		return nil
+	}
+	return nil
+}
+
+func contentHasText(c *genai.Content) bool {
+	for _, p := range c.Parts {
+		if p != nil && p.Text != "" && p.FunctionCall == nil && p.FunctionResponse == nil {
+			return true
+		}
+	}
+	return false
+}
+
+func replaceModelText(parts []*genai.Part, reply string) []*genai.Part {
+	out := make([]*genai.Part, 0, len(parts))
+	replaced := false
+	for _, p := range parts {
+		if p == nil {
+			continue
+		}
+		if p.Text != "" && p.FunctionCall == nil && p.FunctionResponse == nil {
+			if replaced {
+				continue
+			}
+			replaced = true
+			if reply == "" {
+				continue
+			}
+			p.Text = reply
+			out = append(out, p)
+			continue
+		}
+		out = append(out, p)
+	}
+	return out
 }
 
 // RunnerForRole returns the appropriate default (deployment-config) adk

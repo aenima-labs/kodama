@@ -2,6 +2,7 @@ package telemetry
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"sync"
 	"time"
@@ -151,8 +152,20 @@ func spanToDump(span sdktrace.ReadOnlySpan) SpanDump {
 		dump.ParentSpanID = parent.SpanID().String()
 	}
 	attrs := map[string]any{}
+	var liftedIn map[string]any
+	var liftedOut any
+	var hasLiftedOut bool
 	for _, kv := range span.Attributes() {
 		key := string(kv.Key)
+		switch key {
+		case "gcp.vertex.agent.tool_call_args":
+			liftedIn = toolArgsInput(kv.Value.AsString())
+			continue
+		case "gcp.vertex.agent.tool_response":
+			liftedOut = toolResultOutput(kv.Value.AsString())
+			hasLiftedOut = true
+			continue
+		}
 		if !keepAttribute(key) {
 			continue
 		}
@@ -172,8 +185,45 @@ func spanToDump(span sdktrace.ReadOnlySpan) SpanDump {
 		}
 	}
 	dump.Input, dump.Output, dump.Error = takeSpanIO(dump.SpanID)
+	if dump.Input == nil {
+		dump.Input = liftedIn
+	}
+	if dump.Output == nil && hasLiftedOut {
+		dump.Output = liftedOut
+	}
 	dump.Error = mergeSpanError(dump.Error, message, typ, stack)
 	return dump
+}
+
+func toolArgsInput(raw string) map[string]any {
+	parsed, ok := parseJSONValue(raw)
+	if !ok {
+		return map[string]any{"value": raw}
+	}
+	obj, ok := parsed.(map[string]any)
+	if !ok {
+		return map[string]any{"value": parsed}
+	}
+	return obj
+}
+
+func toolResultOutput(raw string) any {
+	parsed, ok := parseJSONValue(raw)
+	if !ok {
+		return raw
+	}
+	return parsed
+}
+
+func parseJSONValue(raw string) (any, bool) {
+	if raw == "" {
+		return nil, false
+	}
+	var parsed any
+	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
+		return nil, false
+	}
+	return parsed, true
 }
 
 func exceptionFields(span sdktrace.ReadOnlySpan) (message, typ, stack string) {

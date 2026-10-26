@@ -3,7 +3,6 @@ package harness
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 
 	"github.com/aenimalabs/kodama/internal/data"
@@ -25,17 +24,9 @@ const (
 )
 
 // collectBrief reads the compiled pages and recent turns for the brief slot.
-// A missing page is an empty field and a source row. Any other store error is returned.
-func collectBrief(ctx context.Context, sc tools.SessionContext, role, donorName string) (promptctx.BriefView, []promptctx.SourceRow, error) {
+// A missing page is an empty field. Any other store error is returned.
+func collectBrief(ctx context.Context, sc tools.SessionContext, role, donorName, openTurnID string) (promptctx.BriefView, error) {
 	donor := role == "donor"
-	branch := "listener"
-	if donor {
-		branch = "donor"
-	}
-	rows := []promptctx.SourceRow{
-		{Slot: "brief", Field: "branch", Source: branch},
-		{Slot: "brief", Field: "donor_name", Source: "presence display name", Note: donorName},
-	}
 	view := promptctx.BriefView{
 		Present:   true,
 		Donor:     donor,
@@ -43,93 +34,55 @@ func collectBrief(ctx context.Context, sc tools.SessionContext, role, donorName 
 	}
 	if donor {
 		var err error
-		view.Identity, rows, err = appendPage(ctx, sc, rows, "identity", "compiled/voice/identity.md", briefIdentityCap)
+		view.Identity, err = cappedPage(ctx, sc, "compiled/voice/identity.md", briefIdentityCap)
 		if err != nil {
-			return promptctx.BriefView{}, nil, err
+			return promptctx.BriefView{}, err
 		}
-		view.Current, rows, err = appendPage(ctx, sc, rows, "current", "compiled/synthesis/current.md", briefPageCap)
+		view.Current, err = cappedPage(ctx, sc, "compiled/synthesis/current.md", briefPageCap)
 		if err != nil {
-			return promptctx.BriefView{}, nil, err
+			return promptctx.BriefView{}, err
 		}
-		view.LifeOverview, rows, err = appendPage(ctx, sc, rows, "life_overview", "compiled/synthesis/life-overview.md", briefPageCap)
+		view.LifeOverview, err = cappedPage(ctx, sc, "compiled/synthesis/life-overview.md", briefPageCap)
 		if err != nil {
-			return promptctx.BriefView{}, nil, err
+			return promptctx.BriefView{}, err
 		}
-		recap, before, err := recentDonationRecap(ctx, sc)
+		recap, err := recentDonationRecap(ctx, sc, openTurnID)
 		if err != nil {
-			return promptctx.BriefView{}, nil, err
+			return promptctx.BriefView{}, err
 		}
 		view.Recap = recap
-		rows = append(rows, recapRow(recapSource("donation"), before, recap))
-		return view, rows, nil
+		return view, nil
 	}
 	var err error
-	view.Current, rows, err = appendPage(ctx, sc, rows, "current", "compiled/synthesis/current.md", briefPageCap)
+	view.Current, err = cappedPage(ctx, sc, "compiled/synthesis/current.md", briefPageCap)
 	if err != nil {
-		return promptctx.BriefView{}, nil, err
+		return promptctx.BriefView{}, err
 	}
-	view.KodamaCurrent, rows, err = appendPage(ctx, sc, rows, "kodama_current", memorome.KodamaCurrentMD, briefPageCap)
+	view.KodamaCurrent, err = cappedPage(ctx, sc, memorome.KodamaCurrentMD, briefPageCap)
 	if err != nil {
-		return promptctx.BriefView{}, nil, err
+		return promptctx.BriefView{}, err
 	}
 	view.HasListener = sc.ListenerID != ""
 	if !view.HasListener {
-		rows = append(rows, promptctx.SourceRow{
-			Slot:   "brief",
-			Field:  "recap",
-			Source: recapSource("listener"),
-			Note:   "no listener",
-		})
-		return view, rows, nil
+		return view, nil
 	}
-	recap, before, err := recentListenerRecap(ctx, sc)
+	recap, err := recentListenerRecap(ctx, sc, openTurnID)
 	if err != nil {
-		return promptctx.BriefView{}, nil, err
+		return promptctx.BriefView{}, err
 	}
 	view.Recap = recap
-	rows = append(rows, recapRow(recapSource("listener"), before, recap))
-	return view, rows, nil
+	return view, nil
 }
 
-func appendPage(ctx context.Context, sc tools.SessionContext, rows []promptctx.SourceRow, field, path string, cap int) (string, []promptctx.SourceRow, error) {
-	text, row, err := cappedPage(ctx, sc, field, path, cap)
-	if err != nil {
-		return "", nil, err
-	}
-	return text, append(rows, row), nil
-}
-
-func cappedPage(ctx context.Context, sc tools.SessionContext, field, path string, cap int) (string, promptctx.SourceRow, error) {
+func cappedPage(ctx context.Context, sc tools.SessionContext, path string, cap int) (string, error) {
 	raw, missing, err := readPage(ctx, sc, path)
 	if err != nil {
-		return "", promptctx.SourceRow{}, err
+		return "", err
 	}
-	row := promptctx.SourceRow{Slot: "brief", Field: field, Source: path, Cap: cap}
 	if missing {
-		row.Note = "page missing"
-		return "", row, nil
+		return "", nil
 	}
-	kept := tools.TruncateExcerpt(raw, cap)
-	row.Chars = len(raw)
-	row.Kept = len(kept)
-	row.Text = kept
-	return kept, row, nil
-}
-
-func recapSource(kind string) string {
-	return fmt.Sprintf("%s turns k=%d, agent turns dropped", kind, briefRecentK)
-}
-
-func recapRow(source string, before int, kept string) promptctx.SourceRow {
-	return promptctx.SourceRow{
-		Slot:   "brief",
-		Field:  "recap",
-		Source: source,
-		Chars:  before,
-		Kept:   len(kept),
-		Cap:    briefRecapCap,
-		Text:   kept,
-	}
+	return tools.TruncateExcerpt(raw, cap), nil
 }
 
 func readPage(ctx context.Context, sc tools.SessionContext, path string) (string, bool, error) {
@@ -149,34 +102,32 @@ func readPage(ctx context.Context, sc tools.SessionContext, path string) (string
 	return strings.TrimSpace(page.Content), false, nil
 }
 
-func recentDonationRecap(ctx context.Context, sc tools.SessionContext) (string, int, error) {
+func recentDonationRecap(ctx context.Context, sc tools.SessionContext, openTurnID string) (string, error) {
 	if sc.Conversations == nil {
-		return "", 0, nil
+		return "", nil
 	}
 	turns, err := sc.Conversations.RecentByPresence(ctx, sc.PresenceID, "donation", briefRecentK)
 	if err != nil {
-		return "", 0, err
+		return "", err
 	}
 	if len(turns) == 0 {
-		return "", 0, nil
+		return "", nil
 	}
-	text, before := cutRecap(turns)
-	return text, before, nil
+	return cutRecap(turns, openTurnID), nil
 }
 
-func recentListenerRecap(ctx context.Context, sc tools.SessionContext) (string, int, error) {
+func recentListenerRecap(ctx context.Context, sc tools.SessionContext, openTurnID string) (string, error) {
 	if sc.Conversations == nil || sc.ListenerID == "" {
-		return "", 0, nil
+		return "", nil
 	}
 	turns, err := sc.Conversations.Recent(ctx, sc.ListenerID, sc.PresenceID, briefRecentK)
 	if err != nil {
-		return "", 0, err
+		return "", err
 	}
 	if len(turns) == 0 {
-		return "", 0, nil
+		return "", nil
 	}
-	text, before := cutRecap(turns)
-	return text, before, nil
+	return cutRecap(turns, openTurnID), nil
 }
 
 // summarizeTurns builds a short excerpt from the human side of the most
@@ -184,15 +135,17 @@ func recentListenerRecap(ctx context.Context, sc tools.SessionContext) (string, 
 // the person actually said, not what Kodama said back. turns arrive
 // most-recent-first; the result is reordered chronologically for readability.
 func summarizeTurns(turns []data.Turn) string {
-	text, _ := cutRecap(turns)
-	return text
+	return cutRecap(turns, "")
 }
 
-// cutRecap joins the human turns and applies the recap cap. The int is the
-// joined length before that cap.
-func cutRecap(turns []data.Turn) (string, int) {
+// cutRecap joins the human turns and applies the recap cap. openTurnID, when
+// set, is the utterance just saved for this call and is left out of the recap.
+func cutRecap(turns []data.Turn, openTurnID string) string {
 	var parts []string
 	for _, t := range turns {
+		if openTurnID != "" && t.TurnID == openTurnID {
+			continue
+		}
 		if t.Role == "agent" {
 			continue
 		}
@@ -201,11 +154,11 @@ func cutRecap(turns []data.Turn) (string, int) {
 		}
 	}
 	if len(parts) == 0 {
-		return "", 0
+		return ""
 	}
 	for i, j := 0, len(parts)-1; i < j; i, j = i+1, j-1 {
 		parts[i], parts[j] = parts[j], parts[i]
 	}
 	joined := strings.Join(parts, " / ")
-	return tools.TruncateExcerpt(joined, briefRecapCap), len(joined)
+	return tools.TruncateExcerpt(joined, briefRecapCap)
 }

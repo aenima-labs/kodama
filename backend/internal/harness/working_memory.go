@@ -1,32 +1,11 @@
 package harness
 
 import (
-	adkagent "google.golang.org/adk/v2/agent"
 	adkmodel "google.golang.org/adk/v2/model"
 	"google.golang.org/genai"
 
 	promptctx "github.com/aenimalabs/kodama/internal/harness/context"
 )
-
-// injectWorkingMemoryCallback writes the working-memory document into the
-// outgoing request on the first model call of the run. A later call in the
-// same run, including a tool loop, leaves the request as written.
-func injectWorkingMemoryCallback() func(ctx adkagent.Context, req *adkmodel.LLMRequest) (*adkmodel.LLMResponse, error) {
-	return func(ctx adkagent.Context, req *adkmodel.LLMRequest) (*adkmodel.LLMResponse, error) {
-		m := promptctx.MaterializeFrom(ctx)
-		if m == nil || m.Sealed() || req == nil {
-			return nil, nil
-		}
-		wm, cuts, err := promptctx.RenderWorkingMemory(m.Turn())
-		if err != nil {
-			return nil, err
-		}
-		injectWorkingMemory(req, wm)
-		emitComposed(ctx, composeDoc(ctx, req, m.Turn(), wm, cuts, m.HistoryDropped()))
-		m.Seal()
-		return nil, nil
-	}
-}
 
 // injectWorkingMemory inserts wm immediately before the last user-text
 // Content. If a working-memory content is already in the request, it stays.

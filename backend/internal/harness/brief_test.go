@@ -47,6 +47,17 @@ func TestSummarizeTurns_EmptyWhenOnlyAgentTurns(t *testing.T) {
 
 // TestSummarizeTurns_Truncates verifies the recap is capped so the brief
 // stays small regardless of how much was said.
+func TestCutRecap_OmitsOpenTurn(t *testing.T) {
+	turns := []data.Turn{
+		{TurnID: "open", Role: "listener", ContentText: "How did he meet Aino?"},
+		{TurnID: "prev", Role: "listener", ContentText: "Where did he work?"},
+	}
+	got := cutRecap(turns, "open")
+	if strings.Contains(got, "Aino") || !strings.Contains(got, "Where did he work?") {
+		t.Fatalf("recap = %q", got)
+	}
+}
+
 func TestSummarizeTurns_Truncates(t *testing.T) {
 	turns := []data.Turn{
 		{Role: "donor", ContentText: strings.Repeat("word ", 200)},

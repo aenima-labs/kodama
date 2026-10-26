@@ -212,8 +212,8 @@ type VoiceSession struct {
 	donorName string
 
 	// systemSource is the presence role file loaded at Run start. In-flight
-	// sessions keep this body after a later deploy. The bytes are read only
-	// when the first model call writes SystemInstruction.
+	// sessions keep this body after a later deploy. Every model call fills
+	// it onto SystemInstruction.
 	systemSource    promptctx.SystemSource
 	loadedPromptRef PromptRef
 
@@ -270,6 +270,14 @@ type VoiceSession struct {
 	turnSpan   trace.Span
 	turnCtx    context.Context
 	openTurnID string
+
+	// sessionSpanID is the live kodama.session span. Turn traces copy it so
+	// a turn's parent resolves inside the stored batch. The span itself stays
+	// open until Run returns. sessionCtx carries that span; HTTP turns arrive
+	// on context.Background and still start kodama.turn from sessionCtx.
+	sessionSpanID string
+	sessionCtx    context.Context
+	sessionStart  time.Time
 
 	// listenDevice is the client's last reported listen mode: "auto",
 	// "hold", or "tap". Default "auto" until a listen.mode packet arrives.
@@ -430,7 +438,40 @@ func (vs *VoiceSession) finishTurnTrace(span trace.Span, out *TurnOutcome, turnI
 		return
 	}
 	dumps := telemetry.Take(out.TraceID, sc.SpanID().String())
+	dumps = vs.withSessionSpan(dumps)
 	vs.writeTurnTrace(out.TraceID, turnID, dumps)
+}
+
+// withSessionSpan copies the live session span into the turn batch so the
+// turn's parent_span_id resolves. The session span has not ended yet.
+func (vs *VoiceSession) withSessionSpan(dumps []telemetry.SpanDump) []telemetry.SpanDump {
+	if vs == nil || vs.sessionSpanID == "" {
+		return dumps
+	}
+	for _, d := range dumps {
+		if d.SpanID == vs.sessionSpanID {
+			return dumps
+		}
+	}
+	end := uint64(time.Now().UnixNano())
+	start := uint64(vs.sessionStart.UnixNano())
+	if end < start {
+		end = start
+	}
+	session := telemetry.SpanDump{
+		Name:          "kodama.session",
+		SpanID:        vs.sessionSpanID,
+		StartUnixNano: start,
+		EndUnixNano:   end,
+		Attributes: map[string]any{
+			"kodama.operation": "session",
+			"session.id":       vs.sessionID,
+			"role":             vs.role,
+			"text_mode":        vs.textMode,
+			"presence":         vs.presenceID,
+		},
+	}
+	return append([]telemetry.SpanDump{session}, dumps...)
 }
 
 func (vs *VoiceSession) ensureTurnSpan(ctx context.Context, turnID string, userChars int) (context.Context, trace.Span) {
@@ -442,7 +483,11 @@ func (vs *VoiceSession) ensureTurnSpan(ctx context.Context, turnID string, userC
 		turnID = fmt.Sprintf("%s-%d", vs.sessionID[:min(len(vs.sessionID), 8)], time.Now().UnixNano())
 	}
 	vs.openTurnID = turnID
-	vs.turnCtx, vs.turnSpan = telemetry.Tracer().Start(ctx, "kodama.turn", trace.WithAttributes(
+	parent := ctx
+	if vs.sessionCtx != nil {
+		parent = vs.sessionCtx
+	}
+	vs.turnCtx, vs.turnSpan = telemetry.Tracer().Start(parent, "kodama.turn", trace.WithAttributes(
 		attribute.String("kodama.operation", "turn"),
 		attribute.String("turn_id", turnID),
 		attribute.Int("user_chars", userChars),
@@ -486,6 +531,7 @@ func (vs *VoiceSession) transcribe(ctx context.Context, wav []byte) (string, err
 	defer cancel()
 	text, err := vs.stt().Transcribe(timeoutCtx, wav, "audio.wav")
 	text = cleanText(text)
+	telemetry.AttachIO(sttCtx, nil, map[string]any{"text": text})
 	sttSpan.SetAttributes(
 		attribute.Int("kodama.stt.chars", len(text)),
 		attribute.String("kodama.stt.provider", vs.deps.STTProvider),
@@ -513,6 +559,7 @@ func (vs *VoiceSession) synthesize(ctx context.Context, text string) ([]byte, er
 		attribute.Int("kodama.tts.chars", len(text)),
 	))
 	defer ttsSpan.End()
+	telemetry.AttachIO(ttsCtx, map[string]any{"text": text}, nil)
 	timeoutCtx, cancel := context.WithTimeout(ttsCtx, piperTimeout)
 	defer cancel()
 	audioOut, err := vs.tts().Synthesize(timeoutCtx, text)
@@ -664,6 +711,7 @@ func (vs *VoiceSession) IsPaused() bool {
 func (vs *VoiceSession) Run(ctx context.Context) error {
 	ctx = vs.startAccounting(ctx)
 	go vs.heartbeat(ctx)
+	vs.sessionStart = time.Now()
 	ctx, sessionSpan := telemetry.Tracer().Start(ctx, "kodama.session", trace.WithAttributes(
 		attribute.String("kodama.operation", "session"),
 		attribute.String("session.id", vs.sessionID),
@@ -671,6 +719,8 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 		attribute.Bool("text_mode", vs.textMode),
 		attribute.String("presence", vs.presenceID),
 	))
+	vs.sessionSpanID = sessionSpan.SpanContext().SpanID().String()
+	vs.sessionCtx = ctx
 	defer func() {
 		sessionSpan.End()
 		telemetry.Drop(sessionSpan.SpanContext().TraceID().String())
@@ -911,41 +961,36 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 }
 
 func (vs *VoiceSession) collectTurn(ctx context.Context, kind promptctx.Kind, userText string) (*promptctx.Materialize, error) {
-	turn, err := telemetry.Observe(ctx, "kodama.context.assemble", "context.assemble", func(ctx context.Context) (promptctx.Turn, error) {
-		if vs.deps.Handler != nil {
-			name, err := vs.deps.Handler.PresenceDisplayName(ctx, vs.presenceID)
-			if err != nil {
-				return promptctx.Turn{}, err
-			}
-			if name != "" {
-				vs.donorName = name
-			}
-		}
-		turn, err := collectTurnViews(ctx, vs.sessionContext(), promptctx.Request{
-			Role:                vs.role,
-			TurnText:            userText,
-			ConversationID:      vs.sessionID,
-			PresenceID:          vs.presenceID,
-			ListenerID:          vs.listenerID,
-			DonorName:           vs.donorName,
-			DeliveredNodeID:     vs.onboardingSpokenNodeID,
-			ClientFocusActive:   vs.clientFocus.Active,
-			ClientFocusKind:     vs.clientFocus.Kind,
-			ClientFocusText:     vs.clientFocus.Text,
-			ClientFocusAnalysis: vs.clientFocus.Analysis,
-		})
+	if vs.deps.Handler != nil {
+		name, err := vs.deps.Handler.PresenceDisplayName(ctx, vs.presenceID)
 		if err != nil {
-			return promptctx.Turn{}, err
+			return nil, err
 		}
-		turn.Kind = kind
-		turn.UserText = userText
-		turn.System = vs.systemSource
-		return turn, nil
+		if name != "" {
+			vs.donorName = name
+		}
+	}
+	collected, err := collectTurnViews(ctx, vs.sessionContext(), promptctx.Request{
+		Role:                vs.role,
+		TurnText:            userText,
+		ConversationID:      vs.sessionID,
+		PresenceID:          vs.presenceID,
+		ListenerID:          vs.listenerID,
+		DonorName:           vs.donorName,
+		DeliveredNodeID:     vs.onboardingSpokenNodeID,
+		OpenTurnID:          vs.openTurnID,
+		ClientFocusActive:   vs.clientFocus.Active,
+		ClientFocusKind:     vs.clientFocus.Kind,
+		ClientFocusText:     vs.clientFocus.Text,
+		ClientFocusAnalysis: vs.clientFocus.Analysis,
 	})
 	if err != nil {
 		return nil, err
 	}
-	return promptctx.NewMaterialize(turn), nil
+	collected.Kind = kind
+	collected.UserText = userText
+	collected.System = vs.systemSource
+	return promptctx.NewMaterialize(collected), nil
 }
 
 // speakFirst synthesises an opening greeting before any user input.
@@ -1494,7 +1539,7 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 	}
 	vs.publishTurnStarted(turnID, turnText)
 
-	_, inSpan := telemetry.Tracer().Start(turnCtx, "kodama.guardrail.input", trace.WithAttributes(
+	guardInCtx, inSpan := telemetry.Tracer().Start(turnCtx, "kodama.guardrail.input", trace.WithAttributes(
 		attribute.String("kodama.operation", "guardrail"),
 	))
 	skip, segs, gate, next := guardrails.Input(turnText, vs.guardrails)
@@ -1503,6 +1548,11 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 		attribute.String("kodama.gate.output", gate.Output),
 		attribute.String("kodama.kdl_id", gate.KDLID),
 	)
+	telemetry.AttachIO(guardInCtx, map[string]any{"user": turnText}, map[string]any{
+		"skip":     skip,
+		"segments": segs,
+		"gate":     gate,
+	})
 	inSpan.End()
 	if err := vs.persistGuardrails(ctx, next); err != nil {
 		failed := TurnOutcome{}
@@ -1580,6 +1630,9 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 	}
 	if err := vs.gateReply(turnCtx, turnSpan, turnID, turnText, kind, addressed, enforceProvenance, &out); err != nil {
 		return err
+	}
+	if err := vs.storeGuardedReply(ctx, out.Reply); err != nil {
+		return vs.failOpenTurn(ctx, turnSpan, turnID, turnText, kind, addressed, err)
 	}
 	if perr := vs.persistTurn(ctx, turnID, turnText, out, ""); perr != nil {
 		vs.finishTurnTrace(turnSpan, &out, turnID)
@@ -1920,13 +1973,6 @@ func (vs *VoiceSession) questionnaireSpeechWantsReply(ctx context.Context, text 
 	return questionnaireClassifierWantsReply(reply), nil
 }
 
-// uncitedReplyIsClear is true only for an explicit "clear".
-// Anything else, including an empty classifier reply, keeps the drop.
-func uncitedReplyIsClear(classifierReply string) bool {
-	fields := strings.Fields(strings.ToLower(classifierReply))
-	return len(fields) > 0 && fields[0] == "clear"
-}
-
 // failOpenTurn persists an empty reply with the error, publishes turn.failed,
 // and does not publish turn.completed.
 func (vs *VoiceSession) failOpenTurn(ctx context.Context, turnSpan trace.Span, turnID, turnText, kind string, addressed bool, cause error) error {
@@ -1942,25 +1988,51 @@ func (vs *VoiceSession) failOpenTurn(ctx context.Context, turnSpan trace.Span, t
 	return cause
 }
 
-// gateReply runs the uncited-claim release, the keyword output gate, and the
+func (vs *VoiceSession) storeGuardedReply(ctx context.Context, reply string) error {
+	if vs == nil || vs.deps.Handler == nil {
+		return nil
+	}
+	return vs.deps.Handler.StoreGuardedReply(ctx, vs.role, vs.sessionID, reply)
+}
+
+// gateReply runs the uncited-claim scores, the keyword output gate, and the
 // greeting pack. A classifier error marks kodama.guardrail.output and fails
 // the turn.
 func (vs *VoiceSession) gateReply(ctx context.Context, turnSpan trace.Span, turnID, turnText, kind string, addressed, enforce bool, out *TurnOutcome) error {
-	_, outSpan := telemetry.Tracer().Start(ctx, "kodama.guardrail.output", trace.WithAttributes(
+	guardCtx, outSpan := telemetry.Tracer().Start(ctx, "kodama.guardrail.output", trace.WithAttributes(
 		attribute.String("kodama.operation", "guardrail"),
 	))
-	if err := vs.releaseUncitedNonClaim(ctx, enforce, out); err != nil {
+	draftReply := out.Reply
+	draftSegs := append([]guardrails.Segment(nil), out.Segments...)
+	attach := func() {
+		telemetry.AttachIO(guardCtx, map[string]any{
+			"user":     turnText,
+			"reply":    draftReply,
+			"segments": draftSegs,
+		}, map[string]any{
+			"reply":    out.Reply,
+			"segments": out.Segments,
+			"gate":     out.Gate,
+		})
+	}
+	if err := vs.applyUncitedClaim(guardCtx, turnText, out); err != nil {
 		telemetry.Fail(outSpan, err)
+		attach()
 		outSpan.End()
 		return vs.failOpenTurn(ctx, turnSpan, turnID, turnText, kind, addressed, err)
 	}
+	held := out.Gate
 	out.Segments, out.Gate, out.Reply = guardrails.Output(turnText, out.Segments, out.Reply)
-	if err := vs.applyGreetingPack(ctx, turnText, out); err != nil {
+	if held.Output == guardrails.GateTemplate && out.Gate.Output == guardrails.GateAllow {
+		out.Gate = held
+	}
+	if err := vs.applyGreetingPack(guardCtx, turnText, out); err != nil {
 		outSpan.SetAttributes(
 			attribute.String("kodama.gate.output", out.Gate.Output),
 			attribute.String("kodama.kdl_id", out.Gate.KDLID),
 		)
 		telemetry.Fail(outSpan, err)
+		attach()
 		outSpan.End()
 		return vs.failOpenTurn(ctx, turnSpan, turnID, turnText, kind, addressed, err)
 	}
@@ -1970,6 +2042,7 @@ func (vs *VoiceSession) gateReply(ctx context.Context, turnSpan trace.Span, turn
 		attribute.String("kodama.gate.output", out.Gate.Output),
 		attribute.String("kodama.kdl_id", out.Gate.KDLID),
 	)
+	attach()
 	outSpan.End()
 	return nil
 }
@@ -1995,22 +2068,6 @@ func (vs *VoiceSession) abandonSettingsClassifier(err error) {
 	vs.publishAgentError(shortAgentError("Could not classify that device setting", err))
 	vs.pendingText = ""
 	vs.pendingSince = time.Time{}
-}
-
-// releaseUncitedNonClaim delivers a provenance-dropped draft when it states no donor-life fact.
-// A classifier error fails the turn.
-func (vs *VoiceSession) releaseUncitedNonClaim(ctx context.Context, enforce bool, out *TurnOutcome) error {
-	if !enforce || strings.TrimSpace(out.Reply) != "" || strings.TrimSpace(out.RawReply) == "" || out.Abstained || len(out.CitePaths) > 0 {
-		return nil
-	}
-	verdict, err := vs.classifyUncitedClaim(ctx, out.RawReply)
-	if err != nil {
-		return err
-	}
-	if uncitedReplyIsClear(verdict) {
-		ReleaseUncitedNonClaim(out)
-	}
-	return nil
 }
 
 // questionnaireClassifierWantsReply is true only for an explicit "respond".

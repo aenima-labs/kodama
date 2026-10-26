@@ -151,7 +151,7 @@ func TestObserve_DisabledSkipsSpan(t *testing.T) {
 	type sample struct {
 		Name string
 	}
-	got, err := Observe(context.Background(), "kodama.context.assemble", "context.assemble", func(ctx context.Context) (sample, error) {
+	got, err := Observe(context.Background(), "kodama.example", "example", func(ctx context.Context) (sample, error) {
 		if trace.SpanFromContext(ctx).IsRecording() {
 			t.Error("fn saw a recording span")
 		}
@@ -176,7 +176,7 @@ func TestObserve_StoresStruct(t *testing.T) {
 		Name string
 	}
 	ctx, parent := Tracer().Start(context.Background(), "parent")
-	got, err := Observe(ctx, "kodama.context.assemble", "context.assemble", func(context.Context) (sample, error) {
+	got, err := Observe(ctx, "kodama.example", "example", func(context.Context) (sample, error) {
 		return sample{Name: "ada"}, nil
 	})
 	if err != nil {
@@ -189,7 +189,7 @@ func TestObserve_StoresStruct(t *testing.T) {
 	dumps := sink.Take(parent.SpanContext().TraceID().String(), parent.SpanContext().SpanID().String())
 	var input map[string]any
 	for _, d := range dumps {
-		if d.Name == "kodama.context.assemble" {
+		if d.Name == "kodama.example" {
 			input = d.Input
 		}
 	}
@@ -206,7 +206,7 @@ func TestObserve_MarshalFailureStillReturns(t *testing.T) {
 		Ch chan int
 	}
 	want := bad{Ch: make(chan int)}
-	got, err := Observe(context.Background(), "kodama.context.assemble", "context.assemble", func(context.Context) (bad, error) {
+	got, err := Observe(context.Background(), "kodama.example", "example", func(context.Context) (bad, error) {
 		return want, nil
 	})
 	if err != nil {

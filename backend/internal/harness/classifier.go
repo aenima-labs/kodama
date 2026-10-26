@@ -2,6 +2,8 @@ package harness
 
 import (
 	"context"
+	"encoding/json"
+	"strings"
 
 	"github.com/aenimalabs/kodama/internal/harness/classpack"
 	"github.com/aenimalabs/kodama/internal/harness/guardrails"
@@ -18,10 +20,43 @@ func (vs *VoiceSession) classifyQuestionnaire(ctx context.Context, text string) 
 	})
 }
 
-func (vs *VoiceSession) classifyUncitedClaim(ctx context.Context, text string) (string, error) {
-	return vs.classifyGoal(ctx, "kodama.classifier.uncited-claim", prompts.ClassifierUncitedClaim, "reply", text, func(verdict string) (any, error) {
-		return map[string]any{"clear": uncitedReplyIsClear(verdict)}, nil
+func (vs *VoiceSession) classifyUncitedClaim(ctx context.Context, view prompts.UncitedClaimView) (map[string]float64, error) {
+	ctx, span := telemetry.Tracer().Start(ctx, "kodama.classifier.uncited-claim", trace.WithAttributes(
+		attribute.String("kodama.operation", "classifier"),
+	))
+	defer span.End()
+	prompt, err := prompts.Classifier(prompts.ClassifierUncitedClaim)
+	if err != nil {
+		telemetry.Fail(span, err)
+		return nil, err
+	}
+	user, err := prompts.RenderUncitedClaim(view)
+	if err != nil {
+		telemetry.Fail(span, err)
+		return nil, err
+	}
+	var scores map[string]float64
+	_, err = vs.finishClassify(ctx, span, prompts.ClassifierUncitedClaim, prompt, user, map[string]any{
+		"turn":      view.Turn,
+		"draft":     view.Draft,
+		"searched":  view.Searched,
+		"abstained": view.Abstained,
+		"queries":   view.Queries,
+		"cited":     view.Cited,
+		"hits":      len(view.Hits),
+	}, classpack.UncitedClaimSchema(), func(verdict string) (any, error) {
+		parsed, parseErr := classpack.ParseUncitedClaimScores(verdict)
+		if parseErr != nil {
+			return nil, parseErr
+		}
+		scores = parsed
+		output := make(map[string]any, len(parsed))
+		for key, n := range parsed {
+			output[key] = n
+		}
+		return output, nil
 	})
+	return scores, err
 }
 
 func (vs *VoiceSession) classifyAddressing(ctx context.Context, text string) (string, error) {
@@ -106,7 +141,7 @@ func (vs *VoiceSession) classifyGoal(ctx context.Context, spanName, promptName, 
 
 func (vs *VoiceSession) finishClassify(ctx context.Context, span trace.Span, id, prompt, userText string, input map[string]any, schema *genai.Schema, decide func(string) (any, error)) (string, error) {
 	verdict, err := vs.runClassifier(ctx, id, prompt, userText, schema)
-	if verdict != "" {
+	if verdict != "" && !jsonDocument(verdict) {
 		span.SetAttributes(attribute.String("kodama.classifier.verdict", verdict))
 	}
 	var output any
@@ -121,6 +156,27 @@ func (vs *VoiceSession) finishClassify(ctx context.Context, span trace.Span, id,
 	}
 	telemetry.AttachIO(ctx, input, output)
 	return verdict, err
+}
+
+func jsonDocument(raw string) bool {
+	trimmed := strings.TrimSpace(raw)
+	if len(trimmed) < 2 {
+		return false
+	}
+	open, close := trimmed[0], trimmed[len(trimmed)-1]
+	if !((open == '{' && close == '}') || (open == '[' && close == ']')) {
+		return false
+	}
+	var parsed any
+	if err := json.Unmarshal([]byte(trimmed), &parsed); err != nil {
+		return false
+	}
+	switch parsed.(type) {
+	case map[string]any, []any:
+		return true
+	default:
+		return false
+	}
 }
 
 func quotedClassifierText(text string) string {

@@ -174,7 +174,7 @@ func TestFormatWorkingMemory_EmptyIsEmpty(t *testing.T) {
 	}
 }
 
-func TestMaterializeSeals(t *testing.T) {
+func TestMaterializeRoundTrip(t *testing.T) {
 	if MaterializeFrom(nil) != nil {
 		t.Fatal("nil ctx")
 	}
@@ -182,13 +182,6 @@ func TestMaterializeSeals(t *testing.T) {
 	ctx := WithMaterialize(context.Background(), m)
 	if MaterializeFrom(ctx) != m {
 		t.Fatal("round trip")
-	}
-	if m.Sealed() {
-		t.Fatal("sealed before write")
-	}
-	m.Seal()
-	if !m.Sealed() {
-		t.Fatal("expected sealed")
 	}
 }
 

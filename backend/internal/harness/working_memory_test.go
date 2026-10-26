@@ -69,7 +69,7 @@ func TestInjectWorkingMemoryCallback_NoOpWithoutContext(t *testing.T) {
 	req := &adkmodel.LLMRequest{
 		Contents: []*genai.Content{genai.NewContentFromText("hello", genai.RoleUser)},
 	}
-	cb := injectWorkingMemoryCallback()
+	cb := materializeBeforeModel("test")
 	if _, err := cb(nil, req); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
