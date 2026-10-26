@@ -11,11 +11,7 @@ import type {
   SpanNode,
 } from "./types";
 
-const OUTPUT_EVENTS = new Set(["llm.text", "tool.result"]);
-
-export function sessionNodeId(sessionId: string): string {
-  return `session:${sessionId}`;
-}
+const OUTPUT_EVENTS = new Set(["llm.text"]);
 
 function emptyObservation(partial: Observation): SpanNode {
   return {
@@ -28,6 +24,9 @@ function emptyObservation(partial: Observation): SpanNode {
 function mergeEvent(obs: Observation, event: LoopEvent): void {
   obs.events.push(event);
   if (event.type === "llm.request") {
+    if (obs.input !== null && obs.input !== undefined) {
+      return;
+    }
     const payload = event.payload ?? {};
     obs.input = Object.keys(payload).length > 0 ? payload : {};
     return;
@@ -40,6 +39,9 @@ function mergeEvent(obs: Observation, event: LoopEvent): void {
     return;
   }
   if (!OUTPUT_EVENTS.has(event.type)) {
+    return;
+  }
+  if (obs.output !== null && obs.output !== undefined) {
     return;
   }
   const body: Record<string, unknown> =
@@ -129,14 +131,11 @@ function spanObservation(
   span: SpanDump,
   traceId: string,
   origin: bigint,
-  known: Set<string>,
 ): Observation {
   const start = asNano(span.start_unix_nano, `${span.name}.start_unix_nano`);
   const end = asNano(span.end_unix_nano, `${span.name}.end_unix_nano`);
   const duration = end > start ? end - start : BigInt(0);
-  const parent = span.parent_span_id !== "" && known.has(span.parent_span_id)
-    ? span.parent_span_id
-    : null;
+  const parentSpanID = span.parent_span_id;
   const attrs = { ...span.attributes };
   delete attrs["kodama.openai.request"];
   delete attrs["kodama.openai.response"];
@@ -149,7 +148,8 @@ function spanObservation(
   return {
     id: span.span_id,
     trace_id: traceId,
-    parent_observation_id: parent,
+    parent_span_id: parentSpanID,
+    parent_observation_id: parentSpanID === "" ? null : parentSpanID,
     type: classify(span.name, attrs),
     name: span.name,
     start_offset_ns: nsOffset(start - origin, `${span.name}.start_offset_ns`),
@@ -192,7 +192,44 @@ function linkForest(observations: Observation[]): SpanNode[] {
       `${observations.length} observations with no root; parent ids form a cycle`,
     );
   }
+  sortTree(roots);
   return roots;
+}
+
+function sortTree(nodes: SpanNode[]): void {
+  const stack = [...nodes];
+  while (stack.length > 0) {
+    const node = stack.pop()!;
+    node.children.sort((a, b) => {
+      if (a.start_offset_ns !== b.start_offset_ns) {
+        return a.start_offset_ns - b.start_offset_ns;
+      }
+      return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+    });
+    for (const child of node.children) {
+      stack.push(child);
+    }
+  }
+}
+
+function assertParents(observations: Observation[]): void {
+  const byId = new Map(observations.map((obs) => [obs.id, obs]));
+  let roots = 0;
+  for (const obs of byId.values()) {
+    if (obs.parent_span_id === "") {
+      if (obs.name !== "kodama.session") {
+        throw new Error(`${obs.name} ${obs.id} has no parent`);
+      }
+      roots++;
+      continue;
+    }
+    if (!byId.has(obs.parent_span_id)) {
+      throw new Error(`${obs.name} ${obs.id} parent ${obs.parent_span_id} is not in the document`);
+    }
+  }
+  if (roots !== 1) {
+    throw new Error(`${roots} spans with an empty parent, want the one kodama.session span`);
+  }
 }
 
 function latestEndNs(nodes: SpanNode[]): number {
@@ -275,16 +312,19 @@ function turnsOf(session: SessionDocument): SessionTurn[] {
 }
 
 export function toObservations(session: SessionDocument, traces: SessionTracesDocument): Forest {
+  const seen = new Set<string>();
   const allSpans: { span: SpanDump; traceId: string; turnId: string }[] = [];
   for (const row of traces.traces) {
     for (const span of row.spans) {
+      if (seen.has(span.span_id)) {
+        continue;
+      }
+      seen.add(span.span_id);
       allSpans.push({ span, traceId: row.trace_id, turnId: row.turn_id });
     }
   }
 
   const traceId = traces.traces[0]?.trace_id ?? "";
-  const sessionId = session.session_id;
-  const rootId = sessionNodeId(sessionId);
 
   if (allSpans.length === 0) {
     return { roots: [], byId: new Map(), durationNs: 0, traceId };
@@ -298,20 +338,23 @@ export function toObservations(session: SessionDocument, traces: SessionTracesDo
     }
   }
 
-  const known = new Set(allSpans.map((item) => item.span.span_id));
   const observations: Observation[] = allSpans.map((item) => {
-    const obs = spanObservation(item.span, item.traceId || traceId, origin, known);
+    const obs = spanObservation(item.span, item.traceId || traceId, origin);
     if (!obs.turn_id) {
       obs.turn_id = item.turnId;
     }
     return obs;
   });
+  assertParents(observations);
 
   const byObs = new Map(observations.map((obs) => [obs.id, obs]));
   const turns = turnsOf(session);
   const turnById = new Map(turns.map((t) => [t.turn_id, t]));
 
   for (const item of allSpans) {
+    if (!isTurnSpan(item.span)) {
+      continue;
+    }
     const turn = turnById.get(item.turnId);
     if (!turn) {
       continue;
@@ -322,10 +365,8 @@ export function toObservations(session: SessionDocument, traces: SessionTracesDo
     }
     obs.turn_user = turn.user;
     obs.turn_reply = turn.reply;
-    if (isTurnSpan(item.span)) {
-      obs.input = { user: turn.user };
-      obs.output = { reply: turn.reply };
-    }
+    obs.input = { user: turn.user };
+    obs.output = { reply: turn.reply };
   }
 
   for (const turn of turns) {
@@ -344,61 +385,7 @@ export function toObservations(session: SessionDocument, traces: SessionTracesDo
   attachToolEvents(observations, turns);
   pairProvenance(observations);
 
-  let maxEnd = 0;
-  for (const obs of observations) {
-    const end = obs.start_offset_ns + obs.duration_ns;
-    if (end > maxEnd) {
-      maxEnd = end;
-    }
-  }
-
-  const sessionObs: Observation = {
-    id: rootId,
-    trace_id: traceId,
-    parent_observation_id: null,
-    type: "SPAN",
-    name: "kodama.session",
-    start_offset_ns: 0,
-    duration_ns: maxEnd,
-    attributes: {
-      presence_id: session.presence_id,
-      presence_slug: session.presence_slug,
-      kind: session.kind,
-      role: session.role,
-      text_mode: session.text_mode,
-      created_at: session.created_at,
-      ended_at: session.ended_at,
-      status: session.status,
-    },
-    input: {
-      presence_slug: session.presence_slug,
-      role: session.role,
-      text_mode: session.text_mode,
-      created_at: session.created_at,
-      ended_at: session.ended_at,
-    },
-    output: null,
-    model: "",
-    provider: "",
-    input_tokens: null,
-    output_tokens: null,
-    ttft_ns: null,
-    turn_id: "",
-    events: [],
-    turn_user: "",
-    turn_reply: "",
-    pair_note: "",
-    status: null,
-    error: null,
-  };
-
-  for (const obs of observations) {
-    if (obs.parent_observation_id === null) {
-      obs.parent_observation_id = rootId;
-    }
-  }
-
-  const roots = linkForest([sessionObs, ...observations]);
+  const roots = linkForest(observations);
   const byId = new Map<string, SpanNode>();
   const stack = [...roots];
   while (stack.length > 0) {

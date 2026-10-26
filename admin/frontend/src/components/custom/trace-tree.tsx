@@ -104,6 +104,9 @@ export function TraceTree({
                 >
                   {node.name}
                 </span>
+                {node.name === "kodama.provenance" ? (
+                  <span className="text-muted-foreground shrink-0 text-[10px]">removal candidate</span>
+                ) : null}
                 {hiddenFailure && !failed ? (
                   <span className="text-destructive shrink-0 text-[10px]">error</span>
                 ) : null}

@@ -3,6 +3,7 @@ package harness
 import (
 	"context"
 	"iter"
+	"strings"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -11,6 +12,7 @@ import (
 	"google.golang.org/genai"
 
 	promptctx "github.com/aenimalabs/kodama/internal/harness/context"
+	"github.com/aenimalabs/kodama/internal/telemetry"
 	"github.com/aenimalabs/kodama/internal/usage"
 )
 
@@ -42,9 +44,6 @@ func (w *instrumentedLLM) GenerateContent(ctx context.Context, req *adkmodel.LLM
 				temp = float64(*req.Config.Temperature)
 			}
 			span.SetAttributes(attribute.Float64("gen_ai.request.temperature", temp))
-			if names := toolNames(req); len(names) > 0 {
-				span.SetAttributes(attribute.StringSlice("gen_ai.tool.definitions", names))
-			}
 			ref := PromptRefFrom(ctx)
 			if ref.Name != "" {
 				span.SetAttributes(attribute.String("kodama.prompt.name", ref.Name))
@@ -64,7 +63,11 @@ func (w *instrumentedLLM) GenerateContent(ctx context.Context, req *adkmodel.LLM
 		start := time.Now()
 		var ttft float64
 		var in, out, cached int32
+		var finalResp *adkmodel.LLMResponse
 		for resp, err := range w.inner.GenerateContent(ctx, req, stream) {
+			if resp != nil && !resp.Partial {
+				finalResp = resp
+			}
 			if resp != nil && ttft == 0 {
 				ttft = time.Since(start).Seconds()
 			}
@@ -89,6 +92,47 @@ func (w *instrumentedLLM) GenerateContent(ctx context.Context, req *adkmodel.LLM
 			InputTokens: int64(in), OutputTokens: int64(out), CachedTokens: int64(cached),
 			TTFTSeconds: ttft,
 		})
+		telemetry.AttachIO(ctx, generationInput(ctx, req), generationOutput(finalResp))
+	}
+}
+
+func generationInput(ctx context.Context, req *adkmodel.LLMRequest) map[string]any {
+	payload := llmRequestPayload(ctx, req, "", 0, "")
+	return map[string]any{
+		"prompts":  payload["prompts"],
+		"messages": payload["messages"],
+		"tools":    payload["tools"],
+	}
+}
+
+func generationOutput(resp *adkmodel.LLMResponse) any {
+	if resp == nil || resp.Partial || resp.Content == nil {
+		return nil
+	}
+	var texts []string
+	calls := []map[string]any{}
+	for _, part := range resp.Content.Parts {
+		if part == nil {
+			continue
+		}
+		if part.FunctionCall != nil {
+			calls = append(calls, map[string]any{
+				"name": part.FunctionCall.Name,
+				"id":   part.FunctionCall.ID,
+				"args": part.FunctionCall.Args,
+			})
+			continue
+		}
+		if part.Text != "" {
+			texts = append(texts, part.Text)
+		}
+	}
+	if len(texts) == 0 && len(calls) == 0 {
+		return nil
+	}
+	return map[string]any{
+		"text":           strings.Join(texts, ""),
+		"function_calls": calls,
 	}
 }
 

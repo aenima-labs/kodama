@@ -18,27 +18,30 @@ import (
 )
 
 type recordingClassifier struct {
-	reply  string
-	err    error
-	system string
-	user   string
-	mime   string
-	schema *genai.Schema
-	maxOut int32
+	reply    string
+	err      error
+	replyFor func(system string) (string, error)
+	system   string
+	user     string
+	mime     string
+	schema   *genai.Schema
+	maxOut   int32
 }
 
 func (f *recordingClassifier) Name() string { return "fake-classifier" }
 
 func (f *recordingClassifier) GenerateContent(_ context.Context, req *adkmodel.LLMRequest, _ bool) iter.Seq2[*adkmodel.LLMResponse, error] {
 	return func(yield func(*adkmodel.LLMResponse, error) bool) {
+		var system string
 		if req != nil && req.Config != nil {
 			if req.Config.SystemInstruction != nil {
 				for _, part := range req.Config.SystemInstruction.Parts {
 					if part != nil && part.Text != "" {
-						f.system += part.Text
+						system += part.Text
 					}
 				}
 			}
+			f.system += system
 			f.mime = req.Config.ResponseMIMEType
 			f.schema = req.Config.ResponseSchema
 			f.maxOut = req.Config.MaxOutputTokens
@@ -55,12 +58,16 @@ func (f *recordingClassifier) GenerateContent(_ context.Context, req *adkmodel.L
 				}
 			}
 		}
-		if f.err != nil {
-			yield(nil, f.err)
+		reply, callErr := f.reply, f.err
+		if f.replyFor != nil {
+			reply, callErr = f.replyFor(system)
+		}
+		if callErr != nil {
+			yield(nil, callErr)
 			return
 		}
 		yield(&adkmodel.LLMResponse{
-			Content: genai.NewContentFromText(f.reply, genai.RoleModel),
+			Content: genai.NewContentFromText(reply, genai.RoleModel),
 		}, nil)
 	}
 }
@@ -99,25 +106,71 @@ func TestApplyClassifierThinking(t *testing.T) {
 	}
 }
 
-func TestClassifierUncitedClaimSpan(t *testing.T) {
+func TestGateReply_UncitedClaimParentsToOutputGuardrail(t *testing.T) {
 	installTracing(t, true)
-	fake := &recordingClassifier{reply: "clear"}
+	fake := &recordingClassifier{replyFor: func(system string) (string, error) {
+		if strings.Contains(system, "personal_state") {
+			return `{"greeting":0,"personal_state":0,"missing_disclosure":0}`, nil
+		}
+		return `{"claim":0,"donor_attribution":0,"systems_explainer":0,"missing_limit":0}`, nil
+	}}
 	vs := NewVoiceSession("s", "p", "l", "listener", VoiceSessionDeps{Classifier: fake})
 	ctx, span := telemetry.Tracer().Start(context.Background(), "kodama.turn")
-	verdict, err := vs.classifyUncitedClaim(ctx, "Hi! I’m doing well.")
+	draft := "A short note."
+	out := TurnOutcome{
+		Reply:    draft,
+		RawReply: draft,
+		Segments: []guardrails.Segment{{Channel: guardrails.ChannelPersona, Text: draft}},
+		Gate:     guardrails.AllowGate(),
+	}
+	if err := vs.gateReply(ctx, span, "turn-1", "Hi", "user", true, true, &out); err != nil {
+		t.Fatal(err)
+	}
+	span.End()
+	dumps := telemetry.Take(span.SpanContext().TraceID().String(), span.SpanContext().SpanID().String())
+	var guardID, classParent string
+	for _, d := range dumps {
+		switch d.Name {
+		case "kodama.guardrail.output":
+			guardID = d.SpanID
+		case "kodama.classifier.uncited-claim":
+			classParent = d.ParentSpanID
+		}
+	}
+	if guardID == "" || classParent != guardID {
+		t.Fatalf("guard %q classifier parent %q", guardID, classParent)
+	}
+}
+
+func TestClassifierUncitedClaimSpan(t *testing.T) {
+	installTracing(t, true)
+	reply := `{"claim":0,"donor_attribution":0,"systems_explainer":0,"missing_limit":0}`
+	fake := &recordingClassifier{reply: reply}
+	vs := NewVoiceSession("s", "p", "l", "listener", VoiceSessionDeps{Classifier: fake})
+	ctx, span := telemetry.Tracer().Start(context.Background(), "kodama.turn")
+	scores, err := vs.classifyUncitedClaim(ctx, prompts.UncitedClaimView{
+		Turn:  "What does a railway signalman do?",
+		Draft: "A signalman sets the points and the signals.",
+	})
 	span.End()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if verdict != "clear" {
-		t.Fatalf("verdict = %q", verdict)
+	if scores["claim"] != 0 || scores["systems_explainer"] != 0 {
+		t.Fatalf("scores = %#v", scores)
 	}
 	want, err := prompts.Classifier(prompts.ClassifierUncitedClaim)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if strings.Contains(want, "KDL-") {
+		t.Fatalf("rubric leaked a KDL id: %s", want)
+	}
 	if fake.system != strings.TrimSpace(want) {
 		t.Fatalf("system = %q", fake.system)
+	}
+	if !strings.Contains(fake.user, "What does a railway signalman do?") || !strings.Contains(fake.user, "A signalman sets the points and the signals.") {
+		t.Fatalf("user = %q", fake.user)
 	}
 	dumps := telemetry.Take(span.SpanContext().TraceID().String(), span.SpanContext().SpanID().String())
 	var got *telemetry.SpanDump
@@ -135,18 +188,18 @@ func TestClassifierUncitedClaimSpan(t *testing.T) {
 	if got.Attributes["kodama.operation"] != "classifier" {
 		t.Fatalf("operation = %v", got.Attributes["kodama.operation"])
 	}
-	if got.Attributes["kodama.classifier.verdict"] != "clear" {
-		t.Fatalf("verdict attr = %v", got.Attributes["kodama.classifier.verdict"])
+	if _, ok := got.Attributes["kodama.classifier.verdict"]; ok {
+		t.Fatalf("json verdict stored as attribute: %v", got.Attributes["kodama.classifier.verdict"])
 	}
-	if got.Input["reply"] != "Hi! I’m doing well." {
+	if got.Input["turn"] != "What does a railway signalman do?" || got.Input["draft"] != "A signalman sets the points and the signals." {
 		t.Fatalf("input = %#v", got.Input)
 	}
 	out, ok := got.Output.(map[string]any)
-	if !ok || out["clear"] != true {
+	if !ok || out["claim"] != 0.0 || out["systems_explainer"] != 0.0 {
 		t.Fatalf("output = %#v", got.Output)
 	}
-	if fake.schema != nil || fake.mime != "" {
-		t.Fatalf("one-word call set a schema: mime %q", fake.mime)
+	if fake.mime != "application/json" || fake.schema == nil || len(fake.schema.Required) != 4 {
+		t.Fatalf("schema mime %q required %v", fake.mime, fake.schema)
 	}
 }
 
@@ -279,7 +332,14 @@ func TestGreetingClassifierErrorFailsTurn(t *testing.T) {
 	installTracing(t, true)
 	store := &stubSessionStore{}
 	traces := &stubTraceStore{}
-	fake := &recordingClassifier{err: errors.New("unsupported parameter: temperature")}
+	fake := &recordingClassifier{
+		replyFor: func(system string) (string, error) {
+			if strings.Contains(system, "personal_state") {
+				return "", errors.New("unsupported parameter: temperature")
+			}
+			return `{"claim":0,"donor_attribution":0,"systems_explainer":0,"missing_limit":0}`, nil
+		},
+	}
 	vs := NewVoiceSession("sess-1", "p1", "l1", "listener", VoiceSessionDeps{
 		Sessions:   store,
 		Traces:     traces,

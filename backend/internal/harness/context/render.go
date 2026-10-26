@@ -71,40 +71,26 @@ func RenderOnboarding(view OnboardingView, budget int) (string, error) {
 	return truncateExcerpt(text, budget), nil
 }
 
-// SlotCut is one working-memory slot before and after the assembler budget.
-// Before is the template length. After is the length written into the YAML.
-// An empty slot has After 0 and is still reported.
-type SlotCut struct {
-	Slot   string
-	Before int
-	After  int
-}
-
 // RenderWorkingMemory executes the slot templates, applies the turn budget,
-// and returns the YAML document plus a cut for brief and control.
-// Call it when writing the request, not before.
-func RenderWorkingMemory(turn Turn) (string, []SlotCut, error) {
+// and returns the YAML document. Call it when writing the request, not before.
+func RenderWorkingMemory(turn Turn) (string, error) {
 	brief, err := execTemplate("session_brief.tmpl", turn.Brief)
 	if err != nil {
-		return "", nil, err
+		return "", err
 	}
 	onboarding, err := execTemplate("onboarding_state.tmpl", turn.Onboarding)
 	if err != nil {
-		return "", nil, err
+		return "", err
 	}
 	asm := Assembler{Budget: TurnAssemblerBudget}
 	assembly, errs := asm.Assemble(context.Background(), Request{},
 		textContribution{name: "session_brief", slot: SlotBrief, priority: 100, reserved: BriefReservedBudget, text: brief},
 		textContribution{name: "onboarding_state", slot: SlotControl, priority: 90, reserved: OnboardingReservedBudget, text: onboarding},
 	)
-	cuts := []SlotCut{
-		{Slot: string(SlotBrief), Before: len(brief), After: len(assembly.Slots[SlotBrief])},
-		{Slot: string(SlotControl), Before: len(onboarding), After: len(assembly.Slots[SlotControl])},
-	}
 	if err := errors.Join(errs...); err != nil {
-		return assembly.Text, cuts, err
+		return assembly.Text, err
 	}
-	return assembly.Text, cuts, nil
+	return assembly.Text, nil
 }
 
 type textContribution struct {

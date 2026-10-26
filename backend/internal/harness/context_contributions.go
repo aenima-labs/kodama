@@ -16,20 +16,13 @@ type onboardingContribution struct {
 	sc tools.SessionContext
 }
 
-func (o onboardingContribution) collect(ctx context.Context, req promptctx.Request) (promptctx.OnboardingView, []promptctx.SourceRow, error) {
-	if req.Role != "donor" {
-		return promptctx.OnboardingView{}, []promptctx.SourceRow{{
-			Slot: "control", Field: "skipped", Source: "role is " + req.Role,
-		}}, nil
-	}
-	if o.sc.Onboarding == nil {
-		return promptctx.OnboardingView{}, []promptctx.SourceRow{{
-			Slot: "control", Field: "skipped", Source: "onboarding engine is nil",
-		}}, nil
+func (o onboardingContribution) collect(ctx context.Context, req promptctx.Request) (promptctx.OnboardingView, error) {
+	if req.Role != "donor" || o.sc.Onboarding == nil {
+		return promptctx.OnboardingView{}, nil
 	}
 	fr, facts, ok, err := o.sc.Onboarding.Frontier(ctx, o.sc.PresenceID)
 	if err != nil {
-		return promptctx.OnboardingView{}, nil, fmt.Errorf("onboarding contribution: %w", err)
+		return promptctx.OnboardingView{}, fmt.Errorf("onboarding contribution: %w", err)
 	}
 	view := promptctx.OnboardingView{
 		ClientFocusActive:   req.ClientFocusActive,
@@ -38,9 +31,7 @@ func (o onboardingContribution) collect(ctx context.Context, req promptctx.Reque
 		ClientFocusAnalysis: strings.TrimSpace(req.ClientFocusAnalysis),
 	}
 	if !ok {
-		return view, []promptctx.SourceRow{{
-			Slot: "control", Field: "skipped", Source: "no frontier",
-		}}, nil
+		return view, nil
 	}
 	view.HasFrontier = true
 	view.AlreadyCovered = req.DeliveredNodeID != "" && req.DeliveredNodeID == fr.Top.ID
@@ -62,37 +53,22 @@ func (o onboardingContribution) collect(ctx context.Context, req promptctx.Reque
 		})
 	}
 	view.Known = knownFactViews(o.sc.Onboarding, facts)
-	rows := []promptctx.SourceRow{
-		{Slot: "control", Field: "node", Source: fr.Top.ID},
-		{Slot: "control", Field: "type", Source: fr.Top.Type},
-	}
 	if fr.Top.Type == "form" {
 		item, found, err := o.sc.Onboarding.NextUnansweredItem(ctx, o.sc.PresenceID, fr.Top.Bank, fr.Top.Ref)
 		if err != nil {
-			return promptctx.OnboardingView{}, nil, fmt.Errorf("onboarding contribution: %w", err)
+			return promptctx.OnboardingView{}, fmt.Errorf("onboarding contribution: %w", err)
 		}
 		if found {
 			view.NextItem = nextItemView(item)
-			rows = append(rows, promptctx.SourceRow{
-				Slot: "control", Field: "form_item", Source: item.ItemID, Note: "read",
-			})
-		} else {
-			rows = append(rows, promptctx.SourceRow{
-				Slot: "control", Field: "form_item", Note: "not read",
-			})
 		}
-	} else {
-		rows = append(rows, promptctx.SourceRow{
-			Slot: "control", Field: "form_item", Note: "not read",
-		})
 	}
-	return view, rows, nil
+	return view, nil
 }
 
 // Render collects the frontier and renders the control slot. Tests use this
 // to assert the text the model sees for one budget.
 func (o onboardingContribution) Render(ctx context.Context, req promptctx.Request, budget int) (string, error) {
-	view, _, err := o.collect(ctx, req)
+	view, err := o.collect(ctx, req)
 	if err != nil {
 		return "", err
 	}
@@ -147,13 +123,13 @@ func trimStrings(in []string) []string {
 }
 
 // collectTurnViews reads the brief and onboarding slots. A store error fails
-// the turn. A missing page is an empty field and a source row.
+// the turn. A missing page is an empty field.
 func collectTurnViews(ctx context.Context, sc tools.SessionContext, req promptctx.Request) (promptctx.Turn, error) {
-	brief, briefRows, err := collectBrief(ctx, sc, req.Role, req.DonorName)
+	brief, err := collectBrief(ctx, sc, req.Role, req.DonorName, req.OpenTurnID)
 	if err != nil {
 		return promptctx.Turn{}, err
 	}
-	onboarding, controlRows, err := (onboardingContribution{sc: sc}).collect(ctx, req)
+	onboarding, err := (onboardingContribution{sc: sc}).collect(ctx, req)
 	if err != nil {
 		return promptctx.Turn{}, err
 	}
@@ -162,7 +138,6 @@ func collectTurnViews(ctx context.Context, sc tools.SessionContext, req promptct
 		UserText:   req.TurnText,
 		Brief:      brief,
 		Onboarding: onboarding,
-		Sources:    append(briefRows, controlRows...),
 	}, nil
 }
 
@@ -172,6 +147,5 @@ func renderWorkingMemory(ctx context.Context, sc tools.SessionContext, req promp
 	if err != nil {
 		return "", err
 	}
-	text, _, err := promptctx.RenderWorkingMemory(turn)
-	return text, err
+	return promptctx.RenderWorkingMemory(turn)
 }

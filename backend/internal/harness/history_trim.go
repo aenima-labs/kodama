@@ -7,8 +7,6 @@ import (
 	adkagent "google.golang.org/adk/v2/agent"
 	adkmodel "google.golang.org/adk/v2/model"
 	"google.golang.org/genai"
-
-	promptctx "github.com/aenimalabs/kodama/internal/harness/context"
 )
 
 // realtimeMaxInputChars is a conservative, hand-picked ceiling on the total
@@ -52,10 +50,10 @@ const realtimeOutputReserveChars = 2000
 // live session, replayed in full — see the doc comment on
 // realtimeMaxInputChars) is unbounded and grows with conversation length.
 // This callback is the backstop for long sessions, dropping the oldest
-// history first and never touching the current turn's content, system
-// instruction, or the model's ability to reply. A working-memory content
-// already in the request is kept. The first model call injects that block
-// after this callback, so it is not part of the trimmable history then.
+// history first. The protected suffix starts at the working-memory block
+// when it sits immediately before this turn's user message, and runs
+// through the tool observations after that message. System instruction
+// and that suffix are counted in the budget.
 //
 // This is truncation, not summarization — a dropped turn is simply gone
 // from the live LLM context (the durable transcript is unaffected; it's
@@ -65,83 +63,89 @@ const realtimeOutputReserveChars = 2000
 // plan's "out of scope" note).
 func trimHistoryBeforeModelCallback(label string) func(ctx adkagent.Context, req *adkmodel.LLMRequest) (*adkmodel.LLMResponse, error) {
 	return func(ctx adkagent.Context, req *adkmodel.LLMRequest) (*adkmodel.LLMResponse, error) {
-		if req == nil || len(req.Contents) == 0 {
-			return nil, nil
-		}
-
-		systemChars := 0
-		if req.Config != nil && req.Config.SystemInstruction != nil {
-			systemChars = contentChars(req.Config.SystemInstruction)
-		}
-
-		// The current turn is always the last Content in the slice (the
-		// synthetic speak-first/idle-nudge prompt, or the real user
-		// utterance plus its injected onboarding-state prefix) — it must
-		// never be dropped, so it's carved out of the trimmable range
-		// up front rather than treated like ordinary history.
-		lastIdx := len(req.Contents) - 1
-		currentTurnChars := contentChars(req.Contents[lastIdx])
-
-		var history []*genai.Content
-		var pinned []*genai.Content
-		pinnedChars := 0
-		for _, c := range req.Contents[:lastIdx] {
-			if isWorkingMemoryContent(c) {
-				pinned = append(pinned, c)
-				pinnedChars += contentChars(c)
-				continue
-			}
-			history = append(history, c)
-		}
-
-		freeHistoryBudget := realtimeMaxInputChars - systemChars - currentTurnChars - pinnedChars - realtimeOutputReserveChars
-		if freeHistoryBudget < 0 {
-			freeHistoryBudget = 0
-		}
-
-		historyChars := 0
-		for _, c := range history {
-			historyChars += contentChars(c)
-		}
-		if historyChars <= freeHistoryBudget {
-			return nil, nil
-		}
-
-		// Drop oldest-first until what's left fits. This can cut a
-		// dangling function-call/function-response pair in half (adk-go
-		// pairs them as separate Contents); that's an accepted rough edge
-		// of "truncate, don't summarize" — a stray function_response with
-		// no matching call earlier in the trimmed history is harmless
-		// context noise, not a request-shape error, since each Content
-		// here is a complete, independent turn already appended to the
-		// session.
-		kept := history
-		keptChars := historyChars
-		dropped := 0
-		for keptChars > freeHistoryBudget && len(kept) > 0 {
-			keptChars -= contentChars(kept[0])
-			kept = kept[1:]
-			dropped++
-		}
-
-		trimmed := make([]*genai.Content, 0, len(kept)+len(pinned)+1)
-		trimmed = append(trimmed, kept...)
-		trimmed = append(trimmed, pinned...)
-		trimmed = append(trimmed, req.Contents[lastIdx])
-
-		if dropped > 0 {
-			promptctx.MaterializeFrom(ctx).SetHistoryDropped(dropped)
-		}
-		slog.Info("realtime history truncated",
-			"label", label,
-			"dropped_turns", dropped,
-			"history_chars_before", historyChars,
-			"history_chars_after", keptChars,
-			"free_history_budget", freeHistoryBudget,
-		)
-		req.Contents = trimmed
+		trimHistoryContents(label, req)
 		return nil, nil
 	}
+}
+
+// trimHistoryContents drops the oldest history contents until the request
+// fits. The suffix from this turn's user message through the following tool
+// observations is kept, including the working-memory block immediately
+// before that message. The returned count is how many contents were dropped.
+func trimHistoryContents(label string, req *adkmodel.LLMRequest) int {
+	if req == nil || len(req.Contents) == 0 {
+		return 0
+	}
+
+	systemChars := 0
+	if req.Config != nil && req.Config.SystemInstruction != nil {
+		systemChars = contentChars(req.Config.SystemInstruction)
+	}
+
+	protectFrom := protectedSuffixStart(req.Contents)
+	suffix := req.Contents[protectFrom:]
+	history := req.Contents[:protectFrom]
+	suffixChars := 0
+	for _, c := range suffix {
+		suffixChars += contentChars(c)
+	}
+
+	freeHistoryBudget := realtimeMaxInputChars - systemChars - suffixChars - realtimeOutputReserveChars
+	if freeHistoryBudget < 0 {
+		freeHistoryBudget = 0
+	}
+
+	historyChars := 0
+	for _, c := range history {
+		historyChars += contentChars(c)
+	}
+	if historyChars <= freeHistoryBudget {
+		return 0
+	}
+
+	// Drop oldest-first until what's left fits. This can cut a
+	// dangling function-call/function-response pair in half (adk-go
+	// pairs them as separate Contents); that's an accepted rough edge
+	// of "truncate, don't summarize" — a stray function_response with
+	// no matching call earlier in the trimmed history is harmless
+	// context noise, not a request-shape error, since each Content
+	// here is a complete, independent turn already appended to the
+	// session.
+	kept := history
+	keptChars := historyChars
+	dropped := 0
+	for keptChars > freeHistoryBudget && len(kept) > 0 {
+		keptChars -= contentChars(kept[0])
+		kept = kept[1:]
+		dropped++
+	}
+
+	trimmed := make([]*genai.Content, 0, len(kept)+len(suffix))
+	trimmed = append(trimmed, kept...)
+	trimmed = append(trimmed, suffix...)
+	req.Contents = trimmed
+	slog.Info("realtime history truncated",
+		"label", label,
+		"dropped_turns", dropped,
+		"history_chars_before", historyChars,
+		"history_chars_after", keptChars,
+		"free_history_budget", freeHistoryBudget,
+	)
+	return dropped
+}
+
+// protectedSuffixStart is the index of the working-memory block when it
+// sits immediately before this turn's user text, otherwise that user text.
+// Everything from there to the end, including tool observations, stays.
+func protectedSuffixStart(contents []*genai.Content) int {
+	userIdx := lastUserTextIndex(contents)
+	if userIdx < 0 {
+		return len(contents) - 1
+	}
+	if userIdx > 0 && isWorkingMemoryContent(contents[userIdx-1]) {
+		return userIdx - 1
+	}
+	return userIdx
 }
 
 // contentChars estimates one genai.Content's contribution to request size

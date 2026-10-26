@@ -73,8 +73,8 @@ type TextTurnParams struct {
 	// OnTool is optional; called for each function call as it arrives (session events).
 	OnTool func(name string, args map[string]any)
 	// WorkingMemory is gone. Mat carries the collected turn. RunTextTurn
-	// renders the user message from it. The before-model callbacks render
-	// the system instruction and working memory on the first model call.
+	// renders the user message from it. The before-model callback renders
+	// the system instruction and working memory on every model call.
 	Mat       *promptctx.Materialize
 	PromptRef PromptRef
 }

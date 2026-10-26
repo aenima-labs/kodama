@@ -5,12 +5,20 @@ import { useMemo, useState } from "react";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import type { EvalCaseLink } from "@/lib/api";
 import { flattenTree } from "@/lib/trace/flatten-tree";
-import { sessionNodeId } from "@/lib/trace/to-observations";
 import type { Forest, SpanNode } from "@/lib/trace/types";
 
 import { EvalCaseRow } from "./eval-case-row";
 import { ObservationDetail } from "./observation-detail";
 import { TraceTree } from "./trace-tree";
+
+function sessionRootId(forest: Forest): string | null {
+  for (const root of forest.roots) {
+    if (root.name === "kodama.session") {
+      return root.id;
+    }
+  }
+  return forest.roots[0]?.id ?? null;
+}
 
 export function TraceView({
   sessionId,
@@ -24,9 +32,7 @@ export function TraceView({
   forest: Forest;
 }) {
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
-  const [selectedId, setSelectedId] = useState<string | null>(() =>
-    forest.roots.length > 0 ? sessionNodeId(sessionId) : null,
-  );
+  const [selectedId, setSelectedId] = useState<string | null>(() => sessionRootId(forest));
 
   const rows = useMemo(
     () => flattenTree(forest.roots, collapsed),

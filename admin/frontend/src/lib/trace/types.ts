@@ -12,6 +12,7 @@ export type Observation = {
   id: string;
   trace_id: string;
   parent_observation_id: string | null;
+  parent_span_id: string;
   type: ObservationType;
   name: string;
   start_offset_ns: number;

@@ -56,7 +56,6 @@ func registerEvalRoutes(
 		var req struct {
 			MemoromeSlug string `json:"memorome_slug"`
 			Slug         string `json:"slug"`
-			DisplayName  string `json:"display_name"`
 			SettingsID   string `json:"settings_id"`
 			Patches      []struct {
 				Path   string `json:"path"`
@@ -93,12 +92,7 @@ func registerEvalRoutes(
 			http.Error(w, "invalid slug", http.StatusBadRequest)
 			return
 		}
-		displayName := req.DisplayName
-		if displayName == "" {
-			displayName = "Eval: " + source.DisplayName
-		}
-
-		presenceID, err := presenceRepo.CreateEval(r.Context(), displayName, slug)
+		presenceID, err := presenceRepo.CreateEval(r.Context(), source.DisplayName, slug)
 		if err == nil {
 			if setter, ok := presenceRepo.(interface {
 				SetSourcePresence(context.Context, string, string) error

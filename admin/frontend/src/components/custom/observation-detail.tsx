@@ -84,6 +84,7 @@ function logRecord(node: SpanNode): Observation {
     id: node.id,
     trace_id: node.trace_id,
     parent_observation_id: node.parent_observation_id,
+    parent_span_id: node.parent_span_id,
     type: node.type,
     name: node.name,
     start_offset_ns: node.start_offset_ns,
@@ -133,6 +134,9 @@ export function ObservationDetail({
     );
   }
 
+  const view = renderedView(observation, sessionId);
+  const active: DetailTab = view.kind === "none" && tab === "rendered" ? "attributes" : tab;
+
   return (
     <div className="flex h-full min-w-0 flex-col">
       <div className="space-y-1.5 border-b p-3">
@@ -156,7 +160,7 @@ export function ObservationDetail({
       </div>
 
       <Tabs
-        value={tab}
+        value={active}
         onValueChange={(value) => {
           if (value === "rendered" || value === "attributes" || value === "raw") {
             setTab(value);
@@ -166,19 +170,18 @@ export function ObservationDetail({
       >
         <div className="flex shrink-0 items-center border-b px-3 py-1.5">
           <TabsList>
-            <TabsTrigger value="rendered">Rendered</TabsTrigger>
+            {view.kind === "none" ? null : <TabsTrigger value="rendered">Rendered</TabsTrigger>}
             <TabsTrigger value="attributes">Attributes</TabsTrigger>
             <TabsTrigger value="raw">Raw</TabsTrigger>
           </TabsList>
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          <TabsContent value="rendered" className="mt-0 flex min-h-0 flex-1 flex-col overflow-hidden">
-            <SpanRendered
-              key={observation.id}
-              view={renderedView(observation, sessionId)}
-            />
-          </TabsContent>
+          {view.kind === "none" ? null : (
+            <TabsContent value="rendered" className="mt-0 flex min-h-0 flex-1 flex-col overflow-hidden">
+              <SpanRendered key={observation.id} view={view} />
+            </TabsContent>
+          )}
           <TabsContent value="attributes" className="mt-0 min-h-0 flex-1 overflow-y-auto p-3">
             <AttributeRows attributes={observation.attributes} />
           </TabsContent>

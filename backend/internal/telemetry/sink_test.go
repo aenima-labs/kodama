@@ -20,6 +20,7 @@ func TestSinkTakeRemovesTraceAndStripsPromptAttrs(t *testing.T) {
 		attribute.String("gen_ai.request.model", "gemma3:4b"),
 		attribute.Int("gen_ai.usage.input_tokens", 840),
 		attribute.String("gcp.vertex.agent.tool_call_args", `{"query":"secret"}`),
+		attribute.String("gcp.vertex.agent.tool_response", `{"hits":1}`),
 		attribute.String("gen_ai.prompt", "You are Kodama, a warm and grounded companion"),
 	)
 	span.End()
@@ -54,8 +55,18 @@ func TestSinkTakeRemovesTraceAndStripsPromptAttrs(t *testing.T) {
 	if _, ok := d.Attributes["gcp.vertex.agent.tool_call_args"]; ok {
 		t.Fatalf("tool args leaked: %v", d.Attributes)
 	}
+	if d.Input["query"] != "secret" {
+		t.Fatalf("input = %#v", d.Input)
+	}
+	out, ok := d.Output.(map[string]any)
+	if !ok || out["hits"] != float64(1) {
+		t.Fatalf("output = %#v", d.Output)
+	}
 	if _, ok := d.Attributes["gen_ai.prompt"]; ok {
 		t.Fatalf("prompt leaked: %v", d.Attributes)
+	}
+	if d.Input["value"] != nil || len(d.Input) != 1 {
+		t.Fatalf("prompt copied onto input: %#v", d.Input)
 	}
 	if s.Take(tid, sid) != nil {
 		t.Fatal("second Take should be empty")
@@ -161,6 +172,32 @@ func TestSinkDropsOpenAIRequestBlob(t *testing.T) {
 	}
 	if _, ok := dumps[0].Attributes["kodama.openai.request"]; ok {
 		t.Fatalf("kodama.openai.request kept: %v", dumps[0].Attributes)
+	}
+}
+
+func TestSinkAttachIOWinsOverLiftedToolArgs(t *testing.T) {
+	t.Parallel()
+	s := NewSink()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(s))
+	t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
+
+	ctx, span := tp.Tracer("test").Start(context.Background(), "execute_tool memorome_search")
+	span.SetAttributes(
+		attribute.String("gcp.vertex.agent.tool_call_args", `{"query":"from-attribute"}`),
+		attribute.String("gcp.vertex.agent.tool_response", `{"from":"attribute"}`),
+	)
+	attachSpanIO(ctx, map[string]any{"query": "from-io"}, map[string]any{"from": "io"})
+	span.End()
+	dumps := s.Take(span.SpanContext().TraceID().String(), span.SpanContext().SpanID().String())
+	if len(dumps) != 1 {
+		t.Fatalf("dumps = %d", len(dumps))
+	}
+	if dumps[0].Input["query"] != "from-io" {
+		t.Fatalf("input = %#v", dumps[0].Input)
+	}
+	out, ok := dumps[0].Output.(map[string]any)
+	if !ok || out["from"] != "io" {
+		t.Fatalf("output = %#v", dumps[0].Output)
 	}
 }
 

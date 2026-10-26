@@ -124,12 +124,19 @@ func TestRepoBaseClassifiers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	def, err := cfg.Models.Classifier("uncited-claim")
+	def, err := cfg.Models.Classifier("default")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if def.Provider == "" || def.Model == "" || def.MaxTokens != 32 {
 		t.Fatalf("default = %+v", def)
+	}
+	uncited, err := cfg.Models.Classifier("uncited-claim")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if uncited.Provider == "" || uncited.Model == "" || uncited.MaxTokens != 128 {
+		t.Fatalf("uncited-claim = %+v", uncited)
 	}
 	greeting, err := cfg.Models.Classifier("greeting")
 	if err != nil {

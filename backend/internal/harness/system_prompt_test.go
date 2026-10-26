@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"strings"
 	"testing"
 
 	adkmodel "google.golang.org/adk/v2/model"
@@ -18,7 +19,9 @@ func TestInjectSystemInstruction_SetsConfig(t *testing.T) {
 	m := promptctx.NewMaterialize(promptctx.Turn{System: promptctx.NewSystemSource("presence body")})
 	ctx := promptctx.WithMaterialize(context.Background(), m)
 	req := &adkmodel.LLMRequest{}
-	injectSystemInstruction(ctx, req)
+	if _, err := materializeRequest(ctx, "test", req); err != nil {
+		t.Fatal(err)
+	}
 	if req.Config == nil || req.Config.SystemInstruction == nil {
 		t.Fatal("expected SystemInstruction")
 	}
@@ -40,10 +43,64 @@ func TestInjectSystemInstruction_EmptySkips(t *testing.T) {
 			SystemInstruction: genai.NewContentFromText("keep", genai.RoleUser),
 		},
 	}
-	injectSystemInstruction(context.Background(), req)
+	if _, err := materializeRequest(context.Background(), "test", req); err != nil {
+		t.Fatal(err)
+	}
 	got := req.Config.SystemInstruction.Parts[0].Text
 	if got != "keep" {
 		t.Fatalf("empty ctx overwrote instruction: %q", got)
+	}
+}
+
+func TestInjectSystemInstruction_FillsDonorName(t *testing.T) {
+	t.Parallel()
+	body := "You knew {{.DonorName}}.{{/* KDL-03 */}}"
+	m := promptctx.NewMaterialize(promptctx.Turn{
+		System: promptctx.NewSystemSource(body),
+		Brief:  promptctx.BriefView{DonorName: "Elias"},
+	})
+	ctx := promptctx.WithMaterialize(context.Background(), m)
+	req := &adkmodel.LLMRequest{}
+	if _, err := materializeRequest(ctx, "test", req); err != nil {
+		t.Fatal(err)
+	}
+	got := req.Config.SystemInstruction.Parts[0].Text
+	if got != "You knew Elias." {
+		t.Fatalf("got %q", got)
+	}
+	if strings.Contains(got, "KDL-") {
+		t.Fatalf("comment survived: %q", got)
+	}
+}
+
+func TestInjectSystemInstruction_EmptyDonorName(t *testing.T) {
+	t.Parallel()
+	m := promptctx.NewMaterialize(promptctx.Turn{
+		System: promptctx.NewSystemSource("You knew {{.DonorName}}."),
+	})
+	ctx := promptctx.WithMaterialize(context.Background(), m)
+	req := &adkmodel.LLMRequest{}
+	if _, err := materializeRequest(ctx, "test", req); err != nil {
+		t.Fatal(err)
+	}
+	got := req.Config.SystemInstruction.Parts[0].Text
+	if got != "You knew this person." {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestInjectSystemInstruction_BadTemplate(t *testing.T) {
+	t.Parallel()
+	m := promptctx.NewMaterialize(promptctx.Turn{
+		System: promptctx.NewSystemSource("{{.Broken"),
+	})
+	ctx := promptctx.WithMaterialize(context.Background(), m)
+	req := &adkmodel.LLMRequest{}
+	if _, err := materializeRequest(ctx, "test", req); err == nil {
+		t.Fatal("expected template error")
+	}
+	if req.Config != nil && req.Config.SystemInstruction != nil {
+		t.Fatal("instruction set on error")
 	}
 }
 

@@ -2,9 +2,9 @@ package harness
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"go.opentelemetry.io/otel"
 
@@ -57,54 +57,24 @@ func donorSession(t *testing.T) *VoiceSession {
 	return vs
 }
 
-func TestCollectTurn_AssembleInputIsTurn(t *testing.T) {
-	installTracing(t, true)
+func TestCollectTurn_KeepsCollectedTurn(t *testing.T) {
 	vs := donorSession(t)
-	ctx, span := telemetry.Tracer().Start(context.Background(), "kodama.turn")
-	mat, err := vs.collectTurn(ctx, promptctx.KindLive, "hello")
-	span.End()
+	mat, err := vs.collectTurn(context.Background(), promptctx.KindLive, "hello")
 	if err != nil {
 		t.Fatalf("collectTurn: %v", err)
 	}
 	if mat.Turn().System.Text() != "SECRET-ROLE-FILE" {
 		t.Fatalf("in-memory system = %q", mat.Turn().System.Text())
 	}
-	dumps := telemetry.Take(span.SpanContext().TraceID().String(), span.SpanContext().SpanID().String())
-	var input map[string]any
-	for _, d := range dumps {
-		if d.Name == "kodama.context.assemble" {
-			input = d.Input
-		}
+	kept := mat.Turn()
+	if kept.Kind != promptctx.KindLive || kept.UserText != "hello" || kept.Brief.DonorName != "Ada" {
+		t.Fatalf("turn = %+v", kept)
 	}
-	if input == nil {
-		t.Fatalf("assemble span missing, dumps = %d", len(dumps))
+	if !strings.Contains(kept.Brief.Current, "sailing") {
+		t.Fatalf("brief current = %q", kept.Brief.Current)
 	}
-	raw, err := json.Marshal(input)
-	if err != nil {
-		t.Fatalf("marshal input: %v", err)
-	}
-	blob := string(raw)
-	if strings.Contains(blob, "SECRET-ROLE-FILE") || strings.Contains(blob, promptctx.WorkingMemorySentinel) {
-		t.Fatalf("span stored rendered text: %s", blob)
-	}
-	var turn promptctx.Turn
-	if err := json.Unmarshal(raw, &turn); err != nil {
-		t.Fatalf("decode turn: %v", err)
-	}
-	if turn.Kind != promptctx.KindLive || turn.Role != "donor" || turn.UserText != "hello" {
-		t.Fatalf("turn identity = %+v", turn)
-	}
-	if turn.System.Text() != "" {
-		t.Fatalf("span system body = %q", turn.System.Text())
-	}
-	if !turn.Brief.Present || !turn.Brief.Donor || turn.Brief.DonorName != "Ada" {
-		t.Fatalf("brief = %+v", turn.Brief)
-	}
-	if !strings.Contains(turn.Brief.Current, "sailing") {
-		t.Fatalf("brief current = %q", turn.Brief.Current)
-	}
-	if turn.Onboarding.NodeID != "offer_use_cases" || !turn.Onboarding.ClientFocusActive || turn.Onboarding.ClientFocusText != "picnic.jpg" {
-		t.Fatalf("onboarding = %+v", turn.Onboarding)
+	if kept.Onboarding.ClientFocusText != "picnic.jpg" {
+		t.Fatalf("onboarding = %+v", kept.Onboarding)
 	}
 }
 
@@ -146,27 +116,45 @@ func TestTraceSynthetic_WritesTurn(t *testing.T) {
 	if rec.SessionID != "sess-1" || rec.TurnID == "" || rec.TraceID == "" {
 		t.Fatalf("trace identity = %+v", rec)
 	}
-	var input map[string]any
 	for _, span := range rec.Spans {
-		if span.Name == "kodama.context.assemble" {
-			input = span.Input
+		if span.Name == "kodama.context.assemble" || span.Name == "kodama.context.composed" {
+			t.Fatalf("context span still recorded: %s", span.Name)
 		}
 	}
-	if input == nil {
-		t.Fatalf("assemble span missing from %#v", rec.Spans)
+}
+
+func TestEnsureTurnSpan_ParentsHTTPTurnToSession(t *testing.T) {
+	installTracing(t, true)
+	vs := NewVoiceSession("sess-1", "p1", "l1", "listener", VoiceSessionDeps{})
+	vs.sessionStart = time.Now()
+	ctx, sessionSpan := telemetry.Tracer().Start(context.Background(), "kodama.session")
+	vs.sessionCtx = ctx
+	vs.sessionSpanID = sessionSpan.SpanContext().SpanID().String()
+	t.Cleanup(func() { sessionSpan.End() })
+
+	_, turnSpan := vs.ensureTurnSpan(context.Background(), "turn-1", 3)
+	turnSpan.End()
+	dumps := telemetry.Take(turnSpan.SpanContext().TraceID().String(), turnSpan.SpanContext().SpanID().String())
+	dumps = vs.withSessionSpan(dumps)
+
+	var turn *telemetry.SpanDump
+	empty := []string{}
+	for i := range dumps {
+		d := &dumps[i]
+		if d.Name == "kodama.turn" {
+			turn = d
+		}
+		if d.ParentSpanID == "" {
+			empty = append(empty, d.Name)
+		}
 	}
-	raw, err := json.Marshal(input)
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
+	if turn == nil {
+		t.Fatalf("turn missing from %#v", dumps)
 	}
-	var turn promptctx.Turn
-	if err := json.Unmarshal(raw, &turn); err != nil {
-		t.Fatalf("decode: %v", err)
+	if turn.ParentSpanID != vs.sessionSpanID {
+		t.Fatalf("parent = %q, want session %q", turn.ParentSpanID, vs.sessionSpanID)
 	}
-	if turn.Kind != promptctx.KindSpeakFirst || turn.Brief.DonorName != "Ada" {
-		t.Fatalf("turn = %+v", turn)
-	}
-	if strings.Contains(string(raw), "SECRET-ROLE-FILE") || strings.Contains(string(raw), promptctx.WorkingMemorySentinel) {
-		t.Fatalf("span stored rendered text: %s", raw)
+	if len(empty) != 1 || empty[0] != "kodama.session" {
+		t.Fatalf("empty parents = %v", empty)
 	}
 }

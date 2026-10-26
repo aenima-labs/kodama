@@ -54,6 +54,8 @@ type Request struct {
 	TurnSeq         int
 	DonorName       string
 	DeliveredNodeID string
+	// OpenTurnID is the human turn just saved for this call. Recap omits it.
+	OpenTurnID string
 
 	// ClientFocusActive is true while the donor's client reports they are
 	// looking at a specific on-screen surface (self-portrait form or media
