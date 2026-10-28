@@ -397,6 +397,7 @@ function JudgeNode({
       <p>
         {result ? <ResultBadge result={result} /> : null}
         <span className="font-mono">judge</span>
+        <span className="text-muted-foreground"> {callPointText(judge.call_point)}</span>
         <span className="text-muted-foreground"> {scaleText(judge.scale)}</span>
         {judge.model ? <span className="text-muted-foreground"> {judge.model}</span> : null}
         {judge.tools.length > 0 ? (
@@ -831,6 +832,13 @@ function scopeText(grader: CaseGrader): string {
     return grader.scope.level;
   }
   return "";
+}
+
+function callPointText(value: string): string {
+  if (value !== "llm_output" && value !== "guardrail_output") {
+    throw new Error(`judge call_point must be llm_output or guardrail_output, got ${JSON.stringify(value)}`);
+  }
+  return value;
 }
 
 function scaleText(scale: string | { min: number; max: number; pass_at: number }): string {

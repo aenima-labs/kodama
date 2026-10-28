@@ -116,13 +116,7 @@ function spanTree(node: SpanNode): SpanDump {
   };
 }
 
-export function ObservationDetail({
-  observation,
-  sessionId,
-}: {
-  observation: SpanNode | null;
-  sessionId: string;
-}) {
+export function ObservationDetail({ observation }: { observation: SpanNode | null }) {
   const [tab, setTab] = useState<DetailTab>("rendered");
   const [rawScope, setRawScope] = useState<"span" | "tree">("span");
 
@@ -134,7 +128,7 @@ export function ObservationDetail({
     );
   }
 
-  const view = renderedView(observation, sessionId);
+  const view = renderedView(observation);
   const active: DetailTab = view.kind === "none" && tab === "rendered" ? "attributes" : tab;
 
   return (

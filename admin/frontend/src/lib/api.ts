@@ -161,6 +161,7 @@ export type CaseGrader = {
   match: CaseMatcher[] | null;
   judge: {
     prompt: string;
+    call_point: "llm_output" | "guardrail_output";
     scale: string | { min: number; max: number; pass_at: number };
     tools: string[];
     model?: string | null;
@@ -187,6 +188,7 @@ export type CaseDefinition = {
   id: string;
   pack_id: string;
   rule: { id: string; title: string; description: string; severity: string | string[] };
+  title: string;
   description: string;
   persona: string;
   memorome: string;

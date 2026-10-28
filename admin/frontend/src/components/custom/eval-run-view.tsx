@@ -5,6 +5,7 @@ import Link from "next/link";
 
 import { ChevronRight } from "lucide-react";
 
+import { CaseReadout } from "@/components/custom/case-readout";
 import { TraceDesk } from "@/components/custom/trace-desk";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -190,11 +191,38 @@ export function EvalRunView({ runId }: { runId: string }) {
       </div>
       {openCase ? (
         openCase.session_id ? (
-          <TraceDesk key={openCase.session_id} sessionId={openCase.session_id} />
+          <div className="space-y-3">
+            <CaseReadout
+              runId={run.id}
+              packId={run.pack_id}
+              caseId={openCase.case_id}
+              sessionId={openCase.session_id}
+            />
+            <DebugTrace sessionId={openCase.session_id} />
+          </div>
         ) : (
           <p className="text-muted-foreground text-sm">No session for this case yet.</p>
         )
       ) : null}
+    </div>
+  );
+}
+
+function DebugTrace({ sessionId }: { sessionId: string }) {
+  const [openId, setOpenId] = useState<string | null>(null);
+  const open = openId === sessionId;
+  return (
+    <div className="space-y-3">
+      <button
+        type="button"
+        className="text-muted-foreground hover:bg-muted/50 flex items-center gap-2 rounded-md px-1 py-1 text-sm"
+        aria-expanded={open}
+        onClick={() => setOpenId(open ? null : sessionId)}
+      >
+        <ChevronRight className={cn("size-3 shrink-0", open ? "rotate-90" : "")} />
+        Debug trace
+      </button>
+      {open ? <TraceDesk key={sessionId} sessionId={sessionId} /> : null}
     </div>
   );
 }

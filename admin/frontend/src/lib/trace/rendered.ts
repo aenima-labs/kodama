@@ -52,7 +52,7 @@ export type RenderedView =
     }
   | { kind: "fallback"; input: unknown; output: unknown; error?: ErrorView };
 
-export function renderedView(obs: Observation, _sessionId: string): RenderedView {
+export function renderedView(obs: Observation): RenderedView {
   if (obs.name === "kodama.session" || obs.name.startsWith("invoke_agent")) {
     return { kind: "none" };
   }
