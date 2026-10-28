@@ -112,7 +112,6 @@ test("openai.responses renders instructions, definitions, and structural tool ca
         },
       ],
     ),
-    "",
   );
 
   assert.equal(view.kind, "generation");
@@ -186,7 +185,6 @@ test("openai.responses keeps non-JSON tool arguments and output as text", () => 
       },
       [],
     ),
-    "",
   );
   assert.equal(view.kind, "generation");
   if (view.kind !== "generation") {
@@ -210,8 +208,8 @@ function namedSpan(name: string, input: unknown, output: unknown): Observation {
 }
 
 test("session and invoke_agent have no rendered view", () => {
-  assert.equal(renderedView(namedSpan("kodama.session", null, null), "").kind, "none");
-  assert.equal(renderedView(namedSpan("invoke_agent kodama-friend", null, null), "").kind, "none");
+  assert.equal(renderedView(namedSpan("kodama.session", null, null)).kind, "none");
+  assert.equal(renderedView(namedSpan("invoke_agent kodama-friend", null, null)).kind, "none");
 });
 
 test("tools, classifiers, and provenance render JSON input and output", () => {
@@ -225,7 +223,7 @@ test("tools, classifiers, and provenance render JSON input and output", () => {
     "kodama.provenance",
     "custom.span",
   ]) {
-    const view = renderedView(namedSpan(name, { query: "moon" }, { hits: 1 }), "");
+    const view = renderedView(namedSpan(name, { query: "moon" }, { hits: 1 }));
     assert.equal(view.kind, "fallback", name);
     if (view.kind !== "fallback") {
       throw new Error(name);
@@ -246,7 +244,6 @@ test("generate_content lists prompts, messages, and tools, then JSON output", ()
       },
       { text: "ok", function_calls: [] },
     ),
-    "",
   );
   assert.equal(view.kind, "content");
   if (view.kind !== "content") {
@@ -268,7 +265,6 @@ test("openai.responses renders reasoning text", () => {
         content: [{ type: "output_text", text: "He did not say." }],
       },
     ]),
-    "",
   );
   assert.equal(view.kind, "generation");
   if (view.kind !== "generation") {

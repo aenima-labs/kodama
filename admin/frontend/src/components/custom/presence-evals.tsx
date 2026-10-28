@@ -49,6 +49,14 @@ export function PresenceJobForm({
   const [runs, setRuns] = useState<EvalRun[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
   const [error, setError] = useState<Error | null>(null);
+  const [trackedPackId, setTrackedPackId] = useState(packId);
+  if (trackedPackId !== packId) {
+    setTrackedPackId(packId);
+    setIndex(null);
+    setIndexError("");
+    setRuleIds([]);
+    setCaseIds([]);
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -75,17 +83,9 @@ export function PresenceJobForm({
 
   useEffect(() => {
     if (packId === "") {
-      setIndex(null);
-      setIndexError("");
-      setRuleIds([]);
-      setCaseIds([]);
       return;
     }
     let cancelled = false;
-    setIndex(null);
-    setIndexError("");
-    setRuleIds([]);
-    setCaseIds([]);
     api
       .packIndex(packId)
       .then((doc) => {
