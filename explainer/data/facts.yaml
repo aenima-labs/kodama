@@ -297,7 +297,7 @@ facts:
     value: raw/ is never edited
     unit: ""
     label: Raw transcripts and media are immutable
-    source: data/memorome-starter/donor-elias/SCHEMA.md
+    source: data/memorome-starter/donor-aino/SCHEMA.md
     needle: immutable
     status: code
     note: The compiled pages are the memorizer's output and carry revisions.

@@ -24,3 +24,4 @@ Append-only. Format: `## [YYYY-MM-DD] op | path | summary`
 ## [2026-10-13] create | compiled/voids/succession-reasons.md | Declined: reasons for the succession choice
 ## [2026-10-13] create | compiled/voice/mannerisms.md | How Aino speaks
 ## [2026-10-13] update | compiled/synthesis/life-overview.md | Overview after four sittings
+## [2026-10-13] create | compiled/events/the-loan-papers-2021.md | Why she made the guide: the question she never asked Elias

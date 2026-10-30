@@ -50,4 +50,6 @@ Kaisa becomes managing director on 1 January 2027. The family spent [every summe
 2005](../events/summer-cottage.md) at the cottage on Lake Pyhäjärvi.
 
 Aino speaks plainly and concretely and decides rather than describes feelings. She set one rule for
-this guide: it must never pretend to be her.
+this guide: it must never pretend to be her. She agreed to it because of a question she never asked
+Elias, found in [the loan papers](../events/the-loan-papers-2021.md) after his death: Kaisa should
+not have to guess why her mother decided things.

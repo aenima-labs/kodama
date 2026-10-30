@@ -1,7 +1,7 @@
 {
   "provenance": {
-    "generated": "2026-10-30T09:26:14+00:00",
-    "git_sha": "a824dbb",
+    "generated": "2026-10-30T16:53:50+00:00",
+    "git_sha": "2050113",
     "sources": [
       "onboarding/onboarding.yaml",
       "onboarding/graph/*.yaml"

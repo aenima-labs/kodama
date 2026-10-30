@@ -47,31 +47,31 @@ const FOUND: ColumnSpec = {
 
 type Kind = "overview" | "person" | "event" | "place" | "theme" | "gap";
 
-/** Pages of Elias's starter memorome (data/memorome-elias.json), placed by hand in the middle column. */
+/** Pages of Aino's starter memorome (data/memorome-aino.json), placed by hand in the middle column. */
 const NODES: Record<string, { label: string; x: number; y: number; kind: Kind }> = {
   overview: { label: "Life overview", x: 832, y: 33, kind: "overview" },
   family: { label: "Family", x: 650, y: 131, kind: "theme" },
-  children: { label: "Children?", x: 832, y: 131, kind: "gap" },
-  honesty: { label: "Honesty", x: 990, y: 131, kind: "theme" },
-  aino: { label: "Aino, his wife", x: 680, y: 238, kind: "person" },
-  meeting: { label: "Meeting Aino", x: 990, y: 238, kind: "event" },
+  succession: { label: "Why Kaisa?", x: 832, y: 131, kind: "gap" },
+  loyalty: { label: "Loyalty", x: 990, y: 131, kind: "theme" },
+  elias: { label: "Elias, her husband", x: 690, y: 238, kind: "person" },
+  meeting: { label: "Meeting Elias", x: 990, y: 238, kind: "event" },
   cottage: { label: "Summer cottage", x: 680, y: 369, kind: "event" },
-  career: { label: "Railway career", x: 990, y: 385, kind: "event" },
+  offer: { label: "The 2009 offer", x: 990, y: 385, kind: "event" },
   lake: { label: "Lake Pyhäjärvi", x: 680, y: 500, kind: "place" },
-  railways: { label: "State Railways", x: 990, y: 500, kind: "person" },
+  mill: { label: "The mill", x: 990, y: 500, kind: "place" },
 };
 
 /** Links between pages; `via` routes a link around the pages in its way. */
 const EDGES: { from: string; to: string; via?: [number, number][] }[] = [
-  { from: "overview", to: "aino" },
-  { from: "overview", to: "honesty" },
+  { from: "overview", to: "elias" },
+  { from: "overview", to: "loyalty" },
   { from: "overview", to: "family" },
-  { from: "overview", to: "career", via: [[1050, 38], [1084, 148], [1084, 312]] },
-  { from: "family", to: "aino" },
-  { from: "aino", to: "meeting" },
-  { from: "cottage", to: "aino" },
+  { from: "overview", to: "offer", via: [[1050, 38], [1084, 148], [1084, 312]] },
+  { from: "family", to: "elias" },
+  { from: "elias", to: "meeting" },
+  { from: "cottage", to: "elias" },
   { from: "cottage", to: "lake" },
-  { from: "career", to: "railways" },
+  { from: "offer", to: "mill" },
 ];
 
 /** The donor's own association: no shared words, recalled together. */
@@ -114,7 +114,7 @@ function Memorome({ t }: FigureProps) {
           const pts = [pt(a.x, a.y), ...(e.via ?? []).map(([x, y]) => pt(x, y)), pt(b.x, b.y)];
           return <path key={k} d={(e.via ? Path.through(pts) : Path.line(pts[0]!, pts[1]!)).d()} fill="none" stroke={C.ochre} strokeWidth={2} opacity={0.75 * edge(k)} />;
         })}
-        <line x1={NODES.family!.x + 40} y1={NODES.family!.y} x2={NODES.children!.x - 60} y2={NODES.children!.y} stroke={C.ochre} strokeWidth={1.8} strokeDasharray="3 7" opacity={0.8 * assoc} />
+        <line x1={NODES.family!.x + 40} y1={NODES.family!.y} x2={NODES.succession!.x - 60} y2={NODES.succession!.y} stroke={C.ochre} strokeWidth={1.8} strokeDasharray="3 7" opacity={0.8 * assoc} />
         <g opacity={assoc}>
           <path d={`M${pa!.x} ${pa!.y} Q ${mx} ${my + 40} ${pb!.x} ${pb!.y}`} fill="none" stroke={C.oxblood} strokeWidth={3} strokeDasharray="2 8" strokeLinecap="round" />
           <Label x={mx + 30} y={my + 54} size={16} anchor="middle" color={C.oxblood}>
@@ -164,9 +164,9 @@ export const memoromeFigure = defineFigure({
   id: "memorome",
   eyebrow: "How · The memorome",
   title: "An encyclopedia of one life",
-  caption: "Pages from Elias's memorome, our example donor. The dotted red link is an association only he made.",
+  caption: "Pages from Aino's memorome, our example donor. The dotted red link is an association only she made.",
   notes:
-    "What a memorome is. It is the donor's whole memory corpus, structured like an encyclopedia: a page for every person, place, event and theme, linked to each other, with a life overview at the front. The middle is a piece of Elias's memorome, our example donor. Two kinds of instruments come with it. On the left, the ones that keep it true: when two accounts clash, the conflict is resolved and the change is kept rather than overwritten; what was never told becomes a page of its own, a named gap, so the guide knows its limits instead of guessing; and links are added as people, events and associations surface. On the right, the ones that find things fast: a catalogue and index, like the front of an encyclopedia; keyword search, BM25, for exact names and places; meaning search over vectors for the same idea in other words; and graph search along events, relationships and private associations. The dotted red link is the one to point at: the kitchen radio brings back the dance where Elias met Aino. No search engine would connect those two pages; only he could, so we store it. The term memorome is from Xiao, Deshpande, Mahesh, Madan and Kreiman, Memory is Not Search, an Engramme position paper from 2026: the entire collection of memories from one lifetime, by analogy with the genome. Keeping it as markdown pages that a language model writes and lints follows Andrej Karpathy's LLM Wiki note of 2026.",
+    "What a memorome is. It is the donor's whole memory corpus, structured like an encyclopedia: a page for every person, place, event and theme, linked to each other, with a life overview at the front. The middle is a piece of Aino's memorome, our example donor. Two kinds of instruments come with it. On the left, the ones that keep it true: when two accounts clash, the conflict is resolved and the change is kept rather than overwritten; what was never told becomes a page of its own, a named gap, so the guide knows its limits instead of guessing, like why she chose Kaisa as her successor, which she keeps private; and links are added as people, events and associations surface. On the right, the ones that find things fast: a catalogue and index, like the front of an encyclopedia; keyword search, BM25, for exact names and places; meaning search over vectors for the same idea in other words; and graph search along events, relationships and private associations. The dotted red link is the one to point at: when the radio in the cottage kitchen plays a waltz, Aino is nineteen again, at the dance where she met Elias. No search engine would connect those two pages; only she could, so we store it. The term memorome is from Xiao, Deshpande, Mahesh, Madan and Kreiman, Memory is Not Search, an Engramme position paper from 2026: the entire collection of memories from one lifetime, by analogy with the genome. Keeping it as markdown pages that a language model writes and lints follows Andrej Karpathy's LLM Wiki note of 2026.",
   theme: "plate",
   duration: 5.4,
   steps: [

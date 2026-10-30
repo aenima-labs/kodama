@@ -1,5 +1,5 @@
 import architectureJson from "../../../data/architecture.json";
-import memoromeJson from "../../../data/memorome-elias.json";
+import memoromeJson from "../../../data/memorome-aino.json";
 import factsJson from "../../../data/facts.json";
 import bonsaiJson from "../../../data/bonsai.json";
 import type { Maturity, MarkData } from "@explainer/kit";

@@ -30,6 +30,7 @@ Synthetic demo presence. Auto-maintained catalog. Updated after each session.
 [Declining the offer to buy the mill (2009)](events/declining-the-offer-2009.md) - Loyalty above growth
 [Choosing a successor (2024)](events/choosing-a-successor-2024.md) - Kaisa takes over in 2027
 [Summers at the cottage (1980–2005)](events/summer-cottage.md) - Family summers at Lake Pyhäjärvi
+[The loan papers (2021)](events/the-loan-papers-2021.md) - The question she never asked Elias, and why she made this guide
 
 ## Themes
 
