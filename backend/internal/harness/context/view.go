@@ -1,0 +1,143 @@
+package promptctx
+
+import (
+	"context"
+)
+
+// Kind is which user message a turn materializes.
+type Kind string
+
+const (
+	KindLive       Kind = "live"
+	KindSpeakFirst Kind = "speak_first"
+	KindIdleNudge  Kind = "idle_nudge"
+	KindMediaNudge Kind = "media_nudge"
+)
+
+// Turn is the structured input for one conversational model call.
+// Prompt sentences are rendered from this value when the request is first
+// written. Callers do not carry those sentences.
+type Turn struct {
+	Kind       Kind
+	Role       string
+	UserText   string
+	System     SystemSource
+	Brief      BriefView
+	Onboarding OnboardingView
+}
+
+// SystemSource is the presence role file loaded at session start.
+// The body is unexported so harness code cannot treat it as a prompt string
+// it concatenates. Text is the copy written onto SystemInstruction once.
+type SystemSource struct {
+	body string
+}
+
+// NewSystemSource stores the role-file body for the first system-instruction write.
+func NewSystemSource(body string) SystemSource {
+	return SystemSource{body: body}
+}
+
+// Text returns the loaded role file. Call it only when writing SystemInstruction.
+func (s SystemSource) Text() string { return s.body }
+
+// Empty reports that no role file was loaded.
+func (s SystemSource) Empty() bool { return s.body == "" }
+
+// BriefView is the session-brief slot before rendering.
+type BriefView struct {
+	Present       bool
+	Donor         bool
+	DonorName     string
+	Identity      string
+	Current       string
+	LifeOverview  string
+	KodamaCurrent string
+	Recap         string
+	HasListener   bool
+}
+
+// FactView is one known profile fact, already sorted by the collector.
+type FactView struct {
+	Key   string
+	Value string
+}
+
+// OnRequestView is one digression the donor may ask about.
+type OnRequestView struct {
+	ID   string
+	Goal string
+}
+
+// NextItemView is the next unanswered form item, when one exists.
+type NextItemView struct {
+	ItemID       string
+	Text         string
+	Instruction  string
+	ResponseType string
+	HasScale     bool
+	ScaleMin     int
+	ScaleMax     int
+	ScaleLabels  []string
+}
+
+// OnboardingView is the control slot before rendering.
+type OnboardingView struct {
+	HasFrontier         bool
+	AlreadyCovered      bool
+	NodeID              string
+	Type                string
+	Bank                string
+	Ref                 string
+	Goal                string
+	Records             []string
+	MustCover           []string
+	Skippable           bool
+	SimpleSuccessFact   string
+	OnRequest           []OnRequestView
+	ClientFocusActive   bool
+	ClientFocusKind     string
+	ClientFocusText     string
+	ClientFocusAnalysis string
+	NextItem            *NextItemView
+	Known               []FactView
+}
+
+// Materialize carries a Turn across every model call of one agent run.
+// Each call renders the role file and the briefing again. Neither string
+// is stored on the ADK session.
+type Materialize struct {
+	turn Turn
+}
+
+// NewMaterialize binds a collected turn to one agent run.
+func NewMaterialize(turn Turn) *Materialize {
+	return &Materialize{turn: turn}
+}
+
+// Turn returns the collected views.
+func (m *Materialize) Turn() Turn {
+	if m == nil {
+		return Turn{}
+	}
+	return m.turn
+}
+
+type materializeKey struct{}
+
+// WithMaterialize attaches the turn for the before-model callbacks.
+func WithMaterialize(ctx context.Context, m *Materialize) context.Context {
+	if ctx == nil || m == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, materializeKey{}, m)
+}
+
+// MaterializeFrom returns the turn attached by WithMaterialize.
+func MaterializeFrom(ctx context.Context) *Materialize {
+	if ctx == nil {
+		return nil
+	}
+	m, _ := ctx.Value(materializeKey{}).(*Materialize)
+	return m
+}

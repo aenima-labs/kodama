@@ -20,7 +20,7 @@ class PaneIndicator extends StatefulWidget {
     this.width = 56,
     this.height = 48,
     this.revealed,
-    this.colour = KodamaColors.gold,
+    this.colour,
     this.seed = 11,
   });
 
@@ -29,7 +29,8 @@ class PaneIndicator extends StatefulWidget {
 
   /// Visible width from the right. Null shows the whole dab.
   final double? revealed;
-  final Color colour;
+  /// Dab color. Defaults to the paper's ring gold.
+  final Color? colour;
 
   /// Fixes the brush's wobble so the dab does not change between frames.
   final int seed;
@@ -53,7 +54,7 @@ class _PaneIndicatorState extends State<PaneIndicator> with PaperTextureState {
       size: Size(widget.width, widget.height),
       painter: _IndicatorPainter(
         revealed: widget.revealed,
-        colour: widget.colour,
+        colour: widget.colour ?? PaperPalette.of(context).ring,
         seed: widget.seed,
         paper: texture == null ? null : PaperInk.at(texture, _key),
       ),
@@ -84,7 +85,7 @@ class PaperRailFade extends StatefulWidget {
 class _PaperRailFadeState extends State<PaperRailFade> with PaperTextureState {
   @override
   Widget build(BuildContext context) {
-    final solid = Colors.black.withValues(alpha: widget.opacity);
+    final solid = PaintMask.coverage(widget.opacity);
     return ShaderMask(
       blendMode: BlendMode.dstIn,
       shaderCallback: (rect) => LinearGradient(

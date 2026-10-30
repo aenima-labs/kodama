@@ -379,6 +379,61 @@ func TestHTTPCapture_EventStreamDoesNotBufferBody(t *testing.T) {
 	}
 }
 
+func TestHTTPCapture_ErrorObjectAndStatus(t *testing.T) {
+	_, sink := withSinkRecorder(t)
+	swapInstruments(t, map[string]any{
+		"default": true,
+		"openai":  map[string]any{"http": true},
+	}, true)
+
+	const errBody = `{"error":{"message":"Unsupported parameter: 'temperature' is not supported with this model.","type":"invalid_request_error","param":"temperature","code":"unsupported_parameter"}}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(errBody))
+	}))
+	t.Cleanup(srv.Close)
+
+	parentCtx, parent := Tracer().Start(context.Background(), "kodama.classifier.greeting")
+	req, err := http.NewRequestWithContext(parentCtx, http.MethodPost, srv.URL+"/v1/responses", strings.NewReader(`{"model":"gpt-5.6-luna","temperature":0}`))
+	if err != nil {
+		t.Fatalf("NewRequest: %v", err)
+	}
+	resp, err := HTTPCapture(http.DefaultTransport).RoundTrip(req)
+	if err != nil {
+		t.Fatalf("RoundTrip: %v", err)
+	}
+	_ = resp.Body.Close()
+	parent.End()
+
+	dumps := sink.Take(parent.SpanContext().TraceID().String(), parent.SpanContext().SpanID().String())
+	var got *SpanDump
+	for i := range dumps {
+		if dumps[i].Name == "openai.responses" {
+			got = &dumps[i]
+		}
+	}
+	if got == nil {
+		t.Fatalf("openai.responses missing, dumps = %d", len(dumps))
+	}
+	if got.Output != nil {
+		t.Fatalf("output = %#v", got.Output)
+	}
+	errObj, ok := got.Error.(map[string]any)
+	if !ok {
+		t.Fatalf("error = %#v", got.Error)
+	}
+	if errObj["message"] != "Unsupported parameter: 'temperature' is not supported with this model." ||
+		errObj["type"] != "invalid_request_error" ||
+		errObj["param"] != "temperature" ||
+		errObj["code"] != "unsupported_parameter" {
+		t.Fatalf("error = %#v", errObj)
+	}
+	if got.Status.Code != "error" || got.Status.Message != errObj["message"] {
+		t.Fatalf("status = %+v", got.Status)
+	}
+}
+
 func spanAttr(span sdktrace.ReadOnlySpan, key string) string {
 	for _, kv := range span.Attributes() {
 		if string(kv.Key) == key {

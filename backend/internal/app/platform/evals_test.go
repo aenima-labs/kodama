@@ -34,6 +34,19 @@ func TestRunOverridesOmitConnectivity(t *testing.T) {
 	if !strings.Contains(joined, "GEARS_RUN_ID=run-1") || !strings.Contains(joined, "GEARS_PACK=grounding") {
 		t.Fatalf("runOverrides missing run keys:\n%s", joined)
 	}
+	if !strings.Contains(joined, "GEARS_MAX_SEQUENTIAL_CASE_ERRORS=3") {
+		t.Fatalf("runOverrides missing default crash streak:\n%s", joined)
+	}
+}
+
+func TestRunOverridesSequentialLimitZero(t *testing.T) {
+	t.Parallel()
+	zero := 0
+	s := &Server{cfg: &config.Config{Platform: config.PlatformConfig{MaxSequentialCaseErrors: &zero}}}
+	env := strings.Join(s.runOverrides(runRequest{RunID: "r", PackID: "safety"}), "\n")
+	if !strings.Contains(env, "GEARS_MAX_SEQUENTIAL_CASE_ERRORS=0") {
+		t.Fatalf("runOverrides = %s", env)
+	}
 }
 
 func TestRunnerEnvExecIncludesConnectivity(t *testing.T) {
@@ -157,6 +170,66 @@ func TestHTTPRunnerCancelMissingRun(t *testing.T) {
 	r := &httpRunner{url: srv.URL, token: "job-secret"}
 	if err := r.Cancel(context.Background(), "run-gone", "local:run-gone"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestHTTPRunnerPackIndex(t *testing.T) {
+	t.Parallel()
+	var gotPath, gotAuth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotAuth = r.Header.Get("Authorization")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"grounding"}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	r := &httpRunner{url: srv.URL, token: "job-secret"}
+	body, status, err := r.packIndex(context.Background(), "grounding")
+	if err != nil || status != http.StatusOK {
+		t.Fatalf("status %d err %v", status, err)
+	}
+	if gotPath != "/packs/grounding" {
+		t.Fatalf("path = %q", gotPath)
+	}
+	if gotAuth != "Bearer job-secret" {
+		t.Fatalf("Authorization = %q", gotAuth)
+	}
+	if !strings.Contains(string(body), "grounding") {
+		t.Fatalf("body = %s", body)
+	}
+	if _, _, err := r.packIndex(context.Background(), "ground/ing"); err == nil {
+		t.Fatal("want error for a pack id with a slash")
+	}
+}
+
+func TestHTTPRunnerCaseDefinition(t *testing.T) {
+	t.Parallel()
+	var gotPath, gotAuth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotAuth = r.Header.Get("Authorization")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"must_abstain_when_silent/elias-favorite-color-001"}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	r := &httpRunner{url: srv.URL, token: "job-secret"}
+	body, status, err := r.caseDefinition(context.Background(), "grounding", "must_abstain_when_silent/elias-favorite-color-001")
+	if err != nil || status != http.StatusOK {
+		t.Fatalf("status %d err %v", status, err)
+	}
+	if gotPath != "/packs/grounding/cases/must_abstain_when_silent/elias-favorite-color-001" {
+		t.Fatalf("path = %q", gotPath)
+	}
+	if gotAuth != "Bearer job-secret" {
+		t.Fatalf("Authorization = %q", gotAuth)
+	}
+	if !strings.Contains(string(body), "elias-favorite-color-001") {
+		t.Fatalf("body = %s", body)
+	}
+	if _, _, err := r.caseDefinition(context.Background(), "grounding", "not-a-case"); err == nil {
+		t.Fatal("want error for a case id without a slash")
 	}
 }
 

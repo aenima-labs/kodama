@@ -141,9 +141,11 @@ type ModelChoice struct {
 	// MaxOutputTokens is the model's maximum max_tokens value, used by
 	// clients to bound a max-tokens input/slider.
 	MaxOutputTokens int `json:"max_output_tokens,omitempty"`
-	// FixedTemperature reports whether this model ignores/rejects a
-	// temperature override (true for Anthropic models while using extended
-	// thinking, which forces temperature=1 server-side).
+	// FixedTemperature reports whether this model ignores or rejects a
+	// temperature override. Claude Haiku 4.5 forces temperature 1 while
+	// extended thinking is on. GPT-5.6 Luna rejects the parameter on the
+	// Responses API, and the OpenAI client omits it for that model id.
+	// Terra and Sol are not marked from Luna's error.
 	FixedTemperature bool `json:"fixed_temperature,omitempty"`
 }
 
@@ -230,10 +232,21 @@ func anthropicModels() []ModelChoice {
 
 func openaiModels() []ModelChoice {
 	return []ModelChoice{
-		{ID: "gpt-5.6-luna", Label: "GPT-5.6 Luna — fastest, cheapest"},
+		{ID: "gpt-5.6-luna", Label: "GPT-5.6 Luna — fastest, cheapest", FixedTemperature: true},
 		{ID: "gpt-5.6-terra", Label: "GPT-5.6 Terra — balanced"},
 		{ID: "gpt-5.6-sol", Label: "GPT-5.6 Sol — highest quality"},
 	}
+}
+
+// openaiOmitsTemperature reports whether this OpenAI model id rejects a
+// temperature field. An id that is not marked sends the configured value.
+func openaiOmitsTemperature(modelID string) bool {
+	for _, m := range openaiModels() {
+		if m.ID == modelID {
+			return m.FixedTemperature
+		}
+	}
+	return false
 }
 
 func geminiModels() []ModelChoice {

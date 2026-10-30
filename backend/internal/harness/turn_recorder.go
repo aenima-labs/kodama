@@ -5,12 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"strings"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
-	promptctx "github.com/aenimalabs/kodama/internal/harness/context"
 	"github.com/aenimalabs/kodama/internal/harness/guardrails"
 	"github.com/aenimalabs/kodama/internal/harness/provenance"
 	"github.com/aenimalabs/kodama/internal/telemetry"
@@ -20,7 +20,6 @@ const (
 	loopEventToolCall    = "tool.call"
 	loopEventToolResult  = "tool.result"
 	loopEventLLMText     = "llm.text"
-	loopEventAssembled   = "context.assembled"
 	loopEventLLMRequest  = "llm.request"
 	dropUncitedAssertion = "uncited_assertion"
 )
@@ -81,7 +80,7 @@ func (e LoopEvent) MarshalJSON() ([]byte, error) {
 		if e.DropReason != "" {
 			m["drop_reason"] = e.DropReason
 		}
-	case loopEventAssembled, loopEventLLMRequest:
+	case loopEventLLMRequest:
 		payload := e.Payload
 		if payload == nil {
 			payload = map[string]any{}
@@ -182,23 +181,6 @@ func (r *TurnRecorder) NoteLLMSpan(ctx context.Context) {
 	}
 }
 
-func (r *TurnRecorder) RecordAssembled(snap promptctx.AssembleSnapshot) {
-	payload := map[string]any{
-		"document_chars": snap.DocumentChars,
-		"contributions":  snap.Contributions,
-	}
-	if snap.Contributions == nil {
-		payload["contributions"] = []promptctx.ContributionRecord{}
-	}
-	r.out.Events = append(r.out.Events, LoopEvent{
-		Type:    loopEventAssembled,
-		TMs:     r.elapsedMs(),
-		TraceID: snap.TraceID,
-		SpanID:  snap.SpanID,
-		Payload: payload,
-	})
-}
-
 func (r *TurnRecorder) RecordLLMRequest(payload map[string]any) {
 	if payload == nil {
 		payload = map[string]any{}
@@ -220,7 +202,6 @@ func (r *TurnRecorder) RecordToolCall(name, callID string, args map[string]any) 
 		Type:    loopEventToolCall,
 		TMs:     r.elapsedMs(),
 		TraceID: r.lastTraceID,
-		SpanID:  r.lastSpanID,
 		Name:    name,
 		CallID:  callID,
 		Args:    args,
@@ -235,7 +216,6 @@ func (r *TurnRecorder) RecordToolResult(name, callID string, result map[string]a
 		Type:    loopEventToolResult,
 		TMs:     r.elapsedMs(),
 		TraceID: r.lastTraceID,
-		SpanID:  r.lastSpanID,
 		Name:    name,
 		CallID:  callID,
 		Result:  result,
@@ -289,6 +269,22 @@ func (r *TurnRecorder) RecordText(text string) {
 	})
 	if accepted {
 		r.replyBuf.WriteString(text)
+	}
+}
+
+// ReleaseUncitedNonClaim delivers a dropped draft that the classifier judged free of donor-life claims.
+func ReleaseUncitedNonClaim(out *TurnOutcome) {
+	if strings.TrimSpace(out.RawReply) == "" {
+		return
+	}
+	out.Reply = out.RawReply
+	out.Segments = []guardrails.Segment{{Channel: guardrails.ChannelPersona, Text: out.RawReply}}
+	for i := range out.Events {
+		ev := &out.Events[i]
+		if ev.Type == loopEventLLMText && ev.DropReason == dropUncitedAssertion {
+			ev.Accepted = boolPtr(true)
+			ev.DropReason = ""
+		}
 	}
 }
 

@@ -3,6 +3,7 @@ export type ObservationType =
   | "AGENT"
   | "TOOL"
   | "GUARDRAIL"
+  | "CLASSIFIER"
   | "STT"
   | "TTS"
   | "SPAN";
@@ -11,6 +12,7 @@ export type Observation = {
   id: string;
   trace_id: string;
   parent_observation_id: string | null;
+  parent_span_id: string;
   type: ObservationType;
   name: string;
   start_offset_ns: number;
@@ -28,11 +30,18 @@ export type Observation = {
   turn_user: string;
   turn_reply: string;
   pair_note: string;
+  status: SpanStatus | null;
+  error: unknown;
 };
 
 export type SpanNode = Observation & {
   children: SpanNode[];
   startOffsetNs: number;
+};
+
+export type SpanStatus = {
+  code: string;
+  message?: string;
 };
 
 export type SpanDump = {
@@ -44,6 +53,8 @@ export type SpanDump = {
   attributes: Record<string, unknown>;
   input?: Record<string, unknown> | null;
   output?: unknown;
+  status?: SpanStatus | null;
+  error?: unknown;
 };
 
 export type TraceRow = {

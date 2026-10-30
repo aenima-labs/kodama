@@ -47,6 +47,22 @@ class MicrophonePermission {
   })  : _requestStatus = requestStatus,
         _openSettings = openSettings;
 
+  /// A permission whose request resolves to [status] without the OS dialog.
+  /// For tests.
+  factory MicrophonePermission.fixed(MicrophonePermissionStatus status) {
+    final result = switch (status) {
+      MicrophonePermissionStatus.granted => PermissionStatus.granted,
+      MicrophonePermissionStatus.denied => PermissionStatus.denied,
+      MicrophonePermissionStatus.permanentlyDenied =>
+        PermissionStatus.permanentlyDenied,
+      MicrophonePermissionStatus.restricted => PermissionStatus.restricted,
+    };
+    return MicrophonePermission(
+      requestStatus: () async => result,
+      openSettings: () async => true,
+    );
+  }
+
   final Future<PermissionStatus> Function()? _requestStatus;
   final Future<bool> Function()? _openSettings;
 

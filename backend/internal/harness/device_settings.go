@@ -6,7 +6,10 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"text/template"
 	"time"
+
+	"github.com/aenimalabs/kodama/internal/prompts"
 )
 
 // settingsAction is the classifier's decision for one transcript.
@@ -125,18 +128,31 @@ func settingsMentionsTrigger(text string) bool {
 	return false
 }
 
-// settingsClassifierPrompt describes the catalog and the current values.
-// runClassifier appends the transcript. The reply is one line (none, query,
-// set, or set <value>) so a small model does not have to emit JSON. A JSON
-// object is still accepted.
-func settingsClassifierPrompt(currentListenMode string) string {
+// settingsClassifierPrompt fills the settings gate template with the catalog
+// and the current listen mode. The reply is one line (none, query, set, or
+// set <value>) so a small model does not have to emit JSON. A JSON object is
+// still accepted.
+func settingsClassifierPrompt(currentListenMode string) (string, error) {
 	if currentListenMode == "" {
 		currentListenMode = "auto"
 	}
+	body, err := prompts.Classifier(prompts.ClassifierSettings)
+	if err != nil {
+		return "", err
+	}
+	tmpl, err := template.New("settings").Parse(body)
+	if err != nil {
+		return "", fmt.Errorf("settings classifier template: %w", err)
+	}
 	var b strings.Builder
-	b.WriteString("You decide whether a speech transcript is only a request to read or change a device setting. ")
-	b.WriteString("If it is conversation, or it only mentions a setting word in passing, reply: none\n\n")
-	b.WriteString("Settings:\n")
+	if err := tmpl.Execute(&b, struct{ Catalog string }{Catalog: settingsCatalog(currentListenMode)}); err != nil {
+		return "", fmt.Errorf("settings classifier template: %w", err)
+	}
+	return b.String(), nil
+}
+
+func settingsCatalog(currentListenMode string) string {
+	var b strings.Builder
 	for _, s := range deviceSettings {
 		fmt.Fprintf(&b, "- %s: %s", s.ID, s.Description)
 		if s.ID == "listen_mode" {
@@ -151,17 +167,7 @@ func settingsClassifierPrompt(currentListenMode string) string {
 		}
 		b.WriteString(".\n")
 	}
-	b.WriteString("\nReply with exactly one line and nothing else:\n")
-	b.WriteString("none\n")
-	b.WriteString("query\n")
-	b.WriteString("set\n")
-	b.WriteString("set auto\n")
-	b.WriteString("set hold\n")
-	b.WriteString("set tap\n\n")
-	b.WriteString("When the transcript names more than one mode, set the mode they are asking for, not the one they are leaving.\n")
-	b.WriteString("If they ask to change listen_mode but do not name Auto, Hold, or Tap, reply: set\n\n")
-	b.WriteString("Transcript: ")
-	return b.String()
+	return strings.TrimRight(b.String(), "\n")
 }
 
 // parseSettingsCommand reads one classifier reply. A blank, mixed, or
@@ -518,14 +524,13 @@ func (vs *VoiceSession) maybeHandleDeviceSettings(ctx context.Context, text stri
 	}
 	vs.publishAgentState("deciding")
 	classCtx, checkSuperseded := vs.withSpeechCancel(ctx)
-	reply, err := vs.runClassifier(classCtx, settingsClassifierPrompt(vs.listenDevice), text)
+	reply, err := vs.classifySettings(classCtx, text, vs.listenDevice)
 	if checkSuperseded() {
 		slog.Info("settings check superseded by new speech", "session", vs.sessionID)
 		return settingsSuperseded, nil
 	}
 	if err != nil {
-		slog.Warn("settings classifier failed — treating as conversation", "session", vs.sessionID, "err", err)
-		return settingsIgnored, nil
+		return settingsIgnored, err
 	}
 	cmd := parseSettingsCommand(reply)
 	if !cmd.isCommand() {

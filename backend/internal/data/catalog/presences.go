@@ -24,28 +24,33 @@ const (
 
 // Presence is one catalog row.
 type Presence struct {
-	ID               string    `json:"id"`
-	Slug             string    `json:"slug"`
-	DisplayName      string    `json:"display_name"`
-	Kind             string    `json:"kind"`
-	Status           string    `json:"status"`
-	Notes            string    `json:"notes"`
-	ActiveSettingsID string    `json:"active_settings_id,omitempty"`
-	CreatedAt        time.Time `json:"created_at"`
-	UpdatedAt        time.Time `json:"updated_at"`
+	ID               string     `json:"id"`
+	Slug             string     `json:"slug"`
+	DisplayName      string     `json:"display_name"`
+	Kind             string     `json:"kind"`
+	Status           string     `json:"status"`
+	Notes            string     `json:"notes"`
+	ActiveSettingsID string     `json:"active_settings_id,omitempty"`
+	CreatedBy        string     `json:"created_by"`
+	SourcePresenceID string     `json:"source_presence_id,omitempty"`
+	CreatedAt        time.Time  `json:"created_at"`
+	UpdatedAt        time.Time  `json:"updated_at"`
+	ActivatedAt      *time.Time `json:"activated_at,omitempty"`
 }
 
-const presenceCols = `id, COALESCE(slug,''), display_name, kind, status, notes, COALESCE(active_settings_id::text,''), created_at, updated_at`
+const presenceCols = `id, COALESCE(slug,''), display_name, kind, status, notes, COALESCE(active_settings_id::text,''), COALESCE(created_by,''), COALESCE(source_presence_id::text,''), created_at, updated_at, activated_at`
 
 func scanPresence(row interface{ Scan(...any) error }) (Presence, error) {
 	var p Presence
-	err := row.Scan(&p.ID, &p.Slug, &p.DisplayName, &p.Kind, &p.Status, &p.Notes, &p.ActiveSettingsID, &p.CreatedAt, &p.UpdatedAt)
+	var activated sql.NullTime
+	err := row.Scan(&p.ID, &p.Slug, &p.DisplayName, &p.Kind, &p.Status, &p.Notes, &p.ActiveSettingsID, &p.CreatedBy, &p.SourcePresenceID, &p.CreatedAt, &p.UpdatedAt, &activated)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Presence{}, ErrNotFound
 	}
 	if err != nil {
 		return Presence{}, err
 	}
+	p.ActivatedAt = nullTime(activated)
 	return p, nil
 }
 
@@ -71,9 +76,9 @@ func (s *Store) InsertPresence(ctx context.Context, p Presence) error {
 		p.Status = StatusProvisioning
 	}
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO presences (id, slug, display_name, kind, status, notes)
-		VALUES ($1, NULLIF($2,''), $3, $4, $5, $6)`,
-		p.ID, p.Slug, p.DisplayName, p.Kind, p.Status, p.Notes)
+		INSERT INTO presences (id, slug, display_name, kind, status, notes, created_by, source_presence_id)
+		VALUES ($1, NULLIF($2,''), $3, $4, $5, $6, $7, NULLIF($8,'')::uuid)`,
+		p.ID, p.Slug, p.DisplayName, p.Kind, p.Status, p.Notes, p.CreatedBy, p.SourcePresenceID)
 	if err != nil {
 		return fmt.Errorf("catalog: insert presence: %w", err)
 	}
@@ -160,7 +165,42 @@ func (s *Store) SetPresenceStatus(ctx context.Context, id, status string) error 
 	default:
 		return fmt.Errorf("catalog: invalid presence status %q", status)
 	}
-	return s.updatePresence(ctx, id, "status", status)
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE presences SET status = $1, updated_at = now(),
+			activated_at = CASE WHEN $1 = $3 THEN COALESCE(activated_at, now()) ELSE activated_at END
+		WHERE id = $2`, status, id, StatusActive)
+	if err != nil {
+		return fmt.Errorf("catalog: update presence status: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// SetPresenceCreatedBy records who registered the presence. Empty is a no-op.
+func (s *Store) SetPresenceCreatedBy(ctx context.Context, id, createdBy string) error {
+	if createdBy == "" {
+		return nil
+	}
+	return s.updatePresence(ctx, id, "created_by", createdBy)
+}
+
+// SetSourcePresence records the real presence an eval clone was copied from.
+func (s *Store) SetSourcePresence(ctx context.Context, id, sourceID string) error {
+	if sourceID == "" {
+		return nil
+	}
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE presences SET source_presence_id = $1::uuid, updated_at = now() WHERE id = $2`,
+		sourceID, id)
+	if err != nil {
+		return fmt.Errorf("catalog: set source presence: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 func (s *Store) SetPresenceNotes(ctx context.Context, id, notes string) error {

@@ -7,7 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../service/memorome_service.dart';
-import '../donor_screen.dart' show DonorNotifier, donorProvider;
+import '../../service/donor_live.dart';
 
 /// Review picked photos/videos, optionally describe them, then confirm ingest.
 class MediaStagingScreen extends ConsumerStatefulWidget {
@@ -45,14 +45,14 @@ class _MediaStagingScreenState extends ConsumerState<MediaStagingScreen> {
   bool _donorEditedDescription = false;
   String? _error;
   Timer? _poll;
-  late final DonorNotifier _voice;
+  late final DonorLiveNotifier _voice;
   bool _didPrefill = false;
   bool _committed = false;
 
   @override
   void initState() {
     super.initState();
-    _voice = ref.read(donorProvider.notifier);
+    _voice = ref.read(donorLiveProvider.notifier);
     _description.addListener(() {
       if (_description.text.isNotEmpty) _donorEditedDescription = true;
     });

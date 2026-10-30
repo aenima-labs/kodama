@@ -16,6 +16,33 @@ abstract final class BrandPalette {
   static const warmWhite = Color(0xFFF5F3EF);
   static const lightGray = Color(0xFFE8E6E1);
 
+  // ---- Neutrals and shared surfaces ----------------------------------------
+
+  static const black = Color(0xFF000000);
+  static const white = Color(0xFFFFFFFF);
+
+  /// Raised dark surface (cards on the navy ground); also the Material
+  /// `surfaceContainerHighest` of the dark scheme.
+  static const surfaceRaised = Color(0xFF363650);
+
+  /// Deep sage — muted accent on the light ground and the dark scheme's
+  /// primary container.
+  static const sageDeep = Color(0xFF4F7170);
+
+  // Material ColorScheme containers that are not a named brand color.
+  static const copperDeep = Color(0xFF3B2B1A);
+  static const sageWell = Color(0xFF1E3535);
+  static const errorWell = Color(0xFF3D0505);
+  static const errorOnWell = Color(0xFFFFB4AB);
+  static const outlineDark = Color(0xFF4A4A5E);
+  static const copperWash = Color(0xFFFFE0C8);
+  static const copperInk = Color(0xFF3A1800);
+  static const errorWash = Color(0xFFFFDAD6);
+  static const errorInk = Color(0xFF410002);
+  static const surfaceLight = Color(0xFFD8D6D1);
+  static const inkMuted = Color(0xFF3A3A4E);
+  static const outlineLight = Color(0xFF8A8A9A);
+
   // ---- Semantic states -----------------------------------------------------
 
   static const error = Color(0xFFE05555);
@@ -36,6 +63,13 @@ abstract final class BrandPalette {
   /// Gold leaf. Yellower and lighter than [kodamaOchre], which reads brown
   /// on forest-deep. Used for the ensō and the stardust.
   static const kodamaGold = Color(0xFFC9A24E);
+
+  /// Deeper leaf gold — the stardust mote on parchment, where pale gold would
+  /// vanish.
+  static const kodamaGoldDeep = Color(0xFFA9833A);
+
+  /// Pale gold — the stardust glow on forest-deep.
+  static const kodamaGoldPale = Color(0xFFE3CE95);
 
   /// Lifted moss — complete / covered states on forest-deep. Same hue as
   /// [kodamaMoss], light enough to read as a leaf rather than the Aenima

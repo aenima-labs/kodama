@@ -117,14 +117,15 @@ class _ListenButtonState extends State<ListenButton>
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.aColors;
     final fill = !widget.enabled
-        ? KodamaColors.mark.withValues(alpha: 0.55)
+        ? colors.textSecondary
         : widget.armed
-        ? KodamaColors.accent
-        : KodamaColors.mark;
+        ? colors.accent
+        : colors.textPrimary;
     final iconColor = widget.armed
-        ? KodamaColors.mark
-        : KodamaColors.background.withValues(alpha: widget.enabled ? 1 : 0.7);
+        ? colors.textOnAccent
+        : colors.background.withValues(alpha: widget.enabled ? 1 : 0.7);
     final icon = widget.armed ? Icons.mic : Icons.mic_none;
     final label = widget.mode == ListenMode.hold
         ? 'Hold to talk'
@@ -150,7 +151,7 @@ class _ListenButtonState extends State<ListenButton>
             shape: BoxShape.circle,
             boxShadow: [
               BoxShadow(
-                color: KodamaColors.accent.withValues(alpha: alpha),
+                color: colors.accent.withValues(alpha: alpha),
                 blurRadius: blur,
                 spreadRadius: 2,
               ),

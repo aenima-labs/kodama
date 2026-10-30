@@ -60,7 +60,7 @@ class PaperPalette {
     ring: KodamaColors.gold,
     tree: KodamaColors.gold,
     text: KodamaColors.background,
-    mote: Color(0xFFA9833A),
+    mote: KodamaColors.goldDeep,
   );
 
   /// Gold leaf on forest-deep.
@@ -70,7 +70,7 @@ class PaperPalette {
     ring: KodamaColors.gold,
     tree: KodamaColors.gold,
     text: KodamaColors.mark,
-    mote: Color(0xFFE3CE95),
+    mote: KodamaColors.goldPale,
   );
 
   /// [mode] resolved against the platform's [platform] brightness.
@@ -129,7 +129,7 @@ class PaperInk {
         ..scaleByDouble(s, s, 1, 1),
       colour: colour,
       levels: levels,
-    )..color = Color.fromRGBO(0, 0, 0, colour.a);
+    )..color = PaintMask.coverage(colour.a);
   }
 
   static Offset globalOf(GlobalKey key) {

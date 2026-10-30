@@ -26,6 +26,7 @@ import (
 	"github.com/aenimalabs/kodama/internal/model"
 	"github.com/aenimalabs/kodama/internal/model/provider"
 	"github.com/aenimalabs/kodama/internal/queue"
+	"github.com/aenimalabs/kodama/internal/usage"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 )
@@ -574,7 +575,9 @@ func memorizerIngest(
 
 	prompt := formatTranscriptPrompt(sessionID, turns)
 	userContent := genai.NewContentFromText(prompt, genai.RoleUser)
-	agentCtx := tools.WithSessionContext(ctx, sc)
+	usageCtx, flushUsage := BindMemorizerUsage(ctx, convRepo, presenceRepo, presenceID, sessionID)
+	defer flushUsage()
+	agentCtx := tools.WithSessionContext(usageCtx, sc)
 
 	var runFailed error
 	for _, runErr := range runner.Run(agentCtx, "memorizer", sessionID, userContent, adkagent.RunConfig{}) {
@@ -659,17 +662,17 @@ func buildMemorizerTools(
 			return nil, err
 		}
 		absPath := filepath.Join(donorMemoromeRoot, args.Path)
-		if err := atomicWrite(absPath, []byte(args.Content)); err != nil {
+		pageID, exported, err := memorome.StorePage(ctx, memoromeRepo, presenceID, args.Path, args.Content, time.Now())
+		if err != nil {
+			return nil, err
+		}
+		if err := atomicWrite(absPath, []byte(exported)); err != nil {
 			return nil, err
 		}
 		if err := memoromeLogRepo.Append(ctx, presenceID, sessionID, "update", args.Path, "memorizer wrote"); err != nil {
 			return nil, err
 		}
 		if err := appendLogMD(donorMemoromeRoot, "update", args.Path, "memorizer wrote"); err != nil {
-			return nil, err
-		}
-		pageID, err := memoromeRepo.Upsert(ctx, presenceID, args.Path, tools.ExtractTitle(args.Content, args.Path), args.Content, time.Now())
-		if err != nil {
 			return nil, err
 		}
 		if err := queue.PublishEmbed(ctx, js, queue.EmbedMemoromeSubject, pageID); err != nil {
@@ -692,21 +695,17 @@ func buildMemorizerTools(
 			return nil, err
 		}
 		absPath := filepath.Join(donorMemoromeRoot, args.Path)
-		if err := appendFileBytes(absPath, []byte(args.Content)); err != nil {
+		pageID, exported, err := memorome.AppendPage(ctx, memoromeRepo, presenceID, args.Path, args.Content, time.Now())
+		if err != nil {
+			return nil, err
+		}
+		if err := atomicWrite(absPath, []byte(exported)); err != nil {
 			return nil, err
 		}
 		if err := memoromeLogRepo.Append(ctx, presenceID, sessionID, "append", args.Path, "memorizer appended"); err != nil {
 			return nil, err
 		}
 		if err := appendLogMD(donorMemoromeRoot, "append", args.Path, "memorizer appended"); err != nil {
-			return nil, err
-		}
-		contentBytes, err := os.ReadFile(absPath)
-		if err != nil {
-			return nil, err
-		}
-		pageID, err := memoromeRepo.Upsert(ctx, presenceID, args.Path, tools.ExtractTitle(string(contentBytes), args.Path), string(contentBytes), time.Now())
-		if err != nil {
 			return nil, err
 		}
 		if err := queue.PublishEmbed(ctx, js, queue.EmbedMemoromeSubject, pageID); err != nil {
@@ -816,4 +815,34 @@ func formatTranscriptPrompt(sessionID string, turns []data.Turn) string {
 	sb.WriteString("\nBased on this transcript, update the appropriate compiled memorome pages. Follow the SCHEMA.md conventions.\n")
 	sb.WriteString(ingestTaskForMode(mode))
 	return sb.String()
+}
+
+// BindMemorizerUsage attributes the memorizer's model calls to the real
+// presence and writes the totals onto the session when the ingest returns.
+func BindMemorizerUsage(ctx context.Context, conv *data.ConversationRepo, presences *data.PresenceRepo, presenceID, sessionID string) (context.Context, func()) {
+	kind := data.PresenceKindReal
+	if presences != nil {
+		if k, err := presences.GetKind(ctx, presenceID); err == nil && k != "" {
+			kind = k
+		}
+	}
+	label := presenceID
+	if kind == data.PresenceKindEval && conv != nil {
+		var source string
+		_ = conv.DB().QueryRow(ctx, `SELECT COALESCE(source_presence_id,'') FROM presences WHERE id = ?`, presenceID).Scan(&source)
+		if source != "" {
+			label = source
+		}
+	}
+	bound, flush := usage.Bind(ctx, usage.Meta{
+		PresenceID: label, Kind: kind, Component: "memorizer", SessionID: sessionID,
+	})
+	return bound, func() {
+		if conv == nil {
+			return
+		}
+		flush(func(delta data.UsageDelta) {
+			_ = data.NewSessionRepo(conv.DB()).MergeUsage(context.Background(), sessionID, delta)
+		})
+	}
 }

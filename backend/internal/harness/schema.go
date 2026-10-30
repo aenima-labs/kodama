@@ -6,7 +6,7 @@ import (
 
 // DefaultSchemaMD returns factory schema_default with the donor's name filled
 // in. Scaffold and tests use this; live ingest reads SCHEMA.md from disk.
-func DefaultSchemaMD(donorName string) string {
+func DefaultSchemaMD(donorName string) (string, error) {
 	return prompts.FillSchemaMD(prompts.Factory(prompts.SchemaDefault), donorName)
 }
 

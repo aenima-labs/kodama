@@ -118,13 +118,16 @@ jobs:
           KODAMA__AUTH__LISTENER_TOKEN: ${{ secrets.KODAMA_GCP_DEV_LISTENER_TOKEN }}
           KODAMA__AUTH__GCP_DEV_LISTENER_TOKEN: ${{ secrets.KODAMA_GCP_DEV_LISTENER_TOKEN }}
           KODAMA__AUTH__GCP_PROD_LISTENER_TOKEN: ${{ secrets.KODAMA_GCP_PROD_LISTENER_TOKEN }}
-        run: uv run inv listener.config-gen --host=dev.api.kodama.house
+        run: uv run inv listener.config-gen --default-backend=gcp-dev
 
+      # The generated file is `const kodamaConfig = KodamaConfig(...)` with
+      # named arguments. Require the field to exist AND be non-empty, so a
+      # change to the generated shape fails loudly instead of passing.
       - name: Refuse empty GCP-dev bearer token
         run: |
           cfg="apps/${{ matrix.app }}/lib/generated/config.dart"
-          if grep -Eq "gcpDevBearerToken[[:space:]]*=[[:space:]]*'';" "$cfg"; then
-            echo "::error::$cfg has an empty gcpDevBearerToken; set KODAMA_GCP_DEV_*_TOKEN and re-run."
+          if ! grep -Eq "gcpDevBearerToken:[[:space:]]*'[^']" "$cfg"; then
+            echo "::error::$cfg has an empty or missing gcpDevBearerToken; set KODAMA_GCP_DEV_*_TOKEN and re-run."
             exit 1
           fi
 

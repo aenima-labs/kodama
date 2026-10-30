@@ -81,10 +81,12 @@ type MemoromeSearchOutput struct {
 }
 
 type MemoromeSearchResult struct {
-	Path    string  `json:"path"`
-	Title   string  `json:"title"`
-	Excerpt string  `json:"excerpt"`
-	Score   float64 `json:"score"`
+	Path         string         `json:"path"`
+	Excerpt      string         `json:"excerpt"`
+	ExcerptStart int            `json:"excerpt_start"`
+	ExcerptEnd   int            `json:"excerpt_end"`
+	Score        float64        `json:"score"`
+	Metadata     map[string]any `json:"metadata"`
 }
 
 func MemoromeSearch(ctx adkagent.Context, input MemoromeSearchInput) (MemoromeSearchOutput, error) {
@@ -116,11 +118,17 @@ func MemoromeSearch(ctx adkagent.Context, input MemoromeSearchInput) (MemoromeSe
 
 	out := MemoromeSearchOutput{Results: make([]MemoromeSearchResult, 0, len(hits))}
 	for _, h := range hits {
+		meta, err := data.ParsePageMetadata(h.Metadata)
+		if err != nil {
+			return MemoromeSearchOutput{}, fmt.Errorf("memorome_search: %s: %w", h.Path, err)
+		}
 		out.Results = append(out.Results, MemoromeSearchResult{
-			Path:    h.Path,
-			Title:   h.Title,
-			Excerpt: h.Excerpt,
-			Score:   h.RRFScore,
+			Path:         h.Path,
+			Excerpt:      h.Excerpt,
+			ExcerptStart: h.ExcerptStart,
+			ExcerptEnd:   h.ExcerptEnd,
+			Score:        h.RRFScore,
+			Metadata:     meta,
 		})
 	}
 	slog.Debug("memorome_search", "query", input.Query, "results", len(out.Results))
@@ -134,9 +142,9 @@ type MemoromeReadInput struct {
 }
 
 type MemoromeReadOutput struct {
-	Path    string `json:"path"`
-	Title   string `json:"title"`
-	Content string `json:"content"`
+	Path     string         `json:"path"`
+	Content  string         `json:"content"`
+	Metadata map[string]any `json:"metadata"`
 }
 
 func MemoromeRead(ctx adkagent.Context, input MemoromeReadInput) (MemoromeReadOutput, error) {
@@ -151,10 +159,14 @@ func MemoromeRead(ctx adkagent.Context, input MemoromeReadInput) (MemoromeReadOu
 	if err != nil {
 		return MemoromeReadOutput{}, fmt.Errorf("memorome_read: %w", err)
 	}
+	meta, err := data.ParsePageMetadata(page.Metadata)
+	if err != nil {
+		return MemoromeReadOutput{}, fmt.Errorf("memorome_read: %w", err)
+	}
 	return MemoromeReadOutput{
-		Path:    page.Path,
-		Title:   page.Title,
-		Content: page.Content,
+		Path:     page.Path,
+		Content:  page.Content,
+		Metadata: meta,
 	}, nil
 }
 
@@ -441,22 +453,4 @@ func TruncateExcerpt(s string, n int) string {
 		cut = n
 	}
 	return s[:cut] + "..."
-}
-
-// ExtractTitle returns the first H1 heading from markdown content, or the filename stem.
-func ExtractTitle(content, fallbackPath string) string {
-	for _, line := range strings.Split(content, "\n") {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "# ") {
-			return strings.TrimPrefix(line, "# ")
-		}
-	}
-	base := fallbackPath
-	if idx := strings.LastIndex(base, "/"); idx >= 0 {
-		base = base[idx+1:]
-	}
-	if ext := strings.LastIndex(base, "."); ext >= 0 {
-		base = base[:ext]
-	}
-	return base
 }

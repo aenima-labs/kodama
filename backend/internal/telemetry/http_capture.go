@@ -4,12 +4,15 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"strings"
 
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 )
 
 const openaiHTTPNamespace = "openai.http"
@@ -67,6 +70,18 @@ func (t *httpCapture) RoundTrip(req *http.Request) (*http.Response, error) {
 			}
 		}
 		attachSpanIO(ctx, responsesRequestInput(reqObj), responsesResponseOutput(respObj))
+		if errObj := responsesResponseError(respObj); errObj != nil {
+			attachSpanError(ctx, errObj)
+		}
+		if resp != nil && resp.StatusCode >= 400 {
+			msg := fmt.Sprintf("HTTP %d", resp.StatusCode)
+			if errObj, ok := asObject(respObj["error"]); ok {
+				if text, ok := stringVal(errObj["message"]); ok {
+					msg = text
+				}
+			}
+			Fail(trace.SpanFromContext(ctx), errors.New(msg))
+		}
 		return tripErr
 	}, WithNamespace(openaiHTTPNamespace))
 	return resp, err

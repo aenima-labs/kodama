@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/aenimalabs/kodama/internal/data"
-	promptctx "github.com/aenimalabs/kodama/internal/harness/context"
 	"github.com/aenimalabs/kodama/internal/telemetry"
 	natsserver "github.com/nats-io/nats-server/v2/server"
 	"github.com/nats-io/nats.go"
@@ -274,20 +273,6 @@ func TestPersistTurn_JSONHasNoPromptBodies(t *testing.T) {
 		LLTTTFTMs:  1962,
 		LLMTotalMs: 1962,
 		Events: []LoopEvent{
-			{
-				Type:    loopEventAssembled,
-				TMs:     12,
-				TraceID: "4bfa9c1e7d2a40b0a11e8c3d5f6a7b8c",
-				SpanID:  "a2",
-				Payload: map[string]any{
-					"document_chars": 912,
-					"contributions": []promptctx.ContributionRecord{{
-						Name: "session_brief", Slot: "brief", Priority: 100,
-						Reserved: 600, Budget: 1400, Used: 912, Truncated: false,
-						Sources: []promptctx.SourceRef{{Path: "compiled/synthesis/current.md", SHA256: "c0ffee"}},
-					}},
-				},
-			},
 			{
 				Type:    loopEventLLMRequest,
 				TMs:     18,

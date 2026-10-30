@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:http/http.dart' as http;
 
+import 'kodama_client.dart';
+
 /// PresenceProfile mirrors the Go backend Presence type.
 class PresenceProfile {
   final String id;
@@ -37,10 +39,8 @@ class PresenceService {
 
   const PresenceService({required this.baseUrl, required this.bearerToken});
 
-  Map<String, String> get _headers => {
-    'Authorization': 'Bearer $bearerToken',
-    'Content-Type': 'application/json',
-  };
+  Map<String, String> get _headers =>
+      KodamaClient.headers(bearerToken, json: true);
 
   /// Fetch all presence profiles.
   Future<List<PresenceProfile>> list() async {

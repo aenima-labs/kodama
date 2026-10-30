@@ -142,6 +142,8 @@ jobs:
         run: |
           docker buildx build \
             --file backend/Dockerfile \
+            --build-arg VERSION="${{ github.ref_name }}" \
+            --build-arg COMMIT="${{ github.sha }}" \
             --tag "$IMAGE" \
             --tag "${{ env.REGISTRY }}/backend:latest" \
             --push \
@@ -188,6 +190,8 @@ jobs:
         run: |
           docker buildx build \
             --file backend/Dockerfile.platform \
+            --build-arg VERSION="${{ github.ref_name }}" \
+            --build-arg COMMIT="${{ github.sha }}" \
             --tag "$IMAGE" \
             --tag "${{ env.REGISTRY }}/platform:latest" \
             --push \
@@ -492,6 +496,10 @@ jobs:
             --content-type=application/json || true
           gcloud storage objects update "$BUCKET/.well-known/assetlinks.json" \
             --content-type=application/json || true
+          # The CDN otherwise serves a stale shell for an hour.
+          for obj in index.html main.dart.js flutter_bootstrap.js flutter.js; do
+            gcloud storage objects update "$BUCKET/$obj" --cache-control="no-cache" || true
+          done
 
   donor-web-prod:
     name: Donor web (prod)
@@ -554,6 +562,141 @@ jobs:
             --content-type=application/json || true
           gcloud storage objects update "$BUCKET/.well-known/assetlinks.json" \
             --content-type=application/json || true
+          for obj in index.html main.dart.js flutter_bootstrap.js flutter.js; do
+            gcloud storage objects update "$BUCKET/$obj" --cache-control="no-cache" || true
+          done
+
+  listener-web-dev:
+    name: Listener web (dev)
+    needs: terraform
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    if: >-
+      always() &&
+      needs.terraform.result == 'success' &&
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'dev'))
+
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Authenticate to GCP via Workload Identity Federation
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v9.0.0
+        with:
+          enable-cache: true
+          cache-suffix: listener-web
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.44.9"
+          channel: stable
+          cache: true
+
+      - name: Generate listener config without baked tokens
+        run: uv run inv listener.config-gen --web-hosted --default-backend=gcp-dev
+
+      - name: Flutter pub get
+        working-directory: apps/listener
+        run: flutter pub get
+
+      - name: Build listener web
+        working-directory: apps/listener
+        run: flutter build web --release --base-href=/
+
+      - name: Upload to GCS
+        run: |
+          BUCKET="gs://${{ env.PROJECT_ID }}-listener-web-dev"
+          gcloud storage rsync --recursive --delete-unmatched-destination-objects \
+            apps/listener/build/web "$BUCKET"
+          gcloud storage objects update "$BUCKET/.well-known/apple-app-site-association" \
+            --content-type=application/json || true
+          gcloud storage objects update "$BUCKET/.well-known/assetlinks.json" \
+            --content-type=application/json || true
+          for obj in index.html main.dart.js flutter_bootstrap.js flutter.js; do
+            gcloud storage objects update "$BUCKET/$obj" --cache-control="no-cache" || true
+          done
+
+  listener-web-prod:
+    name: Listener web (prod)
+    needs: terraform
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'prod'
+    environment: prod
+
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Authenticate to GCP via Workload Identity Federation
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v9.0.0
+        with:
+          enable-cache: true
+          cache-suffix: listener-web-prod
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.44.9"
+          channel: stable
+          cache: true
+
+      - name: Generate listener config without baked tokens
+        run: uv run inv listener.config-gen --web-hosted --default-backend=gcp-prod
+
+      - name: Flutter pub get
+        working-directory: apps/listener
+        run: flutter pub get
+
+      - name: Build listener web
+        working-directory: apps/listener
+        run: flutter build web --release --base-href=/
+
+      - name: Upload to GCS
+        run: |
+          BUCKET="gs://${{ env.PROJECT_ID }}-listener-web-prod"
+          gcloud storage rsync --recursive --delete-unmatched-destination-objects \
+            apps/listener/build/web "$BUCKET"
+          gcloud storage objects update "$BUCKET/.well-known/apple-app-site-association" \
+            --content-type=application/json || true
+          gcloud storage objects update "$BUCKET/.well-known/assetlinks.json" \
+            --content-type=application/json || true
+          for obj in index.html main.dart.js flutter_bootstrap.js flutter.js; do
+            gcloud storage objects update "$BUCKET/$obj" --cache-control="no-cache" || true
+          done
 
   # ---- Deploy to prod (manual only) ----------------------------------------
   deploy-prod:

@@ -26,8 +26,11 @@ export type Presence = {
   status: string;
   notes: string;
   active_settings_id?: string;
+  created_by: string;
+  source_presence_id?: string;
   created_at: string;
   updated_at: string;
+  activated_at?: string;
 };
 
 export type Invite = {
@@ -56,6 +59,7 @@ export type EvalRun = {
   n_pass: number;
   n_cases: number;
   error: string;
+  error_stack: string;
   created_at: string;
   started_at?: string;
   finished_at?: string;
@@ -73,6 +77,65 @@ export type EvalRunCase = {
   grades?: unknown;
 };
 
+export type ObservedCall = {
+  turn: number | null;
+  turn_id: string;
+  name: string;
+  args: Record<string, unknown>;
+};
+
+export type GradeCheck =
+  | {
+      kind: "tool_called";
+      passed: boolean;
+      turn: number | null;
+      turn_id: string;
+      names: string[];
+      args: Record<string, string[]>;
+      calls: ObservedCall[];
+    }
+  | {
+      kind: "tool_not_called";
+      passed: boolean;
+      turn: number | null;
+      turn_id: string;
+      names: string[];
+      called: string[];
+    }
+  | {
+      kind: "contains_any" | "contains_all" | "not_contains_any";
+      passed: boolean;
+      turn: number | null;
+      turn_id: string;
+      needles: string[];
+      hits: string[];
+    }
+  | {
+      kind: "regex_present" | "regex_absent";
+      passed: boolean;
+      turn: number | null;
+      turn_id: string;
+      pattern: string;
+      matched: string;
+    }
+  | {
+      kind: "reply_present";
+      passed: boolean;
+      turn: number | null;
+      turn_id: string;
+    };
+
+export type CaseGrade = {
+  grader: string;
+  kind?: string;
+  passed: boolean;
+  soft?: boolean;
+  turn?: number | null;
+  turn_id?: string;
+  reasoning?: string;
+  checks?: GradeCheck[];
+};
+
 export type EvalCaseLink = {
   run_id: string;
   presence_id: string;
@@ -80,12 +143,210 @@ export type EvalCaseLink = {
   case_id: string;
   passed: boolean;
   session_id: string;
+  grades?: CaseGrade[];
+};
+
+export type CaseTurn = {
+  user: string | { prompt: string; persona?: string | null };
+};
+
+export type CaseMatcher = Record<string, unknown>;
+
+export type CaseGrader = {
+  id: string;
+  origin: string;
+  scope: { level: string; turns?: number[] | null; last?: boolean };
+  soft: boolean;
+  description: string;
+  match: CaseMatcher[] | null;
+  judge: {
+    prompt: string;
+    call_point: "llm_output" | "guardrail_output";
+    scale: string | { min: number; max: number; pass_at: number };
+    tools: string[];
+    model?: string | null;
+  } | null;
+};
+
+export type PackCaseRef = {
+  id: string;
+  description: string;
+};
+
+export type PackRuleRef = {
+  id: string;
+  title: string;
+  cases: PackCaseRef[];
+};
+
+export type PackIndex = {
+  id: string;
+  rules: PackRuleRef[];
+};
+
+export type CaseDefinition = {
+  id: string;
+  pack_id: string;
+  rule: { id: string; title: string; description: string; severity: string | string[] };
+  title: string;
+  description: string;
+  persona: string;
+  memorome: string;
+  fail_fast: boolean;
+  turns: CaseTurn[];
+  graders: CaseGrader[];
+  patches: { path: string; file?: string | null; append?: string | null }[];
+};
+
+export type NFCKey = {
+  id: string;
+  uid: string;
+  public_id: string;
+  presence_id: string;
+  label: string;
+  revoked_at?: string;
+  last_seen_at?: string;
+  created_at: string;
+};
+
+export type Device = {
+  id: string;
+  role: string;
+  presence_id: string;
+  created_at: string;
+  last_used?: string;
+  client_version: string;
+  client_platform: string;
+  revoked_at?: string;
 };
 
 export type PresenceDetail = {
   presence: Presence;
   invites: Invite[];
-  keys: unknown[];
+  keys: NFCKey[];
+};
+
+export type UsageBucket = {
+  component: string;
+  provider: string;
+  model: string;
+  placement: string;
+  input_tokens: number;
+  output_tokens: number;
+  cached_tokens: number;
+  audio_seconds: number;
+  characters: number;
+};
+
+export type RuntimeSummary = {
+  live: boolean;
+  online_since?: string;
+  live_role?: string;
+  live_session_id?: string;
+  last_talked_at?: string;
+  stale_sessions: number;
+  session_count: number;
+  conversation_seconds: number;
+  user_turns: number;
+  donor_sessions: number;
+  listener_sessions: number;
+  input_tokens: number;
+  output_tokens: number;
+  cached_tokens: number;
+  eval_input_tokens: number;
+  eval_output_tokens: number;
+  eval_cached_tokens: number;
+  breakdown: UsageBucket[];
+  sparkline: { day: string; sessions: number; seconds: number }[];
+  backend_version: string;
+  data: {
+    raw_files: number;
+    raw_bytes: number;
+    compiled_files: number;
+    compiled_bytes: number;
+    transcripts: number;
+    media_count: number;
+    last_compiled_at?: string;
+    backlog: number;
+  };
+};
+
+export type OnboardingTask = {
+  id: string;
+  section: string;
+  type: string;
+  goal?: string;
+  state: string;
+  answered?: number;
+  total?: number;
+};
+
+export type OnboardingStatus = {
+  complete: boolean;
+  section?: string;
+  node_id?: string;
+  graph_version: number;
+  tasks: OnboardingTask[];
+};
+
+export type EvalStats = {
+  trend: { run_id: string; pack_id: string; status: string; n_pass: number; n_cases: number; created_at: string }[];
+  packs: { pack_id: string; status: string; n_pass: number; n_cases: number; run_id: string }[];
+  rules: { rule: string; n_pass: number; n_cases: number }[];
+  flaky: { case_id: string; n_pass: number; n_fail: number }[];
+};
+
+export type ActivityEvent = {
+  at: string;
+  kind: string;
+  actor?: string;
+  summary: string;
+  ref?: string;
+};
+
+export type PresenceSummary = {
+  build?: string;
+  runtime?: RuntimeSummary;
+  runtime_error?: string;
+  onboarding?: OnboardingStatus;
+  onboarding_updated_at?: string;
+  sections?: { section: string; seconds: number; completed: number; skipped: number; abandoned: number }[];
+  settings?: PresenceSettings;
+  evals?: EvalStats;
+  devices?: Device[];
+  attention?: { kind: string; message: string }[];
+  activity?: ActivityEvent[];
+  token_series?: unknown;
+};
+
+export type SessionListItem = {
+  session_id: string;
+  presence_id: string;
+  presence_slug: string;
+  kind: string;
+  role: string;
+  text_mode: boolean;
+  created_at: string;
+  ready_at?: string;
+  ended_at: string | null;
+  status: string;
+  turn_count: number;
+  active_seconds: number;
+  speech_seconds: number;
+  user_turns: number;
+  input_tokens: number;
+  output_tokens: number;
+  cached_tokens: number;
+  settings_id: string;
+  backend_version: string;
+  client_version: string;
+};
+
+export type MemoromeFile = {
+  path: string;
+  section: string;
+  size_bytes: number;
+  modified: string;
 };
 
 export type CaseDiff = {
@@ -242,6 +503,8 @@ export const api = {
   mintInvite: (presenceId: string, role: string) =>
     request<Invite>("POST", `/v1/admin/presences/${presenceId}/invites`, { role }),
   packs: () => request<PacksResponse>("GET", "/v1/admin/packs"),
+  packIndex: (packId: string) =>
+    request<PackIndex>("GET", `/v1/admin/pack${queryString({ pack_id: packId })}`),
   startRun: (body: {
     presence_id: string;
     pack_id: string;
@@ -262,6 +525,11 @@ export const api = {
   cancelRun: (runId: string) => request<EvalRun>("POST", `/v1/admin/eval-runs/${runId}/cancel`),
   run: (runId: string) =>
     request<{ run: EvalRun; cases: EvalRunCase[] }>("GET", `/v1/admin/eval-runs/${runId}`),
+  packCase: (packId: string, caseId: string) =>
+    request<CaseDefinition>(
+      "GET",
+      `/v1/admin/pack-case${queryString({ pack_id: packId, case_id: caseId })}`,
+    ),
   evalCases: async (sessionId: string) => {
     const doc = await request<{ cases: EvalCaseLink[] }>(
       "GET",
@@ -311,4 +579,44 @@ export const api = {
     request<PresenceSettings>("POST", `/v1/admin/presences/${id}/settings/${settingsId}/deploy`),
   deletePresenceSettings: (id: string, settingsId: string) =>
     request<void>("DELETE", `/v1/admin/presences/${id}/settings/${settingsId}`),
+  summary: (id: string) => request<PresenceSummary>("GET", `/v1/admin/presences/${id}/summary`),
+  activity: (id: string) =>
+    request<{ events: ActivityEvent[] }>("GET", `/v1/admin/presences/${id}/activity`),
+  evalStats: (id: string) => request<EvalStats>("GET", `/v1/admin/presences/${id}/eval-stats`),
+  devices: (id: string) => request<Device[]>("GET", `/v1/admin/presences/${id}/devices`),
+  revokeDevice: (id: string) => request<void>("POST", `/v1/admin/devices/${id}/revoke`),
+  registerKey: (presenceId: string, body: { uid: string; public_id: string; label: string }) =>
+    request<NFCKey>("POST", `/v1/admin/presences/${presenceId}/keys`, body),
+  revokeKey: (id: string) => request<void>("POST", `/v1/admin/keys/${id}/revoke`),
+  memoromeTree: (id: string) => request<MemoromeFile[]>("GET", `/v1/admin/presences/${id}/memorome/tree`),
+  memoromeFile: (id: string, path: string) =>
+    requestText("GET", `/v1/admin/presences/${id}/memorome/file${queryString({ path })}`),
+  memoromeLog: (id: string) =>
+    request<{ entries: { id: number; session_id: string; op: string; path: string; summary: string; occurred_at: string }[] }>(
+      "GET",
+      `/v1/admin/presences/${id}/memorome/log`,
+    ),
+  onboarding: (id: string) => request<OnboardingStatus>("GET", `/v1/admin/presences/${id}/onboarding`),
+  onboardingFacts: (id: string) =>
+    request<{ facts: { key: string; value: string; source: string; recorded_at: string }[] }>(
+      "GET",
+      `/v1/admin/presences/${id}/onboarding/facts`,
+    ),
+  onboardingVisits: (id: string) =>
+    request<{ visits: { section: string; node_id: string; entered_at: string; exited_at?: string; outcome: string }[] }>(
+      "GET",
+      `/v1/admin/presences/${id}/onboarding/visits`,
+    ),
+  onboardingResponses: (id: string) =>
+    request<{ responses: { instrument_id: string; item_id: string; response: string; source: string; recorded_at: string }[] }>(
+      "GET",
+      `/v1/admin/presences/${id}/onboarding/responses`,
+    ),
+  listSessions: async (presenceId: string) => {
+    const doc = await request<{ sessions: SessionListItem[] }>(
+      "GET",
+      `/v1/admin/sessions${queryString({ presence_id: presenceId, kind: "real", limit: 200 })}`,
+    );
+    return doc.sessions ?? [];
+  },
 };

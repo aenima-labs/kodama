@@ -146,6 +146,7 @@ services:
       KODAMA_PLATFORM__PORT: "8090"
       KODAMA_PLATFORM__PUBLIC_URL: http://localhost:3000
       KODAMA_PLATFORM__API_BASE_URL: http://kodama:8080
+      KODAMA_PLATFORM__PROMETHEUS_URL: http://prometheus:9090
       KODAMA_LOG__FORMAT: text
       KODAMA_LOG__LEVEL: debug
     extra_hosts:
@@ -156,6 +157,17 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      prometheus:
+        condition: service_started
+    restart: unless-stopped
+
+  # ---- Prometheus (usage charts for the operator desk) -------------------
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
     restart: unless-stopped
 
 volumes:

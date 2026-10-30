@@ -24,11 +24,30 @@ CREATE TABLE IF NOT EXISTS presences (
     status             TEXT        NOT NULL DEFAULT 'provisioning',
     notes              TEXT        NOT NULL DEFAULT '',
     active_settings_id UUID,
+    created_by         TEXT        NOT NULL DEFAULT '',
+    source_presence_id UUID,
     created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at         TIMESTAMPTZ NOT NULL DEFAULT now()
+    updated_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+    activated_at       TIMESTAMPTZ
 );
 CREATE INDEX IF NOT EXISTS idx_presences_kind ON presences (kind);
 ALTER TABLE presences ADD COLUMN IF NOT EXISTS active_settings_id UUID;
+ALTER TABLE presences ADD COLUMN IF NOT EXISTS created_by TEXT NOT NULL DEFAULT '';
+ALTER TABLE presences ADD COLUMN IF NOT EXISTS source_presence_id UUID;
+ALTER TABLE presences ADD COLUMN IF NOT EXISTS activated_at TIMESTAMPTZ;
+
+-- Operator actions on a presence. Session, compile, and eval events are
+-- read from their own tables and merged into the activity feed.
+CREATE TABLE IF NOT EXISTS presence_audit (
+    id          UUID        PRIMARY KEY,
+    presence_id UUID        NOT NULL REFERENCES presences(id) ON DELETE CASCADE,
+    actor       TEXT        NOT NULL DEFAULT '',
+    action      TEXT        NOT NULL,
+    payload     JSONB       NOT NULL DEFAULT '{}',
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_presence_audit_presence
+    ON presence_audit (presence_id, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS invites (
     id          UUID        PRIMARY KEY,
@@ -62,9 +81,15 @@ CREATE TABLE IF NOT EXISTS device_tokens (
     token_hash  TEXT        NOT NULL UNIQUE,
     role        TEXT        NOT NULL,
     presence_id UUID        REFERENCES presences(id) ON DELETE CASCADE,
-    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
-    last_used   TIMESTAMPTZ
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_used       TIMESTAMPTZ,
+    client_version  TEXT        NOT NULL DEFAULT '',
+    client_platform TEXT        NOT NULL DEFAULT '',
+    revoked_at      TIMESTAMPTZ
 );
+ALTER TABLE device_tokens ADD COLUMN IF NOT EXISTS client_version TEXT NOT NULL DEFAULT '';
+ALTER TABLE device_tokens ADD COLUMN IF NOT EXISTS client_platform TEXT NOT NULL DEFAULT '';
+ALTER TABLE device_tokens ADD COLUMN IF NOT EXISTS revoked_at TIMESTAMPTZ;
 
 CREATE TABLE IF NOT EXISTS eval_runs (
     id            UUID        PRIMARY KEY,
@@ -80,12 +105,24 @@ CREATE TABLE IF NOT EXISTS eval_runs (
     n_pass        INTEGER     NOT NULL DEFAULT 0,
     n_cases       INTEGER     NOT NULL DEFAULT 0,
     error         TEXT        NOT NULL DEFAULT '',
-    created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
-    started_at    TIMESTAMPTZ,
-    finished_at   TIMESTAMPTZ
+    error_stack   TEXT        NOT NULL DEFAULT '',
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    started_at      TIMESTAMPTZ,
+    finished_at     TIMESTAMPTZ,
+    usage           JSONB       NOT NULL DEFAULT '{}',
+    runner_version  TEXT        NOT NULL DEFAULT '',
+    pack_digest     TEXT        NOT NULL DEFAULT '',
+    judge_model     TEXT        NOT NULL DEFAULT '',
+    simulator_model TEXT        NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_eval_runs_presence ON eval_runs (presence_id, created_at DESC);
 ALTER TABLE eval_runs ADD COLUMN IF NOT EXISTS settings_id UUID;
+ALTER TABLE eval_runs ADD COLUMN IF NOT EXISTS error_stack TEXT NOT NULL DEFAULT '';
+ALTER TABLE eval_runs ADD COLUMN IF NOT EXISTS usage JSONB NOT NULL DEFAULT '{}';
+ALTER TABLE eval_runs ADD COLUMN IF NOT EXISTS runner_version TEXT NOT NULL DEFAULT '';
+ALTER TABLE eval_runs ADD COLUMN IF NOT EXISTS pack_digest TEXT NOT NULL DEFAULT '';
+ALTER TABLE eval_runs ADD COLUMN IF NOT EXISTS judge_model TEXT NOT NULL DEFAULT '';
+ALTER TABLE eval_runs ADD COLUMN IF NOT EXISTS simulator_model TEXT NOT NULL DEFAULT '';
 
 CREATE TABLE IF NOT EXISTS eval_run_cases (
     run_id        UUID    NOT NULL REFERENCES eval_runs(id) ON DELETE CASCADE,

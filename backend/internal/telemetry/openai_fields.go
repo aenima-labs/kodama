@@ -93,6 +93,17 @@ func responsesResponseAttrs(body map[string]any) []attribute.KeyValue {
 	return attrs
 }
 
+func responsesResponseError(body map[string]any) any {
+	if body == nil {
+		return nil
+	}
+	errObj, ok := asObject(body["error"])
+	if !ok {
+		return nil
+	}
+	return errObj
+}
+
 func responsesResponseOutput(body map[string]any) any {
 	if body == nil {
 		return nil

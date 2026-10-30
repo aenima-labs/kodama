@@ -1,0 +1,11 @@
+{
+  "applinks": {
+    "apps": [],
+    "details": [
+      {
+        "appID": "H5GUXF2ES5.app.kodama.listener",
+        "paths": ["/l/*"]
+      }
+    ]
+  }
+}

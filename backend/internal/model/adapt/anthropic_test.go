@@ -261,6 +261,64 @@ func TestAnthropic_ThinkingBody(t *testing.T) {
 	}
 }
 
+func TestAnthropic_StructuredOutputKeepsEffort(t *testing.T) {
+	t.Parallel()
+	var gotBody map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Errorf("read body: %v", err)
+		}
+		if err := json.Unmarshal(raw, &gotBody); err != nil {
+			t.Errorf("decode body: %v", err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"id":"msg_4","type":"message","role":"assistant","model":"claude-sonnet-5",
+			"stop_reason":"end_turn",
+			"content":[{"type":"text","text":"{\"greeting\":0}"}],
+			"usage":{"input_tokens":1,"output_tokens":1}
+		}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	min, max := 0.0, 1.0
+	schema := &genai.Schema{
+		Type:     genai.TypeObject,
+		Required: []string{"greeting"},
+		Properties: map[string]*genai.Schema{
+			"greeting": {Type: genai.TypeNumber, Minimum: &min, Maximum: &max},
+		},
+	}
+	m := newTestAnthropic(t, srv.URL, Options{MaxTokens: 128, ThinkingMode: ThinkingAdaptive, ThinkingEffort: "high"})
+	req := &adkmodel.LLMRequest{
+		Config: &genai.GenerateContentConfig{
+			ResponseMIMEType: "application/json",
+			ResponseSchema:   schema,
+		},
+		Contents: []*genai.Content{genai.NewContentFromText("hello", genai.RoleUser)},
+	}
+	for _, err := range m.GenerateContent(t.Context(), req, false) {
+		if err != nil {
+			t.Fatalf("GenerateContent: %v", err)
+		}
+	}
+	out, _ := gotBody["output_config"].(map[string]any)
+	if out["effort"] != "high" {
+		t.Fatalf("output_config = %#v", out)
+	}
+	format, _ := out["format"].(map[string]any)
+	encoded, _ := format["schema"].(map[string]any)
+	if encoded["type"] != "object" {
+		t.Fatalf("format = %#v", format)
+	}
+	props, _ := encoded["properties"].(map[string]any)
+	greeting, _ := props["greeting"].(map[string]any)
+	if greeting["type"] != "number" {
+		t.Fatalf("greeting schema = %#v", greeting)
+	}
+}
+
 func newTestAnthropic(t *testing.T, baseURL string, opts Options) *Anthropic {
 	t.Helper()
 	client := NewAnthropicClient(baseURL, "test-key", srvClient(t))

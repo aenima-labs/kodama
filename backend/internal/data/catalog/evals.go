@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aenimalabs/kodama/internal/telemetry"
 	"github.com/google/uuid"
 )
 
@@ -24,22 +25,28 @@ const (
 
 // EvalRun is one gears pack execution against a presence.
 type EvalRun struct {
-	ID           string     `json:"id"`
-	PresenceID   string     `json:"presence_id"`
-	SettingsID   string     `json:"settings_id,omitempty"`
-	PackID       string     `json:"pack_id"`
-	PackVersion  string     `json:"pack_version"`
-	CaseIDs      []string   `json:"case_ids"`
-	Notes        string     `json:"notes"`
-	Status       string     `json:"status"`
-	RequestedBy  string     `json:"requested_by"`
-	JobExecution string     `json:"job_execution"`
-	NPass        int        `json:"n_pass"`
-	NCases       int        `json:"n_cases"`
-	Error        string     `json:"error"`
-	CreatedAt    time.Time  `json:"created_at"`
-	StartedAt    *time.Time `json:"started_at,omitempty"`
-	FinishedAt   *time.Time `json:"finished_at,omitempty"`
+	ID             string          `json:"id"`
+	PresenceID     string          `json:"presence_id"`
+	SettingsID     string          `json:"settings_id,omitempty"`
+	PackID         string          `json:"pack_id"`
+	PackVersion    string          `json:"pack_version"`
+	CaseIDs        []string        `json:"case_ids"`
+	Notes          string          `json:"notes"`
+	Status         string          `json:"status"`
+	RequestedBy    string          `json:"requested_by"`
+	JobExecution   string          `json:"job_execution"`
+	NPass          int             `json:"n_pass"`
+	NCases         int             `json:"n_cases"`
+	Error          string          `json:"error"`
+	ErrorStack     string          `json:"error_stack"`
+	CreatedAt      time.Time       `json:"created_at"`
+	StartedAt      *time.Time      `json:"started_at,omitempty"`
+	FinishedAt     *time.Time      `json:"finished_at,omitempty"`
+	Usage          json.RawMessage `json:"usage,omitempty"`
+	RunnerVersion  string          `json:"runner_version"`
+	PackDigest     string          `json:"pack_digest"`
+	JudgeModel     string          `json:"judge_model"`
+	SimulatorModel string          `json:"simulator_model"`
 }
 
 // EvalRunCase is one graded case inside a run. Transcript and Grades are the
@@ -57,24 +64,29 @@ type EvalRunCase struct {
 }
 
 // EvalCaseLink is a graded case joined to the Kodama session it ran in.
+// Grades is the gears grade list for that case, when the run stored one.
 type EvalCaseLink struct {
-	RunID      string `json:"run_id"`
-	PresenceID string `json:"presence_id"`
-	PackID     string `json:"pack_id"`
-	CaseID     string `json:"case_id"`
-	Passed     bool   `json:"passed"`
-	SessionID  string `json:"session_id"`
+	RunID      string          `json:"run_id"`
+	PresenceID string          `json:"presence_id"`
+	PackID     string          `json:"pack_id"`
+	CaseID     string          `json:"case_id"`
+	Passed     bool            `json:"passed"`
+	SessionID  string          `json:"session_id"`
+	Grades     json.RawMessage `json:"grades,omitempty"`
 }
 
 const runCols = `id, presence_id, COALESCE(settings_id::text,''), pack_id, pack_version, case_ids, notes, status, requested_by,
-	job_execution, n_pass, n_cases, error, created_at, started_at, finished_at`
+	job_execution, n_pass, n_cases, error, created_at, started_at, finished_at,
+	COALESCE(usage, '{}'), COALESCE(runner_version,''), COALESCE(pack_digest,''), COALESCE(judge_model,''), COALESCE(simulator_model,''),
+	COALESCE(error_stack,'')`
 
 func scanRun(row interface{ Scan(...any) error }) (EvalRun, error) {
 	var r EvalRun
-	var caseIDs []byte
+	var caseIDs, usage []byte
 	var started, finished sql.NullTime
 	err := row.Scan(&r.ID, &r.PresenceID, &r.SettingsID, &r.PackID, &r.PackVersion, &caseIDs, &r.Notes, &r.Status,
-		&r.RequestedBy, &r.JobExecution, &r.NPass, &r.NCases, &r.Error, &r.CreatedAt, &started, &finished)
+		&r.RequestedBy, &r.JobExecution, &r.NPass, &r.NCases, &r.Error, &r.CreatedAt, &started, &finished,
+		&usage, &r.RunnerVersion, &r.PackDigest, &r.JudgeModel, &r.SimulatorModel, &r.ErrorStack)
 	if errors.Is(err, sql.ErrNoRows) {
 		return EvalRun{}, ErrNotFound
 	}
@@ -91,6 +103,9 @@ func scanRun(row interface{ Scan(...any) error }) (EvalRun, error) {
 	}
 	r.StartedAt = nullTime(started)
 	r.FinishedAt = nullTime(finished)
+	if len(usage) > 0 && string(usage) != "{}" {
+		r.Usage = usage
+	}
 	return r, nil
 }
 
@@ -169,11 +184,50 @@ func (s *Store) MarkEvalRunStarted(ctx context.Context, id, jobExecution string)
 	return nil
 }
 
+// EvalProvenance is the gears identity posted with the started callback.
+type EvalProvenance struct {
+	RunnerVersion  string
+	PackDigest     string
+	JudgeModel     string
+	SimulatorModel string
+}
+
+// SetEvalRunProvenance stores runner and pack identity. Empty fields are left unchanged.
+func (s *Store) SetEvalRunProvenance(ctx context.Context, id string, p EvalProvenance) error {
+	_, err := s.db.ExecContext(ctx, `
+		UPDATE eval_runs SET
+			runner_version = CASE WHEN $2 = '' THEN runner_version ELSE $2 END,
+			pack_digest = CASE WHEN $3 = '' THEN pack_digest ELSE $3 END,
+			judge_model = CASE WHEN $4 = '' THEN judge_model ELSE $4 END,
+			simulator_model = CASE WHEN $5 = '' THEN simulator_model ELSE $5 END
+		WHERE id = $1`, id, p.RunnerVersion, p.PackDigest, p.JudgeModel, p.SimulatorModel)
+	if err != nil {
+		return fmt.Errorf("catalog: set eval provenance: %w", err)
+	}
+	return nil
+}
+
+// SetEvalRunUsage stores the summed session usage for a finished run.
+func (s *Store) SetEvalRunUsage(ctx context.Context, id string, usage []byte) error {
+	if len(usage) == 0 {
+		usage = []byte("{}")
+	}
+	_, err := s.db.ExecContext(ctx, `UPDATE eval_runs SET usage = $2::jsonb WHERE id = $1`, id, string(usage))
+	if err != nil {
+		return fmt.Errorf("catalog: set eval usage: %w", err)
+	}
+	return nil
+}
+
 // MarkEvalRunError finishes a run with an error message.
-func (s *Store) MarkEvalRunError(ctx context.Context, id, msg string) error {
+// stack is stored only when otel.instruments.exception.stack is on.
+func (s *Store) MarkEvalRunError(ctx context.Context, id, msg, stack string) error {
+	if !telemetry.Enabled("exception.stack") {
+		stack = ""
+	}
 	res, err := s.db.ExecContext(ctx, `
-		UPDATE eval_runs SET status = $1, error = $2, finished_at = now()
-		WHERE id = $3 AND status IN ($4, $5)`, RunError, msg, id, RunQueued, RunRunning)
+		UPDATE eval_runs SET status = $1, error = $2, error_stack = $3, finished_at = now()
+		WHERE id = $4 AND status IN ($5, $6)`, RunError, msg, stack, id, RunQueued, RunRunning)
 	if err != nil {
 		return fmt.Errorf("catalog: mark run error: %w", err)
 	}
@@ -387,7 +441,7 @@ func (s *Store) ListEvalCasesBySession(ctx context.Context, sessionIDs []string)
 		holders[i] = fmt.Sprintf("$%d", i+1)
 	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT c.run_id, r.presence_id::text, r.pack_id, c.case_id, c.passed, c.session_id
+		SELECT c.run_id, r.presence_id::text, r.pack_id, c.case_id, c.passed, c.session_id, c.grades
 		FROM eval_run_cases c
 		JOIN eval_runs r ON r.id = c.run_id
 		WHERE c.session_id IN (`+strings.Join(holders, ", ")+`)
@@ -399,8 +453,12 @@ func (s *Store) ListEvalCasesBySession(ctx context.Context, sessionIDs []string)
 	out := []EvalCaseLink{}
 	for rows.Next() {
 		var link EvalCaseLink
-		if err := rows.Scan(&link.RunID, &link.PresenceID, &link.PackID, &link.CaseID, &link.Passed, &link.SessionID); err != nil {
+		var grades []byte
+		if err := rows.Scan(&link.RunID, &link.PresenceID, &link.PackID, &link.CaseID, &link.Passed, &link.SessionID, &grades); err != nil {
 			return nil, err
+		}
+		if len(grades) > 0 {
+			link.Grades = json.RawMessage(grades)
 		}
 		out = append(out, link)
 	}

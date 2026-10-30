@@ -327,8 +327,13 @@ func TestOptions_CurrentReasoningCatalog(t *testing.T) {
 
 	assertIDs(t, findProvider(t, opts.LLM.Providers, "ollama-local").Models,
 		"gemma4:e2b", "gemma4:e4b", "gemma4:12b")
-	assertIDs(t, findProvider(t, opts.LLM.Providers, "openai").Models,
-		"gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.6-sol")
+	openai := findProvider(t, opts.LLM.Providers, "openai").Models
+	assertIDs(t, openai, "gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.6-sol")
+	for _, m := range openai {
+		if m.FixedTemperature != (m.ID == "gpt-5.6-luna") {
+			t.Fatalf("%s FixedTemperature = %v", m.ID, m.FixedTemperature)
+		}
+	}
 	assertIDs(t, findProvider(t, opts.LLM.Providers, "anthropic").Models,
 		"claude-sonnet-5", "claude-opus-5", "claude-fable-5", "claude-haiku-4-5")
 	assertIDs(t, findProvider(t, opts.LLM.Providers, "gemini").Models,

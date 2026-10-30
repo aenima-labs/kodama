@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/aenimalabs/kodama/internal/app/settingsutil"
+	"github.com/aenimalabs/kodama/internal/buildinfo"
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data/catalog"
 )
@@ -97,6 +98,14 @@ func NewServer(cfg *config.Config, cat *catalog.Store) (*Server, error) {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 
+	mux.HandleFunc("GET /v1/version", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]string{
+			"version": buildinfo.Version,
+			"commit":  buildinfo.Commit,
+			"time":    buildinfo.Time,
+			"build":   buildinfo.String(),
+		})
+	})
 	mux.HandleFunc("GET /health", s.handleHealth)
 	mux.HandleFunc("GET /healthz", s.handleHealth)
 	mux.HandleFunc("GET /ready", s.handleReady)

@@ -146,9 +146,7 @@ func donorPresence(w http.ResponseWriter, r *http.Request, cfg *config.Config, p
 		http.Error(w, "invalid slug", http.StatusBadRequest)
 		return "", false
 	}
-	auth := r.Header.Get("Authorization")
-	const prefix = "Bearer "
-	if len(auth) <= len(prefix) || auth[:len(prefix)] != prefix || auth[len(prefix):] != cfg.Auth.DonorToken {
+	if !hasValidDonorToken(r, cfg) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return "", false
 	}

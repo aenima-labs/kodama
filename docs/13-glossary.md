@@ -2,13 +2,14 @@
 
 > **Status:** Active
 > **Owner:** Anton Chernov
-> **Last updated:** 2026-09-25
-> **Version:** 1.11
+> **Last updated:** 2026-10-24
+> **Version:** 1.12
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 1.12    | 2026-10-24 | Anton  | Donor name is `presences.display_name` on every presence for that donor. An eval clone keeps it. The case id stays on the eval run. |
 | 1.11    | 2026-09-25 | Anton  | W-017: presence settings document (versioned models + prompt citations). |
 | 1.10    | 2026-09-23 | Anton  | W-016: prompt pin (catalog version deployed onto a presence). |
 | 1.9     | 2026-09-23 | Anton  | W-015: admin traces list is sessions; `/traces` inspector. |
@@ -66,7 +67,7 @@ The Flutter family app a donor uses to create their presence, run onboarding ove
 
 ### listener app
 
-The Flutter family app a listener uses to hold a voice conversation with a presence. Ships as iOS and macOS; no web target yet.
+The Flutter family app a listener uses to hold a voice conversation with a presence. Ships as iOS, macOS, and web (`listener.kodama.house`). A hosted browser signs in by showing a QR that the listener phone app approves.
 
 - **Not:** a second donor-style profile; not the platform desk.
 - **Identifiers:** `apps/listener`, `inv listener.run`, role `listener`.
@@ -112,8 +113,10 @@ The operator desk Cloud Run service (`admin/frontend`): Next.js at `platform.kod
 
 The person whose life is preserved. Also the session role, the Flutter app, and the bearer token that writes into that person's memorome. Presence slugs for real donors use the `donor-` prefix.
 
-- **Not:** the listener; not Kodama.
-- **Identifiers:** `role=donor`, `apps/donor`, `dev-donor-token`, slug prefix `donor-`.
+The donor name is that person's display name. It is stored as `presences.display_name` on every presence that represents the donor, including a `kind=eval` clone. On a real presence, onboarding `preferred_name` writes it. `{{.DonorName}}` is this name.
+
+- **Not:** the listener; not Kodama; not the presence slug; not a case id.
+- **Identifiers:** `role=donor`, `apps/donor`, `dev-donor-token`, slug prefix `donor-`, `presences.display_name`, `preferred_name`, `{{.DonorName}}`.
 - **Deprecated:** user, customer (when they meant the person being preserved).
 
 ### listener
@@ -303,7 +306,7 @@ A background process that reviews live conversation state and writes a thought r
 
 ### working memory
 
-A per-turn YAML snapshot assembled from cheap reads (brief, onboarding control, later recall slots). Injected via `BeforeModelCallback`; not frozen into ADK history.
+A per-turn YAML snapshot assembled from cheap reads (brief, onboarding control, later recall slots). Written by the before-model callback on every model call; not frozen into ADK history.
 
 - **Not:** the memorome; not session history.
 - **Identifiers:** `# kodama-working-memory`, `promptctx.Assembler`.
@@ -354,7 +357,9 @@ Flutter on a laptop or phone with `--hosted`, talking to GCP-dev. Compose, Ollam
 
 The runtime entity a listener meets: one catalog row + exactly one memorome + the Kodama harness reading it. Presence is the actor; memorome is the data. The row lives in the **platform catalog** (Postgres `presences`: `slug`, `display_name`, `kind=real|eval`, `status`, `notes`, `active_settings_id`) with its invites and NFC keys alongside; the memorome lives on disk under `{slug}/` with its SQLite index. Creating a presence — from the donor app or the platform desk — scaffolds an empty memorome.
 
-**Status lifecycle:** `provisioning` (registered, no donor yet) → `active` (invite consumed or activated by an operator) → later `paused` / `retired`. `kind=eval` presences are clones made by gears trials from a memorome fixture; gears leaves them after a run unless `--purge` or `EVAL_PRESERVE=0`. They never appear in family app lists.
+`display_name` is the donor name. A clone shares it with the source presence. The instance is distinct by `id`, `slug`, `kind`, and `source_presence_id`. The slug is the instance id, not a name.
+
+**Status lifecycle:** `provisioning` (registered, no donor yet) → `active` (invite consumed or activated by an operator) → later `paused` / `retired`. A `kind=eval` presence is a clone so a trial can write sessions and memorome pages without touching the source. It keeps the source `display_name`. Gears leaves the clone after a run unless `--purge` or `EVAL_PRESERVE=0`. Eval clones never appear in family app lists.
 
 - **Not:** the Flutter `PresenceVisual` animation (keep that name out of prose); not the memorome; not the donor-the-person; not an operator account.
 - **Identifiers:** Postgres `presences`, `PresenceStore`, `/v1/presences` (kodama-api), `/v1/admin/presences` (platform), `kind=real|eval`, `status`.
@@ -378,7 +383,7 @@ A complete versioned runtime document for a presence: resolved model slots plus 
 
 ### prompt pin
 
-Historical name for citing a catalog prompt version on a presence. The integer now lives in the presence settings document (`prompts.friend` / `interviewer` / `schema_default`); the agent runs the markdown files on the presence volume. Turn blobs store the citation as `PromptRef.Version` when known, otherwise SHA-256 of the loaded bytes.
+Historical name for citing a catalog prompt version on a presence. The integer now lives in the presence settings document (`prompts.friend` / `interviewer` / `schema_default`); the agent runs the markdown files on the presence volume. Turn blobs store that integer as `PromptRef.Version`. A missing pin fails session start.
 
 - **Not:** the factory markdown in the binary; not a live-reload of an in-flight session; not classifier/onboarding/media prompts.
 - **Identifiers:** `prompt_versions`, `presence_settings.document.prompts`, `/v1/admin/prompts`, `{slug}/prompts/`.
@@ -434,9 +439,10 @@ One isolated trial recipe: isolation, turns, graders, optional patches.
 
 ### trial
 
-A live run of a case against a `kind=eval` presence cloned from a memorome fixture. Gears skips `DELETE /v1/eval/trials/{slug}` after a run unless `--purge` or `EVAL_PRESERVE=0`; Kodama DELETE still removes the clone, its sessions, and `session_traces`.
+A live run of a case against a `kind=eval` presence cloned from a memorome fixture. The case id is the qualifier of the run. A trial does not change `display_name` on the source or the clone. Gears skips `DELETE /v1/eval/trials/{slug}` after a run unless `--purge` or `EVAL_PRESERVE=0`; Kodama DELETE still removes the clone, its sessions, and `session_traces`.
 
-- **Identifiers:** `POST /v1/eval/trials`, `presence_slug` starting `eval-`, gears `--purge`, `EVAL_PRESERVE`.
+- **Not:** the donor; not the presence display name.
+- **Identifiers:** `POST /v1/eval/trials`, `eval_runs.case_ids`, `presence_slug` starting `eval-`, gears `--purge`, `EVAL_PRESERVE`.
 
 ### subject
 

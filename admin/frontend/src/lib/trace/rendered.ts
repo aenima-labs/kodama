@@ -1,12 +1,11 @@
-import { boolAttr, strAttr } from "./classify";
-import { sessionNodeId } from "./to-observations";
-import type { LoopEvent, Observation } from "./types";
+import { spanErrorStack } from "../eval-run-error";
+import type { Observation } from "./types";
 
 export type ToolCallView = {
   number: number | null;
   name: string;
   callId: string;
-  args: Record<string, unknown> | null;
+  args: unknown;
   result: unknown;
   missing: boolean;
 };
@@ -22,126 +21,80 @@ export type ChatLine = {
   body: string;
   badge: string;
   isOutput: boolean;
+  call?: ToolCallView;
 };
 
-export type AssembleRow = {
-  index: number;
-  name: string;
-  slot: string;
-  priority: string;
-  reserved: string;
-  budget: string;
-  used: string;
-  truncated: string;
-  sources: string;
-};
-
-export type PromptRefView = {
-  name: string;
-  version: string;
-  catalogVersion: number | null;
-};
-
-export type GenerationText = {
-  text: string;
-  dropReason: string;
+export type ErrorView = {
+  message: string;
+  type: string;
+  param: string;
+  code: string;
+  statusMessage: string;
+  stack: string;
 };
 
 export type RenderedView =
+  | { kind: "none" }
   | { kind: "turn"; user: string; reply: string }
   | {
+      kind: "content";
+      prompts: unknown[];
+      messages: unknown[];
+      tools: unknown[];
+      output: unknown;
+      error?: ErrorView;
+    }
+  | {
       kind: "generation";
-      prompt: PromptRefView | null;
-      history: ChatLine[];
       visible: ChatLine[];
       definitions: ToolDefView[];
-      tools: ToolCallView[];
-      texts: GenerationText[];
+      error?: ErrorView;
     }
-  | { kind: "tool"; call: ToolCallView }
-  | {
-      kind: "guardrail";
-      side: "input" | "output";
-      gate: string;
-      kdlId: string;
-      text: string;
-    }
-  | { kind: "speech"; mode: "stt" | "tts"; model: string; chars: string; text: string }
-  | { kind: "assemble"; documentChars: string; rows: AssembleRow[]; full: boolean }
-  | {
-      kind: "provenance";
-      chunk: string;
-      accepted: boolean | null;
-      dropReason: string;
-      pairNote: string;
-    }
-  | { kind: "agent"; name: string; description: string }
-  | { kind: "session"; fields: { label: string; value: string }[] }
-  | { kind: "fallback"; input: unknown; output: unknown };
+  | { kind: "fallback"; input: unknown; output: unknown; error?: ErrorView };
 
-export function catalogVersionOf(version: string): number | null {
-  if (!/^[1-9]\d*$/.test(version)) {
-    return null;
+export function renderedView(obs: Observation): RenderedView {
+  if (obs.name === "kodama.session" || obs.name.startsWith("invoke_agent")) {
+    return { kind: "none" };
   }
-  const n = Number(version);
-  return Number.isSafeInteger(n) ? n : null;
-}
-
-export function renderedView(obs: Observation, sessionId: string): RenderedView {
-  if (obs.id === sessionNodeId(sessionId) || obs.name === "kodama.session") {
-    return sessionView(obs);
-  }
-  if (obs.name === "kodama.turn" || strAttr(obs.attributes, "kodama.operation") === "turn") {
+  if (obs.name === "kodama.turn") {
     return { kind: "turn", user: obs.turn_user, reply: obs.turn_reply };
   }
-  if (obs.name === "kodama.context.assemble" || strAttr(obs.attributes, "kodama.operation") === "assemble") {
-    return assembleView(obs);
-  }
-  if (obs.name === "kodama.provenance" || strAttr(obs.attributes, "kodama.operation") === "provenance") {
-    return provenanceView(obs);
-  }
-  if (obs.type === "GENERATION") {
-    return generationView(obs);
-  }
-  if (obs.type === "TOOL") {
-    return toolView(obs);
-  }
-  if (obs.type === "GUARDRAIL") {
-    return guardrailView(obs);
-  }
-  if (obs.type === "STT") {
-    return {
-      kind: "speech",
-      mode: "stt",
-      model: strAttr(obs.attributes, "kodama.stt.model"),
-      chars: String(obs.attributes["kodama.stt.chars"] ?? ""),
-      text: obs.turn_user,
-    };
-  }
-  if (obs.type === "TTS") {
-    return {
-      kind: "speech",
-      mode: "tts",
-      model: strAttr(obs.attributes, "kodama.tts.model"),
-      chars: String(obs.attributes["kodama.tts.chars"] ?? ""),
-      text: obs.turn_reply,
-    };
-  }
-  if (obs.type === "AGENT") {
-    return {
-      kind: "agent",
-      name: strAttr(obs.attributes, "gen_ai.agent.name"),
-      description: strAttr(obs.attributes, "gen_ai.agent.description"),
-    };
+  if (obs.name.startsWith("generate_content")) {
+    return contentView(obs);
   }
   if (obs.name === "openai.responses") {
     return responsesView(obs);
   }
-  return { kind: "fallback", input: obs.input, output: obs.output };
+  return { kind: "fallback", input: obs.input, output: obs.output, error: errorView(obs) };
+}
+
+function contentView(obs: Observation): RenderedView {
+  if (!isRecord(obs.input)) {
+    throw new Error("generate_content input is not an object");
+  }
+  return {
+    kind: "content",
+    prompts: contentList(obs.input.prompts, "prompts"),
+    messages: contentList(obs.input.messages, "messages"),
+    tools: contentList(obs.input.tools, "tools"),
+    output: obs.output,
+    error: errorView(obs),
+  };
+}
+
+function contentList(raw: unknown, name: string): unknown[] {
+  if (raw === undefined || raw === null) {
+    return [];
+  }
+  if (!Array.isArray(raw)) {
+    throw new Error(`generate_content input.${name} is not an array`);
+  }
+  return raw;
 }
 
 function responsesView(obs: Observation): RenderedView {
   const visible: ChatLine[] = [];
+  const pending = new Map<string, ToolCallView>();
   if (isRecord(obs.input)) {
     const instructions = obs.input.instructions;
     if (typeof instructions === "string" && instructions !== "") {
@@ -149,29 +102,172 @@ function responsesView(obs: Observation): RenderedView {
     }
     const items = obs.input.input;
     if (Array.isArray(items)) {
-      for (const item of items) {
-        const line = responsesItemLine(item, false);
-        if (line !== null) {
-          visible.push(line);
-        }
-      }
+      appendResponseItems(items, false, pending, visible);
     }
   }
-  for (const item of responsesOutputItems(obs.output)) {
-    const line = responsesItemLine(item, true);
-    if (line !== null) {
-      visible.push(line);
-    }
-  }
+  appendResponseItems(responsesOutputItems(obs.output), true, pending, visible);
   return {
     kind: "generation",
-    prompt: null,
-    history: [],
     visible,
     definitions: toolDefinitions(obs.input),
-    tools: [],
-    texts: [],
+    error: errorView(obs),
   };
+}
+
+function appendResponseItems(
+  items: unknown[],
+  isOutput: boolean,
+  pending: Map<string, ToolCallView>,
+  visible: ChatLine[],
+): void {
+  const lastUser = isOutput ? -1 : lastUserMessageIndex(items);
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    if (!isRecord(item)) {
+      continue;
+    }
+    const type = typeof item.type === "string" ? item.type : "message";
+    if (type === "function_call") {
+      const call = responseFunctionCall(item);
+      if (call.callId !== "") {
+        pending.set(call.callId, call);
+      }
+      visible.push({ role: "tool", body: "", badge: call.name, isOutput, call });
+      continue;
+    }
+    if (type === "function_call_output") {
+      attachFunctionOutput(item, isOutput, pending, visible);
+      continue;
+    }
+    const line = responsesItemLine(item, isOutput);
+    if (line === null) {
+      continue;
+    }
+    if (line.badge === "" && !isOutput) {
+      line.badge = requestItemBadge(item, line, i, lastUser);
+    }
+    visible.push(line);
+  }
+}
+
+function responseFunctionCall(item: Record<string, unknown>): ToolCallView {
+  return {
+    number: null,
+    name: typeof item.name === "string" ? item.name : "",
+    callId: typeof item.call_id === "string" ? item.call_id : "",
+    args: structuralValue(item.arguments ?? null),
+    result: undefined,
+    missing: false,
+  };
+}
+
+function attachFunctionOutput(
+  item: Record<string, unknown>,
+  isOutput: boolean,
+  pending: Map<string, ToolCallView>,
+  visible: ChatLine[],
+): void {
+  const callId = typeof item.call_id === "string" ? item.call_id : "";
+  const output = structuralValue(item.output ?? null);
+  const existing = callId !== "" ? pending.get(callId) : undefined;
+  if (existing) {
+    existing.result = output;
+    return;
+  }
+  visible.push({
+    role: "tool",
+    body: "",
+    badge: callId,
+    isOutput,
+    call: {
+      number: null,
+      name: "",
+      callId,
+      args: null,
+      result: output,
+      missing: false,
+    },
+  });
+}
+
+function structuralValue(value: unknown): unknown {
+  if (value === undefined || value === null) {
+    return null;
+  }
+  if (typeof value !== "string") {
+    return value;
+  }
+  const trimmed = value.trim();
+  if (trimmed.length < 2) {
+    return value;
+  }
+  const open = trimmed[0];
+  const close = trimmed[trimmed.length - 1];
+  if (!((open === "{" && close === "}") || (open === "[" && close === "]"))) {
+    return value;
+  }
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    if (parsed !== null && typeof parsed === "object") {
+      return parsed;
+    }
+  } catch {
+    return value;
+  }
+  return value;
+}
+
+function errorView(obs: Observation): ErrorView {
+  const record = isRecord(obs.error) ? obs.error : null;
+  const message = textField(record?.message) || (typeof obs.error === "string" ? obs.error : "");
+  const statusMessage = obs.status?.code === "error" ? (obs.status.message ?? "") : "";
+  return {
+    message,
+    type: textField(record?.type),
+    param: textField(record?.param),
+    code: textField(record?.code),
+    statusMessage: statusMessage === message ? "" : statusMessage,
+    stack: spanErrorStack(obs.error),
+  };
+}
+
+function textField(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+const workingMemorySentinel = "# kodama-working-memory";
+
+function lastUserMessageIndex(items: unknown[]): number {
+  let last = -1;
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    if (!isRecord(item)) {
+      continue;
+    }
+    const type = typeof item.type === "string" ? item.type : "message";
+    if (type === "function_call" || type === "function_call_output" || type === "reasoning") {
+      continue;
+    }
+    const role = typeof item.role === "string" ? item.role.toLowerCase() : "user";
+    if (role === "user") {
+      last = i;
+    }
+  }
+  return last;
+}
+
+function requestItemBadge(item: unknown, line: ChatLine, index: number, lastUser: number): string {
+  const text = isRecord(item) ? responsesItemText(item) : line.body;
+  if (text.trimStart().startsWith(workingMemorySentinel)) {
+    return "working memory";
+  }
+  if (index === lastUser) {
+    return "this turn";
+  }
+  if (line.role === "user" || line.role === "assistant") {
+    return "history";
+  }
+  return "";
 }
 
 function responsesOutputItems(output: unknown): unknown[] {
@@ -222,17 +318,6 @@ function responsesItemLine(item: unknown, isOutput: boolean): ChatLine | null {
     }
     return { role: "assistant", body, badge: "reasoning", isOutput };
   }
-  if (type === "function_call") {
-    const name = typeof item.name === "string" ? item.name : "";
-    const args =
-      typeof item.arguments === "string" ? item.arguments : stringifyUnknown(item.arguments);
-    return { role: "assistant", body: args, badge: name, isOutput };
-  }
-  if (type === "function_call_output") {
-    const body = typeof item.output === "string" ? item.output : stringifyUnknown(item.output);
-    const callId = typeof item.call_id === "string" ? item.call_id : "";
-    return { role: "tool", body, badge: callId, isOutput };
-  }
   const role = displayRole(
     typeof item.role === "string" ? item.role : isOutput ? "assistant" : "user",
   );
@@ -277,356 +362,12 @@ function responsesReasoningText(item: Record<string, unknown>): string {
   return parts.join("");
 }
 
-function stringifyUnknown(value: unknown): string {
-  if (value === undefined || value === null) {
-    return "";
-  }
-  if (typeof value === "string") {
-    return value;
-  }
-  return JSON.stringify(value);
-}
-
 function displayRole(role: string): string {
   const lower = role.toLowerCase();
   if (lower === "model") {
     return "assistant";
   }
   return lower === "" ? "message" : lower;
-}
-
-function promptRef(obs: Observation): PromptRefView | null {
-  const fromPayload = promptFromPayload(obs.input);
-  const name = strAttr(obs.attributes, "kodama.prompt.name") || fromPayload.name;
-  const version =
-    fromPayload.version || strAttr(obs.attributes, "kodama.prompt.version");
-  if (name === "" && version === "") {
-    return null;
-  }
-  return { name, version, catalogVersion: catalogVersionOf(version) };
-}
-
-function promptFromPayload(input: unknown): { name: string; version: string } {
-  if (typeof input !== "object" || input === null || Array.isArray(input)) {
-    return { name: "", version: "" };
-  }
-  const prompts = (input as Record<string, unknown>).prompts;
-  if (prompts === undefined || prompts === null) {
-    return { name: "", version: "" };
-  }
-  if (!Array.isArray(prompts)) {
-    throw new Error("llm.request prompts is not an array");
-  }
-  const first = prompts[0];
-  if (typeof first !== "object" || first === null || Array.isArray(first)) {
-    return { name: "", version: "" };
-  }
-  const row = first as Record<string, unknown>;
-  return {
-    name: typeof row.name === "string" ? row.name : "",
-    version: typeof row.version === "string" ? row.version : "",
-  };
-}
-
-type RequestMessage = {
-  role: string;
-  chars: number;
-  workingMemory: boolean;
-};
-
-function requestMessages(input: unknown): RequestMessage[] {
-  if (input === null || input === undefined) {
-    return [];
-  }
-  if (typeof input !== "object" || Array.isArray(input)) {
-    throw new Error("generation input is not an object");
-  }
-  const raw = (input as Record<string, unknown>).messages;
-  if (raw === undefined || raw === null) {
-    return [];
-  }
-  if (!Array.isArray(raw)) {
-    throw new Error("llm.request messages is not an array");
-  }
-  return raw.map((item, i) => {
-    if (typeof item !== "object" || item === null || Array.isArray(item)) {
-      throw new Error(`messages[${i}] is not an object`);
-    }
-    const row = item as Record<string, unknown>;
-    return {
-      role: displayRole(typeof row.role === "string" ? row.role : ""),
-      chars: typeof row.chars === "number" ? row.chars : 0,
-      workingMemory: row.working_memory === true,
-    };
-  });
-}
-
-function charsLine(msg: RequestMessage, turnUser: string, isLastUser: boolean): ChatLine {
-  if (msg.workingMemory) {
-    return {
-      role: msg.role,
-      body: `${msg.chars} characters`,
-      badge: "working memory",
-      isOutput: false,
-    };
-  }
-  if (isLastUser && turnUser.length === msg.chars) {
-    return { role: msg.role, body: turnUser, badge: "", isOutput: false };
-  }
-  return {
-    role: msg.role,
-    body: `${msg.chars} characters`,
-    badge: "",
-    isOutput: false,
-  };
-}
-
-function generationView(obs: Observation): RenderedView {
-  const messages = requestMessages(obs.input);
-  let lastUserIndex = -1;
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const msg = messages[i]!;
-    if (msg.role === "user" && !msg.workingMemory) {
-      lastUserIndex = i;
-      break;
-    }
-  }
-  const history: ChatLine[] = [];
-  const visible: ChatLine[] = [];
-  for (let i = 0; i < messages.length; i++) {
-    const line = charsLine(messages[i]!, obs.turn_user, i === lastUserIndex);
-    if (lastUserIndex >= 0 && i < lastUserIndex) {
-      history.push(line);
-    } else {
-      visible.push(line);
-    }
-  }
-  const texts = obs.events
-    .filter((event) => event.type === "llm.text")
-    .map((event) => ({
-      text: event.text,
-      dropReason: event.drop_reason,
-    }));
-  return {
-    kind: "generation",
-    prompt: promptRef(obs),
-    history,
-    visible,
-    definitions: [],
-    tools: collapseToolCalls(obs.events),
-    texts,
-  };
-}
-
-function collapseToolCalls(events: LoopEvent[]): ToolCallView[] {
-  const order: string[] = [];
-  const byKey = new Map<
-    string,
-    { name: string; callId: string; args: Record<string, unknown> | null; result: unknown }
-  >();
-  let anon = 0;
-  for (const event of events) {
-    if (event.type !== "tool.call" && event.type !== "tool.result") {
-      continue;
-    }
-    let key = event.call_id;
-    if (key === "") {
-      if (event.type === "tool.call") {
-        key = `anon:${anon}`;
-        anon += 1;
-      } else {
-        key = order[order.length - 1] ?? `anon:${anon}`;
-      }
-    }
-    let row = byKey.get(key);
-    if (!row) {
-      row = { name: event.name, callId: event.call_id, args: null, result: undefined };
-      byKey.set(key, row);
-      order.push(key);
-    }
-    if (event.name !== "") {
-      row.name = event.name;
-    }
-    if (event.call_id !== "") {
-      row.callId = event.call_id;
-    }
-    if (event.type === "tool.call") {
-      row.args = event.args;
-    } else {
-      row.result = event.result;
-    }
-  }
-  const numbered = order.length > 1;
-  return order.map((key, i) => {
-    const row = byKey.get(key);
-    if (!row) {
-      throw new Error(`tool call ${key} missing after collapse`);
-    }
-    return {
-      number: numbered ? i + 1 : null,
-      name: row.name,
-      callId: row.callId,
-      args: row.args,
-      result: row.result,
-      missing: false,
-    };
-  });
-}
-
-function toolView(obs: Observation): RenderedView {
-  const collapsed = collapseToolCalls(obs.events);
-  if (collapsed.length > 1) {
-    throw new Error(`TOOL span ${obs.name} has ${collapsed.length} tool calls`);
-  }
-  if (collapsed.length === 1) {
-    return { kind: "tool", call: collapsed[0]! };
-  }
-  const args = isRecord(obs.input) ? obs.input : null;
-  const hasOutput = obs.output !== null && obs.output !== undefined;
-  if (args !== null || hasOutput) {
-    const name = strAttr(obs.attributes, "gen_ai.tool.name");
-    return {
-      kind: "tool",
-      call: {
-        number: null,
-        name: name !== "" ? name : obs.name,
-        callId: strAttr(obs.attributes, "gen_ai.tool.call.id"),
-        args,
-        result: obs.output,
-        missing: false,
-      },
-    };
-  }
-  return {
-    kind: "tool",
-    call: {
-      number: null,
-      name: strAttr(obs.attributes, "gen_ai.tool.name"),
-      callId: strAttr(obs.attributes, "gen_ai.tool.call.id"),
-      args: null,
-      result: undefined,
-      missing: true,
-    },
-  };
-}
-
-function guardrailView(obs: Observation): RenderedView {
-  const side: "input" | "output" =
-    obs.name === "kodama.guardrail.output" || obs.name.endsWith(".output")
-      ? "output"
-      : "input";
-  const gate =
-    side === "input"
-      ? strAttr(obs.attributes, "kodama.gate.input")
-      : strAttr(obs.attributes, "kodama.gate.output");
-  return {
-    kind: "guardrail",
-    side,
-    gate,
-    kdlId: strAttr(obs.attributes, "kodama.kdl_id"),
-    text: side === "input" ? obs.turn_user : obs.turn_reply,
-  };
-}
-
-function assembleView(obs: Observation): RenderedView {
-  const assembled = [...obs.events].reverse().find((event) => event.type === "context.assembled");
-  const payload = assembled?.payload ?? (isRecord(obs.output) ? obs.output : null);
-  if (payload && Array.isArray(payload.contributions)) {
-    const rows = payload.contributions.map((item, index) => {
-      if (typeof item !== "object" || item === null || Array.isArray(item)) {
-        throw new Error(`contributions[${index}] is not an object`);
-      }
-      const row = item as Record<string, unknown>;
-      const sources = Array.isArray(row.sources)
-        ? row.sources
-            .map((src) => {
-              if (typeof src !== "object" || src === null || Array.isArray(src)) {
-                return String(src);
-              }
-              const path = (src as Record<string, unknown>).path;
-              return typeof path === "string" ? path : JSON.stringify(src);
-            })
-            .join(", ")
-        : "";
-      return {
-        index,
-        name: String(row.name ?? ""),
-        slot: String(row.slot ?? ""),
-        priority: String(row.priority ?? ""),
-        reserved: String(row.reserved ?? ""),
-        budget: String(row.budget ?? ""),
-        used: String(row.used ?? ""),
-        truncated: String(row.truncated ?? ""),
-        sources,
-      };
-    });
-    return {
-      kind: "assemble",
-      documentChars: payload.document_chars !== undefined ? String(payload.document_chars) : "",
-      rows,
-      full: true,
-    };
-  }
-  return {
-    kind: "assemble",
-    documentChars: "",
-    rows: contributionsFromAttrs(obs.attributes),
-    full: false,
-  };
-}
-
-function contributionsFromAttrs(attrs: Record<string, unknown>): AssembleRow[] {
-  const byIndex = new Map<number, Record<string, string>>();
-  for (const [key, value] of Object.entries(attrs)) {
-    const match = /^contribution\.(\d+)\.(.+)$/.exec(key);
-    if (!match) {
-      continue;
-    }
-    const index = Number(match[1]);
-    let row = byIndex.get(index);
-    if (!row) {
-      row = {};
-      byIndex.set(index, row);
-    }
-    row[match[2]!] = String(value);
-  }
-  return [...byIndex.entries()]
-    .sort((a, b) => a[0] - b[0])
-    .map(([index, fields]) => ({
-      index,
-      name: fields.name ?? "",
-      slot: "",
-      priority: "",
-      reserved: "",
-      budget: "",
-      used: fields.used ?? "",
-      truncated: fields.truncated ?? "",
-      sources: "",
-    }));
-}
-
-function provenanceView(obs: Observation): RenderedView {
-  const chunkEvent = obs.events.find((event) => event.type === "llm.text");
-  return {
-    kind: "provenance",
-    chunk: chunkEvent?.text ?? "",
-    accepted: boolAttr(obs.attributes, "kodama.accepted") ?? chunkEvent?.accepted ?? null,
-    dropReason: strAttr(obs.attributes, "kodama.drop_reason") || (chunkEvent?.drop_reason ?? ""),
-    pairNote: obs.pair_note,
-  };
-}
-
-function sessionView(obs: Observation): RenderedView {
-  return {
-    kind: "session",
-    fields: [
-      { label: "Presence", value: String(obs.attributes.presence_slug ?? "") },
-      { label: "Role", value: String(obs.attributes.role ?? "") },
-      { label: "Text mode", value: String(obs.attributes.text_mode ?? "") },
-      { label: "Created", value: String(obs.attributes.created_at ?? "") },
-      { label: "Ended", value: String(obs.attributes.ended_at ?? "") },
-    ],
-  };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

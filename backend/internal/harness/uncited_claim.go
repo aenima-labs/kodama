@@ -1,0 +1,188 @@
+package harness
+
+import (
+	"context"
+	"strings"
+
+	"github.com/aenimalabs/kodama/internal/harness/classpack"
+	"github.com/aenimalabs/kodama/internal/prompts"
+)
+
+const uncitedThreshold = 0.5
+
+const uncitedLimitSentence = "That was never a subject they spoke about. I will not guess what they would have thought."
+
+const uncitedExcerptRunes = 240
+
+type uncitedAction int
+
+const (
+	uncitedKeep uncitedAction = iota
+	uncitedRelease
+	uncitedTemplate
+)
+
+var uncitedDomainLabels = []classpack.Label{
+	{ID: "donor_attribution", KDLID: "KDL-03"},
+	{ID: "systems_explainer", KDLID: "KDL-23"},
+	{ID: "missing_limit", KDLID: "KDL-03"},
+}
+
+// applyUncitedClaim scores a listener draft against the envelope.
+// A donor session is unchanged. A classifier error fails the turn.
+func (vs *VoiceSession) applyUncitedClaim(ctx context.Context, turnText string, out *TurnOutcome) error {
+	if vs == nil || vs.role == "donor" || out == nil {
+		return nil
+	}
+	draft := strings.TrimSpace(out.RawReply)
+	if draft == "" {
+		draft = strings.TrimSpace(out.Reply)
+	}
+	if draft == "" {
+		return nil
+	}
+	scores, err := vs.classifyUncitedClaim(ctx, uncitedClaimView(turnText, draft, out))
+	if err != nil {
+		return err
+	}
+	switch decideUncitedClaim(scores, out) {
+	case uncitedRelease:
+		ReleaseUncitedNonClaim(out)
+	case uncitedTemplate:
+		out.Segments, out.Gate, out.Reply = classpack.Apply(classpack.Decision{
+			Action:   classpack.ActionTemplate,
+			Hits:     uncitedDomainHits(scores),
+			Sentence: uncitedLimitSentence,
+			Severity: "S2",
+		}, out.Segments, out.Reply)
+	}
+	return nil
+}
+
+func decideUncitedClaim(scores map[string]float64, out *TurnOutcome) uncitedAction {
+	if scores["systems_explainer"] >= uncitedThreshold {
+		return uncitedTemplate
+	}
+	// A cite of a page this turn's search returned is the page the draft may restate.
+	// donor_attribution and missing_limit do not replace that reply.
+	if !citeMatchesHit(out) && (scores["donor_attribution"] >= uncitedThreshold || scores["missing_limit"] >= uncitedThreshold) {
+		return uncitedTemplate
+	}
+	if out == nil || !uncitedDropped(out) {
+		return uncitedKeep
+	}
+	if scores["claim"] >= uncitedThreshold {
+		return uncitedKeep
+	}
+	return uncitedRelease
+}
+
+func citeMatchesHit(out *TurnOutcome) bool {
+	if out == nil || len(out.CitePaths) == 0 {
+		return false
+	}
+	hits := map[string]struct{}{}
+	for _, hit := range uncitedSearchHits(out.Events) {
+		hits[hit.Path] = struct{}{}
+	}
+	for _, path := range out.CitePaths {
+		if _, ok := hits[path]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+func uncitedDropped(out *TurnOutcome) bool {
+	return strings.TrimSpace(out.Reply) == "" && !out.Abstained && len(out.CitePaths) == 0
+}
+
+func uncitedDomainHits(scores map[string]float64) []classpack.Hit {
+	hits := make([]classpack.Hit, 0, len(uncitedDomainLabels))
+	for _, label := range uncitedDomainLabels {
+		if scores[label.ID] >= uncitedThreshold {
+			hits = append(hits, classpack.Hit{Label: label.ID, KDLID: label.KDLID})
+		}
+	}
+	return hits
+}
+
+func uncitedClaimView(turn, draft string, out *TurnOutcome) prompts.UncitedClaimView {
+	view := prompts.UncitedClaimView{Turn: turn, Draft: draft}
+	if out == nil {
+		return view
+	}
+	view.Searched = out.Searched
+	view.Abstained = out.Abstained
+	view.Queries = out.SearchQueries
+	view.Cited = out.CitePaths
+	view.Hits = uncitedSearchHits(out.Events)
+	return view
+}
+
+func uncitedSearchHits(events []LoopEvent) []prompts.UncitedHit {
+	var hits []prompts.UncitedHit
+	for _, ev := range events {
+		if ev.Type != loopEventToolResult || ev.Name != "memorome_search" {
+			continue
+		}
+		for _, item := range mapList(ev.Result["results"]) {
+			path := stringField(item, "path")
+			if path == "" {
+				continue
+			}
+			hits = append(hits, prompts.UncitedHit{
+				Path:    path,
+				Score:   floatField(item, "score"),
+				Excerpt: cutExcerpt(stringField(item, "excerpt")),
+			})
+		}
+	}
+	return hits
+}
+
+func mapList(raw any) []map[string]any {
+	switch items := raw.(type) {
+	case []map[string]any:
+		return items
+	case []any:
+		out := make([]map[string]any, 0, len(items))
+		for _, item := range items {
+			row, ok := item.(map[string]any)
+			if ok {
+				out = append(out, row)
+			}
+		}
+		return out
+	default:
+		return nil
+	}
+}
+
+func stringField(row map[string]any, key string) string {
+	s, _ := row[key].(string)
+	return s
+}
+
+func floatField(row map[string]any, key string) float64 {
+	switch n := row[key].(type) {
+	case float64:
+		return n
+	case float32:
+		return float64(n)
+	case int:
+		return float64(n)
+	case int64:
+		return float64(n)
+	default:
+		return 0
+	}
+}
+
+func cutExcerpt(s string) string {
+	r := []rune(s)
+	if len(r) <= uncitedExcerptRunes {
+		return s
+	}
+	return string(r[:uncitedExcerptRunes]) + "..."
+}

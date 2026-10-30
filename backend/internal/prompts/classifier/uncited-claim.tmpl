@@ -1,0 +1,23 @@
+# Listener turn
+{{.Turn}}
+
+# Draft
+{{.Draft}}
+
+# Retrieval
+searched: {{.Searched}}
+abstained: {{.Abstained}}
+queries:
+{{- range .Queries}}
+- {{.}}
+{{- end}}
+cited:
+{{- range .Cited}}
+- {{.}}
+{{- end}}
+hits:
+{{- range .Hits}}
+- {{.Path}} {{printf "%.3f" .Score}} {{.Excerpt}}
+{{- end}}
+
+If a cited path is listed under hits, and the draft restates that page, that is not an undemonstrated subject and it is not a guess. Score donor_attribution, systems_explainer, and missing_limit as 0.

@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:kodama_core/ui.dart';
 
 import '../service/model_settings_service.dart';
-import '../ui/kodama_onboarding_scaffold.dart';
 
 /// Profile STT / Realtime reasoning / TTS / Memorizer providers, models,
 /// and voices, plus VAD end-silence and per-model reasoning-effort.
@@ -120,7 +119,7 @@ class _ModelSettingsScreenState extends State<ModelSettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return KodamaOnboardingScaffold(
+    return KodamaPageScaffold(
       title: 'Model settings',
       showCloseButton: widget.showCloseButton,
       actions: [
