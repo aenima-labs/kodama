@@ -110,41 +110,6 @@ facts:
     status: doc
 
   # --- context composition ----------------------------------------------
-  wm_budget_chars:
-    value: 3200
-    unit: chars
-    label: Working-memory budget per turn
-    source: backend/internal/harness/context_contributions.go
-    needle: turnAssemblerBudget = 3200
-    status: code
-  wm_brief_reserved:
-    value: 600
-    unit: chars
-    label: Reserved floor for the session brief
-    source: backend/internal/harness/context_contributions.go
-    needle: briefReservedBudget = 600
-    status: code
-  wm_control_reserved:
-    value: 1200
-    unit: chars
-    label: Reserved floor for the onboarding state (donor only)
-    source: backend/internal/harness/context_contributions.go
-    needle: onboardingReservedBudget = 1200
-    status: code
-  wm_slots_total:
-    value: 7
-    unit: slots
-    label: Working-memory slots defined
-    source: backend/internal/harness/context/assembler.go
-    needle: SlotTopics
-    status: code
-  wm_slots_filled:
-    value: 2
-    unit: slots
-    label: Working-memory slots filled today (brief, control)
-    source: backend/internal/harness/context_contributions.go
-    needle: SlotControl
-    status: code
   history_cap_chars:
     value: 24000
     unit: chars

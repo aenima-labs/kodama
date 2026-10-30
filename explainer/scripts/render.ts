@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { chromium, type Browser, type Page } from "playwright-core";
 import { build, createServer, type ViteDevServer } from "vite";
 import { parse as parseYaml } from "yaml";
-import { SLIDES } from "@explainer/figures";
+import { SLIDES, pageLabel } from "@explainer/figures";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const DECK = path.join(ROOT, "apps", "deck");
@@ -115,6 +115,7 @@ async function png(args: Args): Promise<void> {
       manifest.push({
         id: fig.id,
         index,
+        page: pageLabel(index),
         eyebrow: fig.eyebrow,
         title: fig.title,
         caption: fig.caption,

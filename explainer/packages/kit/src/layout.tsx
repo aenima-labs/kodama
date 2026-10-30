@@ -94,11 +94,12 @@ export function Block({
   );
 }
 
-export type CardTone = "plain" | "accent" | "prototype" | "planned";
+export type CardTone = "plain" | "accent" | "dark" | "prototype" | "planned";
 
-const CARD: Record<CardTone, { bg: string; border?: string; head: string; body: string; kicker: string }> = {
+export const CARD_TONES: Record<CardTone, { bg: string; border?: string; head: string; body: string; kicker: string }> = {
   plain: { bg: C.paperWarm, head: C.moss, body: C.sage, kicker: C.ochre },
   accent: { bg: C.oxblood, head: C.parchment, body: C.oxbloodInk, kicker: C.oxbloodHead },
+  dark: { bg: C.moss, head: C.parchment, body: C.paperWarm, kicker: C.goldTan },
   prototype: { bg: alpha(C.goldTan, 0.42), border: `2px solid ${C.ochre}`, head: C.moss, body: C.sage, kicker: C.ochre },
   planned: { bg: "transparent", border: `2px dashed ${C.ochre}`, head: C.sage, body: C.sage, kicker: C.ochre },
 };
@@ -126,7 +127,7 @@ export function Card({
   style?: CSSProperties;
   children?: ReactNode;
 }) {
-  const t = CARD[tone];
+  const t = CARD_TONES[tone];
   return (
     <div
       data-fit=""

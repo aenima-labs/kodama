@@ -130,7 +130,7 @@ def build(final_only: bool, embed_video: bool, out: Path) -> Path:
                 shape.name = f"{s['id']} figure"
                 shape._element.xpath(".//p:cNvPr")[0].set("descr", f"{s['title']} {s['caption']}")
                 add_text(slide, 128, 984, 1544, 34, s["caption"], font="IBM Plex Serif", size=12, italic=True, color=t["footer"])
-                add_text(slide, 1692, 984, 100, 34, f"{s['index'] + 1:02d}", font="IBM Plex Serif", size=12, color=t["footer"], align=PP_ALIGN.RIGHT)
+                add_text(slide, 1692, 984, 100, 34, s.get("page", f"{s['index'] + 1:02d}"), font="IBM Plex Serif", size=12, color=t["footer"], align=PP_ALIGN.RIGHT)
             slide.notes_slide.notes_text_frame.text = notes_text(s, label)
 
     out.parent.mkdir(parents=True, exist_ok=True)

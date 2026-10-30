@@ -1,30 +1,21 @@
 import type { FigureDef } from "@explainer/kit";
-import { cover } from "./cover";
-import { positioning } from "./positioning";
-import { actors } from "./actors";
-import { rings } from "./rings";
+import { platform } from "./platform";
+import { deploy } from "./deploy";
+import { layers } from "./layers";
+import { compile } from "./compile";
 import { memoromeFigure } from "./memorome";
-import { voice } from "./voice";
-import { context } from "./context";
+import { backthoughts } from "./backthoughts";
+import { guardian } from "./guardian";
 import { cite } from "./cite";
-import { hosting } from "./hosting";
-import { system } from "./system";
-import { built } from "./built";
-import { workspace } from "./workspace";
 import { evals } from "./evals";
 
-export const SLIDES: FigureDef[] = [
-  cover,
-  positioning,
-  actors,
-  rings,
-  memoromeFigure,
-  voice,
-  context,
-  cite,
-  hosting,
-  system,
-  built,
-  workspace,
-  evals,
-];
+/**
+ * Drop-in slides for the final presentation: no cover, the final deck's chrome.
+ * They sit in its "How" section, after the go-to-market and moat slides.
+ */
+export const SLIDES: FigureDef[] = [platform, deploy, layers, compile, memoromeFigure, backthoughts, guardian, cite, evals];
+
+/** Page number of the first slide, where these slides land in the final deck (its demo slot). */
+export const FIRST_PAGE = 14;
+
+export const pageLabel = (index: number): string => String(FIRST_PAGE + index).padStart(2, "0");

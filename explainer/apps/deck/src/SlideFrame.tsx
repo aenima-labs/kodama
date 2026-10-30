@@ -1,3 +1,4 @@
+import { pageLabel } from "@explainer/figures";
 import { C, FIG_H, FIG_W, GRID, THEMES, TYPE, stepIndexAt, type FigureDef } from "@explainer/kit";
 
 export const SLIDE_W = 1920;
@@ -47,7 +48,7 @@ export function SlideFrame({ fig, index, t }: { fig: FigureDef; index: number; t
         {fig.caption}
       </p>
       <div style={{ position: "absolute", right: GRID.margin, top: GRID.footerY, ...TYPE.footer, fontStyle: "normal", color: soft }}>
-        {String(index + 1).padStart(2, "0")}
+        {pageLabel(index)}
       </div>
     </div>
   );
