@@ -1,0 +1,373 @@
+{
+  "provenance": {
+    "generated": "2026-10-27T09:20:18+00:00",
+    "git_sha": "637d073",
+    "sources": [
+      "onboarding/onboarding.yaml",
+      "onboarding/graph/*.yaml"
+    ]
+  },
+  "version": 1,
+  "sections": [
+    {
+      "id": "introduction",
+      "entry": "greet",
+      "nodes": [
+        {
+          "id": "greet",
+          "type": "say",
+          "next": [
+            "ask_preferred_name"
+          ],
+          "on_request": false,
+          "skippable": false,
+          "ref": null
+        },
+        {
+          "id": "ask_preferred_name",
+          "type": "ask",
+          "next": [
+            "explain_kodama"
+          ],
+          "on_request": false,
+          "skippable": false,
+          "ref": null
+        },
+        {
+          "id": "explain_kodama",
+          "type": "say",
+          "next": [
+            "offer_use_cases"
+          ],
+          "on_request": false,
+          "skippable": true,
+          "ref": null
+        },
+        {
+          "id": "offer_use_cases",
+          "type": "say",
+          "next": [
+            "explain_data_and_consent"
+          ],
+          "on_request": false,
+          "skippable": true,
+          "ref": null
+        },
+        {
+          "id": "explain_process_deep",
+          "type": "say",
+          "next": [],
+          "on_request": true,
+          "skippable": false,
+          "ref": null
+        },
+        {
+          "id": "explain_data_and_consent",
+          "type": "say",
+          "next": [
+            "setup_safety_contact",
+            "consent_declined"
+          ],
+          "on_request": false,
+          "skippable": false,
+          "ref": null
+        },
+        {
+          "id": "consent_declined",
+          "type": "end",
+          "next": [],
+          "on_request": false,
+          "skippable": false,
+          "ref": null
+        },
+        {
+          "id": "setup_safety_contact",
+          "type": "ask",
+          "next": [
+            "explain_journey_ahead"
+          ],
+          "on_request": false,
+          "skippable": false,
+          "ref": null
+        },
+        {
+          "id": "explain_journey_ahead",
+          "type": "say",
+          "next": [
+            "intro_complete"
+          ],
+          "on_request": false,
+          "skippable": true,
+          "ref": null
+        },
+        {
+          "id": "intro_complete",
+          "type": "checkpoint",
+          "next": [],
+          "on_request": false,
+          "skippable": false,
+          "ref": null
+        }
+      ]
+    },
+    {
+      "id": "questionnaire",
+      "entry": "l1_session_1_intro",
+      "nodes": [
+        {
+          "id": "l1_session_1_intro",
+          "type": "say",
+          "next": [
+            "hexaco_form"
+          ],
+          "on_request": false,
+          "skippable": true,
+          "ref": null
+        },
+        {
+          "id": "hexaco_form",
+          "type": "form",
+          "next": [
+            "l1_session_1_complete"
+          ],
+          "on_request": false,
+          "skippable": false,
+          "ref": "hexaco-pi-r"
+        },
+        {
+          "id": "l1_session_1_complete",
+          "type": "checkpoint",
+          "next": [
+            "l1_session_2_intro"
+          ],
+          "on_request": false,
+          "skippable": false,
+          "ref": null
+        },
+        {
+          "id": "l1_session_2_intro",
+          "type": "say",
+          "next": [
+            "pvq_form"
+          ],
+          "on_request": false,
+          "skippable": true,
+          "ref": null
+        },
+        {
+          "id": "pvq_form",
+          "type": "form",
+          "next": [
+            "mfq_form"
+          ],
+          "on_request": false,
+          "skippable": false,
+          "ref": "pvq-rr"
+        },
+        {
+          "id": "mfq_form",
+          "type": "form",
+          "next": [
+            "l1_session_2_complete"
+          ],
+          "on_request": false,
+          "skippable": false,
+          "ref": "mfq-30"
+        },
+        {
+          "id": "l1_session_2_complete",
+          "type": "checkpoint",
+          "next": [
+            "l1_session_3_intro"
+          ],
+          "on_request": false,
+          "skippable": false,
+          "ref": null
+        },
+        {
+          "id": "l1_session_3_intro",
+          "type": "say",
+          "next": [
+            "crt_form"
+          ],
+          "on_request": false,
+          "skippable": true,
+          "ref": null
+        },
+        {
+          "id": "crt_form",
+          "type": "form",
+          "next": [
+            "nfc_form"
+          ],
+          "on_request": false,
+          "skippable": false,
+          "ref": "crt-2"
+        },
+        {
+          "id": "nfc_form",
+          "type": "form",
+          "next": [
+            "ecrr_form"
+          ],
+          "on_request": false,
+          "skippable": false,
+          "ref": "nfc-18"
+        },
+        {
+          "id": "ecrr_form",
+          "type": "form",
+          "next": [
+            "l1_debrief"
+          ],
+          "on_request": false,
+          "skippable": false,
+          "ref": "ecr-r"
+        },
+        {
+          "id": "l1_debrief",
+          "type": "say",
+          "next": [
+            "questionnaire_complete"
+          ],
+          "on_request": false,
+          "skippable": false,
+          "ref": null
+        },
+        {
+          "id": "questionnaire_complete",
+          "type": "checkpoint",
+          "next": [],
+          "on_request": false,
+          "skippable": false,
+          "ref": null
+        }
+      ]
+    },
+    {
+      "id": "interview",
+      "entry": "l2_sitting_1_intro",
+      "nodes": [
+        {
+          "id": "l2_sitting_1_intro",
+          "type": "say",
+          "next": [
+            "module_life_chapters"
+          ],
+          "on_request": false,
+          "skippable": true,
+          "ref": null
+        },
+        {
+          "id": "module_life_chapters",
+          "type": "form",
+          "next": [
+            "module_decision_archive"
+          ],
+          "on_request": false,
+          "skippable": false,
+          "ref": "life-chapters"
+        },
+        {
+          "id": "module_decision_archive",
+          "type": "form",
+          "next": [
+            "l2_sitting_1_complete"
+          ],
+          "on_request": false,
+          "skippable": false,
+          "ref": "decision-archive"
+        },
+        {
+          "id": "l2_sitting_1_complete",
+          "type": "checkpoint",
+          "next": [
+            "l2_sitting_2_intro"
+          ],
+          "on_request": false,
+          "skippable": false,
+          "ref": null
+        },
+        {
+          "id": "l2_sitting_2_intro",
+          "type": "say",
+          "next": [
+            "module_belief_architecture"
+          ],
+          "on_request": false,
+          "skippable": true,
+          "ref": null
+        },
+        {
+          "id": "module_belief_architecture",
+          "type": "form",
+          "next": [
+            "module_relational_maps"
+          ],
+          "on_request": false,
+          "skippable": false,
+          "ref": "belief-architecture"
+        },
+        {
+          "id": "module_relational_maps",
+          "type": "form",
+          "next": [
+            "l2_sitting_2_complete"
+          ],
+          "on_request": false,
+          "skippable": false,
+          "ref": "relational-maps"
+        },
+        {
+          "id": "l2_sitting_2_complete",
+          "type": "checkpoint",
+          "next": [
+            "l2_sitting_3_intro"
+          ],
+          "on_request": false,
+          "skippable": false,
+          "ref": null
+        },
+        {
+          "id": "l2_sitting_3_intro",
+          "type": "say",
+          "next": [
+            "module_letters_never_sent"
+          ],
+          "on_request": false,
+          "skippable": true,
+          "ref": null
+        },
+        {
+          "id": "module_letters_never_sent",
+          "type": "form",
+          "next": [
+            "module_hypothetical_projection"
+          ],
+          "on_request": false,
+          "skippable": false,
+          "ref": "letters-never-sent"
+        },
+        {
+          "id": "module_hypothetical_projection",
+          "type": "form",
+          "next": [
+            "l2_sitting_3_complete"
+          ],
+          "on_request": false,
+          "skippable": false,
+          "ref": "hypothetical-projection"
+        },
+        {
+          "id": "l2_sitting_3_complete",
+          "type": "checkpoint",
+          "next": [],
+          "on_request": false,
+          "skippable": false,
+          "ref": null
+        }
+      ]
+    }
+  ],
+  "node_count": 35
+}

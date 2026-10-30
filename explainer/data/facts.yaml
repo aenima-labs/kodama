@@ -1,0 +1,338 @@
+# Every number or claim a figure shows. Figures import these by id; the linter
+# fails on unknown ids and `inv explainer.data` fails when a `needle` no longer
+# appears in its source (drift detector).
+#
+# status:
+#   code   verified in code or config of the repo at export time
+#   doc    stated in a repo document, not verifiable from code
+#   claim  stated in the IVC53 submission or elsewhere, not built or not verified
+facts:
+  # --- one voice turn ---------------------------------------------------
+  vad_end_silence_ms:
+    value: 900
+    unit: ms
+    label: Silence that ends the utterance
+    source: config/base.yaml
+    needle: end_silence_frames
+    status: code
+    note: 45 frames of 20 ms. docs/09-latency.md still says 600 ms.
+  stt_timeout_s:
+    value: 15
+    unit: s
+    label: Speech-to-text timeout
+    source: backend/internal/harness/voice_session.go
+    needle: whisperTimeout
+    status: code
+  llm_timeout_s:
+    value: 60
+    unit: s
+    label: Text-turn runner timeout
+    source: backend/internal/harness/voice_session.go
+    needle: runnerTimeout
+    status: code
+  tts_timeout_s:
+    value: 45
+    unit: s
+    label: Speech synthesis timeout
+    source: backend/internal/harness/voice_session.go
+    needle: piperTimeout
+    status: code
+  tts_chunk_bytes:
+    value: 15360
+    unit: bytes
+    label: Audio chunk on the data channel
+    source: backend/internal/harness/voice_session.go
+    needle: ttsChunkSize
+    status: code
+  barge_in_frames:
+    value: 8
+    unit: frames
+    label: Frames of loud speech that interrupt Kodama
+    source: config/base.yaml
+    needle: interrupt_start_frames
+    status: code
+  gate_count:
+    value: 3
+    unit: gates
+    label: Classifier gates before the main call (end of turn, addressed, device settings)
+    source: backend/internal/harness/voice_session.go
+    needle: isTurnComplete
+    status: code
+  stt_p50_ms:
+    value: 1259
+    unit: ms
+    label: Speech-to-text, hosted P50
+    source: docs/09-latency.md
+    needle: "1259"
+    status: doc
+    note: 22 voice turns, 2026-08-24 to 2026-09-03, hosted dev.
+  llm_p50_ms:
+    value: 1035
+    unit: ms
+    label: Language model with tools, hosted P50
+    source: docs/09-latency.md
+    needle: "1035"
+    status: doc
+  tts_p50_ms:
+    value: 498
+    unit: ms
+    label: Speech synthesis, hosted P50
+    source: docs/09-latency.md
+    needle: "498"
+    status: doc
+  send_p50_ms:
+    value: 5
+    unit: ms
+    label: Audio delivery over the data channel, hosted P50
+    source: docs/09-latency.md
+    needle: "Data-channel delivery"
+    status: doc
+  total_p50_ms:
+    value: 3348
+    unit: ms
+    label: End to end, hosted P50
+    source: docs/09-latency.md
+    needle: "3348"
+    status: doc
+  total_p90_s:
+    value: 6
+    unit: s
+    label: End to end, hosted P90 (approximate)
+    source: docs/09-latency.md
+    needle: P90 ≈ 6 s
+    status: doc
+  latency_sample_n:
+    value: 22
+    unit: turns
+    label: Voice turns behind the latency figures
+    source: docs/09-latency.md
+    needle: n=22
+    status: doc
+
+  # --- context composition ----------------------------------------------
+  wm_budget_chars:
+    value: 3200
+    unit: chars
+    label: Working-memory budget per turn
+    source: backend/internal/harness/context_contributions.go
+    needle: turnAssemblerBudget = 3200
+    status: code
+  wm_brief_reserved:
+    value: 600
+    unit: chars
+    label: Reserved floor for the session brief
+    source: backend/internal/harness/context_contributions.go
+    needle: briefReservedBudget = 600
+    status: code
+  wm_control_reserved:
+    value: 1200
+    unit: chars
+    label: Reserved floor for the onboarding state (donor only)
+    source: backend/internal/harness/context_contributions.go
+    needle: onboardingReservedBudget = 1200
+    status: code
+  wm_slots_total:
+    value: 7
+    unit: slots
+    label: Working-memory slots defined
+    source: backend/internal/harness/context/assembler.go
+    needle: SlotTopics
+    status: code
+  wm_slots_filled:
+    value: 2
+    unit: slots
+    label: Working-memory slots filled today (brief, control)
+    source: backend/internal/harness/context_contributions.go
+    needle: SlotControl
+    status: code
+  history_cap_chars:
+    value: 24000
+    unit: chars
+    label: Conversation history cap, oldest dropped first
+    source: backend/internal/harness/history_trim.go
+    needle: realtimeMaxInputChars = 24000
+    status: code
+  history_output_reserve_chars:
+    value: 2000
+    unit: chars
+    label: Characters kept free for the reply
+    source: backend/internal/harness/history_trim.go
+    needle: realtimeOutputReserveChars = 2000
+    status: code
+  friend_tool_count:
+    value: 7
+    unit: tools
+    label: Tools the friend (listener role) can call
+    source: backend/internal/harness/session.go
+    needle: recall_listener
+    status: code
+
+  # --- memorome and citations -------------------------------------------
+  rrf_k:
+    value: 60
+    unit: ""
+    label: Rank-fusion constant for hybrid search
+    source: backend/internal/data/sqlite.go
+    needle: rrfK = 60
+    status: code
+  drop_reason_uncited:
+    value: uncited_assertion
+    unit: ""
+    label: Why spoken text is dropped when it has no source
+    source: backend/internal/harness/turn_recorder.go
+    needle: uncited_assertion
+    status: code
+
+  # --- claimed in the submission, not built -----------------------------
+  consent_ledger:
+    value: not built
+    unit: ""
+    label: Append-only consent ledger
+    source: docs/archive/v1-stack.md
+    needle: consent
+    status: claim
+    note: Listed in the IVC53 Trust layer. Convention only in SQLite logs; no enforcing code.
+  archive_50y:
+    value: not built
+    unit: ""
+    label: 50-year archival
+    source: infra/terraform/main.tf
+    needle: age
+    status: claim
+    note: Terraform deletes app-data and media bucket objects after 365 days today.
+  local_device:
+    value: not built
+    unit: ""
+    label: Isolated local Kodama device
+    source: docs/archive/v1-architecture.md
+    needle: DGX
+    status: claim
+    note: Hardware plan superseded 2026-04-24; the phone is the client today.
+  backthoughts:
+    value: not built
+    unit: ""
+    label: Backthought workers (ambient recall, guardrail monitor)
+    source: docs/12-cognition.md
+    needle: backthought
+    status: doc
+    note: Design only (W-003). Roadmap v3 Y1.
+
+  # --- hosted model choices (config/gcp.yaml) ---------------------------
+  hosted_stt_model:
+    value: whisper-1
+    unit: ""
+    label: Hosted speech-to-text model (OpenAI)
+    source: config/gcp.yaml
+    needle: openai_stt_model
+    status: code
+  hosted_llm_model:
+    value: gpt-5.6-luna
+    unit: ""
+    label: Hosted language model (OpenAI)
+    source: config/gcp.yaml
+    needle: gpt-5.6-luna
+    status: code
+  local_llm_model:
+    value: gemma4:e4b
+    unit: ""
+    label: Language model on the device (Ollama)
+    source: config/base.yaml
+    needle: gemma4:e4b
+    status: code
+  local_stt_model:
+    value: base.en
+    unit: ""
+    label: Speech-to-text on the device (faster-whisper)
+    source: config/base.yaml
+    needle: base.en
+    status: code
+  local_embed_model:
+    value: nomic-embed-text
+    unit: ""
+    label: Embeddings on the device (Ollama)
+    source: config/base.yaml
+    needle: nomic-embed-text
+    status: code
+  hosted_embed_model:
+    value: text-embedding-3-small
+    unit: ""
+    label: Hosted embeddings (OpenAI)
+    source: config/base.yaml
+    needle: text-embedding-3-small
+    status: code
+  local_tts_voice:
+    value: en_US-lessac-medium
+    unit: ""
+    label: Voice on the device (Piper)
+    source: config/base.yaml
+    needle: en_US-lessac-medium
+    status: code
+
+  hosted_tts_model:
+    value: eleven_turbo_v2_5
+    unit: ""
+    label: Hosted speech synthesis (ElevenLabs)
+    source: config/gcp.yaml
+    needle: eleven_turbo_v2_5
+    status: code
+
+  # --- the four rings: what exists of each ------------------------------
+  ring_redlines:
+    value: prototype
+    unit: ""
+    label: Ring 1, redlines (guardrails)
+    source: backend/internal/harness/guardrails/guardrails.go
+    needle: KDL-04
+    status: code
+    note: A v0 keyword gate (KDL-01, KDL-04) is wired. The signed legal instrument and the other 21 rules are specified, not enforced.
+  ring_persona:
+    value: running
+    unit: ""
+    label: Ring 2, persona calibration (instruments)
+    source: onboarding/onboarding.yaml
+    needle: hexaco-pi-r
+    status: code
+    note: Six instruments in the donor app (HEXACO, PVQ, MFQ, ECR-R, NFC, CRT) feed the persona spec.
+  ring_artefacts:
+    value: prototype
+    unit: ""
+    label: Ring 3, external artefacts (media)
+    source: backend/internal/app/pipeline/media_analyze.go
+    needle: package pipeline
+    status: code
+    note: Photo and video staging and captioning exist; letters and records are not ingested yet.
+  ring_interview:
+    value: prototype
+    unit: ""
+    label: Ring 4, deep interview
+    source: onboarding/onboarding.yaml
+    needle: decision-archive
+    status: code
+    note: Six interview modules are scripted; the guided L2 interview flow is planned.
+
+  # --- how it is built ---------------------------------------------------
+  safety_rule_count:
+    value: 23
+    unit: rules
+    label: Written safety rules, KDL-01 to KDL-23
+    source: docs/reference/l0-guardrail-spec.md
+    needle: KDL-23
+    status: doc
+    note: Each rule has its own cases in the gears safety pack (packs/safety/rules). Only KDL-01 and KDL-04 are enforced live (ring_redlines).
+  design_doc_count:
+    value: 16
+    unit: documents
+    label: Design documents every agent reads, docs/00 to docs/15
+    source: docs/15-logotype.md
+    needle: Logotype
+    status: doc
+
+  # --- memorome layout --------------------------------------------------
+  raw_immutable:
+    value: raw/ is never edited
+    unit: ""
+    label: Raw transcripts and media are immutable
+    source: data/memorome-starter/donor-elias/SCHEMA.md
+    needle: immutable
+    status: code
+    note: The compiled pages are the memorizer's output and carry revisions.

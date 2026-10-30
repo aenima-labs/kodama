@@ -1,0 +1,431 @@
+{
+  "provenance": {
+    "generated": "2026-10-27T09:20:18+00:00",
+    "git_sha": "637d073",
+    "sources": [
+      "tasks/_architecture.py",
+      "explainer/data/overrides/maturity.yaml"
+    ]
+  },
+  "title": "Kodama components",
+  "clusters": [
+    {
+      "id": "family",
+      "label": "Family apps (Flutter)",
+      "note": "",
+      "nodes": [
+        {
+          "id": "donor_app",
+          "label": "donor app",
+          "note": "apps/donor\niOS · macOS · web",
+          "maturity": "running",
+          "glyph": "phone",
+          "why": "TestFlight v1.3.0; onboarding graph, L1 form, memorome browser, web + QR handoff (roadmap v3 section 3)."
+        },
+        {
+          "id": "listener_app",
+          "label": "listener app",
+          "note": "apps/listener\niOS · macOS",
+          "maturity": "prototype",
+          "glyph": "phone",
+          "why": "TestFlight 13 Aug; no live transcript, no citation cards, debug chrome (roadmap v3 TP2)."
+        }
+      ]
+    },
+    {
+      "id": "operator",
+      "label": "Operator",
+      "note": "",
+      "nodes": [
+        {
+          "id": "desk",
+          "label": "platform desk",
+          "note": "admin/frontend\nNext.js",
+          "maturity": "running",
+          "glyph": "laptop",
+          "why": "Presence catalog, invites, eval runs, traces, prompt registry."
+        }
+      ]
+    },
+    {
+      "id": "admin_run",
+      "label": "kodama-admin  ·  Cloud Run",
+      "note": "platform.kodama.house",
+      "nodes": [
+        {
+          "id": "admin_web",
+          "label": "Next desk",
+          "note": "rewrites /v1 · /auth",
+          "maturity": "running",
+          "glyph": "browser",
+          "why": "Next.js on Cloud Run."
+        }
+      ]
+    },
+    {
+      "id": "platform",
+      "label": "kodama-platform  ·  Cloud Run",
+      "note": "run.app URI",
+      "nodes": [
+        {
+          "id": "platform_api",
+          "label": "platform API",
+          "note": "cmd/platform\n/v1/admin · /v1/eval-runs",
+          "maturity": "running",
+          "glyph": "server",
+          "why": "cmd/platform on Cloud Run."
+        },
+        {
+          "id": "oauth",
+          "label": "Google OAuth",
+          "note": "@kodama.house\n@aenimalabs.com",
+          "maturity": "running",
+          "glyph": "key",
+          "why": "Google OAuth for operators."
+        },
+        {
+          "id": "orchestrator",
+          "label": "eval orchestrator",
+          "note": "starts gears-run",
+          "maturity": "prototype",
+          "glyph": "flask",
+          "why": "Starts gears-run; cancel is not implemented for cloudrun."
+        }
+      ]
+    },
+    {
+      "id": "api",
+      "label": "kodama-api  ·  Cloud Run",
+      "note": "api.kodama.house",
+      "nodes": [
+        {
+          "id": "rest",
+          "label": "session REST",
+          "note": "/v1/sessions · /v1/presences\n/v1/eval/trials",
+          "maturity": "running",
+          "glyph": "server",
+          "why": "Session REST on Cloud Run."
+        },
+        {
+          "id": "agent",
+          "label": "agent worker",
+          "note": "adk-go harness\nfast path · tools",
+          "maturity": "running",
+          "glyph": "wave",
+          "why": "Voice loop on hosted, P50 about 3.3 s."
+        },
+        {
+          "id": "pipeline",
+          "label": "pipeline worker",
+          "note": "embeddings · memorizer",
+          "maturity": "prototype",
+          "glyph": "scroll",
+          "why": "Memorizer ingest works locally; hosted search and ingest not verified (roadmap COR1)."
+        },
+        {
+          "id": "nats",
+          "label": "embedded NATS",
+          "note": "JetStream",
+          "maturity": "running",
+          "glyph": "bolt",
+          "why": "Embedded JetStream."
+        }
+      ]
+    },
+    {
+      "id": "jobs",
+      "label": "Jobs",
+      "note": "",
+      "nodes": [
+        {
+          "id": "gears_run",
+          "label": "gears-run",
+          "note": "Cloud Run Job\npython gears",
+          "maturity": "prototype",
+          "glyph": "flask",
+          "why": "Cloud Run job exists; one grounding case has ever passed on hosted."
+        }
+      ]
+    },
+    {
+      "id": "stores",
+      "label": "Stores",
+      "note": "",
+      "nodes": [
+        {
+          "id": "postgres",
+          "label": "Postgres catalog",
+          "note": "Cloud SQL\npresences · operators · invites\nnfc_keys · eval_runs",
+          "maturity": "running",
+          "glyph": "db",
+          "why": "Cloud SQL catalog."
+        },
+        {
+          "id": "sqlite",
+          "label": "SQLite",
+          "note": "sessions · turns · onboarding\nmemorome index (FTS5 + embeddings)\nLitestream → GCS",
+          "maturity": "running",
+          "glyph": "db",
+          "why": "Sessions, turns, index; Litestream to GCS."
+        },
+        {
+          "id": "memorome_fs",
+          "label": "memorome files",
+          "note": "GCS FUSE\n{slug}/raw · {slug}/compiled",
+          "maturity": "running",
+          "glyph": "page",
+          "why": "Markdown files on GCS FUSE."
+        }
+      ]
+    },
+    {
+      "id": "external",
+      "label": "External",
+      "note": "",
+      "nodes": [
+        {
+          "id": "livekit",
+          "label": "LiveKit Cloud",
+          "note": "WebRTC SFU",
+          "maturity": "running",
+          "glyph": "wave",
+          "why": "LiveKit Cloud."
+        },
+        {
+          "id": "providers",
+          "label": "STT · LLM · TTS",
+          "note": "OpenAI · Anthropic · Gemini\nElevenLabs · Ollama (local)",
+          "maturity": "running",
+          "glyph": "chip",
+          "why": "OpenAI, ElevenLabs, Anthropic, Gemini, local Ollama."
+        },
+        {
+          "id": "google",
+          "label": "Google Identity",
+          "note": "OIDC",
+          "maturity": "running",
+          "glyph": "key",
+          "why": "Google Identity."
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "src": "donor_app",
+      "dst": "rest",
+      "label": "HTTPS",
+      "style": "solid",
+      "both": false
+    },
+    {
+      "src": "listener_app",
+      "dst": "rest",
+      "label": "HTTPS",
+      "style": "solid",
+      "both": false
+    },
+    {
+      "src": "donor_app",
+      "dst": "livekit",
+      "label": "WebRTC",
+      "style": "solid",
+      "both": true
+    },
+    {
+      "src": "listener_app",
+      "dst": "livekit",
+      "label": "WebRTC",
+      "style": "solid",
+      "both": true
+    },
+    {
+      "src": "livekit",
+      "dst": "agent",
+      "label": "WebRTC",
+      "style": "solid",
+      "both": true
+    },
+    {
+      "src": "desk",
+      "dst": "admin_web",
+      "label": "HTTPS",
+      "style": "solid",
+      "both": false
+    },
+    {
+      "src": "admin_web",
+      "dst": "platform_api",
+      "label": "rewrite",
+      "style": "solid",
+      "both": false
+    },
+    {
+      "src": "platform_api",
+      "dst": "oauth",
+      "label": "session cookie",
+      "style": "solid",
+      "both": false
+    },
+    {
+      "src": "oauth",
+      "dst": "google",
+      "label": "OIDC",
+      "style": "dashed",
+      "both": false
+    },
+    {
+      "src": "platform_api",
+      "dst": "postgres",
+      "label": "SQL",
+      "style": "solid",
+      "both": false
+    },
+    {
+      "src": "platform_api",
+      "dst": "orchestrator",
+      "label": "",
+      "style": "solid",
+      "both": false
+    },
+    {
+      "src": "orchestrator",
+      "dst": "gears_run",
+      "label": "run job",
+      "style": "dashed",
+      "both": false
+    },
+    {
+      "src": "rest",
+      "dst": "postgres",
+      "label": "SQL",
+      "style": "solid",
+      "both": false
+    },
+    {
+      "src": "rest",
+      "dst": "sqlite",
+      "label": "SQL",
+      "style": "solid",
+      "both": false
+    },
+    {
+      "src": "rest",
+      "dst": "nats",
+      "label": "publish",
+      "style": "solid",
+      "both": false
+    },
+    {
+      "src": "nats",
+      "dst": "agent",
+      "label": "sessions.start",
+      "style": "solid",
+      "both": false
+    },
+    {
+      "src": "nats",
+      "dst": "pipeline",
+      "label": "memorome.maintain",
+      "style": "solid",
+      "both": false
+    },
+    {
+      "src": "agent",
+      "dst": "sqlite",
+      "label": "SQL",
+      "style": "solid",
+      "both": false
+    },
+    {
+      "src": "agent",
+      "dst": "memorome_fs",
+      "label": "files",
+      "style": "solid",
+      "both": false
+    },
+    {
+      "src": "agent",
+      "dst": "providers",
+      "label": "HTTPS",
+      "style": "solid",
+      "both": false
+    },
+    {
+      "src": "pipeline",
+      "dst": "sqlite",
+      "label": "SQL",
+      "style": "solid",
+      "both": false
+    },
+    {
+      "src": "pipeline",
+      "dst": "memorome_fs",
+      "label": "files",
+      "style": "solid",
+      "both": false
+    },
+    {
+      "src": "pipeline",
+      "dst": "providers",
+      "label": "HTTPS",
+      "style": "solid",
+      "both": false
+    },
+    {
+      "src": "gears_run",
+      "dst": "rest",
+      "label": "eval trials",
+      "style": "solid",
+      "both": false
+    },
+    {
+      "src": "gears_run",
+      "dst": "postgres",
+      "label": "results",
+      "style": "solid",
+      "both": false
+    }
+  ],
+  "planned": [
+    {
+      "id": "backthoughts",
+      "label": "backthoughts",
+      "note": "ambient recall",
+      "glyph": "satellite",
+      "why": "Design only (docs/12-cognition.md, W-003).",
+      "fact": "backthoughts"
+    },
+    {
+      "id": "guardrail_monitor",
+      "label": "guardrail monitor",
+      "note": "async watcher",
+      "glyph": "shield",
+      "why": "Roadmap v3 Y1; only a keyword gate (KDL-01, KDL-04) is wired today."
+    },
+    {
+      "id": "consent_ledger",
+      "label": "consent ledger",
+      "note": "append-only",
+      "glyph": "scroll",
+      "why": "Claimed in the IVC53 Trust layer; not built.",
+      "fact": "consent_ledger"
+    },
+    {
+      "id": "archive",
+      "label": "50-year archive",
+      "note": "cold, versioned",
+      "glyph": "db",
+      "why": "Claimed in the IVC53 Trust layer; buckets expire at 365 days today.",
+      "fact": "archive_50y"
+    },
+    {
+      "id": "local_device",
+      "label": "local Kodama device",
+      "note": "isolated presence",
+      "glyph": "nfc",
+      "why": "Hardware plan superseded; phone is the client today.",
+      "fact": "local_device"
+    }
+  ]
+}

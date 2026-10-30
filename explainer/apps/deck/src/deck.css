@@ -1,0 +1,126 @@
+:root {
+  --parchment: #f4ede0;
+  --moss: #3d4a2f;
+  --ink: #262d1d;
+  --ochre: #8a6f3f;
+  --taupe: #5e5a48;
+  --forest-deep: #1f2418;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  height: 100%;
+  background: #14170f;
+  font-family: "IBM Plex Serif", Georgia, serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* 1920 x 1080 slide; everything inside is positioned in these pixels. */
+.slide {
+  position: relative;
+  width: 1920px;
+  height: 1080px;
+  overflow: hidden;
+  flex: none;
+}
+
+.slide .bare {
+  position: absolute;
+  inset: 0;
+}
+
+/* Print: one slide per page, vector. */
+@page {
+  size: 1920px 1080px;
+  margin: 0;
+}
+
+.print-root {
+  background: none;
+}
+
+.print-root .slide {
+  page-break-after: always;
+  break-after: page;
+}
+
+/* Gallery */
+.gallery {
+  display: grid;
+  grid-template-columns: 300px 1fr;
+  height: 100%;
+  color: #e6dfcf;
+  font: 14px "IBM Plex Mono", monospace;
+}
+
+.gallery aside {
+  overflow: auto;
+  background: #1a1e14;
+  border-right: 1px solid #2d3322;
+}
+
+.gallery aside button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 10px 14px;
+  background: none;
+  border: 0;
+  border-bottom: 1px solid #2d3322;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.gallery aside button.on {
+  background: #2d3a22;
+  color: #fff;
+}
+
+.gallery main {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+.gallery .stage {
+  position: relative;
+  overflow: hidden;
+  min-height: 0;
+}
+
+.gallery .bar {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 14px;
+  background: #1a1e14;
+  border-top: 1px solid #2d3322;
+}
+
+.gallery .bar input[type="range"] {
+  flex: 1;
+}
+
+.gallery .bar button {
+  background: #2d3a22;
+  color: #e6dfcf;
+  border: 1px solid #44522f;
+  padding: 6px 12px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.fit {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}

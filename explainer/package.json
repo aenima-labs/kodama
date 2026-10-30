@@ -1,0 +1,26 @@
+{
+  "name": "kodama-explainer",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Kodama how-it-works explainer: data-driven figures rendered to PDF, HTML, video and PPTX.",
+  "scripts": {
+    "dev": "pnpm --filter @explainer/deck dev",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "render": "tsx scripts/render.ts",
+    "layout": "tsx scripts/layout.ts"
+  },
+  "packageManager": "pnpm@11.27.0",
+  "devDependencies": {
+    "@explainer/figures": "workspace:*",
+    "@explainer/kit": "workspace:*",
+    "@types/node": "^26.6.4",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "playwright-core": "^1.63.0",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.2",
+    "yaml": "^2.9.1"
+  }
+}

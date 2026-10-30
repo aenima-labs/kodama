@@ -28,6 +28,7 @@ uv run inv memorome.bootstrap --donor=donor-elias --url=https://dev.api.kodama.h
     uv run inv worktree.add --name=hotfix    # new sibling worktree, bootstrapped
     uv run inv worktree.list                 # list worktrees + dev-stack owner
     uv run inv docs.architecture             # render docs/img/kodama-components.{svg,png}
+    uv run inv explainer.build               # how-it-works deck: pdf, html, video, pptx
     uv run inv admin.run                     # platform desk (Next on :3000)
 """
 
@@ -42,6 +43,7 @@ from tasks import deploy as deploy_mod
 from tasks import dev as dev_mod
 from tasks import docs as docs_mod
 from tasks import donor as donor_mod
+from tasks import explainer as explainer_mod
 from tasks import infra as infra_mod
 from tasks import listener as listener_mod
 from tasks import llm as llm_mod
@@ -61,6 +63,7 @@ ns.add_collection(Collection.from_module(brand_mod), name="brand")
 ns.add_collection(Collection.from_module(brand_tree_mod), name="brand-tree")
 ns.add_collection(Collection.from_module(listener_mod), name="listener")
 ns.add_collection(Collection.from_module(donor_mod), name="donor")
+ns.add_collection(Collection.from_module(explainer_mod), name="explainer")
 ns.add_collection(Collection.from_module(infra_mod), name="infra")
 ns.add_collection(Collection.from_module(corpus_mod), name="corpus")
 ns.add_collection(Collection.from_module(llm_mod), name="llm")

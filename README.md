@@ -58,6 +58,7 @@ Restart the platform container after that change. Gears posts results to platfor
 | `corpus.*` | Deprecated. Use `memorome.bootstrap` / `dev.reset`. |
 | `memorome.*` | Bootstrap donor memorome, trigger memorizer ingest |
 | `llm.*` | Pull models, list, benchmark |
+| `explainer.*` | How-it-works deck: data export, build (PDF, HTML, video, PPTX), publish. See [explainer/README.md](explainer/README.md) |
 
 Run `uv run inv --list` for a full list.
 

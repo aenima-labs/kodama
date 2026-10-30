@@ -1,0 +1,111 @@
+# Hand-curated overlay on tasks/_architecture.py. Maturity vocabulary:
+#   running    works end to end today on the hosted dev environment
+#   prototype  built but partial or unverified
+#   planned    not built
+# `why` is the evidence, so the encoding is auditable.
+nodes:
+  donor_app:
+    maturity: running
+    glyph: phone
+    why: TestFlight v1.3.0; onboarding graph, L1 form, memorome browser, web + QR handoff (roadmap v3 section 3).
+  listener_app:
+    maturity: prototype
+    glyph: phone
+    why: TestFlight 13 Aug; no live transcript, no citation cards, debug chrome (roadmap v3 TP2).
+  desk:
+    maturity: running
+    glyph: laptop
+    why: Presence catalog, invites, eval runs, traces, prompt registry.
+  admin_web:
+    maturity: running
+    glyph: browser
+    why: Next.js on Cloud Run.
+  platform_api:
+    maturity: running
+    glyph: server
+    why: cmd/platform on Cloud Run.
+  oauth:
+    maturity: running
+    glyph: key
+    why: Google OAuth for operators.
+  orchestrator:
+    maturity: prototype
+    glyph: flask
+    why: Starts gears-run; cancel is not implemented for cloudrun.
+  rest:
+    maturity: running
+    glyph: server
+    why: Session REST on Cloud Run.
+  agent:
+    maturity: running
+    glyph: wave
+    why: Voice loop on hosted, P50 about 3.3 s.
+  pipeline:
+    maturity: prototype
+    glyph: scroll
+    why: Memorizer ingest works locally; hosted search and ingest not verified (roadmap COR1).
+  nats:
+    maturity: running
+    glyph: bolt
+    why: Embedded JetStream.
+  gears_run:
+    maturity: prototype
+    glyph: flask
+    why: Cloud Run job exists; one grounding case has ever passed on hosted.
+  postgres:
+    maturity: running
+    glyph: db
+    why: Cloud SQL catalog.
+  sqlite:
+    maturity: running
+    glyph: db
+    why: Sessions, turns, index; Litestream to GCS.
+  memorome_fs:
+    maturity: running
+    glyph: page
+    why: Markdown files on GCS FUSE.
+  livekit:
+    maturity: running
+    glyph: wave
+    why: LiveKit Cloud.
+  providers:
+    maturity: running
+    glyph: chip
+    why: OpenAI, ElevenLabs, Anthropic, Gemini, local Ollama.
+  google:
+    maturity: running
+    glyph: key
+    why: Google Identity.
+
+# Parts that appear in the product story but do not exist yet. They are drawn
+# dashed and never solid.
+planned_nodes:
+  backthoughts:
+    label: backthoughts
+    note: ambient recall
+    glyph: satellite
+    why: Design only (docs/12-cognition.md, W-003).
+    fact: backthoughts
+  guardrail_monitor:
+    label: guardrail monitor
+    note: async watcher
+    glyph: shield
+    why: Roadmap v3 Y1; only a keyword gate (KDL-01, KDL-04) is wired today.
+  consent_ledger:
+    label: consent ledger
+    note: append-only
+    glyph: scroll
+    why: Claimed in the IVC53 Trust layer; not built.
+    fact: consent_ledger
+  archive:
+    label: 50-year archive
+    note: cold, versioned
+    glyph: db
+    why: Claimed in the IVC53 Trust layer; buckets expire at 365 days today.
+    fact: archive_50y
+  local_device:
+    label: local Kodama device
+    note: isolated presence
+    glyph: nfc
+    why: Hardware plan superseded; phone is the client today.
+    fact: local_device
