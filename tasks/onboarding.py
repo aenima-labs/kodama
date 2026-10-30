@@ -69,18 +69,22 @@ def graph(c, out=""):
         "donor": "Presence slug to answer for (donor-aino)",
         "fixture": "Fixture directory under onboarding/fixtures/ (default: slug without donor-)",
         "url": "kodama-api origin (laptop stack default; GCP-dev is https://dev.api.kodama.house)",
+        "limit": "Stop after this many answers (0: answer everything)",
     }
 )
-def answer_fixture(c, donor="donor-aino", fixture="", url=""):
+def answer_fixture(c, donor="donor-aino", fixture="", url="", limit=0):
     """Post a fixture's L1 self-portrait answers through the onboarding API.
 
     Uses POST /v1/presences/{slug}/onboarding/answer, the same path as the
     donor app's form, so the engine scores each instrument and writes the
     Persona Spec. Token: KODAMA_DONOR_TOKEN (default dev-donor-token).
+    --limit stops after that many answers, in instrument order, to leave a
+    donor part-way through the self-portrait.
 
     Usage:
         uv run inv memorome.bootstrap --donor=donor-aino
         uv run inv onboarding.answer-fixture --donor=donor-aino
+        uv run inv onboarding.answer-fixture --donor=donor-tapio --limit=120
     """
     api = (url or os.environ.get("KODAMA_API_URL") or "http://127.0.0.1:8080").rstrip("/")
     token = os.environ.get("KODAMA_DONOR_TOKEN") or "dev-donor-token"
@@ -91,15 +95,24 @@ def answer_fixture(c, donor="donor-aino", fixture="", url=""):
     responses = yaml.safe_load(path.read_text())["responses"]
 
     header(c, f"Answering L1 for {donor} from {path.relative_to(REPO)} at {api}...")
+    left = int(limit) or None
     for ref, items in responses.items():
+        if left == 0:
+            break
         if ref == "mfq-30":
             items = {**items["relevance"], **items["judgment"]}
+        items = dict(list(items.items())[:left])
         complete = False
         for item_id, value in items.items():
             answer = value["answer"] if isinstance(value, dict) else value
             body = {"bank": "instrument", "ref": ref, "item_id": str(item_id), "response": str(answer)}
             complete = _donor_post(api + f"/v1/presences/{donor}/onboarding/answer", token, body).get("complete", False)
         info(c, f"  {ref}: {len(items)} answers, complete={complete}")
+        if left is not None:
+            left -= len(items)
+    if left == 0:
+        success(c, f"Stopped after {limit} answers: {donor} is part-way through L1.")
+        return
     success(c, f"L1 answered for {donor}. Persona Spec: GET /v1/presences/{donor}/onboarding/persona-spec")
 
 

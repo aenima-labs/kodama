@@ -42,3 +42,19 @@
 **Interviewer:** Is there something you never want the guide to say?
 
 **Aino:** It must never pretend to be me. If my grandchildren want my voice they have the recordings. Anything else is somebody else talking, and it should say so.
+
+**Interviewer:** Why are you doing this at all?
+
+**Aino:** Because of the loan papers. When Elias died I cleared his desk. In the bottom drawer was the loan from 1986, the one he signed with our house as the security. Every repayment ticked off in his handwriting, seventy-two of them, and the last one underlined twice. He never told me he kept them.
+
+**Interviewer:** What did that mean to him?
+
+**Aino:** I do not know. That is the point. Thirty-five years, and I never asked him whether he was frightened when he signed. He made a joke at the kitchen table and I took the joke as the answer, because it suited me. Now there is nobody to ask.
+
+**Interviewer:** And for Kaisa?
+
+**Aino:** Kaisa will have to make decisions I made, and some I never had to. She can disagree with me. But she should not have to guess why I did things.
+
+**Interviewer:** Who may hear the guide?
+
+**Aino:** The family and the mill. And Kodama may show it to people, so they understand what it is. Anton from Kodama asked me. I said yes, on one condition: show them where it says no, not only where it answers.

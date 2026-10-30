@@ -25,7 +25,7 @@ in Tampere in 1972. Four interview sittings are complete.
 - Meeting Elias, and founding the mill at the kitchen table (sitting 1).
 - The 1992 depression: paying every supplier, "you pay what you owe before you pay yourself" (sitting 2).
 - The 2009 offer she declined: loyalty above growth; Mikko's disagreement (sitting 3).
-- Choosing Kaisa as successor; summers at Lake Pyhäjärvi (sitting 4).
+- Choosing Kaisa as successor; summers at Lake Pyhäjärvi; the loan papers Elias kept, and why she made this guide (sitting 4).
 
 ## Open threads
 
