@@ -14,13 +14,20 @@ import (
 	"github.com/aenimalabs/kodama/internal/memorome"
 )
 
-// Git-shipped starters Kodama will overlay onto a kind=real presence.
-// Packs in gears clone these via isolation.memorome; do not add live Patient-0 slugs.
-var evalFixtures = map[string]string{
-	"donor-elias": "Elias Karvonen",
+// evalFixture is a git-shipped starter. ProbePath is a compiled page whose
+// presence in the index shows the seed was indexed.
+type evalFixture struct {
+	DisplayName string
+	ProbePath   string
 }
 
-const fixtureProbePath = "compiled/events/railway-career.md"
+// Git-shipped starters Kodama will overlay onto a kind=real presence.
+// Packs in gears clone these via isolation.memorome; do not add live Patient-0 slugs.
+// donor-aino is the synthetic demo presence (docs/16-demo.md).
+var evalFixtures = map[string]evalFixture{
+	"donor-elias": {DisplayName: "Elias Karvonen", ProbePath: "compiled/events/railway-career.md"},
+	"donor-aino":  {DisplayName: "Aino Kaarnisto", ProbePath: "compiled/events/declining-the-offer-2009.md"},
+}
 
 var (
 	errFixtureAlreadySeeded = errors.New("fixture already seeded")
@@ -28,8 +35,12 @@ var (
 )
 
 func knownFixture(slug string) (displayName string, ok bool) {
-	displayName, ok = evalFixtures[slug]
-	return
+	f, ok := evalFixtures[slug]
+	return f.DisplayName, ok
+}
+
+func fixtureProbePath(slug string) string {
+	return evalFixtures[slug].ProbePath
 }
 
 func hasEventPages(donorDir string) bool {
@@ -115,9 +126,10 @@ func writeFixtureStatus(
 	already bool,
 	memoromeRoot string,
 ) {
+	probe := fixtureProbePath(slug)
 	indexed := false
 	if pages != nil {
-		_, err := pages.Get(ctx, presenceID, fixtureProbePath)
+		_, err := pages.Get(ctx, presenceID, probe)
 		indexed = err == nil
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -128,6 +140,6 @@ func writeFixtureStatus(
 		"already":      already,
 		"event_pages":  countEventPages(filepath.Join(memoromeRoot, slug)),
 		"indexed":      indexed,
-		"sample_path":  fixtureProbePath,
+		"sample_path":  probe,
 	})
 }
