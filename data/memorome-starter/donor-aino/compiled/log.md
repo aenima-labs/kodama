@@ -1,0 +1,26 @@
+---
+title: Aino Kaarnisto — Change Log
+---
+# Aino Kaarnisto — Change Log
+
+Append-only. Format: `## [YYYY-MM-DD] op | path | summary`
+
+## [2026-09-08] create | compiled/entities/elias-kaarnisto.md | Aino's husband Elias
+## [2026-09-08] create | compiled/entities/kaarnisto-kutomo.md | The mill
+## [2026-09-08] create | compiled/events/meeting-elias.md | How Aino and Elias met
+## [2026-09-08] create | compiled/events/founding-1986.md | Founding the mill
+## [2026-09-08] create | compiled/voids/childhood-rooms.md | Deferred: childhood before 1972
+## [2026-09-15] create | compiled/events/depression-1992.md | Paying every supplier in 1992
+## [2026-09-15] create | compiled/themes/honesty.md | Honesty as a business rule
+## [2026-09-29] create | compiled/events/declining-the-offer-2009.md | The 2009 offer she declined
+## [2026-09-29] create | compiled/themes/loyalty.md | Loyalty above growth
+## [2026-09-29] create | compiled/themes/craft.md | Craft lives in hands
+## [2026-10-13] create | compiled/entities/kaisa-kaarnisto.md | Daughter and successor
+## [2026-10-13] create | compiled/entities/mikko-kaarnisto.md | Son
+## [2026-10-13] create | compiled/entities/lake-pyhajarvi.md | Cottage location
+## [2026-10-13] create | compiled/events/choosing-a-successor-2024.md | Choosing Kaisa
+## [2026-10-13] create | compiled/events/summer-cottage.md | Summers 1980–2005
+## [2026-10-13] create | compiled/themes/family.md | Family and the kitchen table
+## [2026-10-13] create | compiled/voids/succession-reasons.md | Declined: reasons for the succession choice
+## [2026-10-13] create | compiled/voice/mannerisms.md | How Aino speaks
+## [2026-10-13] update | compiled/synthesis/life-overview.md | Overview after four sittings

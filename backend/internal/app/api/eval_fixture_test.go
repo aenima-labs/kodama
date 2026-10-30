@@ -12,6 +12,10 @@ func TestKnownFixture(t *testing.T) {
 	if !ok || name != "Elias Karvonen" {
 		t.Fatalf("donor-elias: name=%q ok=%v", name, ok)
 	}
+	name, ok = knownFixture("donor-aino")
+	if !ok || name != "Aino Kaarnisto" {
+		t.Fatalf("donor-aino: name=%q ok=%v", name, ok)
+	}
 	if _, ok := knownFixture("arnold"); ok {
 		t.Fatal("arnold is not a git-shipped fixture")
 	}
@@ -74,5 +78,15 @@ func writeStarter(t *testing.T, root, slug, eventFile, body string) {
 	}
 	if err := os.WriteFile(filepath.Join(dir, eventFile), []byte(body), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestEvalFixtures_ProbePathShipsInStarter(t *testing.T) {
+	t.Parallel()
+	starter := filepath.Join("..", "..", "..", "..", "data", "memorome-starter")
+	for slug, f := range evalFixtures {
+		if _, err := os.Stat(filepath.Join(starter, slug, f.ProbePath)); err != nil {
+			t.Errorf("%s: probe %s not in starter: %v", slug, f.ProbePath, err)
+		}
 	}
 }
