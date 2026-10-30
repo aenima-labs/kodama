@@ -199,7 +199,7 @@ def _readme(version: str, today: str, note: str, existing: str | None) -> str:
 
 ## What this is
 
-How Kodama works, as slides to drop into the final presentation: no cover, the final deck's chrome, numbered from 14 (its How section, where the demo sits). The platform, where it runs, the four layers as implemented, compiling the memorome, what a memorome is, backthoughts, the ethical framework in operation, cite or abstain, and how we work with evals.
+How Kodama works, as slides to drop into the final presentation: no cover, the final deck's chrome, numbered from 14 (its How section, where the demo sits). Meet Aino, the example donor; the platform, where it runs, the four layers as implemented, compiling the memorome, what a memorome is, backthoughts, the ethical framework in operation, cite or abstain, and how we work with evals.
 
 ## Files
 
@@ -226,7 +226,7 @@ Source lives in the `kodama` repo under `explainer/`. Rebuild with `uv run inv e
 def publish(
     c,
     version="1.0",
-    note="Drop-in slides for the final presentation (pages 14 to 22, How section): platform, deployment, four layers implemented, memorome, backthoughts, ethical framework, evals. No cover, no metrics, no model names.",
+    note="Drop-in slides for the final presentation (pages 14 to 23, How section): Meet Aino, platform, deployment, four layers implemented, memorome, backthoughts, ethical framework, evals. No cover, no metrics, no model names.",
 ):
     """Copy the built deck into Drive: 02 - Concept/HowItWorks/ (named by the Drive convention)."""
     if not DRIVE_ROOT.exists():

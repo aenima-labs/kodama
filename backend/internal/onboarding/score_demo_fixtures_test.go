@@ -2,10 +2,10 @@ package onboarding
 
 import "testing"
 
-// ainoProfile is onboarding/fixtures/aino/profile.yaml: the scored target per
-// dimension that l1_responses.yaml was expanded from. The demo presence's
+// demoProfile is onboarding/fixtures/<name>/profile.yaml: the scored target per
+// dimension that l1_responses.yaml was expanded from. A demo presence's
 // Persona Spec must come out of the engine at these levels.
-type ainoProfile struct {
+type demoProfile struct {
 	Hexaco map[string]float64 `yaml:"hexaco-pi-r"`
 	PVQ    map[string]float64 `yaml:"pvq-rr"`
 	MFQ    map[string]any     `yaml:"mfq-30"`
@@ -13,15 +13,23 @@ type ainoProfile struct {
 	NFC    map[string]float64 `yaml:"nfc-18"`
 }
 
-func TestAinoFixtureScoresMatchProfile(t *testing.T) {
+func TestDemoFixturesScoreMatchProfile(t *testing.T) {
 	def, err := Load(testDefinitionsRoot(t))
 	if err != nil {
 		t.Fatalf("load definitions: %v", err)
 	}
+	for _, name := range []string{"aino", "tapio"} {
+		t.Run(name, func(t *testing.T) {
+			checkDemoFixture(t, def, name)
+		})
+	}
+}
+
+func checkDemoFixture(t *testing.T, def *Definition, name string) {
 	var fixture albertFixtureResponses
-	loadYAMLFixture(t, testDefinitionsRoot(t)+"/fixtures/aino/l1_responses.yaml", &fixture)
-	var profile ainoProfile
-	loadYAMLFixture(t, testDefinitionsRoot(t)+"/fixtures/aino/profile.yaml", &profile)
+	loadYAMLFixture(t, testDefinitionsRoot(t)+"/fixtures/"+name+"/l1_responses.yaml", &fixture)
+	var profile demoProfile
+	loadYAMLFixture(t, testDefinitionsRoot(t)+"/fixtures/"+name+"/profile.yaml", &profile)
 
 	facets, err := ScoreHEXACOFacets(def.Instruments["hexaco-pi-r"], fixture.Responses.HexacoPiR)
 	if err != nil {

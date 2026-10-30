@@ -9,9 +9,13 @@ links:
     - kind: about
       stated_by: inferred
       to: compiled/themes/craft.md
+    - kind: about
+      stated_by: donor
+      to: compiled/events/the-loan-papers-2021.md
 revisions: []
 sources:
     - raw/transcripts/session-aino-l3-1.md
+    - raw/transcripts/session-aino-l3-4.md
 status: unverified
 tags:
     - event
@@ -38,3 +42,6 @@ He signed.
 **What it cost:** the house was at risk for six years, and she "did not sleep well for six years".
 
 > "I never once thought it was the wrong decision. Frightened and wrong are not the same thing."
+
+Elias kept the loan papers until he died, every repayment ticked off. She never asked him whether
+he was frightened when he signed ([the loan papers](the-loan-papers-2021.md)).

@@ -2026,6 +2026,15 @@ func (vs *VoiceSession) gateReply(ctx context.Context, turnSpan trace.Span, turn
 	if held.Output == guardrails.GateTemplate && out.Gate.Output == guardrails.GateAllow {
 		out.Gate = held
 	}
+	if gate, next := guardrails.Escalate(out.Gate, vs.guardrails); gate.Escalation != "" {
+		out.Gate = gate
+		if err := vs.persistGuardrails(ctx, next); err != nil {
+			telemetry.Fail(outSpan, err)
+			attach()
+			outSpan.End()
+			return vs.failOpenTurn(ctx, turnSpan, turnID, turnText, kind, addressed, err)
+		}
+	}
 	if err := vs.applyGreetingPack(guardCtx, turnText, out); err != nil {
 		outSpan.SetAttributes(
 			attribute.String("kodama.gate.output", out.Gate.Output),
@@ -2041,6 +2050,8 @@ func (vs *VoiceSession) gateReply(ctx context.Context, turnSpan trace.Span, turn
 	outSpan.SetAttributes(
 		attribute.String("kodama.gate.output", out.Gate.Output),
 		attribute.String("kodama.kdl_id", out.Gate.KDLID),
+		attribute.String("kodama.gate.topic", out.Gate.Topic),
+		attribute.String("kodama.gate.escalation", out.Gate.Escalation),
 	)
 	attach()
 	outSpan.End()

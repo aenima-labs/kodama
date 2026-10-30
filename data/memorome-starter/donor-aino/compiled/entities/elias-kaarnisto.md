@@ -13,6 +13,11 @@ links:
         - raw/transcripts/session-aino-l3-2.md
       stated_by: donor
       to: compiled/themes/honesty.md
+    - kind: involves
+      sources:
+        - raw/transcripts/session-aino-l3-4.md
+      stated_by: donor
+      to: compiled/events/the-loan-papers-2021.md
 revisions: []
 sources:
     - raw/transcripts/session-aino-l3-1.md
@@ -44,5 +49,9 @@ Aino's [business rule](../themes/honesty.md).
 
 When she turned down the [2009 offer](../events/declining-the-offer-2009.md), Elias told her:
 "It is your mill, and whatever you decide, I will still like you." She took it as agreement.
+
+After he died she found the 1986 loan papers in his desk, every repayment ticked off in his
+hand. She never asked him whether he was frightened when he signed, and that unasked question is
+[why she agreed to this guide](../events/the-loan-papers-2021.md).
 
 She asked that he be remembered by the dancing rather than by the end of his life.

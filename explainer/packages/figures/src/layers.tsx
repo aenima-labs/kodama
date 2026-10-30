@@ -96,14 +96,14 @@ function Layers({ t }: FigureProps) {
           <line x1={TALK.x + 30} y1={420} x2={TALK.x + TALK.w - 30} y2={420} stroke={alpha(C.oxbloodInk, 0.35)} strokeWidth={1} />
           <Glyph name="person" x={TALK.x + 48} y={470} size={34} color={C.oxbloodHead} />
           <Serif x={TALK.x + 82} y={478} size={21} italic color={C.oxbloodInk}>
-            “How did he meet Aino?”
+            “How did she meet Elias?”
           </Serif>
           <Glyph name="wave" x={TALK.x + 48} y={545} size={34} color={C.oxbloodHead} />
           <Serif x={TALK.x + 82} y={540} size={21} color={C.parchment} lh={1.4}>
             {"At a dance in Tampere,\nin 1972."}
           </Serif>
           <Mono x={TALK.x + 82} y={622} size={16} color={C.oxbloodHead}>
-            events/meeting-aino.md
+            events/meeting-elias.md
           </Mono>
         </g>
       </Art>

@@ -1,0 +1,81 @@
+# Synthetic L1 profile for the demo presence Tapio Tuurivaara (donor-tapio),
+# the second founder of the final demo: shown in the donor app half-way through
+# his L1 self-portrait (docs/16-demo.md, scene 4).
+#
+# Not a psychometric assessment of anyone: Tapio is invented. Born 1958 in
+# Naantali, he founded a boatyard for aluminium workboats in 1984 and plans to
+# hand it to his managers in 2028. He is drawn as a contrast to Aino: bolder,
+# blunter, less patient, more driven by the work itself than by loyalty.
+# Each target is the SCORED level (after reverse keying) for one facet, value,
+# foundation or dimension. l1_responses.yaml is expanded from this file with
+#   uv run python onboarding/fixtures/expand_profile.py tapio "Tapio Tuurivaara" donor-tapio
+donor_id: DEMO-TAPIO
+
+hexaco-pi-r:   # 1-5
+  Sincerity: 4.0
+  Fairness: 4.0
+  Greed Avoidance: 2.5    # likes winning the big order
+  Modesty: 2.5
+  Fearfulness: 1.5        # sea trials in November
+  Anxiety: 2.0
+  Dependence: 1.5
+  Sentimentality: 2.5
+  Social Self-Esteem: 4.5
+  Social Boldness: 4.5
+  Sociability: 3.5
+  Liveliness: 4.0
+  Forgivingness: 3.0
+  Gentleness: 2.5         # blunt on the yard floor
+  Flexibility: 2.5
+  Patience: 2.0
+  Organization: 3.5
+  Diligence: 4.5
+  Perfectionism: 4.0
+  Prudence: 3.0
+  Aesthetic Appreciation: 3.0
+  Inquisitiveness: 4.5    # reads every engine manual
+  Creativity: 4.0
+  Unconventionality: 4.0
+  Altruism: 3.5
+
+pvq-rr:   # 1-6
+  Self-Direction — Thought: 5.0
+  Self-Direction — Action: 5.5
+  Stimulation: 5.0
+  Hedonism: 3.5
+  Achievement: 5.5
+  Power — Dominance: 3.5
+  Power — Resources: 3.5
+  Face: 3.0
+  Security — Personal: 2.5
+  Security — Societal: 3.5
+  Tradition: 2.5
+  Conformity — Rules: 2.5
+  Conformity — Interpersonal: 2.5
+  Humility: 2.5
+  Benevolence — Care: 4.0
+  Benevolence — Dependability: 4.5
+  Universalism — Concern: 3.5
+  Universalism — Nature: 5.0   # the archipelago
+  Universalism — Tolerance: 3.5
+
+mfq-30:   # 0-5, internal only
+  Care: 3.0
+  Fairness: 4.0
+  Loyalty: 3.0
+  Authority: 2.5
+  Sanctity: 1.5
+  CATCH: {"6": 0, "22": 5}
+
+ecr-r:    # 1-7
+  anxiety: 2.0
+  avoidance: 3.5
+
+nfc-18:   # 1-5
+  all: 4.0
+
+crt-2:    # open response
+  "1": "second place"
+  "2": "eight"
+  "3": "Emily"
+  "4": "twenty-seven"   # the quick answer

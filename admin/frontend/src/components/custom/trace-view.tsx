@@ -4,10 +4,12 @@ import { useMemo, useState } from "react";
 
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import type { EvalCaseLink } from "@/lib/api";
+import type { GuardEvent } from "@/lib/guard-events";
 import { flattenTree } from "@/lib/trace/flatten-tree";
 import type { Forest, SpanNode } from "@/lib/trace/types";
 
 import { EvalCaseRow } from "./eval-case-row";
+import { GuardStrip } from "./guard-strip";
 import { ObservationDetail } from "./observation-detail";
 import { TraceTree } from "./trace-tree";
 
@@ -24,11 +26,13 @@ export function TraceView({
   sessionId,
   presenceSlug,
   evalCases,
+  guardEvents,
   forest,
 }: {
   sessionId: string;
   presenceSlug: string;
   evalCases: EvalCaseLink[];
+  guardEvents: GuardEvent[];
   forest: Forest;
 }) {
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
@@ -96,6 +100,7 @@ export function TraceView({
             ))}
           </ul>
         ) : null}
+        <GuardStrip events={guardEvents} onFocusTurn={focusTurn} />
       </div>
 
       <ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1 rounded-md border">

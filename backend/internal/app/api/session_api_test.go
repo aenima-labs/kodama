@@ -17,6 +17,7 @@ import (
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/internal/harness"
+	"github.com/aenimalabs/kodama/internal/harness/guardrails"
 	natsserver "github.com/nats-io/nats-server/v2/server"
 	"github.com/nats-io/nats.go"
 )
@@ -520,7 +521,7 @@ func TestGetSession_EmptyTurnsAndDocument(t *testing.T) {
 	if doc["status"] != sessionStatusStarting {
 		t.Fatalf("status = %v, want starting", doc["status"])
 	}
-	if doc["guardrails_version"] != "0.1.0" {
+	if doc["guardrails_version"] != guardrails.Version {
 		t.Fatalf("guardrails_version = %v", doc["guardrails_version"])
 	}
 	gdoc, ok := doc["guardrails"].(map[string]any)

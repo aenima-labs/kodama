@@ -8,6 +8,7 @@ import { exclusiveDurationNs, formatLatency, formatTokens } from "@/lib/trace/fo
 import type { SpanNode } from "@/lib/trace/types";
 import { cn } from "@/lib/utils";
 
+import { GuardBadge } from "./guard-strip";
 import { ObservationTypeIcon } from "./observation-type-badge";
 import { ROW_HEIGHT } from "./trace-rows";
 
@@ -107,6 +108,7 @@ export function TraceTree({
                 {node.name === "kodama.provenance" ? (
                   <span className="text-muted-foreground shrink-0 text-[10px]">removal candidate</span>
                 ) : null}
+                <SpanGuardBadge node={node} />
                 {hiddenFailure && !failed ? (
                   <span className="text-destructive shrink-0 text-[10px]">error</span>
                 ) : null}
@@ -150,5 +152,29 @@ export function TraceTree({
         );
       })}
     </div>
+  );
+}
+
+function SpanGuardBadge({ node }: { node: SpanNode }) {
+  const kdlId = node.attributes["kodama.kdl_id"];
+  if (node.attributes["kodama.operation"] !== "guardrail" || typeof kdlId !== "string" || kdlId === "") {
+    return null;
+  }
+  const text = (key: string) => {
+    const value = node.attributes[key];
+    return typeof value === "string" ? value : "";
+  };
+  const escalation = text("kodama.gate.escalation");
+  return (
+    <span className="shrink-0 scale-90">
+      <GuardBadge
+        event={{
+          kdlId,
+          topic: text("kodama.gate.topic"),
+          escalation: escalation === "warning" || escalation === "flagged" ? escalation : "",
+          output: text("kodama.gate.output"),
+        }}
+      />
+    </span>
   );
 }

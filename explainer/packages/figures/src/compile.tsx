@@ -48,12 +48,12 @@ const PAGE_H = (680 - BODY_Y - 2 * PAGE_GAP) / 3;
 const pageBox = (i: number) => box(OUT_X + (i % 2) * (PAGE_W + PAGE_GAP), BODY_Y + Math.floor(i / 2) * (PAGE_H + PAGE_GAP), PAGE_W, PAGE_H);
 
 const COMPILED: { kicker: string; title: string; line: string; gap?: boolean }[] = [
-  { kicker: "People", title: page("entities/aino-karvonen").title, line: "His wife, and all that links to her." },
-  { kicker: "Events", title: page("events/meeting-aino").title, line: "A dance in Tampere, in 1972." },
-  { kicker: "Themes", title: page("themes/honesty").title, line: "A value he returned to, with examples." },
-  { kicker: "Voice", title: "How he speaks", line: "His phrases, his humour, how he tells a story." },
-  { kicker: "What follows", title: "Implications", line: "Inferred from what he said, and marked so." },
-  { kicker: "A named gap", title: "Children", line: "Never spoken of. The guide will not guess.", gap: true },
+  { kicker: "People", title: page("entities/elias-kaarnisto").title, line: "Her husband, and all that links to him." },
+  { kicker: "Events", title: page("events/meeting-elias").title, line: "A dance in Tampere, in 1972." },
+  { kicker: "Themes", title: "Loyalty", line: "A value she returned to, with examples." },
+  { kicker: "Voice", title: "How she speaks", line: "Her phrases, her humour, how she tells a story." },
+  { kicker: "What follows", title: "Implications", line: "Inferred from what she said, and marked so." },
+  { kicker: "A named gap", title: "Why Kaisa", line: "Kept private by her. The guide will not guess.", gap: true },
 ];
 
 function Compile({ t }: FigureProps) {
@@ -128,7 +128,7 @@ export const compile = defineFigure({
   title: "Raw stays untouched. Meaning is compiled.",
   caption: "Builds on complementary learning systems: a fast store of experience, a slow one that consolidates it. Kumaran, Hassabis & McClelland (2016).",
   notes:
-    "How the layers become a memorome. On the left is the raw record: interview transcripts from L3, voice recordings, photos, video, letters and documents from L2, and the answers to the L1 instruments. It is kept exactly as given and never edited. In the middle, the memorizer, a background process, reads every source and writes linked pages. It does not read neutrally: the donor's L1 profile, how they reason, what they value and how they relate to people, is the lens every page is written through, so the same sentence from two different people can be understood differently. On the right are the compiled pages, using Elias, our example donor: people, events, themes, how he speaks, what follows from what he said, always marked as inferred, and named gaps, the things he never told us. Because the raw record is never touched, the memorome can be compiled again with every new session and whenever the models improve. The split follows complementary learning systems theory, as updated by Kumaran, Hassabis and McClelland in Trends in Cognitive Sciences, 2016: intelligent agents need a fast store for the specifics of experience and a slow one that consolidates it into structured knowledge, by replaying it. The raw record is the fast store; the memorizer replays it into the compiled memorome.",
+    "How the layers become a memorome. On the left is the raw record: interview transcripts from L3, voice recordings, photos, video, letters and documents from L2, and the answers to the L1 instruments. It is kept exactly as given and never edited. In the middle, the memorizer, a background process, reads every source and writes linked pages. It does not read neutrally: the donor's L1 profile, how they reason, what they value and how they relate to people, is the lens every page is written through, so the same sentence from two different people can be understood differently. On the right are the compiled pages, using Aino, our example donor: people, events, themes, how she speaks, what follows from what she said, always marked as inferred, and named gaps, the things she never told us or chose to keep private. Because the raw record is never touched, the memorome can be compiled again with every new session and whenever the models improve. The split follows complementary learning systems theory, as updated by Kumaran, Hassabis and McClelland in Trends in Cognitive Sciences, 2016: intelligent agents need a fast store for the specifics of experience and a slow one that consolidates it into structured knowledge, by replaying it. The raw record is the fast store; the memorizer replays it into the compiled memorome.",
   theme: "plate",
   duration: 4.2,
   steps: [

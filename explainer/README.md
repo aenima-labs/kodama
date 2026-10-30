@@ -3,12 +3,13 @@
 > **Status:** Draft
 > **Owner:** Anton Chernov
 > **Last updated:** 2026-10-30
-> **Version:** 1.1
+> **Version:** 1.2
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 1.2     | 2026-10-30 | Anton  | Aino Kaarnisto, the demo presence, is the example donor throughout. New first slide, Meet Aino: her life, three decisions and the loan papers, why she made the guide. The memorome, compile, layers, cite and evals slides use her memorome (`data/memorome-aino.json`); the evals examples are her gears cases. Ten slides, 14 to 23. |
 | 1.1     | 2026-10-30 | Anton  | Sources where an idea first appears, in the final deck's citation-strip style (`Sources` in schematic.tsx): memorome (Xiao et al. 2026, Memory is Not Search; Karpathy, LLM Wiki 2026), backthoughts (Kahneman 2011; Qiu et al. 2026, VoiceAgentRAG), compiling (Kumaran, Hassabis & McClelland 2016). "Backthought" is our own term. |
 | 1.0     | 2026-10-30 | Anton  | Rebuilt as drop-in slides for the final presentation (v2, 2026-10-29): no cover, numbered from 14 in its How section. Nine slides: platform, where it runs, four layers implemented, compiling the memorome, the memorome, backthoughts, the ethical framework in operation, cite or abstain, evals. The deck pictures concepts, not progress: no performance figures, no model names, no maturity encoding. Removed positioning, who it is for, the system map, the context budget and the built-with-agents section. PPTX now one slide per figure by default. |
 | 0.2     | 2026-10-27 | Anton  | Layout and type of the final presentation deck (2026-10-26): its grid, Cinzel small caps, italic footer, flat cards with one oxblood card. Reusable layout kit (column, row, card, quote, stat, chip) and a tree slide with the tree in the middle column. Merged the Kodama slides of the KMC agents talk; thirteen slides. Backthoughts, the local device and empty working-memory slots now drawn dashed; the rings follow the final deck's L0 to L3. |
@@ -26,15 +27,16 @@ The palette is the IVC53 summary (Drive: `08 - INSEAD /IVC53/style-reference`); 
 
 ## The storyline
 
-14. The platform: two apps (donor, listener), voice first; the presence; the operator desk and staging.
-15. Where it runs: on the family's own device for data safety, or hosted for convenience.
-16. Four layers, implemented: L0 guarded by the guardian, L1 to L3 compiled into the memorome, the only layer read in conversation.
-17. Compiling the memorome: the raw record, the L1 profile as the lens, the memorizer, the pages.
-18. The memorome: an encyclopedia of one life; kept true (conflicts, gaps, links) and found fast (catalogue, BM25, vectors, graph).
-19. Backthoughts: the briefing is rebuilt in the background, in parallel with the conversation.
-20. L0, the ethical framework: rules with cases, graded and enforced live by the guardian.
-21. Cite or abstain.
-22. How we work with evals: rule, cases, staging, graded, released; three real cases from the gears packs.
+14. Meet Aino: the example donor, her three decisions, and why she made the guide. It opens the demo slot.
+15. The platform: two apps (donor, listener), voice first; the presence; the operator desk and staging.
+16. Where it runs: on the family's own device for data safety, or hosted for convenience.
+17. Four layers, implemented: L0 guarded by the guardian, L1 to L3 compiled into the memorome, the only layer read in conversation.
+18. Compiling the memorome: the raw record, the L1 profile as the lens, the memorizer, the pages.
+19. The memorome: an encyclopedia of one life; kept true (conflicts, gaps, links) and found fast (catalogue, BM25, vectors, graph).
+20. Backthoughts: the briefing is rebuilt in the background, in parallel with the conversation.
+21. L0, the ethical framework: rules with cases, graded and enforced live by the guardian.
+22. Cite or abstain.
+23. How we work with evals: rule, cases, staging, graded, released; three real cases from the gears packs.
 
 The final deck already shows the four layers as captured ("Four layers, captured in life"); these slides show how each is built in.
 

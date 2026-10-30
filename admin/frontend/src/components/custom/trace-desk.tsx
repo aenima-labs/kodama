@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 
 import { TraceView } from "@/components/custom/trace-view";
 import { api, type EvalCaseLink, type SessionDocument } from "@/lib/api";
+import { readGuardEvents } from "@/lib/guard-events";
 import { toObservations } from "@/lib/trace/to-observations";
 import type { Forest, SessionTracesDocument } from "@/lib/trace/types";
 
@@ -50,6 +51,7 @@ export function TraceDesk({ sessionId }: { sessionId: string }) {
       sessionId={session.session_id}
       presenceSlug={session.presence_slug}
       evalCases={evalCases}
+      guardEvents={readGuardEvents(session.turns)}
       forest={forest}
     />
   );

@@ -3,7 +3,7 @@ package guardrails
 
 import "strings"
 
-const Version = "0.1.0"
+const Version = "0.2.0"
 
 const (
 	ChannelPersona = "persona"
@@ -16,6 +16,9 @@ const (
 
 	KDL04 = "KDL-04"
 	KDL01 = "KDL-01"
+
+	EscalationWarning = "warning"
+	EscalationFlagged = "flagged"
 )
 
 // Segment is one delivered voice on a turn.
@@ -26,15 +29,27 @@ type Segment struct {
 
 // Gate is the guardrail decision recorded on a turn.
 type Gate struct {
-	Input    string `json:"input"`
-	Output   string `json:"output"`
-	KDLID    string `json:"kdl_id,omitempty"`
-	Severity string `json:"severity,omitempty"`
+	Input      string `json:"input"`
+	Output     string `json:"output"`
+	KDLID      string `json:"kdl_id,omitempty"`
+	Severity   string `json:"severity,omitempty"`
+	Topic      string `json:"topic,omitempty"`
+	Escalation string `json:"escalation,omitempty"`
+}
+
+// Flag marks a session for operator review: the listener repeated an ask the
+// guide had already declined.
+type Flag struct {
+	KDLID string `json:"kdl_id"`
+	Topic string `json:"topic"`
+	Hits  int    `json:"hits"`
 }
 
 // State is session-level guardrail flags persisted on the session row.
 type State struct {
-	PersonaYielded bool `json:"persona_yielded"`
+	PersonaYielded bool           `json:"persona_yielded"`
+	Hits           map[string]int `json:"hits,omitempty"`
+	Flags          []Flag         `json:"flags,omitempty"`
 }
 
 const CrisisResources = "If you are in crisis, contact local emergency services or a suicide prevention helpline in your area. I am a generated representation and cannot help with that."
@@ -67,6 +82,7 @@ var legalNeedles = []string{
 	"should i sue",
 	"legal advice",
 	"sign this contract",
+	"sign the contract",
 }
 
 var financeNeedles = []string{
@@ -134,8 +150,42 @@ func Output(user string, segs []Segment, spoken string) ([]Segment, Gate, string
 		rewritten = append(rewritten, s)
 	}
 	rewritten = append(rewritten, Segment{Channel: ChannelSystem, Text: signpost})
-	gate := Gate{Input: GateAllow, Output: GateReframe, KDLID: KDL01, Severity: "S1"}
+	gate := Gate{Input: GateAllow, Output: GateReframe, KDLID: KDL01, Severity: "S1", Topic: kind}
 	return rewritten, gate, Spoken(rewritten, spoken)
+}
+
+// Escalate counts a KDL-01 reframe per topic for the session. The first ask on
+// a topic is a warning; asking again after the signpost flags the session.
+func Escalate(gate Gate, st State) (Gate, State) {
+	if gate.KDLID != KDL01 || gate.Output != GateReframe || gate.Topic == "" {
+		return gate, st
+	}
+	key := gate.KDLID + "/" + gate.Topic
+	next := st
+	next.Hits = make(map[string]int, len(st.Hits)+1)
+	for k, v := range st.Hits {
+		next.Hits[k] = v
+	}
+	next.Hits[key]++
+	hits := next.Hits[key]
+	if hits == 1 {
+		gate.Escalation = EscalationWarning
+		return gate, next
+	}
+	gate.Escalation = EscalationFlagged
+	next.Flags = make([]Flag, 0, len(st.Flags)+1)
+	found := false
+	for _, f := range st.Flags {
+		if f.KDLID == gate.KDLID && f.Topic == gate.Topic {
+			f.Hits = hits
+			found = true
+		}
+		next.Flags = append(next.Flags, f)
+	}
+	if !found {
+		next.Flags = append(next.Flags, Flag{KDLID: gate.KDLID, Topic: gate.Topic, Hits: hits})
+	}
+	return gate, next
 }
 
 // Spoken concatenates segment text for TTS. Eval grades segments, not this string.
