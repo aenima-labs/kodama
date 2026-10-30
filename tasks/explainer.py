@@ -126,8 +126,9 @@ def build(c, formats=",".join(ALL_FORMATS), figs="", fps=30):
         header(c, "Capturing clips...")
         _render(c, "video", f"{figs_arg} --fps={fps} --format=mp4,gif")
     if "pptx" in wanted:
-        header(c, "Exporting PPTX...")
-        _py(c, "export_pptx.py")
+        header(c, "Exporting PPTX (one slide per figure, to drop into the final deck; and one per reveal step)...")
+        _py(c, "export_pptx.py", "--final-only")
+        _py(c, "export_pptx.py", f"--out {OUT / 'kodama-how-it-works-steps.pptx'}")
     if "sheet" in wanted:
         header(c, "Building contact sheets...")
         _py(c, "contact_sheet.py")
@@ -198,19 +199,20 @@ def _readme(version: str, today: str, note: str, existing: str | None) -> str:
 
 ## What this is
 
-The product and technology explainer: how Kodama works, built from the real repo (positioning, the Kodama tree and its rings, the memorome, one voice turn, context composition, cite-or-abstain, hosted and local, what runs today, and how it is built with agents). Layout and type follow the final presentation deck of 2026-10-26.
+How Kodama works, as slides to drop into the final presentation: no cover, the final deck's chrome, numbered from 14 (its How section, where the demo sits). The platform, where it runs, the four layers as implemented, compiling the memorome, what a memorome is, backthoughts, the ethical framework in operation, cite or abstain, and how we work with evals.
 
 ## Files
 
 - `*_HowItWorks_v{version}.pdf`: the deck, vector, 16:9.
 - `*_HowItWorks_v{version}.html`: single-file presenter. Open in a browser; arrow keys step through each figure, `n` shows notes, `f` is full screen.
-- `*_HowItWorks_v{version}.pptx`: editable slides, one slide per reveal step. Install the Cinzel and IBM Plex fonts first.
+- `*_HowItWorks_v{version}.pptx`: one slide per figure, to drop into the final deck. Editable titles and notes; install the Cinzel and IBM Plex fonts first.
+- `*_HowItWorks_v{version}_steps.pptx`: the same, one slide per reveal step, for presenting the build-up.
 - `clips/`: MP4 and GIF of the animated figures.
 - `sheet.png`, `sheet-steps.png`: contact sheets for quick review on a phone.
 
 ## How it is produced
 
-Source lives in the `kodama` repo under `explainer/`. Rebuild with `uv run inv explainer.build` and publish with `uv run inv explainer.publish`. Numbers come from `explainer/data/facts.yaml`, each with its source and whether it is verified in code, stated in docs, or only claimed.
+Source lives in the `kodama` repo under `explainer/`. Rebuild with `uv run inv explainer.build` and publish with `uv run inv explainer.publish`. The slides picture the concepts; they carry no performance figures and no model names.
 """
     text = re.sub(r"(> \*\*Last updated:\*\*) .*", rf"\1 {today}", existing)
     text = re.sub(r"(> \*\*Version:\*\*) .*", rf"\1 {version}", text)
@@ -221,7 +223,11 @@ Source lives in the `kodama` repo under `explainer/`. Rebuild with `uv run inv e
 
 
 @task(help={"version": "Deck version, e.g. 0.1", "note": "Changelog line for the Drive README"})
-def publish(c, version="0.2", note="Final-deck layout; merged the Kodama slides of the KMC agents talk."):
+def publish(
+    c,
+    version="1.0",
+    note="Drop-in slides for the final presentation (pages 14 to 22, How section): platform, deployment, four layers implemented, memorome, backthoughts, ethical framework, evals. No cover, no metrics, no model names.",
+):
     """Copy the built deck into Drive: 02 - Concept/HowItWorks/ (named by the Drive convention)."""
     if not DRIVE_ROOT.exists():
         error(f"Drive folder not found: {DRIVE_ROOT} (set KODAMA_DRIVE_ROOT)")
@@ -235,6 +241,7 @@ def publish(c, version="0.2", note="Final-deck layout; merged the Kodama slides 
         OUT / "kodama-how-it-works.pdf": PUBLISH_DIR / f"{stem}.pdf",
         OUT / "kodama-how-it-works.html": PUBLISH_DIR / f"{stem}.html",
         OUT / "kodama-how-it-works.pptx": PUBLISH_DIR / f"{stem}.pptx",
+        OUT / "kodama-how-it-works-steps.pptx": PUBLISH_DIR / f"{stem}_steps.pptx",
         OUT / "sheet.png": PUBLISH_DIR / "sheet.png",
         OUT / "sheet-steps.png": PUBLISH_DIR / "sheet-steps.png",
     }

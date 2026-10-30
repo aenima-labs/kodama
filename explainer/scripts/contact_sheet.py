@@ -46,7 +46,7 @@ def finals(slides: list[dict]) -> Image.Image:
         x = gap + (i % cols) * (tw + gap)
         y = gap + (i // cols) * (th + label_h + gap)
         sheet.paste(thumb(OUT / s["image"], tw), (x, y))
-        d.text((x, y + th + 8), f"{s['index'] + 1:02d} {s['id']}  ·  {len(s['steps'])} steps  ·  {s['duration']:.1f} s", font=f, fill=FG)
+        d.text((x, y + th + 8), f"{s.get('page', s['index'] + 1)} {s['id']}  ·  {len(s['steps'])} steps  ·  {s['duration']:.1f} s", font=f, fill=FG)
     return sheet
 
 
@@ -60,7 +60,7 @@ def steps(slides: list[dict]) -> Image.Image:
     f = font(15)
     for r, s in enumerate(slides):
         y = gap + r * (th + label_h + gap)
-        d.text((gap, y + th // 2 - 10), f"{s['index'] + 1:02d}\n{s['id']}", font=f, fill=FG)
+        d.text((gap, y + th // 2 - 10), f"{s.get('page', s['index'] + 1)}\n{s['id']}", font=f, fill=FG)
         for c, st in enumerate(s["steps"][:cols]):
             x = 190 + gap + c * (tw + gap)
             sheet.paste(thumb(OUT / st["image"], tw), (x, y))
