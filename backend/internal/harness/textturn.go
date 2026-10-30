@@ -72,38 +72,44 @@ type TextTurnParams struct {
 	OnReveal func(args map[string]any)
 	// OnTool is optional; called for each function call as it arrives (session events).
 	OnTool func(name string, args map[string]any)
-	// WorkingMemory is the per-turn YAML snapshot (see promptctx.Assembler).
-	// Injected into the outgoing LLM request by BeforeModelCallback; not
-	// stored in the adk session.
-	WorkingMemory string
-	PromptRef     PromptRef
-	SystemPrompt  string
-	Assembled     *promptctx.AssembleSnapshot
+	// WorkingMemory is gone. Mat carries the collected turn. RunTextTurn
+	// renders the user message from it. The before-model callback renders
+	// the system instruction and working memory on every model call.
+	Mat       *promptctx.Materialize
+	PromptRef PromptRef
 }
 
 // RunTextTurn executes one LLM+tools turn and returns a provenance-gated Outcome.
 // The caller sets the run deadline on ctx (voice: 60s, text-mode eval: 120s).
 func RunTextTurn(ctx context.Context, p TextTurnParams) (TurnOutcome, error) {
 	rec := NewTurnRecorder(p.EnforceProvenance, nil)
-	if p.Assembled != nil {
-		rec.RecordAssembled(*p.Assembled)
-	}
 	if p.Runner == nil {
 		return rec.Outcome(), fmt.Errorf("text turn: nil runner")
 	}
-	if p.UserText == "" {
+	if p.Mat == nil && p.UserText == "" {
 		return rec.Outcome(), nil
 	}
 	if p.ADKUserKey == "" {
 		p.ADKUserKey = "recipient"
 	}
 
+	userText := p.UserText
+	if p.Mat != nil {
+		rendered, err := promptctx.RenderUser(p.Mat.Turn())
+		if err != nil {
+			return rec.Outcome(), err
+		}
+		userText = rendered
+	}
+	if userText == "" {
+		return rec.Outcome(), nil
+	}
+
 	agentCtx := tools.WithSessionContext(ctx, p.SessionContext)
-	agentCtx = promptctx.WithWorkingMemory(agentCtx, p.WorkingMemory)
+	agentCtx = promptctx.WithMaterialize(agentCtx, p.Mat)
 	agentCtx = WithTurnRecorder(agentCtx, rec)
 	agentCtx = WithPromptRef(agentCtx, p.PromptRef)
-	agentCtx = WithSystemPrompt(agentCtx, p.SystemPrompt)
-	userContent := genai.NewContentFromText(p.UserText, genai.RoleUser)
+	userContent := genai.NewContentFromText(userText, genai.RoleUser)
 
 	var runErr error
 	for event, err := range p.Runner.Run(agentCtx, p.ADKUserKey, p.ADKSessionKey, userContent, adkagent.RunConfig{}) {
@@ -160,6 +166,7 @@ func recordToolSideEffects(out *TurnOutcome, citeSeen map[string]struct{}, prov 
 		}
 	case "abstain":
 		out.Abstained = true
+		prov.RecordAbstain()
 		if reason, _ := args["reason"].(string); reason != "" {
 			out.AbstainReason = reason
 		}

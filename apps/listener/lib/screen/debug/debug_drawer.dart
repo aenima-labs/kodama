@@ -1,37 +1,29 @@
 import 'package:aenima_brand/aenima_brand.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:kodama_core/client.dart';
 import 'package:kodama_core/ui.dart';
-
-import '../../service/activity_log.dart';
-import '../../service/listen_mode_service.dart';
-import 'activity_log_screen.dart';
 
 /// Opens the listener's consolidated debug surface: listen mode and the
 /// activity log. House and presence are chosen on the idle identity, not here.
-Future<void> openDebugDrawer(
-  BuildContext context, {
-  required List<LogLine> activityLog,
-  String? backendUrl,
-}) {
+Future<void> openDebugDrawer(BuildContext context) {
   return showModalBottomSheet(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,
-    builder: (ctx) =>
-        _DebugDrawerContent(activityLog: activityLog, backendUrl: backendUrl),
+    builder: (ctx) => const _DebugDrawerContent(),
   );
 }
 
 class _DebugDrawerContent extends ConsumerWidget {
-  const _DebugDrawerContent({required this.activityLog, this.backendUrl});
-
-  final List<LogLine> activityLog;
-  final String? backendUrl;
+  const _DebugDrawerContent();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = context.aColors;
+    final logLines = ref.watch(sessionProvider.select((s) => s.activityLog));
+    final backendUrl = ref.watch(sessionProvider.select((s) => s.apiUrl));
 
     return SafeArea(
       child: Padding(
@@ -77,9 +69,19 @@ class _DebugDrawerContent extends ConsumerWidget {
               ),
             ),
             ListTile(
+              leading: Icon(Icons.qr_code_scanner, color: colors.accent),
+              title: const Text('Sign in a browser'),
+              subtitle: const Text('Scan the code on the sign-in page'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () {
+                Navigator.of(context).pop();
+                context.go('/scan');
+              },
+            ),
+            ListTile(
               leading: Icon(Icons.terminal, color: colors.accent),
               title: const Text('Activity log'),
-              subtitle: Text('${activityLog.length} log lines'),
+              subtitle: Text('${logLines.length} log lines'),
               trailing: const Icon(Icons.chevron_right),
               onTap: () {
                 Navigator.of(context).pop();
@@ -88,13 +90,13 @@ class _DebugDrawerContent extends ConsumerWidget {
                 );
               },
             ),
-            if (backendUrl != null && backendUrl!.isNotEmpty)
+            if (backendUrl != null && backendUrl.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: Text(
-                    backendUrl!,
+                    backendUrl,
                     style: context.aText.bodySmall?.copyWith(
                       color: colors.textTertiary,
                     ),

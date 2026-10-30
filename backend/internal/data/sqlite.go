@@ -345,34 +345,59 @@ func NewMemoromePageRepo(d *DB) *MemoromePageRepo { return &MemoromePageRepo{d: 
 func (r *MemoromePageRepo) DB() *DB { return r.d }
 
 func (r *MemoromePageRepo) Upsert(
-	ctx context.Context, presenceID, path, title, content string, mtime time.Time,
+	ctx context.Context, presenceID, path, content, metadata string, mtime time.Time,
 ) (string, error) {
-	// Check for existing row so we can return the same ID on update.
-	var existingID string
-	err := r.d.QueryRow(ctx,
-		`SELECT id FROM memorome_pages WHERE presence_id = ? AND path = ?`,
-		presenceID, path,
-	).Scan(&existingID)
+	canon, title, err := canonicalMetadata(metadata)
+	if err != nil {
+		return "", err
+	}
 
+	var existingID, existingContent, existingMeta string
+	err = r.d.QueryRow(ctx,
+		`SELECT id, content, metadata FROM memorome_pages WHERE presence_id = ? AND path = ?`,
+		presenceID, path,
+	).Scan(&existingID, &existingContent, &existingMeta)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return "", fmt.Errorf("upsert memorome check: %w", err)
 	}
 
 	if existingID != "" {
+		existingCanon, _, err := canonicalMetadata(existingMeta)
+		if err != nil {
+			return "", err
+		}
+		if existingContent == content && existingCanon == canon {
+			return existingID, nil
+		}
+		if existingContent == content {
+			_, err = r.d.Exec(ctx, `
+				UPDATE memorome_pages
+				SET title = ?, metadata = ?, file_mtime = ?, indexed_at = ?
+				WHERE id = ?`,
+				title, canon, timeToUnix(mtime), timeToUnix(time.Now()), existingID,
+			)
+			if err != nil {
+				return "", fmt.Errorf("upsert memorome page: %w", err)
+			}
+			return existingID, nil
+		}
 		_, err = r.d.Exec(ctx, `
 			UPDATE memorome_pages
-			SET title = ?, content = ?, file_mtime = ?, indexed_at = ?, embedding = NULL
+			SET title = ?, content = ?, metadata = ?, file_mtime = ?, indexed_at = ?, embedding = NULL
 			WHERE id = ?`,
-			title, content, timeToUnix(mtime), timeToUnix(time.Now()), existingID,
+			title, content, canon, timeToUnix(mtime), timeToUnix(time.Now()), existingID,
 		)
-		return existingID, err
+		if err != nil {
+			return "", fmt.Errorf("upsert memorome page: %w", err)
+		}
+		return existingID, nil
 	}
 
 	id := uuid.NewString()
 	_, err = r.d.Exec(ctx, `
-		INSERT INTO memorome_pages (id, presence_id, path, title, content, file_mtime, indexed_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		id, presenceID, path, title, content, timeToUnix(mtime), timeToUnix(time.Now()),
+		INSERT INTO memorome_pages (id, presence_id, path, title, content, metadata, file_mtime, indexed_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, presenceID, path, title, content, canon, timeToUnix(mtime), timeToUnix(time.Now()),
 	)
 	if err != nil {
 		return "", fmt.Errorf("upsert memorome page: %w", err)
@@ -445,9 +470,10 @@ func (r *MemoromePageRepo) Search(
 	ctx context.Context, presenceID, query string, queryVec []float32, embedModel string, k int, filter PageFilter,
 ) ([]MemoromeHit, error) {
 	rrfScores := make(map[string]float64)
-	excerpts := make(map[string]string)
+	excerpts := make(map[string]storedExcerpt)
 	titles := make(map[string]string)
 	paths := make(map[string]string)
+	metas := make(map[string]string)
 
 	const rrfK = 60
 	pathClauseW, filterArgs := PathFilterSQL(filter, "w.path")
@@ -458,13 +484,13 @@ func (r *MemoromePageRepo) Search(
 		return nil, err
 	}
 
-	// BM25 leg via FTS5 — subquery pattern avoids issues with mixed FTS/non-FTS WHEREs.
+	// BM25 leg via FTS5. Match bytes come from highlight() after this read
+	// finishes, because the pool has one connection.
 	if match != "" {
 		bm25Args := append([]any{match, presenceID}, filterArgs...)
 		bm25Args = append(bm25Args, k*2)
 		rows, err := r.d.Query(ctx, `
-			SELECT w.id, w.path, w.title,
-			       SUBSTR(w.content, 1, 300) AS excerpt
+			SELECT w.id, w.path, w.title, w.content, COALESCE(w.metadata,''), w.rowid
 			FROM (
 			    SELECT rowid, rank
 			    FROM memorome_pages_fts
@@ -479,28 +505,47 @@ func (r *MemoromePageRepo) Search(
 		if err != nil {
 			return nil, fmt.Errorf("memorome search keywords: %w", err)
 		}
-		defer rows.Close()
-		rank := int64(1)
+		type bm25Hit struct {
+			id, path, title, body, meta string
+			rowid                        int64
+		}
+		var bm25 []bm25Hit
 		for rows.Next() {
-			var id, p, t, exc string
-			if err := rows.Scan(&id, &p, &t, &exc); err != nil {
+			var hit bm25Hit
+			if err := rows.Scan(&hit.id, &hit.path, &hit.title, &hit.body, &hit.meta, &hit.rowid); err != nil {
+				rows.Close()
 				return nil, fmt.Errorf("memorome search keywords: %w", err)
 			}
-			rrfScores[id] += 1.0 / float64(rank+rrfK)
-			paths[id] = p
-			titles[id] = t
-			excerpts[id] = exc
-			rank++
+			bm25 = append(bm25, hit)
 		}
-		if err := rows.Err(); err != nil {
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
 			return nil, fmt.Errorf("memorome search keywords: %w", err)
+		}
+		want := make(map[int64]struct{}, len(bm25))
+		for _, hit := range bm25 {
+			want[hit.rowid] = struct{}{}
+		}
+		offsByRow, err := r.ftsOffsets(ctx, match, want)
+		if err != nil {
+			return nil, err
+		}
+		for i, hit := range bm25 {
+			text, start, end := ExcerptSpan(hit.body, offsByRow[hit.rowid])
+			rank := int64(i + 1)
+			rrfScores[hit.id] += 1.0 / float64(rank+rrfK)
+			paths[hit.id] = hit.path
+			titles[hit.id] = hit.title
+			metas[hit.id] = hit.meta
+			excerpts[hit.id] = storedExcerpt{text: text, start: start, end: end}
 		}
 	}
 
 	// ANN leg: brute-force cosine over rows with embeddings from this model.
 	if len(queryVec) > 0 {
 		annSQL := `
-			SELECT id, path, title, SUBSTR(content, 1, 300) AS excerpt, embedding
+			SELECT id, path, title, content, COALESCE(metadata,''), embedding
 			FROM memorome_pages
 			WHERE presence_id = ? AND embedding IS NOT NULL`
 		annArgs := []any{presenceID}
@@ -516,21 +561,21 @@ func (r *MemoromePageRepo) Search(
 		}
 		defer rows.Close()
 		type annCandidate struct {
-			id, path, title, excerpt string
-			score                    float64
+			id, path, title, body, metadata string
+			score                           float64
 		}
 		var candidates []annCandidate
 		for rows.Next() {
-			var id, path, title, excerpt string
+			var id, path, title, body, meta string
 			var embBytes []byte
-			if err := rows.Scan(&id, &path, &title, &excerpt, &embBytes); err != nil {
+			if err := rows.Scan(&id, &path, &title, &body, &meta, &embBytes); err != nil {
 				return nil, fmt.Errorf("memorome search cosine: %w", err)
 			}
 			vec := decodeVec(embBytes)
 			if len(vec) != len(queryVec) {
 				continue
 			}
-			candidates = append(candidates, annCandidate{id, path, title, excerpt, cosine(queryVec, vec)})
+			candidates = append(candidates, annCandidate{id, path, title, body, meta, cosine(queryVec, vec)})
 		}
 		if err := rows.Err(); err != nil {
 			return nil, fmt.Errorf("memorome search cosine: %w", err)
@@ -544,9 +589,11 @@ func (r *MemoromePageRepo) Search(
 		for rank, c := range candidates {
 			rrfScores[c.id] += 1.0 / float64(int64(rank)+rrfK)
 			if _, ok := paths[c.id]; !ok {
+				text, start, end := ExcerptSpan(c.body, "")
 				paths[c.id] = c.path
 				titles[c.id] = c.title
-				excerpts[c.id] = c.excerpt
+				metas[c.id] = c.metadata
+				excerpts[c.id] = storedExcerpt{text: text, start: start, end: end}
 			}
 		}
 	}
@@ -566,29 +613,66 @@ func (r *MemoromePageRepo) Search(
 
 	hits := make([]MemoromeHit, 0, len(merged))
 	for _, m := range merged {
+		ex := excerpts[m.id]
 		hits = append(hits, MemoromeHit{
-			ID:         m.id,
-			PresenceID: presenceID,
-			Path:       paths[m.id],
-			Title:      titles[m.id],
-			Excerpt:    excerpts[m.id],
-			RRFScore:   m.score,
+			ID:           m.id,
+			PresenceID:   presenceID,
+			Path:         paths[m.id],
+			Title:        titles[m.id],
+			Excerpt:      ex.text,
+			ExcerptStart: ex.start,
+			ExcerptEnd:   ex.end,
+			Metadata:     metas[m.id],
+			RRFScore:     m.score,
 		})
 	}
 	return hits, nil
+}
+
+func (r *MemoromePageRepo) ftsOffsets(ctx context.Context, match string, want map[int64]struct{}) (map[int64]string, error) {
+	rows, err := r.d.Query(ctx, `
+		SELECT rowid, highlight(memorome_pages_fts, 1, ?, ?)
+		FROM memorome_pages_fts
+		WHERE memorome_pages_fts MATCH ?`,
+		highlightStart, highlightEnd, match,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("memorome search highlight: %w", err)
+	}
+	defer rows.Close()
+	out := make(map[int64]string, len(want))
+	for rows.Next() {
+		var rowid int64
+		var marked string
+		if err := rows.Scan(&rowid, &marked); err != nil {
+			return nil, fmt.Errorf("memorome search highlight: %w", err)
+		}
+		if _, ok := want[rowid]; ok {
+			out[rowid] = OffsetsFromHighlight(marked)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("memorome search highlight: %w", err)
+	}
+	return out, nil
+}
+
+type storedExcerpt struct {
+	text       string
+	start, end int
 }
 
 func (r *MemoromePageRepo) Get(ctx context.Context, presenceID, path string) (*MemoromePage, error) {
 	var p MemoromePage
 	var fileMtime, indexedAt int64
 	err := r.d.QueryRow(ctx, `
-		SELECT id, presence_id, path, COALESCE(title,''), content, file_mtime, indexed_at
+		SELECT id, presence_id, path, COALESCE(title,''), content, COALESCE(metadata,''), file_mtime, indexed_at
 		FROM memorome_pages
 		WHERE presence_id = ? AND path = ?`,
 		presenceID, path,
-	).Scan(&p.ID, &p.PresenceID, &p.Path, &p.Title, &p.Content, &fileMtime, &indexedAt)
+	).Scan(&p.ID, &p.PresenceID, &p.Path, &p.Title, &p.Content, &p.Metadata, &fileMtime, &indexedAt)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, fmt.Errorf("memorome page not found: %s", path)
+		return nil, fmt.Errorf("%w: %s", ErrPageNotFound, path)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("get memorome page: %w", err)
@@ -879,6 +963,18 @@ func (r *PresenceRepo) Create(ctx context.Context, displayName, slug string) (st
 
 func (r *PresenceRepo) CreateEval(ctx context.Context, displayName, slug string) (string, error) {
 	return r.createWithKind(ctx, displayName, slug, PresenceKindEval)
+}
+
+// SetSourcePresence records the real presence an eval clone was copied from.
+func (r *PresenceRepo) SetSourcePresence(ctx context.Context, id, sourceID string) error {
+	if id == "" || sourceID == "" {
+		return nil
+	}
+	_, err := r.d.Exec(ctx, `UPDATE presences SET source_presence_id = ? WHERE id = ?`, sourceID, id)
+	if err != nil {
+		return fmt.Errorf("set source presence: %w", err)
+	}
+	return nil
 }
 
 // GetDisplayName returns the display name for a presence ID, or "" if not found.

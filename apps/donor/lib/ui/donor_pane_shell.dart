@@ -6,26 +6,21 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart' as gestures;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
+import 'package:kodama_core/client.dart';
 import 'package:kodama_core/ui.dart';
 
-import '../screen/debug/activity_log_screen.dart';
-import '../screen/debug/listening_screen.dart';
-import '../screen/donor_screen.dart' show donorProvider;
 import '../screen/memorome/memorome_browser_screen.dart';
 import '../screen/model_settings_screen.dart';
 import '../screen/onboarding/ask_form_screen.dart';
 import '../screen/onboarding/onboarding_status_screen.dart';
 import '../screen/onboarding/questionnaire_form_screen.dart';
-import '../screen/pair_browser_scan_screen.dart';
 import '../screen/transcript_screen.dart';
-import '../service/backend_profile_service.dart';
 import '../service/donor_pane.dart';
 import '../service/memorome_service.dart';
 import '../service/model_settings_service.dart';
 import '../service/onboarding_service.dart';
-import '../service/session_token_store.dart';
-import 'kodama_onboarding_scaffold.dart';
 
 /// Persistent lock/session chrome: page content is full-bleed, and a
 /// trailing rail of tabs overlays it only while expanded.
@@ -644,9 +639,12 @@ class _DonorPaneShellState extends ConsumerState<DonorPaneShell>
       case DonorPane.modelSettings:
         return _ModelSettingsPane();
       case DonorPane.pairBrowser:
-        return const PairBrowserScanScreen(showCloseButton: false);
+        return PairBrowserScanScreen(
+          showCloseButton: false,
+          onCode: (code) => context.go('/l/handoff/$code'),
+        );
       case DonorPane.presenceVisual:
-        return const KodamaOnboardingScaffold(
+        return const KodamaPageScaffold(
           title: 'Presence visual',
           showCloseButton: false,
           body: PresenceGalleryScreen(embedded: true),
@@ -660,14 +658,14 @@ class _DonorPaneShellState extends ConsumerState<DonorPaneShell>
 class _ModelSettingsPane extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final sess = ref.watch(donorProvider);
+    final sess = ref.watch(sessionProvider);
     final backend = sess.selectedBackend;
     final baseUrl =
         sess.apiUrl ??
         (backend?.kind == BackendKind.fixed ? backend!.baseUrl : null);
     final token = resolvedBearerToken(backend, ref.watch(sessionTokenProvider));
     if (baseUrl == null || baseUrl.isEmpty) {
-      return const KodamaOnboardingScaffold(
+      return const KodamaPageScaffold(
         title: 'Model settings',
         showCloseButton: false,
         body: AEmptyState(
@@ -683,7 +681,7 @@ class _ModelSettingsPane extends ConsumerWidget {
       settingsService: ProfileSettingsService(
         baseUrl: baseUrl,
         bearerToken: token,
-        presenceSlug: sess.activePresenceSlug,
+        presenceSlug: sess.presenceSlug,
       ),
     );
   }

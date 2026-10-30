@@ -94,7 +94,12 @@ func (s *CatalogPresenceStore) mirror(ctx context.Context, p catalog.Presence) e
 		}
 	}
 	if p.ActiveSettingsID != "" {
-		return s.sqlite.SetActiveSettingsID(ctx, p.ID, p.ActiveSettingsID)
+		if err := s.sqlite.SetActiveSettingsID(ctx, p.ID, p.ActiveSettingsID); err != nil {
+			return err
+		}
+	}
+	if p.SourcePresenceID != "" {
+		return s.sqlite.SetSourcePresence(ctx, p.ID, p.SourcePresenceID)
 	}
 	return nil
 }
@@ -188,6 +193,20 @@ func (s *CatalogPresenceStore) Create(ctx context.Context, displayName, slug str
 
 func (s *CatalogPresenceStore) CreateEval(ctx context.Context, displayName, slug string) (string, error) {
 	return s.create(ctx, displayName, slug, catalog.KindEval)
+}
+
+// SetSourcePresence records the real presence an eval clone was copied from,
+// in both the catalog and the SQLite mirror.
+func (s *CatalogPresenceStore) SetSourcePresence(ctx context.Context, id, sourceID string) error {
+	if err := s.cat.SetSourcePresence(ctx, id, sourceID); err != nil {
+		return err
+	}
+	return s.sqlite.SetSourcePresence(ctx, id, sourceID)
+}
+
+// SetCreatedBy records who registered a presence.
+func (s *CatalogPresenceStore) SetCreatedBy(ctx context.Context, id, createdBy string) error {
+	return s.cat.SetPresenceCreatedBy(ctx, id, createdBy)
 }
 
 func (s *CatalogPresenceStore) DeleteSlug(ctx context.Context, slug string) error {

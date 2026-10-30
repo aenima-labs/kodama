@@ -8,6 +8,8 @@ import (
 	"io"
 	"net/http"
 	"time"
+
+	"github.com/aenimalabs/kodama/internal/usage"
 )
 
 // Embedder calls the Ollama /api/embeddings endpoint.
@@ -100,5 +102,8 @@ func (e *Embedder) embed(ctx context.Context, text string) ([]float32, error) {
 	if len(embedResp.Embedding) == 0 {
 		return nil, fmt.Errorf("embed: empty embedding returned by model")
 	}
+	usage.Record(usage.WithComponent(ctx, "embedding"), usage.Event{
+		Provider: "ollama-local", Model: e.modelName,
+	})
 	return embedResp.Embedding, nil
 }

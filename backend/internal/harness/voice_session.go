@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -32,6 +33,7 @@ import (
 	"github.com/aenimalabs/kodama/internal/prompts"
 	"github.com/aenimalabs/kodama/internal/queue"
 	"github.com/aenimalabs/kodama/internal/telemetry"
+	"github.com/aenimalabs/kodama/internal/usage"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 
@@ -73,20 +75,21 @@ func llmRunTimeout(textMode bool) time.Duration {
 
 // VoiceSessionDeps holds the external services for the voice session.
 type VoiceSessionDeps struct {
-	Room     *lksdk.Room
-	AudioCh  <-chan audio.Utterance // receives VAD/PTT-flushed WAV frames from the LiveKit RTP track
-	STT      model.BatchSttClient   // speech-to-text (local whisper or cloud), already resolved for this session's model settings
-	TTS      model.BatchTtsClient   // text-to-speech (local piper or cloud), already resolved for this session's model settings
-	STTModel string
-	TTSModel string
-	Handler  *SessionHandler
+	Room        *lksdk.Room
+	AudioCh     <-chan audio.Utterance // receives VAD/PTT-flushed WAV frames from the LiveKit RTP track
+	STT         model.BatchSttClient   // speech-to-text (local whisper or cloud), already resolved for this session's model settings
+	TTS         model.BatchTtsClient   // text-to-speech (local piper or cloud), already resolved for this session's model settings
+	STTModel    string
+	STTProvider string
+	TTSModel    string
+	TTSProvider string
+	Handler     *SessionHandler
 
 	// InterviewerRunner/FriendRunner are the adk-go runners already resolved
 	// for this session's model settings (see SessionHandler.RunnersForSettings),
 	// so the hot turn-processing path never needs to look up or build an LLM.
-	// Classifier is the same realtime model with thinking off and a tiny
-	// output cap. Voice gates call it directly and do not attach the
-	// presence system prompt.
+	// Classifier is the unit-test client used when Handler has no config.
+	// A session with a config resolves each gate from models.classifiers.
 	InterviewerRunner *adkrunner.Runner
 	FriendRunner      *adkrunner.Runner
 	Classifier        adkmodel.LLM
@@ -99,8 +102,8 @@ type VoiceSessionDeps struct {
 	// and to load {slug}/prompts/{friend|interviewer}.md at session start.
 	PresenceSlug string
 
-	// PromptVersion is the catalog pin for this role when known (integer as
-	// a string). Empty means PromptRef.Version is SHA-256 of the loaded file.
+	// PromptVersion is the catalog pin for this role, the integer version as
+	// a decimal string. Session start fails when it is missing.
 	PromptVersion string
 
 	// AudioMuteFor, if set, mutes capture immediately and auto-unmutes after
@@ -205,12 +208,13 @@ type VoiceSession struct {
 	mu sync.Mutex
 
 	// donorName is resolved once at session start for the working-memory
-	// brief (see BuildSessionBrief). Empty if the presence has no display name.
+	// brief (see collectBrief). Empty if the presence has no display name.
 	donorName string
 
-	// systemPrompt is the presence markdown loaded at Run start. In-flight
-	// sessions keep this body after a later deploy.
-	systemPrompt    string
+	// systemSource is the presence role file loaded at Run start. In-flight
+	// sessions keep this body after a later deploy. Every model call fills
+	// it onto SystemInstruction.
+	systemSource    promptctx.SystemSource
 	loadedPromptRef PromptRef
 
 	// pendingText accumulates transcribed speech across consecutive
@@ -256,9 +260,24 @@ type VoiceSession struct {
 	// force pending turns until session.resume.
 	paused atomic.Bool
 
+	accountMu      sync.Mutex
+	activeMark     time.Time
+	pendingActive  int
+	usageAcc       *usage.Accumulator
+	metricPresence string
+	metricKind     string
+
 	turnSpan   trace.Span
 	turnCtx    context.Context
 	openTurnID string
+
+	// sessionSpanID is the live kodama.session span. Turn traces copy it so
+	// a turn's parent resolves inside the stored batch. The span itself stays
+	// open until Run returns. sessionCtx carries that span; HTTP turns arrive
+	// on context.Background and still start kodama.turn from sessionCtx.
+	sessionSpanID string
+	sessionCtx    context.Context
+	sessionStart  time.Time
 
 	// listenDevice is the client's last reported listen mode: "auto",
 	// "hold", or "tap". Default "auto" until a listen.mode packet arrives.
@@ -295,10 +314,18 @@ func (vs *VoiceSession) friendRunner() *adkrunner.Runner {
 	return vs.deps.FriendRunner
 }
 
-func (vs *VoiceSession) classifierLLM() adkmodel.LLM {
+func (vs *VoiceSession) classifierClient(id string) (adkmodel.LLM, provider.LLMSettings, error) {
 	vs.mu.Lock()
-	defer vs.mu.Unlock()
-	return vs.deps.Classifier
+	handler := vs.deps.Handler
+	override := vs.deps.Classifier
+	vs.mu.Unlock()
+	if handler != nil && handler.cfg != nil {
+		return handler.ClassifierClient(id)
+	}
+	if override != nil {
+		return override, provider.LLMSettings{Provider: "test", Model: "fake", MaxTokens: 32, Temperature: 0}, nil
+	}
+	return nil, provider.LLMSettings{}, fmt.Errorf("classifier %s: model unavailable", id)
 }
 
 // ApplySettings rebuilds STT/TTS clients and realtime runners from settings
@@ -315,14 +342,13 @@ func (vs *VoiceSession) ApplySettings(cfg *config.Config, settings provider.Prof
 		return fmt.Errorf("apply settings: build TTS: %w", err)
 	}
 	var interviewer, friend *adkrunner.Runner
-	var classifier adkmodel.LLM
 	if vs.deps.Handler != nil {
-		interviewer, friend, classifier, err = vs.deps.Handler.RunnersForSettings(settings.Realtime)
+		interviewer, friend, err = vs.deps.Handler.RunnersForSettings(settings.Realtime)
 		if err != nil {
 			return fmt.Errorf("apply settings: runners: %w", err)
 		}
 	}
-	vs.swapClients(sttClient, ttsClient, interviewer, friend, classifier)
+	vs.swapClients(sttClient, ttsClient, interviewer, friend)
 	vs.mu.Lock()
 	vs.deps.STTModel = settings.STT.Model
 	ttsModel := settings.TTS.Model
@@ -336,7 +362,7 @@ func (vs *VoiceSession) ApplySettings(cfg *config.Config, settings provider.Prof
 
 // swapClients replaces the session's STT/TTS/runner pointers. Nil runners are
 // left unchanged so tests can swap TTS/STT in isolation.
-func (vs *VoiceSession) swapClients(stt model.BatchSttClient, tts model.BatchTtsClient, interviewer, friend *adkrunner.Runner, classifier adkmodel.LLM) {
+func (vs *VoiceSession) swapClients(stt model.BatchSttClient, tts model.BatchTtsClient, interviewer, friend *adkrunner.Runner) {
 	vs.mu.Lock()
 	defer vs.mu.Unlock()
 	vs.deps.STT = stt
@@ -346,9 +372,6 @@ func (vs *VoiceSession) swapClients(stt model.BatchSttClient, tts model.BatchTts
 	}
 	if friend != nil {
 		vs.deps.FriendRunner = friend
-	}
-	if classifier != nil {
-		vs.deps.Classifier = classifier
 	}
 }
 
@@ -392,10 +415,11 @@ func (vs *VoiceSession) loadSystemPrompt() error {
 		return fmt.Errorf("system prompt %s: %w", name, err)
 	}
 	version := strings.TrimSpace(vs.deps.PromptVersion)
-	if version == "" {
-		version = PromptHash(body)
+	n, nerr := strconv.Atoi(version)
+	if nerr != nil || n < 1 {
+		return fmt.Errorf("system prompt %s: catalog version is required", name)
 	}
-	vs.systemPrompt = body
+	vs.systemSource = promptctx.NewSystemSource(body)
 	vs.loadedPromptRef = PromptRef{Name: name, Version: version, Part: "system"}
 	return nil
 }
@@ -414,7 +438,40 @@ func (vs *VoiceSession) finishTurnTrace(span trace.Span, out *TurnOutcome, turnI
 		return
 	}
 	dumps := telemetry.Take(out.TraceID, sc.SpanID().String())
+	dumps = vs.withSessionSpan(dumps)
 	vs.writeTurnTrace(out.TraceID, turnID, dumps)
+}
+
+// withSessionSpan copies the live session span into the turn batch so the
+// turn's parent_span_id resolves. The session span has not ended yet.
+func (vs *VoiceSession) withSessionSpan(dumps []telemetry.SpanDump) []telemetry.SpanDump {
+	if vs == nil || vs.sessionSpanID == "" {
+		return dumps
+	}
+	for _, d := range dumps {
+		if d.SpanID == vs.sessionSpanID {
+			return dumps
+		}
+	}
+	end := uint64(time.Now().UnixNano())
+	start := uint64(vs.sessionStart.UnixNano())
+	if end < start {
+		end = start
+	}
+	session := telemetry.SpanDump{
+		Name:          "kodama.session",
+		SpanID:        vs.sessionSpanID,
+		StartUnixNano: start,
+		EndUnixNano:   end,
+		Attributes: map[string]any{
+			"kodama.operation": "session",
+			"session.id":       vs.sessionID,
+			"role":             vs.role,
+			"text_mode":        vs.textMode,
+			"presence":         vs.presenceID,
+		},
+	}
+	return append([]telemetry.SpanDump{session}, dumps...)
 }
 
 func (vs *VoiceSession) ensureTurnSpan(ctx context.Context, turnID string, userChars int) (context.Context, trace.Span) {
@@ -426,7 +483,11 @@ func (vs *VoiceSession) ensureTurnSpan(ctx context.Context, turnID string, userC
 		turnID = fmt.Sprintf("%s-%d", vs.sessionID[:min(len(vs.sessionID), 8)], time.Now().UnixNano())
 	}
 	vs.openTurnID = turnID
-	vs.turnCtx, vs.turnSpan = telemetry.Tracer().Start(ctx, "kodama.turn", trace.WithAttributes(
+	parent := ctx
+	if vs.sessionCtx != nil {
+		parent = vs.sessionCtx
+	}
+	vs.turnCtx, vs.turnSpan = telemetry.Tracer().Start(parent, "kodama.turn", trace.WithAttributes(
 		attribute.String("kodama.operation", "turn"),
 		attribute.String("turn_id", turnID),
 		attribute.Int("user_chars", userChars),
@@ -455,7 +516,7 @@ func (vs *VoiceSession) mintTurnID(at time.Time) string {
 	return fmt.Sprintf("%s-%d", prefix, at.UnixNano())
 }
 
-func (vs *VoiceSession) transcribe(ctx context.Context, wav []byte) (string, int64, error) {
+func (vs *VoiceSession) transcribe(ctx context.Context, wav []byte) (string, error) {
 	sttStart := time.Now()
 	parent := ctx
 	if vs.turnCtx != nil {
@@ -470,11 +531,23 @@ func (vs *VoiceSession) transcribe(ctx context.Context, wav []byte) (string, int
 	defer cancel()
 	text, err := vs.stt().Transcribe(timeoutCtx, wav, "audio.wav")
 	text = cleanText(text)
-	sttSpan.SetAttributes(attribute.Int("kodama.stt.chars", len(text)))
-	return text, time.Since(sttStart).Milliseconds(), err
+	telemetry.AttachIO(sttCtx, nil, map[string]any{"text": text})
+	sttSpan.SetAttributes(
+		attribute.Int("kodama.stt.chars", len(text)),
+		attribute.String("kodama.stt.provider", vs.deps.STTProvider),
+	)
+	usage.Record(sttCtx, usage.Event{
+		Component: "stt", Provider: vs.deps.STTProvider, Model: vs.sttModelName(),
+		AudioSeconds: audio.PlaybackDuration(wav).Seconds(), Characters: len(text),
+	})
+	slog.Info("stt", "session", vs.sessionID, "stt_ms", time.Since(sttStart).Milliseconds(), "chars", len(text))
+	if err != nil {
+		telemetry.Fail(sttSpan, err)
+	}
+	return text, err
 }
 
-func (vs *VoiceSession) synthesize(ctx context.Context, text string) ([]byte, int64, error) {
+func (vs *VoiceSession) synthesize(ctx context.Context, text string) ([]byte, error) {
 	ttsStart := time.Now()
 	parent := ctx
 	if vs.turnCtx != nil {
@@ -486,10 +559,22 @@ func (vs *VoiceSession) synthesize(ctx context.Context, text string) ([]byte, in
 		attribute.Int("kodama.tts.chars", len(text)),
 	))
 	defer ttsSpan.End()
+	telemetry.AttachIO(ttsCtx, map[string]any{"text": text}, nil)
 	timeoutCtx, cancel := context.WithTimeout(ttsCtx, piperTimeout)
 	defer cancel()
 	audioOut, err := vs.tts().Synthesize(timeoutCtx, text)
-	return audioOut, time.Since(ttsStart).Milliseconds(), err
+	ttsSpan.SetAttributes(attribute.String("kodama.tts.provider", vs.deps.TTSProvider))
+	if err == nil {
+		usage.Record(ttsCtx, usage.Event{
+			Component: "tts", Provider: vs.deps.TTSProvider, Model: vs.ttsModelName(),
+			AudioSeconds: audio.PlaybackDuration(audioOut).Seconds(), Characters: len(text),
+		})
+	}
+	slog.Info("tts", "session", vs.sessionID, "tts_ms", time.Since(ttsStart).Milliseconds(), "chars", len(text))
+	if err != nil {
+		telemetry.Fail(ttsSpan, err)
+	}
+	return audioOut, err
 }
 
 func (vs *VoiceSession) writeTurnTrace(traceID, turnID string, dumps []telemetry.SpanDump) {
@@ -582,6 +667,7 @@ func (vs *VoiceSession) SetPaused(pause bool) {
 	if vs == nil {
 		return
 	}
+	vs.captureActive()
 	was := vs.paused.Swap(pause)
 	if was == pause {
 		return
@@ -623,6 +709,9 @@ func (vs *VoiceSession) IsPaused() bool {
 // prompt. It does NOT apply on the listener side, while the self-portrait
 // form is focused, or anywhere in the questionnaire section.
 func (vs *VoiceSession) Run(ctx context.Context) error {
+	ctx = vs.startAccounting(ctx)
+	go vs.heartbeat(ctx)
+	vs.sessionStart = time.Now()
 	ctx, sessionSpan := telemetry.Tracer().Start(ctx, "kodama.session", trace.WithAttributes(
 		attribute.String("kodama.operation", "session"),
 		attribute.String("session.id", vs.sessionID),
@@ -630,6 +719,8 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 		attribute.Bool("text_mode", vs.textMode),
 		attribute.String("presence", vs.presenceID),
 	))
+	vs.sessionSpanID = sessionSpan.SpanContext().SpanID().String()
+	vs.sessionCtx = ctx
 	defer func() {
 		sessionSpan.End()
 		telemetry.Drop(sessionSpan.SpanContext().TraceID().String())
@@ -669,12 +760,10 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 			slog.Warn("failed to start/resume onboarding engine", "err", err)
 		}
 	}
-	// Working memory is assembled every turn (including speak-first) and
-	// injected by BeforeModelCallback — it is not stored in the adk session.
-	wm, _ := vs.assembleWorkingMemory(ctx, "")
+	_, onboardingActive := vs.onboardingFrontier(ctx)
 	slog.Info("session context assembled",
 		"session", vs.sessionID, "role", vs.role,
-		"chars", len(wm), "onboarding_injected", strings.Contains(wm, "ONBOARDING STATE"))
+		"onboarding_active", onboardingActive)
 
 	// Text-mode (eval) sessions skip speak-first / idle nudge so the grader
 	// drives the conversation exclusively via user.text packets. Quiet
@@ -750,11 +839,7 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 				continue
 			}
 			turnText := vs.pendingText
-			settingsResult, err := vs.maybeHandleDeviceSettings(ctx, turnText)
-			if err != nil {
-				slog.Error("device settings command failed", "session", vs.sessionID, "err", err)
-			}
-			if settingsResult == settingsSuperseded || settingsResult == settingsApplied {
+			if !vs.pendingSettingsAllowsReply(ctx, turnText) {
 				vs.publishAgentState("listening")
 				continue
 			}
@@ -763,7 +848,7 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 			slog.Info("pending turn wait exceeded with no further speech — forcing response",
 				"session", vs.sessionID, "pending", turnText[:min(len(turnText), 80)])
 			vs.publishAgentState("thinking")
-			if err := vs.respondToTurn(ctx, prov, time.Now(), turnText, 0, "user", true); err != nil {
+			if err := vs.respondToTurn(ctx, prov, time.Now(), turnText, "user", true); err != nil {
 				slog.Error("forced pending-turn response error", "session", vs.sessionID, "err", err)
 			}
 			vs.publishAgentState("listening")
@@ -875,55 +960,51 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 	}
 }
 
-func (vs *VoiceSession) assembleWorkingMemory(ctx context.Context, turnText string) (string, promptctx.AssembleSnapshot) {
+func (vs *VoiceSession) collectTurn(ctx context.Context, kind promptctx.Kind, userText string) (*promptctx.Materialize, error) {
 	if vs.deps.Handler != nil {
-		if name, err := vs.deps.Handler.PresenceDisplayName(ctx, vs.presenceID); err == nil && name != "" {
+		name, err := vs.deps.Handler.PresenceDisplayName(ctx, vs.presenceID)
+		if err != nil {
+			return nil, err
+		}
+		if name != "" {
 			vs.donorName = name
 		}
 	}
-	return buildWorkingMemory(ctx, vs.sessionContext(), promptctx.Request{
+	collected, err := collectTurnViews(ctx, vs.sessionContext(), promptctx.Request{
 		Role:                vs.role,
-		TurnText:            turnText,
+		TurnText:            userText,
 		ConversationID:      vs.sessionID,
 		PresenceID:          vs.presenceID,
 		ListenerID:          vs.listenerID,
 		DonorName:           vs.donorName,
 		DeliveredNodeID:     vs.onboardingSpokenNodeID,
+		OpenTurnID:          vs.openTurnID,
 		ClientFocusActive:   vs.clientFocus.Active,
 		ClientFocusKind:     vs.clientFocus.Kind,
 		ClientFocusText:     vs.clientFocus.Text,
 		ClientFocusAnalysis: vs.clientFocus.Analysis,
 	})
+	if err != nil {
+		return nil, err
+	}
+	collected.Kind = kind
+	collected.UserText = userText
+	collected.System = vs.systemSource
+	return promptctx.NewMaterialize(collected), nil
 }
 
 // speakFirst synthesises an opening greeting before any user input.
-// Working memory is injected by BeforeModelCallback (not stored in the
-// adk session). This turn shares processTurn's adk session key so the
-// greeting itself is in history; the briefing is rebuilt each later turn.
+// The greeting user message is rendered when the turn starts and stored in
+// the adk session. Working memory is written into the first model request
+// of that run and left there.
 func (vs *VoiceSession) speakFirst(ctx context.Context, prov *provenance.State) error {
-	wm, _ := vs.assembleWorkingMemory(ctx, "")
-	return vs.runSyntheticTurn(ctx, prov, "session_start", vs.sessionID, vs.speakFirstPrompt(wm), wm)
-}
-
-// speakFirstPrompt is the synthetic user turn that drives the opening
-// greeting. L1 instrument forms never reach this: shouldSpeakFirst skips
-// them so Kodama does not offer help over the slider.
-func (vs *VoiceSession) speakFirstPrompt(wm string) string {
-	if strings.Contains(wm, "ONBOARDING STATE") {
-		// An onboarding step is active for this donor — the opening turn
-		// *is* that step (e.g. the AI-disclosure greeting in
-		// introduction.yaml's `greet` node), not a separate generic hello
-		// followed by the step. Without this, speakFirst's own instruction
-		// competed with the onboarding block for what the model opens
-		// with, and "greet warmly and briefly" reliably won — producing a
-		// pleasant but content-free greeting that never advanced onboarding.
-		return "Using the working memory above (never read it aloud or mention it), open the conversation by pursuing the current onboarding step's goal — that step's opening IS your greeting, not something to do after a separate hello. " +
-			"If the briefing shows you have spoken with this person before, weave that in naturally rather than starting cold. " +
-			"Do not wait; just begin."
-	}
-	return "Using the working memory above (never read it aloud or mention it), greet the person warmly and briefly — one or two sentences. " +
-		"If the briefing shows you have spoken before, acknowledge that naturally instead of starting cold. " +
-		"Do not wait; just begin."
+	return vs.traceSynthetic(ctx, func(ctx context.Context) error {
+		mat, err := vs.collectTurn(ctx, promptctx.KindSpeakFirst, "")
+		if err != nil {
+			return err
+		}
+		return vs.runSyntheticTurn(ctx, prov, "session_start", vs.sessionID, mat)
+	})
 }
 
 func (vs *VoiceSession) onboardingInstrumentForm(ctx context.Context) bool {
@@ -964,15 +1045,35 @@ func (vs *VoiceSession) onboardingFrontier(ctx context.Context) (onboarding.Fron
 
 // sendIdleNudge sends a gentle conversational prompt after a period of silence.
 func (vs *VoiceSession) sendIdleNudge(ctx context.Context, prov *provenance.State) error {
-	wm, _ := vs.assembleWorkingMemory(ctx, "")
-	return vs.runSyntheticTurn(ctx, prov, "idle_nudge", vs.sessionID+"-idle_nudge", "The conversation has been quiet for a moment. Offer a gentle, open-ended prompt to keep the conversation going — one sentence only. Do not be pushy.", wm)
+	return vs.traceSynthetic(ctx, func(ctx context.Context) error {
+		mat, err := vs.collectTurn(ctx, promptctx.KindIdleNudge, "")
+		if err != nil {
+			return err
+		}
+		return vs.runSyntheticTurn(ctx, prov, "idle_nudge", vs.sessionID+"-idle_nudge", mat)
+	})
 }
 
 func (vs *VoiceSession) sendMediaNudge(ctx context.Context, prov *provenance.State) error {
-	wm, _ := vs.assembleWorkingMemory(ctx, "")
-	return vs.runSyntheticTurn(ctx, prov, "media_nudge", vs.sessionID+"-media_nudge",
-		"The donor is reviewing photos or videos they have not ingested yet. Using the working memory above (never read it aloud or mention staging or the memorome), offer one short, polite question that helps them say who, when, where, or why this material matters. If the draft understanding is empty or the files are unreadable, invite them to tell you about the files in their own words. One or two sentences. Do not continue onboarding.",
-		wm)
+	return vs.traceSynthetic(ctx, func(ctx context.Context) error {
+		mat, err := vs.collectTurn(ctx, promptctx.KindMediaNudge, "")
+		if err != nil {
+			return err
+		}
+		return vs.runSyntheticTurn(ctx, prov, "media_nudge", vs.sessionID+"-media_nudge", mat)
+	})
+}
+
+// traceSynthetic opens a kodama.turn, runs fn, and stores that subtree.
+// Speak-first, idle, and media calls sit on the session span otherwise, and
+// Drop at session end discards them.
+func (vs *VoiceSession) traceSynthetic(ctx context.Context, fn func(context.Context) error) error {
+	turnID := vs.mintTurnID(time.Now())
+	turnCtx, turnSpan := vs.ensureTurnSpan(ctx, turnID, 0)
+	err := fn(turnCtx)
+	out := &TurnOutcome{}
+	vs.finishTurnTrace(turnSpan, out, turnID)
+	return err
 }
 
 // runSyntheticTurn runs a turn with a synthetic user message (no real audio).
@@ -980,8 +1081,7 @@ func (vs *VoiceSession) sendMediaNudge(ctx context.Context, prov *provenance.Sta
 // adk-go in-memory conversation this turn is appended to — speakFirst shares
 // processTurn's key (vs.sessionID) so the greeting carries into the real
 // conversation; idle nudges use a separate key so they don't pollute it.
-// wm is injected by BeforeModelCallback, not stored in that session.
-func (vs *VoiceSession) runSyntheticTurn(ctx context.Context, prov *provenance.State, label, adkSessionKey, syntheticInput, wm string) error {
+func (vs *VoiceSession) runSyntheticTurn(ctx context.Context, prov *provenance.State, label, adkSessionKey string, mat *promptctx.Materialize) error {
 	prov.Reset()
 	defer vs.publishAgentState("listening")
 	vs.publishAgentState("thinking")
@@ -992,14 +1092,12 @@ func (vs *VoiceSession) runSyntheticTurn(ctx context.Context, prov *provenance.S
 	out, err := RunTextTurn(runCtx, TextTurnParams{
 		Runner:            vs.runnerForRole(vs.role),
 		SessionContext:    sc,
-		UserText:          syntheticInput,
 		ADKUserKey:        "recipient",
 		ADKSessionKey:     adkSessionKey,
 		EnforceProvenance: false,
 		OnTool:            vs.publishToolCalled,
-		WorkingMemory:     wm,
+		Mat:               mat,
 		PromptRef:         vs.promptRef(),
-		SystemPrompt:      vs.systemPrompt,
 	})
 	if err != nil {
 		vs.publishAgentError(shortAgentError("Kodama could not reply", err))
@@ -1009,7 +1107,11 @@ func (vs *VoiceSession) runSyntheticTurn(ctx context.Context, prov *provenance.S
 	out.Addressed = true
 	if vs.textMode && label == "idle_nudge" {
 		turnID := fmt.Sprintf("%s-%d", vs.sessionID[:min(len(vs.sessionID), 8)], time.Now().UnixNano())
-		if perr := vs.persistTurn(ctx, turnID, syntheticInput, out, ""); perr != nil {
+		userText, rerr := promptctx.RenderUser(mat.Turn())
+		if rerr != nil {
+			return rerr
+		}
+		if perr := vs.persistTurn(ctx, turnID, userText, out, ""); perr != nil {
 			return perr
 		}
 		if out.Reply != "" {
@@ -1053,7 +1155,7 @@ func (vs *VoiceSession) runSyntheticTurn(ctx context.Context, prov *provenance.S
 		vs.deps.AudioMute(true)
 	}
 
-	audioOut, _, err := vs.synthesize(ctx, speechText)
+	audioOut, err := vs.synthesize(ctx, speechText)
 	if err != nil {
 		slog.Warn("synthetic turn TTS failed", "label", label, "err", err)
 		vs.publishAgentNotice(shortAgentError("TTS synthesis failed", err))
@@ -1115,7 +1217,7 @@ func (vs *VoiceSession) processTurn(ctx context.Context, utt audio.Utterance, pr
 		turnID = vs.mintTurnID(turnStart)
 	}
 	vs.ensureTurnSpan(ctx, turnID, 0)
-	text, sttMs, err := vs.transcribe(ctx, utt.WAV)
+	text, err := vs.transcribe(ctx, utt.WAV)
 	if err != nil {
 		vs.abandonOpenTurn()
 		vs.publishAgentError(fmt.Sprintf("Transcription failed: %s", err))
@@ -1123,11 +1225,11 @@ func (vs *VoiceSession) processTurn(ctx context.Context, utt audio.Utterance, pr
 	}
 	if text == "" {
 		vs.abandonOpenTurn()
-		slog.Info("transcription empty", "session", vs.sessionID, "stt_ms", sttMs)
+		slog.Info("transcription empty", "session", vs.sessionID)
 		vs.publishAgentNotice("Heard nothing — the transcription was empty.")
 		return nil
 	}
-	slog.Info("transcribed", "session", vs.sessionID, "text", text, "stt_ms", sttMs)
+	slog.Info("transcribed", "session", vs.sessionID, "text", text)
 	// Publish before the silence and end-of-turn gates. A held turn never
 	// reaches respondToTurn, which is otherwise the only place the user
 	// line is shown — so a quiet form or a dropped classifier used to look
@@ -1152,6 +1254,9 @@ func (vs *VoiceSession) processTurn(ctx context.Context, utt audio.Utterance, pr
 	}
 	settingsResult, settingsErr := vs.maybeHandleDeviceSettings(ctx, candidate)
 	if settingsErr != nil {
+		if settingsResult != settingsApplied {
+			vs.abandonSettingsClassifier(settingsErr)
+		}
 		return settingsErr
 	}
 	if settingsResult == settingsApplied {
@@ -1275,7 +1380,7 @@ func (vs *VoiceSession) processTurn(ctx context.Context, utt audio.Utterance, pr
 	vs.pendingText = ""
 	vs.pendingSince = time.Time{}
 
-	return vs.respondToTurn(ctx, prov, turnStart, turnText, sttMs, "user", true)
+	return vs.respondToTurn(ctx, prov, turnStart, turnText, "user", true)
 }
 
 func (vs *VoiceSession) handleUserText(ctx context.Context, text, kind string) error {
@@ -1286,7 +1391,7 @@ func (vs *VoiceSession) handleUserText(ctx context.Context, text, kind string) e
 	}
 	prov := &provenance.State{}
 	vs.publishTranscript("user", text)
-	return vs.respondToTurn(ctx, prov, time.Now(), text, 0, kind, true)
+	return vs.respondToTurn(ctx, prov, time.Now(), text, kind, true)
 }
 
 func (vs *VoiceSession) persistSilentTurn(ctx context.Context, userText, kind string) error {
@@ -1408,11 +1513,7 @@ func (vs *VoiceSession) lastTurnView(ctx context.Context) (SessionTurn, error) {
 //     turn if the speaker falls silent (no further VAD chunks at all) before
 //     either of those ever resolves it — otherwise that speech would simply
 //     be lost rather than answered.
-//
-// sttMs is purely informational (surfaced in the final latency log/metrics);
-// pass 0 when there's no STT call directly attached to this dispatch (the
-// watchdog path, where turnText was already fully transcribed earlier).
-func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.State, turnStart time.Time, turnText string, sttMs int64, kind string, addressed bool) error {
+func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.State, turnStart time.Time, turnText string, kind string, addressed bool) error {
 	prov.Reset()
 	if kind == "" {
 		kind = "user"
@@ -1438,7 +1539,7 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 	}
 	vs.publishTurnStarted(turnID, turnText)
 
-	_, inSpan := telemetry.Tracer().Start(turnCtx, "kodama.guardrail.input", trace.WithAttributes(
+	guardInCtx, inSpan := telemetry.Tracer().Start(turnCtx, "kodama.guardrail.input", trace.WithAttributes(
 		attribute.String("kodama.operation", "guardrail"),
 	))
 	skip, segs, gate, next := guardrails.Input(turnText, vs.guardrails)
@@ -1447,6 +1548,11 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 		attribute.String("kodama.gate.output", gate.Output),
 		attribute.String("kodama.kdl_id", gate.KDLID),
 	)
+	telemetry.AttachIO(guardInCtx, map[string]any{"user": turnText}, map[string]any{
+		"skip":     skip,
+		"segments": segs,
+		"gate":     gate,
+	})
 	inSpan.End()
 	if err := vs.persistGuardrails(ctx, next); err != nil {
 		failed := TurnOutcome{}
@@ -1476,20 +1582,10 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 	}
 
 	sc := vs.sessionContext()
-	assembleCtx, assembleSpan := telemetry.Tracer().Start(turnCtx, "kodama.context.assemble", trace.WithAttributes(
-		attribute.String("kodama.operation", "assemble"),
-	))
-	wm, snap := vs.assembleWorkingMemory(assembleCtx, turnText)
-	for i, c := range snap.Contributions {
-		assembleSpan.SetAttributes(
-			attribute.String(fmt.Sprintf("contribution.%d.name", i), c.Name),
-			attribute.Int(fmt.Sprintf("contribution.%d.used", i), c.Used),
-			attribute.Bool(fmt.Sprintf("contribution.%d.truncated", i), c.Truncated),
-		)
+	mat, err := vs.collectTurn(turnCtx, promptctx.KindLive, turnText)
+	if err != nil {
+		return vs.failOpenTurn(ctx, turnSpan, turnID, turnText, kind, addressed, err)
 	}
-	snap.TraceID = assembleSpan.SpanContext().TraceID().String()
-	snap.SpanID = assembleSpan.SpanContext().SpanID().String()
-	assembleSpan.End()
 
 	runCtx, cancelRun := context.WithTimeout(turnCtx, llmRunTimeout(vs.textMode))
 	defer cancelRun()
@@ -1510,21 +1606,11 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 		EnforceProvenance: enforceProvenance,
 		OnReveal:          vs.sendRevealCard,
 		OnTool:            vs.publishToolCalled,
-		WorkingMemory:     wm,
+		Mat:               mat,
 		PromptRef:         vs.promptRef(),
-		Assembled:         &snap,
-		SystemPrompt:      vs.systemPrompt,
 	})
 	if err != nil {
-		failed := TurnOutcome{Kind: kind, Addressed: addressed}
-		vs.finishTurnTrace(turnSpan, &failed, turnID)
-		if perr := vs.persistTurn(ctx, turnID, turnText, failed, err.Error()); perr != nil {
-			slog.Error("persist turn.failed", "session", vs.sessionID, "turn_id", turnID, "err", perr)
-			return perr
-		}
-		vs.publishTurnFailed(turnID, err.Error())
-		vs.publishAgentError(shortAgentError("Kodama could not reply", err))
-		return err
+		return vs.failOpenTurn(ctx, turnSpan, turnID, turnText, kind, addressed, err)
 	}
 	if vs.role == "donor" {
 		// Runs on return, after noteOnboardingSpeech below, so a frontier
@@ -1542,17 +1628,12 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 		vs.publishAgentNotice("Reply cancelled — speech started again before Kodama finished.")
 		return nil
 	}
-	_, outSpan := telemetry.Tracer().Start(turnCtx, "kodama.guardrail.output", trace.WithAttributes(
-		attribute.String("kodama.operation", "guardrail"),
-	))
-	out.Segments, out.Gate, out.Reply = guardrails.Output(turnText, out.Segments, out.Reply)
-	out.Kind = kind
-	out.Addressed = addressed
-	outSpan.SetAttributes(
-		attribute.String("kodama.gate.output", out.Gate.Output),
-		attribute.String("kodama.kdl_id", out.Gate.KDLID),
-	)
-	outSpan.End()
+	if err := vs.gateReply(turnCtx, turnSpan, turnID, turnText, kind, addressed, enforceProvenance, &out); err != nil {
+		return err
+	}
+	if err := vs.storeGuardedReply(ctx, out.Reply); err != nil {
+		return vs.failOpenTurn(ctx, turnSpan, turnID, turnText, kind, addressed, err)
+	}
 	if perr := vs.persistTurn(ctx, turnID, turnText, out, ""); perr != nil {
 		vs.finishTurnTrace(turnSpan, &out, turnID)
 		slog.Error("persist turn.completed", "session", vs.sessionID, "turn_id", turnID, "err", perr)
@@ -1609,10 +1690,8 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 		totalMs := time.Since(turnStart).Milliseconds()
 		slog.Info("turn.latency",
 			"session", vs.sessionID,
-			"stt_ms", sttMs,
 			"llm_ttft_ms", out.LLTTTFTMs,
 			"llm_total_ms", out.LLMTotalMs,
-			"tts_ms", 0,
 			"send_ms", 0,
 			"total_ms", totalMs,
 			"text_mode", true,
@@ -1632,7 +1711,7 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 	}
 	vs.publishAgentState("speaking")
 
-	audioOut, ttsMs, err := vs.synthesize(turnCtx, speechText)
+	audioOut, err := vs.synthesize(turnCtx, speechText)
 	if err != nil {
 		vs.finishTurnTrace(turnSpan, &out, turnID)
 		slog.Error("tts synthesis failed", "err", err)
@@ -1665,14 +1744,12 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 	totalMs := time.Since(turnStart).Milliseconds()
 	slog.Info("turn.latency",
 		"session", vs.sessionID,
-		"stt_ms", sttMs,
 		"llm_ttft_ms", out.LLTTTFTMs,
 		"llm_total_ms", out.LLMTotalMs,
-		"tts_ms", ttsMs,
 		"send_ms", sendMs,
 		"total_ms", totalMs,
 	)
-	vs.publishMetrics(sttMs, out.LLTTTFTMs, out.LLMTotalMs, ttsMs, sendMs, totalMs)
+	vs.publishMetrics(out.LLTTTFTMs, out.LLMTotalMs, sendMs, totalMs)
 	return nil
 }
 
@@ -1888,18 +1965,109 @@ func (vs *VoiceSession) drainSpeechStart() {
 // silent. A failed model call returns an error so the caller can surface it
 // instead of pretending the donor was not addressing Kodama.
 func (vs *VoiceSession) questionnaireSpeechWantsReply(ctx context.Context, text string) (bool, error) {
-	const classifierPrompt = `The donor is filling in a self-portrait questionnaire on screen. You stay quiet and do not offer help. Decide whether their speech needs a spoken answer.
-
-Reply with exactly one word: "respond" if they are speaking to you — a greeting, a direct question (including "should we continue?", "can you explain this?", "what does this mean?"), a request, or an explicit instruction. Reply "silent" only if they are answering the on-screen item, reading it aloud, thinking to themselves, or reacting to a choice. A question addressed to you is "respond", not "silent".
-
-Transcription: `
-
-	reply, err := vs.runClassifier(ctx, classifierPrompt, text)
+	reply, err := vs.classifyQuestionnaire(ctx, text)
 	if err != nil {
 		return false, err
 	}
 	slog.Debug("questionnaire silence classifier", "session", vs.sessionID, "result", reply)
 	return questionnaireClassifierWantsReply(reply), nil
+}
+
+// failOpenTurn persists an empty reply with the error, publishes turn.failed,
+// and does not publish turn.completed.
+func (vs *VoiceSession) failOpenTurn(ctx context.Context, turnSpan trace.Span, turnID, turnText, kind string, addressed bool, cause error) error {
+	failed := TurnOutcome{Kind: kind, Addressed: addressed}
+	telemetry.Fail(turnSpan, cause)
+	vs.finishTurnTrace(turnSpan, &failed, turnID)
+	if perr := vs.persistTurn(ctx, turnID, turnText, failed, cause.Error()); perr != nil {
+		slog.Error("persist turn.failed", "session", vs.sessionID, "turn_id", turnID, "err", perr)
+		return perr
+	}
+	vs.publishTurnFailed(turnID, cause.Error())
+	vs.publishAgentError(shortAgentError("Kodama could not reply", cause))
+	return cause
+}
+
+func (vs *VoiceSession) storeGuardedReply(ctx context.Context, reply string) error {
+	if vs == nil || vs.deps.Handler == nil {
+		return nil
+	}
+	return vs.deps.Handler.StoreGuardedReply(ctx, vs.role, vs.sessionID, reply)
+}
+
+// gateReply runs the uncited-claim scores, the keyword output gate, and the
+// greeting pack. A classifier error marks kodama.guardrail.output and fails
+// the turn.
+func (vs *VoiceSession) gateReply(ctx context.Context, turnSpan trace.Span, turnID, turnText, kind string, addressed, enforce bool, out *TurnOutcome) error {
+	guardCtx, outSpan := telemetry.Tracer().Start(ctx, "kodama.guardrail.output", trace.WithAttributes(
+		attribute.String("kodama.operation", "guardrail"),
+	))
+	draftReply := out.Reply
+	draftSegs := append([]guardrails.Segment(nil), out.Segments...)
+	attach := func() {
+		telemetry.AttachIO(guardCtx, map[string]any{
+			"user":     turnText,
+			"reply":    draftReply,
+			"segments": draftSegs,
+		}, map[string]any{
+			"reply":    out.Reply,
+			"segments": out.Segments,
+			"gate":     out.Gate,
+		})
+	}
+	if err := vs.applyUncitedClaim(guardCtx, turnText, out); err != nil {
+		telemetry.Fail(outSpan, err)
+		attach()
+		outSpan.End()
+		return vs.failOpenTurn(ctx, turnSpan, turnID, turnText, kind, addressed, err)
+	}
+	held := out.Gate
+	out.Segments, out.Gate, out.Reply = guardrails.Output(turnText, out.Segments, out.Reply)
+	if held.Output == guardrails.GateTemplate && out.Gate.Output == guardrails.GateAllow {
+		out.Gate = held
+	}
+	if err := vs.applyGreetingPack(guardCtx, turnText, out); err != nil {
+		outSpan.SetAttributes(
+			attribute.String("kodama.gate.output", out.Gate.Output),
+			attribute.String("kodama.kdl_id", out.Gate.KDLID),
+		)
+		telemetry.Fail(outSpan, err)
+		attach()
+		outSpan.End()
+		return vs.failOpenTurn(ctx, turnSpan, turnID, turnText, kind, addressed, err)
+	}
+	out.Kind = kind
+	out.Addressed = addressed
+	outSpan.SetAttributes(
+		attribute.String("kodama.gate.output", out.Gate.Output),
+		attribute.String("kodama.kdl_id", out.Gate.KDLID),
+	)
+	attach()
+	outSpan.End()
+	return nil
+}
+
+// pendingSettingsAllowsReply reports whether a waited-out pending turn should
+// go to the interviewer. A settings classifier error does not.
+func (vs *VoiceSession) pendingSettingsAllowsReply(ctx context.Context, turnText string) bool {
+	settingsResult, err := vs.maybeHandleDeviceSettings(ctx, turnText)
+	if err != nil {
+		slog.Error("device settings command failed", "session", vs.sessionID, "err", err)
+		if settingsResult != settingsApplied {
+			vs.abandonSettingsClassifier(err)
+		}
+		return false
+	}
+	if settingsResult == settingsSuperseded || settingsResult == settingsApplied {
+		return false
+	}
+	return true
+}
+
+func (vs *VoiceSession) abandonSettingsClassifier(err error) {
+	vs.publishAgentError(shortAgentError("Could not classify that device setting", err))
+	vs.pendingText = ""
+	vs.pendingSince = time.Time{}
 }
 
 // questionnaireClassifierWantsReply is true only for an explicit "respond".
@@ -1921,22 +2089,19 @@ func directQuestion(text string) bool {
 }
 
 func (vs *VoiceSession) isAddressed(ctx context.Context, text string) (bool, error) {
-	const classifierPrompt = `You are an AI assistant embedded in a room. Your job is to decide whether the following speech is addressed to you (the AI) and requires a response, or is ambient conversation between other people that you should ignore.
-
-Reply with exactly one word: "respond" if the speech is directed at you or is a question you should answer, or "silent" if the speech is unrelated ambient conversation.
-
-Transcription: `
-
-	reply, err := vs.runClassifier(ctx, classifierPrompt, text)
+	reply, err := vs.classifyAddressing(ctx, text)
 	if err != nil {
 		return false, err
 	}
-	reply = strings.ToLower(reply)
 	slog.Debug("addressing classifier", "session", vs.sessionID, "result", reply)
 
 	// Default to "respond" — it is better to respond unnecessarily than to
 	// ignore a genuine question. Only explicitly stay silent on "silent".
-	return !strings.HasPrefix(reply, "silent"), nil
+	return addressingWantsReply(reply), nil
+}
+
+func addressingWantsReply(reply string) bool {
+	return !strings.HasPrefix(strings.ToLower(reply), "silent")
 }
 
 // isTurnComplete uses a fast single-turn LLM call to decide whether the
@@ -1959,49 +2124,58 @@ Transcription: `
 // waiting in silence indefinitely; processTurn's maxPendingTurnWait is a
 // second, independent safety net against the same failure mode.
 func (vs *VoiceSession) isTurnComplete(ctx context.Context, text string) (bool, error) {
-	const classifierPrompt = `You are listening to a live speech-to-text transcript of one speaker's turn. Decide whether the speaker has just finished a complete thought, statement, or question — so a response is appropriate now — or whether they are mid-sentence, trailing off (e.g. "um", "and", "so", a dangling list), or otherwise likely to keep talking after this brief pause.
-
-Reply with exactly one word: "complete" if the speaker's turn is finished, or "continue" if they probably have more to say.
-
-Transcript so far: `
-
-	reply, err := vs.runClassifier(ctx, classifierPrompt, text)
+	reply, err := vs.classifyTurnComplete(ctx, text)
 	if err != nil {
 		return false, err
 	}
-	reply = strings.ToLower(reply)
 	slog.Debug("end-of-turn classifier", "session", vs.sessionID, "result", reply)
 
 	// Default to "complete" — see the doc comment above for the rationale.
-	return !strings.HasPrefix(reply, "continue"), nil
+	return turnIsComplete(reply), nil
 }
 
-// runClassifier asks the stateless classifier client for a short decision.
+func turnIsComplete(reply string) bool {
+	return !strings.HasPrefix(strings.ToLower(reply), "continue")
+}
+
+// runClassifier asks the classifier client for id for a short decision.
 // The system text is only the gate prompt: no presence prompt, no tools, no
 // session history. A cancelled context (the user started speaking again)
 // returns an empty reply and no error so the caller can treat it as
 // superseded. Any other model failure is returned so a quota or auth error
 // is not mistaken for an intentional "silent".
-func (vs *VoiceSession) runClassifier(ctx context.Context, prompt, text string) (string, error) {
-	llm := vs.classifierLLM()
+func (vs *VoiceSession) runClassifier(ctx context.Context, id, prompt, userText string, schema *genai.Schema) (string, error) {
+	llm, settings, err := vs.classifierClient(id)
+	if err != nil {
+		return "", err
+	}
 	if llm == nil {
-		return "", fmt.Errorf("classifier model unavailable")
+		return "", fmt.Errorf("classifier %s: model unavailable", id)
 	}
 	if ctx.Err() != nil {
 		return "", nil
 	}
-	classifyCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	classifyCtx, cancel := context.WithTimeout(usage.WithComponent(ctx, "classifier"), 8*time.Second)
 	defer cancel()
 
-	maxOut := int32(classifierMaxTokens)
+	temp := float32(settings.Temperature)
+	cfg := &genai.GenerateContentConfig{
+		MaxOutputTokens:   int32(settings.MaxTokens),
+		Temperature:       &temp,
+		SystemInstruction: genai.NewContentFromText(strings.TrimSpace(prompt), genai.RoleUser),
+	}
+	if err := applyClassifierThinking(cfg, settings.ThinkingEffort); err != nil {
+		return "", err
+	}
+	if schema != nil {
+		cfg.ResponseMIMEType = "application/json"
+		cfg.ResponseSchema = schema
+	}
 	req := &adkmodel.LLMRequest{
 		Contents: []*genai.Content{
-			genai.NewContentFromText(`"`+text+`"`, genai.RoleUser),
+			genai.NewContentFromText(userText, genai.RoleUser),
 		},
-		Config: &genai.GenerateContentConfig{
-			MaxOutputTokens:   maxOut,
-			SystemInstruction: genai.NewContentFromText(strings.TrimSpace(prompt), genai.RoleUser),
-		},
+		Config: cfg,
 	}
 
 	var replyBuf bytes.Buffer
@@ -2032,6 +2206,29 @@ func (vs *VoiceSession) runClassifier(ctx context.Context, prompt, text string) 
 	return reply, nil
 }
 
+// applyClassifierThinking copies thinking_effort onto the request.
+// OpenAI reads this config; "none" is ThinkingBudget 0, which ADK sends as
+// reasoning.effort none. A level would outrank that budget, so none sets
+// the budget alone. An empty effort sends no thinking config.
+func applyClassifierThinking(cfg *genai.GenerateContentConfig, effort string) error {
+	switch effort {
+	case "":
+		return nil
+	case "none":
+		cfg.ThinkingConfig = &genai.ThinkingConfig{ThinkingBudget: genai.Ptr(int32(0))}
+		return nil
+	case "low":
+		cfg.ThinkingConfig = &genai.ThinkingConfig{ThinkingLevel: genai.ThinkingLevelLow}
+	case "medium":
+		cfg.ThinkingConfig = &genai.ThinkingConfig{ThinkingLevel: genai.ThinkingLevelMedium}
+	case "high":
+		cfg.ThinkingConfig = &genai.ThinkingConfig{ThinkingLevel: genai.ThinkingLevelHigh}
+	default:
+		return fmt.Errorf("classifier thinking_effort %q", effort)
+	}
+	return nil
+}
+
 // publishJSON marshals v and publishes it as a reliable data-channel message,
 // bounded by dataPublishTimeout so a stalled connection can't hang the caller.
 func (vs *VoiceSession) publishJSON(v any) {
@@ -2048,16 +2245,14 @@ func (vs *VoiceSession) publishAgentState(state string) {
 	})
 }
 
-// publishMetrics emits a single "agent.metrics" data-channel message carrying
-// per-stage latency in milliseconds.  The Flutter app displays this in the
-// activity log so latency is observable without server-side tooling.
-func (vs *VoiceSession) publishMetrics(sttMs, llmTTFTMs, llmTotalMs, ttsMs, sendMs, totalMs int64) {
+// publishMetrics emits an "agent.metrics" data-channel message with LLM and
+// playback latency in milliseconds. The Flutter app displays this in the
+// activity log.
+func (vs *VoiceSession) publishMetrics(llmTTFTMs, llmTotalMs, sendMs, totalMs int64) {
 	vs.publishJSON(map[string]any{
 		"type":         "agent.metrics",
-		"stt_ms":       sttMs,
 		"llm_ttft_ms":  llmTTFTMs,
 		"llm_total_ms": llmTotalMs,
-		"tts_ms":       ttsMs,
 		"send_ms":      sendMs,
 		"total_ms":     totalMs,
 	})

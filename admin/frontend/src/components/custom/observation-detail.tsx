@@ -1,55 +1,61 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
 
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import type { EvalCaseLink } from "@/lib/api";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { exclusiveDurationNs, formatDuration, formatLatency, formatTokens } from "@/lib/trace/format";
 import { renderedView } from "@/lib/trace/rendered";
 import type { Observation, SpanNode } from "@/lib/trace/types";
 
 import { ObservationTypeBadge } from "./observation-type-badge";
+import { RawJson } from "./raw-json";
 import { SpanRendered } from "./trace-span-render/span-rendered";
+import { CopyButton } from "./trace-span-render/copy-button";
 
-type DetailTab = "rendered" | "attributes" | "raw" | "scoring";
+type DetailTab = "rendered" | "attributes" | "raw";
 
-function SessionScores({ cases }: { cases: EvalCaseLink[] }) {
-  if (cases.length === 0) {
-    return <p className="text-muted-foreground text-xs">No eval scores for this session.</p>;
-  }
+function RawBlock({ value }: { value: object }) {
   return (
-    <ul className="space-y-2">
-      {cases.map((link) => (
-        <li key={`${link.run_id}/${link.case_id}`} className="flex items-center gap-2 font-mono text-xs">
-          <Badge variant={link.passed ? "secondary" : "destructive"}>
-            {link.passed ? "pass" : "fail"}
-          </Badge>
-          <Link href={`/evaluations/${link.run_id}`} className="underline">
-            {link.case_id}
-          </Link>
-          <span className="text-muted-foreground">{link.pack_id}</span>
-        </li>
-      ))}
-    </ul>
+    <div className="bg-muted/40 overflow-x-auto rounded-md p-3">
+      <RawJson value={value} />
+    </div>
   );
 }
 
-function jsonText(value: unknown): string {
-  return JSON.stringify(value, null, 2);
-}
-
-function CodeBlock({ text }: { text: string }) {
+function RawScope({
+  scope,
+  onScope,
+  value,
+}: {
+  scope: "span" | "tree";
+  onScope: (value: "span" | "tree") => void;
+  value: object;
+}) {
   return (
-    <pre className="bg-muted/40 overflow-x-auto rounded-md p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap">
-      {text}
-    </pre>
+    <div className="space-y-2">
+      <div className="flex items-center gap-2">
+        <ToggleGroup
+          type="single"
+          size="sm"
+          variant="outline"
+          spacing={0}
+          value={scope}
+          onValueChange={(next) => {
+            if (next === "span" || next === "tree") {
+              onScope(next);
+            }
+          }}
+        >
+          <ToggleGroupItem value="span">span</ToggleGroupItem>
+          <ToggleGroupItem value="tree">with children</ToggleGroupItem>
+        </ToggleGroup>
+        <CopyButton text={JSON.stringify(value, null, 2)} />
+      </div>
+      <RawBlock value={value} />
+    </div>
   );
-}
-
-function RawBlock({ value }: { value: unknown }) {
-  return <CodeBlock text={jsonText(value)} />;
 }
 
 function AttributeRows({ attributes }: { attributes: Record<string, unknown> }) {
@@ -64,8 +70,8 @@ function AttributeRows({ attributes }: { attributes: Record<string, unknown> }) 
           <dt className="text-muted-foreground truncate" title={key}>
             {key}
           </dt>
-          <dd className="break-all">
-            {typeof value === "object" ? jsonText(value) : String(value)}
+          <dd className="min-w-0 break-all">
+            {value !== null && typeof value === "object" ? <RawJson value={value} /> : String(value)}
           </dd>
         </div>
       ))}
@@ -78,6 +84,7 @@ function logRecord(node: SpanNode): Observation {
     id: node.id,
     trace_id: node.trace_id,
     parent_observation_id: node.parent_observation_id,
+    parent_span_id: node.parent_span_id,
     type: node.type,
     name: node.name,
     start_offset_ns: node.start_offset_ns,
@@ -95,19 +102,23 @@ function logRecord(node: SpanNode): Observation {
     turn_user: node.turn_user,
     turn_reply: node.turn_reply,
     pair_note: node.pair_note,
+    status: node.status,
+    error: node.error,
   };
 }
 
-export function ObservationDetail({
-  observation,
-  sessionId,
-  evalCases,
-}: {
-  observation: SpanNode | null;
-  sessionId: string;
-  evalCases: EvalCaseLink[];
-}) {
+type SpanDump = Observation & { children: SpanDump[] };
+
+function spanTree(node: SpanNode): SpanDump {
+  return {
+    ...logRecord(node),
+    children: node.children.map(spanTree),
+  };
+}
+
+export function ObservationDetail({ observation }: { observation: SpanNode | null }) {
   const [tab, setTab] = useState<DetailTab>("rendered");
+  const [rawScope, setRawScope] = useState<"span" | "tree">("span");
 
   if (observation === null) {
     return (
@@ -116,6 +127,9 @@ export function ObservationDetail({
       </p>
     );
   }
+
+  const view = renderedView(observation);
+  const active: DetailTab = view.kind === "none" && tab === "rendered" ? "attributes" : tab;
 
   return (
     <div className="flex h-full min-w-0 flex-col">
@@ -140,9 +154,9 @@ export function ObservationDetail({
       </div>
 
       <Tabs
-        value={tab}
+        value={active}
         onValueChange={(value) => {
-          if (value === "rendered" || value === "attributes" || value === "raw" || value === "scoring") {
+          if (value === "rendered" || value === "attributes" || value === "raw") {
             setTab(value);
           }
         }}
@@ -150,28 +164,27 @@ export function ObservationDetail({
       >
         <div className="flex shrink-0 items-center border-b px-3 py-1.5">
           <TabsList>
-            <TabsTrigger value="rendered">Rendered</TabsTrigger>
+            {view.kind === "none" ? null : <TabsTrigger value="rendered">Rendered</TabsTrigger>}
             <TabsTrigger value="attributes">Attributes</TabsTrigger>
             <TabsTrigger value="raw">Raw</TabsTrigger>
-            <TabsTrigger value="scoring">Scoring</TabsTrigger>
           </TabsList>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto p-3">
-          <TabsContent value="rendered" className="mt-0">
-            <SpanRendered
-              key={observation.id}
-              view={renderedView(observation, sessionId)}
-            />
-          </TabsContent>
-          <TabsContent value="attributes" className="mt-0">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          {view.kind === "none" ? null : (
+            <TabsContent value="rendered" className="mt-0 flex min-h-0 flex-1 flex-col overflow-hidden">
+              <SpanRendered key={observation.id} view={view} />
+            </TabsContent>
+          )}
+          <TabsContent value="attributes" className="mt-0 min-h-0 flex-1 overflow-y-auto p-3">
             <AttributeRows attributes={observation.attributes} />
           </TabsContent>
-          <TabsContent value="raw" className="mt-0">
-            <RawBlock value={logRecord(observation)} />
-          </TabsContent>
-          <TabsContent value="scoring" className="mt-0">
-            <SessionScores cases={evalCases} />
+          <TabsContent value="raw" className="mt-0 min-h-0 flex-1 overflow-y-auto p-3">
+            <RawScope
+              scope={rawScope}
+              onScope={(value) => setRawScope(value)}
+              value={rawScope === "tree" ? spanTree(observation) : logRecord(observation)}
+            />
           </TabsContent>
         </div>
       </Tabs>

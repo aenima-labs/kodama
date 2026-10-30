@@ -26,6 +26,23 @@ const crockford = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 
 func registerHandoffRoutes(mux *http.ServeMux, cfg *config.Config, db *data.DB) {
 	mux.HandleFunc("POST /v1/handoff", func(w http.ResponseWriter, r *http.Request) {
+		role := "donor"
+		if r.ContentLength != 0 {
+			var body struct {
+				Role string `json:"role"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				http.Error(w, "bad request", http.StatusBadRequest)
+				return
+			}
+			if body.Role != "" {
+				role = body.Role
+			}
+		}
+		if role != "donor" && role != "listener" {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
 		id := uuid.NewString()
 		code, err := randomHandoffCode()
 		if err != nil {
@@ -34,7 +51,7 @@ func registerHandoffRoutes(mux *http.ServeMux, cfg *config.Config, db *data.DB) 
 			return
 		}
 		expires := time.Now().Add(handoffTTL)
-		if err := data.CreateHandoff(r.Context(), db, id, code, expires); err != nil {
+		if err := data.CreateHandoff(r.Context(), db, id, code, role, expires); err != nil {
 			slog.Error("handoff: insert", "err", err)
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
@@ -83,7 +100,8 @@ func registerHandoffRoutes(mux *http.ServeMux, cfg *config.Config, db *data.DB) 
 	})
 
 	mux.HandleFunc("POST /v1/handoff/{code}/complete", func(w http.ResponseWriter, r *http.Request) {
-		if !hasValidDonorToken(r, cfg) {
+		approver, ok := approverRole(r, cfg)
+		if !ok {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
@@ -105,13 +123,19 @@ func registerHandoffRoutes(mux *http.ServeMux, cfg *config.Config, db *data.DB) 
 			http.Error(w, "handoff expired", http.StatusGone)
 			return
 		}
+		// A phone approves only a browser of its own role, so a donor token
+		// cannot sign a listener in and the reverse.
+		if approver != h.Role {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
 		raw, err := randomDeviceToken()
 		if err != nil {
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
 		}
 		tokenID := uuid.NewString()
-		if err := data.InsertDeviceToken(r.Context(), db, tokenID, raw, "donor"); err != nil {
+		if err := data.InsertDeviceToken(r.Context(), db, tokenID, raw, h.Role); err != nil {
 			slog.Error("handoff: insert device token", "err", err)
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return

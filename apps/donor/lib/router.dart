@@ -4,20 +4,13 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:kodama_core/client.dart';
 import 'package:kodama_core/ui.dart';
 
 import 'screen/donor_screen.dart';
-import 'screen/handoff_complete_screen.dart';
 import 'screen/model_settings_screen.dart';
-import 'screen/pair_browser_scan_screen.dart';
-import 'screen/web_login_screen.dart';
-import 'service/backend_profile_service.dart';
 import 'service/model_settings_service.dart';
-import 'service/session_token_store.dart';
-import 'service/web_runtime.dart';
-import 'ui/donor_paper.dart';
 import 'ui/global_session_overlay.dart';
-import 'ui/kodama_onboarding_scaffold.dart';
 
 /// The root navigator, exposed so widgets outside the routed subtree (e.g.
 /// [GlobalSessionOverlay], which wraps the whole [Router] via
@@ -35,7 +28,7 @@ GoRouter createDonorRouter({
     initialLocation: '/',
     refreshListenable: refreshListenable,
     redirect: (context, state) {
-      if (!isWebHosted) return null;
+      if (!requiresWebLogin) return null;
       final token = container.read(sessionTokenProvider);
       final loggedIn = token != null && token.isNotEmpty;
       final loc = state.matchedLocation;
@@ -49,21 +42,26 @@ GoRouter createDonorRouter({
       GoRoute(path: '/', builder: (context, state) => const DonorScreen()),
       GoRoute(
         path: '/login',
-        builder: (context, state) => const WebLoginScreen(),
+        builder: (context, state) =>
+            WebLoginScreen(onSignedIn: () => context.go('/')),
       ),
       GoRoute(
         path: '/scan',
-        builder: (context, state) => const PairBrowserScanScreen(),
+        builder: (context, state) => PairBrowserScanScreen(
+          onCode: (code) => context.go('/l/handoff/$code'),
+        ),
       ),
       GoRoute(
         path: '/l/handoff/:code',
-        builder: (context, state) =>
-            HandoffCompleteScreen(code: state.pathParameters['code'] ?? ''),
+        builder: (context, state) => HandoffCompleteScreen(
+          code: state.pathParameters['code'] ?? '',
+          onFinished: () => context.go('/'),
+        ),
       ),
       GoRoute(
         path: '/settings',
         builder: (context, state) {
-          final sess = container.read(donorProvider);
+          final sess = container.read(sessionProvider);
           final backend = sess.selectedBackend;
           final baseUrl =
               sess.apiUrl ??
@@ -73,7 +71,7 @@ GoRouter createDonorRouter({
             container.read(sessionTokenProvider),
           );
           if (baseUrl == null || baseUrl.isEmpty) {
-            return const KodamaOnboardingScaffold(
+            return const KodamaPageScaffold(
               title: 'Model settings',
               body: AEmptyState(
                 icon: Icons.tune,
@@ -90,7 +88,7 @@ GoRouter createDonorRouter({
             settingsService: ProfileSettingsService(
               baseUrl: baseUrl,
               bearerToken: token,
-              presenceSlug: sess.activePresenceSlug,
+              presenceSlug: sess.presenceSlug,
             ),
           );
         },
@@ -157,7 +155,7 @@ class _KodamaDonorAppState extends ConsumerState<KodamaDonorApp> {
       darkTheme: AenimaTheme.dark,
       themeMode: ThemeMode.dark,
       routerConfig: _router!,
-      builder: (context, child) => DonorPaper(
+      builder: (context, child) => KodamaPaper(
         child: GlobalSessionOverlay(child: child ?? const SizedBox.shrink()),
       ),
     );

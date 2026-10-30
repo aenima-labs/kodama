@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 
+import 'kodama_client.dart';
+
 class SessionResponse {
   final String sessionId;
   final String livekitToken;
@@ -50,10 +52,7 @@ class ApiService {
     }
     final resp = await http.post(
       Uri.parse('$baseUrl/v1/sessions'),
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer $bearerToken',
-      },
+      headers: KodamaClient.headers(bearerToken, json: true),
       body: jsonEncode(body),
     );
 
@@ -88,7 +87,7 @@ class ApiService {
     ).replace(queryParameters: query);
     final resp = await http.get(
       uri,
-      headers: {'Authorization': 'Bearer $bearerToken'},
+      headers: KodamaClient.headers(bearerToken),
     );
     if (resp.statusCode != 200) {
       throw Exception(

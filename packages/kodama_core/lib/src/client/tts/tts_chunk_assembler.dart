@@ -1,0 +1,107 @@
+import 'dart:typed_data';
+
+/// What [TtsChunkAssembler.add] did with one `tts.audio` packet.
+enum TtsChunkOutcome {
+  /// The packet was shorter than its 8-byte header.
+  tooShort,
+
+  /// The packet started a new reply buffer.
+  started,
+
+  /// A retransmission of a chunk already copied in; nothing changed.
+  duplicate,
+
+  /// The chunk did not fit its declared total; the buffer was dropped.
+  outOfRange,
+
+  /// The chunk was copied in and more are expected.
+  partial,
+
+  /// The final chunk arrived; [TtsChunkResult.audio] holds the whole reply.
+  complete,
+}
+
+class TtsChunkResult {
+  const TtsChunkResult(this.outcome, {this.total = 0, this.audio});
+
+  final TtsChunkOutcome outcome;
+
+  /// Declared size of the reply this packet belongs to, when known.
+  final int total;
+
+  /// The assembled audio, only on [TtsChunkOutcome.complete].
+  final Uint8List? audio;
+}
+
+/// Reassembles chunked `tts.audio` data-channel messages.
+///
+/// The backend splits each audio blob into ≤15 KB messages, each prefixed
+/// with `[uint32 offset BE][uint32 total BE]`. Chunks accumulate here and the
+/// audio is released only when every byte has arrived.
+class TtsChunkAssembler {
+  Uint8List? _buf;
+  int _expectedTotal = 0;
+  int _received = 0;
+
+  /// Offsets already copied into the buffer. A reliable-channel retransmission
+  /// of the same chunk must not count twice: that marks the buffer complete
+  /// while a later region is still zeros, which plays as a click or a burst
+  /// of silence mid-word.
+  final Set<int> _seenOffsets = {};
+
+  /// True while a reply is partly assembled.
+  bool get inFlight => _buf != null;
+
+  TtsChunkResult add(List<int> raw) {
+    if (raw.length < 8) return const TtsChunkResult(TtsChunkOutcome.tooShort);
+    final bytes = Uint8List.fromList(raw);
+    final bd = ByteData.sublistView(bytes);
+    final offset = bd.getUint32(0, Endian.big);
+    final total = bd.getUint32(4, Endian.big);
+    final chunk = Uint8List.sublistView(bytes, 8);
+
+    var started = false;
+    if (offset == 0 || _buf == null || _expectedTotal != total) {
+      _buf = Uint8List(total);
+      _expectedTotal = total;
+      _received = 0;
+      _seenOffsets.clear();
+      started = true;
+    }
+
+    if (_seenOffsets.contains(offset)) {
+      return TtsChunkResult(TtsChunkOutcome.duplicate, total: total);
+    }
+
+    if (offset + chunk.length > _expectedTotal) {
+      reset();
+      return TtsChunkResult(TtsChunkOutcome.outOfRange, total: total);
+    }
+
+    _buf!.setRange(offset, offset + chunk.length, chunk);
+    _seenOffsets.add(offset);
+    _received += chunk.length;
+
+    if (_received >= _expectedTotal) {
+      final audio = _buf!;
+      reset();
+      return TtsChunkResult(
+        TtsChunkOutcome.complete,
+        total: total,
+        audio: audio,
+      );
+    }
+    return TtsChunkResult(
+      started ? TtsChunkOutcome.started : TtsChunkOutcome.partial,
+      total: total,
+    );
+  }
+
+  /// Drops whatever partial reply is in flight (barge-in, session end).
+  void reset() {
+    _buf = null;
+    _expectedTotal = 0;
+    _received = 0;
+    _seenOffsets.clear();
+  }
+}

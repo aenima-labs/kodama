@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:aenima_brand/aenima_brand.dart' show PaintMask;
 import 'package:flutter/material.dart';
 
 import 'paper_stain.dart';
@@ -140,7 +141,7 @@ abstract final class InkBrush {
     bounds = bounds.inflate(2);
 
     Paint grey(double v) => Paint()
-      ..color = Color.from(alpha: 1, red: v, green: v, blue: v)
+      ..color = PaintMask.grey(v)
       ..isAntiAlias = true;
     final grain = Paint()
       ..shader = fill.shader
@@ -155,7 +156,7 @@ abstract final class InkBrush {
     // beside the ribbon. Coverage drawn first, then the mask via dstIn,
     // keeps only the ribbon and the droplets.
     final cover = Paint()
-      ..color = const Color(0xFFFFFFFF)
+      ..color = PaintMask.opaque
       ..isAntiAlias = true;
     canvas.drawPath(ribbon.path, cover);
     for (final drop in drops) {
@@ -241,7 +242,7 @@ abstract final class InkBrush {
       for (var i = 0; i < n; i++)
         _loadAt(ribbon.ts[i], widths[i] / maxWidth) * _dryLoad,
     ];
-    Color g(double v) => Color.from(alpha: 1, red: v, green: v, blue: v);
+    Color g(double v) => PaintMask.grey(v);
 
     final positions = <Offset>[];
     final colors = <Color>[];

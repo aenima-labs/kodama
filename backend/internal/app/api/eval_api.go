@@ -56,7 +56,6 @@ func registerEvalRoutes(
 		var req struct {
 			MemoromeSlug string `json:"memorome_slug"`
 			Slug         string `json:"slug"`
-			DisplayName  string `json:"display_name"`
 			SettingsID   string `json:"settings_id"`
 			Patches      []struct {
 				Path   string `json:"path"`
@@ -93,12 +92,16 @@ func registerEvalRoutes(
 			http.Error(w, "invalid slug", http.StatusBadRequest)
 			return
 		}
-		displayName := req.DisplayName
-		if displayName == "" {
-			displayName = "Eval: " + source.DisplayName
+		presenceID, err := presenceRepo.CreateEval(r.Context(), source.DisplayName, slug)
+		if err == nil {
+			if setter, ok := presenceRepo.(interface {
+				SetSourcePresence(context.Context, string, string) error
+			}); ok {
+				if serr := setter.SetSourcePresence(r.Context(), presenceID, source.ID); serr != nil {
+					slog.Warn("eval trial: source presence", "slug", slug, "err", serr)
+				}
+			}
 		}
-
-		presenceID, err := presenceRepo.CreateEval(r.Context(), displayName, slug)
 		if err != nil {
 			if strings.Contains(err.Error(), "unique") || strings.Contains(err.Error(), "UNIQUE") {
 				http.Error(w, "slug already exists", http.StatusConflict)
@@ -271,6 +274,8 @@ func registerEvalRoutes(
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = w.Write([]byte(body))
 	})
+
+	registerEvalMCP(mux, cfg, memoromeRepo, presenceRepo, nil)
 }
 
 func confineMemoromePath(dstDir, rel string) (string, error) {

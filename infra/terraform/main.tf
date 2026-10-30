@@ -129,6 +129,7 @@ resource "google_project_service" "apis" {
     "storage.googleapis.com",
     "apikeys.googleapis.com",
     "aiplatform.googleapis.com",
+    "monitoring.googleapis.com",
   ])
   service            = each.key
   disable_on_destroy = false
@@ -608,6 +609,12 @@ resource "google_cloud_run_v2_service" "kodama" {
         }
         period_seconds = 30
       }
+    }
+
+    # Managed Prometheus sidecar. Scrapes the app's /metrics on localhost.
+    containers {
+      name  = "collector"
+      image = "us-docker.pkg.dev/cloud-ops-agents-artifacts/cloud-run-gmp-sidecar/cloud-run-gmp-sidecar:1.2.0"
     }
 
     # GCS FUSE volume — memorome markdown + media files.

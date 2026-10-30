@@ -76,7 +76,11 @@ func Write(root, slug, name, body, donorName string, opts WriteOptions) error {
 				return nil
 			}
 		}
-		body = FillSchemaMD(body, donorName)
+		filled, ferr := FillSchemaMD(body, donorName)
+		if ferr != nil {
+			return ferr
+		}
+		body = filled
 	} else {
 		body = strings.TrimSpace(body)
 	}

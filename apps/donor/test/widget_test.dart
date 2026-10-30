@@ -8,7 +8,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:kodama_core/ui.dart';
 import 'package:kodama_donor/main.dart';
 import 'package:kodama_donor/screen/donor_screen.dart';
-import 'package:kodama_donor/screen/presence_chooser_screen.dart';
 
 void main() {
   setUp(() {

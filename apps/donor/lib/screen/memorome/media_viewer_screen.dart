@@ -27,11 +27,12 @@ class MediaViewerScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.aColors;
     return Scaffold(
-      backgroundColor: Colors.black,
+      backgroundColor: colors.mediaBackdrop,
       appBar: AppBar(
-        backgroundColor: Colors.black,
-        foregroundColor: Colors.white,
+        backgroundColor: colors.mediaBackdrop,
+        foregroundColor: colors.onMedia,
         title: Text(title, overflow: TextOverflow.ellipsis),
       ),
       body: Column(
@@ -64,11 +65,13 @@ class MediaViewerScreen extends StatelessWidget {
           if (description.isNotEmpty)
             Container(
               width: double.infinity,
-              color: Colors.black87,
+              color: colors.mediaScrim,
               padding: const EdgeInsets.all(ASpacing.md),
               child: Text(
                 description,
-                style: context.aText.bodySmall?.copyWith(color: Colors.white70),
+                style: context.aText.bodySmall?.copyWith(
+                  color: colors.onMediaMuted,
+                ),
               ),
             ),
         ],

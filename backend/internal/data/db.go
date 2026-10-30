@@ -127,6 +127,45 @@ func migrateAddColumns(db *sql.DB) error {
 	if err := addColumnIfMissing(db, "sessions", "settings_id", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		return err
 	}
+	if err := addColumnIfMissing(db, "sessions", "heartbeat_at", "INTEGER"); err != nil {
+		return err
+	}
+	if err := addColumnIfMissing(db, "sessions", "active_seconds", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+		return err
+	}
+	if err := addColumnIfMissing(db, "sessions", "speech_seconds", "REAL NOT NULL DEFAULT 0"); err != nil {
+		return err
+	}
+	if err := addColumnIfMissing(db, "sessions", "user_turns", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+		return err
+	}
+	if err := addColumnIfMissing(db, "sessions", "input_tokens", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+		return err
+	}
+	if err := addColumnIfMissing(db, "sessions", "output_tokens", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+		return err
+	}
+	if err := addColumnIfMissing(db, "sessions", "cached_tokens", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+		return err
+	}
+	if err := addColumnIfMissing(db, "sessions", "usage_breakdown", "TEXT NOT NULL DEFAULT '[]'"); err != nil {
+		return err
+	}
+	if err := addColumnIfMissing(db, "sessions", "backend_version", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	if err := addColumnIfMissing(db, "sessions", "client_version", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	if err := addColumnIfMissing(db, "presences", "source_presence_id", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	if err := addColumnIfMissing(db, "device_tokens", "client_version", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	if err := addColumnIfMissing(db, "device_tokens", "client_platform", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
 	if err := addColumnIfMissing(db, "presences", "active_settings_id", "TEXT"); err != nil {
 		return err
 	}
@@ -142,7 +181,10 @@ func migrateAddColumns(db *sql.DB) error {
 	if err := addColumnIfMissing(db, "conversations", "embedding_model", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		return err
 	}
-	return addColumnIfMissing(db, "memorome_pages", "embedding_model", "TEXT NOT NULL DEFAULT ''")
+	if err := addColumnIfMissing(db, "memorome_pages", "embedding_model", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	return addColumnIfMissing(db, "memorome_pages", "metadata", "TEXT NOT NULL DEFAULT ''")
 }
 
 // ensureIndexTokenizer rebuilds a search index whose tokenizer is not

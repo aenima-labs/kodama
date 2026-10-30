@@ -5,13 +5,17 @@
 //  1. On startup, it performs a full sweep of all compiled-memorome directories.
 //  2. It then watches for file changes via fsnotify and re-indexes changed pages.
 //
-// Indexing only writes the content row (embedding=NULL). The embed worker in
+// Indexing writes the body and metadata row (embedding=NULL). The embed worker in
 // pipeline-worker handles the Ollama embed and updates the embedding column.
+// The markdown file is an export of that row. A file is imported only when it
+// has no row yet, or when the stored body still begins with front matter and
+// metadata is empty. Later file edits are not read back onto metadata.
 package memorome
 
 import (
-	"bufio"
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -27,10 +31,10 @@ import (
 
 // Indexer keeps memorome_pages in sync with on-disk compiled markdown.
 type Indexer struct {
-	memoromeRoot   string                // e.g. /memoromes
-	pages      data.MemoromePageStore
-	presences  data.PresenceStore
-	js         jetstream.JetStream
+	memoromeRoot string // e.g. /memoromes
+	pages        data.MemoromePageStore
+	presences    data.PresenceStore
+	js           jetstream.JetStream
 }
 
 // NewIndexer creates an Indexer.
@@ -42,10 +46,10 @@ func NewIndexer(
 	js jetstream.JetStream,
 ) *Indexer {
 	return &Indexer{
-		memoromeRoot:  memoromeRoot,
-		pages:     pages,
-		presences: presences,
-		js:        js,
+		memoromeRoot: memoromeRoot,
+		pages:        pages,
+		presences:    presences,
+		js:           js,
 	}
 }
 
@@ -187,29 +191,44 @@ func (idx *Indexer) indexFile(ctx context.Context, absPath string) error {
 }
 
 func (idx *Indexer) indexFileForPresence(ctx context.Context, presenceID, slug, absPath string) error {
+	relPath := idx.relPath(slug, absPath)
+	page, err := idx.pages.Get(ctx, presenceID, relPath)
+	if err != nil && !errors.Is(err, data.ErrPageNotFound) {
+		return err
+	}
+	if err == nil && !pageNeedsImport(page) {
+		return nil
+	}
+
 	fi, err := os.Stat(absPath)
 	if err != nil {
 		return err
 	}
-	mtime := fi.ModTime().UTC()
-
-	// Skip if up to date
-	indexed, err := idx.pages.GetMtime(ctx, presenceID, idx.relPath(slug, absPath))
-	if err == nil && !indexed.IsZero() && !mtime.After(indexed) {
-		return nil
-	}
-
-	content, err := os.ReadFile(absPath)
+	raw, err := os.ReadFile(absPath)
 	if err != nil {
 		return fmt.Errorf("read file: %w", err)
 	}
-
-	relPath := idx.relPath(slug, absPath)
-	title := extractTitle(string(content), relPath)
-
-	pageID, err := idx.pages.Upsert(ctx, presenceID, relPath, title, string(content), mtime)
+	meta, body, err := ImportPage(string(raw))
+	if err != nil {
+		return fmt.Errorf("import %s: %w", relPath, err)
+	}
+	EnsureTitle(meta, body, relPath)
+	blob, err := json.Marshal(meta)
+	if err != nil {
+		return fmt.Errorf("encode page metadata: %w", err)
+	}
+	pageID, err := idx.pages.Upsert(ctx, presenceID, relPath, body, string(blob), fi.ModTime().UTC())
 	if err != nil {
 		return fmt.Errorf("upsert page: %w", err)
+	}
+	exported, err := ExportPage(meta, body)
+	if err != nil {
+		return err
+	}
+	if string(raw) != exported {
+		if err := atomicWriteFile(absPath, []byte(exported)); err != nil {
+			return fmt.Errorf("export page: %w", err)
+		}
 	}
 
 	// Publish embed job. Nil JetStream (API tests, process without NATS)
@@ -223,6 +242,17 @@ func (idx *Indexer) indexFileForPresence(ctx context.Context, presenceID, slug, 
 
 	slog.Debug("memorome indexer: indexed", "path", relPath, "msg_id", msgID)
 	return nil
+}
+
+func pageNeedsImport(page *data.MemoromePage) bool {
+	if page == nil {
+		return true
+	}
+	if strings.TrimSpace(page.Metadata) != "" {
+		return false
+	}
+	s := strings.TrimPrefix(page.Content, "\ufeff")
+	return strings.HasPrefix(s, "---")
 }
 
 func (idx *Indexer) removeFile(ctx context.Context, absPath string) error {
@@ -271,18 +301,4 @@ func (idx *Indexer) relPath(slug, absPath string) string {
 		return absPath
 	}
 	return filepath.ToSlash(rel)
-}
-
-// extractTitle returns the first H1 heading from the markdown, or a fallback.
-func extractTitle(content, fallbackPath string) string {
-	scanner := bufio.NewScanner(strings.NewReader(content))
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if strings.HasPrefix(line, "# ") {
-			return strings.TrimPrefix(line, "# ")
-		}
-	}
-	// Fallback: use filename without extension
-	base := filepath.Base(fallbackPath)
-	return strings.TrimSuffix(base, filepath.Ext(base))
 }

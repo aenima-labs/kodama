@@ -36,43 +36,43 @@ class AenimaEffects extends ThemeExtension<AenimaEffects> {
   factory AenimaEffects.dark() => AenimaEffects(
         elevation2: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.20),
+            color: BrandPalette.black.withValues(alpha: 0.20),
             blurRadius: 4,
             offset: const Offset(0, 2),
           ),
         ],
         elevation4: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.28),
+            color: BrandPalette.black.withValues(alpha: 0.28),
             blurRadius: 8,
             offset: const Offset(0, 4),
           ),
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.14),
+            color: BrandPalette.black.withValues(alpha: 0.14),
             blurRadius: 2,
             offset: Offset.zero,
           ),
         ],
         elevation8: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.32),
+            color: BrandPalette.black.withValues(alpha: 0.32),
             blurRadius: 16,
             offset: const Offset(0, 8),
           ),
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.16),
+            color: BrandPalette.black.withValues(alpha: 0.16),
             blurRadius: 4,
             offset: Offset.zero,
           ),
         ],
         elevation16: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.40),
+            color: BrandPalette.black.withValues(alpha: 0.40),
             blurRadius: 32,
             offset: const Offset(0, 16),
           ),
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.20),
+            color: BrandPalette.black.withValues(alpha: 0.20),
             blurRadius: 8,
             offset: Offset.zero,
           ),

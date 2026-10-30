@@ -59,6 +59,18 @@ func resetBillingCache() {
 // probeBilling returns billing for each cloud provider that has an API key.
 // Results are cached so opening model settings does not probe on every load.
 // A probe error never fails the catalog.
+// ExhaustedProviders returns cloud providers whose latest probe was rejected
+// for quota or billing. An empty config or a failed probe returns nothing.
+func ExhaustedProviders(ctx context.Context, cfg *config.Config) []string {
+	var out []string
+	for id, st := range probeBilling(ctx, cfg) {
+		if st.State == BillingExhausted {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
 func probeBilling(ctx context.Context, cfg *config.Config) map[string]billingStatus {
 	if billingProbe == nil || cfg == nil {
 		return nil

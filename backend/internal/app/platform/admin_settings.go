@@ -165,6 +165,7 @@ func (s *Server) handleDeployPresenceSettings(w http.ResponseWriter, r *http.Req
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	s.audit(r.Context(), p.ID, operatorFrom(r).Email, "settings_deployed", map[string]string{"settings_id": settingsID})
 	writeJSON(w, http.StatusOK, row)
 }
 

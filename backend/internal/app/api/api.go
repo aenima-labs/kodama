@@ -10,10 +10,12 @@ import (
 	"time"
 
 	"github.com/aenimalabs/kodama/internal/app/settingsutil"
+	"github.com/aenimalabs/kodama/internal/buildinfo"
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/internal/model/provider"
 	"github.com/aenimalabs/kodama/internal/onboarding"
+	"github.com/aenimalabs/kodama/internal/telemetry"
 	"github.com/livekit/protocol/auth"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
@@ -106,6 +108,18 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 		w.Header().Set("Content-Type", "application/json")
 		w.Write([]byte(`{"status":"ok"}`))
 	}
+	mux.Handle("GET /metrics", telemetry.MetricsHandler())
+	mux.HandleFunc("GET /v1/version", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"version": buildinfo.Version,
+			"commit":  buildinfo.Commit,
+			"time":    buildinfo.Time,
+			"build":   buildinfo.String(),
+		})
+	})
+	registerAdminPresenceRoutes(mux, cfg, db, presenceRepo, onboardingEngine)
+
 	mux.HandleFunc("GET /health", healthHandler)
 	mux.HandleFunc("GET /healthz", healthHandler)
 	mux.HandleFunc("GET /ready", healthHandler)
@@ -121,7 +135,7 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 	addr := fmt.Sprintf(":%d", cfg.HTTP.Port)
 	srv := &http.Server{
 		Addr:         addr,
-		Handler:      withCORS(mux),
+		Handler:      withCORS(withClientHeader(mux)),
 		ReadTimeout:  cfg.HTTP.ReadTimeout(),
 		WriteTimeout: cfg.HTTP.WriteTimeout(),
 	}

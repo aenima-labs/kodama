@@ -1,17 +1,24 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import Link from "next/link";
 
-import { Badge } from "@/components/ui/badge";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import type { EvalCaseLink } from "@/lib/api";
 import { flattenTree } from "@/lib/trace/flatten-tree";
-import { sessionNodeId } from "@/lib/trace/to-observations";
 import type { Forest, SpanNode } from "@/lib/trace/types";
 
+import { EvalCaseRow } from "./eval-case-row";
 import { ObservationDetail } from "./observation-detail";
 import { TraceTree } from "./trace-tree";
+
+function sessionRootId(forest: Forest): string | null {
+  for (const root of forest.roots) {
+    if (root.name === "kodama.session") {
+      return root.id;
+    }
+  }
+  return forest.roots[0]?.id ?? null;
+}
 
 export function TraceView({
   sessionId,
@@ -25,15 +32,40 @@ export function TraceView({
   forest: Forest;
 }) {
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
-  const [selectedId, setSelectedId] = useState<string | null>(() =>
-    forest.roots.length > 0 ? sessionNodeId(sessionId) : null,
-  );
+  const [selectedId, setSelectedId] = useState<string | null>(() => sessionRootId(forest));
 
   const rows = useMemo(
     () => flattenTree(forest.roots, collapsed),
     [forest.roots, collapsed],
   );
   const selected: SpanNode | null = selectedId ? (forest.byId.get(selectedId) ?? null) : null;
+
+  function focusTurn(turnId: string) {
+    let target: SpanNode | undefined;
+    for (const node of forest.byId.values()) {
+      if (node.turn_id !== turnId) {
+        continue;
+      }
+      if (node.name === "kodama.turn" || node.attributes["kodama.operation"] === "turn") {
+        target = node;
+        break;
+      }
+    }
+    if (!target) {
+      return;
+    }
+    const selected = target;
+    setSelectedId(selected.id);
+    setCollapsed((current) => {
+      const next = new Set(current);
+      let parentId = selected.parent_observation_id;
+      while (parentId) {
+        next.delete(parentId);
+        parentId = forest.byId.get(parentId)?.parent_observation_id ?? null;
+      }
+      return next;
+    });
+  }
 
   function toggle(id: string) {
     setCollapsed((current) => {
@@ -60,17 +92,7 @@ export function TraceView({
         {evalCases.length > 0 ? (
           <ul className="mt-1 space-y-0.5">
             {evalCases.map((link) => (
-              <li
-                key={`${link.run_id}/${link.case_id}`}
-                className="flex items-center gap-2 font-mono text-xs"
-              >
-                <Badge variant={link.passed ? "secondary" : "destructive"}>
-                  {link.passed ? "pass" : "fail"}
-                </Badge>
-                <Link href={`/evaluations/${link.run_id}`} className="underline">
-                  {link.case_id}
-                </Link>
-              </li>
+              <EvalCaseRow key={`${link.run_id}/${link.case_id}`} link={link} onFocusTurn={focusTurn} />
             ))}
           </ul>
         ) : null}
@@ -96,7 +118,7 @@ export function TraceView({
         </ResizablePanel>
         <ResizableHandle withHandle />
         <ResizablePanel defaultSize="58" minSize="28" className="min-h-0">
-          <ObservationDetail observation={selected} sessionId={sessionId} evalCases={evalCases} />
+          <ObservationDetail observation={selected} />
         </ResizablePanel>
       </ResizablePanelGroup>
     </div>

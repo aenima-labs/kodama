@@ -1,5 +1,6 @@
 import 'dart:ui' as ui;
 
+import 'package:aenima_brand/aenima_brand.dart' show PaintMask;
 import 'package:flutter/material.dart';
 
 import 'paper_grain.dart';
@@ -51,7 +52,7 @@ class InkMark extends StatelessWidget {
           final v = (l * 255).round().clamp(0, 255);
           canvas.drawRect(
             Rect.fromLTWH(x.toDouble(), y.toDouble(), 1, 1),
-            Paint()..color = Color.fromARGB(255, v, v, v),
+            Paint()..color = PaintMask.greyByte(v),
           );
         }
       }

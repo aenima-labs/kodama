@@ -119,14 +119,8 @@ func registerMemoromeRoutes(mux *http.ServeMux, cfg *config.Config, presenceRepo
 			return
 		}
 
-		// Require donor bearer token for uploads.
-		auth := r.Header.Get("Authorization")
-		const prefix = "Bearer "
-		if len(auth) <= len(prefix) || auth[:len(prefix)] != prefix {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return
-		}
-		if auth[len(prefix):] != cfg.Auth.DonorToken {
+		// The static donor token or a device token a QR pairing minted.
+		if !hasValidDonorToken(r, cfg) {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}

@@ -15,7 +15,7 @@ import (
 )
 
 func TestInstrumentLLM_RequestPayloadHasNoPromptBodies(t *testing.T) {
-	version := PromptHash("friend-body")
+	version := "3"
 	rec := NewTurnRecorder(false, nil)
 	s := telemetry.NewSink()
 	tp := trace.NewTracerProvider(trace.WithSpanProcessor(s))
@@ -98,5 +98,27 @@ func TestInstrumentLLM_RequestPayloadHasNoPromptBodies(t *testing.T) {
 	}
 	if dumps[0].Attributes["kodama.prompt.version"] != version {
 		t.Fatalf("prompt version = %v", dumps[0].Attributes["kodama.prompt.version"])
+	}
+	if _, ok := dumps[0].Attributes["gen_ai.tool.definitions"]; ok {
+		t.Fatalf("tool definitions stored as attribute: %v", dumps[0].Attributes["gen_ai.tool.definitions"])
+	}
+	promptsIn, _ := dumps[0].Input["prompts"].([]any)
+	if len(promptsIn) != 1 {
+		t.Fatalf("span prompts = %#v", dumps[0].Input["prompts"])
+	}
+	toolsIn, _ := dumps[0].Input["tools"].([]any)
+	if len(toolsIn) != 2 || toolsIn[0] != "memorome_search" {
+		t.Fatalf("span tools = %#v", dumps[0].Input["tools"])
+	}
+	rawIn, err := json.Marshal(dumps[0].Input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(rawIn), "You are Kodama") || strings.Contains(string(rawIn), "SESSION BRIEFING") {
+		t.Fatalf("span input leaked prompt text: %s", rawIn)
+	}
+	spanOut, ok := dumps[0].Output.(map[string]any)
+	if !ok || spanOut["text"] != "ok" {
+		t.Fatalf("span output = %#v", dumps[0].Output)
 	}
 }

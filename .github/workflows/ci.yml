@@ -188,12 +188,25 @@ jobs:
         working-directory: apps/${{ matrix.app }}
         run: flutter test
 
-      # kodama_core is the shared client/UI package for the family apps;
-      # its own tests run once, alongside the donor matrix leg.
+      - name: Flutter web build
+        working-directory: apps/${{ matrix.app }}
+        run: flutter build web --release
+
+      # Shared packages and the brand-color copy check run once, on the
+      # donor matrix leg.
       - name: kodama_core tests
         if: matrix.app == 'donor'
         working-directory: packages/kodama_core
         run: flutter pub get && flutter analyze && flutter test
+
+      - name: aenima_brand tests
+        if: matrix.app == 'donor'
+        working-directory: packages/aenima_brand
+        run: flutter pub get && flutter analyze && flutter test
+
+      - name: Brand color copies
+        if: matrix.app == 'donor'
+        run: uv run inv brand.check
 
   # ---- Operator desk (Next) ------------------------------------------------
 

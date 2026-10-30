@@ -2,13 +2,14 @@
 
 > **Status:** Shipped
 > **Owner:** Anton Chernov
-> **Last updated:** 2026-09-22
-> **Version:** 0.7
+> **Last updated:** 2026-10-05
+> **Version:** 0.8
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 0.8     | 2026-10-05 | Anton  | Listener icon tree is gold leaf (`#C9A24E`, `KodamaColors.gold`), not ochre (`#8A6F3F`). Ochre read brown on forest-deep (3.3:1); gold is 6.6:1 and matches the in-app tree. |
 | 0.7     | 2026-09-22 | Anton  | Icon grounds are flat. `brand.marks` bumps both apps' build numbers so the installed icon refreshes. |
 | 0.6     | 2026-09-22 | Anton  | Donor icon drops the disc. Parchment tree on a full ochre-gold ground; listener stays gold on forest-deep. |
 | 0.5     | 2026-09-21 | Anton  | Donor disc is icon-only, stained into washi, fitted to the canopy. Lock/session are tree + stars. Rail Presence icon is the bonsai. |
@@ -24,7 +25,7 @@
 The mark is the traced bonsai. Cinzel K / Æ / D are gone from icons, favicons, and the lock screen.
 
 - **Donor icon** — parchment tree on a flat ochre-gold ground. No disc, no grain.
-- **Listener icon** — gold/ochre tree and pot on a flat forest-deep ground.
+- **Listener icon** — gold-leaf (`#C9A24E`) tree and pot on a flat forest-deep ground.
 - **Lock / session** — parchment tree, no disc (it swallowed the stars). Listener gold is a second raster (`tree_mark_gold.png`).
 - **Admin** — unchanged. The platform desk is not the Kodama companion mark.
 

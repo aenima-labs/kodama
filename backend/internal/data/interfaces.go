@@ -4,6 +4,7 @@ package data
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/aenimalabs/kodama/internal/data/catalog"
@@ -25,36 +26,45 @@ type Turn struct {
 	CreatedAt   time.Time
 }
 
+// ErrPageNotFound is returned by MemoromePageStore.Get when the path has no row.
+var ErrPageNotFound = errors.New("memorome page not found")
+
 // MemoromeHit is a ranked search result from the memorome_pages index.
 type MemoromeHit struct {
-	ID         string
-	PresenceID string
-	Path       string
-	Title      string
-	Excerpt    string // first 300 chars of content
-	RRFScore   float64
+	ID           string
+	PresenceID   string
+	Path         string
+	Title        string // projection of metadata title, for the FTS title column
+	Excerpt      string
+	ExcerptStart int    // byte offset of Excerpt in the page body
+	ExcerptEnd   int    // byte offset, exclusive
+	Metadata     string // JSON object; the page's only metadata record
+	RRFScore     float64
 }
 
-// MemoromePage is a full compiled memorome page with content.
+// MemoromePage is a compiled page row. Content is the body. Metadata is the
+// JSON object that owns the page fields. Title is the FTS projection of
+// metadata.title, written in the same update as Metadata.
 type MemoromePage struct {
 	ID         string
 	PresenceID string
 	Path       string
 	Title      string
 	Content    string
+	Metadata   string
 	FileMtime  time.Time
 	IndexedAt  time.Time
 }
 
 // MemoromeLogEntry is one row in the memorome changelog.
 type MemoromeLogEntry struct {
-	ID         int64
-	PresenceID string
-	SessionID  string
-	Op         string
-	Path       string
-	Summary    string
-	OccurredAt time.Time
+	ID         int64     `json:"id"`
+	PresenceID string    `json:"presence_id"`
+	SessionID  string    `json:"session_id"`
+	Op         string    `json:"op"`
+	Path       string    `json:"path"`
+	Summary    string    `json:"summary"`
+	OccurredAt time.Time `json:"occurred_at"`
 }
 
 // ConversationStore stores and queries session turns.
@@ -88,8 +98,11 @@ type ConversationStore interface {
 
 // MemoromePageStore stores and queries the compiled-memorome page index.
 type MemoromePageStore interface {
-	// Upsert inserts or updates a compiled page. vec may be nil (embedded asynchronously).
-	Upsert(ctx context.Context, presenceID, path, title, content string, mtime time.Time) (string, error)
+	// Upsert inserts or updates a compiled page. content is the body.
+	// metadata is a JSON object; the title column is set from metadata.title
+	// in the same write. An unchanged body and metadata is a no-op. A changed
+	// body clears the embedding.
+	Upsert(ctx context.Context, presenceID, path, content, metadata string, mtime time.Time) (string, error)
 	// UpdateEmbedding sets the embedding for a given page ID (idempotent).
 	UpdateEmbedding(ctx context.Context, id, model string, vec []float32) error
 	// DeleteByPath removes a page by path.
@@ -116,14 +129,16 @@ type MemoromeLogStore interface {
 
 // SessionCreate is the header written at POST /v1/sessions.
 type SessionCreate struct {
-	ID            string
-	PresenceID    string
-	LivekitRoom   string
-	ListenerID    string
-	Role          string
-	TextMode      bool
-	ModelSettings string // raw JSON snapshot of resolved provider.ProfileSettings
-	SettingsID    string
+	ID             string
+	PresenceID     string
+	LivekitRoom    string
+	ListenerID     string
+	Role           string
+	TextMode       bool
+	ModelSettings  string // raw JSON snapshot of resolved provider.ProfileSettings
+	SettingsID     string
+	BackendVersion string
+	ClientVersion  string
 }
 
 // SessionTurnRecord is one persisted turn outcome. Outcome is the JSON
@@ -207,16 +222,27 @@ type ListRecentFilter struct {
 
 // SessionSummary is a session header plus turn_count for the admin traces list.
 type SessionSummary struct {
-	ID           string
-	PresenceID   string
-	PresenceSlug string
-	Kind         string
-	Role         string
-	TextMode     bool
-	CreatedAt    time.Time
-	EndedAt      *time.Time
-	Status       string
-	TurnCount    int
+	ID             string
+	PresenceID     string
+	PresenceSlug   string
+	Kind           string
+	Role           string
+	TextMode       bool
+	CreatedAt      time.Time
+	EndedAt        *time.Time
+	Status         string
+	TurnCount      int
+	ReadyAt        *time.Time
+	HeartbeatAt    *time.Time
+	ActiveSeconds  int
+	SpeechSeconds  float64
+	UserTurns      int
+	InputTokens    int64
+	OutputTokens   int64
+	CachedTokens   int64
+	SettingsID     string
+	BackendVersion string
+	ClientVersion  string
 }
 
 // Presence kinds — product vs isolated eval trial clones.

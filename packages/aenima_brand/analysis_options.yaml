@@ -1,0 +1,11 @@
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  exclude:
+    - build/**
+
+linter:
+  rules:
+    # The barrel file is the public library name. flutter_lints flags it as
+    # unnecessary, and CI treats that info as a failed analyze.
+    unnecessary_library_name: false

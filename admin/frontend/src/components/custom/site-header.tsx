@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { Fragment } from "react";
+import { Fragment, useEffect, useState } from "react";
 
 import {
   Breadcrumb,
@@ -14,10 +14,22 @@ import {
 } from "@/components/ui/breadcrumb";
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
+import { api } from "@/lib/api";
 
 type Crumb = { label: string; href?: string };
 
-function crumbs(pathname: string, presence: string | null): Crumb[] {
+const SECTION: Record<string, string> = {
+  usage: "Usage",
+  sessions: "Sessions",
+  data: "Data",
+  onboarding: "Onboarding",
+  evals: "Evals",
+  settings: "Settings",
+  access: "Access",
+  activity: "Activity",
+};
+
+function crumbs(pathname: string, presence: string | null, presenceName: string | null): Crumb[] {
   if (pathname === "/") {
     return [{ label: "Presences" }];
   }
@@ -49,7 +61,33 @@ function crumbs(pathname: string, presence: string | null): Crumb[] {
   }
   const parts = pathname.split("/").filter((p) => p !== "");
   if (parts[0] === "presences" && parts.length >= 2) {
-    return [{ label: "Presences", href: "/" }, { label: "Presence" }];
+    const name = presenceName || "Presence";
+    const base = `/presences/${parts[1]}`;
+    if (parts.length === 2) {
+      return [{ label: "Presences", href: "/" }, { label: name }];
+    }
+    const section = SECTION[parts[2] ?? ""] ?? parts[2] ?? "Presence";
+    if (parts[2] === "evals" && parts[3] === "runs") {
+      return [
+        { label: "Presences", href: "/" },
+        { label: name, href: base },
+        { label: "Evals", href: `${base}/evals` },
+        { label: "Run" },
+      ];
+    }
+    if (parts[2] === "evals" && parts[3] === "compare") {
+      return [
+        { label: "Presences", href: "/" },
+        { label: name, href: base },
+        { label: "Evals", href: `${base}/evals` },
+        { label: "Compare" },
+      ];
+    }
+    return [
+      { label: "Presences", href: "/" },
+      { label: name, href: base },
+      { label: section },
+    ];
   }
   return [{ label: "Kodama" }];
 }
@@ -57,7 +95,38 @@ function crumbs(pathname: string, presence: string | null): Crumb[] {
 export function SiteHeader() {
   const pathname = usePathname();
   const presence = useSearchParams().get("presence");
-  const items = crumbs(pathname, presence);
+  const [loadedPresence, setLoadedPresence] = useState<{
+    id: string;
+    name: string | null;
+  } | null>(null);
+  const presenceId = pathname.startsWith("/presences/") ? pathname.split("/")[2] : "";
+
+  useEffect(() => {
+    if (!presenceId || presenceId === "new") {
+      return;
+    }
+    let cancelled = false;
+    api
+      .presence(presenceId)
+      .then((detail) => {
+        if (!cancelled) {
+          setLoadedPresence({ id: presenceId, name: detail.presence.display_name });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setLoadedPresence({ id: presenceId, name: null });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [presenceId]);
+
+  const presenceName =
+    loadedPresence?.id === presenceId && presenceId !== "new" ? loadedPresence.name : null;
+
+  const items = crumbs(pathname, presence, presenceName);
 
   return (
     <header className="flex h-(--header-height) shrink-0 items-center gap-2 border-b transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-(--header-height)">
