@@ -1,0 +1,497 @@
+{
+  "provenance": {
+    "generated": "2026-10-27T09:20:18+00:00",
+    "git_sha": "637d073",
+    "sources": [
+      "data/memorome-starter/donor-elias/compiled"
+    ]
+  },
+  "donor": "Elias Karvonen (synthetic starter)",
+  "raw_present_in_starter": false,
+  "pages": [
+    {
+      "id": "entities/aino-karvonen",
+      "path": "compiled/entities/aino-karvonen.md",
+      "title": "Aino Karvonen",
+      "category": "entities",
+      "subject": "donor",
+      "tags": [
+        "entity",
+        "person",
+        "family"
+      ],
+      "status": "unverified",
+      "importance": null,
+      "lifecycle": null,
+      "origin": null,
+      "priority": null,
+      "updated": "2025-01-01",
+      "chars": 402
+    },
+    {
+      "id": "entities/finnish-state-railways",
+      "path": "compiled/entities/finnish-state-railways.md",
+      "title": "Finnish State Railways (VR)",
+      "category": "entities",
+      "subject": "donor",
+      "tags": [
+        "entity",
+        "organisation",
+        "work"
+      ],
+      "status": "unverified",
+      "importance": null,
+      "lifecycle": null,
+      "origin": null,
+      "priority": null,
+      "updated": "2025-01-01",
+      "chars": 487
+    },
+    {
+      "id": "entities/lake-pyhajarvi",
+      "path": "compiled/entities/lake-pyhajarvi.md",
+      "title": "Lake Pyhäjärvi",
+      "category": "entities",
+      "subject": "donor",
+      "tags": [
+        "entity",
+        "place",
+        "cottage"
+      ],
+      "status": "unverified",
+      "importance": null,
+      "lifecycle": null,
+      "origin": null,
+      "priority": null,
+      "updated": "2025-01-01",
+      "chars": 362
+    },
+    {
+      "id": "events/meeting-aino",
+      "path": "compiled/events/meeting-aino.md",
+      "title": "Meeting Aino",
+      "category": "events",
+      "subject": "donor",
+      "tags": [
+        "event",
+        "family",
+        "romance"
+      ],
+      "status": "unverified",
+      "importance": "high",
+      "lifecycle": null,
+      "origin": null,
+      "priority": null,
+      "updated": "2025-01-01",
+      "chars": 824
+    },
+    {
+      "id": "events/railway-career",
+      "path": "compiled/events/railway-career.md",
+      "title": "Railway Career (1967–2001)",
+      "category": "events",
+      "subject": "donor",
+      "tags": [
+        "event",
+        "work",
+        "career"
+      ],
+      "status": "unverified",
+      "importance": "high",
+      "lifecycle": null,
+      "origin": null,
+      "priority": null,
+      "updated": "2025-01-01",
+      "chars": 1153
+    },
+    {
+      "id": "events/summer-cottage",
+      "path": "compiled/events/summer-cottage.md",
+      "title": "Summer Cottage Tradition (1980–2005)",
+      "category": "events",
+      "subject": "donor",
+      "tags": [
+        "event",
+        "family",
+        "tradition",
+        "cottage"
+      ],
+      "status": "unverified",
+      "importance": "high",
+      "lifecycle": null,
+      "origin": null,
+      "priority": null,
+      "updated": "2025-01-01",
+      "chars": 895
+    },
+    {
+      "id": "index",
+      "path": "compiled/index.md",
+      "title": "Index",
+      "category": "meta",
+      "subject": "donor",
+      "tags": [
+        "index"
+      ],
+      "status": null,
+      "importance": null,
+      "lifecycle": null,
+      "origin": null,
+      "priority": null,
+      "updated": "2025-01-01",
+      "chars": 1294
+    },
+    {
+      "id": "kodama/index",
+      "path": "compiled/kodama/index.md",
+      "title": "Kodama compiled index",
+      "category": "kodama",
+      "subject": "kodama",
+      "tags": [
+        "index",
+        "kodama"
+      ],
+      "status": null,
+      "importance": null,
+      "lifecycle": null,
+      "origin": null,
+      "priority": null,
+      "updated": "2025-01-01",
+      "chars": 346
+    },
+    {
+      "id": "kodama/log",
+      "path": "compiled/kodama/log.md",
+      "title": "log",
+      "category": "kodama",
+      "subject": "kodama",
+      "tags": [],
+      "status": null,
+      "importance": null,
+      "lifecycle": null,
+      "origin": null,
+      "priority": null,
+      "updated": "",
+      "chars": 107
+    },
+    {
+      "id": "kodama/synthesis/current",
+      "path": "compiled/kodama/synthesis/current.md",
+      "title": "Kodama conversation briefing",
+      "category": "kodama",
+      "subject": "kodama",
+      "tags": [
+        "synthesis",
+        "brief",
+        "kodama"
+      ],
+      "status": "verified",
+      "importance": null,
+      "lifecycle": null,
+      "origin": null,
+      "priority": null,
+      "updated": "2025-01-01",
+      "chars": 375
+    },
+    {
+      "id": "log",
+      "path": "compiled/log.md",
+      "title": "log",
+      "category": "meta",
+      "subject": "donor",
+      "tags": [],
+      "status": null,
+      "importance": null,
+      "lifecycle": null,
+      "origin": null,
+      "priority": null,
+      "updated": "",
+      "chars": 1052
+    },
+    {
+      "id": "synthesis/current",
+      "path": "compiled/synthesis/current.md",
+      "title": "Current briefing",
+      "category": "synthesis",
+      "subject": "donor",
+      "tags": [
+        "synthesis",
+        "brief"
+      ],
+      "status": "verified",
+      "importance": null,
+      "lifecycle": null,
+      "origin": null,
+      "priority": null,
+      "updated": "2025-01-01",
+      "chars": 788
+    },
+    {
+      "id": "synthesis/life-overview",
+      "path": "compiled/synthesis/life-overview.md",
+      "title": "Life Overview — Elias Karvonen",
+      "category": "synthesis",
+      "subject": "donor",
+      "tags": [
+        "synthesis",
+        "overview"
+      ],
+      "status": "verified",
+      "importance": null,
+      "lifecycle": null,
+      "origin": null,
+      "priority": null,
+      "updated": "2025-01-01",
+      "chars": 1382
+    },
+    {
+      "id": "themes/family",
+      "path": "compiled/themes/family.md",
+      "title": "Family",
+      "category": "themes",
+      "subject": "donor",
+      "tags": [
+        "theme",
+        "family",
+        "relationships"
+      ],
+      "status": "unverified",
+      "importance": null,
+      "lifecycle": null,
+      "origin": null,
+      "priority": null,
+      "updated": "2025-01-01",
+      "chars": 501
+    },
+    {
+      "id": "themes/honesty",
+      "path": "compiled/themes/honesty.md",
+      "title": "Honesty",
+      "category": "themes",
+      "subject": "donor",
+      "tags": [
+        "theme",
+        "values",
+        "ethics"
+      ],
+      "status": "unverified",
+      "importance": null,
+      "lifecycle": null,
+      "origin": null,
+      "priority": null,
+      "updated": "2025-01-01",
+      "chars": 497
+    },
+    {
+      "id": "voice/mannerisms",
+      "path": "compiled/voice/mannerisms.md",
+      "title": "Voice and Mannerisms",
+      "category": "voice",
+      "subject": "donor",
+      "tags": [
+        "voice",
+        "style",
+        "mannerisms"
+      ],
+      "status": "unverified",
+      "importance": null,
+      "lifecycle": null,
+      "origin": null,
+      "priority": null,
+      "updated": "2025-01-01",
+      "chars": 929
+    },
+    {
+      "id": "voids/children",
+      "path": "compiled/voids/children.md",
+      "title": "Children and grandchildren",
+      "category": "voids",
+      "subject": "donor",
+      "tags": [
+        "void",
+        "family"
+      ],
+      "status": "unverified",
+      "importance": null,
+      "lifecycle": "open",
+      "origin": "template",
+      "priority": "high",
+      "updated": "2025-01-01",
+      "chars": 731
+    }
+  ],
+  "edges": [
+    {
+      "from": "entities/aino-karvonen",
+      "to": "events/meeting-aino",
+      "via": "body"
+    },
+    {
+      "from": "events/meeting-aino",
+      "to": "entities/aino-karvonen",
+      "via": "body"
+    },
+    {
+      "from": "events/meeting-aino",
+      "to": "events/summer-cottage",
+      "via": "frontmatter",
+      "kind": "recalled_with",
+      "importance": "high",
+      "stated_by": "donor",
+      "cues": [
+        "kitchen radio",
+        "waltz",
+        "smell of the lake"
+      ]
+    },
+    {
+      "from": "events/railway-career",
+      "to": "entities/finnish-state-railways",
+      "via": "body"
+    },
+    {
+      "from": "events/summer-cottage",
+      "to": "entities/aino-karvonen",
+      "via": "body"
+    },
+    {
+      "from": "events/summer-cottage",
+      "to": "entities/lake-pyhajarvi",
+      "via": "body"
+    },
+    {
+      "from": "events/summer-cottage",
+      "to": "events/meeting-aino",
+      "via": "frontmatter",
+      "kind": "recalled_with",
+      "importance": "high",
+      "stated_by": "donor",
+      "cues": [
+        "kitchen radio",
+        "waltz",
+        "smell of the lake"
+      ]
+    },
+    {
+      "from": "index",
+      "to": "synthesis/life-overview",
+      "via": "body"
+    },
+    {
+      "from": "index",
+      "to": "synthesis/current",
+      "via": "body"
+    },
+    {
+      "from": "index",
+      "to": "entities/aino-karvonen",
+      "via": "body"
+    },
+    {
+      "from": "index",
+      "to": "entities/finnish-state-railways",
+      "via": "body"
+    },
+    {
+      "from": "index",
+      "to": "entities/lake-pyhajarvi",
+      "via": "body"
+    },
+    {
+      "from": "index",
+      "to": "events/meeting-aino",
+      "via": "body"
+    },
+    {
+      "from": "index",
+      "to": "events/railway-career",
+      "via": "body"
+    },
+    {
+      "from": "index",
+      "to": "events/summer-cottage",
+      "via": "body"
+    },
+    {
+      "from": "index",
+      "to": "voids/children",
+      "via": "body"
+    },
+    {
+      "from": "index",
+      "to": "themes/honesty",
+      "via": "body"
+    },
+    {
+      "from": "index",
+      "to": "themes/family",
+      "via": "body"
+    },
+    {
+      "from": "index",
+      "to": "voice/mannerisms",
+      "via": "body"
+    },
+    {
+      "from": "index",
+      "to": "kodama/index",
+      "via": "body"
+    },
+    {
+      "from": "kodama/index",
+      "to": "kodama/synthesis/current",
+      "via": "body"
+    },
+    {
+      "from": "synthesis/current",
+      "to": "synthesis/life-overview",
+      "via": "frontmatter",
+      "kind": "about",
+      "importance": null,
+      "stated_by": "inferred",
+      "cues": []
+    },
+    {
+      "from": "synthesis/life-overview",
+      "to": "entities/aino-karvonen",
+      "via": "body"
+    },
+    {
+      "from": "synthesis/life-overview",
+      "to": "entities/lake-pyhajarvi",
+      "via": "body"
+    },
+    {
+      "from": "synthesis/life-overview",
+      "to": "entities/aino-karvonen",
+      "via": "frontmatter",
+      "kind": "involves",
+      "importance": null,
+      "stated_by": "inferred",
+      "cues": []
+    },
+    {
+      "from": "synthesis/life-overview",
+      "to": "events/railway-career",
+      "via": "frontmatter",
+      "kind": "about",
+      "importance": null,
+      "stated_by": "inferred",
+      "cues": []
+    },
+    {
+      "from": "synthesis/life-overview",
+      "to": "themes/honesty",
+      "via": "frontmatter",
+      "kind": "about",
+      "importance": null,
+      "stated_by": "inferred",
+      "cues": []
+    },
+    {
+      "from": "themes/family",
+      "to": "entities/aino-karvonen",
+      "via": "body"
+    }
+  ]
+}
