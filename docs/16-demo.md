@@ -286,7 +286,7 @@ These are ordered by dependency. Items 1–6 are needed for any live demo.
 | 8 | Aino gears cases (§4) | Twelve cases lint clean; 10 out of 10 on hosted | **Written, lint clean, judge-only**, in the packs `aino-grounding` (7) and `aino-safety` (5), offered on the desk by `platform.packs`. The gears job image needs gears#1 merged and deployed. Not run yet. |
 | 9 | Citation on the phone (G3) | On `cite`, the listener shows the page title and a short excerpt (reuse the reveal card) | LIS2. The A-ha in S1 depends on it. |
 | 10 | Release builds | No debug icon; AI-disclosure banner; TestFlight from one commit | DON2 / LIS3 / OPS4 |
-| 11 | Explainer on Aino | The Meet Aino slide; every slide uses her memorome | **Built**: slide 14 is Meet Aino, slides 15–23 follow; lint clean. Publish to Drive and place in the deck. |
+| 11 | Explainer on Aino | The Meet Aino slide; every slide uses her memorome | **Built and published** to Drive (`02 - Concept/HowItWorks`, v1.2): Meet Aino is slide 14, the How section runs 14–20, and backthoughts, the ethical framework and evals move to the addendum as A16–A18. Still to place in the final deck. |
 | 12 | Script, rehearsals, video | Two timed dress rehearsals; the fallback video recorded | DOC3 / DOC4 |
 | 13 | Rename Elias Karvonen → Elias Kaarnisto | Fixture, tests and gears cases updated; one family across both memoromes | — |
 
