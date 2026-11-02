@@ -1,10 +1,10 @@
 # Technology and the product: presenter script
 
-Anton's part of the final presentation, slides 14 to 22, live demo included. **15 minutes.** Start a stopwatch when slide 14 comes up; every time below counts from there.
+Anton's part of the final presentation, slides 14 to 22, live demo included. **15 minutes.** Start the timer on your laptop when slide 14 comes up; every time below counts from there.
 
 Read the bold lines when you are lost. Everything else is optional colour.
 
-## Run sheet
+## Timing
 
 | Slide | What | Budget | From | To |
 |---|---|---|---|---|
