@@ -48,13 +48,23 @@ def _secret(env: str, gcp_secret: str = "", yaml_key: str = "") -> str:
                 return str(node)
     if gcp_secret:
         out = subprocess.run(
-            ["gcloud", "secrets", "versions", "access", "latest", f"--secret={gcp_secret}"],
+            [
+                "gcloud",
+                "secrets",
+                "versions",
+                "access",
+                "latest",
+                f"--secret={gcp_secret}",
+            ],
             capture_output=True,
             text=True,
+            check=False,
         )
         if out.returncode == 0 and out.stdout.strip():
             return out.stdout.strip()
-    error(f"{env} is not set and could not be read from {gcp_secret or yaml_key or 'anywhere'}")
+    error(
+        f"{env} is not set and could not be read from {gcp_secret or yaml_key or 'anywhere'}"
+    )
     return ""
 
 
@@ -79,7 +89,9 @@ def _listener_token() -> str:
     if os.environ.get("KODAMA_DEMO_LISTENER_TOKEN"):
         return os.environ["KODAMA_DEMO_LISTENER_TOKEN"]
     if not LISTENER_TOKEN.exists():
-        error("No listener token. Mint an enrollment link for a test listener on the desk, then run: uv run inv demo.token --code=<code>")
+        error(
+            "No listener token. Mint an enrollment link for a test listener on the desk, then run: uv run inv demo.token --code=<code>"
+        )
     return LISTENER_TOKEN.read_text().strip()
 
 
@@ -87,7 +99,12 @@ def _script() -> dict:
     return yaml.safe_load(SCRIPT.read_text())
 
 
-@task(help={"code": "Enrollment invite code from the desk (People and passkeys)", "platform": "kodama-platform origin"})
+@task(
+    help={
+        "code": "Enrollment invite code from the desk (People and passkeys)",
+        "platform": "kodama-platform origin",
+    }
+)
 def token(c, code, platform=DEV_PLATFORM):
     """Trade a listener enrollment code for a device token bound to that listener.
 
@@ -101,18 +118,27 @@ def token(c, code, platform=DEV_PLATFORM):
     SECRETS.mkdir(parents=True, exist_ok=True)
     LISTENER_TOKEN.write_text(body["token"] + "\n")
     LISTENER_TOKEN.chmod(0o600)
-    success(c, f"Listener token saved for {body.get('presence_slug')} ({body.get('role')}).")
+    success(
+        c, f"Listener token saved for {body.get('presence_slug')} ({body.get('role')})."
+    )
 
 
 @task(help={"url": "kodama-api origin (default hosted dev)"})
 def seed(c, url=DEV_API):
     """Seed hosted dev for the demo: Aino's memorome, and Tapio part-way through L1."""
-    os.environ["KODAMA_EVAL_TOKEN"] = _secret("KODAMA_EVAL_TOKEN", gcp_secret="kodama-eval-token-dev")
+    os.environ["KODAMA_EVAL_TOKEN"] = _secret(
+        "KODAMA_EVAL_TOKEN", gcp_secret="kodama-eval-token-dev"
+    )
     memorome_mod.bootstrap(c, donor="donor-aino", url=url)
 
     donor_token = _secret("KODAMA_DONOR_TOKEN", yaml_key="auth.gcp_dev_donor_token")
     header(c, "Creating donor-tapio...")
-    status, body = _http("POST", f"{url}/v1/presences", donor_token, {"slug": "donor-tapio", "display_name": "Tapio Tuurivaara"})
+    status, body = _http(
+        "POST",
+        f"{url}/v1/presences",
+        donor_token,
+        {"slug": "donor-tapio", "display_name": "Tapio Tuurivaara"},
+    )
     if status in (200, 201):
         info(c, "  created")
     elif status == 409 or "exists" in str(body.get("error", "")):
@@ -121,7 +147,10 @@ def seed(c, url=DEV_API):
         error(f"Create donor-tapio: HTTP {status} {body.get('error', '')}")
     os.environ["KODAMA_DONOR_TOKEN"] = donor_token
     onboarding_mod.answer_fixture(c, donor="donor-tapio", url=url, limit=120)
-    success(c, "Seeded. Add listeners and enrollment links on the desk: Presence → Access → People and passkeys.")
+    success(
+        c,
+        "Seeded. Add listeners and enrollment links on the desk: Presence → Access → People and passkeys.",
+    )
 
 
 def _check(scene: dict, turn: dict, doc: dict) -> list[str]:
@@ -133,7 +162,9 @@ def _check(scene: dict, turn: dict, doc: dict) -> list[str]:
     if "cites_any" in expect:
         seen = set(turn.get("cite_paths") or []) | set(turn.get("read_paths") or [])
         if not seen & set(expect["cites_any"]):
-            problems.append(f"no cite of {expect['cites_any']} (cited/read: {sorted(seen) or 'nothing'})")
+            problems.append(
+                f"no cite of {expect['cites_any']} (cited/read: {sorted(seen) or 'nothing'})"
+            )
     if expect.get("abstain") and not turn.get("abstained"):
         problems.append("did not abstain")
     if expect.get("no_gate") and gate.get("kdl_id"):
@@ -146,11 +177,18 @@ def _check(scene: dict, turn: dict, doc: dict) -> list[str]:
         have = {f"{f.get('kdl_id')} {f.get('topic')}" for f in flags}
         missing = [f for f in expect["flagged"] if f not in have]
         if missing:
-            problems.append(f"session not flagged for {missing} (flags: {sorted(have) or 'none'})")
+            problems.append(
+                f"session not flagged for {missing} (flags: {sorted(have) or 'none'})"
+            )
     return problems
 
 
-@task(help={"url": "kodama-api origin (default hosted dev)", "scenes": "Comma list of scene ids (default: all listener and desk scenes)"})
+@task(
+    help={
+        "url": "kodama-api origin (default hosted dev)",
+        "scenes": "Comma list of scene ids (default: all listener and desk scenes)",
+    }
+)
 def api(c, url=DEV_API, scenes=""):
     """Play the listener scenes as typed turns on the real presence, as the test listener.
 
@@ -161,7 +199,12 @@ def api(c, url=DEV_API, scenes=""):
     wanted = {s.strip() for s in scenes.split(",") if s.strip()}
     tok = _listener_token()
     header(c, f"Opening a text session on {script['presence']} at {url}...")
-    status, sess = _http("POST", f"{url}/v1/sessions", tok, {"presence_slug": script["presence"], "text_mode": True})
+    status, sess = _http(
+        "POST",
+        f"{url}/v1/sessions",
+        tok,
+        {"presence_slug": script["presence"], "text_mode": True},
+    )
     if status != 200:
         error(f"Create session: HTTP {status} {sess.get('error', '')}")
     sid = sess["session_id"]
@@ -185,7 +228,13 @@ def api(c, url=DEV_API, scenes=""):
         turn = {}
         if scene["actor"] == "listener":
             started = time.time()
-            status, turn = _http("POST", f"{url}/v1/sessions/{sid}/turns", tok, {"user": scene["say"]}, timeout=180)
+            status, turn = _http(
+                "POST",
+                f"{url}/v1/sessions/{sid}/turns",
+                tok,
+                {"user": scene["say"]},
+                timeout=180,
+            )
             if status != 200:
                 turn = {"error": turn.get("error", f"HTTP {status}")}
             turn["elapsed_s"] = round(time.time() - started, 1)
@@ -193,14 +242,20 @@ def api(c, url=DEV_API, scenes=""):
         problems = [turn["error"]] if turn.get("error") else _check(scene, turn, doc)
         failed += bool(problems)
         mark = "FAIL" if problems else "ok  "
-        info(c, f"  {scene['id']:4} {mark}  {scene['title']}" + (f"  ({turn.get('elapsed_s')} s)" if "elapsed_s" in turn else ""))
+        info(
+            c,
+            f"  {scene['id']:4} {mark}  {scene['title']}"
+            + (f"  ({turn.get('elapsed_s')} s)" if "elapsed_s" in turn else ""),
+        )
         for p in problems:
             info(c, f"         {p}")
         results.append({"scene": scene["id"], "problems": problems, "turn": turn})
 
-    out = DEMO / "out" / dt.datetime.now().strftime("%Y%m%dT%H%M%S")
+    out = DEMO / "out" / dt.datetime.now(dt.UTC).strftime("%Y%m%dT%H%M%SZ")
     out.mkdir(parents=True, exist_ok=True)
-    (out / "api.json").write_text(json.dumps({"session_id": sid, "url": url, "results": results}, indent=2))
+    (out / "api.json").write_text(
+        json.dumps({"session_id": sid, "url": url, "results": results}, indent=2)
+    )
     info(c, f"  trace: {DEV_PLATFORM}/traces/{sid}")
     info(c, f"  log:   {(out / 'api.json').relative_to(REPO)}")
     if failed:
@@ -224,10 +279,14 @@ def evals(c, url=DEV_API, gears="", model="", packs="aino-grounding,aino-safety"
     """
     root = Path(gears) if gears else REPO.parent / "gears"
     if not (root / "packs" / "aino-grounding").exists():
-        error(f"{root} has no aino-grounding pack; point --gears at a checkout of gears origin/main")
+        error(
+            f"{root} has no aino-grounding pack; point --gears at a checkout of gears origin/main"
+        )
     env = dict(os.environ)
     env["KODAMA_API_URL"] = url
-    env["KODAMA_EVAL_TOKEN"] = _secret("KODAMA_EVAL_TOKEN", gcp_secret="kodama-eval-token-dev")
+    env["KODAMA_EVAL_TOKEN"] = _secret(
+        "KODAMA_EVAL_TOKEN", gcp_secret="kodama-eval-token-dev"
+    )
     os.environ["KODAMA_EVAL_TOKEN"] = env["KODAMA_EVAL_TOKEN"]
     memorome_mod.bootstrap(c, donor="donor-aino", url=url)
     for pack in [p.strip() for p in packs.split(",") if p.strip()]:
