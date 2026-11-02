@@ -19,7 +19,7 @@ export default function Page() {
   return (
     <div className="space-y-4">
       <h2 className="text-base font-medium">Usage</h2>
-      {summaryError ? <p className="text-sm text-amber-700">{summaryError}</p> : null}
+      {summaryError ? <p className="text-sm text-warning">{summaryError}</p> : null}
       <p className="text-sm">
         {runtime?.session_count ?? 0} real sessions · {formatDuration(runtime?.conversation_seconds ?? 0)} connected
       </p>

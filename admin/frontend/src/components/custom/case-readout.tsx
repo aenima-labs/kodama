@@ -126,7 +126,7 @@ function JudgeBlock({ judge }: { judge: PlacedJudge }) {
           {judge.description !== "" ? <p>{judge.description}</p> : null}
           {judge.prompt.trim() !== "" ? <p className="whitespace-pre-wrap">{judge.prompt}</p> : null}
           <p className="flex items-center gap-2">
-            <Badge variant={judge.passed ? "secondary" : "destructive"}>{judge.passed ? "pass" : "fail"}</Badge>
+            <Badge variant={judge.passed ? "success" : "destructive"}>{judge.passed ? "pass" : "fail"}</Badge>
             {score ? (
               <span className="font-mono text-xs">
                 {String(judge.value)} {judge.scale}
