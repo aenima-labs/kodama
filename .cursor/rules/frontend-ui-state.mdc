@@ -1,6 +1,6 @@
 ---
 description: Single owner for domain UI state — no duplicate sources of truth
-globs: "admin/frontend/**/*.{ts,tsx}"
+globs: "platform/frontend/**/*.{ts,tsx}"
 alwaysApply: false
 ---
 

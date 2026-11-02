@@ -68,25 +68,17 @@ KODAMA = Diagram(
             label="Operator",
             fill=MIST,
             nodes=(
-                Node("desk", "platform desk", "admin/frontend\nNext.js"),
-            ),
-        ),
-        Cluster(
-            id="admin_run",
-            label="kodama-admin  ·  Cloud Run",
-            fill=PARCHMENT,
-            note="platform.kodama.house",
-            nodes=(
-                Node("admin_web", "Next desk", "rewrites /v1 · /auth"),
+                Node("desk", "platform desk", "platform/frontend\nNext.js"),
             ),
         ),
         Cluster(
             id="platform",
             label="kodama-platform  ·  Cloud Run",
             fill=PARCHMENT,
-            note="run.app URI",
+            note="platform.kodama.house · one image",
             nodes=(
-                Node("platform_api", "platform API", "cmd/platform\n/v1/admin · /v1/eval-runs"),
+                Node("desk_web", "Next desk", "public port :3000\nproxies /v1 · /auth · /health"),
+                Node("platform_api", "platform API", "cmd/platform on :8090\n/v1/admin · /v1/eval-runs"),
                 Node("oauth", "Google OAuth", "@kodama.house\n@aenimalabs.com"),
                 Node("orchestrator", "eval orchestrator", "starts gears-run"),
             ),
@@ -140,8 +132,8 @@ KODAMA = Diagram(
         Edge("listener_app", "livekit", "WebRTC", both=True),
         Edge("livekit", "agent", "WebRTC", both=True),
         # Operator
-        Edge("desk", "admin_web", "HTTPS"),
-        Edge("admin_web", "platform_api", "rewrite"),
+        Edge("desk", "desk_web", "HTTPS"),
+        Edge("desk_web", "platform_api", "in-container proxy"),
         Edge("platform_api", "oauth", "session cookie"),
         Edge("oauth", "google", "OIDC", style="dashed"),
         Edge("platform_api", "postgres", "SQL"),

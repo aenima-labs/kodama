@@ -1,7 +1,7 @@
 {
   "provenance": {
-    "generated": "2026-10-30T16:53:50+00:00",
-    "git_sha": "2050113",
+    "generated": "2026-11-02T16:24:26+00:00",
+    "git_sha": "05f0ff0",
     "sources": [
       "tasks/_architecture.py",
       "explainer/data/overrides/maturity.yaml"
@@ -40,7 +40,7 @@
         {
           "id": "desk",
           "label": "platform desk",
-          "note": "admin/frontend\nNext.js",
+          "note": "platform/frontend\nNext.js",
           "maturity": "running",
           "glyph": "laptop",
           "why": "Presence catalog, invites, eval runs, traces, prompt registry."
@@ -48,32 +48,25 @@
       ]
     },
     {
-      "id": "admin_run",
-      "label": "kodama-admin  ·  Cloud Run",
-      "note": "platform.kodama.house",
-      "nodes": [
-        {
-          "id": "admin_web",
-          "label": "Next desk",
-          "note": "rewrites /v1 · /auth",
-          "maturity": "running",
-          "glyph": "browser",
-          "why": "Next.js on Cloud Run."
-        }
-      ]
-    },
-    {
       "id": "platform",
       "label": "kodama-platform  ·  Cloud Run",
-      "note": "run.app URI",
+      "note": "platform.kodama.house · one image",
       "nodes": [
+        {
+          "id": "desk_web",
+          "label": "Next desk",
+          "note": "public port :3000\nproxies /v1 · /auth · /health",
+          "maturity": "running",
+          "glyph": "browser",
+          "why": "Next.js on Cloud Run, in the kodama-platform container."
+        },
         {
           "id": "platform_api",
           "label": "platform API",
-          "note": "cmd/platform\n/v1/admin · /v1/eval-runs",
+          "note": "cmd/platform on :8090\n/v1/admin · /v1/eval-runs",
           "maturity": "running",
           "glyph": "server",
-          "why": "cmd/platform on Cloud Run."
+          "why": "cmd/platform on Cloud Run, in the same container as the Next desk."
         },
         {
           "id": "oauth",
@@ -248,15 +241,15 @@
     },
     {
       "src": "desk",
-      "dst": "admin_web",
+      "dst": "desk_web",
       "label": "HTTPS",
       "style": "solid",
       "both": false
     },
     {
-      "src": "admin_web",
+      "src": "desk_web",
       "dst": "platform_api",
-      "label": "rewrite",
+      "label": "in-container proxy",
       "style": "solid",
       "both": false
     },

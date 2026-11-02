@@ -1,6 +1,6 @@
 ---
 description: One styling system — theme via tokens, not one-off palettes
-globs: "admin/frontend/**/*.{tsx,css}"
+globs: "platform/frontend/**/*.{tsx,css}"
 alwaysApply: false
 ---
 

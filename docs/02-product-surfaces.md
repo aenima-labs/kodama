@@ -1,6 +1,6 @@
 # Kodama — Product Surfaces (current)
 
-> **Last updated:** 2026-09-29
+> **Last updated:** 2026-11-02
 
 Two family surfaces are active, plus the operator platform (Surface 3). Donation is no longer "seed-file only": the donor app creates presences and runs the onboarding graph over voice. The listener app talks to a presence's memorome. See [`docs/06-mvp-scope.md`](06-mvp-scope.md) for the honest working/not-working split.
 
@@ -79,7 +79,7 @@ The longer donation-surface design remains in [`docs/archive/v1-product-surfaces
 
 ## Surface 3 — Kodama platform (operator desk)
 
-Operator-only. Not a family product; donors and listeners never see it. Hosted as Next.js (`admin/frontend`) by Cloud Run `kodama-admin` at `platform.kodama.house`, which rewrites `/v1` `/auth` `/health` `/ready` to `kodama-platform`. Google sign-in (`@kodama.house` / `@aenimalabs.com` operators auto-register). Vocabulary: [`13-glossary.md`](13-glossary.md) "Apps and services".
+Operator-only. Not a family product; donors and listeners never see it. Hosted as Next.js (`platform/frontend`) by the one Cloud Run service `kodama-platform` at `platform.kodama.house`. The same container runs the catalog API (`cmd/platform`), and Next proxies `/v1` `/auth` `/health` `/ready` to it. Google sign-in (`@kodama.house` / `@aenimalabs.com` operators auto-register). Vocabulary: [`13-glossary.md`](13-glossary.md) "Apps and services".
 
 ### In
 

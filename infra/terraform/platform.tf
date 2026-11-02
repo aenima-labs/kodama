@@ -1,7 +1,9 @@
-# kodama-platform: Postgres catalog (Cloud SQL), operator API Cloud Run,
-# and the gears-run Cloud Run Job. The public desk origin
-# (platform.kodama.house) maps to kodama-admin (admin.tf), which rewrites
-# /v1 /auth /health /ready here.
+# kodama-platform: Postgres catalog (Cloud SQL), the one operator Cloud Run
+# service, and the gears-run Cloud Run Job. The service runs one image with
+# two processes: Next (the desk) on the public port 3000, and the Go catalog
+# API (cmd/platform) on :8090 inside the container. Next proxies /v1 /auth
+# /health /ready to Go, so the public origin (platform.kodama.house) maps
+# straight to this service. kodama-api is a separate service (main.tf).
 
 locals {
   platform_domain  = var.env == "prod" ? "platform.kodama.house" : "dev.platform.kodama.house"
@@ -254,8 +256,10 @@ resource "google_cloud_run_v2_service" "platform" {
     containers {
       image = "${var.region}-docker.pkg.dev/${var.project_id}/kodama/platform:latest"
 
+      # Next. The Go process listens on :8090 inside the container and is not
+      # exposed; /health here goes Next -> Go, so it passes only when both run.
       ports {
-        container_port = 8090
+        container_port = 3000
       }
 
       env {
@@ -355,16 +359,17 @@ resource "google_cloud_run_v2_service" "platform" {
         mount_path = "/memoromes"
       }
 
+      # Next and Go share the instance.
       resources {
         limits = {
           cpu    = "1"
-          memory = "512Mi"
+          memory = "1Gi"
         }
       }
 
       startup_probe {
         http_get {
-          path = "/healthz"
+          path = "/health"
         }
         initial_delay_seconds = 3
         failure_threshold     = 12
@@ -372,7 +377,7 @@ resource "google_cloud_run_v2_service" "platform" {
       }
       liveness_probe {
         http_get {
-          path = "/healthz"
+          path = "/health"
         }
         period_seconds = 30
       }
@@ -432,10 +437,10 @@ resource "google_cloud_run_domain_mapping" "platform" {
     namespace = var.project_id
   }
   spec {
-    route_name = google_cloud_run_v2_service.admin.name
+    route_name = google_cloud_run_v2_service.platform.name
   }
 
-  depends_on = [google_cloud_run_v2_service_iam_member.admin_public]
+  depends_on = [google_cloud_run_v2_service_iam_member.platform_public]
 }
 
 resource "aws_route53_record" "platform" {
@@ -537,6 +542,11 @@ resource "google_cloud_run_v2_job" "gears_run" {
 output "platform_url" {
   description = "Kodama platform desk"
   value       = "https://${local.platform_domain}"
+}
+
+output "platform_service_url" {
+  description = "kodama-platform Cloud Run URL (desk + catalog API)"
+  value       = google_cloud_run_v2_service.platform.uri
 }
 
 output "catalog_connection_name" {

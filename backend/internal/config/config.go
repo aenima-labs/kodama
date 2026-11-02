@@ -87,7 +87,7 @@ type PlatformConfig struct {
 	// APIBaseURL is kodama-api as seen from the eval job (KODAMA_API_URL).
 	APIBaseURL string `mapstructure:"api_base_url"`
 	// WebDir is an optional static web root to serve; empty disables it (the
-	// desk lives in admin/frontend).
+	// desk lives in platform/frontend).
 	WebDir string `mapstructure:"web_dir"`
 	// AllowedDomains is a comma-separated list of email domains whose Google
 	// accounts auto-register as operators.

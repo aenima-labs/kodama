@@ -9,7 +9,9 @@ const HOP_BY_HOP = new Set([
   "upgrade",
 ]);
 
-function backendOrigin(): string {
+// The Go catalog API. In the kodama-platform container it runs next to Next on
+// :8090; locally it is the `platform` compose service on the same port.
+export function backendOrigin(): string {
   return process.env.BACKEND_URL ?? "http://127.0.0.1:8090";
 }
 

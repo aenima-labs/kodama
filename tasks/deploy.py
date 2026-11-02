@@ -263,7 +263,10 @@ def build(c, tag="latest"):
 
 @task(help={"tag": "Image tag (default: latest)"})
 def build_platform(c, tag="latest"):
-    """Build the kodama-platform Go image and push it.
+    """Build the kodama-platform image (Next desk + Go catalog API) and push it.
+
+    One image, one Cloud Run service: Next on :3000 proxies /v1 /auth /health
+    /ready to the Go process on :8090 in the same container.
 
     Usage:
         uv run inv deploy.build-platform
@@ -274,7 +277,7 @@ def build_platform(c, tag="latest"):
         f"docker login -u oauth2accesstoken -p {token} https://{REGION}-docker.pkg.dev",
         hide=True,
     )
-    header(c, "Building and pushing kodama-platform image...")
+    header(c, "Building and pushing kodama-platform image (desk + catalog API)...")
     image = f"{REGISTRY}/platform:{tag}"
     c.run(
         f"docker buildx build "
@@ -283,34 +286,6 @@ def build_platform(c, tag="latest"):
         f"--tag {image} "
         f"--push "
         f"{REPO}",
-        pty=True,
-    )
-    success(c, f"Image pushed: {image}")
-
-
-@task(help={"tag": "Image tag (default: latest)"})
-def build_admin(c, tag="latest"):
-    """Build the kodama-admin Next image and push it.
-
-    Usage:
-        uv run inv deploy.build-admin
-    """
-    check_prerequisites(["docker", "gcloud"])
-    token = c.run("gcloud auth application-default print-access-token", hide=True).stdout.strip()
-    c.run(
-        f"docker login -u oauth2accesstoken -p {token} https://{REGION}-docker.pkg.dev",
-        hide=True,
-    )
-    header(c, "Building and pushing kodama-admin image...")
-    image = f"{REGISTRY}/admin:{tag}"
-    frontend = REPO / "admin" / "frontend"
-    c.run(
-        f"docker buildx build "
-        f"--platform linux/amd64 "
-        f"--file {frontend}/Dockerfile "
-        f"--tag {image} "
-        f"--push "
-        f"{frontend}",
         pty=True,
     )
     success(c, f"Image pushed: {image}")
@@ -344,7 +319,10 @@ def build_gears_run(c, tag="latest", gears=""):
 
 @task(help={"env": "Target environment (default: dev)", "image": "Full image URI (optional)"})
 def run_platform(c, env="dev", image=""):
-    """Deploy a new kodama-platform revision and update the gears-run job image.
+    """Deploy a new kodama-platform revision (desk + catalog API) and update the gears-run job image.
+
+    The /health smoke test goes through Next to the Go process, so it passes
+    only when both are up.
 
     Usage:
         uv run inv deploy.run-platform --env=dev
@@ -367,26 +345,6 @@ def run_platform(c, env="dev", image=""):
         warn=True,
     )
     _smoke_test(c, service)
-    success(c, f"Deployed to {service}.")
-
-
-@task(help={"env": "Target environment (default: dev)", "image": "Full image URI (optional)"})
-def run_admin(c, env="dev", image=""):
-    """Deploy a new kodama-admin revision.
-
-    Usage:
-        uv run inv deploy.run-admin --env=dev
-    """
-    check_prerequisites(["gcloud"])
-    if not image:
-        image = f"{REGISTRY}/admin:latest"
-    service = f"kodama-admin-{env}"
-    header(c, f"Deploying {image} to {service}...")
-    c.run(
-        f"gcloud run deploy {service} --image={image} --region={REGION} "
-        f"--project={PROJECT_ID} --platform=managed",
-        pty=True,
-    )
     success(c, f"Deployed to {service}.")
 
 
@@ -565,8 +523,7 @@ def check(c, env="dev"):
         "env": "Environment whose running dev revisions are compared (default: dev)",
         "force": "Report every artifact as needing a deploy",
         "head": "Commit to compare (default: HEAD)",
-        "platform_base": "Skip the Cloud Run lookup and diff the platform image from this commit",
-        "admin_base": "Skip the Cloud Run lookup and diff the desk image from this commit",
+        "platform_base": "Skip the Cloud Run lookup and diff the platform image (desk + catalog API) from this commit",
         "donor_base": "Skip the marker lookup and diff donor web from this commit",
         "listener_base": "Skip the marker lookup and diff listener web from this commit",
     }
@@ -577,16 +534,18 @@ def relevant_changes(
     force=False,
     head="",
     platform_base="",
-    admin_base="",
     donor_base="",
     listener_base="",
 ):
     """Say which dev artifacts differ from the revision that is serving.
 
-    Prints platform, admin, donor_web, and listener_web as true or false.
-    When GITHUB_OUTPUT is set (Actions), the same lines are appended there
-    for the deploy workflow. An unknown baseline is true, so a service left
-    untagged still catches up. Test-only Go files do not count.
+    Prints platform, donor_web, and listener_web as true or false. platform
+    is the one kodama-platform image (Next desk + Go catalog API): a change
+    to either the Go closure of ./cmd/platform, config/, or platform/frontend
+    deploys it. When GITHUB_OUTPUT is set (Actions), the same lines are
+    appended there for the deploy workflow. An unknown baseline is true, so
+    a service left untagged still catches up. Test-only Go files do not
+    count.
 
     Usage:
         uv run inv deploy.relevant-changes
@@ -596,24 +555,20 @@ def relevant_changes(
     del c
     head_sha = _resolve_commit(head or "HEAD")
     if force:
-        print("force: rebuilding platform, admin, donor web, listener web")
-        for name in ("platform", "admin", "donor_web", "listener_web"):
+        print("force: rebuilding platform, donor web, listener web")
+        for name in ("platform", "donor_web", "listener_web"):
             _emit_change(name, True)
         return
 
-    if not platform_base or not admin_base:
-        check_prerequisites(["gcloud"])
-    if not donor_base or not listener_base:
+    if not platform_base or not donor_base or not listener_base:
         check_prerequisites(["gcloud"])
 
     platform_from = platform_base or _running_commit(f"kodama-platform-{env}", "platform")
-    admin_from = admin_base or _running_commit(f"kodama-admin-{env}", "admin")
     donor_from = donor_base or _marker_commit(f"donor-web-{env}")
     listener_from = listener_base or _marker_commit(f"listener-web-{env}")
     print(
         "baselines:"
         f" platform={platform_from or '<unknown>'}"
-        f" admin={admin_from or '<unknown>'}"
         f" donor={donor_from or '<unknown>'}"
         f" listener={listener_from or '<unknown>'}"
         f" head={head_sha}"
@@ -625,7 +580,6 @@ def relevant_changes(
         platform = True
     else:
         platform = _inputs_changed(platform_from, head_sha, paths)
-    admin = _inputs_changed(admin_from, head_sha, ["admin/frontend"])
     shared = [
         "packages/aenima_brand",
         "packages/kodama_core",
@@ -645,12 +599,10 @@ def relevant_changes(
     print(
         "deploy:"
         f" platform={str(platform).lower()}"
-        f" admin={str(admin).lower()}"
         f" donor_web={str(donor_web).lower()}"
         f" listener_web={str(listener_web).lower()}"
     )
     _emit_change("platform", platform)
-    _emit_change("admin", admin)
     _emit_change("donor_web", donor_web)
     _emit_change("listener_web", listener_web)
 
@@ -794,7 +746,11 @@ def _marker_commit(name):
 
 
 def _platform_paths():
-    """Repo paths that go into the platform image. None if they cannot be listed."""
+    """Repo paths that go into the platform image. None if they cannot be listed.
+
+    The image is the Next desk plus the Go catalog API, so a change to either
+    side (or to how they are packaged) is a reason to deploy it.
+    """
     env = os.environ.copy()
     env["CGO_ENABLED"] = "0"
     listed = _run_text(
@@ -815,7 +771,10 @@ def _platform_paths():
         except ValueError:
             continue
     paths.extend([
+        "platform/frontend",
         "backend/Dockerfile.platform",
+        "backend/Dockerfile.platform.dockerignore",
+        "backend/platform-entrypoint.sh",
         "backend/go.mod",
         "backend/go.sum",
         "config",

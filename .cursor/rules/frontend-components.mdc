@@ -1,6 +1,6 @@
 ---
 description: Stock kit vs custom components — do not edit registry sources; extend under custom/
-globs: "admin/frontend/src/components/**/*.{ts,tsx}"
+globs: "platform/frontend/src/components/**/*.{ts,tsx}"
 alwaysApply: false
 ---
 
