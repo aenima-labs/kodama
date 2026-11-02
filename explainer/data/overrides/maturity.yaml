@@ -16,14 +16,14 @@ nodes:
     maturity: running
     glyph: laptop
     why: Presence catalog, invites, eval runs, traces, prompt registry.
-  admin_web:
+  desk_web:
     maturity: running
     glyph: browser
-    why: Next.js on Cloud Run.
+    why: Next.js on Cloud Run, in the kodama-platform container.
   platform_api:
     maturity: running
     glyph: server
-    why: cmd/platform on Cloud Run.
+    why: cmd/platform on Cloud Run, in the same container as the Next desk.
   oauth:
     maturity: running
     glyph: key

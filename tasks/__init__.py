@@ -29,13 +29,12 @@ uv run inv memorome.bootstrap --donor=donor-elias --url=https://dev.api.kodama.h
     uv run inv worktree.list                 # list worktrees + dev-stack owner
     uv run inv docs.architecture             # render docs/img/kodama-components.{svg,png}
     uv run inv explainer.build               # how-it-works deck: pdf, html, video, pptx
-    uv run inv admin.run                     # platform desk (Next on :3000)
+    uv run inv platform.run                  # platform desk (Next on :3000)
     uv run inv kdctl.install                 # put the operator CLI on the Homebrew bin path
 """
 
 from invoke import Collection
 
-from tasks import admin as admin_mod
 from tasks import backend as backend_mod
 from tasks import brand as brand_mod
 from tasks import brand_tree as brand_tree_mod
@@ -51,6 +50,7 @@ from tasks import kdctl as kdctl_mod
 from tasks import listener as listener_mod
 from tasks import llm as llm_mod
 from tasks import onboarding as onboarding_mod
+from tasks import platform_desk as platform_mod
 from tasks import queue as queue_mod
 from tasks import research as research_mod
 from tasks import test as test_mod
@@ -59,7 +59,10 @@ from tasks import worktree as worktree_mod
 
 ns = Collection()
 ns.add_collection(Collection.from_module(dev_mod), name="dev")
-ns.add_collection(Collection.from_module(admin_mod), name="admin")
+# The module is not called platform.py: invoke puts tasks/ on sys.path, where a
+# file with that name would hide the stdlib `platform` module from any library
+# that imports it later. The collection (inv platform.*) is still `platform`.
+ns.add_collection(Collection.from_module(platform_mod), name="platform")
 ns.add_collection(Collection.from_module(docs_mod), name="docs")
 ns.add_collection(Collection.from_module(backend_mod), name="backend")
 ns.add_collection(Collection.from_module(brand_mod), name="brand")

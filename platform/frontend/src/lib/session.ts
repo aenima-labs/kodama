@@ -1,14 +1,11 @@
 import { cookies } from "next/headers";
 
 import type { Operator } from "@/lib/api";
+import { backendOrigin } from "@/lib/backend";
 
 export type Session =
   | { kind: "in"; operator: Operator }
   | { kind: "out"; status: number; message: string };
-
-function backendOrigin(): string {
-  return process.env.BACKEND_URL ?? "http://127.0.0.1:8090";
-}
 
 function parseErrorBody(text: string): string {
   try {

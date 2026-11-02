@@ -1,6 +1,6 @@
 ---
 description: Frontend fail-loud — no soft-fails or silent empty UI for required data
-globs: "admin/frontend/**/*.{ts,tsx}"
+globs: "platform/frontend/**/*.{ts,tsx}"
 alwaysApply: false
 ---
 

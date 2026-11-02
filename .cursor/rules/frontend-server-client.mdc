@@ -1,6 +1,6 @@
 ---
 description: Server Components by default; client only when interactivity requires it
-globs: "admin/frontend/**/*.{ts,tsx}"
+globs: "platform/frontend/**/*.{ts,tsx}"
 alwaysApply: false
 ---
 

@@ -5,7 +5,7 @@
 #
 #   spelling   cspell 9.2.0 on staged files under apps/ packages/ backend/ (as CI)
 #   Go         go vet on the staged files' packages (as CI); gofmt only warns
-#   desk       eslint on staged admin/frontend files; tsc when any .ts/.tsx (as CI)
+#   desk       eslint on staged platform/frontend files; tsc when any .ts/.tsx (as CI)
 #   Flutter    flutter analyze in each touched app or package (as CI)
 #
 # Tests stay in CI. Skip once with `git commit --no-verify`, or set
@@ -63,17 +63,17 @@ if [ -n "$go_files" ]; then
   (cd backend && go vet -tags sqlite_fts5 $pkgs) || fail "go vet"
 fi
 
-# ---- desk (admin/frontend) ----------------------------------------------------
-desk_files=$(in_area '^admin/frontend/src/.*\.(ts|tsx|mts|js|jsx)$')
+# ---- desk (platform/frontend) ----------------------------------------------------
+desk_files=$(in_area '^platform/frontend/src/.*\.(ts|tsx|mts|js|jsx)$')
 if [ -n "$desk_files" ]; then
-  if [ -d admin/frontend/node_modules ]; then
+  if [ -d platform/frontend/node_modules ]; then
     step "desk eslint and tsc"
-    rel=$(printf '%s\n' "$desk_files" | sed 's|^admin/frontend/||')
+    rel=$(printf '%s\n' "$desk_files" | sed 's|^platform/frontend/||')
     # shellcheck disable=SC2086
-    (cd admin/frontend && npx --no-install eslint $rel) || fail "desk eslint"
-    (cd admin/frontend && npx --no-install tsc --noEmit) || fail "desk tsc"
+    (cd platform/frontend && npx --no-install eslint $rel) || fail "desk eslint"
+    (cd platform/frontend && npx --no-install tsc --noEmit) || fail "desk tsc"
   else
-    printf 'pre-commit: skipping desk checks (run pnpm install in admin/frontend)\n' >&2
+    printf 'pre-commit: skipping desk checks (run pnpm install in platform/frontend)\n' >&2
   fi
 fi
 

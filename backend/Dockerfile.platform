@@ -1,8 +1,18 @@
-# kodama-platform: operator API + Google OAuth. The desk UI is admin/frontend
-# (separate image). Build context is the repo root (kodama/).
+# syntax=docker/dockerfile:1
+
+# kodama-platform: the operator desk (Next, platform/frontend) and the catalog
+# API (Go, cmd/platform: Postgres catalog, Google OAuth, eval-job launcher) in
+# one image. Build context is the repo root (kodama/); the context is trimmed
+# by Dockerfile.platform.dockerignore.
+#
+#   default target   desk + API, what Cloud Run runs. Next listens on $PORT
+#                    (3000) and proxies /v1 /auth /health /ready to the Go
+#                    process on :8090 in the same container.
+#   --target catalog the Go API alone on :8090. Local compose uses it; the
+#                    desk then runs on the host with `inv platform.run`.
 
 # ---- Go build ---------------------------------------------------------------
-FROM golang:1.26.6-alpine AS builder
+FROM golang:1.26.6-alpine AS go-build
 RUN apk add --no-cache gcc musl-dev
 WORKDIR /src
 COPY backend/go.mod backend/go.sum ./
@@ -15,11 +25,26 @@ RUN CGO_ENABLED=0 go build -trimpath \
     -ldflags "-X github.com/aenimalabs/kodama/internal/buildinfo.Version=${VERSION} -X github.com/aenimalabs/kodama/internal/buildinfo.Commit=${COMMIT} -X github.com/aenimalabs/kodama/internal/buildinfo.Time=${BUILD_TIME}" \
     -o /bin/platform ./cmd/platform
 
-# ---- Runtime ----------------------------------------------------------------
-FROM alpine:3.20
+# ---- Desk build -------------------------------------------------------------
+FROM node:24-slim AS desk-deps
+WORKDIR /app
+RUN corepack enable
+COPY platform/frontend/package.json platform/frontend/pnpm-lock.yaml platform/frontend/pnpm-workspace.yaml ./
+RUN pnpm install --frozen-lockfile
+
+FROM node:24-slim AS desk-build
+WORKDIR /app
+RUN corepack enable
+COPY --from=desk-deps /app/node_modules node_modules
+COPY platform/frontend/ .
+ENV NEXT_TELEMETRY_DISABLED=1
+RUN pnpm build
+
+# ---- catalog: the Go API alone ----------------------------------------------
+FROM alpine:3.20 AS catalog
 RUN apk add --no-cache ca-certificates
 COPY config/ /config/
-COPY --from=builder /bin/platform /platform
+COPY --from=go-build /bin/platform /platform
 # /memoromes is the shared memorome volume (GCS FUSE on Cloud Run) so
 # registering a presence can scaffold its directory.
 RUN mkdir -p /memoromes
@@ -27,3 +52,27 @@ ENV KODAMA_CONFIG_DIR=/config \
     KODAMA_PLATFORM__PORT=8090
 EXPOSE 8090
 ENTRYPOINT ["/platform"]
+
+# ---- Default target: desk + catalog API -------------------------------------
+# Last stage, so a plain `docker build` produces this one. ca-certificates is
+# for the Go process (Google OAuth, the Cloud Run Jobs API); node:24-slim does
+# not ship it.
+FROM node:24-slim
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY --from=desk-build /app/.next/standalone ./
+COPY --from=desk-build /app/.next/static ./.next/static
+COPY --from=desk-build /app/public ./public
+COPY config/ /config/
+COPY --from=go-build /bin/platform /platform
+COPY backend/platform-entrypoint.sh /entrypoint.sh
+RUN chmod +x /entrypoint.sh && mkdir -p /memoromes
+ENV KODAMA_CONFIG_DIR=/config \
+    KODAMA_PLATFORM__PORT=8090 \
+    BACKEND_URL=http://127.0.0.1:8090 \
+    PORT=3000
+# Only the desk port is published; :8090 is reachable inside the container.
+EXPOSE 3000
+ENTRYPOINT ["/entrypoint.sh"]

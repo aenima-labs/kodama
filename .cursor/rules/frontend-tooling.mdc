@@ -1,6 +1,6 @@
 ---
 description: Frontend package manager and separate verify vs run
-globs: "admin/frontend/**"
+globs: "platform/frontend/**"
 alwaysApply: false
 ---
 

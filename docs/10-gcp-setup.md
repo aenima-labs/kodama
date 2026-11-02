@@ -2,7 +2,7 @@
 
 > GCP project: **`kodama-500509`**
 > Region: `europe-west1`
-> Last updated: 2026-09-21
+> Last updated: 2026-11-02
 
 There is no ParadeDB VM. The hosted backend is Cloud Run running the same `kodama` binary as local, with SQLite on the container disk replicated by Litestream to GCS, and memorome markdown on a GCS FUSE volume.
 
@@ -24,11 +24,10 @@ Cloud Run (kodama-api-dev / kodama-api-prod)
   └─ Secret Manager for all secrets
   └─ no VPC connector — nothing private to reach
 
-Cloud Run (kodama-admin-dev / kodama-admin-prod)   platform.kodama.house
-  └─ Next desk (admin/frontend); rewrites /v1 /auth /health /ready to kodama-platform
-
-Cloud Run (kodama-platform-dev / kodama-platform-prod)
-  └─ platform API + Google OAuth (cmd/platform)
+Cloud Run (kodama-platform-dev / kodama-platform-prod)   platform.kodama.house
+  └─ one image, two processes; the public port is 3000
+  └─ Next desk (platform/frontend) on :3000; proxies /v1 /auth /health /ready to the Go process
+  └─ platform API + Google OAuth + eval launcher (cmd/platform) on :8090 inside the container
   └─ Cloud SQL socket: /cloudsql  (owns the catalog)
   └─ GCS FUSE: /memoromes          (scaffolds new presences)
   └─ starts Cloud Run Job gears-run-{env} per eval run
@@ -37,7 +36,7 @@ Cloud SQL Postgres (kodama-catalog-{env})
   └─ presences, operators, invites, nfc_keys, device_tokens, eval_runs
 
 Artifact Registry (europe-west1-docker.pkg.dev/kodama-500509/kodama)
-  └─ backend, platform, admin + :<sha> tags
+  └─ backend (kodama-api), platform (desk + catalog API) + :<sha> tags
 
 GCS
   └─ app-data bucket — Litestream replica + memorome FUSE
@@ -123,7 +122,7 @@ No `deploy.yml` changes are needed to overlay existing secrets — that workflow
 
 ### 6. Initial deployment
 
-Push to `main` — CI runs, then `kodama-api-dev` deploys. `kodama-platform-dev`, `kodama-admin-dev`, and the donor and listener web bundles deploy in the same workflow only when the running revision is missing a change that belongs to that artifact (the platform binary's Go closure and `config/`, `admin/frontend`, or the app plus its shared packages). A manual dev run uses the same check; the `force` input rebuilds them anyway. Prod stays a manual workflow run and always builds. Or:
+Push to `main` — CI runs, then `kodama-api-dev` deploys. `kodama-platform-dev` and the donor and listener web bundles deploy in the same workflow only when the running revision is missing a change that belongs to that artifact. For `kodama-platform-dev` there is one artifact, so a change to either input deploys it: the Go closure of `./cmd/platform` plus `config/`, or `platform/frontend` (and the Dockerfile and entrypoint that package them). The web bundles are the app plus its shared packages. A manual dev run uses the same check; the `force` input rebuilds them anyway. Prod stays a manual workflow run and always builds. Or:
 
 ```bash
 uv run inv deploy.build      # build + push :latest image
@@ -145,7 +144,7 @@ Custom domain for the live Patient-0 / Terraform `env=dev` service: `https://dev
 
 ## Kodama platform (operator desk)
 
-`kodama-admin-{env}` is the public desk (Next, `admin/frontend/Dockerfile`) at `platform.kodama.house` / `dev.platform.kodama.house`. It rewrites `/v1`, `/auth`, `/health`, `/ready` to `kodama-platform-{env}` (`backend/Dockerfile.platform`: `cmd/platform` only). Platform owns the **Postgres catalog** (Cloud SQL `kodama-catalog-{env}`, db-f1-micro) that both kodama-api and the desk use; kodama-api keeps sessions and the memorome index in SQLite. Terraform: `infra/terraform/platform.tf`, `infra/terraform/admin.tf`.
+`kodama-platform-{env}` is the one operator service: the desk and the catalog API in a single container and a single image (`backend/Dockerfile.platform`, Artifact Registry image `platform`), at `platform.kodama.house` / `dev.platform.kodama.house`. Cloud Run exposes port 3000, where Next (`platform/frontend`) serves the desk and proxies `/v1`, `/auth`, `/health`, `/ready` to the Go process (`cmd/platform`) listening on `:8090` inside the same container (`BACKEND_URL=http://127.0.0.1:8090`). Only Go holds the secrets; `backend/platform-entrypoint.sh` starts Next as an unprivileged user with a scrubbed environment, and the container exits if either process does. `/health` through Next reaches Go, so the Cloud Run probes pass only when both are up. The Go process owns the **Postgres catalog** (Cloud SQL `kodama-catalog-{env}`, db-f1-micro) that both kodama-api and the desk use; kodama-api stays its own service and keeps sessions and the memorome index in SQLite. There is no separate desk service (`kodama-admin-*` is retired). Terraform: `infra/terraform/platform.tf`.
 
 Terraform creates and fills: `kodama-catalog-url-{env}` (DSN over the Cloud SQL Unix socket), `kodama-platform-session-secret-{env}`, `kodama-platform-job-token-{env}`, `kodama-eval-token-{env}` (kodama-api now requires it; the old `dev-eval-token` fallback is gone on GCP). Two secrets are **pasted once** per project:
 
@@ -165,9 +164,8 @@ Until they are set, `/auth/google` answers 501 and the desk shows the sign-in ca
 Evals: the desk starts Cloud Run Job `gears-run-{env}` (image built from the sibling `gears` repo by `deploy.yml` / `inv deploy.build-gears-run`) with `GEARS_*` overrides; the job runs `gears platform-run` against `dev.api.kodama.house` (the live Cloud Run domain) and posts results back to `/v1/eval-runs/{id}/results`.
 
 ```bash
-uv run inv deploy.build-platform && uv run inv deploy.build-admin && uv run inv deploy.build-gears-run
+uv run inv deploy.build-platform && uv run inv deploy.build-gears-run   # platform = desk + catalog API
 uv run inv deploy.run-platform --env=dev
-uv run inv deploy.run-admin --env=dev
 gcloud secrets versions access latest --secret=kodama-eval-token-dev   # for a local `gears run` against dev
 ```
 

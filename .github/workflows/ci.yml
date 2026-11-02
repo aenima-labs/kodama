@@ -28,7 +28,7 @@ jobs:
       backend: ${{ steps.filter.outputs.backend }}
       flutter: ${{ steps.filter.outputs.flutter }}
       python: ${{ steps.filter.outputs.python }}
-      admin: ${{ steps.filter.outputs.admin }}
+      desk: ${{ steps.filter.outputs.desk }}
       spelling: ${{ steps.filter.outputs.spelling }}
     steps:
       - uses: actions/checkout@v5
@@ -53,8 +53,8 @@ jobs:
             python:
               - 'infra/audio/**'
               - '.github/workflows/ci.yml'
-            admin:
-              - 'admin/frontend/**'
+            desk:
+              - 'platform/frontend/**'
               - '.github/workflows/ci.yml'
             spelling:
               - 'apps/**'
@@ -210,28 +210,28 @@ jobs:
 
   # ---- Operator desk (Next) ------------------------------------------------
 
-  admin:
-    name: Admin frontend
+  desk:
+    name: Platform desk
     needs: changes
-    if: needs.changes.outputs.admin == 'true' || github.event_name != 'pull_request'
+    if: needs.changes.outputs.desk == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     defaults:
       run:
-        working-directory: admin/frontend
+        working-directory: platform/frontend
 
     steps:
       - uses: actions/checkout@v5
 
       - uses: pnpm/action-setup@v6
         with:
-          package_json_file: admin/frontend/package.json
+          package_json_file: platform/frontend/package.json
 
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
           cache: pnpm
-          cache-dependency-path: admin/frontend/pnpm-lock.yaml
+          cache-dependency-path: platform/frontend/pnpm-lock.yaml
 
       - name: Install
         run: pnpm install --frozen-lockfile
@@ -297,7 +297,7 @@ jobs:
   # dependencies are fine.
   ci:
     name: CI
-    needs: [go, flutter, python, admin, spelling]
+    needs: [go, flutter, python, desk, spelling]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

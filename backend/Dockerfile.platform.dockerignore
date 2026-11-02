@@ -1,0 +1,21 @@
+# Build context for backend/Dockerfile.platform (context = repo root):
+# the Go module, config/, and the desk. BuildKit reads this file instead of a
+# repo-root .dockerignore, which does not exist, so everything else (apps/,
+# research/, data/, ...) stays out of the context.
+*
+!backend
+!config
+!platform/frontend
+
+# Local build output: built binaries, installed deps, Next build.
+backend/kodama
+backend/api
+backend/discoveryd
+**/node_modules
+**/.next
+**/*.tsbuildinfo
+
+# Never bake local credentials into an image.
+config/secrets.yaml
+**/.env.local
+**/.env.*.local

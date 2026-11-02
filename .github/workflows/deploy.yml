@@ -4,10 +4,11 @@ on:
   push:
     branches: ["main"]
   # Manual promotion trigger (deploy to a specific env, defaults to dev).
-  # A push to main always deploys kodama-api. kodama-platform, kodama-admin,
-  # and the donor/listener web bundles deploy only when their running
-  # revision is missing a change that is part of that artifact. `force`
-  # rebuilds those even when the running revision already matches.
+  # A push to main always deploys kodama-api. kodama-platform (the Next desk
+  # and the Go catalog API, one image) and the donor/listener web bundles
+  # deploy only when their running revision is missing a change that is part
+  # of that artifact. `force` rebuilds those even when the running revision
+  # already matches.
   workflow_dispatch:
     inputs:
       environment:
@@ -17,7 +18,7 @@ on:
         type: choice
         options: [dev, prod]
       force:
-        description: "Rebuild dev platform, admin, and web apps even if nothing relevant changed"
+        description: "Rebuild dev platform and web apps even if nothing relevant changed"
         required: false
         default: false
         type: boolean
@@ -57,7 +58,6 @@ jobs:
       id-token: write
     outputs:
       platform: ${{ steps.decide.outputs.platform }}
-      admin: ${{ steps.decide.outputs.admin }}
       donor_web: ${{ steps.decide.outputs.donor_web }}
       listener_web: ${{ steps.decide.outputs.listener_web }}
     steps:
@@ -98,7 +98,8 @@ jobs:
   # ---- Terraform: own the infra shell (scaling, SA, volumes, env) ----------
   # Apply does not wait for image builds. The Cloud Run services already
   # exist and ignore_changes keeps Terraform off the image; deploy-cloudrun
-  # moves the revision after apply. The gears-run job image is published by
+  # moves the revision after apply. (kodama-platform serves on port 3000, so
+  # an image that is not the merged desk + API image cannot pass its probes.) The gears-run job image is published by
   # the gears repo's own workflow (chernov-consulting/gears publish.yml).
   terraform:
     name: Terraform apply
@@ -200,6 +201,8 @@ jobs:
           echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
 
   # ---- Build & push kodama-platform image (when its inputs changed) ------
+  # One image: the Next desk and the Go catalog API. The decision covers both
+  # (Go closure of ./cmd/platform, config/, platform/frontend).
   build-platform:
     name: Build & push platform image
     needs: [ci, changes]
@@ -246,53 +249,6 @@ jobs:
             --tag "${{ env.REGISTRY }}/platform:latest" \
             --push \
             .
-          echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
-
-  # ---- Build & push kodama-admin image (when the desk changed) -----------
-  build-admin:
-    name: Build & push admin image
-    needs: [ci, changes]
-    if: >-
-      always() &&
-      needs.ci.result == 'success' &&
-      needs.changes.result == 'success' &&
-      needs.changes.outputs.admin == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-
-    permissions:
-      contents: read
-      id-token: write
-
-    outputs:
-      image: ${{ steps.build.outputs.image }}
-
-    steps:
-      - uses: actions/checkout@v5
-
-      - name: Authenticate to GCP via Workload Identity Federation
-        uses: google-github-actions/auth@v3
-        with:
-          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
-          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
-
-      - name: Configure Docker for Artifact Registry
-        run: gcloud auth configure-docker ${{ env.REGION }}-docker.pkg.dev --quiet
-
-      - name: Build and push admin image
-        id: build
-        env:
-          IMAGE: ${{ env.REGISTRY }}/admin:${{ github.sha }}
-        run: |
-          docker buildx build \
-            --file admin/frontend/Dockerfile \
-            --tag "$IMAGE" \
-            --tag "${{ env.REGISTRY }}/admin:latest" \
-            --push \
-            admin/frontend
           echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
 
   # ---- Deploy to dev --------------------------------------------------------
@@ -415,68 +371,54 @@ jobs:
             --project=${{ env.PROJECT_ID }}
 
       - name: Smoke test platform dev
+        # One service serves the desk and the catalog API: /health and /ready
+        # go Next -> Go, /v1/admin/* must be gated, and / is the desk HTML.
+        # Checked on the run.app URL first, then on the public hostname (the
+        # domain mapping may need a moment after a Terraform apply).
         run: |
+          smoke() {
+            base="$1"
+            echo "Checking $base"
+            STATUS=$(curl -sf "$base/health" | jq -r '.status' 2>/dev/null || echo "error")
+            if [ "$STATUS" != "ok" ]; then
+              echo "  /health failed: $STATUS"
+              return 1
+            fi
+            STATUS=$(curl -sf "$base/ready" | jq -r '.status' 2>/dev/null || echo "error")
+            if [ "$STATUS" != "ok" ]; then
+              echo "  /ready (catalog) failed: $STATUS"
+              return 1
+            fi
+            CODE=$(curl -s -o /dev/null -w '%{http_code}' "$base/v1/admin/presences")
+            if [ "$CODE" != "401" ]; then
+              echo "  anonymous /v1/admin/presences: expected 401, got $CODE"
+              return 1
+            fi
+            ROOT=$(curl -s -o /dev/null -w '%{http_code} %{content_type}' "$base/")
+            case "$ROOT" in
+              "200 text/html"*) ;;
+              *)
+                echo "  desk root: expected 200 text/html, got $ROOT"
+                return 1
+                ;;
+            esac
+            echo "  healthy; admin API gated; desk served."
+          }
+
           URL=$(gcloud run services describe kodama-platform-dev \
             --region=${{ env.REGION }} \
             --format='value(status.url)')
-          echo "Platform at $URL"
-          STATUS=$(curl -sf "$URL/ready" | jq -r '.status' 2>/dev/null || echo "error")
-          if [ "$STATUS" != "ok" ]; then
-            echo "Readiness (catalog) check failed: $STATUS"
-            exit 1
-          fi
-          CODE=$(curl -s -o /dev/null -w '%{http_code}' "$URL/v1/admin/presences")
-          if [ "$CODE" != "401" ]; then
-            echo "Expected 401 for anonymous admin call, got $CODE"
-            exit 1
-          fi
-          echo "Platform healthy; admin API gated."
+          smoke "$URL" || exit 1
 
-  # ---- Deploy kodama-admin to dev (when the image built) ------------------
-  deploy-admin-dev:
-    name: Deploy admin to dev
-    needs: [terraform, build-admin]
-    runs-on: ubuntu-24.04
-    environment: dev
-    timeout-minutes: 15
-
-    permissions:
-      contents: read
-      id-token: write
-
-    if: >-
-      always() &&
-      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'dev')) &&
-      needs.terraform.result == 'success' &&
-      needs.build-admin.result == 'success'
-
-    steps:
-      - uses: google-github-actions/auth@v3
-        with:
-          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
-          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
-
-      - uses: google-github-actions/setup-gcloud@v3
-
-      - name: Deploy admin image to Cloud Run (dev)
-        uses: google-github-actions/deploy-cloudrun@v3
-        with:
-          service: kodama-admin-dev
-          region: ${{ env.REGION }}
-          image: ${{ needs.build-admin.outputs.image }}
-
-      - name: Smoke test admin dev
-        run: |
-          URL=$(gcloud run services describe kodama-admin-dev \
-            --region=${{ env.REGION }} \
-            --format='value(status.url)')
-          echo "Admin at $URL"
-          STATUS=$(curl -sf "$URL/health" | jq -r '.status' 2>/dev/null || echo "error")
-          if [ "$STATUS" != "ok" ]; then
-            echo "Health check via Next rewrite failed: $STATUS"
-            exit 1
-          fi
-          echo "Admin healthy."
+          for attempt in $(seq 1 12); do
+            if smoke "https://dev.platform.kodama.house"; then
+              exit 0
+            fi
+            echo "  attempt $attempt failed; retrying in 15s"
+            sleep 15
+          done
+          echo "dev.platform.kodama.house did not pass the smoke test"
+          exit 1
 
   # ---- Donor Flutter web static site ---------------------------------------
   donor-web-dev:

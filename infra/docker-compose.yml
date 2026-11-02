@@ -7,7 +7,10 @@
 #   postgres   — platform catalog (presences, operators, invites, NFC keys, eval runs)
 #   kodama     — Go binary (API + workers + embedded NATS + SQLite).
 #                In-container mDNS is off; `uv run inv dev.up` runs discoveryd on the host.
-#   platform   — kodama-platform: operator API + Google OAuth (desk is host Next on :3000).
+#   platform   — kodama-platform's Go catalog API + Google OAuth on :8090 (the
+#                `catalog` image target). In the cloud the Next desk ships in the
+#                same container; locally the desk is host Next on :3000
+#                (`uv run inv platform.run`), proxying to :8090 the same way.
 #
 # SQLite DB is stored in the kodama_data volume (auto-initialised on first start).
 # Ollama runs on the Mac host for GPU access; containers reach it via host.docker.internal:11434.
@@ -126,16 +129,20 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
-  # ---- kodama-platform (operator API + OAuth) -----------------------------
+  # ---- kodama-platform (catalog API + OAuth) ------------------------------
   # Shares the memorome volume with kodama so registering a presence can
-  # scaffold its memorome directory. The Next desk runs on the host (:3000)
-  # and rewrites here. Google OAuth needs a client id/secret from
+  # scaffold its memorome directory. Builds the `catalog` target (Go only);
+  # the Cloud Run image adds the Next desk to the same container. The desk
+  # runs on the host (:3000, `inv platform.run`) and proxies /v1 /auth /health
+  # /ready here with BACKEND_URL=http://127.0.0.1:8090, the address Next uses
+  # inside the Cloud Run container. Google OAuth needs a client id/secret from
   # config/secrets.yaml with http://localhost:3000/auth/google/callback
   # (and optionally :8090) as an authorized redirect.
   platform:
     build:
       context: ..
       dockerfile: backend/Dockerfile.platform
+      target: catalog
     ports:
       - "8090:8090"
     environment:
