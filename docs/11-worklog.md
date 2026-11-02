@@ -2,13 +2,14 @@
 
 > **Status:** Active
 > **Owner:** Anton Chernov
-> **Last updated:** 2026-10-05
-> **Version:** 2.9
+> **Last updated:** 2026-11-02
+> **Version:** 2.10
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 2.10    | 2026-11-02 | Anton  | W-019: the final demo's gaps — passkey sign-in with named listeners, one Kodama memory per listener, a KDL-01 classifier with warn-then-flag, the desk in the brand, and the demo scripted against hosted dev. Folds in the 29 Sep re-baseline on Tech & Product Roadmap v3.0 (lanes `OPS` `COR` `DON` `LIS` `EVF` `EVP` `DOC`, milestones `TP1`–`TP7`). |
 | 2.9     | 2026-10-05 | Anton  | Shared donor/listener session in `kodama_core`. Hosted listener web signs in with the same QR handoff as donor, minting a listener-role device token. Listener icon tree is gold leaf. |
 | 2.8     | 2026-09-25 | Anton  | W-017: versioned presence settings documents (models + prompt citations, one active deploy). |
 | 2.7     | 2026-09-23 | Anton  | W-016: presence-scoped prompt registry (Postgres versions, presence pins, on-disk markdown). |
@@ -29,39 +30,41 @@
 | 1.3     | 2026-08-13 | Anton  | Doc truth-up + cognition architecture (`docs/12-cognition.md`). Fast-Talker/Slow-Thinker replaced by fast path / backthoughts / memorizer. `ProfileSettings.Thinker` renamed to `Memorizer` (old JSON key still accepted). Added W-003 (backthought runtime, Phase 4.6) and W-004 (memorizer passes + SCHEMA.md enforcement). Product Roadmap bumped to v1.6. |
 | 1.2     | 2026-08-13 | Anton  | Recorded live `onboarding.progress` (harness data-channel + donor activity-log consumer) against Phase 5; the dedicated status screen remains deferred. Product Roadmap bumped to v1.5 to match. |
 | 1.1     | 2026-08-13 | Anton  | Recorded W-002 (Harness on ADK v2 / Phase 4.5) as the next harness workstream after the mechanical `adk-go` v2.2.0 bump: compaction, isolation scopes, then workflow graphs. |
-| 1.0     | 2026-08-05 | Anton  | Initial version. Starts tracking the donor onboarding graph + context assembler workstream against the [Product Roadmap](../../../../Library/CloudStorage/GoogleDrive-anton@chernov.io/My%20Drive/projects/aenima/02%20-%20Concept/2026-07-21_Kodama_Product_Roadmap_v1.md), records the roadmap re-sequencing decision, and lists the deferred app/web/QR/auth work so it isn't lost between sessions. |
+| 1.0     | 2026-08-05 | Anton  | Initial version. Starts tracking the donor onboarding graph + context assembler workstream against the [Product Roadmap](../../../../Library/CloudStorage/GoogleDrive-anton@chernov.io/My%20Drive/projects/aenima/02%20-%20Concept/archive/2026-07-21_Kodama_Product_Roadmap_v1.9.md), records the roadmap re-sequencing decision, and lists the deferred app/web/QR/auth work so it isn't lost between sessions. |
 
 ---
 
 ## Purpose
 
-`docs/06-mvp-scope.md` tracks the honest working/not-working split; `docs/05-open-decisions.md` tracks unresolved architectural questions; `docs/12-cognition.md` is the cognition architecture; [`14-memorome.md`](14-memorome.md) is the memorome data contract. This document tracks **progress against the Product Roadmap** over time: one section per active workstream, tagged with swimlane, status, and files. Update it as work lands — this is a living log, not a spec.
+`docs/06-mvp-scope.md` tracks the honest working/not-working split; `docs/05-open-decisions.md` tracks unresolved architectural questions; `docs/12-cognition.md` is the cognition architecture; [`14-memorome.md`](14-memorome.md) is the memorome data contract. This document tracks **progress against the Tech & Product Roadmap** over time: one section per active workstream, tagged with lane, status, and files. Update it as work lands — this is a living log, not a spec.
 
-Authoritative plan: [Kodama Product Roadmap v2.0](../../../../Library/CloudStorage/GoogleDrive-anton@chernov.io/My%20Drive/projects/aenima/02%20-%20Concept/2026-07-21_Kodama_Product_Roadmap_v1.md) (Drive). v1.9 archive: same folder `archive/`.
+Authoritative plan: [Kodama Tech & Product Roadmap v3.0](../../../../Library/CloudStorage/GoogleDrive-anton@chernov.io/My%20Drive/projects/aenima/02%20-%20Concept/2026-09-29_Kodama_TechProduct_Roadmap_v3.md) (Drive) and the `Tech & Product` tab of the [90-day Gantt](https://docs.google.com/spreadsheets/d/1p8ojVHkb1oZTQP3x6ozWYnZrcgsDPRX3wpt0KH5kmIA/edit?gid=20260915#gid=20260915). Superseded plans (v2.0, v1.9): same Drive folder, `archive/`.
 
 ---
 
-## Swimlane and milestone status
+## Lane and milestone status
+
+Status as of 2026-09-29. Item refs (OPS1, COR2, …) are the roadmap v3 §6 items.
 
 | Lane | Name | Status |
 |------|------|--------|
-| S1 | Voice pipeline & harness | Working (hosted STT/LLM/TTS, barge-in, WM). Hosted P50 `total_ms` ≈ 3.3 s (A7). Outbound TTS remains data-channel WAV; sentence-chunk no-go; RTP deferred. Horizon A remaining: A11. |
-| S2 | Donor experience | In progress — W-001/W-005 landed; L2 spoken text de-Einsteinised (A5); L1 form is primary (A6); pane-shell restored (right-edge rail). **W-012** is the Patient-0 workstream. Horizon A remaining: A8. |
-| S3 | Listener experience | Thin app (session + chooser). Cite-or-abstain works; hosted hybrid search needs the A3 deploy. Horizon A: A10, A12. |
-| S4 | Memorome & memorizer | Ingest releases `maintained_at` on LLM failure (A4). Hosted embedder is OpenAI in tree (A3) — deploy + terraform apply required. W-004 remainder / W-009 engine not started. |
-| S5 | Cognition & safety | Assembler + WM landed. W-003 / guardrail monitor not started. Horizon A: A16 (minimal S0 only). |
-| S6 | Platform & operations | W-010 landed (desk, catalog, OAuth, gears jobs). Only `dev` Terraform. Patient-0 URL is `dev.api.kodama.house` (A2). Horizon A remaining: A13. |
-| S7 | Evals (gears) | Schema v2 packs `grounding` + `safety`; lint-pack + pytest are the gate. Live green of old cases is not a gate of this pass. Horizon A stretch A15; M2 in Horizon B. |
-| S8 | Design & brand | Two themes; runtime fonts; debug dot in release. Horizon A: A8, A9. |
-| S9 | Research, docs, governance | W-007 landed. This version aligns the worklog with Roadmap v2.0. |
+| `OPS` | Hosting and delivery | Deploys skipped since 28 Sep (CI red: spelling + admin lint). One hosted env, `dev.api.kodama.house`; dead Prod chip still in the apps. Next: OPS1, OPS2. |
+| `COR` | Core platform | Voice loop on hosted (P50 ≈ 3.3 s), onboarding graph, WM, cite-or-abstain, memorizer ingest. Hosted hybrid search not verified; eval text turns empty on hosted; safety is a keyword gate. Next: COR1, COR2. |
+| `DON` | Donor app | v1.2 on TestFlight (22 Sep): pane shell, onboarding, L1 form, memorome browser, transcript. Two themes, runtime fonts, no production mode. Next: DON1. |
+| `LIS` | Listener app | Thin shell; last TestFlight 13 Aug. No live transcript; own API client; Aenima theme. Next: LIS1. |
+| `EVF` | Evaluation framework | Runner, Kodama HTTP adapter, `gears-run` job, job server for the desk. Case view is raw JSON. Next: EVF1. |
+| `EVP` | Evaluation packs and results | `grounding` 1/10 ever passed (15 Sep, hosted); `safety` never run; no KDL-10 case. Next: EVP1 after COR2. |
+| `DOC` | Architecture and demo | Roadmap v3.0 + Gantt + repo docs aligned (DOC1, 29 Sep). Engineering component diagram only. |
 
 | Milestone | Target | Status |
 |-----------|--------|--------|
-| M0 Patient 0 first hosted session | 6 Oct 2026 | **Active — W-012** |
-| M1 L1 + L2 sitting 1, weekly listener | 23 Oct 2026 | Planned |
-| M2 grounding regression + KDL S0/S1 | 6 Nov 2026 | Planned (not a gate of the packs-v2 pass) |
-| M3 Concierge MVP | 4 Dec 2026 | Planned |
-| M4 Pilot captures | 21 Dec 2026 | Planned |
+| TP1 Platform green | Fri 9 Oct 2026 (W2) | **Active — W-018** |
+| TP2 Apps demo-ready (TestFlight) | Fri 23 Oct 2026 (W4) | Planned |
+| TP3 Evals green with results | Fri 6 Nov 2026 (W6) | Planned |
+| TP4 Demo freeze | Fri 13 Nov 2026 (W7) | Planned |
+| TP5 Slush 2026 | Tue 17 Nov 2026 (W8) | Planned |
+| TP6 Go / no-go | Fri 4 Dec 2026 (W10) | Planned |
+| TP7 Patient 0 | Wed 16 Dec 2026 (W12) | Only if TP6 is go |
 
 ---
 
@@ -79,16 +82,27 @@ Authoritative plan: [Kodama Product Roadmap v2.0](../../../../Library/CloudStora
 
 **Kept historical (W-008):** NATS durable consumer `maintainer`; HTTP `/v1/wikis/...` aliases until the next TestFlight. `KODAMA_WIKI_ROOT` env fallback with a startup warning for one release.
 
-Architecture: [`docs/12-cognition.md`](12-cognition.md). Memorome data: [`14-memorome.md`](14-memorome.md). Roadmap: Drive file **v2.0**.
+Architecture: [`docs/12-cognition.md`](12-cognition.md). Memorome data: [`14-memorome.md`](14-memorome.md). Roadmap: Drive Tech & Product Roadmap **v3.0**.
+
+**Planning vocabulary (recorded 2026-09-29).** Entries before W-018 cite the superseded plans: "Phase N" (roadmap v1.x), "Horizon A/B/C", swimlanes S1–S9 and milestones M0–M4 (roadmap v2.0). They stay as written for history. From W-018 on, entries use lanes `OPS` `COR` `DON` `LIS` `EVF` `EVP` `DOC` and milestones `TP1`–`TP7`. "S0/S1/S2" now only ever means a KDL severity.
 
 ---
 
 ## Active workstreams
 
+### W-018 — Slush 2026 demo
+
+- **Roadmap:** Tech & Product Roadmap v3.0 §6. All lanes. Exit: **TP5** (Tue 17 Nov 2026) — the five-part investor demo at Slush: donor app, listener app, evaluation framework, evaluation packs and results, architecture overview.
+- **Status:** Active (started 2026-09-29). DOC1 done.
+- **Critical chain:** OPS1 (sync + green CI) → COR1 / COR2 (hosted search, eval replies) → TP1 (9 Oct) → DON / LIS production builds → TP2 (23 Oct) and EVF / EVP green runs → TP3 (6 Nov) → DOC2–DOC4 → TP4 demo freeze (13 Nov) → TP5.
+- **Carried over from W-012:** A8 → DON1 · A9 → DON2, LIS3, OPS2 · A10 → LIS1, LIS2 · A11 → DON3 · A12 → LIS3 · A13 → OPS3 (restore drill → PS1) · A14 → DOC4 (non-founder rehearsal → PS1) · A15 → COR2, EVP1 · A16 → COR3 · A17 → OPS4 (session-day runbook → PS1).
+- **After Slush, only if TP6 is go:** PS1 Patient-0 preparation and TP7 Patient 0 (16 Dec). 2027 items Y1–Y7 (guardrail monitor v1, invites in the family apps, pilot captures, memorome depth, voice/harness, gears open source, later).
+- **Not in this workstream:** everything in roadmap v3 §7.
+
 ### W-012 — Patient-0 sprint (Horizon A)
 
 - **Roadmap:** Horizon A of v2.0. Swimlanes S1–S8. Exit: **M0** (6 Oct 2026) — first hosted session with an external donor and a listener.
-- **Status:** Active (started 2026-09-15). Week 1 A1–A7 in tree 2026-09-15.
+- **Status:** **Closed 2026-09-29.** A1–A7 landed 2026-09-15 (A3/A4 hosted verification carried into COR1). Patient 0 moved after Slush and made conditional (roadmap v3 TP7); A8–A17 mapped into W-018 above.
 - **Week 1 (A1–A7) landed:**
   - **A1 restored** — right-edge pane-shell is wired again (`donor_pane_shell.dart`, `donor_pane.dart`, transcript + listening pages). Cinzel all-caps titles. Overlay auto-opens the matching pane. Hub deleted; donor session UI (lock, presence, listen, activity models) comes from `kodama_core`. Model settings and pair-browser use `KodamaOnboardingScaffold`.
   - **A2** — Patient-0 URL is `https://dev.api.kodama.house` (`api.kodama.house` is NXDOMAIN). Apps keep the debug Prod chip (A9 hides it). Laptop-against-hosted: `uv run inv donor.run --hosted` / `listener.run --hosted` (no `dev.up`). Docs: `10-gcp-setup.md`, `06-mvp-scope.md`.
@@ -260,6 +274,18 @@ Architecture: [`docs/12-cognition.md`](12-cognition.md). Memorome data: [`14-mem
 - **What:** Each presence has versioned `presence_settings` rows: a complete runtime document (`models` filled from deployment defaults, `prompts` citing `prompt_versions`). `presences.active_settings_id` is the single deployed row. Create/patch validate; deploy and eval load a stored id. Deploy freezes the row, writes `{slug}/prompts/{friend,interviewer}.md` and `{slug}/SCHEMA.md`, and publishes `sessions.settings`. Eval use freezes without changing the active row. Donor PUT writes a draft; deploy is a separate action. Desk Settings tab lists draft/frozen/active. `presences.settings` and `presence_prompt_pins` are dropped after backfill.
 - **Key files:** `backend/internal/data/catalog/{schema.sql,settings.go,migrate.go}`, `backend/internal/data/presence_settings.go`, `backend/internal/model/provider/document.go`, `backend/internal/app/{api/presence_api.go,api/session_api.go,platform/admin_settings.go}`, `admin/frontend/src/components/custom/presence-settings.tsx`, `apps/donor/lib/{service/model_settings_service.dart,screen/model_settings_screen.dart}`.
 
+### W-019 — Final demo: named listeners, passkeys, scripted walkthrough
+
+- **Roadmap lanes:** `LIS` `COR` `EVP` `DOC` (the final demo, INSEAD and Slush 17 Nov). Follows W-018; design in [`16-demo.md`](16-demo.md).
+- **Status:** In progress (from 2026-11-02).
+- **What:**
+  - **Passkeys** (OD-017): WebAuthn on `kodama.house` stands in for the NFC unlock. Desk enrollment links create a passkey for the donor or a named listener; signing in opens that presence with no chooser. Web apps first; iOS needs the `webcredentials` association on `kodama.house`.
+  - **Named listeners** (OD-016 reopened): catalog `listeners`; the session takes its listener from the token, Kodama is told the name and relationship, and each listener's conversations compile into their own `compiled/kodama/listeners/<listener>/`.
+  - **KDL-01**: warn-then-flag escalation per topic (30 Oct); a model classifier replaces the keyword lists (PR #36).
+  - **Desk** in the aenima brand (PR #37); People and passkeys panel; guardrail strip on traces.
+  - **Scripted demo**: `demo/script.yaml` and `inv demo.{seed,token,api,web,evals}` against hosted dev; judge-only showcase packs `aino-grounding`, `aino-safety` in gears.
+- **Key files:** `backend/internal/app/api/passkey_api.go`, `backend/internal/data/catalog/passkeys.go`, `backend/internal/memorome/subject.go`, `backend/internal/data/page_filter.go`, `packages/kodama_core/lib/src/client/auth/passkey_service.dart`, `admin/frontend/src/components/custom/presence-people.tsx`, `tasks/demo.py`, `demo/script.yaml`.
+
 ---
 
 ## Deferred / designed-not-built
@@ -270,7 +296,7 @@ Design intent for each of these is captured in [`14-memorome.md`](14-memorome.md
 |------|------------|-------|
 | Flutter web target for the donor app | — | `flutter create --platforms web .`; gate mDNS discovery (`nsd` has no web impl) behind `kIsWeb`. |
 | Routing + deep links (`go_router`, `app_links`) | Flutter web target | No router exists today — only imperative `Navigator.push`. |
-| QR handoff + device-pairing auth | Routing + deep links | Retires the static `auth.donor_token`/`listener_token` in `config/base.yaml`. Platform invites already mint presence-scoped device tokens (W-010); the family apps still need the redeem screen and `NfcWakeBinder` wiring. |
+| QR handoff + device-pairing auth (passkeys landed in W-019; QR handoff shipped 5 Oct) | Routing + deep links | Retires the static `auth.donor_token`/`listener_token` in `config/base.yaml`. Platform invites already mint presence-scoped device tokens (W-010); the family apps still need the redeem screen and `NfcWakeBinder` wiring. |
 | L2 interview flow as a guided voice conversation | W-001 | The 50-question bank lands as reference/data now; sequencing them as an actual guided flow (relational/letters/projection last, per the Wisdom Protocol's own rapport ordering) is Phase 6. |
 | Guardrail monitor v1 (L0) | W-001 assembler + W-002 + **W-003** | Severity state + decay, sync safety hook, S0 escalation path, flag-event log. The first backthought with a control interface. Roadmap Phase 4, after 4.6. |
 | `topics` backthought (listener thought preparation) | W-003 + Phase 2 recency/importance tags | Roadmap Phase 7. Writes thought records; fast path never waits. |

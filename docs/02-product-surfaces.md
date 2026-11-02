@@ -1,6 +1,6 @@
 # Kodama — Product Surfaces (current)
 
-> **Last updated:** 2026-09-20
+> **Last updated:** 2026-09-29
 
 Two family surfaces are active, plus the operator platform (Surface 3). Donation is no longer "seed-file only": the donor app creates presences and runs the onboarding graph over voice. The listener app talks to a presence's memorome. See [`docs/06-mvp-scope.md`](06-mvp-scope.md) for the honest working/not-working split.
 
@@ -12,7 +12,7 @@ A listener has a voice conversation with a presence. The friend persona grounds 
 
 ### Flow
 
-1. Open `apps/listener/` (macOS or device). Debug mode can switch local mDNS vs hosted `api.kodama.house`.
+1. Open `apps/listener/` (macOS or device). Debug mode can switch local mDNS vs hosted `dev.api.kodama.house`.
 2. Start a session (`POST /v1/sessions`). The agent worker joins the LiveKit room.
 3. Speak. The agent transcribes, searches the compiled memorome (`memorome_search` / `memorome_read`), generates a grounded response, and speaks it back.
 4. Repeat. Barge-in cancels in-flight TTS.
@@ -39,6 +39,7 @@ A listener has a voice conversation with a presence. The friend persona grounds 
 | Voice cloning | Needs consent infra |
 | Photo reveal card | Needs multi-modal corpus |
 | Transcript clip reveal card | Designed; not the current UI |
+| Live transcript on the listener screen | Slush item LIS2 (W-018) |
 | `recall` backthought | W-003; see [`docs/12-cognition.md`](12-cognition.md) |
 
 ---
@@ -67,7 +68,7 @@ The Elias starter memorome (`data/memorome-starter/donor-elias/`) is a hand-auth
 
 | Feature | Why |
 |---------|-----|
-| Guided L2 interview sequencing | Question bank is data; flow is Phase 6 |
+| Guided L2 interview sequencing | Question bank is data; guided flow is 2027 (roadmap v3 Y4) |
 | Media consent management | Deferred |
 | Documents / audio / chat-export ingest | Photos and videos only |
 | SCHEMA.md enforcement | Prompted, not validated (W-004) |
@@ -89,6 +90,8 @@ Operator-only. Not a family product; donors and listeners never see it. Hosted a
 | NFC pad binding (`https://kodama.house/t/{public_id}`) | API working; no desk writer (family apps later) |
 | Gears eval runs per presence: configure pack, run, log, results | Working (Cloud Run Job `gears-run`; results in `eval_runs` / `eval_run_cases`) |
 | Two-run comparison by `case_id` | Working |
+| Session traces (`/traces`), prompt registry (`/prompts`), versioned presence settings | Working (W-015–W-017) |
+| Readable eval case view and run results summary | Not yet (Slush items EVF2, EVF3; case detail is raw JSON today) |
 
 ### Out
 

@@ -1,7 +1,7 @@
 # Layer 1 — Persona Calibration: Instrument Overview
 
 > **Source:** Google Doc `11cidYd4BhzpBPpYLKc-_gE-sFs3bzg04-XY7TXwRrDY` ("Copy of 2026-07-05_Kodama_L1-InstrumentOverview_v1"), exported to markdown on 2026-08-05.
-> **Status:** Reference material, verbatim export — not edited for this repo. See [Product Roadmap §1](../../../../../../Library/CloudStorage/GoogleDrive-anton@chernov.io/My%20Drive/projects/aenima/02%20-%20Concept/2026-07-21_Kodama_Product_Roadmap_v1.md) for how this feeds the onboarding graph, and [onboarding/instruments/](../../onboarding/instruments/) for the machine-readable definitions derived from it.
+> **Status:** Reference material, verbatim export — not edited for this repo. See [Product Roadmap §1](../../../../../Library/CloudStorage/GoogleDrive-anton@chernov.io/My%20Drive/projects/aenima/02%20-%20Concept/archive/2026-07-21_Kodama_Product_Roadmap_v1.9.md) for how this feeds the onboarding graph, and [onboarding/instruments/](../../onboarding/instruments/) for the machine-readable definitions derived from it.
 > **Licensing note:** HEXACO-PI-R requires a commercial license; PVQ-RR requires Schwartz's written author permission. Neither is resolved yet (see §4 below and the Product Roadmap's open decisions) — instrument definitions in this repo keep item *text* separate from item *metadata* for this reason.
 
 ---

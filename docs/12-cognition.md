@@ -1,7 +1,7 @@
 # Kodama — Cognition
 
 > **Status:** Active contract
-> **Last updated:** 2026-09-25
+> **Last updated:** 2026-11-02
 
 This is the architecture for how Kodama thinks, remembers, and what it puts in front of the realtime model. Implementation status is called out per section; do not treat planned kinds as shipped.
 
@@ -29,7 +29,7 @@ fast path (VoiceSession.processTurn)
         ▼
   L3 compiled memorome (sole writer: memorizer)
     raw/  compiled/ (donor: entities events themes voice implications voids synthesis)
-          compiled/kodama/ (Kodama subject: same inner taxonomy, from listener transcripts)
+          compiled/kodama/listeners/<listener>/ (Kodama subject, one folder per listener)
     SQLite index (rebuildable)
 ```
 
@@ -120,7 +120,7 @@ The memorizer is the only **LLM** process that writes `compiled/` (and `raw/tran
 
 | Pass | Status | Job |
 |------|--------|-----|
-| `ingest` | Shipped | Transcript → the matching compiled subject (donation → donor compiled; interaction → `compiled/kodama/` only); rewrite that subject's `synthesis/current.md`; engine refreshes that subject's `index.md` |
+| `ingest` | Shipped | Transcript → the matching compiled subject (donation → donor compiled; interaction → that listener's `compiled/kodama/listeners/<listener>/` only); rewrite that subject's `synthesis/current.md`; engine refreshes that subject's `index.md` |
 | `ruminate` | Not started | When enough evidence exists, write `compiled/implications/` (inferred, sourced). Presence-scoped; may run after ingest and on a slow periodic scanner |
 | `synthesize` | Not started | Narrative coherence (`life-overview.md`), recency/importance tags |
 | `lint` | Not started (W-004) | Contradictions (revision candidates), orphans → voids, frontmatter (`links` / `revisions` / `status`); `open-questions.md` |

@@ -2,7 +2,7 @@
 
 > **Source:** Google Doc `1reDYwkAZLuLpQo_Yl0xi0AymlEDoU69iwpuxbKRcZbU` ("Copy of 2026-07-13_Kodama_TestAvatar-Albert-L3-WisdomProtocol_v1"), exported to markdown on 2026-08-05.
 > **Status:** Reference material, verbatim export — not edited for this repo.
-> **Naming correction (see [Product Roadmap §1](../../../../../../Library/CloudStorage/GoogleDrive-anton@chernov.io/My%20Drive/projects/aenima/02%20-%20Concept/2026-07-21_Kodama_Product_Roadmap_v1.md)):** this source document's own title and body label its 50-question, 6-module interview battery as "Layer 3." That labeling is superseded — these are **L2** interview modules (structured material a donor works through with the harness); L3 is the structured knowledge the slow-thinker later assembles from L1+L2+ongoing conversation. The filename is kept as-is to match the source; treat every "Layer 3" reference in the body below as "Layer 2."
+> **Naming correction (see [Product Roadmap §1](../../../../../Library/CloudStorage/GoogleDrive-anton@chernov.io/My%20Drive/projects/aenima/02%20-%20Concept/archive/2026-07-21_Kodama_Product_Roadmap_v1.9.md)):** this source document's own title and body label its 50-question, 6-module interview battery as "Layer 3." That labeling is superseded — these are **L2** interview modules (structured material a donor works through with the harness); L3 is the structured knowledge the slow-thinker later assembles from L1+L2+ongoing conversation. The filename is kept as-is to match the source; treat every "Layer 3" reference in the body below as "Layer 2."
 > **Used by:** [onboarding/modules/](../../onboarding/modules/) — the machine-readable module/question definitions consumed by the onboarding graph's `interview` section.
 
 ---

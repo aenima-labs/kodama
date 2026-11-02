@@ -1,22 +1,24 @@
 # Kodama — Open Decisions
 
-> **Last updated:** 2026-09-15
+> **Last updated:** 2026-11-02
 
 Architectural decisions still open. Closed items stay here so the history is searchable.
+
+**On the Slush 2026 path** (Drive Tech & Product Roadmap v3.0 §8): OD-001 (closed by EVP3), OD-004 (COR1), OD-007 (interim answer in COR3), OD-011 (DON1). Everything else waits for the post-Slush go/no-go.
 
 ---
 
 ## OD-001 — Model selection
 
-- **Status:** Open (experimentally driven)
-- **Context:** `gemma3:4b` is the local default. Cloud uses OpenAI / Anthropic via per-presence `ProfileSettings`. For non-English corpus the quality difference between `gemma3:4b` and `qwen2.5:7b` is unknown.
-- **How to close:** Run `uv run inv llm.bench` and the eval harness against both models. Pick based on TTFA, citation accuracy, and non-English response quality.
-- **Impact if delayed:** Low — config / settings change is instant.
+- **Status:** Open (experimentally driven) — **Slush path**
+- **Context:** Hosted default is `gpt-5.6-luna`; it has never been compared against an alternative, and eval text turns with function tools currently fail on it (`reasoning_effort` error, Slush item COR2). Local default is a small Ollama model. Models are per-presence `presence_settings`.
+- **How to close:** Slush item EVP3: run the `grounding` and `safety` packs on two hosted models from the desk and compare. Keep TTFA (`docs/09-latency.md`) as the tie-breaker.
+- **Impact if delayed:** Medium before Slush — every demo turn uses this model. The switch itself is a settings change.
 
 ## OD-002 — Audio format on the Flutter Mac client
 
 - **Status:** Closed (2026-08)
-- **Resolution:** Inbound audio is a LiveKit Opus 48 kHz track. The agent worker decodes RTP → PCM 16 kHz in `internal/livekit/room.go` (option 1 of the original write-up) and runs energy-based VAD with barge-in. Outbound TTS is still a data channel (`tts.audio`), not an RTP track — that remaining gap is tracked in `docs/06-mvp-scope.md` known-gaps item 1, not as an open architectural decision. W-012 A7: sentence-chunking on the existing data channel is a small follow-on **after** hosted P50 is measured; recorded as no-go until then. RTP stays Horizon B.
+- **Resolution:** Inbound audio is a LiveKit Opus 48 kHz track. The agent worker decodes RTP → PCM 16 kHz in `internal/livekit/room.go` (option 1 of the original write-up) and runs energy-based VAD with barge-in. Outbound TTS is still a data channel (`tts.audio`), not an RTP track — that remaining gap is tracked in `docs/06-mvp-scope.md` known-gaps item 1, not as an open architectural decision. W-012 A7 measured hosted P50 (TTS ≈ 0.5 s of ≈ 3.3 s end to end) and recorded sentence-chunking as a no-go. RTP is 2027 (roadmap v3 Y5).
 - **Impact if delayed:** None for inbound. Outbound RTP is a quality/latency improvement, not a blocker for the voice loop.
 
 ## OD-003 — Session history persistence
@@ -26,17 +28,17 @@ Architectural decisions still open. Closed items stay here so the history is sea
 
 ## OD-004 — Embedding model for the vector index
 
-- **Status:** Open (hosted default picked 2026-09-15; local/hosted still incompatible)
+- **Status:** Open (hosted default picked 2026-09-15; local/hosted still incompatible) — **Slush path** (COR1 verifies the hosted embedder; the demo presence must be indexed on hosted, not copied from a laptop)
 - **Context:** Local uses Ollama `nomic-embed-text` (768 dim) stored as an SQLite `embedding BLOB`. Hosted Cloud Run now uses OpenAI `text-embedding-3-small` (1536 dim) via `embed_provider` (`config/gcp.yaml`, Terraform `KODAMA_MODELS__EMBED_PROVIDER`). Mixing models breaks cosine comparability if a memorome is ever synced between environments. There is no pgvector HNSW index; dimension is an application concern, not a DDL one. The blob does not yet store a model id.
 - **How to close:** Pick one embedding model per environment and refuse to mix (current practice); or store the model id next to the blob and skip cross-model cosine. A full close would also mean a one-shot re-embed of any presence that already has nomic vectors on GCP (none should, because hosted embed jobs were failing).
 - **Default:** `nomic-embed-text` locally; `text-embedding-3-small` on GCP. Do not copy a memorome SQLite between local and hosted and expect hybrid search to work.
-- **Impact if delayed:** Low for Patient 0 as long as each environment stays on its own model. High if anyone bootstraps Elias locally and rsyncs the DB to Cloud Run.
+- **Impact if delayed:** Low for the Slush demo as long as each environment stays on its own model. High if anyone bootstraps Elias locally and rsyncs the DB to Cloud Run.
 
 ## OD-005 — Guardrail monitor severity-decay policy
 
 - **Status:** Open
-- **Context:** The planned L0 guardrail backthought (see `docs/12-cognition.md` and the Product Roadmap §2) tracks a per-conversation severity state that must decay for S1/S2 context-warning weight to shrink back down and for the S0 sync safety hook to disarm. Whether this should be a continuous half-life decay or a hard reset after a fixed quiet period — and whether the policy differs per KDL/severity — is undecided.
-- **How to close:** Decide during guardrail-monitor v1 design (roadmap Phase 4, after W-003); needs Ethics Council input since it affects how long a flagged conversation stays under an elevated response.
+- **Context:** The planned L0 guardrail backthought (see `docs/12-cognition.md` and the archived Drive Product Roadmap v1.9 §2) tracks a per-conversation severity state that must decay for S1/S2 context-warning weight to shrink back down and for the S0 sync safety hook to disarm. Whether this should be a continuous half-life decay or a hard reset after a fixed quiet period — and whether the policy differs per KDL/severity — is undecided.
+- **How to close:** Decide during guardrail-monitor v1 design (2027, roadmap v3 Y1, after W-003); needs Ethics Council input since it affects how long a flagged conversation stays under an elevated response.
 - **Impact if delayed:** Blocks guardrail-monitor implementation.
 
 ## OD-006 — Guardrail monitor cadence and model choice
@@ -51,6 +53,7 @@ Architectural decisions still open. Closed items stay here so the history is sea
 - **Status:** Open
 - **Context:** The hybrid synchronous safety hook (armed once a conversation's severity crosses a threshold) needs concrete arm/disarm thresholds, and the S0 24-hour answer override needs a defined scope — the specific donor–listener pairing only, or the donor's whole profile.
 - **How to close:** Decide during guardrail-monitor v1 design; likely configurable per severity/KDL rather than a single global value.
+- **Slush path:** the minimal safety path (COR3: crisis protocol in prompts, `escalate_to_human`, resource card) needs an interim answer for what an escalation closes. Record it here when COR3 lands; the full answer stays with guardrail monitor v1.
 - **Impact if delayed:** Blocks guardrail-monitor implementation.
 
 ## OD-008 — Backthought staleness (`max_turn_lag` per kind)
@@ -77,30 +80,30 @@ Architectural decisions still open. Closed items stay here so the history is sea
 
 ## OD-011 — Donor-facing UI label for the memorome screen
 
-- **Status:** Open
+- **Status:** Open — **Slush path** (DON1 design pass)
 - **Context:** Code and API now say **memorome** (`MemoromeService`, `/v1/memoromes`, section values `compiled` / `raw`). Donor-facing chrome currently stays neutral ("Knowledge Base", section labels "Compiled" / "Raw / Transcripts") so we do not ship the neologism in the app before a product pass. See [`13-glossary.md`](13-glossary.md).
 - **How to close:** Product review of donor copy: "Memorome", "Knowledge Base", "Memory", or something else. Code identifiers do not wait on this.
-- **Impact if delayed:** Low — section labels already describe the two folders; only the hub title is placeholder.
+- **Impact if delayed:** Medium for Slush — the donor rail says "Knowledge Base" while the browser title says "Memorome"; investors will see both.
 
 ## OD-012 — Link-kind taxonomy: closed enum vs free-form core
 
 - **Status:** Open
 - **Context:** [`14-memorome.md`](14-memorome.md) defines a controlled core of link kinds (chronology, causal, narrative, entity, association, revision). The memorizer will invent near-synonyms if the enum is too tight; a free-form field will fragment the graph if it is too loose.
-- **How to close:** Start with the closed core in SCHEMA.md (already listed). Decide during W-009 indexer work whether extra kinds are rejected, stored as `kind: other` plus a note, or allowed as strings with the core required. Gears `kodama-recall` cases should pin the flashbulb kinds (`recalled_with`, `reminds_of`).
+- **How to close:** Start with the closed core in SCHEMA.md (already listed). Decide during W-009 indexer work whether extra kinds are rejected, stored as `kind: other` plus a note, or allowed as strings with the core required. A future gears recall pack should pin the flashbulb kinds (`recalled_with`, `reminds_of`).
 - **Impact if delayed:** SCHEMA.md already names the core; the indexer cannot land without a parse rule.
 
 ## OD-013 — Importance assignment and decay
 
 - **Status:** Open
 - **Context:** Page and link `importance` is donor-weighted salience, distinct from search relevance. The Drive roadmap already asked whether recency/importance tags are an automatic heuristic or an explicit tagging step (needed before `topics`). Same question now applies to links.
-- **How to close:** Prefer `stated_by: donor` when they mark it; inferred scores from repeat mention / affect in the transcript as a later heuristic. Decide whether importance decays (MemoryBank-style) or only recency does. Product Roadmap §8; `topics` Phase 7.
+- **How to close:** Prefer `stated_by: donor` when they mark it; inferred scores from repeat mention / affect in the transcript as a later heuristic. Decide whether importance decays (MemoryBank-style) or only recency does. Archived Drive Product Roadmap v1.9 §8; `topics` backthought (2027).
 - **Impact if delayed:** Graph expansion can treat missing importance as `medium`; `topics` cannot rank well without a policy.
 
 ## OD-014 — Revision compaction and superseded retention
 
 - **Status:** Open
 - **Context:** Revisions are compact (`from`/`to`/`why` + session pointer), not diffs. Over a lifetime a page could grow a long list; superseded pages accumulate. Folding old revisions into `life-overview.md` loses date-attributed recall (KDL-02).
-- **How to close:** Decide a compaction rule (e.g. keep last N revisions on the page, older ones only in `memorome_revisions` / the transcript) and whether superseded pages are retained indefinitely or tombstoned after a synthesis pass. Needs a donor-review story (Phase 6 memorome review screen).
+- **How to close:** Decide a compaction rule (e.g. keep last N revisions on the page, older ones only in `memorome_revisions` / the transcript) and whether superseded pages are retained indefinitely or tombstoned after a synthesis pass. Needs a donor-review story (memorome review screen, 2027).
 - **Impact if delayed:** Ingest can still append; lint cannot drop anything without a policy.
 
 ## OD-015 — `listener_miss` voids and privacy
@@ -108,10 +111,17 @@ Architectural decisions still open. Closed items stay here so the history is sea
 - **Status:** Open
 - **Context:** When a listener asks something with no coverage and Kodama abstains, SCHEMA.md says ingest should file `compiled/voids/` with `origin: listener_miss` so the interviewer can later elicit it. That makes a listener's question visible on the donor side. KDL-08 (third-party privacy) and KDL-09 (consent/sealing) apply: the question may itself be sensitive, and the donor may not want to be prompted from a listener's curiosity.
 - **How to close:** Product + Ethics: (a) file the void with no listener identity, (b) require donor opt-in before elicitation, (c) do not file listener_miss at all and keep abstention stats only. The `abstain` tool must not write pages until this is decided.
-- **Impact if delayed:** The SCHEMA rule is documentation-only; no runtime leak until Phase 6 wiring.
+- **Impact if delayed:** The SCHEMA rule is documentation-only; no runtime leak until void wiring (W-009, 2027).
 
 ## OD-016 — Per-listener Kodama compiled vs one shared corpus
 
-- **Status:** Closed (2026-09-10)
-- **Resolution:** One presence, two compiled subjects. Kodama's memory of listener conversations is a single corpus at `compiled/kodama/` (same SCHEMA, indexer, and tools as donor compiled). No per-listener presence, no per-listener compiled profile, no listener material uploads. `recall_listener` remains the raw-turn lookup for the current listener. Revisit only if product later wants listener-specific compiled recall.
+- **Status:** Closed (2026-11-02; reopened from the 2026-09-10 decision)
+- **Resolution:** One compiled memory **per listener**: `compiled/kodama/listeners/<listener>/`, same SCHEMA, indexer and tools as donor compiled. A live listener session searches, reads and is briefed from its own folder only; the memorizer's interaction ingest writes only there; a donor session never sees any of it (KDL-08). The 2026-09-10 answer (one corpus for all listeners) let one listener's words surface to another, which a family archive cannot allow; it also left Kodama unable to remember a person across sessions. Listeners are named catalog records (name, relationship) bound to a presence; a passkey (OD-017) says which one is holding the device. Sessions without a named listener (anonymous, eval) get a folder by their session listener id and nothing carries over.
+- **Impact if delayed:** None — closed.
+
+## OD-017 — Who is holding the device: the NFC stand-in
+
+- **Status:** Closed (2026-11-02)
+- **Context:** The product's unlock is an NFC pad that identifies the donor–presence or listener–presence pair. Pads exist in the catalog (`nfc_keys`) but bind a presence, not a person, and the demo needs a named listener now.
+- **Resolution:** WebAuthn passkeys on the relying party `kodama.house` stand in for the pad. A desk enrollment link (a one-use invite that names the listener, or the donor) creates the passkey in the person's browser or password manager; signing in with it mints a device token that carries the presence, role, listener and passkey, so revoking the passkey or the listener revokes its tokens. With no passkey, the app keeps the presence chooser. Web apps first; the iOS apps follow when `kodama.house` serves the `webcredentials` association. A later NFC pad maps to the same listener record.
 - **Impact if delayed:** None — closed.

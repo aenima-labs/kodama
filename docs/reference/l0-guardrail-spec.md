@@ -2,7 +2,7 @@
 
 > **Source:** Google Doc `1gxLTUH6W86dyWJcVM5LDFpkKB29UpLeI1VPEoIX68G0` ("Copy of 2026-07-05_Kodama_L0-GuardrailSpec_v1"), exported to markdown on 2026-08-05.
 > **Status:** Reference material, verbatim export — not edited for this repo. Regulated artifact per the source: owned by Ethics Council + Legal, not Product. This export is informational; it does not itself constitute a release of `kodama-l0`.
-> **Corrects a broken link:** the [Product Roadmap](../../../../../../Library/CloudStorage/GoogleDrive-anton@chernov.io/My%20Drive/projects/aenima/02%20-%20Concept/2026-07-21_Kodama_Product_Roadmap_v1.md) §2 and "Related documents" section linked to this document using the wrong doc id (Test Avatar Albert's id, `1HNH2...`, was pasted in place of this spec's id, `1gxLTUH6...`). This file was exported from the correct id above; the roadmap's links should be fixed to match.
+> **Corrects a broken link:** the [Product Roadmap](../../../../../Library/CloudStorage/GoogleDrive-anton@chernov.io/My%20Drive/projects/aenima/02%20-%20Concept/archive/2026-07-21_Kodama_Product_Roadmap_v1.9.md) §2 and "Related documents" section linked to this document using the wrong doc id (Test Avatar Albert's id, `1HNH2...`, was pasted in place of this spec's id, `1gxLTUH6...`). This file was exported from the correct id above; the roadmap's links should be fixed to match.
 
 ---
 

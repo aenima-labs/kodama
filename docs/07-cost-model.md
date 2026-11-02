@@ -1,6 +1,6 @@
 # Kodama &mdash; Cost Model
 
-> **Last updated:** 2026-04-28
+> **Last updated:** 2026-11-02
 
 ---
 
@@ -22,6 +22,22 @@
 - **End-to-end (P50):** ~1&ndash;1.5 s
 
 ---
+
+## GCP-dev today (estimated 2026-11-02)
+
+Estimated from the deployed configuration, not from billing (the project has no BigQuery billing export; the console's Billing reports are the source of truth).
+
+| Component | Configuration | Approx. per month |
+|-----------|---------------|-------------------|
+| `kodama-api-dev` (Cloud Run) | min 1, max 1 instance, 2 vCPU, 2 GiB, CPU always allocated | ~$105 |
+| `kodama-catalog-dev` (Cloud SQL Postgres) | `db-f1-micro`, 10 GB, zonal | ~$10–12 |
+| `kodama-platform-dev`, `kodama-admin-dev` (Cloud Run) | min 0, 1 vCPU, 512 MiB | a few dollars at desk traffic |
+| `gears-run-dev` (Cloud Run Job) | per eval run | cents per run |
+| Artifact Registry | ~4.5 GB of images | <$1 |
+| Cloud Storage (memoromes, media, web apps, state) | small | <$1 |
+| **GCP total** | | **~$120–130** |
+
+Billed elsewhere, by usage: LiveKit Cloud, OpenAI (LLM, STT, embeddings, gears judges), ElevenLabs (TTS), Vertex Gemini when a presence uses it. A production copy of the same shape would roughly double the GCP line; none is planned; the demo runs on dev ([`16-demo.md`](16-demo.md) §6).
 
 ## Cloud path (GCP dev already runs a cheaper variant)
 
