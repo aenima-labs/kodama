@@ -16,7 +16,6 @@ import { evalsLive } from "./evalsLive";
 import { progress } from "./progress";
 
 export { addendumDivider, evals };
-export { EVAL_RESULTS } from "./evalsLive";
 
 /** Addendum versions: the same figure under the final deck's "Addendum" eyebrow. */
 const addendum = (fig: FigureDef, topic: string): FigureDef => ({ ...fig, eyebrow: `Addendum · ${topic}` });

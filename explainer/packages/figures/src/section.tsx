@@ -34,7 +34,7 @@ function Divider({
         {title}
       </div>
       <div style={{ position: "absolute", left: GRID.margin, top: SUB_Y, ...TYPE.footer, fontSize: 30, ...rise(head) }}>{sub}</div>
-      <div style={{ position: "absolute", left: GRID.margin, top: RULE_Y, width: 1664, height: 1.5, background: C.hairline, opacity: rest }} />
+      {list && <div style={{ position: "absolute", left: GRID.margin, top: RULE_Y, width: 1664, height: 1.5, background: C.hairline, opacity: rest }} />}
       {list && (
         <div
           style={{
@@ -80,18 +80,7 @@ export const technology = defineFigure({
     <Divider
       t={t}
       title="Technology and the product"
-      sub="How Kodama works, and the product itself, live. Anton Chernov, co-founder and CTO."
-      list={[
-        ["14", "Technology and the product"],
-        ["15", "Meet Aino and Kaisa"],
-        ["16", "The platform"],
-        ["17", "From a life to a memorome"],
-        ["18", "Cite or abstain"],
-        ["19", "Live demo"],
-        ["20", "Every promise is a test"],
-        ["21", "Where we are"],
-        ["22", "Questions"],
-      ]}
+      sub="How Kodama works, and the product itself, live."
     />
   ),
 });
@@ -112,11 +101,7 @@ export const questions = defineFigure({
     <Divider
       t={t}
       title="Questions"
-      sub="Ask us, or ask Aino's guide. The detail behind the answers is in the addendum."
-      list={[
-        ["A1–A15", "The business"],
-        ["A16–A21", "How it works, in technical detail"],
-      ]}
+      sub="Ask us, or ask Aino's guide."
     />
   ),
 });
