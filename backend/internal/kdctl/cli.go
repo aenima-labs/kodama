@@ -43,7 +43,7 @@ func Run(ctx context.Context, args []string, streams IO, store Store, open func(
 	fs.Usage = func() {
 		fmt.Fprint(streams.Err, usage)
 	}
-	if err := fs.Parse(args); err != nil {
+	if err := fs.Parse(hoistGlobals(args)); err != nil {
 		return &ExitError{Code: ExitUsage}
 	}
 	plat, apiOrigin, err := origins(*env, *platform, *api)
@@ -100,6 +100,35 @@ func Run(ctx context.Context, args []string, streams IO, store Store, open func(
 	default:
 		return fail(ExitUsage, "unknown command %q", rest[0])
 	}
+}
+
+// globalValueFlags take a value; --json does not.
+var globalValueFlags = map[string]bool{"env": true, "platform": true, "api": true}
+
+// hoistGlobals moves the global flags in front of the command, so
+// `kdctl login --env dev` means `kdctl --env dev login`, as the docs write it.
+func hoistGlobals(args []string) []string {
+	var globals, rest []string
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		name, _, hasValue := strings.Cut(strings.TrimLeft(arg, "-"), "=")
+		if !strings.HasPrefix(arg, "-") || arg == "-" || arg == "--" {
+			rest = append(rest, arg)
+			continue
+		}
+		switch {
+		case name == "json":
+			globals = append(globals, arg)
+		case globalValueFlags[name] && hasValue:
+			globals = append(globals, arg)
+		case globalValueFlags[name] && i+1 < len(args):
+			globals = append(globals, arg, args[i+1])
+			i++
+		default:
+			rest = append(rest, arg)
+		}
+	}
+	return append(globals, rest...)
 }
 
 const usage = `kdctl [--env dev|prod] [--json] [--platform URL] [--api URL] <command>
