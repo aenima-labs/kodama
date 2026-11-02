@@ -2,13 +2,14 @@
 
 > **Status:** Active contract (design + schema; subject isolation in search/ingest is built)
 > **Owner:** Anton Chernov
-> **Last updated:** 2026-09-10
-> **Version:** 1.1
+> **Last updated:** 2026-11-02
+> **Version:** 1.2
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 1.2     | 2026-11-02 | Anton  | Kodama compiled is one folder per named listener, `compiled/kodama/listeners/<listener>/`: search, reads, the briefing and interaction ingest stay inside it (OD-016 reopened and closed). |
 | 1.1     | 2026-09-10 | Anton  | Two compiled subjects: donor (`compiled/` excluding `kodama/`) and Kodama (`compiled/kodama/`) from listener conversations. Same SCHEMA/indexer/tools; search and ingest isolated. No per-listener profile; no listener uploads. |
 | 1.0     | 2026-09-09 | Anton  | Associations (typed links, importance vs relevance, cues), compact revisions, coverage voids. W-009. |
 
@@ -28,7 +29,7 @@ Xiao et al. 2026, *Memory is Not Search*, §§4–5:
 
 Kodama's twist: recall is for a **listener** who is not the donor, and every biographical claim must **cite or abstain**. World knowledge from model weights is not in the memorome ([`13-glossary.md`](13-glossary.md)). Voids (including **negative knowledge**: the donor never knew) exist so that hole is not filled from the model.
 
-Kodama itself also compiles memory from those listener conversations — the same page shape, a second subject under `compiled/kodama/` — so "what we talked about" is not a pile of raw turns and not a per-listener profile.
+Kodama itself also compiles memory from those listener conversations — the same page shape, a second subject under `compiled/kodama/`, one folder per listener — so "what we talked about with Anton" is not a pile of raw turns, and nothing one listener said reaches another.
 
 ---
 
@@ -40,7 +41,7 @@ One presence, two compiled subjects, one SCHEMA, one indexer, one `memorome_*` t
 {slug}/
   compiled/            # donor subject — keep existing cite paths
     entities/ events/ themes/ voice/ voids/ synthesis/ …
-  compiled/kodama/     # Kodama subject — same inner taxonomy, from listener transcripts
+  compiled/kodama/listeners/<listener>/   # Kodama subject, one folder per listener
     entities/ events/ themes/ synthesis/ voids/ index.md log.md synthesis/current.md
   raw/transcripts/     # both roles; mode in transcript frontmatter
   raw/media/           # donor uploads only
@@ -51,13 +52,14 @@ Donor pages stay at `compiled/events/…` (not `compiled/donor/`) so gears `cite
 | Isolation | Rule |
 |----------|------|
 | Default `memorome_search` | Donor compiled, **excluding** `compiled/kodama/` |
-| `subject=kodama` | Kodama compiled only. Donor/interviewer role ignores this (KDL-08). |
-| Interaction ingest | Writes only `compiled/kodama/` |
+| `subject=kodama` | The session listener's own folder only. Donor/interviewer role ignores this (KDL-08). |
+| `memorome_read` / `memorome_list` | A listener session reads no other listener's folder; a donor session no listener folder |
+| Interaction ingest | Writes only `compiled/kodama/listeners/<listener>/` for the session's listener |
 | Donation ingest | Must not write `compiled/kodama/` |
 | `cite` | Donor compiled paths only for biographical claims |
-| Listeners | No per-listener presence, no listener material uploads, no new `compiled/listeners/<uuid>.md` |
+| Listeners | Named catalog records (name, relationship) bound to a presence by a passkey; no per-listener presence, no listener material uploads, no new `compiled/listeners/<uuid>.md` |
 
-`compiled/listeners/` is deprecated. `recall_listener` remains the raw-turn lookup for *this* listener; Kodama compiled is the compressed corpus across conversations.
+`compiled/listeners/` is deprecated. `recall_listener` remains the raw-turn lookup for *this* listener; their Kodama compiled folder is the compressed memory across their conversations. Sessions without a named listener (anonymous, eval) get a folder by their session listener id, so nothing carries over.
 
 ---
 
@@ -224,8 +226,9 @@ Backthoughts (`recall.semantic`, `recall.episodic`, `topics`) feed this pipeline
 |---------|--------|------------|
 | Catalogue, FTS5, cosine RRF | Shipped | Phase 2 (existing) |
 | `memorome_search` subject filter (`donor` / `kodama`) | **Shipped** | this pass |
-| Interaction ingest → `compiled/kodama/` only; donation cannot write that tree | **Shipped** | this pass |
-| Per-listener compiled profile / listener media upload | Not in scope | OD-016 closed: shared Kodama corpus |
+| Interaction ingest → the listener's own folder only; donation cannot write `compiled/kodama/` | **Shipped** (2 Nov) | OD-016 |
+| Per-listener compiled memory and briefing | **Shipped** (2 Nov) | OD-016 reopened and closed |
+| Listener media upload | Not in scope | — |
 | `links:` / `revisions:` / importance / bi-temporal / `superseded` in SCHEMA.md | **Schema-only** | W-009 |
 | `compiled/voids/` conventions + Elias fixture page | **Schema-only** | W-009 |
 | `onboarding/voids.yaml` template | **Schema-only** | engine does not load it |
@@ -235,7 +238,7 @@ Backthoughts (`recall.semantic`, `recall.episodic`, `topics`) feed this pipeline
 | `memorome_neighbors` | Roadmap | W-009 / Phase 2 |
 | Revision handling in ingest/lint (no silent overwrite) | Prompted now; enforcement | W-004 + Phase 6 |
 | Void scaffold, `voids` contribution, `on_request` growth | Roadmap | W-009 / Phase 6 |
-| `listener_miss` from `abstain` | Rule written; files under `compiled/kodama/voids/` | Phase 6; OD-015 |
+| `listener_miss` from `abstain` | Rule written; files under the listener's `voids/` | Phase 6; OD-015 |
 | Graph-aware `recall.*` / `topics` | Roadmap | W-003 + Phase 7 |
 | gears `kodama-recall` pack | Roadmap | gears ROADMAP |
 
@@ -261,5 +264,5 @@ Open decisions: OD-012 (kind taxonomy), OD-013 (importance assignment/decay), OD
 
 - Fast path, blackboard, memorizer pass *runtime*: [`12-cognition.md`](12-cognition.md).
 - L0 / KDL prose: `docs/reference/l0-guardrail-spec.md`.
-- Chunking granularity (still whole-page): Drive Product Roadmap §8.
+- Chunking granularity (still whole-page): archived Drive Product Roadmap v1.9 §8.
 - Embedding-model mixing: OD-004.

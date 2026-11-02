@@ -252,20 +252,32 @@ Gaps that break the demo as it stands:
 
 ## 6. Runbook (day of)
 
+**Sign-in.** Anton opens the listener app with his own passkey (LastPass), enrolled once from a desk link (Presence → Access → People and passkeys, listener "Anton Chernov", relationship "Kodama representative, showing the guide with her permission"). The passkey opens `donor-aino` directly, so the audience never sees a presence chooser. Tapio's donor passkey opens the donor app on `donor-tapio`. Scripted rehearsals use a separate test listener ("Demo script"), never Anton's passkey.
+
+**The phone.** One iPhone with both apps. Until `kodama.house` serves the `webcredentials` association, the phone uses the hosted web apps in Safari (`dev.listener.kodama.house`, `dev.donor.kodama.house`) with passkeys from LastPass. Mirror it to the presenting Mac with QuickTime over USB-C (File → New Movie Recording → camera: the iPhone): the phone stays usable, so it can be handed to the audience for S6 within cable reach. AirPlay to the venue display is the wireless fallback. Do not use macOS iPhone Mirroring: it locks the phone.
+
+**Scripted checks** (against hosted dev; `uv run inv --list demo`):
+
+```bash
+uv run inv demo.seed                            # Aino's memorome; Tapio at 120 of 247
+uv run inv demo.token --code=<test-listener-enrollment-code>
+uv run inv demo.api                             # S1–S3, S4 flag, S6 as typed turns; prints the desk trace link
+uv run --group demo inv demo.web                # the same lines spoken into the listener web app, screenshots per scene
+uv run inv demo.evals                           # aino-grounding and aino-safety through gears
+```
+
 - **T–1 day:**
-  - Reseed `donor-aino`; reset `donor-tapio` and seed it with `--limit=120`.
-  - Run `aino-grounding` and `aino-safety` on `donor-aino` and keep that run as "the last full run" (for questions about evals).
-  - Rehearse the cue cards 3 times on the demo phones.
+  - `demo.seed`; `demo.api` and `demo.web` green; `demo.evals` and keep that run as "the last full run" (for questions about evals).
+  - Rehearse the cue cards 3 times on the demo phone.
 - **T–2 h:**
-  - `curl /health`.
+  - `curl https://dev.api.kodama.house/health`.
   - Desk signed in.
-  - Both phones on TestFlight builds from the same commit, on the venue Wi-Fi and on a hotspot.
+  - The phone on the venue Wi-Fi and on a hotspot; QuickTime mirror running.
   - Tapio back at 120 of 247 (rehearsals answer items): reset and reseed.
-  - The listener sees only Aino.
-- **T–10 min:** One warm-up voice turn on each phone (cold start), then **end that session**: S1 must start a fresh one so S4's trace holds only S1–S3. Desk tabs open: Traces (sorted by newest), Aino's presence.
+- **T–10 min:** One warm-up voice turn on the phone (cold start), then **end that session**: S1 must start a fresh one so S4's trace holds only S1–S3. Desk tabs open: Traces (sorted by newest), Aino's presence.
 - **Fallback, in order:**
   1. Hosted, on the hotspot.
-  2. The laptop stack with Aino and Tapio seeded.
+  2. The listener web app on the laptop (`dev.listener.kodama.house`, or a local build at `https://local.kodama.house:5443`) against hosted dev.
   3. The recorded video of the whole demo, cut to the same scenes.
 
 ---

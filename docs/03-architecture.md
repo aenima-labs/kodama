@@ -1,6 +1,6 @@
 # Kodama — Architecture
 
-> **Last updated:** 2026-09-21
+> **Last updated:** 2026-11-02
 
 Cognition (fast path, backthoughts, memorizer, synchronization): see [`docs/12-cognition.md`](12-cognition.md).
 
@@ -63,9 +63,11 @@ Local compose runs three containers (`livekit`, `audio`, `kodama`). Ollama stays
 
 - **Two apps:** `apps/donor/` (story donation / onboarding) and `apps/listener/` (companion conversation). Shared session, login and UI live in `packages/kodama_core`; the design tokens live in `packages/aenima_brand`.
 - **LiveKit** carries inbound audio as a WebRTC Opus track. Outbound TTS currently goes over a data channel (`tts.audio`); switching that to an outbound RTP track is the remaining audio-path gap.
-- **Config generated** at build time by `uv run inv donor.config-gen` / `listener.config-gen`. Donor TestFlight builds can point at hosted `api.kodama.house`.
+- **Config generated** at build time by `uv run inv donor.config-gen` / `listener.config-gen`. Donor and listener TestFlight builds default to hosted `dev.api.kodama.house` (the only hosted environment; `api.kodama.house` has no DNS).
 - Donor app discovers a local backend via **Bonjour/mDNS** (`_kodama._tcp`). The mDNS beacon runs inside the `kodama` binary.
-- Native and loopback builds use a static bearer token (`auth.donor_token` / `auth.listener_token`) baked into generated config. Hosted web (`donor.kodama.house`, `listener.kodama.house`) bakes none: the browser shows a QR, the matching phone app approves it, and `POST /v1/handoff` mints a device token of that role.
+- Native and loopback builds use a static bearer token (`auth.donor_token` / `auth.listener_token`) baked into generated config. Hosted web (`donor.kodama.house`, `listener.kodama.house`, and a build served from a laptop at `local.kodama.house`) bakes none. It signs in one of two ways:
+  - **Passkey** (the stand-in for the NFC unlock). A WebAuthn passkey on `kodama.house`, kept by the browser or a password manager such as LastPass, opens one presence in one role, for the donor or a **named listener**. The app goes straight to that presence; with no passkey the presence chooser stays. A desk enrollment link (`?enroll=<code>`) creates the passkey. Web only for now: the iOS apps need the `webcredentials:kodama.house` associated domain, and `kodama.house` itself has no DNS yet.
+  - **QR handoff.** The browser shows a QR, the matching phone app approves it, and `POST /v1/handoff` mints a device token of that role.
 
 ---
 
@@ -86,7 +88,8 @@ All four previous binaries (`cmd/api`, `cmd/agent-worker`, `cmd/pipeline-worker`
 
 - `POST /v1/sessions` → creates a session row, issues a LiveKit join token, publishes `sessions.start`. Returns immediately (`status: starting`); the worker has not joined yet.
 - `POST /v1/sessions/{id}/join` → blocks until the worker has subscribed to `sessions.{id}.turn` (HTTP equivalent of LiveKit `JoinRoom`), or 409 if the session ended first, or 504 if it never becomes ready.
-- `POST /v1/sessions/{id}/turns` → eval text turn (eval token). 409 unless the session is ready.
+- `POST /v1/sessions/{id}/turns` → typed text turn: the eval token on an eval presence, or a named listener on their own text-mode session (`inv demo.api`). 409 unless the session is ready.
+- Passkeys (`passkey_api.go`, `go-webauthn`): `POST /v1/passkeys/register/{begin,finish}` enrolls from an invite code; `POST /v1/passkeys/login/{begin,finish}` signs in with a discoverable credential. Both mint a catalog device token carrying the presence, the role, the listener and the passkey. Relying party `auth.webauthn_rp_id` (`kodama.house` on GCP) and exact origins `auth.webauthn_origins`. A session started with such a token takes its listener from the token and may open only the token's presence.
 - `GET /v1/sessions/{id}` → session document (`status` `starting` | `ready` | `ended`, plus turns).
 - Presence CRUD: `GET/POST /v1/presences`, `DELETE /v1/presences/{slug}`, `GET/PUT /v1/presences/{slug}/settings`. Creating a presence scaffolds its memorome from `harness.DefaultSchemaMD`.
 - `GET /v1/model-options` — catalog for the donor app's model-settings screen.
@@ -113,7 +116,7 @@ All four previous binaries (`cmd/api`, `cmd/agent-worker`, `cmd/pipeline-worker`
 - Contributions go through `promptctx.Assembler`: `briefContribution` (`compiled/synthesis/current.md` + recent turns) and, for the donor role, `onboardingContribution` (current frontier node). Two-pass `Reserved` / `Priority` budgeting; output is a YAML document keyed by slot.
 - A `BeforeModelCallback` injects that document into the outgoing LLM request after history trim. It is not written into the adk in-memory session, so previous assemblies cannot accumulate or go stale. Turn blobs store template name+version and contribution path hashes, not prompt text; see the prompt/tool registry TODO in [`docs/12-cognition.md`](12-cognition.md) §2.
 - Donor sessions: `compiled/synthesis/current.md` (falling back to `life-overview.md`) plus the donor's most recent donation-mode turns, plus onboarding state.
-- Listener sessions: donor `compiled/synthesis/current.md` (what claims can be grounded in) plus `compiled/kodama/synthesis/current.md` (Kodama's compiled conversation memory, one corpus for all listeners) and recent turns with that listener. There is no per-listener compiled profile.
+- Listener sessions: donor `compiled/synthesis/current.md` (what claims can be grounded in), the listener's own conversation briefing `compiled/kodama/listeners/<listener>/synthesis/current.md`, and recent turns with that listener. A named listener (passkey sign-in) is introduced by name and relationship: "You are talking with Anton Chernov (Kodama representative). Address them by name."
 
 ### Discovery goroutine (`internal/app/discovery`)
 
@@ -158,14 +161,14 @@ The Memorizer slot is a separate LLM setting from Realtime so ingest can use a l
 
 ## 6. Data layer
 
-Markdown on disk is the canonical memorome. SQLite carries every derived index. There is no Postgres, no pgvector, no pg_search, no MinIO in the running stack.
+Markdown on disk is the canonical memorome. SQLite carries every derived index. Postgres holds only the presence catalog (presences, operators, invites, named listeners, passkeys and the device tokens they mint, prompt versions, presence settings, eval runs) for `kodama-platform`; kodama-api mirrors catalog rows into SQLite. There is no pgvector, no pg_search, no MinIO in the running stack.
 
 | Interface | Impl | Notes |
 |-----------|------|-------|
 | `ConversationStore` | SQLite + FTS5 + embedding BLOB | Hybrid FTS5 + cosine RRF; `recall_listener` uses the same pattern |
 | `MemoromePageStore` | SQLite + FTS5 + embedding BLOB | Content kept in sync by `memorome.Indexer`; embeddings filled by the pipeline embed consumers |
 | `MemoromeLogStore` | SQLite | Append-only changelog, mirrored to `compiled/log.md` |
-| `PresenceStore` | SQLite | Slug → UUID, plus the `settings` JSON document |
+| `PresenceStore` | SQLite mirror of the Postgres catalog (`CatalogPresenceStore`); SQLite alone without `database.url` | Slug → UUID; runtime settings are versioned `presence_settings` rows in the catalog |
 | `MediaStore` | Filesystem (local); GCS FUSE (cloud) | Memorome + media live under `KODAMA_MEMOROME_ROOT` |
 
 Memorome layout (per presence slug, under the memorome root):
@@ -174,13 +177,13 @@ Memorome layout (per presence slug, under the memorome root):
 <slug>/
   SCHEMA.md
   compiled/          donor subject: entities/ events/ themes/ voice/ voids/ synthesis/
-  compiled/kodama/   Kodama subject: same inner taxonomy, from listener transcripts
+  compiled/kodama/listeners/<listener>/   Kodama subject, one folder per listener: same inner taxonomy, from that listener's transcripts
   raw/               transcripts/ (both roles)  media/ (donor uploads only)
 ```
 
-Starter content for the only repo-shipped donor is `data/memorome-starter/donor-elias/`. New presences (including Arnold on GCP dev) are scaffolded at `POST /v1/presences` time from `harness.DefaultSchemaMD`.
+Starter content ships for `data/memorome-starter/donor-elias/` and the demo presence `donor-aino/`. New presences (including Arnold on GCP dev) are scaffolded at `POST /v1/presences` time from `harness.DefaultSchemaMD`.
 
-Retrieval tools on the live agents: `memorome_search` (optional `subject=donor|kodama`; default and interviewer always donor), `memorome_read`, `memorome_list`. Listener/friend additionally has `cite` / `abstain` with token-level provenance enforcement (`enforceProvenance = vs.role != "donor"`). `cite` rejects `compiled/kodama/` paths. There is no `retrieve_evidence` tool.
+Retrieval tools on the live agents: `memorome_search` (optional `subject=donor|kodama`; default and interviewer always donor; `kodama` means the session's own listener folder only), `memorome_read`, `memorome_list`. A listener session can read no other listener's folder, and a donor session no listener folder at all (KDL-08). The memorizer's interaction ingest may write only the listener's folder. Listener/friend additionally has `cite` / `abstain` with token-level provenance enforcement (`enforceProvenance = vs.role != "donor"`). `cite` rejects `compiled/kodama/` paths. There is no `retrieve_evidence` tool.
 
 ---
 

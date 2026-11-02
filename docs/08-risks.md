@@ -67,7 +67,7 @@
 
 ### R-011 — Asynchronous guardrail detection window (S0)
 
-**Risk:** The planned L0 guardrail backthought (`docs/12-cognition.md`, Product Roadmap §2) evaluates turn events off the hot path rather than as a synchronous per-turn gate, chosen specifically to avoid adding guardrail-check latency to every turn. This means an S0-triggering reply (crisis, child safety) could in principle already be generated — and spoken — before the monitor reacts, at minimum on the very first flagged turn of a conversation.
+**Risk:** The planned L0 guardrail backthought (`docs/12-cognition.md`, archived Drive Product Roadmap v1.9 §2) evaluates turn events off the hot path rather than as a synchronous per-turn gate, chosen specifically to avoid adding guardrail-check latency to every turn. This means an S0-triggering reply (crisis, child safety) could in principle already be generated — and spoken — before the monitor reacts, at minimum on the very first flagged turn of a conversation.
 
 **Likelihood:** Low per-conversation, but non-zero by design; this is the accepted tradeoff of moving off synchronous gates rather than a bug.
 

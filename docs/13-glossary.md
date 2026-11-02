@@ -2,13 +2,14 @@
 
 > **Status:** Active
 > **Owner:** Anton Chernov
-> **Last updated:** 2026-10-24
-> **Version:** 1.12
+> **Last updated:** 2026-11-02
+> **Version:** 1.13
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 1.13    | 2026-11-02 | Anton  | Named listener, passkey, enrollment link; Kodama compiled is one folder per listener (OD-016 reopened, OD-017). Showcase pack. Folds in the 29 Sep edits: Tech & Product (WS3) replaces "Product and Capture Architecture"; GCP-prod is not planned and `api.kodama.house` has no DNS; listen mode is the microphone mode only. |
 | 1.12    | 2026-10-24 | Anton  | Donor name is `presences.display_name` on every presence for that donor. An eval clone keeps it. The case id stays on the eval run. |
 | 1.11    | 2026-09-25 | Anton  | W-017: presence settings document (versioned models + prompt citations). |
 | 1.10    | 2026-09-23 | Anton  | W-016: prompt pin (catalog version deployed onto a presence). |
@@ -53,6 +54,14 @@ The eval runner for model–harness pairs. Packs, cases, trials, and the Kodama 
 - **Identifiers:** sibling `gears` repo, `uv run gears`, Cloud Run Job `gears-run`, `docker-compose.job.yml`, `gears job-server`, catalog tables `eval_runs` / `eval_run_cases`.
 - **Deprecated:** none.
 
+### Tech & Product
+
+Workstream WS3 of the INSEAD 90-day plan: everything built in `kodama` and `gears` (apps, core platform, desk, evals, hosting) plus the architecture and demo material that presents it. Its plan is the Drive Tech & Product Roadmap (v3.0) and the `Tech & Product` tab of the 90-day Gantt; execution is logged in [`11-worklog.md`](11-worklog.md).
+
+- **Not:** a product name; not the Tech & Product *tab* alone (the INSEAD tab's WS3 rows are the same workstream).
+- **Identifiers:** WS3, lanes `OPS` `COR` `DON` `LIS` `EVF` `EVP` `DOC`, milestones `TP1`–`TP7`.
+- **Deprecated:** Product and Capture Architecture; swimlanes S1–S9 (collided with KDL severities S0–S2); roadmap milestones M0–M4 (collided with the INSEAD tab's M1–M6).
+
 ---
 
 ## Apps and services
@@ -86,7 +95,7 @@ The operator Next.js app: presence catalog, status and notes, donor/listener inv
 The product Cloud Run service (`cmd/kodama`): session REST, LiveKit agent worker, pipeline worker, memorome HTTP, embedded NATS, and the `kind=eval` trial APIs gears calls. Reads the presence catalog from Postgres; keeps sessions, turns, `session_traces`, onboarding, and the memorome index in SQLite replicated by Litestream.
 
 - **Not:** the operator surface; not where OAuth lives.
-- **Identifiers:** Cloud Run `kodama-api-dev` / `kodama-api-prod`, `api.kodama.house`, `cmd/kodama`.
+- **Identifiers:** Cloud Run `kodama-api-dev` (`dev.api.kodama.house`), `cmd/kodama`. `kodama-api-prod` / `api.kodama.house` exist only as Terraform defaults; no production environment is planned.
 - **Deprecated:** "the backend" when the platform is meant.
 
 ### kodama-platform
@@ -121,11 +130,27 @@ The donor name is that person's display name. It is stored as `presences.display
 
 ### listener
 
-The person conversing with a presence. Also the session role, the Flutter app, and the bearer token for that role. There is **no per-listener presence** and no listener material upload; Kodama's compiled memory of conversations is one shared corpus (`compiled/kodama/`).
+The person conversing with a presence. Also the session role, the Flutter app, and the bearer token for that role. A **named listener** is a catalog record on one presence (display name, relationship to the donor) that a passkey or a listener invite is bound to; Kodama is told who they are and keeps their conversations in their own folder (`compiled/kodama/listeners/<listener>/`). There is no per-listener presence and no listener material upload.
 
 - **Not:** the donor; not a "user" in the abstract; not a second donor-style profile.
-- **Identifiers:** `role=listener`, `apps/listener`, `dev-listener-token`, `mode=interaction`.
+- **Identifiers:** `role=listener`, `apps/listener`, `dev-listener-token`, `mode=interaction`, catalog `listeners`, `device_tokens.listener_id`.
 - **Deprecated:** recipient, service interactant, user, customer (when they meant the person talking to a presence); `compiled/listeners/<uuid>.md` as the store of listener memory.
+
+### passkey
+
+A WebAuthn credential on the relying party `kodama.house`, kept by the person's browser or password manager (LastPass included), that opens one presence in one role for the donor or a named listener. The stand-in for the NFC unlock (OD-017). Signing in with it mints a device token that carries the presence, role, listener and passkey; revoking the passkey revokes those tokens. Not a WebAuthn second factor on an account: there is no account and no password.
+
+- **Not:** a password; an invite code; an NFC pad (a pad will map to the same listener record later).
+- **Identifiers:** catalog `passkeys`, `POST /v1/passkeys/{register,login}/{begin,finish}`, `auth.webauthn_rp_id`, `PasskeyService`.
+- **Deprecated:** none.
+
+### enrollment link
+
+A one-use invite that names who it is for (the donor, or a named listener), opened in a family web app as `?enroll=<code>`; it creates that person's passkey. Minted on the desk under Presence → Access → People and passkeys.
+
+- **Not:** the QR handoff that signs a browser in from a phone; not reusable.
+- **Identifiers:** `invites.listener_id`, `enroll_url`, `EnrollPasskeyScreen`, `platform.listener_app_url` / `donor_app_url`.
+- **Deprecated:** none.
 
 ---
 
@@ -159,19 +184,19 @@ Memorizer-authored markdown pages under `compiled/`. Two **compiled subjects** s
 
 ### compiled subject
 
-Which compiled tree a page belongs to: **donor** or **kodama**. One presence has both. Default `memorome_search` is the donor subject. `subject=kodama` searches Kodama compiled. The interviewer role never searches or reads Kodama compiled (KDL-08).
+Which compiled tree a page belongs to: **donor** or **kodama**. One presence has both. Default `memorome_search` is the donor subject. `subject=kodama` searches the session listener's own folder of Kodama compiled. The interviewer role never searches or reads Kodama compiled (KDL-08).
 
-- **Not:** a second presence; not a per-listener folder.
-- **Identifiers:** `data.DonorCompiledFilter`, `data.KodamaCompiledFilter`, `memorome.Subject`, tool arg `subject`.
+- **Not:** a second presence.
+- **Identifiers:** `data.DonorCompiledFilter`, `data.ListenerCompiledFilter`, `memorome.Subject`, tool arg `subject`.
 - **Deprecated:** none.
 
 ### Kodama compiled
 
-Kodama's own compiled memory of listener conversations, filed under `compiled/kodama/` with the same inner taxonomy as donor compiled (entities, events, themes, voids, synthesis). Grown from `mode: interaction` transcripts. Not cite-able as the donor's biography.
+Kodama's own compiled memory of listener conversations, one folder per listener under `compiled/kodama/listeners/<listener>/`, with the same inner taxonomy as donor compiled (entities, events, themes, voids, synthesis). Grown from that listener's `mode: interaction` transcripts; no listener ever reads another's folder. Not cite-able as the donor's biography.
 
-- **Not:** raw turns (`recall_listener`); not the donor's life; not listener-uploaded media (there is none).
-- **Identifiers:** `compiled/kodama/`, `compiled/kodama/synthesis/current.md`.
-- **Deprecated:** `compiled/listeners/<uuid>.md`.
+- **Not:** raw turns (`recall_listener`); not the donor's life; not listener-uploaded media (there is none); not a corpus shared by every listener.
+- **Identifiers:** `compiled/kodama/listeners/<listener>/`, `memorome.KodamaCurrentFor`, `data.ListenerCompiledPrefix`.
+- **Deprecated:** `compiled/listeners/<uuid>.md`; the shared `compiled/kodama/synthesis/current.md` (one corpus for all listeners, 10 Sep to 2 Nov 2026).
 
 ### world knowledge
 
@@ -342,9 +367,9 @@ Cloud Run environment `dev`: `kodama-api-dev` at `https://dev.api.kodama.house`.
 
 ### GCP-prod
 
-Cloud Run environment `prod` (TestFlight / `api.kodama.house`). Hosted models. Not a gears inner-loop target.
+**Not planned.** There is no production environment: `api.kodama.house` has no DNS, and GCP-dev serves TestFlight, Slush and a possible Patient 0. The `prod` names survive only as Terraform defaults and the apps' dead "Prod" chip (removed by Slush item OPS2).
 
-- **Identifiers:** `kodama-api-prod`.
+- **Identifiers:** `kodama-api-prod`, `api.kodama.house` (unused).
 
 ### laptop client against GCP-dev
 
@@ -352,6 +377,14 @@ Flutter on a laptop or phone with `--hosted`, talking to GCP-dev. Compose, Ollam
 
 - **Not:** a stack; the API is GCP-dev.
 - **Identifiers:** `inv donor.run --hosted`, `inv listener.run --hosted`.
+
+### listen mode
+
+How the app's microphone decides when the person is speaking: **Auto** (server-side voice activity detection), **Hold** (hold to talk) or **Tap** (tap to start and stop). Device-local, not a presence setting; same in the donor and listener apps.
+
+- **Not:** a feature where the donor hears Kodama answer as them (that was never built; a donor can talk to their own presence from the listener app).
+- **Identifiers:** `ListenMode.{auto,hold,toggle}` / `ListenModeService` in `kodama_core`; wire `listen.mode` `auto` | `manual` ([`api/datachannel.md`](api/datachannel.md)).
+- **Deprecated:** "listen mode" meaning "hear Kodama answer as me".
 
 ### presence
 
@@ -429,7 +462,14 @@ One SQLite row per turn: `session_id`, `turn_id`, `trace_id`, and a JSON array o
 
 A versioned set of rules and cases (`pack.yaml`).
 
-- **Identifiers:** `packs/grounding`, `packs/safety`.
+- **Identifiers:** `packs/grounding`, `packs/safety`, `packs/aino-grounding`, `packs/aino-safety`.
+
+### showcase pack
+
+A pack holding the final demo's cases on one demo presence, graded only by a model judge: no regex, keyword or tool-call matcher at case, rule or pack level (the judge reads each turn's tool calls and notes). `aino-grounding` and `aino-safety` on `donor-aino`. The regression packs keep their exact checks.
+
+- **Not:** a regression pack; not a different grader engine.
+- **Identifiers:** `packs/aino-grounding`, `packs/aino-safety`, `test_aino_demo_packs_are_graded_only_by_a_judge`.
 
 ### case
 
@@ -487,5 +527,8 @@ A named on-disk memorome (today: Elias) cloned into a `kind=eval` presence for a
 | local hosted / hosted locally | laptop client against GCP-dev, or GCP-dev itself | `inv donor.run --hosted` | this glossary |
 | `Isolation.source_presence` | `Isolation.memorome` | none | gears |
 | `refs:` | `links:` | none after SCHEMA.md this version; old pages may still have `refs` until ingest rewrites them | [`14-memorome.md`](14-memorome.md) |
+| Product and Capture Architecture (WS3) | Tech & Product | none | this glossary |
+| swimlanes S1–S9, roadmap milestones M0–M4 | lanes `OPS` `COR` `DON` `LIS` `EVF` `EVP` `DOC`, milestones `TP1`–`TP7` | worklog entries before W-018 | this glossary |
+| gears packs `kodama-qa` / `kodama-kdl` | `grounding` / `safety` | stored runs in `gears/results/` before 16 Sep | gears `packs/` |
 
 Out of scope (kept historical): Drive `06 - Reviews`, `docs/archive/v1-*`, Wikipedia/Wiktionary URLs, the Karpathy **LLM-wiki** prior-art citation.
