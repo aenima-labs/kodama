@@ -180,8 +180,6 @@ CREATE TABLE IF NOT EXISTS listeners (
 );
 CREATE INDEX IF NOT EXISTS idx_listeners_presence ON listeners (presence_id);
 
--- A listener invite names who it is for; enrolling a passkey consumes it.
-ALTER TABLE invites ADD COLUMN IF NOT EXISTS listener_id UUID REFERENCES listeners(id) ON DELETE CASCADE;
 
 -- WebAuthn passkeys. Each one opens one presence in one role, for the donor
 -- or a named listener. credential is the go-webauthn Credential as JSON.
@@ -211,5 +209,7 @@ CREATE TABLE IF NOT EXISTS webauthn_ceremonies (
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-ALTER TABLE device_tokens ADD COLUMN IF NOT EXISTS listener_id UUID REFERENCES listeners(id) ON DELETE SET NULL;
-ALTER TABLE device_tokens ADD COLUMN IF NOT EXISTS passkey_id UUID REFERENCES passkeys(id) ON DELETE CASCADE;
+-- invites.listener_id, device_tokens.listener_id and device_tokens.passkey_id
+-- are added by addColumns (catalog.go) only when missing: an ALTER TABLE
+-- takes an exclusive lock even when the column exists, and with a foreign
+-- key it also locks the referenced table on every boot.
