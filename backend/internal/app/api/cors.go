@@ -42,7 +42,8 @@ func allowCORSOrigin(origin string) bool {
 	case "localhost", "127.0.0.1", "::1":
 		return u.Scheme == "http" || u.Scheme == "https"
 	case "donor.kodama.house", "dev.donor.kodama.house",
-		"listener.kodama.house", "dev.listener.kodama.house":
+		"listener.kodama.house", "dev.listener.kodama.house",
+		"local.kodama.house":
 		return u.Scheme == "https"
 	default:
 		return false
