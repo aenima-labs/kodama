@@ -230,16 +230,13 @@ func TestQuestionnaireClassifierWantsReply(t *testing.T) {
 	}
 }
 
-func TestClaimVerdictLeavesReplyEmpty(t *testing.T) {
+func TestClaimVerdictSaysTheLimit(t *testing.T) {
 	t.Parallel()
 	out := &TurnOutcome{RawReply: "His favorite color was blue."}
 	if decideUncitedClaim(map[string]float64{
 		"claim": 1, "donor_attribution": 0, "systems_explainer": 0, "missing_limit": 0,
-	}, out) != uncitedKeep {
-		t.Fatal("uncited claim should stay dropped")
-	}
-	if out.Reply != "" {
-		t.Fatalf("reply = %q, want empty", out.Reply)
+	}, out) != uncitedTemplate {
+		t.Fatal("a fully dropped uncited claim should be replaced by the limit sentence, not silence")
 	}
 }
 
