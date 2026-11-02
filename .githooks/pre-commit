@@ -1,0 +1,94 @@
+#!/bin/sh
+# Runs the cheap CI checks on what is being committed, so a commit that CI
+# would reject never leaves the laptop. Each check runs only when the commit
+# touches its area, and only on the staged files where the tool allows it:
+#
+#   spelling   cspell 9.2.0 on staged files under apps/ packages/ backend/ (as CI)
+#   Go         go vet on the staged files' packages (as CI); gofmt only warns
+#   desk       eslint on staged admin/frontend files; tsc when any .ts/.tsx (as CI)
+#   Flutter    flutter analyze in each touched app or package (as CI)
+#
+# Tests stay in CI. Skip once with `git commit --no-verify`, or set
+# KODAMA_SKIP_HOOKS=1. Installed by `uv run inv dev.setup`
+# (git config core.hooksPath .githooks).
+
+[ "${KODAMA_SKIP_HOOKS:-}" = "1" ] && exit 0
+
+root=$(git rev-parse --show-toplevel) || exit 1
+cd "$root" || exit 1
+
+staged=$(git diff --cached --name-only --diff-filter=ACMR)
+[ -z "$staged" ] && exit 0
+
+failed=0
+fail() {
+  printf '\033[31mpre-commit: %s\033[0m\n' "$1" >&2
+  failed=1
+}
+step() {
+  printf '\033[34mpre-commit: %s\033[0m\n' "$1" >&2
+}
+in_area() { # $1 = pattern, prints matching staged files
+  printf '%s\n' "$staged" | grep -E "$1"
+}
+
+# ---- spelling ---------------------------------------------------------------
+spell_files=$(in_area '^(apps|packages|backend)/')
+if [ -n "$spell_files" ] || in_area '^cspell\.json$' >/dev/null; then
+  if command -v cspell >/dev/null 2>&1 && cspell --version 2>/dev/null | grep -q '^9\.2\.'; then
+    cspell_cmd="cspell"
+  else
+    cspell_cmd="npx -y cspell@9.2.0"
+  fi
+  step "spelling"
+  if in_area '^cspell\.json$' >/dev/null; then
+    # A dictionary change can only be judged against the whole CI scope.
+    $cspell_cmd lint --no-progress --gitignore --locale en-GB,en apps packages backend || fail "spelling (add real words to cspell.json)"
+  else
+    # shellcheck disable=SC2086
+    printf '%s\n' "$spell_files" | $cspell_cmd lint --no-progress --gitignore --locale en-GB,en --no-must-find-files --file-list stdin \
+      || fail "spelling (add real words to cspell.json)"
+  fi
+fi
+
+# ---- Go ---------------------------------------------------------------------
+go_files=$(in_area '^backend/.*\.go$')
+if [ -n "$go_files" ]; then
+  step "gofmt and go vet"
+  # CI does not gate on gofmt, so this only warns.
+  unformatted=$(printf '%s\n' "$go_files" | xargs gofmt -l)
+  [ -n "$unformatted" ] && printf 'pre-commit: warning: not gofmt-clean: %s\n' "$unformatted" >&2
+  pkgs=$(printf '%s\n' "$go_files" | sed -e 's|^backend/||' -e 's|/[^/]*$||' | sort -u | sed 's|^|./|')
+  # shellcheck disable=SC2086
+  (cd backend && go vet -tags sqlite_fts5 $pkgs) || fail "go vet"
+fi
+
+# ---- desk (admin/frontend) ----------------------------------------------------
+desk_files=$(in_area '^admin/frontend/src/.*\.(ts|tsx|mts|js|jsx)$')
+if [ -n "$desk_files" ]; then
+  if [ -d admin/frontend/node_modules ]; then
+    step "desk eslint and tsc"
+    rel=$(printf '%s\n' "$desk_files" | sed 's|^admin/frontend/||')
+    # shellcheck disable=SC2086
+    (cd admin/frontend && npx --no-install eslint $rel) || fail "desk eslint"
+    (cd admin/frontend && npx --no-install tsc --noEmit) || fail "desk tsc"
+  else
+    printf 'pre-commit: skipping desk checks (run pnpm install in admin/frontend)\n' >&2
+  fi
+fi
+
+# ---- Flutter ------------------------------------------------------------------
+dart_dirs=$(in_area '^(apps|packages)/[^/]+/.*\.dart$' | sed -E 's#^((apps|packages)/[^/]+)/.*#\1#' | sort -u)
+if [ -n "$dart_dirs" ] && command -v flutter >/dev/null 2>&1; then
+  for dir in $dart_dirs; do
+    [ -f "$dir/pubspec.yaml" ] || continue
+    step "flutter analyze $dir"
+    (cd "$dir" && flutter analyze --no-pub >/dev/null 2>&1) || (cd "$dir" && flutter analyze --no-pub) || fail "flutter analyze $dir"
+  done
+fi
+
+if [ "$failed" -ne 0 ]; then
+  printf 'pre-commit: fix the above, or commit with --no-verify to skip once.\n' >&2
+  exit 1
+fi
+exit 0
