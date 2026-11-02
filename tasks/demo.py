@@ -3,7 +3,7 @@
 uv run inv demo.token --code=<invite>   # turn a desk enrollment code into a listener token
 uv run inv demo.seed                    # Aino's memorome, Tapio half-way through L1
 uv run inv demo.api                     # play the listener scenes as typed turns and check them
-uv run inv demo.evals                   # run aino-grounding and aino-safety on the desk via kdctl
+uv run inv demo.evals                   # run aenima-grounding and aenima-safety on the desk via kdctl
 
 Hosted dev is the default target (--url). Tokens come from the environment
 (KODAMA_EVAL_TOKEN, KODAMA_DONOR_TOKEN) or, failing that, from Secret Manager
@@ -269,12 +269,12 @@ def api(c, url=DEV_API, scenes=""):
         "url": "kodama-api origin (default hosted dev). Used by --local.",
         "gears": "Path to a gears checkout at origin/main. Used by --local.",
         "model": "Judge model override, provider:model",
-        "packs": "Comma list of packs (default: aino-grounding,aino-safety)",
+        "packs": "Comma list of packs (default: aenima-grounding,aenima-safety)",
         "local": "Run gears on this laptop instead of the desk",
         "env": "kdctl environment (default dev)",
     }
 )
-def evals(c, url=DEV_API, gears="", model="", packs="aino-grounding,aino-safety", local=False, env="dev"):
+def evals(c, url=DEV_API, gears="", model="", packs="aenima-grounding,aenima-safety", local=False, env="dev"):
     """Run the Aino showcase packs.
 
     The default asks the desk, through kdctl, to run each pack and waits for
@@ -312,9 +312,9 @@ def _kdctl(env: str, *args: str) -> list[str]:
 
 def _evals_local(c, url, gears, model, names):
     root = Path(gears) if gears else REPO.parent / "gears"
-    if not (root / "packs" / "aino-grounding").exists():
+    if not (root / "packs" / "aenima-grounding").exists():
         error(
-            f"{root} has no aino-grounding pack; point --gears at a checkout of gears origin/main"
+            f"{root} has no aenima-grounding pack; point --gears at a checkout of gears origin/main"
         )
     env = dict(os.environ)
     env["KODAMA_API_URL"] = url
