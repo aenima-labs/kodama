@@ -25,6 +25,11 @@ GoRouter createListenerRouter({
       final token = container.read(sessionTokenProvider);
       final loggedIn = token != null && token.isNotEmpty;
       final loc = state.matchedLocation;
+      final enroll = state.uri.queryParameters['enroll'];
+      if (enroll != null && enroll.isNotEmpty && loc != '/enroll') {
+        return Uri(path: '/enroll', queryParameters: {'code': enroll}).toString();
+      }
+      if (loc == '/enroll') return null;
       final isLogin = loc == '/login';
       final isHandoff = loc.startsWith('/l/handoff');
       if (!loggedIn && !isLogin && !isHandoff) return '/login';
@@ -37,6 +42,13 @@ GoRouter createListenerRouter({
         path: '/login',
         builder: (context, state) =>
             WebLoginScreen(onSignedIn: () => context.go('/')),
+      ),
+      GoRoute(
+        path: '/enroll',
+        builder: (context, state) => EnrollPasskeyScreen(
+          code: state.uri.queryParameters['code'] ?? '',
+          onSignedIn: () => context.go('/'),
+        ),
       ),
       GoRoute(
         path: '/scan',
