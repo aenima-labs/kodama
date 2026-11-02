@@ -22,7 +22,7 @@ jobs:
   # full validation.
   changes:
     name: Detect changes
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       backend: ${{ steps.filter.outputs.backend }}
@@ -69,7 +69,7 @@ jobs:
     name: Go (vet + unit tests)
     needs: changes
     if: needs.changes.outputs.backend == 'true' || github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
 
     # Platform catalog tests (internal/data/catalog, internal/app/platform,
@@ -125,7 +125,7 @@ jobs:
     name: Flutter (${{ matrix.app }})
     needs: changes
     if: needs.changes.outputs.flutter == 'true' || github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
 
     strategy:
@@ -214,7 +214,7 @@ jobs:
     name: Admin frontend
     needs: changes
     if: needs.changes.outputs.admin == 'true' || github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     defaults:
       run:
@@ -223,11 +223,11 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           package_json_file: admin/frontend/package.json
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "24"
           cache: pnpm
@@ -248,7 +248,7 @@ jobs:
     name: Python audio sidecar
     needs: changes
     if: needs.changes.outputs.python == 'true' || github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
 
     steps:
@@ -275,12 +275,12 @@ jobs:
     name: Spelling
     needs: changes
     if: needs.changes.outputs.spelling == 'true' || github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "24"
 
@@ -299,7 +299,7 @@ jobs:
     name: CI
     needs: [go, flutter, python, admin, spelling]
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Check suite results
