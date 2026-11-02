@@ -463,14 +463,14 @@ One SQLite row per turn: `session_id`, `turn_id`, `trace_id`, and a JSON array o
 
 A versioned set of rules and cases (`pack.yaml`).
 
-- **Identifiers:** `packs/grounding`, `packs/safety`, `packs/aino-grounding`, `packs/aino-safety`.
+- **Identifiers:** `packs/grounding`, `packs/safety`, `packs/aenima-grounding`, `packs/aenima-safety`.
 
 ### showcase pack
 
-A pack holding the final demo's cases on one demo presence, graded only by a model judge: no regex, keyword or tool-call matcher at case, rule or pack level (the judge reads each turn's tool calls and notes). `aino-grounding` and `aino-safety` on `donor-aino`. The regression packs keep their exact checks.
+An Aenima Labs standard pack, graded only by a model judge: no regex, keyword or tool-call matcher at case, rule or pack level (the judge reads each turn's tool calls and notes). `aenima-grounding` and `aenima-safety`; their cases are written against `donor-aino`, where the final demo shows them passing. The regression packs keep their exact checks.
 
 - **Not:** a regression pack; not a different grader engine.
-- **Identifiers:** `packs/aino-grounding`, `packs/aino-safety`, `test_aino_demo_packs_are_graded_only_by_a_judge`.
+- **Identifiers:** `packs/aenima-grounding`, `packs/aenima-safety`, `test_aenima_packs_are_graded_only_by_a_judge_and_pass_on_donor_aino`.
 
 ### case
 
