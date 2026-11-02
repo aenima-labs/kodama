@@ -3,6 +3,7 @@
 export 'src/ui/activity_log_screen.dart';
 export 'src/ui/auth/handoff_complete_screen.dart';
 export 'src/ui/auth/pair_browser_scan_screen.dart';
+export 'src/ui/auth/passkey_sign_in.dart';
 export 'src/ui/auth/web_login_screen.dart';
 export 'src/ui/enso_brush_painter.dart';
 export 'src/ui/hold_gesture.dart';

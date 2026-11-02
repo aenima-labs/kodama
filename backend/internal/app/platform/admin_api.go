@@ -116,10 +116,11 @@ func (s *Server) registerAdminRoutes(mux *http.ServeMux) {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		invites, _ := s.cat.ListInvites(r.Context(), id)
+		list, _ := s.cat.ListInvites(r.Context(), id)
 		keys, _ := s.cat.ListNFCKeys(r.Context(), id)
-		if invites == nil {
-			invites = []catalog.Invite{}
+		invites := make([]inviteView, 0, len(list))
+		for _, inv := range list {
+			invites = append(invites, s.inviteView(inv))
 		}
 		if keys == nil {
 			keys = []catalog.NFCKey{}

@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PresenceAccess } from "@/components/custom/presence-access";
+import { PresencePeople } from "@/components/custom/presence-people";
 import { usePresence } from "@/components/custom/presence/frame";
 import { api } from "@/lib/api";
 import { formatWhen } from "@/components/custom/presence/format";
@@ -27,6 +28,10 @@ export default function Page() {
 
   return (
     <div className="space-y-8">
+      <section className="space-y-2">
+        <h2 className="text-base font-medium">People and passkeys</h2>
+        <PresencePeople presenceId={presenceId} invites={detail.invites} onChange={reload} />
+      </section>
       <section className="space-y-2">
         <h2 className="text-base font-medium">Invites</h2>
         <PresenceAccess

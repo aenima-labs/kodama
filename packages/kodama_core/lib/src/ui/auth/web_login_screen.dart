@@ -11,6 +11,7 @@ import '../../client/auth/session_token_store.dart';
 import '../../client/backend/backend_profile.dart';
 import '../../config/kodama_config.dart';
 import '../mark/kodama_loading_view.dart';
+import 'passkey_sign_in.dart';
 
 /// Hosted-web login: mint a handoff for this app's role, show a QR for the
 /// phone app to scan, and poll until the phone approves it.
@@ -111,8 +112,10 @@ class _WebLoginScreenState extends ConsumerState<WebLoginScreen> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                PasskeySignInButton(onSignedIn: widget.onSignedIn),
+                const SizedBox(height: 32),
                 Text(
-                  'Sign in with the Kodama app',
+                  'Or sign in with the Kodama app',
                   style: context.aText.titleMedium,
                   textAlign: TextAlign.center,
                 ),

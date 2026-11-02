@@ -37,12 +37,35 @@ export type Invite = {
   id: string;
   presence_id: string;
   role: string;
+  listener_id?: string;
+  enroll_url?: string;
   code: string;
   status: string;
   created_by: string;
   expires_at: string;
   consumed_at?: string;
   created_at: string;
+};
+
+export type Listener = {
+  id: string;
+  presence_id: string;
+  display_name: string;
+  relationship: string;
+  created_by: string;
+  created_at: string;
+  revoked_at?: string;
+};
+
+export type Passkey = {
+  id: string;
+  presence_id: string;
+  role: string;
+  listener_id?: string;
+  label: string;
+  created_at: string;
+  last_used_at?: string;
+  revoked_at?: string;
 };
 
 export type EvalRun = {
@@ -500,8 +523,19 @@ export const api = {
   ) => request<Presence>("PATCH", `/v1/admin/presences/${id}`, body),
   activate: (id: string) => request<void>("POST", `/v1/admin/presences/${id}/activate`),
   deletePresence: (id: string) => request<void>("DELETE", `/v1/admin/presences/${id}`),
-  mintInvite: (presenceId: string, role: string) =>
-    request<Invite>("POST", `/v1/admin/presences/${presenceId}/invites`, { role }),
+  mintInvite: (presenceId: string, role: string, listenerId?: string) =>
+    request<Invite>("POST", `/v1/admin/presences/${presenceId}/invites`, {
+      role,
+      ...(listenerId ? { listener_id: listenerId } : {}),
+    }),
+  listeners: (presenceId: string) =>
+    request<Listener[]>("GET", `/v1/admin/presences/${presenceId}/listeners`),
+  addListener: (presenceId: string, body: { display_name: string; relationship: string }) =>
+    request<Listener>("POST", `/v1/admin/presences/${presenceId}/listeners`, body),
+  revokeListener: (id: string) => request<void>("POST", `/v1/admin/listeners/${id}/revoke`),
+  passkeys: (presenceId: string) =>
+    request<Passkey[]>("GET", `/v1/admin/presences/${presenceId}/passkeys`),
+  revokePasskey: (id: string) => request<void>("POST", `/v1/admin/passkeys/${id}/revoke`),
   packs: () => request<PacksResponse>("GET", "/v1/admin/packs"),
   packIndex: (packId: string) =>
     request<PackIndex>("GET", `/v1/admin/pack${queryString({ pack_id: packId })}`),
