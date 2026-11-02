@@ -252,7 +252,13 @@ func TestCLIBearerIsOperator(t *testing.T) {
 		t.Fatalf("created actor = %q, want %s (%v)", actor, email, act)
 	}
 
-	forged := issued.Token[:len(issued.Token)-1] + "A"
+	// Change the signature's last character; "A" when it already ends in "A"
+	// would be the same token, so pick another.
+	last := "A"
+	if strings.HasSuffix(issued.Token, "A") {
+		last = "B"
+	}
+	forged := issued.Token[:len(issued.Token)-1] + last
 	if resp, _ := do(t, http.MethodGet, srv.URL+"/v1/me", forged, nil); resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("forged bearer status %d", resp.StatusCode)
 	}
