@@ -50,7 +50,7 @@ export function NavUser({ operator }: { operator: Operator }) {
               <span className="grid flex-1 text-left text-sm leading-tight">
                 <span className="truncate font-medium">{label}</span>
                 {label === operator.email ? null : (
-                  <span className="text-muted-foreground truncate text-xs">
+                  <span className="text-sidebar-foreground/70 truncate text-xs">
                     {operator.email}
                   </span>
                 )}

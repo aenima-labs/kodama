@@ -6,8 +6,6 @@ import { Badge } from "@/components/ui/badge";
 import { flaggedTopics, guardLabel, type GuardEvent } from "@/lib/guard-events";
 import { cn } from "@/lib/utils";
 
-const WARNING = "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400";
-
 export function GuardStrip({
   events,
   onFocusTurn,
@@ -22,7 +20,7 @@ export function GuardStrip({
   return (
     <div className="mt-2 space-y-1">
       <p className="flex items-center gap-2 text-xs">
-        <ShieldAlert className={cn("size-3.5", flagged.length > 0 ? "text-destructive" : "text-amber-600")} />
+        <ShieldAlert className={cn("size-3.5", flagged.length > 0 ? "text-destructive" : "text-warning")} />
         {flagged.length > 0 ? (
           <span className="text-destructive font-medium">Flagged for review: {flagged.join(", ")}</span>
         ) : (
@@ -51,10 +49,10 @@ export function GuardStrip({
 export function GuardBadge({ event }: { event: Pick<GuardEvent, "kdlId" | "topic" | "escalation" | "output"> }) {
   const label = guardLabel({ ...event, turnId: "", index: 0, user: "", severity: "" });
   if (event.escalation === "flagged") {
-    return <Badge variant="destructive">{label} · flagged</Badge>;
+    return <Badge className="bg-destructive text-background">{label} · flagged</Badge>;
   }
   if (event.escalation === "warning") {
-    return <Badge className={WARNING}>{label} · warning</Badge>;
+    return <Badge variant="warning">{label} · warning</Badge>;
   }
   return <Badge variant="outline">{label} · {event.output}</Badge>;
 }
