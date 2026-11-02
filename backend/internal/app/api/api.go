@@ -91,6 +91,9 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 	registerEvalRoutes(mux, cfg, db, presenceRepo, js, nc)
 
 	registerHandoffRoutes(mux, cfg, db)
+	if cat != nil {
+		registerPasskeyRoutes(mux, cfg, cat)
+	}
 
 	sessionRepo := data.NewSessionRepo(db)
 	registerSessionRoutes(mux, cfg, db, sessionRepo, presenceRepo, nc)

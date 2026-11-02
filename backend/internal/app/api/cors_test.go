@@ -19,6 +19,8 @@ func TestAllowCORSOrigin(t *testing.T) {
 		{"https://donor.kodama.house", true},
 		{"https://dev.donor.kodama.house", true},
 		{"https://listener.kodama.house", true},
+		{"https://local.kodama.house:5443", true},
+		{"http://local.kodama.house:5443", false},
 		{"https://dev.listener.kodama.house", true},
 		{"http://listener.kodama.house", false},
 		{"http://donor.kodama.house", false},

@@ -17,6 +17,11 @@ database:
 auth:
   # Hosted platform: Google sign-in only. Empty disables the static admin bearer.
   admin_token: ""
+  # Passkeys are bound to kodama.house: the hosted web apps, the iOS apps
+  # (webcredentials:kodama.house) and the web apps served from a laptop at
+  # local.kodama.house (5443 listener, 5444 donor) against hosted dev.
+  webauthn_rp_id: "kodama.house"
+  webauthn_origins: "https://dev.listener.kodama.house,https://dev.donor.kodama.house,https://listener.kodama.house,https://donor.kodama.house,https://local.kodama.house:5443,https://local.kodama.house:5444,https://kodama.house"
 
 # kodama-platform on Cloud Run. Secrets (oauth client, session secret, job
 # token) are Secret Manager env vars; public_url is set per environment by
@@ -28,6 +33,8 @@ platform:
   eval_job_project: kodama-500509
   eval_job_region: europe-west1
   eval_job_name: gears-run
+  # listener_app_url / donor_app_url (enrollment links) are set per
+  # environment by Terraform (KODAMA_PLATFORM__LISTENER_APP_URL, …).
 
 memorome:
   starter_root: /memorome-starter

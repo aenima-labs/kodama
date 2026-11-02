@@ -165,3 +165,51 @@ CREATE TABLE IF NOT EXISTS presence_settings (
     frozen_at   TIMESTAMPTZ
 );
 CREATE INDEX IF NOT EXISTS idx_presence_settings_presence ON presence_settings (presence_id, created_at DESC);
+
+-- Named listeners: the people a donor's guide may talk to. A listener
+-- belongs to one presence; Kodama addresses them by name and keeps their
+-- conversations in their own compiled memory.
+CREATE TABLE IF NOT EXISTS listeners (
+    id           UUID        PRIMARY KEY,
+    presence_id  UUID        NOT NULL REFERENCES presences(id) ON DELETE CASCADE,
+    display_name TEXT        NOT NULL,
+    relationship TEXT        NOT NULL DEFAULT '',
+    created_by   TEXT        NOT NULL DEFAULT '',
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    revoked_at   TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_listeners_presence ON listeners (presence_id);
+
+-- A listener invite names who it is for; enrolling a passkey consumes it.
+ALTER TABLE invites ADD COLUMN IF NOT EXISTS listener_id UUID REFERENCES listeners(id) ON DELETE CASCADE;
+
+-- WebAuthn passkeys. Each one opens one presence in one role, for the donor
+-- or a named listener. credential is the go-webauthn Credential as JSON.
+CREATE TABLE IF NOT EXISTS passkeys (
+    id            UUID        PRIMARY KEY,
+    credential_id BYTEA       NOT NULL UNIQUE,
+    user_handle   BYTEA       NOT NULL,
+    credential    JSONB       NOT NULL,
+    presence_id   UUID        NOT NULL REFERENCES presences(id) ON DELETE CASCADE,
+    role          TEXT        NOT NULL,
+    listener_id   UUID        REFERENCES listeners(id) ON DELETE CASCADE,
+    label         TEXT        NOT NULL DEFAULT '',
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_used_at  TIMESTAMPTZ,
+    revoked_at    TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_passkeys_presence ON passkeys (presence_id);
+
+-- One pending WebAuthn ceremony (registration or login). Taken once.
+CREATE TABLE IF NOT EXISTS webauthn_ceremonies (
+    id          UUID        PRIMARY KEY,
+    kind        TEXT        NOT NULL,
+    session     JSONB       NOT NULL,
+    invite_id   UUID        REFERENCES invites(id) ON DELETE CASCADE,
+    user_handle BYTEA,
+    expires_at  TIMESTAMPTZ NOT NULL,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+ALTER TABLE device_tokens ADD COLUMN IF NOT EXISTS listener_id UUID REFERENCES listeners(id) ON DELETE SET NULL;
+ALTER TABLE device_tokens ADD COLUMN IF NOT EXISTS passkey_id UUID REFERENCES passkeys(id) ON DELETE CASCADE;

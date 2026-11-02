@@ -183,6 +183,9 @@ auth:
   # builds and tests. Hosted environments leave it empty so only Google
   # sign-in works (see gcp.yaml).
   admin_token: "dev-admin-token"
+  # Passkey sign-in for the family apps. Local Flutter web on localhost.
+  webauthn_rp_id: "localhost"
+  webauthn_origins: "http://localhost:5443,http://localhost:5444"
 
 # Shared listener identity for local dev (injected into both app config.dart files
 # so donor-app turns and listener-app recall_listener share the same identity).

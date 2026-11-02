@@ -128,6 +128,10 @@ type PlatformConfig struct {
 	// PrometheusURL is the Prometheus HTTP API (local container or the
 	// Managed Prometheus query endpoint). Empty disables usage charts.
 	PrometheusURL string `mapstructure:"prometheus_url"`
+	// ListenerAppURL and DonorAppURL are the family web apps. An invite's
+	// enrollment link opens them with ?enroll=<code>. Empty omits the link.
+	ListenerAppURL string `mapstructure:"listener_app_url"`
+	DonorAppURL    string `mapstructure:"donor_app_url"`
 }
 
 // AllowedDomainList splits AllowedDomains into lowercase domains.
@@ -323,6 +327,23 @@ type AuthConfig struct {
 	EvalToken string `mapstructure:"eval_token"`
 	// AdminToken authenticates Labs admin routes (presence catalog, invites, NFC).
 	AdminToken string `mapstructure:"admin_token"`
+	// WebAuthnRPID is the passkey relying party: the domain every family-app
+	// origin sits under. Empty disables passkey sign-in.
+	WebAuthnRPID string `mapstructure:"webauthn_rp_id"`
+	// WebAuthnOrigins lists the exact origins (scheme, host and port) the
+	// family apps run at, comma-separated.
+	WebAuthnOrigins string `mapstructure:"webauthn_origins"`
+}
+
+// WebAuthnOriginList splits WebAuthnOrigins.
+func (a AuthConfig) WebAuthnOriginList() []string {
+	var out []string
+	for _, part := range strings.Split(a.WebAuthnOrigins, ",") {
+		if part = strings.TrimSpace(part); part != "" {
+			out = append(out, part)
+		}
+	}
+	return out
 }
 
 type HTTPConfig struct {

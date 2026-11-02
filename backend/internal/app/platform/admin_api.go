@@ -4,6 +4,8 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/aenimalabs/kodama/internal/data/catalog"
@@ -217,15 +219,17 @@ func (s *Server) registerAdminRoutes(mux *http.ServeMux) {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		if list == nil {
-			list = []catalog.Invite{}
+		views := make([]inviteView, 0, len(list))
+		for _, inv := range list {
+			views = append(views, s.inviteView(inv))
 		}
-		writeJSON(w, http.StatusOK, list)
+		writeJSON(w, http.StatusOK, views)
 	}))
 
 	mux.HandleFunc("POST /v1/admin/presences/{id}/invites", require(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			Role string `json:"role"`
+			Role       string `json:"role"`
+			ListenerID string `json:"listener_id"`
 		}
 		_ = decodeJSON(r, &req)
 		id := r.PathValue("id")
@@ -233,13 +237,88 @@ func (s *Server) registerAdminRoutes(mux *http.ServeMux) {
 			writeError(w, http.StatusNotFound, "presence not found")
 			return
 		}
-		inv, err := s.cat.CreateInvite(r.Context(), id, req.Role, operatorFrom(r).Email, inviteTTL)
+		inv, err := s.cat.CreateListenerInvite(r.Context(), id, req.Role, req.ListenerID, operatorFrom(r).Email, inviteTTL)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		s.audit(r.Context(), id, operatorFrom(r).Email, "invite_minted", map[string]string{"role": inv.Role, "invite_id": inv.ID})
-		writeJSON(w, http.StatusCreated, inv)
+		s.audit(r.Context(), id, operatorFrom(r).Email, "invite_minted", map[string]string{"role": inv.Role, "invite_id": inv.ID, "listener_id": inv.ListenerID})
+		writeJSON(w, http.StatusCreated, s.inviteView(inv))
+	}))
+
+	mux.HandleFunc("GET /v1/admin/presences/{id}/listeners", require(func(w http.ResponseWriter, r *http.Request) {
+		list, err := s.cat.ListListeners(r.Context(), r.PathValue("id"))
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if list == nil {
+			list = []catalog.Listener{}
+		}
+		writeJSON(w, http.StatusOK, list)
+	}))
+
+	mux.HandleFunc("POST /v1/admin/presences/{id}/listeners", require(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			DisplayName  string `json:"display_name"`
+			Relationship string `json:"relationship"`
+		}
+		if err := decodeJSON(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON")
+			return
+		}
+		id := r.PathValue("id")
+		if _, err := s.cat.GetPresence(r.Context(), id); err != nil {
+			writeError(w, http.StatusNotFound, "presence not found")
+			return
+		}
+		l, err := s.cat.CreateListener(r.Context(), id, req.DisplayName, req.Relationship, operatorFrom(r).Email)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		s.audit(r.Context(), id, operatorFrom(r).Email, "listener_added", map[string]string{"listener_id": l.ID, "display_name": l.DisplayName})
+		writeJSON(w, http.StatusCreated, l)
+	}))
+
+	mux.HandleFunc("POST /v1/admin/listeners/{id}/revoke", require(func(w http.ResponseWriter, r *http.Request) {
+		l, err := s.cat.GetListener(r.Context(), r.PathValue("id"))
+		if err != nil {
+			writeError(w, http.StatusNotFound, "listener not found")
+			return
+		}
+		if err := s.cat.RevokeListener(r.Context(), l.ID); err != nil {
+			writeError(w, http.StatusNotFound, "listener not found or already revoked")
+			return
+		}
+		s.audit(r.Context(), l.PresenceID, operatorFrom(r).Email, "listener_revoked", map[string]string{"listener_id": l.ID})
+		w.WriteHeader(http.StatusNoContent)
+	}))
+
+	mux.HandleFunc("GET /v1/admin/presences/{id}/passkeys", require(func(w http.ResponseWriter, r *http.Request) {
+		keys, err := s.cat.ListPasskeys(r.Context(), r.PathValue("id"))
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if keys == nil {
+			keys = []catalog.Passkey{}
+		}
+		writeJSON(w, http.StatusOK, keys)
+	}))
+
+	mux.HandleFunc("POST /v1/admin/passkeys/{id}/revoke", require(func(w http.ResponseWriter, r *http.Request) {
+		pk, err := s.cat.GetPasskey(r.Context(), r.PathValue("id"))
+		if err != nil {
+			writeError(w, http.StatusNotFound, "passkey not found")
+			return
+		}
+		if err := s.cat.RevokePasskey(r.Context(), pk.ID); err != nil {
+			writeError(w, http.StatusNotFound, "passkey not found or already revoked")
+			return
+		}
+		s.audit(r.Context(), pk.PresenceID, operatorFrom(r).Email, "passkey_revoked", map[string]string{"passkey_id": pk.ID})
+		w.WriteHeader(http.StatusNoContent)
 	}))
 
 	mux.HandleFunc("GET /v1/admin/presences/{id}/keys", require(func(w http.ResponseWriter, r *http.Request) {
@@ -335,4 +414,21 @@ func (s *Server) registerAdminRoutes(mux *http.ServeMux) {
 		}
 		writeJSON(w, http.StatusOK, ops)
 	}))
+}
+
+// inviteView is an invite with the link that enrolls a passkey for it.
+type inviteView struct {
+	catalog.Invite
+	EnrollURL string `json:"enroll_url,omitempty"`
+}
+
+func (s *Server) inviteView(inv catalog.Invite) inviteView {
+	base := s.cfg.Platform.ListenerAppURL
+	if inv.Role == "donor" {
+		base = s.cfg.Platform.DonorAppURL
+	}
+	if base == "" {
+		return inviteView{Invite: inv}
+	}
+	return inviteView{Invite: inv, EnrollURL: strings.TrimRight(base, "/") + "/?enroll=" + url.QueryEscape(inv.Code)}
 }

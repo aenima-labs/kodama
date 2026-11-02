@@ -5,6 +5,8 @@
 
 locals {
   platform_domain  = var.env == "prod" ? "platform.kodama.house" : "dev.platform.kodama.house"
+  listener_web_url = var.env == "prod" ? "https://listener.kodama.house" : "https://dev.listener.kodama.house"
+  donor_web_url    = var.env == "prod" ? "https://donor.kodama.house" : "https://dev.donor.kodama.house"
   catalog_instance = "kodama-catalog-${var.env}"
 }
 
@@ -322,6 +324,14 @@ resource "google_cloud_run_v2_service" "platform" {
       env {
         name  = "KODAMA_PLATFORM__API_BASE_URL"
         value = "https://${local.backend_domain}"
+      }
+      env {
+        name  = "KODAMA_PLATFORM__LISTENER_APP_URL"
+        value = local.listener_web_url
+      }
+      env {
+        name  = "KODAMA_PLATFORM__DONOR_APP_URL"
+        value = local.donor_web_url
       }
       env {
         name  = "KODAMA_PLATFORM__PROMETHEUS_URL"
