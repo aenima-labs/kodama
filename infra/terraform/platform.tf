@@ -516,6 +516,16 @@ resource "google_cloud_run_v2_job" "gears_run" {
             }
           }
         }
+        # The packs' model judge and simulated listener (openai:gpt-4.1-mini).
+        env {
+          name = "OPENAI_API_KEY"
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.secrets["kodama-openai-api-key"].secret_id
+              version = "latest"
+            }
+          }
+        }
         # Overridden per execution by the platform.
         env {
           name  = "GEARS_RUN_ID"
