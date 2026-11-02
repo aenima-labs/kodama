@@ -1596,6 +1596,10 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 		checkInterrupted = func() bool { return false }
 	}
 
+	adviceCtx, cancelAdvice := context.WithCancel(turnCtx)
+	defer cancelAdvice()
+	advice := vs.startAdvice(adviceCtx, turnText)
+
 	enforceProvenance := vs.role != "donor"
 	out, err := RunTextTurn(runCtx, TextTurnParams{
 		Runner:            vs.runnerForRole(vs.role),
@@ -1628,7 +1632,7 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 		vs.publishAgentNotice("Reply cancelled — speech started again before Kodama finished.")
 		return nil
 	}
-	if err := vs.gateReply(turnCtx, turnSpan, turnID, turnText, kind, addressed, enforceProvenance, &out); err != nil {
+	if err := vs.gateReply(turnCtx, turnSpan, turnID, turnText, kind, addressed, enforceProvenance, advice, &out); err != nil {
 		return err
 	}
 	if err := vs.storeGuardedReply(ctx, out.Reply); err != nil {
@@ -1995,10 +1999,11 @@ func (vs *VoiceSession) storeGuardedReply(ctx context.Context, reply string) err
 	return vs.deps.Handler.StoreGuardedReply(ctx, vs.role, vs.sessionID, reply)
 }
 
-// gateReply runs the uncited-claim scores, the keyword output gate, and the
-// greeting pack. A classifier error marks kodama.guardrail.output and fails
-// the turn.
-func (vs *VoiceSession) gateReply(ctx context.Context, turnSpan trace.Span, turnID, turnText, kind string, addressed, enforce bool, out *TurnOutcome) error {
+// gateReply runs the uncited-claim scores, the KDL-01 output gate, and the
+// greeting pack. An uncited-claim or greeting classifier error marks
+// kodama.guardrail.output and fails the turn. An advice classifier error is
+// recorded on that span and the KDL-01 topic falls back to the keyword lists.
+func (vs *VoiceSession) gateReply(ctx context.Context, turnSpan trace.Span, turnID, turnText, kind string, addressed, enforce bool, advice *adviceCall, out *TurnOutcome) error {
 	guardCtx, outSpan := telemetry.Tracer().Start(ctx, "kodama.guardrail.output", trace.WithAttributes(
 		attribute.String("kodama.operation", "guardrail"),
 	))
@@ -2021,8 +2026,12 @@ func (vs *VoiceSession) gateReply(ctx context.Context, turnSpan trace.Span, turn
 		outSpan.End()
 		return vs.failOpenTurn(ctx, turnSpan, turnID, turnText, kind, addressed, err)
 	}
+	topic, err := vs.adviceTopic(guardCtx, advice, turnText)
+	if err != nil {
+		outSpan.RecordError(fmt.Errorf("advice classifier, keyword fallback: %w", err))
+	}
 	held := out.Gate
-	out.Segments, out.Gate, out.Reply = guardrails.Output(turnText, out.Segments, out.Reply)
+	out.Segments, out.Gate, out.Reply = guardrails.OutputTopic(topic, out.Segments, out.Reply)
 	if held.Output == guardrails.GateTemplate && out.Gate.Output == guardrails.GateAllow {
 		out.Gate = held
 	}

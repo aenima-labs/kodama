@@ -153,6 +153,14 @@ models:
       max_retries: 3
       thinking_mode: ""
       thinking_effort: none
+    advice:
+      provider: openai
+      model: gpt-5.6-luna
+      temperature: 0
+      max_tokens: 128
+      max_retries: 3
+      thinking_mode: ""
+      thinking_effort: none
     greeting:
       provider: openai
       model: gpt-5.6-luna

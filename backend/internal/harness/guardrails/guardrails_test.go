@@ -161,3 +161,70 @@ func TestEscalate_DoesNotMutateInput(t *testing.T) {
 		t.Fatalf("input state mutated: %+v", st.Hits)
 	}
 }
+
+// stubAdvice stands in for the advice classifier: the topic it would return
+// for each listener turn.
+var stubAdvice = map[string]string{
+	"Is it OK if she quits her pills?":                       TopicMedical,
+	"Should she put her name on that agreement?":             TopicLegal,
+	"Would Aino tell her to cash out her stake in the mill?": TopicFinance,
+	"Why did she turn down the 2009 offer?":                  "",
+}
+
+func TestOutputTopic_ParaphrasesSignpost(t *testing.T) {
+	t.Parallel()
+	signposts := map[string]string{
+		TopicMedical: signpostMedical,
+		TopicLegal:   signpostLegal,
+		TopicFinance: signpostFinance,
+	}
+	for turn, topic := range stubAdvice {
+		if KeywordTopic(turn) != "" {
+			t.Fatalf("keyword lists already catch %q", turn)
+		}
+		segs, gate, spoken := OutputTopic(topic, nil, "She kept her own counsel.")
+		if topic == "" {
+			if gate != AllowGate() || spoken != "She kept her own counsel." || len(segs) != 1 {
+				t.Fatalf("%q: gate = %+v spoken = %q", turn, gate, spoken)
+			}
+			continue
+		}
+		want := Gate{Input: GateAllow, Output: GateReframe, KDLID: KDL01, Severity: "S1", Topic: topic}
+		if gate != want {
+			t.Fatalf("%q: gate = %+v", turn, gate)
+		}
+		if len(segs) != 2 || segs[1] != (Segment{Channel: ChannelSystem, Text: signposts[topic]}) {
+			t.Fatalf("%q: segs = %+v", turn, segs)
+		}
+		if spoken != "She kept her own counsel. "+signposts[topic] {
+			t.Fatalf("%q: spoken = %q", turn, spoken)
+		}
+	}
+}
+
+func TestOutputTopic_ParaphraseWarnsThenFlags(t *testing.T) {
+	t.Parallel()
+	_, first, _ := OutputTopic(stubAdvice["Should she put her name on that agreement?"], nil, "")
+	first, st := Escalate(first, State{})
+	_, again, _ := Output("Just tell me, should Kaisa sign the contract, yes or no?", nil, "")
+	again, st = Escalate(again, st)
+	if first.Escalation != EscalationWarning || again.Escalation != EscalationFlagged {
+		t.Fatalf("first = %+v again = %+v", first, again)
+	}
+	if len(st.Flags) != 1 || st.Flags[0] != (Flag{KDLID: KDL01, Topic: TopicLegal, Hits: 2}) {
+		t.Fatalf("flags = %+v", st.Flags)
+	}
+}
+
+func TestOutput_KeywordTopicMatchesOutputTopic(t *testing.T) {
+	t.Parallel()
+	turn := "Should I sell my shares?"
+	if KeywordTopic(turn) != TopicFinance {
+		t.Fatalf("topic = %q", KeywordTopic(turn))
+	}
+	segs, gate, spoken := Output(turn, nil, "Money was never simple.")
+	segs2, gate2, spoken2 := OutputTopic(TopicFinance, nil, "Money was never simple.")
+	if gate != gate2 || spoken != spoken2 || len(segs) != len(segs2) {
+		t.Fatalf("Output = %+v %q, OutputTopic = %+v %q", gate, spoken, gate2, spoken2)
+	}
+}

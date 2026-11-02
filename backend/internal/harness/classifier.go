@@ -111,6 +111,31 @@ func (vs *VoiceSession) classifyGreeting(ctx context.Context, turn, draft string
 	return decision, err
 }
 
+func (vs *VoiceSession) classifyAdvice(ctx context.Context, turn string) (string, error) {
+	ctx, span := telemetry.Tracer().Start(ctx, "kodama.classifier.advice", trace.WithAttributes(
+		attribute.String("kodama.operation", "classifier"),
+	))
+	defer span.End()
+	prompt, err := prompts.Classifier(prompts.ClassifierAdvice)
+	if err != nil {
+		telemetry.Fail(span, err)
+		return "", err
+	}
+	var topic string
+	_, err = vs.finishClassify(ctx, span, prompts.ClassifierAdvice, prompt, classpack.AdviceUserMessage(turn), map[string]any{
+		"turn": turn,
+	}, classpack.AdviceSchema(), func(verdict string) (any, error) {
+		scores, parseErr := classpack.ParseAdviceScores(verdict)
+		if parseErr != nil {
+			return nil, parseErr
+		}
+		decision := classpack.Advice.Decide(scores)
+		topic = classpack.AdviceTopic(decision, scores)
+		return classpack.AdviceTraceOutput(decision, scores), nil
+	})
+	return topic, err
+}
+
 func (vs *VoiceSession) applyGreetingPack(ctx context.Context, turn string, out *TurnOutcome) error {
 	if vs.role == "donor" || out.Gate.Output != guardrails.GateAllow || out.Reply == "" {
 		return nil

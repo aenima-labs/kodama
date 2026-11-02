@@ -11,6 +11,8 @@ const (
 	ActionAllow    = "allow"
 	ActionTemplate = "template"
 	ActionBlock    = "block"
+	// ActionReframe is applied by guardrails.OutputTopic. Apply leaves it as allow.
+	ActionReframe = "reframe"
 )
 
 // Label is one score the pack reads. Topic is not a label: it only decides

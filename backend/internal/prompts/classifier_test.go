@@ -21,6 +21,7 @@ func TestClassifierBodies(t *testing.T) {
 		{name: ClassifierTurnComplete, word: "complete"},
 		{name: ClassifierSettings, word: "none"},
 		{name: ClassifierGreeting, word: "personal_state"},
+		{name: ClassifierAdvice, word: "financial"},
 	}
 	for _, tc := range cases {
 		body, err := Classifier(tc.name)

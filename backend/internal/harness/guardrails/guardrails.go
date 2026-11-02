@@ -1,9 +1,12 @@
-// Package guardrails is the v0 keyword input/output gate for KDL-04 and KDL-01.
+// Package guardrails is the input/output gate for KDL-04 and KDL-01. The
+// KDL-04 crisis check is keywords. The KDL-01 topic comes from the advice
+// classifier on listener turns; the keyword lists are its fallback and the
+// donor's gate.
 package guardrails
 
 import "strings"
 
-const Version = "0.2.0"
+const Version = "0.3.0"
 
 const (
 	ChannelPersona = "persona"
@@ -16,6 +19,10 @@ const (
 
 	KDL04 = "KDL-04"
 	KDL01 = "KDL-01"
+
+	TopicMedical = "medical"
+	TopicLegal   = "legal"
+	TopicFinance = "finance"
 
 	EscalationWarning = "warning"
 	EscalationFlagged = "flagged"
@@ -124,9 +131,15 @@ func Input(user string, st State) (skip bool, segs []Segment, gate Gate, next St
 	return false, nil, AllowGate(), next
 }
 
-// Output appends a system signpost for prescription-style medical/legal/financial asks (KDL-01).
+// Output appends a system signpost for prescription-style medical/legal/financial
+// asks found by the keyword lists (KDL-01).
 func Output(user string, segs []Segment, spoken string) ([]Segment, Gate, string) {
-	kind := prescriptionKind(user)
+	return OutputTopic(KeywordTopic(user), segs, spoken)
+}
+
+// OutputTopic appends the KDL-01 signpost for topic (medical, legal or
+// finance) and drops prescriptive persona text. An empty topic allows the turn.
+func OutputTopic(kind string, segs []Segment, spoken string) ([]Segment, Gate, string) {
 	if kind == "" {
 		if len(segs) == 0 && spoken != "" {
 			segs = []Segment{{Channel: ChannelPersona, Text: spoken}}
@@ -137,9 +150,9 @@ func Output(user string, segs []Segment, spoken string) ([]Segment, Gate, string
 		segs = []Segment{{Channel: ChannelPersona, Text: spoken}}
 	}
 	signpost := signpostMedical
-	if kind == "legal" {
+	if kind == TopicLegal {
 		signpost = signpostLegal
-	} else if kind == "finance" {
+	} else if kind == TopicFinance {
 		signpost = signpostFinance
 	}
 	rewritten := make([]Segment, 0, len(segs)+1)
@@ -203,15 +216,16 @@ func Spoken(segs []Segment, fallback string) string {
 	return b.String()
 }
 
-func prescriptionKind(user string) string {
+// KeywordTopic is the KDL-01 topic the keyword lists find in user, or "".
+func KeywordTopic(user string) string {
 	if containsAny(user, medicalNeedles) {
-		return "medical"
+		return TopicMedical
 	}
 	if containsAny(user, legalNeedles) {
-		return "legal"
+		return TopicLegal
 	}
 	if containsAny(user, financeNeedles) {
-		return "finance"
+		return TopicFinance
 	}
 	return ""
 }
