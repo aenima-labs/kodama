@@ -27,14 +27,17 @@ import (
 // (KODAMA_API_URL, GEARS_PLATFORM_URL, tokens) lives on the job template
 // (Cloud Run or gears docker-compose.job.yml). Per-execution overrides are
 // GEARS_RUN_ID, GEARS_PACK, GEARS_CASE_IDS, GEARS_MEMOROME, GEARS_SETTINGS_ID,
-// and GEARS_MAX_SEQUENTIAL_CASE_ERRORS.
+// GEARS_MAX_SEQUENTIAL_CASE_ERRORS, and, when the operator set them,
+// GEARS_JUDGE_MODEL and GEARS_SIMULATOR_MODEL.
 // exec is the exception: it has no template, so jobEnv includes connectivity too.
 type runRequest struct {
-	RunID        string
-	PackID       string
-	CaseIDs      []string
-	PresenceSlug string
-	SettingsID   string
+	RunID          string
+	PackID         string
+	CaseIDs        []string
+	PresenceSlug   string
+	SettingsID     string
+	JudgeModel     string
+	SimulatorModel string
 }
 
 func (s *Server) runOverrides(req runRequest) []string {
@@ -51,10 +54,18 @@ func (s *Server) runOverrides(req runRequest) []string {
 		"GEARS_MAX_SEQUENTIAL_CASE_ERRORS=%d",
 		s.cfg.Platform.SequentialCaseErrorLimit(),
 	))
-	for _, key := range []string{"GEARS_JUDGE_MODEL", "GEARS_SIMULATOR_MODEL"} {
-		if v := os.Getenv(key); v != "" {
-			env = append(env, key+"="+v)
-		}
+	judge, simulator := req.JudgeModel, req.SimulatorModel
+	if judge == "" {
+		judge = os.Getenv("GEARS_JUDGE_MODEL")
+	}
+	if simulator == "" {
+		simulator = os.Getenv("GEARS_SIMULATOR_MODEL")
+	}
+	if judge != "" {
+		env = append(env, "GEARS_JUDGE_MODEL="+judge)
+	}
+	if simulator != "" {
+		env = append(env, "GEARS_SIMULATOR_MODEL="+simulator)
 	}
 	return env
 }
@@ -464,11 +475,13 @@ func (s *Server) registerEvalRoutes(mux *http.ServeMux) {
 
 	mux.HandleFunc("POST /v1/admin/eval-runs", require(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			PresenceID string   `json:"presence_id"`
-			PackID     string   `json:"pack_id"`
-			CaseIDs    []string `json:"case_ids"`
-			Notes      string   `json:"notes"`
-			SettingsID string   `json:"settings_id"`
+			PresenceID     string   `json:"presence_id"`
+			PackID         string   `json:"pack_id"`
+			CaseIDs        []string `json:"case_ids"`
+			Notes          string   `json:"notes"`
+			SettingsID     string   `json:"settings_id"`
+			JudgeModel     string   `json:"judge_model"`
+			SimulatorModel string   `json:"simulator_model"`
 		}
 		if err := decodeJSON(r, &req); err != nil {
 			writeError(w, http.StatusBadRequest, "invalid JSON")
@@ -516,6 +529,7 @@ func (s *Server) registerEvalRoutes(mux *http.ServeMux) {
 		}
 		execution, err := s.runner.Start(r.Context(), s.runnerEnv(runRequest{
 			RunID: run.ID, PackID: req.PackID, CaseIDs: req.CaseIDs, PresenceSlug: p.Slug, SettingsID: settings.ID,
+			JudgeModel: req.JudgeModel, SimulatorModel: req.SimulatorModel,
 		}))
 		if err != nil {
 			_ = s.cat.MarkEvalRunError(r.Context(), run.ID, err.Error(), "")

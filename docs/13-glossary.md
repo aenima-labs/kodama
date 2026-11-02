@@ -87,7 +87,7 @@ The Flutter family app a listener uses to hold a voice conversation with a prese
 The operator Next.js app: presence catalog, status and notes, donor/listener invite codes (QR), versioned system prompts, and gears eval runs with a per-presence run log and two-run comparison. Hosted by `kodama-admin`; it rewrites API and OAuth paths to `kodama-platform`. NFC pad APIs stay on the platform; the desk does not write pads.
 
 - **Not:** a family product; not something a donor or listener ever sees; not `kodama-api`.
-- **Identifiers:** `admin/frontend`, `inv admin.run`, `platform.kodama.house`, `/prompts`.
+- **Identifiers:** `admin/frontend`, `inv admin.run`, `cmd/kdctl`, `platform.kodama.house`, `/prompts`.
 - **Deprecated:** admin app, Labs desk, Aenima Labs app, `apps/admin`.
 
 ### kodama-api
@@ -100,10 +100,10 @@ The product Cloud Run service (`cmd/kodama`): session REST, LiveKit agent worker
 
 ### kodama-platform
 
-The operator Cloud Run service (`cmd/platform`): platform API (`/v1/admin/*`, `/v1/eval-runs/*`) and Google OAuth sign-in. The public origin is `kodama-admin` (Next); this service is reached by rewrite. Operators auto-register on first sign-in from `@kodama.house` or `@aenimalabs.com`; every other account is rejected. Owns the Postgres catalog. HTTP API stays here until `cmd/admin` exists.
+The operator Cloud Run service (`cmd/platform`): platform API (`/v1/admin/*`, `/v1/eval-runs/*`) and Google OAuth sign-in. The public origin is `kodama-admin` (Next); this service is reached by rewrite. Operators auto-register on first sign-in from `@kodama.house` or `@aenimalabs.com`; every other account is rejected. Owns the Postgres catalog. `cmd/kdctl` calls this API with a bearer signed by `platform.session_secret` for the same allow-listed operator the browser session would be.
 
 - **Not:** `kodama-api`; not hosted on `aenimalabs.com`.
-- **Identifiers:** Cloud Run `kodama-platform-dev` / `kodama-platform-prod`, `cmd/platform`, `internal/app/platform`, `internal/data/catalog`.
+- **Identifiers:** Cloud Run `kodama-platform-dev` / `kodama-platform-prod`, `cmd/platform`, `cmd/kdctl`, `internal/app/platform`, `internal/data/catalog`.
 - **Deprecated:** kodama-labs, Labs API.
 
 ### kodama-admin
@@ -113,6 +113,14 @@ The operator desk Cloud Run service (`admin/frontend`): Next.js at `platform.kod
 - **Not:** the catalog owner; not `kodama-api`.
 - **Identifiers:** Cloud Run `kodama-admin-dev` / `kodama-admin-prod`, Artifact Registry image `admin`, `admin/frontend`, `platform.kodama.house`.
 - **Deprecated:** Flutter web embed in `kodama-platform`.
+
+### kdctl
+
+The operator command line for the platform desk. `kdctl login` signs the operator in with the desk's Google client through a loopback, then stores a 24-hour bearer in the macOS keychain (or `~/.config/kdctl` at mode 0600). Later commands send that bearer. The platform treats it as the same operator as a browser session: same allowlist, same permissions, and the same email on the presence audit log. It does not carry `auth.admin_token`.
+
+- **Not:** a donor or listener credential; not a shared static secret; not a way to widen who may sign in.
+- **Identifiers:** `backend/cmd/kdctl`, `backend/internal/kdctl`, `GET /auth/cli/start`, `POST /auth/cli/exchange`.
+- **Deprecated:** none.
 
 ---
 
