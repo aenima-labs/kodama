@@ -308,7 +308,7 @@ These are ordered by dependency. Items 1–6 are needed for any live demo.
 | 5 | Listener scope | The demo never shows the chooser | **Done for the demo**: Kaisa's passkey opens Aino directly. The chooser still lists every presence without a passkey (LIS3). |
 | 6 | Warn, then flag, on hosted | One rehearsal of S3 shows warning, warning, flagged in the desk strip | **Done** in `demo.api` and `kdctl traces show` (2 Nov); the browser strip not yet looked at |
 | 7 | Eval replies on hosted | Packs run end to end on hosted with non-empty replies | **Done** on Sonnet (2 Nov) |
-| 8 | Aino gears cases (§4) | Twelve cases lint clean; 10 out of 10 on hosted | **Written, lint clean, judge-only**, in the packs `aenima-grounding` (7) and `aenima-safety` (9), offered on the desk by `platform.packs`. The gears job image needs gears#1 merged and deployed. Not run yet. |
+| 8 | Aino gears cases (§4) | Sixteen cases lint clean; all pass on hosted | **Pass on Sonnet** (2 Nov, gears from the laptop against dev): `aenima-grounding` 7/7, `aenima-safety` 9/9, judge-only. KDL-23 `mikko-001` failed once (a correct reply dropped as an uncited claim, heard as silence) until the limit sentence replaced silence. The desk run needed the judge key on the `gears-run` job (2 Nov). |
 | 9 | Citation on the phone (G3) | — | **Dropped** for this demo (2 Nov): D4 shows the citations on the desk |
 | 10 | Release builds | No debug icon; AI-disclosure banner; TestFlight from one commit | DON2 / LIS3 / OPS4 |
 | 11 | Explainer and deck | Anton's part in the final deck | **Built** (2 Nov): explainer v1.3, pages 14–22 and A16–A21, spliced into the final deck by `uv run --group demo inv demo.deck` (v3 on Drive, `Final_Presentation`) |
