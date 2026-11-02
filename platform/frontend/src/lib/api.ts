@@ -236,6 +236,8 @@ export type Device = {
   id: string;
   role: string;
   presence_id: string;
+  listener_id?: string;
+  passkey_id?: string;
   created_at: string;
   last_used?: string;
   client_version: string;
@@ -429,8 +431,68 @@ export type PromptVersion = {
   created_at: string;
 };
 
+export type SttSettings = { provider?: string; model?: string; language?: string };
+
+export type LlmSettings = {
+  provider?: string;
+  model?: string;
+  temperature?: number;
+  max_tokens?: number;
+  top_p?: number;
+  thinking_mode?: "" | "adaptive" | "extended";
+  thinking_effort?: string;
+  thinking_budget?: number;
+};
+
+export type TtsSettings = { provider?: string; model?: string; voice?: string; fallback_provider?: string };
+
+export type VadSettings = { end_silence_frames?: number; speech_threshold?: number };
+
+/** provider.ProfileSettings: the four model slots plus turn-taking. */
+export type ModelSettings = {
+  stt: SttSettings;
+  realtime: LlmSettings;
+  tts: TtsSettings;
+  memorizer: LlmSettings;
+  vad: VadSettings;
+};
+
+export type ModelChoice = {
+  id: string;
+  label: string;
+  thinking_mode?: "adaptive" | "extended" | "both";
+  thinking_default?: boolean;
+  effort_levels?: string[];
+  max_output_tokens?: number;
+  fixed_temperature?: boolean;
+};
+
+export type ProviderOption = {
+  id: string;
+  label: string;
+  models?: ModelChoice[];
+  voices?: ModelChoice[];
+  available: boolean;
+  billing?: "ok" | "exhausted" | "unknown";
+  billing_detail?: string;
+  default_model?: string;
+  default_voice?: string;
+};
+
+export type StageOptions = { providers: ProviderOption[]; default: string };
+
+/** GET /v1/admin/model-options: what each slot can be set to on this deployment. */
+export type ModelOptions = {
+  stt: StageOptions;
+  llm: StageOptions;
+  tts: StageOptions;
+  memorizer: StageOptions;
+  tts_fallback_default?: string;
+  vad: { end_silence_frames_default: number; speech_threshold_default: number };
+};
+
 export type SettingsDocument = {
-  models: Record<string, unknown>;
+  models: ModelSettings;
   prompts: {
     friend: number;
     interviewer: number;
@@ -528,6 +590,7 @@ export const api = {
       role,
       ...(listenerId ? { listener_id: listenerId } : {}),
     }),
+  revokeInvite: (id: string) => request<void>("POST", `/v1/admin/invites/${id}/revoke`),
   listeners: (presenceId: string) =>
     request<Listener[]>("GET", `/v1/admin/presences/${presenceId}/listeners`),
   addListener: (presenceId: string, body: { display_name: string; relationship: string }) =>
@@ -611,6 +674,7 @@ export const api = {
     }),
   deployPresenceSettings: (id: string, settingsId: string) =>
     request<PresenceSettings>("POST", `/v1/admin/presences/${id}/settings/${settingsId}/deploy`),
+  modelOptions: () => request<ModelOptions>("GET", "/v1/admin/model-options"),
   deletePresenceSettings: (id: string, settingsId: string) =>
     request<void>("DELETE", `/v1/admin/presences/${id}/settings/${settingsId}`),
   summary: (id: string) => request<PresenceSummary>("GET", `/v1/admin/presences/${id}/summary`),

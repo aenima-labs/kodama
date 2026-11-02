@@ -247,6 +247,20 @@ func (s *Server) registerAdminRoutes(mux *http.ServeMux) {
 		writeJSON(w, http.StatusCreated, s.inviteView(inv))
 	}))
 
+	mux.HandleFunc("POST /v1/admin/invites/{id}/revoke", require(func(w http.ResponseWriter, r *http.Request) {
+		inv, err := s.cat.RevokeInvite(r.Context(), r.PathValue("id"))
+		if errors.Is(err, catalog.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "invite not found or no longer pending")
+			return
+		}
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		s.audit(r.Context(), inv.PresenceID, operatorFrom(r).Email, "invite_revoked", map[string]string{"role": inv.Role, "invite_id": inv.ID, "listener_id": inv.ListenerID})
+		w.WriteHeader(http.StatusNoContent)
+	}))
+
 	mux.HandleFunc("GET /v1/admin/presences/{id}/listeners", require(func(w http.ResponseWriter, r *http.Request) {
 		list, err := s.cat.ListListeners(r.Context(), r.PathValue("id"))
 		if err != nil {

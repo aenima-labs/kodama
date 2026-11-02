@@ -9,6 +9,30 @@ export function formatWhen(value?: string | null): string {
   return date.toLocaleString();
 }
 
+const relative = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+
+/** "in 6 days", "3 hours ago": the nearest whole unit, for expiries and recency. */
+export function formatRelative(value?: string | null): string {
+  if (!value) {
+    return "—";
+  }
+  const ms = new Date(value).getTime() - Date.now();
+  if (Number.isNaN(ms)) {
+    return "—";
+  }
+  const units: [Intl.RelativeTimeFormatUnit, number][] = [
+    ["day", 86_400_000],
+    ["hour", 3_600_000],
+    ["minute", 60_000],
+  ];
+  for (const [unit, size] of units) {
+    if (Math.abs(ms) >= size) {
+      return relative.format(Math.round(ms / size), unit);
+    }
+  }
+  return relative.format(0, "minute");
+}
+
 export function formatDuration(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds <= 0) {
     return "0m";

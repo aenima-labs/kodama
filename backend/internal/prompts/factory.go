@@ -50,11 +50,16 @@ func FillRole(body, donorName string) (string, error) {
 	return strings.TrimSpace(out), nil
 }
 
+// legacyDonorName is the placeholder prompt versions used before they became
+// Go templates. Stored versions still carry it, so it is read as {{.DonorName}}.
+const legacyDonorName = "{{DONOR_NAME}}"
+
 func fillDonor(body, donorName string) (string, error) {
 	name := donorName
 	if name == "" {
 		name = "this person"
 	}
+	body = strings.ReplaceAll(body, legacyDonorName, "{{.DonorName}}")
 	tmpl, err := template.New("donor").Parse(strings.TrimSpace(body))
 	if err != nil {
 		return "", err
