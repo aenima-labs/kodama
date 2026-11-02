@@ -93,7 +93,7 @@ export function EvalCaseRow({
   return (
     <li className="font-mono text-xs">
       <div className="flex items-center gap-2">
-        <Badge variant={link.passed ? "secondary" : "destructive"}>
+        <Badge variant={link.passed ? "success" : "destructive"}>
           {link.passed ? "pass" : "fail"}
         </Badge>
         <button type="button" className="underline" onClick={onCaseName}>
@@ -424,7 +424,7 @@ function JudgeNode({
 
 function ResultBadge({ result }: { result: "pass" | "fail" }) {
   return (
-    <Badge variant={result === "pass" ? "secondary" : "destructive"} className="mr-1">
+    <Badge variant={result === "pass" ? "success" : "destructive"} className="mr-1">
       {result}
     </Badge>
   );
@@ -541,7 +541,7 @@ function CheckBlock({
   return (
     <div className="mt-1 space-y-1">
       <p>
-        <Badge variant={check.passed ? "secondary" : "destructive"} className="mr-1">
+        <Badge variant={check.passed ? "success" : "destructive"} className="mr-1">
           {check.passed ? "pass" : "fail"}
         </Badge>
         <TurnLabel turn={check.turn} turnId={check.turn_id} onFocusTurn={onFocusTurn} />

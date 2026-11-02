@@ -177,7 +177,7 @@ export function EvalRunView({ runId }: { runId: string }) {
                       onClick={() => setOpenCaseId(item.case_id)}
                     >
                       <span className="truncate font-mono text-xs">{name}</span>
-                      <Badge variant={item.passed ? "secondary" : "destructive"} className="justify-self-start">
+                      <Badge variant={item.passed ? "success" : "destructive"} className="justify-self-start">
                         {item.passed ? "pass" : "fail"}
                       </Badge>
                       <span className="text-muted-foreground min-w-0 truncate font-mono text-xs">

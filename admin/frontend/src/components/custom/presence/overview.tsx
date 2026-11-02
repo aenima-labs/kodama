@@ -41,7 +41,7 @@ export function PresenceOverviewGrid() {
   return (
     <div className="space-y-4">
       {summaryError ? (
-        <p className="text-sm text-amber-700">Runtime summary unavailable: {summaryError}</p>
+        <p className="text-sm text-warning">Runtime summary unavailable: {summaryError}</p>
       ) : null}
       {attention.length > 0 ? (
         <Widget title="Attention" href={`${base}/activity`}>

@@ -5,11 +5,11 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   FileTextIcon,
-  GalleryVerticalEndIcon,
   LayoutGridIcon,
   ListChecksIcon,
   PlusIcon,
   SlidersHorizontalIcon,
+  TreeDeciduousIcon,
 } from "lucide-react";
 
 import { NavUser } from "@/components/custom/nav-user";
@@ -69,8 +69,8 @@ export function AppSidebar({
           <SidebarMenuItem>
             <SidebarMenuButton asChild className="data-[slot=sidebar-menu-button]:p-1.5!">
               <Link href="/">
-                <GalleryVerticalEndIcon className="size-5!" />
-                <span className="text-base font-semibold">Kodama</span>
+                <TreeDeciduousIcon className="text-sidebar-primary size-5!" />
+                <span className="font-display text-base font-semibold tracking-[0.3em] uppercase">Kodama</span>
               </Link>
             </SidebarMenuButton>
           </SidebarMenuItem>
