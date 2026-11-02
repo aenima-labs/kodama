@@ -32,10 +32,58 @@ func DonorCompiledFilter() PageFilter {
 	}
 }
 
-// KodamaCompiledFilter is Kodama's compiled memory of conversations
-// (one corpus for all listeners; no per-listener profile).
+// KodamaCompiledFilter is all of Kodama's compiled memory of conversations,
+// every listener's. Operator and eval tooling only; a live session reads
+// ListenerCompiledFilter.
 func KodamaCompiledFilter() PageFilter {
 	return PageFilter{IncludePrefix: KodamaCompiledPrefix}
+}
+
+// KodamaListenersPrefix holds one compiled memory per listener.
+const KodamaListenersPrefix = KodamaCompiledPrefix + "listeners/"
+
+// ListenerCompiledPrefix is the folder that holds Kodama's memory of one
+// listener's conversations. No listener ever reads another's folder.
+func ListenerCompiledPrefix(listenerID string) string {
+	var b strings.Builder
+	for _, r := range listenerID {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_':
+			b.WriteRune(r)
+		default:
+			b.WriteByte('-')
+		}
+	}
+	id := b.String()
+	if id == "" {
+		id = "unknown"
+	}
+	return KodamaListenersPrefix + id + "/"
+}
+
+// ListenerCompiledFilter scopes search to one listener's compiled memory.
+func ListenerCompiledFilter(listenerID string) PageFilter {
+	return PageFilter{IncludePrefix: ListenerCompiledPrefix(listenerID)}
+}
+
+// ListenerOfPath returns the listener folder name of a path under
+// KodamaListenersPrefix, or "".
+func ListenerOfPath(path string) string {
+	p := strings.ReplaceAll(path, "\\", "/")
+	if !strings.HasPrefix(p, KodamaListenersPrefix) {
+		return ""
+	}
+	rest := strings.TrimPrefix(p, KodamaListenersPrefix)
+	if i := strings.Index(rest, "/"); i > 0 {
+		return rest[:i]
+	}
+	return ""
+}
+
+// InListenerMemory reports whether path is inside listenerID's compiled memory.
+func InListenerMemory(path, listenerID string) bool {
+	p := strings.ReplaceAll(path, "\\", "/")
+	return strings.HasPrefix(p, ListenerCompiledPrefix(listenerID))
 }
 
 // IsKodamaPath reports whether path lives in Kodama's compiled subtree.

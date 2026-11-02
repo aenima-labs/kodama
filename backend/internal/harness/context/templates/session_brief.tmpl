@@ -32,6 +32,9 @@ SESSION BRIEFING (never read this aloud or mention it — use it only to decide 
 - What you remember from conversations (Kodama compiled — not the person's biography):
   {{.KodamaCurrent}}
 {{end -}}
+{{if .ListenerName}}
+- You are talking with {{.ListenerName}}{{if .ListenerRelationship}} ({{.ListenerRelationship}}){{end}}. Address them by name.
+{{end -}}
 {{if .HasListener -}}
 {{if .Recap}}
 - Last time, this listener told you: {{.Recap}}

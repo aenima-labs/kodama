@@ -24,6 +24,16 @@ func RefreshCatalog(memoromeRoot string, subject Subject, displayName string) er
 		indexRel = KodamaIndexMD
 		prefix = data.KodamaCompiledPrefix
 	}
+	return refreshCatalog(memoromeRoot, subject, prefix, indexRel, displayName)
+}
+
+// RefreshListenerCatalog rewrites one listener's index.md under
+// compiled/kodama/listeners/<id>/.
+func RefreshListenerCatalog(memoromeRoot, listenerID, displayName string) error {
+	return refreshCatalog(memoromeRoot, SubjectKodama, data.ListenerCompiledPrefix(listenerID), KodamaIndexFor(listenerID), displayName)
+}
+
+func refreshCatalog(memoromeRoot string, subject Subject, prefix, indexRel, displayName string) error {
 
 	compiledAbs := filepath.Join(memoromeRoot, filepath.FromSlash(strings.TrimSuffix(prefix, "/")))
 	if _, err := os.Stat(compiledAbs); err != nil {
@@ -37,7 +47,7 @@ func RefreshCatalog(memoromeRoot string, subject Subject, displayName string) er
 	old, _ := os.ReadFile(indexAbs)
 	summaries := parseIndexSummaries(string(old), prefix)
 
-	pages, err := collectCatalogPages(memoromeRoot, subject)
+	pages, err := collectCatalogPages(memoromeRoot, subject, prefix, indexRel)
 	if err != nil {
 		return err
 	}
@@ -62,13 +72,7 @@ type catalogPage struct {
 
 var mdLinkRe = regexp.MustCompile(`\[([^\]]+)\]\(([^)]+)\)`)
 
-func collectCatalogPages(memoromeRoot string, subject Subject) ([]catalogPage, error) {
-	prefix := data.CompiledPrefix
-	indexRel := DonorIndexMD
-	if subject == SubjectKodama {
-		prefix = data.KodamaCompiledPrefix
-		indexRel = KodamaIndexMD
-	}
+func collectCatalogPages(memoromeRoot string, subject Subject, prefix, indexRel string) ([]catalogPage, error) {
 	walkRoot := filepath.Join(memoromeRoot, filepath.FromSlash(strings.TrimSuffix(prefix, "/")))
 
 	var pages []catalogPage

@@ -101,6 +101,10 @@ type VoiceSessionDeps struct {
 	// compiled/voice/persona-spec.md when an L1 instrument completes via voice
 	// and to load {slug}/prompts/{friend|interviewer}.md at session start.
 	PresenceSlug string
+	// ListenerName and ListenerRelationship name the listener a passkey
+	// signed in; empty when the listener is anonymous.
+	ListenerName         string
+	ListenerRelationship string
 
 	// PromptVersion is the catalog pin for this role, the integer version as
 	// a decimal string. Session start fails when it is missing.
@@ -593,10 +597,13 @@ func (vs *VoiceSession) writeTurnTrace(traceID, turnID string, dumps []telemetry
 
 func (vs *VoiceSession) sessionContext() tools.SessionContext {
 	if vs.deps.Handler == nil {
-		return tools.SessionContext{PresenceID: vs.presenceID, ListenerID: vs.listenerID, SessionID: vs.sessionID, PresenceSlug: vs.deps.PresenceSlug, Role: vs.role}
+		return tools.SessionContext{PresenceID: vs.presenceID, ListenerID: vs.listenerID, SessionID: vs.sessionID, PresenceSlug: vs.deps.PresenceSlug, Role: vs.role,
+			ListenerName: vs.deps.ListenerName, ListenerRelationship: vs.deps.ListenerRelationship}
 	}
 	sc := vs.deps.Handler.BuildSessionContext(vs.presenceID, vs.listenerID, vs.sessionID, vs.role)
 	sc.PresenceSlug = vs.deps.PresenceSlug
+	sc.ListenerName = vs.deps.ListenerName
+	sc.ListenerRelationship = vs.deps.ListenerRelationship
 	return sc
 }
 

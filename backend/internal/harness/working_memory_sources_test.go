@@ -27,9 +27,12 @@ func (s stubPages) Get(_ context.Context, _, path string) (*data.MemoromePage, e
 func TestWorkingMemorySources_ListenerBranch(t *testing.T) {
 	sc := tools.SessionContext{
 		PresenceID: "p1",
+		ListenerID: "l1",
 		MemoromePages: stubPages{pages: map[string]string{
 			"compiled/synthesis/current.md": "listener current",
-			memorome.KodamaCurrentMD:        "kodama page",
+			memorome.KodamaCurrentFor("l1"): "kodama page",
+			memorome.KodamaCurrentFor("l2"): "another listener's page",
+			memorome.KodamaCurrentMD:        "shared page",
 		}},
 	}
 	turn, err := collectTurnViews(context.Background(), sc, promptctx.Request{

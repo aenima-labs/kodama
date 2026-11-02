@@ -134,7 +134,17 @@ func registerSessionRoutesJoinTimeout(
 		}
 		promptVersion := strconv.Itoa(v)
 
+		// A passkey-minted token names its listener; that wins over any
+		// identity the client sends, and it opens only its own presence.
 		listenerID := req.Identity
+		bound, hasBound := listenerForToken(r.Context(), bearerToken)
+		if hasBound {
+			if bound.PresenceID != "" && bound.PresenceID != presenceID {
+				http.Error(w, "this passkey opens another presence", http.StatusForbidden)
+				return
+			}
+			listenerID = bound.ListenerID
+		}
 		if listenerID == "" {
 			if isEval {
 				listenerID = "eval-" + uuid.NewString()[:8]
@@ -190,17 +200,19 @@ func registerSessionRoutesJoinTimeout(
 		}
 
 		startPayload, _ := json.Marshal(map[string]any{
-			"session_id":     sessionID,
-			"room":           roomName,
-			"presence_id":    presenceID,
-			"presence_slug":  slug,
-			"listener_id":    listenerID,
-			"role":           role,
-			"text_mode":      req.TextMode,
-			"quiet":          req.Quiet,
-			"model_settings": resolvedSettings,
-			"prompt_version": promptVersion,
-			"settings_id":    active.ID,
+			"session_id":            sessionID,
+			"room":                  roomName,
+			"presence_id":           presenceID,
+			"presence_slug":         slug,
+			"listener_id":           listenerID,
+			"listener_name":         bound.DisplayName,
+			"listener_relationship": bound.Relationship,
+			"role":                  role,
+			"text_mode":             req.TextMode,
+			"quiet":                 req.Quiet,
+			"model_settings":        resolvedSettings,
+			"prompt_version":        promptVersion,
+			"settings_id":           active.ID,
 		})
 		if nc != nil {
 			if err := nc.Publish("sessions.start", startPayload); err != nil {
