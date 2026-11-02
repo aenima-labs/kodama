@@ -119,7 +119,7 @@ The operator desk Cloud Run service (`admin/frontend`): Next.js at `platform.kod
 The operator command line for the platform desk. `kdctl login` signs the operator in with the desk's Google client through a loopback, then stores a 24-hour bearer in the macOS keychain (or `~/.config/kdctl` at mode 0600). Later commands send that bearer. The platform treats it as the same operator as a browser session: same allowlist, same permissions, and the same email on the presence audit log. It does not carry `auth.admin_token`.
 
 - **Not:** a donor or listener credential; not a shared static secret; not a way to widen who may sign in.
-- **Identifiers:** `backend/cmd/kdctl`, `backend/internal/kdctl`, `GET /auth/cli/start`, `POST /auth/cli/exchange`.
+- **Identifiers:** `backend/cmd/kdctl`, `uv run inv kdctl.install`, `$(brew --prefix)/bin/kdctl`, `GET /auth/cli/start`, `POST /auth/cli/exchange`.
 - **Deprecated:** none.
 
 ---

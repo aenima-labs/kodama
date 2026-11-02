@@ -257,19 +257,20 @@ Gaps that break the demo as it stands:
 
 **The phone.** One iPhone with both apps. Until `kodama.house` serves the `webcredentials` association, the phone uses the hosted web apps in Safari (`dev.listener.kodama.house`, `dev.donor.kodama.house`) with passkeys from LastPass. Mirror it to the presenting Mac with QuickTime over USB-C (File → New Movie Recording → camera: the iPhone): the phone stays usable, so it can be handed to the audience for S6 within cable reach. AirPlay to the venue display is the wireless fallback. Do not use macOS iPhone Mirroring: it locks the phone.
 
-**Scripted checks** (against hosted dev; `uv run inv --list demo`). Sign in once, then deploy a settings draft and run the packs without the desk UI. `settings clone` prints the new id; pass it to `deploy`.
+**Scripted checks** (against hosted dev; `uv run inv --list demo`). Install the CLI once (`uv run inv kdctl.install`), sign in, then deploy a settings draft and run the packs without the desk UI. `settings clone` prints the new id; pass it to `deploy`.
 
 ```bash
-go -C backend run ./cmd/kdctl --env dev login
-go -C backend run ./cmd/kdctl --env dev settings clone --presence donor-aino
-go -C backend run ./cmd/kdctl --env dev settings set --presence donor-aino llm.model=<provider-model>
-go -C backend run ./cmd/kdctl --env dev settings deploy --presence donor-aino <draft-id>
+uv run inv kdctl.install
+kdctl login --env dev
+kdctl --env dev settings clone --presence donor-aino
+kdctl --env dev settings set --presence donor-aino llm.model=<provider-model>
+kdctl --env dev settings deploy --presence donor-aino <draft-id>
 uv run inv demo.seed                            # Aino's memorome; Tapio at 120 of 247
 uv run inv demo.token --code=<test-listener-enrollment-code>
 uv run inv demo.api                             # S1–S3, S4 flag, S6 as typed turns; prints the desk trace link
 uv run --group demo inv demo.web                # the same lines spoken into the listener web app, screenshots per scene
 uv run inv demo.evals                           # aino-grounding and aino-safety through kdctl
-go -C backend run ./cmd/kdctl --env dev traces show <session-id>
+kdctl --env dev traces show <session-id>
 ```
 
 `--local` on `demo.evals` still runs gears on the laptop. Embeddings are deployment config, not a presence setting, so `settings set` does not take them.
@@ -279,7 +280,7 @@ go -C backend run ./cmd/kdctl --env dev traces show <session-id>
   - Rehearse the cue cards 3 times on the demo phone.
 - **T–2 h:**
   - `curl https://dev.api.kodama.house/health`.
-  - `go -C backend run ./cmd/kdctl --env dev login` (the bearer lasts 24 hours).
+  - `kdctl login --env dev` (the bearer lasts 24 hours; install with `uv run inv kdctl.install`).
   - The phone on the venue Wi-Fi and on a hotspot; QuickTime mirror running.
   - Tapio back at 120 of 247 (rehearsals answer items): reset and reseed.
 - **T–10 min:** One warm-up voice turn on the phone (cold start), then **end that session**: S1 must start a fresh one so S4's trace holds only S1–S3. Desk tabs open: Traces (sorted by newest), Aino's presence.

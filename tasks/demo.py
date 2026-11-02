@@ -13,6 +13,7 @@ and config/secrets.yaml. Nothing here prints a token.
 import datetime as dt
 import json
 import os
+import shutil
 import subprocess
 import time
 import urllib.error
@@ -277,9 +278,10 @@ def evals(c, url=DEV_API, gears="", model="", packs="aino-grounding,aino-safety"
     """Run the Aino showcase packs.
 
     The default asks the desk, through kdctl, to run each pack and waits for
-    the pass rates. Sign in once with `go run ./cmd/kdctl --env dev login`.
-    `--local` keeps the previous laptop gears run, which needs a provider key
-    in the environment (OPENAI_API_KEY for the packs' default judge).
+    the pass rates. Install once with `uv run inv kdctl.install`, then
+    `kdctl login --env dev`. `--local` keeps the previous laptop gears run,
+    which needs a provider key in the environment (OPENAI_API_KEY for the
+    packs' default judge).
     """
     names = [p.strip() for p in packs.split(",") if p.strip()]
     if local:
@@ -289,21 +291,23 @@ def evals(c, url=DEV_API, gears="", model="", packs="aino-grounding,aino-safety"
     presence = script.get("presence") or "donor-aino"
     for pack in names:
         header(c, f"kdctl evals run {pack} on {presence}...")
-        cmd = [
-            "go", "run", "./cmd/kdctl",
-            "--env", env,
-            "evals", "run",
-            "--presence", presence,
-            "--pack", pack,
-        ]
+        cmd = _kdctl(env, "evals", "run", "--presence", presence, "--pack", pack)
         if model:
             cmd += ["--model", model]
-        result = subprocess.run(cmd, cwd=REPO / "backend", check=False)
+        cwd = None if shutil.which("kdctl") else REPO / "backend"
+        result = subprocess.run(cmd, cwd=cwd, check=False)
         if result.returncode == 3:
             error(f"not signed in; run kdctl login --env {env}")
         if result.returncode != 0:
             error(f"kdctl evals run {pack} exited {result.returncode}")
     success(c, "Desk evals finished.")
+
+
+def _kdctl(env: str, *args: str) -> list[str]:
+    exe = shutil.which("kdctl")
+    if exe:
+        return [exe, "--env", env, *args]
+    return ["go", "run", "./cmd/kdctl", "--env", env, *args]
 
 
 def _evals_local(c, url, gears, model, names):
