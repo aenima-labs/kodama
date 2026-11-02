@@ -140,6 +140,9 @@ func (s *Store) RevokeListener(ctx context.Context, id string) error {
 	if _, err := tx.ExecContext(ctx, `UPDATE device_tokens SET revoked_at = now() WHERE listener_id = $1 AND revoked_at IS NULL`, id); err != nil {
 		return fmt.Errorf("catalog: revoke listener devices: %w", err)
 	}
+	if _, err := tx.ExecContext(ctx, `UPDATE invites SET status = $1 WHERE listener_id = $2 AND status = $3`, InviteRevoked, id, InvitePending); err != nil {
+		return fmt.Errorf("catalog: revoke listener invites: %w", err)
+	}
 	return tx.Commit()
 }
 

@@ -21,6 +21,11 @@ func (s *Server) registerSettingsRoutes(mux *http.ServeMux, require func(http.Ha
 	mux.HandleFunc("PATCH /v1/admin/presences/{id}/settings/{settings_id}", require(s.handlePatchPresenceSettings))
 	mux.HandleFunc("POST /v1/admin/presences/{id}/settings/{settings_id}/deploy", require(s.handleDeployPresenceSettings))
 	mux.HandleFunc("DELETE /v1/admin/presences/{id}/settings/{settings_id}", require(s.handleDeletePresenceSettings))
+	// The same catalog kodama-api serves at /v1/model-options, so the desk
+	// offers exactly the providers, models and voices a draft can be saved with.
+	mux.HandleFunc("GET /v1/admin/model-options", require(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, provider.Options(r.Context(), s.cfg))
+	}))
 }
 
 func (s *Server) handleListPresenceSettings(w http.ResponseWriter, r *http.Request) {

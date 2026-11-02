@@ -70,3 +70,14 @@ func TestFillRoleEmptyNameAndPlainBody(t *testing.T) {
 		t.Fatal("interviewer body changed")
 	}
 }
+
+func TestFillSchemaAcceptsLegacyPlaceholder(t *testing.T) {
+	t.Parallel()
+	got, err := FillSchemaMD("# {{DONOR_NAME}} — Memorome Schema, {{.DonorName}}'s pages", "Elias")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "# Elias — Memorome Schema, Elias's pages" {
+		t.Fatalf("got %q", got)
+	}
+}

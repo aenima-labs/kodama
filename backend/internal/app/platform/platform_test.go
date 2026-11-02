@@ -159,6 +159,28 @@ func TestAdminFlowInviteNFCAndEvals(t *testing.T) {
 		t.Fatalf("consume: %d %v", resp.StatusCode, consumed)
 	}
 	deviceToken := consumed["token"].(string)
+	resp, _ = do(t, http.MethodPost, srv.URL+"/v1/admin/invites/"+inv["id"].(string)+"/revoke", "test-admin", nil)
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("revoke consumed invite: %d", resp.StatusCode)
+	}
+	resp, spare := do(t, http.MethodPost, srv.URL+"/v1/admin/presences/"+id+"/invites", "test-admin",
+		map[string]string{"role": "listener"})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("spare invite: %d %v", resp.StatusCode, spare)
+	}
+	resp, _ = do(t, http.MethodPost, srv.URL+"/v1/admin/invites/"+spare["id"].(string)+"/revoke", "test-admin", nil)
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("revoke invite: %d", resp.StatusCode)
+	}
+	resp, _ = do(t, http.MethodPost, srv.URL+"/v1/invites/"+spare["code"].(string)+"/consume", "", nil)
+	if resp.StatusCode == http.StatusOK {
+		t.Fatal("revoked invite consumed")
+	}
+
+	resp, opts := do(t, http.MethodGet, srv.URL+"/v1/admin/model-options", "test-admin", nil)
+	if resp.StatusCode != http.StatusOK || opts["llm"] == nil || opts["tts"] == nil {
+		t.Fatalf("model options: %d %v", resp.StatusCode, opts)
+	}
 
 	resp, key := do(t, http.MethodPost, srv.URL+"/v1/admin/presences/"+id+"/keys", "test-admin",
 		map[string]string{"uid": "04:" + uuid.NewString()[:8], "public_id": uuid.NewString()[:10], "label": "hall"})

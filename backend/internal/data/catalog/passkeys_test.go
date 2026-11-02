@@ -39,6 +39,20 @@ func TestListenerPasskeyLifecycle(t *testing.T) {
 		t.Fatalf("pending invite: %v %+v", err, pending)
 	}
 
+	stale, err := s.CreateListenerInvite(ctx, p.ID, "listener", anton.ID, "op", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.RevokeInvite(ctx, stale.ID); err != nil || got.Status != catalog.InviteRevoked || got.ListenerID != anton.ID {
+		t.Fatalf("revoke invite: %v %+v", err, got)
+	}
+	if _, err := s.PendingInvite(ctx, stale.Code); !errors.Is(err, catalog.ErrNotFound) {
+		t.Fatalf("revoked invite still pending: %v", err)
+	}
+	if _, err := s.RevokeInvite(ctx, stale.ID); !errors.Is(err, catalog.ErrNotFound) {
+		t.Fatalf("invite revoked twice: %v", err)
+	}
+
 	id, err := s.SaveCeremony(ctx, catalog.Ceremony{Kind: catalog.CeremonyRegister, Session: []byte(`{"challenge":"x"}`), InviteID: inv.ID, UserHandle: []byte("handle")}, time.Minute)
 	if err != nil {
 		t.Fatal(err)
@@ -83,8 +97,15 @@ func TestListenerPasskeyLifecycle(t *testing.T) {
 	if err != nil || len(keys) != 1 {
 		t.Fatalf("list passkeys: %v %+v", err, keys)
 	}
+	leftover, err := s.CreateListenerInvite(ctx, p.ID, "listener", anton.ID, "op", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := s.RevokeListener(ctx, anton.ID); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := s.PendingInvite(ctx, leftover.Code); !errors.Is(err, catalog.ErrNotFound) {
+		t.Fatalf("revoked listener's open link still enrolls: %v", err)
 	}
 	if _, err := s.ActivePasskey(ctx, credID); !errors.Is(err, catalog.ErrNotFound) {
 		t.Fatalf("revoked listener's passkey still active: %v", err)

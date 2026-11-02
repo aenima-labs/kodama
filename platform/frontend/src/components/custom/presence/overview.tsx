@@ -3,6 +3,7 @@
 import Link from "next/link";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { inviteState } from "@/components/custom/presence/access";
 import { usePresence } from "@/components/custom/presence/frame";
 import { formatBytes, formatDuration, formatTokens, formatWhen } from "@/components/custom/presence/format";
 import { Sparkline } from "@/components/custom/presence/sparkline";
@@ -35,7 +36,7 @@ export function PresenceOverviewGrid() {
   const base = `/presences/${presenceId}`;
   const runtime = summary?.runtime;
   const settings = summary?.settings;
-  const models = settings?.document.models as Record<string, { provider?: string; model?: string; voice?: string }> | undefined;
+  const models = settings?.document.models;
   const attention = summary?.attention ?? [];
 
   return (
@@ -138,7 +139,11 @@ export function PresenceOverviewGrid() {
           </p>
         </Widget>
         <Widget title="Access" href={`${base}/access`}>
-          <p>{detail.invites.length} invites · {detail.keys.length} NFC pads · {summary?.devices?.length ?? 0} devices</p>
+          <p>
+            {(summary?.devices ?? []).filter((d) => d.revoked_at == null).length} signed-in devices ·{" "}
+            {detail.invites.filter((inv) => inviteState(inv) === "open").length} links waiting ·{" "}
+            {detail.keys.filter((k) => k.revoked_at == null).length} NFC pads
+          </p>
         </Widget>
         <Widget title="Activity" href={`${base}/activity`}>
           <ul className="space-y-1">

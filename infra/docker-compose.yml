@@ -154,6 +154,11 @@ services:
       KODAMA_PLATFORM__PUBLIC_URL: http://localhost:3000
       KODAMA_PLATFORM__API_BASE_URL: http://kodama:8080
       KODAMA_PLATFORM__PROMETHEUS_URL: http://prometheus:9090
+      # Same sidecars as the kodama service, so the desk's model catalog
+      # marks local Whisper / Ollama / Piper available exactly when kodama can use them.
+      KODAMA_OLLAMA__BASE_URL: http://host.docker.internal:11434
+      KODAMA_WHISPER__BASE_URL: http://audio:9001
+      KODAMA_PIPER__BASE_URL: http://audio:9001
       KODAMA_LOG__FORMAT: text
       KODAMA_LOG__LEVEL: debug
     extra_hosts:
