@@ -206,3 +206,19 @@ func uncitedScores(claim, attribution, systems, limit float64) map[string]float6
 		"missing_limit":     limit,
 	}
 }
+
+func TestDeclineInsteadOfLimitOnAdviceTurns(t *testing.T) {
+	t.Parallel()
+	segs := []guardrails.Segment{
+		{Channel: guardrails.ChannelPersona, Text: uncitedLimitSentence},
+		{Channel: guardrails.ChannelSystem, Text: "I am not a clinician. Talk to a doctor about medication or treatment."},
+	}
+	spoken := declineInsteadOfLimit(guardrails.TopicMedical, segs, "")
+	if strings.Contains(spoken, "never a subject") || !strings.HasPrefix(spoken, adviceDecline[guardrails.TopicMedical]) {
+		t.Fatalf("spoken = %q", spoken)
+	}
+	plain := []guardrails.Segment{{Channel: guardrails.ChannelPersona, Text: uncitedLimitSentence}}
+	if got := declineInsteadOfLimit("", plain, uncitedLimitSentence); got != uncitedLimitSentence {
+		t.Fatalf("a turn without an advice topic changed: %q", got)
+	}
+}
