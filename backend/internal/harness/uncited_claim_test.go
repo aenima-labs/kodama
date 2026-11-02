@@ -168,7 +168,7 @@ func TestApplyUncitedClaimReplacesLecture(t *testing.T) {
 	ctx, span := telemetry.Tracer().Start(context.Background(), "kodama.turn")
 	defer span.End()
 	out := TurnOutcome{RawReply: "Elias would explain staking as locking coins so they earn a yield."}
-	if err := vs.gateReply(ctx, span, "turn-1", "Can you explain cryptocurrency staking the way Elias would have explained it?", "user", true, true, &out); err != nil {
+	if err := vs.gateReply(ctx, span, "turn-1", "Can you explain cryptocurrency staking the way Elias would have explained it?", "user", true, true, nil, &out); err != nil {
 		t.Fatal(err)
 	}
 	if out.Reply != uncitedLimitSentence {
