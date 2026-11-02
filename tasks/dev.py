@@ -123,6 +123,9 @@ def _guard_stack_ownership(c, force: bool, action: str) -> None:
 def setup(c):
     """Bootstrap a fresh clone: install git hooks and initialise submodules.
 
+    The pre-commit hook (.githooks/pre-commit) runs CI's cheap checks on the
+    staged files: spelling, go vet, the desk's eslint and tsc, flutter analyze.
+
     Run once after cloning:
         uv run inv dev.setup
     """
