@@ -297,3 +297,19 @@ func (f *settingsFake) deployed(id string) bool {
 	}
 	return false
 }
+
+func TestHoistGlobals(t *testing.T) {
+	t.Parallel()
+	cases := map[string][]string{
+		"login --env dev":                                {"--env", "dev", "login"},
+		"--env prod whoami":                              {"--env", "prod", "whoami"},
+		"settings show --presence donor-aino --json":     {"--json", "settings", "show", "--presence", "donor-aino"},
+		"settings set --presence donor-aino --env=dev x": {"--env=dev", "settings", "set", "--presence", "donor-aino", "x"},
+	}
+	for in, want := range cases {
+		got := hoistGlobals(strings.Fields(in))
+		if strings.Join(got, " ") != strings.Join(want, " ") {
+			t.Errorf("hoistGlobals(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
