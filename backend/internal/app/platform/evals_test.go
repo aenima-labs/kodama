@@ -39,6 +39,25 @@ func TestRunOverridesOmitConnectivity(t *testing.T) {
 	}
 }
 
+func TestRunOverridesModelRequestBeatsEnv(t *testing.T) {
+	t.Setenv("GEARS_JUDGE_MODEL", "from-env")
+	t.Setenv("GEARS_SIMULATOR_MODEL", "sim-env")
+	s := &Server{cfg: &config.Config{}}
+	over := strings.Join(s.runOverrides(runRequest{
+		RunID: "r", PackID: "safety", JudgeModel: "openai:gpt", SimulatorModel: "anthropic:claude",
+	}), "\n")
+	if !strings.Contains(over, "GEARS_JUDGE_MODEL=openai:gpt") || !strings.Contains(over, "GEARS_SIMULATOR_MODEL=anthropic:claude") {
+		t.Fatalf("runOverrides = %s", over)
+	}
+	if strings.Contains(over, "from-env") || strings.Contains(over, "sim-env") {
+		t.Fatalf("process env leaked over the request:\n%s", over)
+	}
+	fromEnv := strings.Join(s.runOverrides(runRequest{RunID: "r", PackID: "safety"}), "\n")
+	if !strings.Contains(fromEnv, "GEARS_JUDGE_MODEL=from-env") || !strings.Contains(fromEnv, "GEARS_SIMULATOR_MODEL=sim-env") {
+		t.Fatalf("empty request should keep the process env:\n%s", fromEnv)
+	}
+}
+
 func TestRunOverridesSequentialLimitZero(t *testing.T) {
 	t.Parallel()
 	zero := 0

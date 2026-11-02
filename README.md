@@ -35,7 +35,7 @@ The **listener app** (`apps/listener/`) connects as a friend — Kodama recalls 
 
 Q&A and KDL eval packs live in the sibling [gears](https://github.com/chernov-consulting/gears) repo (Kodama still exposes `kind=eval` trials and `GET /v1/sessions/{id}`).
 
-The operator desk is `uv run inv admin.run` (Next on `:3000`). Desk **Start run** needs a gears job-server on the dev stack; Kodama Compose does not start it. In the gears checkout: `docker compose -f docker-compose.job.yml up --build`. Then in `config/local.yaml`:
+The operator desk is `uv run inv admin.run` (Next on `:3000`). The same desk work from a terminal is `kdctl`, installed once with `uv run inv kdctl.install` into Homebrew's bin (`/opt/homebrew/bin`). Then `kdctl login --env dev`. Desk **Start run** needs a gears job-server on the dev stack; Kodama Compose does not start it. In the gears checkout: `docker compose -f docker-compose.job.yml up --build`. Then in `config/local.yaml`:
 
 ```yaml
 platform:
@@ -59,6 +59,7 @@ Restart the platform container after that change. Gears posts results to platfor
 | `memorome.*` | Bootstrap donor memorome, trigger memorizer ingest |
 | `llm.*` | Pull models, list, benchmark |
 | `explainer.*` | How-it-works deck: data export, build (PDF, HTML, video, PPTX), publish. See [explainer/README.md](explainer/README.md) |
+| `kdctl.*` | Install the operator CLI onto the Homebrew bin path |
 
 Run `uv run inv --list` for a full list.
 

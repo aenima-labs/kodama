@@ -10,7 +10,7 @@ Cognition (fast path, backthoughts, memorizer, synchronization): see [`docs/12-c
 
 ![Kodama components](img/kodama-components.svg)
 
-Generated: `uv run inv docs.architecture` renders `docs/img/kodama-components.{dot,svg,png}` from the component model in `tasks/_architecture.py`; `--check` fails CI when the committed `.dot` is stale. Three Cloud Run services: `kodama-api` (family apps, voice, memorome), `kodama-admin` (Next desk at `platform.kodama.house`), and `kodama-platform` (operator API, OAuth, gears runs). The presence catalog is Postgres; sessions and the memorome index stay in SQLite. Vocabulary: [`13-glossary.md`](13-glossary.md) "Apps and services".
+Generated: `uv run inv docs.architecture` renders `docs/img/kodama-components.{dot,svg,png}` from the component model in `tasks/_architecture.py`; `--check` fails CI when the committed `.dot` is stale. Three Cloud Run services: `kodama-api` (family apps, voice, memorome), `kodama-admin` (Next desk at `platform.kodama.house`), and `kodama-platform` (operator API, OAuth, gears runs). Operators do the same desk work from `kdctl` (`backend/cmd/kdctl`): `kdctl login` finishes Google's existing web sign-in on a loopback, then sends a 24-hour bearer signed with `platform.session_secret`. `currentOperator` loads that operator row, the same one a browser cookie would, so the audit actor stays the operator's email. The bearer is not `auth.admin_token`, which stays empty on GCP. The presence catalog is Postgres; sessions and the memorome index stay in SQLite. Vocabulary: [`13-glossary.md`](13-glossary.md) "Apps and services".
 
 ## Layer map (kodama-api process)
 
@@ -82,7 +82,7 @@ Local compose runs three containers (`livekit`, `audio`, `kodama`). Ollama stays
 
 ## 3. Single Go binary (`kodama`)
 
-All four previous binaries (`cmd/api`, `cmd/agent-worker`, `cmd/pipeline-worker`, `cmd/discoveryd`) live as goroutines in `cmd/kodama`, sharing one config load, one SQLite DB, one NATS connection, and one slog logger. The standalone `cmd/*` entrypoints still exist for running a subsystem in isolation.
+All four previous binaries (`cmd/api`, `cmd/agent-worker`, `cmd/pipeline-worker`, `cmd/discoveryd`) live as goroutines in `cmd/kodama`, sharing one config load, one SQLite DB, one NATS connection, and one slog logger. The standalone `cmd/*` entrypoints still exist for running a subsystem in isolation. `cmd/kdctl` is not one of those goroutines: it is the operator CLI for the platform API.
 
 ### API goroutine (`internal/app/api`)
 

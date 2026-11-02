@@ -1,0 +1,212 @@
+package kdctl
+
+import (
+	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
+)
+
+func (a *app) presences(args []string) error {
+	if len(args) == 0 {
+		return fail(ExitUsage, "presences requires list or get")
+	}
+	switch args[0] {
+	case "list":
+		fs := a.flags("presences list")
+		kind := fs.String("kind", "real", "real, eval, or all")
+		if err := fs.Parse(args[1:]); err != nil {
+			return &ExitError{Code: ExitUsage}
+		}
+		if err := a.signedIn(); err != nil {
+			return err
+		}
+		var list []presence
+		path := "/v1/admin/presences?kind=" + url.QueryEscape(*kind)
+		if err := a.client.JSON(a.ctx, http.MethodGet, a.client.Platform, path, nil, &list); err != nil {
+			return err
+		}
+		var b strings.Builder
+		for _, p := range list {
+			fmt.Fprintf(&b, "%s  %s  %s  %s\n", p.Slug, p.Status, p.DisplayName, p.ID)
+		}
+		return a.emit(list, b.String())
+	case "get":
+		fs := a.flags("presences get")
+		if err := fs.Parse(args[1:]); err != nil {
+			return &ExitError{Code: ExitUsage}
+		}
+		if fs.NArg() != 1 {
+			return fail(ExitUsage, "presences get requires a slug")
+		}
+		if err := a.signedIn(); err != nil {
+			return err
+		}
+		p, err := a.presenceBySlug(fs.Arg(0))
+		if err != nil {
+			return err
+		}
+		text := fmt.Sprintf("%s  %s  %s\n%s\nactive settings %s\n", p.Slug, p.Status, p.DisplayName, p.ID, p.ActiveSettingsID)
+		return a.emit(p, text)
+	default:
+		return fail(ExitUsage, "unknown presences command %q", args[0])
+	}
+}
+
+func (a *app) listeners(args []string) error {
+	if len(args) == 0 {
+		return fail(ExitUsage, "listeners requires add, list, or revoke")
+	}
+	switch args[0] {
+	case "list":
+		fs := a.flags("listeners list")
+		presence := fs.String("presence", "", "presence slug")
+		if err := fs.Parse(args[1:]); err != nil {
+			return &ExitError{Code: ExitUsage}
+		}
+		p, err := a.requirePresence(*presence)
+		if err != nil {
+			return err
+		}
+		var list []listener
+		if err := a.client.JSON(a.ctx, http.MethodGet, a.client.Platform, "/v1/admin/presences/"+url.PathEscape(p.ID)+"/listeners", nil, &list); err != nil {
+			return err
+		}
+		var b strings.Builder
+		for _, l := range list {
+			fmt.Fprintf(&b, "%s  %s  %s\n", l.ID, l.DisplayName, l.Relationship)
+		}
+		return a.emit(list, b.String())
+	case "add":
+		fs := a.flags("listeners add")
+		presence := fs.String("presence", "", "presence slug")
+		name := fs.String("name", "", "display name")
+		rel := fs.String("relationship", "", "relationship to the donor")
+		if err := fs.Parse(args[1:]); err != nil {
+			return &ExitError{Code: ExitUsage}
+		}
+		if *name == "" {
+			return fail(ExitUsage, "listeners add requires --name")
+		}
+		p, err := a.requirePresence(*presence)
+		if err != nil {
+			return err
+		}
+		var created listener
+		body := map[string]string{"display_name": *name, "relationship": *rel}
+		if err := a.client.JSON(a.ctx, http.MethodPost, a.client.Platform, "/v1/admin/presences/"+url.PathEscape(p.ID)+"/listeners", body, &created); err != nil {
+			return err
+		}
+		return a.emit(created, created.ID)
+	case "revoke":
+		return a.revoke("listeners revoke", "/v1/admin/listeners/", args[1:])
+	default:
+		return fail(ExitUsage, "unknown listeners command %q", args[0])
+	}
+}
+
+func (a *app) invites(args []string) error {
+	if len(args) == 0 || args[0] != "mint" {
+		return fail(ExitUsage, "invites requires mint")
+	}
+	fs := a.flags("invites mint")
+	presence := fs.String("presence", "", "presence slug")
+	listenerID := fs.String("listener", "", "listener id")
+	if err := fs.Parse(args[1:]); err != nil {
+		return &ExitError{Code: ExitUsage}
+	}
+	if *listenerID == "" {
+		return fail(ExitUsage, "invites mint requires --listener")
+	}
+	p, err := a.requirePresence(*presence)
+	if err != nil {
+		return err
+	}
+	var view inviteView
+	body := map[string]string{"role": "listener", "listener_id": *listenerID}
+	if err := a.client.JSON(a.ctx, http.MethodPost, a.client.Platform, "/v1/admin/presences/"+url.PathEscape(p.ID)+"/invites", body, &view); err != nil {
+		return err
+	}
+	text := view.EnrollURL
+	if text == "" {
+		text = view.Code
+	}
+	return a.emit(view, text)
+}
+
+func (a *app) passkeys(args []string) error {
+	if len(args) == 0 {
+		return fail(ExitUsage, "passkeys requires list or revoke")
+	}
+	switch args[0] {
+	case "list":
+		fs := a.flags("passkeys list")
+		presence := fs.String("presence", "", "presence slug")
+		if err := fs.Parse(args[1:]); err != nil {
+			return &ExitError{Code: ExitUsage}
+		}
+		p, err := a.requirePresence(*presence)
+		if err != nil {
+			return err
+		}
+		var list []passkey
+		if err := a.client.JSON(a.ctx, http.MethodGet, a.client.Platform, "/v1/admin/presences/"+url.PathEscape(p.ID)+"/passkeys", nil, &list); err != nil {
+			return err
+		}
+		var b strings.Builder
+		for _, k := range list {
+			fmt.Fprintf(&b, "%s  %s  %s\n", k.ID, k.Role, k.Label)
+		}
+		return a.emit(list, b.String())
+	case "revoke":
+		return a.revoke("passkeys revoke", "/v1/admin/passkeys/", args[1:])
+	default:
+		return fail(ExitUsage, "unknown passkeys command %q", args[0])
+	}
+}
+
+func (a *app) requirePresence(slug string) (presence, error) {
+	if slug == "" {
+		return presence{}, fail(ExitUsage, "--presence is required")
+	}
+	if err := a.signedIn(); err != nil {
+		return presence{}, err
+	}
+	return a.presenceBySlug(slug)
+}
+
+func (a *app) revoke(name, prefix string, args []string) error {
+	fs := a.flags(name)
+	if err := fs.Parse(args); err != nil {
+		return &ExitError{Code: ExitUsage}
+	}
+	if fs.NArg() != 1 {
+		return fail(ExitUsage, "%s requires an id", name)
+	}
+	if err := a.signedIn(); err != nil {
+		return err
+	}
+	id := fs.Arg(0)
+	if err := a.client.JSON(a.ctx, http.MethodPost, a.client.Platform, prefix+url.PathEscape(id)+"/revoke", nil, nil); err != nil {
+		return err
+	}
+	return a.emit(map[string]string{"revoked": id}, "revoked "+id)
+}
+
+type listener struct {
+	ID           string `json:"id"`
+	DisplayName  string `json:"display_name"`
+	Relationship string `json:"relationship"`
+}
+
+type inviteView struct {
+	Code      string `json:"code"`
+	EnrollURL string `json:"enroll_url"`
+	Role      string `json:"role"`
+}
+
+type passkey struct {
+	ID    string `json:"id"`
+	Role  string `json:"role"`
+	Label string `json:"label"`
+}

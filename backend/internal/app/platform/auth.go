@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -26,6 +27,10 @@ const (
 	sessionCookie = "kodama_platform_session"
 	stateCookie   = "kodama_platform_oauth_state"
 	sessionTTL    = 7 * 24 * time.Hour
+	// cliTokenTTL is shorter than the browser cookie: a leaked bearer dies
+	// overnight, and `kdctl login` mints another. It is not a shared secret.
+	cliTokenTTL = 24 * time.Hour
+	cliCodeTTL  = 60 * time.Second
 )
 
 type ctxKey int
@@ -98,6 +103,130 @@ func (m *sessionManager) operatorID(r *http.Request) string {
 		return ""
 	}
 	return parts[0]
+}
+
+// issueCLIToken signs a bearer for one operator. The payload starts with
+// "cli." so a session cookie cannot be replayed as a bearer.
+func (m *sessionManager) issueCLIToken(operatorID string, now time.Time) (string, time.Time) {
+	exp := now.Add(cliTokenTTL)
+	payload := "cli." + operatorID + "." + strconv.FormatInt(exp.Unix(), 10)
+	return payload + "." + m.sign(payload), exp
+}
+
+// cliOperatorID verifies a bearer from issueCLIToken. An expired, forged, or
+// cookie-shaped value returns "".
+func (m *sessionManager) cliOperatorID(token string, now time.Time) string {
+	parts := strings.Split(token, ".")
+	if len(parts) != 4 || parts[0] != "cli" || parts[1] == "" {
+		return ""
+	}
+	payload := parts[0] + "." + parts[1] + "." + parts[2]
+	if !hmac.Equal([]byte(m.sign(payload)), []byte(parts[3])) {
+		return ""
+	}
+	exp, err := strconv.ParseInt(parts[2], 10, 64)
+	if err != nil || now.Unix() > exp {
+		return ""
+	}
+	return parts[1]
+}
+
+// issueCLICode signs a one-minute code bound to the CLI's state. The platform
+// puts it in the loopback page; exchange checks the same state.
+func (m *sessionManager) issueCLICode(operatorID, state string, now time.Time) string {
+	exp := now.Add(cliCodeTTL)
+	payload := "code." + operatorID + "." + strconv.FormatInt(exp.Unix(), 10) + "." + state
+	return payload + "." + m.sign(payload)
+}
+
+// cliCodeOperatorID verifies a code from issueCLICode for this state.
+func (m *sessionManager) cliCodeOperatorID(code, state string, now time.Time) string {
+	parts := strings.Split(code, ".")
+	if len(parts) != 5 || parts[0] != "code" || parts[1] == "" || state == "" || parts[3] != state {
+		return ""
+	}
+	payload := strings.Join(parts[:4], ".")
+	if !hmac.Equal([]byte(m.sign(payload)), []byte(parts[4])) {
+		return ""
+	}
+	exp, err := strconv.ParseInt(parts[2], 10, 64)
+	if err != nil || now.Unix() > exp {
+		return ""
+	}
+	return parts[1]
+}
+
+// loopbackRedirect accepts only the CLI's own callback. Anything else would
+// be an open redirect carrying the one-time code.
+func loopbackRedirect(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "http" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Port() == "" {
+		return errLoopbackRedirect
+	}
+	host := u.Hostname()
+	if (host != "127.0.0.1" && host != "localhost") || u.EscapedPath() != "/callback" || strings.Contains(raw, "|") {
+		return errLoopbackRedirect
+	}
+	return nil
+}
+
+var errLoopbackRedirect = errors.New("redirect_uri must be http://127.0.0.1:<port>/callback or http://localhost:<port>/callback")
+
+// cliHandoff parses the CLI half of the OAuth state cookie:
+// "{googleState}|cli|{cliState}|{redirectURI}".
+func cliHandoff(rest string) (cliState, redirect string, ok bool) {
+	body, found := strings.CutPrefix(rest, "cli|")
+	if !found {
+		return "", "", false
+	}
+	cliState, redirect, found = strings.Cut(body, "|")
+	if !found || !validCLIState(cliState) || loopbackRedirect(redirect) != nil {
+		return "", "", false
+	}
+	return cliState, redirect, true
+}
+
+func validCLIState(state string) bool {
+	if len(state) < 16 || len(state) > 128 {
+		return false
+	}
+	for _, r := range state {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// writeCLIBounce sends the browser to the CLI's loopback with a one-time
+// code. The code is in the page, not a Location header, so it stays out of
+// the platform access log.
+func writeCLIBounce(w http.ResponseWriter, redirect, code, state string) {
+	if err := loopbackRedirect(redirect); err != nil {
+		writeError(w, http.StatusBadRequest, errLoopbackRedirect.Error())
+		return
+	}
+	u, err := url.Parse(redirect)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, errLoopbackRedirect.Error())
+		return
+	}
+	q := u.Query()
+	q.Set("code", code)
+	q.Set("state", state)
+	u.RawQuery = q.Encode()
+	dest, err := json.Marshal(u.String())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "sign in failed")
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.WriteHeader(http.StatusOK)
+	fmt.Fprintf(w, "<!doctype html>\n<meta charset=\"utf-8\">\n<title>kdctl</title>\n<p>Signed in. You can close this window.</p>\n<script>location.replace(%s);</script>\n", dest)
 }
 
 // ---- Google OAuth -------------------------------------------------------------
@@ -199,6 +328,56 @@ func randomState() string {
 // ---- Routes -------------------------------------------------------------------
 
 func (s *Server) registerAuthRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /auth/cli/start", func(w http.ResponseWriter, r *http.Request) {
+		if s.oauth.cfg == nil {
+			writeError(w, http.StatusNotImplemented, "google oauth is not configured (platform.oauth_client_id)")
+			return
+		}
+		redirect := r.URL.Query().Get("redirect_uri")
+		if err := loopbackRedirect(redirect); err != nil {
+			writeError(w, http.StatusBadRequest, errLoopbackRedirect.Error())
+			return
+		}
+		cliState := r.URL.Query().Get("state")
+		if !validCLIState(cliState) {
+			writeError(w, http.StatusBadRequest, "state is required")
+			return
+		}
+		googleState := randomState()
+		http.SetCookie(w, &http.Cookie{
+			Name: stateCookie, Value: googleState + "|cli|" + cliState + "|" + redirect, Path: "/", MaxAge: 600,
+			HttpOnly: true, Secure: s.sessions.secure, SameSite: http.SameSiteLaxMode,
+		})
+		http.Redirect(w, r, s.oauth.cfg.AuthCodeURL(googleState, oauth2.AccessTypeOnline), http.StatusFound)
+	})
+
+	mux.HandleFunc("POST /auth/cli/exchange", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Code  string `json:"code"`
+			State string `json:"state"`
+		}
+		if err := decodeJSON(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON")
+			return
+		}
+		id := s.sessions.cliCodeOperatorID(req.Code, req.State, time.Now())
+		if id == "" {
+			writeError(w, http.StatusUnauthorized, "sign in required")
+			return
+		}
+		op, err := s.cat.GetOperator(r.Context(), id)
+		if err != nil {
+			writeError(w, http.StatusUnauthorized, "sign in required")
+			return
+		}
+		tok, exp := s.sessions.issueCLIToken(op.ID, time.Now())
+		slog.Info("platform cli token issued", "email", op.Email, "id", op.ID, "expires", exp.UTC().Format(time.RFC3339))
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, http.StatusOK, map[string]any{
+			"token": tok, "email": op.Email, "expires_at": exp.UTC(),
+		})
+	})
+
 	mux.HandleFunc("GET /auth/google", func(w http.ResponseWriter, r *http.Request) {
 		if s.oauth.cfg == nil {
 			writeError(w, http.StatusNotImplemented, "google oauth is not configured (platform.oauth_client_id)")
@@ -226,7 +405,7 @@ func (s *Server) registerAuthRoutes(mux *http.ServeMux) {
 			writeError(w, http.StatusBadRequest, "missing oauth state")
 			return
 		}
-		state, next, _ := strings.Cut(c.Value, "|")
+		state, rest, _ := strings.Cut(c.Value, "|")
 		if r.URL.Query().Get("state") != state {
 			writeError(w, http.StatusBadRequest, "oauth state mismatch")
 			return
@@ -251,8 +430,13 @@ func (s *Server) registerAuthRoutes(mux *http.ServeMux) {
 			writeError(w, status, msg)
 			return
 		}
+		if cliState, redirect, ok := cliHandoff(rest); ok {
+			writeCLIBounce(w, redirect, s.sessions.issueCLICode(op.ID, cliState, time.Now()), cliState)
+			return
+		}
 		s.sessions.issue(w, op.ID)
-		if next == "" {
+		next := rest
+		if next == "" || !strings.HasPrefix(next, "/") {
 			next = "/"
 		}
 		http.Redirect(w, r, next, http.StatusFound)
@@ -289,13 +473,21 @@ func (s *Server) signIn(ctx context.Context, u googleUser) (catalog.Operator, in
 	return op, http.StatusOK, ""
 }
 
-// currentOperator resolves the session cookie, or a static admin bearer
-// (auth.admin_token) which acts as a synthetic operator for CLI/tests.
+// currentOperator resolves the session cookie, then a kdctl bearer signed with
+// the same session secret (the operator row, same permissions as the browser),
+// then a static admin bearer (auth.admin_token) for local tests. The admin
+// bearer is empty on GCP. kdctl never sends it.
 func (s *Server) currentOperator(r *http.Request) (catalog.Operator, bool) {
 	if op, ok := r.Context().Value(operatorKey).(catalog.Operator); ok {
 		return op, true
 	}
 	if id := s.sessions.operatorID(r); id != "" {
+		op, err := s.cat.GetOperator(r.Context(), id)
+		if err == nil {
+			return op, true
+		}
+	}
+	if id := s.sessions.cliOperatorID(bearerToken(r), time.Now()); id != "" {
 		op, err := s.cat.GetOperator(r.Context(), id)
 		if err == nil {
 			return op, true

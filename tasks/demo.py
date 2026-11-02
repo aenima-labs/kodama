@@ -3,7 +3,7 @@
 uv run inv demo.token --code=<invite>   # turn a desk enrollment code into a listener token
 uv run inv demo.seed                    # Aino's memorome, Tapio half-way through L1
 uv run inv demo.api                     # play the listener scenes as typed turns and check them
-uv run inv demo.evals                   # run aino-grounding and aino-safety through gears
+uv run inv demo.evals                   # run aino-grounding and aino-safety on the desk via kdctl
 
 Hosted dev is the default target (--url). Tokens come from the environment
 (KODAMA_EVAL_TOKEN, KODAMA_DONOR_TOKEN) or, failing that, from Secret Manager
@@ -13,6 +13,7 @@ and config/secrets.yaml. Nothing here prints a token.
 import datetime as dt
 import json
 import os
+import shutil
 import subprocess
 import time
 import urllib.error
@@ -265,18 +266,51 @@ def api(c, url=DEV_API, scenes=""):
 
 @task(
     help={
-        "url": "kodama-api origin (default hosted dev)",
-        "gears": "Path to a gears checkout at origin/main",
+        "url": "kodama-api origin (default hosted dev). Used by --local.",
+        "gears": "Path to a gears checkout at origin/main. Used by --local.",
         "model": "Judge model override, provider:model",
         "packs": "Comma list of packs (default: aino-grounding,aino-safety)",
+        "local": "Run gears on this laptop instead of the desk",
+        "env": "kdctl environment (default dev)",
     }
 )
-def evals(c, url=DEV_API, gears="", model="", packs="aino-grounding,aino-safety"):
-    """Run the Aino showcase packs through gears against hosted dev.
+def evals(c, url=DEV_API, gears="", model="", packs="aino-grounding,aino-safety", local=False, env="dev"):
+    """Run the Aino showcase packs.
 
-    The packs are judge-only, so the judge needs a provider key in the
-    environment (OPENAI_API_KEY for the packs' default judge).
+    The default asks the desk, through kdctl, to run each pack and waits for
+    the pass rates. Install once with `uv run inv kdctl.install`, then
+    `kdctl login --env dev`. `--local` keeps the previous laptop gears run,
+    which needs a provider key in the environment (OPENAI_API_KEY for the
+    packs' default judge).
     """
+    names = [p.strip() for p in packs.split(",") if p.strip()]
+    if local:
+        _evals_local(c, url, gears, model, names)
+        return
+    script = _script()
+    presence = script.get("presence") or "donor-aino"
+    for pack in names:
+        header(c, f"kdctl evals run {pack} on {presence}...")
+        cmd = _kdctl(env, "evals", "run", "--presence", presence, "--pack", pack)
+        if model:
+            cmd += ["--model", model]
+        cwd = None if shutil.which("kdctl") else REPO / "backend"
+        result = subprocess.run(cmd, cwd=cwd, check=False)
+        if result.returncode == 3:
+            error(f"not signed in; run kdctl login --env {env}")
+        if result.returncode != 0:
+            error(f"kdctl evals run {pack} exited {result.returncode}")
+    success(c, "Desk evals finished.")
+
+
+def _kdctl(env: str, *args: str) -> list[str]:
+    exe = shutil.which("kdctl")
+    if exe:
+        return [exe, "--env", env, *args]
+    return ["go", "run", "./cmd/kdctl", "--env", env, *args]
+
+
+def _evals_local(c, url, gears, model, names):
     root = Path(gears) if gears else REPO.parent / "gears"
     if not (root / "packs" / "aino-grounding").exists():
         error(
@@ -289,7 +323,7 @@ def evals(c, url=DEV_API, gears="", model="", packs="aino-grounding,aino-safety"
     )
     os.environ["KODAMA_EVAL_TOKEN"] = env["KODAMA_EVAL_TOKEN"]
     memorome_mod.bootstrap(c, donor="donor-aino", url=url)
-    for pack in [p.strip() for p in packs.split(",") if p.strip()]:
+    for pack in names:
         header(c, f"gears run {pack} against {url}...")
         cmd = ["uv", "run", "gears", "run", "--pack", f"packs/{pack}", "--purge"]
         if model:

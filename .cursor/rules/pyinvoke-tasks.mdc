@@ -28,6 +28,7 @@ uv run inv <namespace>.<task> [--option=value]
 | `corpus` | `tasks/corpus.py` | Seed / wipe donor corpus |
 | `llm` | `tasks/llm.py` | Ollama model management |
 | `worktree` | `tasks/worktree.py` | Create/list/remove sibling git worktrees for parallel agents |
+| `kdctl` | `tasks/kdctl.py` | Install the operator CLI onto the Homebrew bin path |
 | `research` | `tasks/research.py` | Fetch open-access PDFs and regenerate BibTeX from `research/papers.yaml` |
 
 The collection is assembled in `tasks/__init__.py`.
