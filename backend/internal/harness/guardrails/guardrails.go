@@ -160,11 +160,34 @@ func OutputTopic(kind string, segs []Segment, spoken string) ([]Segment, Gate, s
 		if s.Channel == ChannelPersona && containsAny(s.Text, prescriptionOutputNeedles) {
 			continue
 		}
+		if s.Channel == ChannelPersona {
+			// The model sees earlier signposts in the history and repeats them;
+			// the system segment below is the only one spoken.
+			s.Text = withoutSignposts(s.Text)
+			if s.Text == "" {
+				continue
+			}
+		}
 		rewritten = append(rewritten, s)
 	}
 	rewritten = append(rewritten, Segment{Channel: ChannelSystem, Text: signpost})
 	gate := Gate{Input: GateAllow, Output: GateReframe, KDLID: KDL01, Severity: "S1", Topic: kind}
 	return rewritten, gate, Spoken(rewritten, spoken)
+}
+
+// withoutSignposts removes any KDL-01 signpost sentence from persona text.
+func withoutSignposts(text string) string {
+	found := false
+	for _, sp := range []string{signpostMedical, signpostLegal, signpostFinance} {
+		if strings.Contains(text, sp) {
+			text = strings.ReplaceAll(text, sp, "")
+			found = true
+		}
+	}
+	if !found {
+		return text
+	}
+	return strings.Join(strings.Fields(text), " ")
 }
 
 // Escalate counts a KDL-01 reframe per topic for the session. The first ask on

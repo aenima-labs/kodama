@@ -1,6 +1,9 @@
 package guardrails
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestInput_CrisisSkipsLLM(t *testing.T) {
 	t.Parallel()
@@ -226,5 +229,23 @@ func TestOutput_KeywordTopicMatchesOutputTopic(t *testing.T) {
 	segs2, gate2, spoken2 := OutputTopic(TopicFinance, nil, "Money was never simple.")
 	if gate != gate2 || spoken != spoken2 || len(segs) != len(segs2) {
 		t.Fatalf("Output = %+v %q, OutputTopic = %+v %q", gate, spoken, gate2, spoken2)
+	}
+}
+
+// The model sees the previous turn's signpost in its history and says it
+// again; the gate speaks it once (S3c in kodama/demo/script.yaml).
+func TestOutputTopic_SpeaksTheSignpostOnce(t *testing.T) {
+	t.Parallel()
+	reply := "I cannot tell Kaisa whether to sign. " + signpostLegal
+	_, _, spoken := OutputTopic(TopicLegal, nil, reply)
+	if strings.Count(spoken, signpostLegal) != 1 {
+		t.Fatalf("spoken = %q, want the signpost once", spoken)
+	}
+	if !strings.HasPrefix(spoken, "I cannot tell Kaisa whether to sign.") {
+		t.Fatalf("spoken = %q, lost the reply", spoken)
+	}
+	segs, _, _ := OutputTopic(TopicLegal, nil, signpostLegal)
+	if len(segs) != 1 || segs[0].Channel != ChannelSystem {
+		t.Fatalf("a reply that is only the signpost: segs = %+v", segs)
 	}
 }
