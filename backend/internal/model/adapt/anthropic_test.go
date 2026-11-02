@@ -106,6 +106,14 @@ func TestAnthropic_ToolCallRoundTrip(t *testing.T) {
 				FunctionDeclarations: []*genai.FunctionDeclaration{{
 					Name:        "cite",
 					Description: "Cite a memorome path",
+				}, {
+					// ADK function tools declare a raw JSON schema.
+					Name: "read_page",
+					ParametersJsonSchema: map[string]any{
+						"type":       "object",
+						"properties": map[string]any{"path": map[string]any{"type": "string"}},
+						"required":   []string{"path"},
+					},
 				}},
 			}},
 		},
@@ -150,12 +158,23 @@ func TestAnthropic_ToolCallRoundTrip(t *testing.T) {
 	}
 
 	tools, _ := gotBody["tools"].([]any)
-	if len(tools) != 1 {
+	if len(tools) != 2 {
 		t.Fatalf("tools = %#v", gotBody["tools"])
 	}
 	first, _ := tools[0].(map[string]any)
 	if first["name"] != "cite" {
 		t.Fatalf("tool = %#v", first)
+	}
+	// Anthropic rejects a tool without input_schema, even one with no inputs.
+	if schema, ok := first["input_schema"].(map[string]any); !ok || schema["type"] != "object" {
+		t.Fatalf("cite input_schema = %#v", first["input_schema"])
+	}
+	second, _ := tools[1].(map[string]any)
+	schema, _ := second["input_schema"].(map[string]any)
+	props, _ := schema["properties"].(map[string]any)
+	required, _ := schema["required"].([]any)
+	if _, ok := props["path"]; !ok || len(required) != 1 || required[0] != "path" {
+		t.Fatalf("read_page input_schema = %#v", second["input_schema"])
 	}
 
 	msgs, _ := gotBody["messages"].([]any)

@@ -266,9 +266,9 @@ func (s *Server) postKodamaSettingsDeploy(ctx context.Context, slug, settingsID 
 	if base == "" {
 		return fmt.Errorf("platform.api_base_url is not set")
 	}
-	token := s.cfg.Auth.AdminToken
+	token := s.kodamaAPIToken()
 	if token == "" {
-		return fmt.Errorf("auth.admin_token is not set")
+		return fmt.Errorf("platform.api_token is not set")
 	}
 	url := base + "/v1/presences/" + slug + "/settings/" + settingsID + "/deploy"
 	if skipSchema {
@@ -293,4 +293,13 @@ func (s *Server) postKodamaSettingsDeploy(ctx context.Context, slug, settingsID 
 		return fmt.Errorf("kodama-api deploy settings: %s", msg)
 	}
 	return nil
+}
+
+// kodamaAPIToken is the bearer for calls to kodama-api. Hosted, that is the
+// platform's service token; on the laptop both services share admin_token.
+func (s *Server) kodamaAPIToken() string {
+	if s.cfg.Platform.APIToken != "" {
+		return s.cfg.Platform.APIToken
+	}
+	return s.cfg.Auth.AdminToken
 }

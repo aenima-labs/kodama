@@ -149,11 +149,20 @@ resource "random_password" "eval_token" {
   special = false
 }
 
+# Service token the platform presents to kodama-api (settings deploy, trace
+# and eval proxies). kodama-api takes it as its admin bearer; the platform
+# never accepts it for desk sign-in, which stays Google only.
+resource "random_password" "platform_api_token" {
+  length  = 48
+  special = false
+}
+
 locals {
   platform_generated_secrets = {
     "kodama-platform-session-secret-${var.env}" = random_password.platform_session.result
     "kodama-platform-job-token-${var.env}"      = random_password.platform_job_token.result
     "kodama-eval-token-${var.env}"              = random_password.eval_token.result
+    "kodama-platform-api-token-${var.env}"      = random_password.platform_api_token.result
   }
 }
 
@@ -312,6 +321,15 @@ resource "google_cloud_run_v2_service" "platform" {
         value_source {
           secret_key_ref {
             secret  = google_secret_manager_secret.platform_generated["kodama-eval-token-${var.env}"].secret_id
+            version = "latest"
+          }
+        }
+      }
+      env {
+        name = "KODAMA_PLATFORM__API_TOKEN"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.platform_generated["kodama-platform-api-token-${var.env}"].secret_id
             version = "latest"
           }
         }
