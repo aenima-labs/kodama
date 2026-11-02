@@ -296,3 +296,65 @@ def evals(c, url=DEV_API, gears="", model="", packs="aino-grounding,aino-safety"
             cmd += ["--judge-model", model]
         subprocess.run(cmd, cwd=root, env=env, check=False)
         subprocess.run(["uv", "run", "gears", "report"], cwd=root, env=env, check=False)
+
+
+@task(
+    help={
+        "app_url": "Listener web app (default hosted dev; a locally served build at https://local.kodama.house:5443 works too)",
+        "url": "kodama-api origin (default hosted dev)",
+        "headed": "Show the browser",
+    }
+)
+def web(c, app_url="https://dev.listener.kodama.house", url=DEV_API, headed=False):
+    """Play the listener scenes through the listener web app, by voice.
+
+    Needs the demo dependency group: uv run --group demo inv demo.web
+    (first time: uv run --group demo playwright install chromium).
+    Writes a screenshot per scene and the replies to demo/out/<time>/.
+    """
+    from tasks import _demo_web
+
+    script = _script()
+    out = DEMO / "out" / dt.datetime.now(dt.UTC).strftime("%Y%m%dT%H%M%SZ")
+    out.mkdir(parents=True, exist_ok=True)
+    header(c, f"Driving {app_url} against {url}...")
+    results = _demo_web.run_listener(
+        app_url=app_url,
+        api=url,
+        token=_listener_token(),
+        presence=script["presence"],
+        presence_name="Aino Kaarnisto",
+        scenes=script["scenes"],
+        out=out,
+        http=_http,
+        headless=not headed,
+    )
+    failed = 0
+    by_id = {s["id"]: s for s in script["scenes"]}
+    doc = {}
+    if results:
+        _, doc = _http(
+            "GET", f"{url}/v1/sessions/{results[0]['session_id']}", _listener_token()
+        )
+    for r in results:
+        turn = r["turn"]
+        problems = (
+            [turn["error"]]
+            if turn.get("error")
+            else _check(by_id[r["scene"]], turn, doc)
+        )
+        failed += bool(problems)
+        info(
+            c,
+            f"  {r['scene']:4} {'FAIL' if problems else 'ok  '}  {by_id[r['scene']]['title']}",
+        )
+        for p in problems:
+            info(c, f"         {p}")
+        r["problems"] = problems
+    (out / "web.json").write_text(json.dumps(results, indent=2))
+    if results:
+        info(c, f"  trace: {DEV_PLATFORM}/traces/{results[0]['session_id']}")
+    info(c, f"  screenshots: {out.relative_to(REPO)}")
+    if failed:
+        error(f"{failed} scene(s) failed")
+    success(c, "The web walkthrough behaved as scripted.")
