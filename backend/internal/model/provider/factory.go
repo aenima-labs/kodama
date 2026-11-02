@@ -128,6 +128,9 @@ func BuildLLM(cfg *config.Config, overrides LLMSettings) (adkmodel.LLM, error) {
 		p = "ollama-local"
 	}
 	httpClient := modelHTTPClient(cfg.Ollama.TimeoutMS)
+	if p != "ollama-local" {
+		httpClient = modelHTTPClient(cloudLLMTimeoutMS(cfg))
+	}
 	var llm adkmodel.LLM
 	var err error
 	switch p {
@@ -147,11 +150,13 @@ func BuildLLM(cfg *config.Config, overrides LLMSettings) (adkmodel.LLM, error) {
 			modelName = "gpt-5.6-luna"
 		}
 		slog.Info("provider: using OpenAI for LLM", "base_url", baseURL, "model", modelName)
-		oaiHTTP := modelHTTPClient(cfg.Ollama.TimeoutMS)
+		oaiHTTP := modelHTTPClient(cloudLLMTimeoutMS(cfg))
 		oaiHTTP.Transport = telemetry.HTTPCapture(oaiHTTP.Transport)
 		var oaiOpts []option.RequestOption
 		if overrides.MaxRetries != nil {
 			oaiOpts = append(oaiOpts, option.WithMaxRetries(*overrides.MaxRetries))
+		} else {
+			oaiOpts = append(oaiOpts, option.WithMaxRetries(cloudLLMRetries(cfg)))
 		}
 		llm, err = adkopenai.NewModel(context.Background(), modelName, &adkopenai.ClientConfig{
 			APIKey:     cfg.Models.OpenAIAPIKey,
@@ -198,6 +203,9 @@ func BuildLLM(cfg *config.Config, overrides LLMSettings) (adkmodel.LLM, error) {
 			Project:    cfg.Models.GeminiProject,
 			Location:   location,
 			HTTPClient: httpClient,
+			HTTPOptions: genai.HTTPOptions{
+				RetryOptions: geminiRetryOptions(cloudLLMRetries(cfg)),
+			},
 		}
 		// The passed client does not attach Google credentials on its own.
 		if credErr := clientCfg.UseDefaultCredentials(); credErr != nil {
@@ -214,6 +222,37 @@ func BuildLLM(cfg *config.Config, overrides LLMSettings) (adkmodel.LLM, error) {
 		return nil, err
 	}
 	return withTemperature(llm, overrides.Temperature), nil
+}
+
+// cloudLLMTimeoutMS is the per-call budget for a hosted LLM. Ollama's
+// timeout_ms is for a model on the laptop and is too short for a grounded
+// turn that thinks and calls tools.
+func cloudLLMTimeoutMS(cfg *config.Config) int {
+	if cfg.Models.LLMTimeoutMS > 0 {
+		return cfg.Models.LLMTimeoutMS
+	}
+	return 90000
+}
+
+func cloudLLMRetries(cfg *config.Config) int {
+	if cfg.Models.LLMRetries != nil && *cfg.Models.LLMRetries >= 0 {
+		return *cfg.Models.LLMRetries
+	}
+	return 2
+}
+
+// geminiRetryOptions retries Vertex throttling and transient server errors
+// with jittered backoff. A 504 is not retried: it means the call already
+// spent its deadline, and the turn has no time left for another.
+func geminiRetryOptions(retries int) *genai.HTTPRetryOptions {
+	attempts := int32(retries + 1)
+	initial, maxDelay := 1.0, 8.0
+	return &genai.HTTPRetryOptions{
+		Attempts:        &attempts,
+		InitialDelay:    &initial,
+		MaxDelay:        &maxDelay,
+		HTTPStatusCodes: []int32{http.StatusTooManyRequests, http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable},
+	}
 }
 
 func modelHTTPClient(timeoutMS int) *http.Client {

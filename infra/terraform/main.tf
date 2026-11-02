@@ -506,6 +506,16 @@ resource "google_cloud_run_v2_service" "kodama" {
           }
         }
       }
+      # The platform's service token (platform.tf); kodama-api's admin bearer.
+      env {
+        name = "KODAMA_AUTH__ADMIN_TOKEN"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.platform_generated["kodama-platform-api-token-${var.env}"].secret_id
+            version = "latest"
+          }
+        }
+      }
 
       # Non-secret config via plain env vars.
       env {

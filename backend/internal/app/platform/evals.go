@@ -893,7 +893,7 @@ func (s *Server) storeEvalUsage(ctx context.Context, runID string, cases []catal
 		return
 	}
 	base := strings.TrimRight(s.cfg.Platform.APIBaseURL, "/")
-	token := s.cfg.Auth.AdminToken
+	token := s.kodamaAPIToken()
 	if base == "" || token == "" {
 		return
 	}

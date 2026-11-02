@@ -26,7 +26,7 @@ database:
   url: ""
 
 # kodama-platform (cmd/platform): operator desk + platform API + Google OAuth.
-# Secrets (oauth_client_secret, session_secret, job_token) come from
+# Secrets (oauth_client_secret, session_secret, job_token, api_token) come from
 # secrets.yaml or KODAMA_PLATFORM__* env vars.
 platform:
   port: 8090
@@ -40,6 +40,7 @@ platform:
   session_secret: ""
   dev_allow_any: false              # local only: skip the domain allowlist
   job_token: "dev-job-token"
+  api_token: ""                     # bearer for kodama-api calls; empty = auth.admin_token (hosted: KODAMA_PLATFORM__API_TOKEN)
   eval_runner: none                 # none | exec | http | cloudrun
   eval_exec_command: ""             # exec: e.g. "cd ../gears && uv run gears platform-run"
   eval_job_url: ""                  # http: gears job-server origin, e.g. http://host.docker.internal:8091
@@ -138,6 +139,8 @@ models:
   anthropic_api_key: ""
   anthropic_model: "claude-sonnet-5"
   anthropic_max_tokens: 4096  # Anthropic requires max_tokens on every request
+  llm_timeout_ms: 90000       # one hosted LLM call; Vertex gets it as x-server-timeout (was Ollama's 30 s)
+  llm_retries: 2              # retries on 429 and 5xx (Vertex shared capacity throttles with 429)
   # Gates. Not llm_provider and not the presence realtime slot.
   # An id with no block uses default as a whole. A partial block fails load.
   # Luna defaults reasoning.effort to medium, and that reasoning counts against

@@ -45,3 +45,42 @@ func TestBuildLLM_GeminiRequiresProject(t *testing.T) {
 		t.Fatal("expected error when gemini_project is empty")
 	}
 }
+
+func TestCloudLLMBudget(t *testing.T) {
+	t.Parallel()
+	cfg := &config.Config{}
+	cfg.Ollama.TimeoutMS = 30000
+	if got := cloudLLMTimeoutMS(cfg); got != 90000 {
+		t.Errorf("default cloud timeout = %d, want 90000 (not Ollama's 30 s)", got)
+	}
+	if got := cloudLLMRetries(cfg); got != 2 {
+		t.Errorf("default retries = %d, want 2", got)
+	}
+	zero := 0
+	cfg.Models.LLMTimeoutMS = 45000
+	cfg.Models.LLMRetries = &zero
+	if got := cloudLLMTimeoutMS(cfg); got != 45000 {
+		t.Errorf("timeout = %d, want 45000", got)
+	}
+	if got := cloudLLMRetries(cfg); got != 0 {
+		t.Errorf("retries = %d, want 0", got)
+	}
+}
+
+func TestGeminiRetryOptions(t *testing.T) {
+	t.Parallel()
+	opts := geminiRetryOptions(2)
+	if opts.Attempts == nil || *opts.Attempts != 3 {
+		t.Fatalf("attempts = %v, want 3", opts.Attempts)
+	}
+	codes := map[int32]bool{}
+	for _, c := range opts.HTTPStatusCodes {
+		codes[c] = true
+	}
+	if !codes[429] || !codes[503] {
+		t.Errorf("codes = %v, want 429 and 503 retried", opts.HTTPStatusCodes)
+	}
+	if codes[504] {
+		t.Errorf("504 is retried; a spent deadline leaves no time for another call")
+	}
+}

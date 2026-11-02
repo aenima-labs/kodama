@@ -243,7 +243,12 @@ func anthropicTools(req *adkmodel.LLMRequest) ([]anthropic.ToolUnionParam, error
 			if fd == nil {
 				continue
 			}
-			schema, err := anthropicInputSchema(fd.Parameters)
+			var params any = fd.Parameters
+			if fd.Parameters == nil {
+				// ADK function tools declare ParametersJsonSchema, not Parameters.
+				params = fd.ParametersJsonSchema
+			}
+			schema, err := anthropicInputSchema(params)
 			if err != nil {
 				return nil, fmt.Errorf("tool %s: %w", fd.Name, err)
 			}
@@ -313,9 +318,15 @@ func markClosedObjects(val any) {
 	}
 }
 
-func anthropicInputSchema(schema *genai.Schema) (anthropic.ToolInputSchemaParam, error) {
-	out := anthropic.ToolInputSchemaParam{}
+// anthropicInputSchema converts a genai schema or a raw JSON schema. The
+// result always has properties: Anthropic requires input_schema, and the SDK
+// drops a zero-valued one from the request.
+func anthropicInputSchema(schema any) (anthropic.ToolInputSchemaParam, error) {
+	out := anthropic.ToolInputSchemaParam{Properties: map[string]any{}}
 	if schema == nil {
+		return out, nil
+	}
+	if s, ok := schema.(*genai.Schema); ok && s == nil {
 		return out, nil
 	}
 	raw, err := json.Marshal(schema)
@@ -326,7 +337,7 @@ func anthropicInputSchema(schema *genai.Schema) (anthropic.ToolInputSchemaParam,
 	if err := json.Unmarshal(raw, &decoded); err != nil {
 		return anthropic.ToolInputSchemaParam{}, err
 	}
-	if props, ok := decoded["properties"]; ok {
+	if props, ok := decoded["properties"]; ok && props != nil {
 		out.Properties = props
 	}
 	required, ok := decoded["required"].([]any)

@@ -106,6 +106,11 @@ type PlatformConfig struct {
 	DevAllowAny bool `mapstructure:"dev_allow_any"`
 	// JobToken authenticates the gears job posting run results back.
 	JobToken string `mapstructure:"job_token"`
+	// APIToken is the bearer the platform presents to kodama-api (settings
+	// deploy, trace and eval proxies); kodama-api holds it as auth.admin_token.
+	// It is never accepted for desk sign-in. Empty falls back to
+	// auth.admin_token, which the laptop stack shares between both services.
+	APIToken string `mapstructure:"api_token"`
 	// EvalRunner selects how runs execute: "none" (record only), "exec"
 	// (EvalExecCommand on this host), "http" (POST EvalJobURL), or
 	// "cloudrun" (Cloud Run Job).
@@ -253,6 +258,16 @@ type ModelsConfig struct {
 	// Anthropic (unlike OpenAI/Ollama) requires this field on every call.
 	// Default: 4096.
 	AnthropicMaxTokens int `mapstructure:"anthropic_max_tokens"`
+
+	// LLMTimeoutMS bounds one call to a cloud LLM (OpenAI, Anthropic, Gemini).
+	// Vertex also receives it as x-server-timeout, so a value below a grounded
+	// turn's thinking time ends the turn with 504 DEADLINE_EXCEEDED. The turn's
+	// own context (60 s voice, 120 s text) still caps it. Default: 90000.
+	LLMTimeoutMS int `mapstructure:"llm_timeout_ms"`
+	// LLMRetries is how many times a cloud LLM call is retried on 429 and 5xx
+	// (Vertex's shared capacity answers 429 RESOURCE_EXHAUSTED under load).
+	// Default: 2.
+	LLMRetries *int `mapstructure:"llm_retries"`
 
 	// Classifiers is the provider, model, and generation settings for each
 	// gate. "default" is required. An absent id uses that block as a whole.

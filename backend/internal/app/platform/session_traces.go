@@ -39,9 +39,9 @@ func (s *Server) proxyKodamaGET(w http.ResponseWriter, r *http.Request, apiPath,
 		writeError(w, http.StatusBadGateway, "platform.api_base_url is not set")
 		return
 	}
-	token := s.cfg.Auth.AdminToken
+	token := s.kodamaAPIToken()
 	if token == "" {
-		writeError(w, http.StatusBadGateway, "auth.admin_token is not set")
+		writeError(w, http.StatusBadGateway, "platform.api_token is not set")
 		return
 	}
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, base+apiPath, nil)
