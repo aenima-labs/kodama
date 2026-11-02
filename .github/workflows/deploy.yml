@@ -4,8 +4,10 @@ on:
   push:
     branches: ["main"]
   # Manual promotion trigger (deploy to a specific env, defaults to dev).
-  # Platform and admin images build and deploy only on a manual dev run;
-  # a push to main leaves those Cloud Run services on their current revisions.
+  # A push to main always deploys kodama-api. kodama-platform, kodama-admin,
+  # and the donor/listener web bundles deploy only when their running
+  # revision is missing a change that is part of that artifact. `force`
+  # rebuilds those even when the running revision already matches.
   workflow_dispatch:
     inputs:
       environment:
@@ -14,6 +16,11 @@ on:
         default: dev
         type: choice
         options: [dev, prod]
+      force:
+        description: "Rebuild dev platform, admin, and web apps even if nothing relevant changed"
+        required: false
+        default: false
+        type: boolean
 
 # Only one deploy per environment at a time.
 concurrency:
@@ -36,22 +43,67 @@ jobs:
     name: CI
     uses: ./.github/workflows/ci.yml
 
+  # ---- What, if anything, the running dev revision is missing ---------------
+  # Compares each artifact to the commit that is actually serving, so a
+  # service left behind still catches up on a later push that does not
+  # itself touch it. The decision is `uv run inv deploy.relevant-changes`.
+  changes:
+    name: Decide what to deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    if: github.event_name == 'push' || github.event.inputs.environment == 'dev'
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      platform: ${{ steps.decide.outputs.platform }}
+      admin: ${{ steps.decide.outputs.admin }}
+      donor_web: ${{ steps.decide.outputs.donor_web }}
+      listener_web: ${{ steps.decide.outputs.listener_web }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Authenticate to GCP via Workload Identity Federation
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: backend/go.mod
+          cache: true
+          cache-dependency-path: backend/go.sum
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v9.0.0
+        with:
+          enable-cache: true
+          cache-suffix: deploy-changes
+
+      - name: Compare running revisions to this commit
+        id: decide
+        run: uv run inv deploy.relevant-changes --env=dev --head=${{ github.sha }} ${{ github.event_name == 'workflow_dispatch' && inputs.force && '--force' || '' }}
+
   # ---- Terraform: own the infra shell (scaling, SA, volumes, env) ----------
-  # Platform and admin images are manual-only (workflow_dispatch). When those
-  # builds run, apply waits for them: Cloud Run refuses to create a service
-  # whose image is missing, so a first apply of platform.tf / admin.tf needs
-  # the images pushed already. On a push to main the builds are skipped and
-  # apply continues against the images already in Artifact Registry. The
-  # gears-run job image is published by the gears repo's own workflow
-  # (chernov-consulting/gears publish.yml).
+  # Apply does not wait for image builds. The Cloud Run services already
+  # exist and ignore_changes keeps Terraform off the image; deploy-cloudrun
+  # moves the revision after apply. The gears-run job image is published by
+  # the gears repo's own workflow (chernov-consulting/gears publish.yml).
   terraform:
     name: Terraform apply
-    needs: [ci, build-platform, build-admin]
-    if: >-
-      always() &&
-      needs.ci.result == 'success' &&
-      (needs.build-platform.result == 'success' || needs.build-platform.result == 'skipped') &&
-      (needs.build-admin.result == 'success' || needs.build-admin.result == 'skipped')
+    needs: [ci]
+    if: needs.ci.result == 'success'
     runs-on: ubuntu-latest
     # Cloud SQL instance creation alone can take 20+ minutes on first apply.
     timeout-minutes: 45
@@ -101,10 +153,7 @@ jobs:
   build-and-push:
     name: Build & push image
     needs: terraform
-    # Platform and admin builds are skipped on push. Without always(),
-    # GitHub then skips every job downstream of terraform even though
-    # terraform itself succeeded.
-    if: always() && needs.terraform.result == 'success'
+    if: needs.terraform.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -150,14 +199,15 @@ jobs:
             .
           echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
 
-  # ---- Build & push kodama-platform image (manual only) -------------------
+  # ---- Build & push kodama-platform image (when its inputs changed) ------
   build-platform:
     name: Build & push platform image
-    needs: ci
+    needs: [ci, changes]
     if: >-
-      github.event_name == 'workflow_dispatch' &&
-      github.event.inputs.environment == 'dev' &&
-      needs.ci.result == 'success'
+      always() &&
+      needs.ci.result == 'success' &&
+      needs.changes.result == 'success' &&
+      needs.changes.outputs.platform == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -198,14 +248,15 @@ jobs:
             .
           echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
 
-  # ---- Build & push kodama-admin image (manual only) ----------------------
+  # ---- Build & push kodama-admin image (when the desk changed) -----------
   build-admin:
     name: Build & push admin image
-    needs: ci
+    needs: [ci, changes]
     if: >-
-      github.event_name == 'workflow_dispatch' &&
-      github.event.inputs.environment == 'dev' &&
-      needs.ci.result == 'success'
+      always() &&
+      needs.ci.result == 'success' &&
+      needs.changes.result == 'success' &&
+      needs.changes.outputs.admin == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -257,10 +308,7 @@ jobs:
       id-token: write
 
     # Deploy to dev on every push to main; skip on manual prod deploys.
-    # always() so a skipped platform/admin build does not skip this job
-    # after a successful image push.
     if: >-
-      always() &&
       needs.build-and-push.result == 'success' &&
       (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'dev'))
 
@@ -325,7 +373,7 @@ jobs:
           fi
           echo "Health check passed."
 
-  # ---- Deploy kodama-platform + gears-run to dev (manual only) -------------
+  # ---- Deploy kodama-platform + gears-run to dev (when the image built) --
   deploy-platform-dev:
     name: Deploy platform to dev
     needs: [terraform, build-platform]
@@ -338,8 +386,8 @@ jobs:
       id-token: write
 
     if: >-
-      github.event_name == 'workflow_dispatch' &&
-      github.event.inputs.environment == 'dev' &&
+      always() &&
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'dev')) &&
       needs.terraform.result == 'success' &&
       needs.build-platform.result == 'success'
 
@@ -384,7 +432,7 @@ jobs:
           fi
           echo "Platform healthy; admin API gated."
 
-  # ---- Deploy kodama-admin to dev (manual only) ----------------------------
+  # ---- Deploy kodama-admin to dev (when the image built) ------------------
   deploy-admin-dev:
     name: Deploy admin to dev
     needs: [terraform, build-admin]
@@ -397,8 +445,8 @@ jobs:
       id-token: write
 
     if: >-
-      github.event_name == 'workflow_dispatch' &&
-      github.event.inputs.environment == 'dev' &&
+      always() &&
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'dev')) &&
       needs.terraform.result == 'success' &&
       needs.build-admin.result == 'success'
 
@@ -433,14 +481,12 @@ jobs:
   # ---- Donor Flutter web static site ---------------------------------------
   donor-web-dev:
     name: Donor web (dev)
-    needs: terraform
+    needs: [terraform, changes]
     runs-on: ubuntu-latest
     timeout-minutes: 25
-    # always() so a skipped platform/admin build does not skip the web
-    # upload after terraform has succeeded.
     if: >-
-      always() &&
       needs.terraform.result == 'success' &&
+      needs.changes.outputs.donor_web == 'true' &&
       (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'dev'))
 
     permissions:
@@ -500,6 +546,9 @@ jobs:
           for obj in index.html main.dart.js flutter_bootstrap.js flutter.js; do
             gcloud storage objects update "$BUCKET/$obj" --cache-control="no-cache" || true
           done
+          # Outside the site bucket: the next deploy diffs against this sha.
+          # rsync --delete would remove a marker stored next to the web files.
+          uv run inv deploy.mark-web --app=donor --sha=${{ github.sha }}
 
   donor-web-prod:
     name: Donor web (prod)
@@ -568,12 +617,12 @@ jobs:
 
   listener-web-dev:
     name: Listener web (dev)
-    needs: terraform
+    needs: [terraform, changes]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     if: >-
-      always() &&
       needs.terraform.result == 'success' &&
+      needs.changes.outputs.listener_web == 'true' &&
       (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'dev'))
 
     permissions:
@@ -632,6 +681,7 @@ jobs:
           for obj in index.html main.dart.js flutter_bootstrap.js flutter.js; do
             gcloud storage objects update "$BUCKET/$obj" --cache-control="no-cache" || true
           done
+          uv run inv deploy.mark-web --app=listener --sha=${{ github.sha }}
 
   listener-web-prod:
     name: Listener web (prod)

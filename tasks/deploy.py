@@ -28,9 +28,16 @@ Populate secrets (after terraform apply):
 
 Tail logs:
     uv run inv deploy.logs --env=dev
+
+Decide which dev artifacts a push should ship (also the Deploy workflow):
+    uv run inv deploy.relevant-changes --env=dev
 """
 
 import os
+import re
+import subprocess
+import sys
+import tempfile
 from pathlib import Path
 
 from invoke import task
@@ -553,9 +560,268 @@ def check(c, env="dev"):
         error("One or more checks failed — see output above.")
 
 
+@task(
+    help={
+        "env": "Environment whose running dev revisions are compared (default: dev)",
+        "force": "Report every artifact as needing a deploy",
+        "head": "Commit to compare (default: HEAD)",
+        "platform_base": "Skip the Cloud Run lookup and diff the platform image from this commit",
+        "admin_base": "Skip the Cloud Run lookup and diff the desk image from this commit",
+        "donor_base": "Skip the marker lookup and diff donor web from this commit",
+        "listener_base": "Skip the marker lookup and diff listener web from this commit",
+    }
+)
+def relevant_changes(
+    c,
+    env="dev",
+    force=False,
+    head="",
+    platform_base="",
+    admin_base="",
+    donor_base="",
+    listener_base="",
+):
+    """Say which dev artifacts differ from the revision that is serving.
+
+    Prints platform, admin, donor_web, and listener_web as true or false.
+    When GITHUB_OUTPUT is set (Actions), the same lines are appended there
+    for the deploy workflow. An unknown baseline is true, so a service left
+    untagged still catches up. Test-only Go files do not count.
+
+    Usage:
+        uv run inv deploy.relevant-changes
+        uv run inv deploy.relevant-changes --force
+    """
+    # gcloud and go are invoked directly; c is the invoke context.
+    del c
+    head_sha = _resolve_commit(head or "HEAD")
+    if force:
+        print("force: rebuilding platform, admin, donor web, listener web")
+        for name in ("platform", "admin", "donor_web", "listener_web"):
+            _emit_change(name, True)
+        return
+
+    if not platform_base or not admin_base:
+        check_prerequisites(["gcloud"])
+    if not donor_base or not listener_base:
+        check_prerequisites(["gcloud"])
+
+    platform_from = platform_base or _running_commit(f"kodama-platform-{env}", "platform")
+    admin_from = admin_base or _running_commit(f"kodama-admin-{env}", "admin")
+    donor_from = donor_base or _marker_commit(f"donor-web-{env}")
+    listener_from = listener_base or _marker_commit(f"listener-web-{env}")
+    print(
+        "baselines:"
+        f" platform={platform_from or '<unknown>'}"
+        f" admin={admin_from or '<unknown>'}"
+        f" donor={donor_from or '<unknown>'}"
+        f" listener={listener_from or '<unknown>'}"
+        f" head={head_sha}"
+    )
+
+    paths = _platform_paths()
+    if paths is None:
+        print("could not list platform inputs; will deploy", file=sys.stderr)
+        platform = True
+    else:
+        platform = _inputs_changed(platform_from, head_sha, paths)
+    admin = _inputs_changed(admin_from, head_sha, ["admin/frontend"])
+    shared = [
+        "packages/aenima_brand",
+        "packages/kodama_core",
+        "packages/kodama_permissions",
+        "tasks/_app_config.py",
+        "tasks/_config.py",
+        "config/base.yaml",
+        "config/gcp.yaml",
+        "config/local.yaml",
+    ]
+    donor_web = _inputs_changed(
+        donor_from, head_sha, ["apps/donor", "tasks/donor.py", *shared]
+    )
+    listener_web = _inputs_changed(
+        listener_from, head_sha, ["apps/listener", "tasks/listener.py", *shared]
+    )
+    print(
+        "deploy:"
+        f" platform={str(platform).lower()}"
+        f" admin={str(admin).lower()}"
+        f" donor_web={str(donor_web).lower()}"
+        f" listener_web={str(listener_web).lower()}"
+    )
+    _emit_change("platform", platform)
+    _emit_change("admin", admin)
+    _emit_change("donor_web", donor_web)
+    _emit_change("listener_web", listener_web)
+
+
+@task(
+    help={
+        "app": "donor or listener",
+        "env": "Environment name used in the marker (default: dev)",
+        "sha": "Commit now serving (default: HEAD)",
+    }
+)
+def mark_web(c, app, env="dev", sha=""):
+    """Record the commit that was just uploaded as a hosted web bundle.
+
+    The next relevant-changes run diffs against this. The marker lives in
+    the Terraform state bucket, outside the site bucket, so the web rsync
+    does not delete it.
+
+    Usage:
+        uv run inv deploy.mark-web --app=donor
+    """
+    if app not in ("donor", "listener"):
+        error(f"app must be donor or listener, got {app!r}")
+    check_prerequisites(["gcloud"])
+    commit = _resolve_commit(sha or "HEAD")
+    if not commit:
+        error(f"cannot resolve commit {sha or 'HEAD'!r}")
+    uri = f"gs://{PROJECT_ID}-tfstate/deploy-markers/{app}-web-{env}"
+    header(c, f"Recording {app} web {env} at {commit}")
+    with tempfile.NamedTemporaryFile("w", delete=False, encoding="utf-8") as fh:
+        fh.write(commit + "\n")
+        tmp = fh.name
+    try:
+        c.run(f"gcloud storage cp {tmp} {uri}", pty=False)
+    finally:
+        os.unlink(tmp)
+    success(c, f"Marker written: {uri}")
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+_SHA = re.compile(r"^[0-9a-f]{40}$")
+
+
+def _emit_change(name, needed):
+    line = f"{name}={'true' if needed else 'false'}"
+    print(line)
+    path = os.environ.get("GITHUB_OUTPUT")
+    if path:
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(line + "\n")
+
+
+def _run_text(args, cwd=None, env=None):
+    try:
+        result = subprocess.run(
+            args, cwd=cwd, env=env, capture_output=True, text=True, check=False,
+        )
+    except FileNotFoundError:
+        return None
+    if result.returncode != 0:
+        return None
+    return result.stdout
+
+
+def _resolve_commit(ref):
+    out = _run_text(["git", "rev-parse", "--verify", f"{ref}^{{commit}}"], cwd=REPO)
+    if not out:
+        return ""
+    return out.strip()
+
+
+def _inputs_changed(base, head, paths):
+    """True when base..head touches paths. An empty or unknown base is true."""
+    if not base or not head or not _SHA.match(_resolve_commit(base) or ""):
+        if base and not _resolve_commit(base):
+            print(f"baseline {base} is not in this clone; treating inputs as changed", flush=True)
+        return True
+    base_sha = _resolve_commit(base)
+    diff = _run_text(["git", "diff", "--name-only", base_sha, head, "--", *paths], cwd=REPO)
+    if diff is None:
+        return True
+    names = [line for line in diff.splitlines() if line and not line.endswith("_test.go")]
+    if not names:
+        return False
+    for line in names[:15]:
+        print(f"  {line}", flush=True)
+    extra = len(names) - 15
+    if extra > 0:
+        print(f"  … and {extra} more", flush=True)
+    return True
+
+
+def _running_commit(service, image_name):
+    """Git sha tagged on the digest Cloud Run is serving. Empty if unknown."""
+    image = _run_text([
+        "gcloud", "run", "services", "describe", service,
+        f"--region={REGION}", f"--project={PROJECT_ID}",
+        "--format=value(spec.template.spec.containers[0].image)",
+    ])
+    if not image:
+        print(f"could not describe {service}; will deploy", file=sys.stderr)
+        return ""
+    image = image.strip()
+    if "@sha256:" in image:
+        digest = image.split("@", 1)[1]
+    else:
+        described = _run_text([
+            "gcloud", "artifacts", "docker", "images", "describe", image,
+            "--format=value(image_summary.digest)",
+        ])
+        digest = (described or "").strip()
+    if not digest:
+        print(f"could not resolve digest for {service} ({image}); will deploy", file=sys.stderr)
+        return ""
+    tags = _run_text([
+        "gcloud", "artifacts", "docker", "tags", "list",
+        f"{REGISTRY}/{image_name}",
+        f"--filter=version:{digest}",
+        "--format=value(tag)",
+    ])
+    for tag in (tags or "").split():
+        if _SHA.match(tag):
+            return tag
+    print(f"{service} image {digest} has no git sha tag; will deploy", file=sys.stderr)
+    return ""
+
+
+def _marker_commit(name):
+    text = _run_text([
+        "gcloud", "storage", "cat",
+        f"gs://{PROJECT_ID}-tfstate/deploy-markers/{name}",
+    ])
+    sha = "".join((text or "").split())
+    if _SHA.match(sha):
+        return sha
+    print(f"no deploy marker for {name}; will build", file=sys.stderr)
+    return ""
+
+
+def _platform_paths():
+    """Repo paths that go into the platform image. None if they cannot be listed."""
+    env = os.environ.copy()
+    env["CGO_ENABLED"] = "0"
+    listed = _run_text(
+        ["go", "list", "-deps", "-f", "{{if not .Standard}}{{.Dir}}{{end}}", "./cmd/platform"],
+        cwd=BACKEND_DIR,
+        env=env,
+    )
+    if listed is None:
+        return None
+    root = REPO.resolve()
+    paths = []
+    for line in listed.splitlines():
+        raw = line.strip()
+        if not raw:
+            continue
+        try:
+            paths.append(str(Path(raw).resolve().relative_to(root)))
+        except ValueError:
+            continue
+    paths.extend([
+        "backend/Dockerfile.platform",
+        "backend/go.mod",
+        "backend/go.sum",
+        "config",
+    ])
+    return paths
+
 
 def _aws_env(c):
     """Return AWS credential env vars sourced from the active CLI session.
