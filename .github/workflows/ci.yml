@@ -70,8 +70,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.backend == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
-    # Cold compile of nats-server (vet, then again with -race) plus the cache
-    # upload needs more than the warm-run budget. Later runs restore that cache.
+    # A cold race compile of nats-server plus the cache upload needs more than
+    # the warm-run budget. Later runs restore that cache.
     timeout-minutes: 25
 
     # Platform catalog tests (internal/data/catalog, internal/app/platform,
@@ -131,24 +131,34 @@ jobs:
         working-directory: backend
         run: go mod download
 
-      - name: Go vet
-        id: vet
-        working-directory: backend
-        run: go vet -tags sqlite_fts5 ./...
-
+      # Tests before vet. On a cold cache, go vet compiles every dependency
+      # (cmd/kodama pulls in nats-server) and go test -race then compiles them
+      # again with the race instrumenter. go test also compiles packages that
+      # have no tests, so running it first fills the build cache and vet
+      # reuses it instead of repeating that compile.
       - name: Go unit tests (race detector, short flag)
         id: unit
         working-directory: backend
         run: go test -tags sqlite_fts5 -short -race -timeout 120s -count=1 ./...
 
+      - name: Go vet
+        id: vet
+        if: always() && !cancelled()
+        working-directory: backend
+        run: go vet -tags sqlite_fts5 ./...
+
       - name: Onboarding graph validate
         working-directory: backend
         run: go run ./cmd/onboarding-tool validate --root=../onboarding
 
+      # A condition without always()/failure()/cancelled() is treated as
+      # success() && ..., so a failing test skipped the save and threw away
+      # the compile. Save after the test compile finishes; skip a cancelled
+      # job so a partial cache cannot get pinned under this key.
       - name: Save Go module and build caches
         if: >-
+          always() && !cancelled() &&
           steps.go-cache.outputs.cache-hit != 'true' &&
-          steps.vet.outcome == 'success' &&
           (steps.unit.outcome == 'success' || steps.unit.outcome == 'failure')
         continue-on-error: true
         uses: actions/cache/save@v5
