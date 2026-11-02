@@ -11,6 +11,7 @@ back from kodama-api, and every scene leaves a screenshot.
 import base64
 import json
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -87,6 +88,14 @@ def enable_semantics(page) -> None:
     page.wait_for_timeout(500)
 
 
+def _unshadow_stdlib() -> None:
+    """invoke puts tasks/ on sys.path, where queue.py hides the stdlib queue."""
+    here = str(Path(__file__).resolve().parent)
+    sys.path[:] = [p for p in sys.path if str(Path(p or ".").resolve()) != here]
+    if getattr(sys.modules.get("queue"), "SimpleQueue", None) is None:
+        sys.modules.pop("queue", None)
+
+
 def run_listener(
     *,
     app_url: str,
@@ -99,6 +108,7 @@ def run_listener(
     http,
     headless: bool = True,
 ) -> list[dict]:
+    _unshadow_stdlib()
     from playwright.sync_api import sync_playwright
 
     results = []
