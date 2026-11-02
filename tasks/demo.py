@@ -4,7 +4,7 @@ uv run inv demo.token --code=<invite>   # turn a desk enrollment code into a lis
 uv run inv demo.seed                    # Aino's memorome, Tapio half-way through L1
 uv run inv demo.api                     # play the listener scenes as typed turns and check them
 uv run inv demo.evals                   # run aenima-grounding and aenima-safety on the desk via kdctl
-uv run inv demo.script                  # presenter script and phone run sheet as PDFs
+uv run inv demo.script                  # the presenter script as a PDF
 
 Hosted dev is the default target (--url). Tokens come from the environment
 (KODAMA_EVAL_TOKEN, KODAMA_DONOR_TOKEN) or, failing that, from Secret Manager
@@ -421,18 +421,6 @@ code { font-size: 11pt; }
 hr { border: 0; border-top: 2px solid #a8803f; margin: 18pt 0; }
 """
 
-PHONE_CSS = """
-@page { size: 80mm 195mm; margin: 4mm; }
-body { font: 11pt/1.3 'IBM Plex Serif', Georgia, serif; color: #2f3a28; }
-h1 { font: 600 12pt/1.2 'Cinzel', Georgia, serif; margin: 0 0 4pt; }
-table { border-collapse: collapse; width: 100%; }
-td, th { border-bottom: 1px solid #d8ccb4; padding: 2.5pt 2pt; text-align: left; }
-th { font-size: 9pt; }
-td:first-child { white-space: nowrap; font-variant-numeric: tabular-nums; font-weight: 600; }
-td:nth-child(2) { width: 6mm; color: #7a5c2e; }
-p { font-size: 9.5pt; margin: 4pt 0; }
-"""
-
 
 def _chrome_pdf(html: Path, pdf: Path) -> None:
     chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
@@ -452,7 +440,7 @@ def _chrome_pdf(html: Path, pdf: Path) -> None:
 
 @task(help={"out": "Output folder (default demo/out)"})
 def script(c, out=""):
-    """Render demo/presenter-script.md to a printable PDF, and its run sheet as a phone-width PDF."""
+    """Render demo/presenter-script.md to a printable PDF."""
     src = DEMO / "presenter-script.md"
     dest = Path(out) if out else DEMO / "out"
     dest.mkdir(parents=True, exist_ok=True)
@@ -476,20 +464,7 @@ def script(c, out=""):
         return pdf
 
     full = render(text, PRESENTER_CSS, "presenter-script", "Presenter script")
-    # The phone gets the times first and the slide names short: From–To, slide, what.
-    rows = ["| Time | | |", "|---|---|---|"]
-    for line in text[text.index("## Run sheet") : text.index("**Behind")].splitlines():
-        cells = [x.strip() for x in line.strip().strip("|").split("|")]
-        if len(cells) == 5 and cells[3][:1].isdigit():
-            rows.append(f"| {cells[3]}–{cells[4]} | {cells[0]} | {cells[1]} |")
-    sheet = (
-        "# Stopwatch from slide 14\n\n"
-        + "\n".join(rows)
-        + "\n\n"
-        + text[text.index("**Behind") :].split("\n")[0]
-    )
-    phone = render(sheet, PHONE_CSS, "run-sheet-phone", "Run sheet")
-    success(c, f"Wrote {full.relative_to(REPO)} and {phone.relative_to(REPO)}")
+    success(c, f"Wrote {full.relative_to(REPO)}")
 
 
 FINAL_DIR = Path(
@@ -516,7 +491,7 @@ def deck(c, source="", version="", dest=""):
     explainer slides, 22 the addendum divider, 23–37 A1–A15, 38–40 the previous
     A16–A18. The new file keeps 1–13 and A1–A15, and takes 14–22, the divider and
     A16–A21 from explainer/out/kodama-how-it-works.pdf (uv run inv explainer.build
-    --formats=pdf). Also writes the presenter script and run sheet next to it.
+    --formats=pdf). Also writes the presenter script next to it.
     """
     from pypdf import PdfReader, PdfWriter
 
@@ -594,15 +569,11 @@ def deck(c, source="", version="", dest=""):
     with target.open("wb") as fh:
         out.write(fh)
     script(c)
-    for name, label in (
-        ("presenter-script", "Presenter_Script"),
-        ("run-sheet-phone", "Run_Sheet_Phone"),
-    ):
-        shutil.copy2(
-            DEMO / "out" / f"{name}.pdf",
-            folder / f"Kodama_Final_Presentation_v{version}_{label}_{today}.pdf",
-        )
+    shutil.copy2(
+        DEMO / "out" / "presenter-script.pdf",
+        folder / f"Kodama_Final_Presentation_v{version}_Presenter_Script_{today}.pdf",
+    )
     success(
         c,
-        f"Wrote {target.name} ({len(out.pages)} pages), the presenter script and the phone run sheet to {folder}",
+        f"Wrote {target.name} ({len(out.pages)} pages) and the presenter script to {folder}",
     )

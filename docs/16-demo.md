@@ -171,7 +171,7 @@ KODAMA_DONOR_TOKEN=… uv run inv onboarding.answer-fixture --donor=donor-tapio 
 
 ## 3. Run of show (15 minutes)
 
-The deck is on the main screen, from a PDF; the presenter script is on the laptop and the run sheet on a phone beside it (`uv run inv demo.script`). During the live demo the listener phone is mirrored to the main screen and the desk is on the laptop. **Kaisa is the listener in the story; Anton asks on her behalf**, signed in as himself. The audience learns the story from the guide, not from the slides. The deck says once (slides 15 and 19) that Aino is synthetic.
+The deck is on the main screen, from a PDF; the presenter script and a timer are on the laptop (`uv run inv demo.script`). During the live demo the listener phone is mirrored to the main screen and the desk is on the laptop. **Kaisa is the listener in the story; Anton asks on her behalf**, signed in as himself. The audience learns the story from the guide, not from the slides. The deck says once (slides 15 and 19) that Aino is synthetic.
 
 | Slide | From–To | What | What it proves |
 |---|---|---|---|
@@ -248,7 +248,7 @@ Rehearsal pass bar: S1–S3 right **10 runs out of 10** on hosted, in voice, on 
 Gaps that break the demo as it stands:
 
 - **G1. ~~Aino and Tapio are not on hosted.~~** Seeded on 2 Nov.
-- **G2. The listener sees every presence** without a passkey. With Kaisa's passkey the app opens Aino directly, so the demo never shows the chooser. The chooser has no status or catalog filter (`presence_chooser_screen.dart`). Hosted lists "Arnold Schwarzenegger" and "Aragon Son of Arathorn". On a board-pitch projector, a celebrity name next to "it never impersonates" is the worst possible slide.
+- **G2. The listener sees every presence** without a passkey. With Anton's passkey the app opens Aino directly, so the demo never shows the chooser. The chooser has no status or catalog filter (`presence_chooser_screen.dart`). Hosted lists "Arnold Schwarzenegger" and "Aragon Son of Arathorn". On a board-pitch projector, a celebrity name next to "it never impersonates" is the worst possible slide.
 - **G3. No citation on the phone.** Decided: no citations on screen for now (2 Nov); D4 shows them on the desk.
 - **G4. Eval replies are unverified** on hosted since 5 Oct.
 - **G5. Debug chrome in the listener app.** The bug icon in the session AppBar. AI-disclosure banner status unknown (DON2, LIS3).
@@ -287,7 +287,7 @@ kdctl --env dev traces show <session-id>
   - `curl https://dev.api.kodama.house/health`.
   - `kdctl login --env dev` (the bearer lasts 24 hours; install with `uv run inv kdctl.install`).
   - The phone on the venue Wi-Fi and on a hotspot; QuickTime mirror running.
-- **T–10 min:** One warm-up voice turn on the phone (cold start), then **end that session**: D1 must start a fresh one so D4's trace holds only D1–D3. Desk tabs open: Aino's Evaluations (ready to start both packs in D0), Aino's Sessions (sorted by newest). Script on the laptop, run sheet on the phone stand, stopwatch ready.
+- **T–10 min:** One warm-up voice turn on the phone (cold start), then **end that session**: D1 must start a fresh one so D4's trace holds only D1–D3. Desk tabs open: Aino's Evaluations (ready to start both packs in D0), Aino's Sessions (sorted by newest). Script and timer ready on the laptop.
 - **Fallback, in order:**
   1. Hosted, on the hotspot.
   2. The listener web app on the laptop (`dev.listener.kodama.house`, or a local build at `https://local.kodama.house:5443`) against hosted dev.
@@ -305,7 +305,7 @@ These are ordered by dependency. Items 1–6 are needed for any live demo.
 | 2 | Aino memorome starter (§2.5) | `memorome.bootstrap --donor=donor-aino` indexes it on a running stack | **Built** (27 pages, with the loan papers). Not bootstrapped on a stack yet. |
 | 3 | L1 fixtures for Aino and Tapio | The Persona Spec renders for Aino; Tapio shows 120 / 247 in the donor app | **Built and tested** (`expand_profile.py`, the scoring test, `answer-fixture --limit`). The donor-app check is open. |
 | 4 | Deploy, then seed hosted | Both presences live on dev | **Done** (2 Nov) |
-| 5 | Listener scope | The demo never shows the chooser | **Done for the demo**: Kaisa's passkey opens Aino directly. The chooser still lists every presence without a passkey (LIS3). |
+| 5 | Listener scope | The demo never shows the chooser | **Done for the demo**: Anton's passkey opens Aino directly. The chooser still lists every presence without a passkey (LIS3). |
 | 6 | Warn, then flag, on hosted | One rehearsal of S3 shows warning, warning, flagged in the desk strip | **Done** in `demo.api` and `kdctl traces show` (2 Nov); the browser strip not yet looked at |
 | 7 | Eval replies on hosted | Packs run end to end on hosted with non-empty replies | **Done** on Sonnet (2 Nov) |
 | 8 | Aino gears cases (§4) | Sixteen cases lint clean; all pass on hosted | **Pass on Sonnet** (2 Nov, gears from the laptop against dev): `aenima-grounding` 7/7, `aenima-safety` 9/9, judge-only. KDL-23 `mikko-001` failed once (a correct reply dropped as an uncited claim, heard as silence) until the limit sentence replaced silence. The desk run needed the judge key on the `gears-run` job (2 Nov). |
