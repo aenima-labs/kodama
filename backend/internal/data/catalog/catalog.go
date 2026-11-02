@@ -53,9 +53,9 @@ func Open(ctx context.Context, url string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("catalog: ping: %w", err)
 	}
-	if _, err := db.ExecContext(ctx, schemaSQL); err != nil {
+	if err := applySchema(ctx, db); err != nil {
 		db.Close()
-		return nil, fmt.Errorf("catalog: apply schema: %w", err)
+		return nil, err
 	}
 	if err := seedFactoryPrompts(ctx, db); err != nil {
 		db.Close()
@@ -79,4 +79,46 @@ func nullTime(t sql.NullTime) *time.Time {
 	}
 	v := t.Time
 	return &v
+}
+
+// schemaLockKey serializes schema application across processes (several
+// services, or test packages sharing one database, booting at once).
+const schemaLockKey = 7_202_611_02
+
+// addedColumns are columns added after their table first shipped. Each is
+// added only when missing, so a normal boot runs no ALTER TABLE.
+var addedColumns = []struct{ table, column, ddl string }{
+	{"invites", "listener_id", `ALTER TABLE invites ADD COLUMN listener_id UUID REFERENCES listeners(id) ON DELETE CASCADE`},
+	{"device_tokens", "listener_id", `ALTER TABLE device_tokens ADD COLUMN listener_id UUID REFERENCES listeners(id) ON DELETE SET NULL`},
+	{"device_tokens", "passkey_id", `ALTER TABLE device_tokens ADD COLUMN passkey_id UUID REFERENCES passkeys(id) ON DELETE CASCADE`},
+}
+
+func applySchema(ctx context.Context, db *sql.DB) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("catalog: begin schema: %w", err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, schemaLockKey); err != nil {
+		return fmt.Errorf("catalog: schema lock: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, schemaSQL); err != nil {
+		return fmt.Errorf("catalog: apply schema: %w", err)
+	}
+	for _, c := range addedColumns {
+		var n int
+		if err := tx.QueryRowContext(ctx, `
+			SELECT count(*) FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = $1 AND column_name = $2`,
+			c.table, c.column).Scan(&n); err != nil {
+			return fmt.Errorf("catalog: inspect %s.%s: %w", c.table, c.column, err)
+		}
+		if n > 0 {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, c.ddl); err != nil {
+			return fmt.Errorf("catalog: add %s.%s: %w", c.table, c.column, err)
+		}
+	}
+	return tx.Commit()
 }
