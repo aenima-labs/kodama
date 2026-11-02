@@ -70,7 +70,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.backend == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # Cold compile of nats-server (vet, then again with -race) plus the cache
+    # upload needs more than the warm-run budget. Later runs restore that cache.
+    timeout-minutes: 25
 
     # Platform catalog tests (internal/data/catalog, internal/app/platform,
     # the SQLite mirror) run against a real Postgres and skip without it.
@@ -98,26 +100,63 @@ jobs:
           submodules: recursive
 
       - name: Set up Go
+        id: setup-go
         uses: actions/setup-go@v6
         with:
           go-version-file: backend/go.mod
-          cache: true
-          cache-dependency-path: backend/go.sum
+          # Managed below. setup-go never rewrites a go.sum cache hit, so a
+          # job cancelled mid-compile pins a partial module and build cache
+          # and every later run recompiles dependencies from scratch.
+          cache: false
+
+      # Exact go.sum hit is reused as-is. A prefix hit (toolchain or go.sum
+      # changed) still restores compiled dependencies, and a successful compile
+      # then publishes the new key. Save is its own step, not a post action,
+      # so a cancelled job cannot publish a half-built cache.
+      - name: Restore Go module and build caches
+        id: go-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-unit-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('backend/go.sum') }}
+          restore-keys: |
+            go-unit-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-
 
       - name: Install opus library (needed for pion/opus CGo)
         run: sudo apt-get update -q && sudo apt-get install -y libopus-dev
 
+      - name: Download Go modules
+        working-directory: backend
+        run: go mod download
+
       - name: Go vet
+        id: vet
         working-directory: backend
         run: go vet -tags sqlite_fts5 ./...
 
       - name: Go unit tests (race detector, short flag)
+        id: unit
         working-directory: backend
         run: go test -tags sqlite_fts5 -short -race -timeout 120s -count=1 ./...
 
       - name: Onboarding graph validate
         working-directory: backend
         run: go run ./cmd/onboarding-tool validate --root=../onboarding
+
+      - name: Save Go module and build caches
+        if: >-
+          steps.go-cache.outputs.cache-hit != 'true' &&
+          steps.vet.outcome == 'success' &&
+          (steps.unit.outcome == 'success' || steps.unit.outcome == 'failure')
+        continue-on-error: true
+        uses: actions/cache/save@v5
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-unit-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('backend/go.sum') }}
 
   # ---- Flutter ---------------------------------------------------------------
 
