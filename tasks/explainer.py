@@ -225,8 +225,8 @@ Source lives in the `kodama` repo under `explainer/`. Rebuild with `uv run inv e
 @task(help={"version": "Deck version, e.g. 0.1", "note": "Changelog line for the Drive README"})
 def publish(
     c,
-    version="1.2",
-    note="Meet Aino, the demo presence, opens the How section, and every slide uses her memorome. How section, pages 14 to 20: Meet Aino, platform, where it runs, four layers implemented, compiling, memorome, cite or abstain. Addendum A16 to A18: backthoughts, the ethical framework, evals.",
+    version="1.3",
+    note="Anton's part of the final deck, Technology and the product (pages 14 to 22), and the technical addendum A16 to A21.",
 ):
     """Copy the built deck into Drive: 02 - Concept/HowItWorks/ (named by the Drive convention)."""
     if not DRIVE_ROOT.exists():
