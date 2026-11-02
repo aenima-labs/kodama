@@ -123,7 +123,7 @@ func TestGateReply_UncitedClaimParentsToOutputGuardrail(t *testing.T) {
 		Segments: []guardrails.Segment{{Channel: guardrails.ChannelPersona, Text: draft}},
 		Gate:     guardrails.AllowGate(),
 	}
-	if err := vs.gateReply(ctx, span, "turn-1", "Hi", "user", true, true, &out); err != nil {
+	if err := vs.gateReply(ctx, span, "turn-1", "Hi", "user", true, true, nil, &out); err != nil {
 		t.Fatal(err)
 	}
 	span.End()
@@ -352,7 +352,7 @@ func TestGreetingClassifierErrorFailsTurn(t *testing.T) {
 		Segments: []guardrails.Segment{{Channel: guardrails.ChannelPersona, Text: draft}},
 		Gate:     guardrails.AllowGate(),
 	}
-	err := vs.gateReply(ctx, span, "turn-1", "What did Elias think about the moon landing?", "user", true, true, &out)
+	err := vs.gateReply(ctx, span, "turn-1", "What did Elias think about the moon landing?", "user", true, true, nil, &out)
 	assertClassifierTurnFailed(t, err, store, traces, "temperature", draft)
 	guard := spanByName(t, traces, "kodama.guardrail.output")
 	if guard.Attributes["kodama.gate.output"] != guardrails.GateAllow {
@@ -373,7 +373,7 @@ func TestUncitedClaimClassifierErrorFailsTurn(t *testing.T) {
 	ctx, span := telemetry.Tracer().Start(context.Background(), "kodama.turn")
 	draft := "Hi! I'm doing well."
 	out := TurnOutcome{Reply: "", RawReply: draft}
-	err := vs.gateReply(ctx, span, "turn-1", "Hi", "user", true, true, &out)
+	err := vs.gateReply(ctx, span, "turn-1", "Hi", "user", true, true, nil, &out)
 	assertClassifierTurnFailed(t, err, store, traces, "schema rejected", draft)
 }
 

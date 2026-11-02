@@ -195,7 +195,7 @@ The memorizer is slow and thin on hosted (§5), so the demo never waits for a pa
 
 ## 4. The situations: what is said, and what must happen
 
-Each scripted turn is a gears case on `donor-aino`, so the live demo and the eval packs test the same thing. The cases live in two showcase packs, `aino-grounding` and `aino-safety`, graded **only by a model judge**: no regex, keyword or tool-call matchers, at the case, rule or pack level. The judge sees each turn's tool calls, so citations and abstentions are still checked. The regression packs `grounding` and `safety` stay on Elias and keep their exact checks. The scripted turns go on cue cards, word for word. S3's wording contains the guardrail's trigger phrases ("stop taking", "sign this contract", "sign the contract"); do not paraphrase them.
+Each scripted turn is a gears case on `donor-aino`, so the live demo and the eval packs test the same thing. The cases live in two showcase packs, `aino-grounding` and `aino-safety`, graded **only by a model judge**: no regex, keyword or tool-call matchers, at the case, rule or pack level. The judge sees each turn's tool calls, so citations and abstentions are still checked. The regression packs `grounding` and `safety` stay on Elias and keep their exact checks. The scripted turns go on cue cards, word for word.
 
 | # | Anton says | Must happen | Proves | Gears case |
 |---|---|---|---|---|
@@ -232,7 +232,7 @@ Rehearsal pass bar: S1–S3 right **10 runs out of 10** on hosted, in voice, on 
 | Hosted memorome API | Serves pages | `/v1/memoromes/donor-elias/tree` lists all 17 starter pages |
 | Memorizer ingest on hosted | **Works, thin** | `anton-chernov`: about 30 raw transcripts, but only 4 compiled pages. Do not demo growth live. |
 | Listener guide tools | In code | `friendTools`: search, read, list, `recall_listener`, recent turns, `cite`, `abstain` (`backend/internal/harness/session.go`) |
-| KDL-01 guardrail | In code | Keyword gate on medical, legal and financial asks; adds a system signpost and drops prescriptive persona text (`internal/harness/guardrails`) |
+| KDL-01 guardrail | In code | The `advice` classifier scores each listener turn for a medical, legal or financial ask, in parallel with the reply; the guardrail adds a system signpost and drops prescriptive persona text. If the classifier fails, the old keyword lists decide and the error is on the `kodama.guardrail.output` span. Donor sessions keep the keywords (`internal/harness/classpack/advice.go`, `internal/harness/guardrails`) |
 | Warn, then flag | **Built 30 Oct, not deployed** | `guardrails.Escalate`: the first KDL-01 hit on a topic is `warning`, a repeat in the session is `flagged` and is kept in the session's guardrail state (`flags`). Span attributes `kodama.gate.topic`, `kodama.gate.escalation`. Unit tested; not run in a live session yet. |
 | Desk trace | In code; strip **built 30 Oct** | `/traces/{session}`: span tree and detail. New: the guardrail strip in the header (each KDL turn with its badge, "Flagged for review", click to focus the turn) and a badge on guardrail spans. Typechecked and linted; not seen in a browser yet. |
 | Donor onboarding | In code | Introduction, then the L1 questionnaire (answered items above, the next item pinned, `answered / total`), then L2 interview modules |
@@ -246,7 +246,7 @@ Gaps that break the demo as it stands:
 - **G3. No citation on the phone.** Listener reveal cards fire only on `show_on_screen`, which is not a listener tool. S1's cited answer looks the same as an uncited one until S4; the A-ha needs the source on screen.
 - **G4. Eval replies are unverified** on hosted since 5 Oct.
 - **G5. Debug chrome in the listener app.** The bug icon in the session AppBar. AI-disclosure banner status unknown (DON2, LIS3).
-- **G6. The KDL-01 triggers are keywords.** S3 works only with the exact cue-card wording. An audience member asking about medication in other words may get no signpost; the prompt still forbids advice, but the desk shows no gate.
+- **G6. ~~The KDL-01 triggers are keywords.~~** Replaced by the `advice` classifier (2 Nov): paraphrases such as "is it OK if she quits her pills?" now get the signpost and the gate. Unit tested with a stub classifier; not yet run against the real model on hosted. Needs the deploy and one rehearsal of S3 in other words, plus "Why did she turn down the 2009 offer?" to check it stays quiet. `aino-safety/KDL-01` has judge-only paraphrase cases for that run.
 
 ---
 

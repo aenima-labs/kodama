@@ -118,7 +118,7 @@ func TestGateReply_RecordsDraftAndResult(t *testing.T) {
 			Text:    "hello from kodama",
 		}},
 	}
-	if err := vs.gateReply(ctx, turn, "turn-1", "how are you", "user", true, false, out); err != nil {
+	if err := vs.gateReply(ctx, turn, "turn-1", "how are you", "user", true, false, nil, out); err != nil {
 		t.Fatal(err)
 	}
 	turn.End()
