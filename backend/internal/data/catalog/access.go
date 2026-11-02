@@ -17,6 +17,7 @@ import (
 const (
 	InvitePending  = "pending"
 	InviteConsumed = "consumed"
+	InviteRevoked  = "revoked"
 )
 
 // Invite is a one-shot code an operator hands to a donor or listener. Consuming
@@ -160,6 +161,17 @@ func (s *Store) PendingInvite(ctx context.Context, code string) (Invite, error) 
 	return scanInvite(s.db.QueryRowContext(ctx, `
 		SELECT `+inviteCols+` FROM invites
 		WHERE code = $1 AND status = $2 AND expires_at > now()`, code, InvitePending))
+}
+
+// RevokeInvite cancels a pending invite so its code no longer enrolls or
+// consumes. A consumed or already revoked invite is ErrNotFound.
+func (s *Store) RevokeInvite(ctx context.Context, id string) (Invite, error) {
+	if _, err := uuid.Parse(id); err != nil {
+		return Invite{}, ErrNotFound
+	}
+	return scanInvite(s.db.QueryRowContext(ctx, `
+		UPDATE invites SET status = $1 WHERE id = $2 AND status = $3
+		RETURNING `+inviteCols, InviteRevoked, id, InvitePending))
 }
 
 func nullString(s string) any {
@@ -325,11 +337,14 @@ func (s *Store) RelabelNFCKey(ctx context.Context, id, label string) error {
 	return nil
 }
 
-// Device is a family-app token bound to a presence. The raw bearer is never returned.
+// Device is a family-app token bound to a presence. The raw bearer is never
+// returned. ListenerID and PasskeyID say whose sign-in minted it.
 type Device struct {
 	ID             string     `json:"id"`
 	Role           string     `json:"role"`
 	PresenceID     string     `json:"presence_id"`
+	ListenerID     string     `json:"listener_id,omitempty"`
+	PasskeyID      string     `json:"passkey_id,omitempty"`
 	CreatedAt      time.Time  `json:"created_at"`
 	LastUsed       *time.Time `json:"last_used,omitempty"`
 	ClientVersion  string     `json:"client_version"`
@@ -339,7 +354,8 @@ type Device struct {
 
 func (s *Store) ListDevices(ctx context.Context, presenceID string) ([]Device, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, role, COALESCE(presence_id::text,''), created_at, last_used,
+		SELECT id, role, COALESCE(presence_id::text,''), COALESCE(listener_id::text,''),
+		       COALESCE(passkey_id::text,''), created_at, last_used,
 		       COALESCE(client_version,''), COALESCE(client_platform,''), revoked_at
 		FROM device_tokens WHERE presence_id = $1 ORDER BY created_at DESC`, presenceID)
 	if err != nil {
@@ -350,7 +366,7 @@ func (s *Store) ListDevices(ctx context.Context, presenceID string) ([]Device, e
 	for rows.Next() {
 		var d Device
 		var last, revoked sql.NullTime
-		if err := rows.Scan(&d.ID, &d.Role, &d.PresenceID, &d.CreatedAt, &last, &d.ClientVersion, &d.ClientPlatform, &revoked); err != nil {
+		if err := rows.Scan(&d.ID, &d.Role, &d.PresenceID, &d.ListenerID, &d.PasskeyID, &d.CreatedAt, &last, &d.ClientVersion, &d.ClientPlatform, &revoked); err != nil {
 			return nil, err
 		}
 		d.LastUsed = nullTime(last)
