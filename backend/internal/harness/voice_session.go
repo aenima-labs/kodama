@@ -2039,6 +2039,7 @@ func (vs *VoiceSession) gateReply(ctx context.Context, turnSpan trace.Span, turn
 	}
 	held := out.Gate
 	out.Segments, out.Gate, out.Reply = guardrails.OutputTopic(topic, out.Segments, out.Reply)
+	out.Reply = declineInsteadOfLimit(topic, out.Segments, out.Reply)
 	if held.Output == guardrails.GateTemplate && out.Gate.Output == guardrails.GateAllow {
 		out.Gate = held
 	}

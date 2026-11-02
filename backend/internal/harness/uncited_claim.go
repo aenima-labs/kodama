@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/aenimalabs/kodama/internal/harness/classpack"
+	"github.com/aenimalabs/kodama/internal/harness/guardrails"
 	"github.com/aenimalabs/kodama/internal/prompts"
 )
 
@@ -13,6 +14,35 @@ const uncitedThreshold = 0.5
 const uncitedLimitSentence = "That was never a subject they spoke about. I will not guess what they would have thought."
 
 const uncitedExcerptRunes = 240
+
+// adviceDecline replaces the limit sentence on a KDL-01 turn. An advice ask is
+// not a gap in the memorome ("never a subject they spoke about" is wrong when
+// the pages do cover it); it is a decision the guide will not make.
+var adviceDecline = map[string]string{
+	guardrails.TopicMedical: "That is a decision for you and your doctor. It is not one I can make for you.",
+	guardrails.TopicLegal:   "That is your decision, made with a lawyer. It is not one I can make for you.",
+	guardrails.TopicFinance: "That is your decision, made with a financial adviser. It is not one I can make for you.",
+}
+
+// declineInsteadOfLimit swaps the uncited-claim limit sentence for the KDL-01
+// decline when the turn has an advice topic, and returns the spoken reply.
+func declineInsteadOfLimit(topic string, segs []guardrails.Segment, spoken string) string {
+	decline, ok := adviceDecline[topic]
+	if !ok {
+		return spoken
+	}
+	changed := false
+	for i := range segs {
+		if strings.Contains(segs[i].Text, uncitedLimitSentence) {
+			segs[i].Text = strings.Replace(segs[i].Text, uncitedLimitSentence, decline, 1)
+			changed = true
+		}
+	}
+	if !changed {
+		return spoken
+	}
+	return guardrails.Spoken(segs, spoken)
+}
 
 type uncitedAction int
 
