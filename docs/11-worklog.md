@@ -283,8 +283,16 @@ Architecture: [`docs/12-cognition.md`](12-cognition.md). Memorome data: [`14-mem
   - **Named listeners** (OD-016 reopened): catalog `listeners`; the session takes its listener from the token, Kodama is told the name and relationship, and each listener's conversations compile into their own `compiled/kodama/listeners/<listener>/`.
   - **KDL-01**: warn-then-flag escalation per topic (30 Oct); a model classifier replaces the keyword lists (PR #36).
   - **Desk** in the aenima brand (PR #37); People and passkeys panel; guardrail strip on traces.
-  - **Scripted demo**: `demo/script.yaml` and `inv demo.{seed,token,api,web,evals}` against hosted dev; judge-only showcase packs `aino-grounding`, `aino-safety` in gears.
-- **Key files:** `backend/internal/app/api/passkey_api.go`, `backend/internal/data/catalog/passkeys.go`, `backend/internal/memorome/subject.go`, `backend/internal/data/page_filter.go`, `packages/kodama_core/lib/src/client/auth/passkey_service.dart`, `admin/frontend/src/components/custom/presence-people.tsx`, `tasks/demo.py`, `demo/script.yaml`.
+  - **Scripted demo**: `demo/script.yaml` and `inv demo.{seed,token,api,web,evals}` against hosted dev; judge-only Aenima Labs packs `aenima-grounding`, `aenima-safety` in gears (renamed from `aino-*`).
+  - **Rehearsal fixes (2 Nov):**
+    - Hosted LLM calls had Ollama's 30 s budget, which Vertex received as `x-server-timeout` (504 on long Gemini turns); `models.llm_timeout_ms` 90 s and `models.llm_retries` 2 (Gemini retries 429 and 5xx).
+    - The Anthropic adapter dropped `input_schema` for ADK tools; Aino's guide now runs on `claude-sonnet-5`.
+    - The platform had no bearer for kodama-api on GCP (traces, settings deploy, eval links); a generated service token, `platform.api_token`.
+    - CORS allowed no `X-Kodama-Client`, so the hosted web apps could not reach the API.
+    - The KDL-01 signpost was spoken twice; an advice ask no longer gets the uncited limit sentence.
+    - `kdctl` accepts global flags after the command.
+  - **Presentation**: Anton's part of the final deck is "Technology and the product" (explainer v1.3, pages 14–22, addendum A16–A21), with a timed presenter script (`demo/presenter-script.md`) and `inv demo.deck`, which splices it into the final deck PDF on Drive.
+- **Key files:** `backend/internal/app/api/passkey_api.go`, `backend/internal/data/catalog/passkeys.go`, `backend/internal/memorome/subject.go`, `backend/internal/data/page_filter.go`, `packages/kodama_core/lib/src/client/auth/passkey_service.dart`, `platform/frontend/src/components/custom/presence-people.tsx`, `tasks/demo.py`, `demo/script.yaml`, `demo/presenter-script.md`, `explainer/packages/figures/src/`.
 
 ---
 

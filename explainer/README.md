@@ -2,13 +2,14 @@
 
 > **Status:** Draft
 > **Owner:** Anton Chernov
-> **Last updated:** 2026-10-30
-> **Version:** 1.2
+> **Last updated:** 2026-11-02
+> **Version:** 1.3
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 1.3     | 2026-11-02 | Anton  | Javier's rehearsal notes: Anton's part is one 15-minute section, "Technology and the product", pages 14 to 22, read from `kodama/demo/presenter-script.md`. A title slide replaces the dark demo slide. Meet Aino and Kaisa (donor and listener, three sentences each). Ideas over details: the platform, from a life to a memorome (one new slide in place of four), cite or abstain, the live demo, every promise is a test (the Aenima Labs packs on Aino), where we are (today, 2027, later), and Questions. Where it runs, the four layers, compiling, the memorome, backthoughts and the ethical framework are the addendum, A16 to A21; the deck's addendum divider is rebuilt to list them. No interview talk until donor interviews are defined. |
 | 1.2     | 2026-10-30 | Anton  | Aino Kaarnisto, the demo presence, is the example donor throughout. New first slide, Meet Aino: her life, three decisions and the loan papers, why she made the guide. The memorome, compile, layers, cite and evals slides use her memorome (`data/memorome-aino.json`); the evals examples are her judge-only gears cases. Seven How slides (14 to 20); backthoughts, the ethical framework and evals move to the final deck's addendum as A16 to A18. |
 | 1.1     | 2026-10-30 | Anton  | Sources where an idea first appears, in the final deck's citation-strip style (`Sources` in schematic.tsx): memorome (Xiao et al. 2026, Memory is Not Search; Karpathy, LLM Wiki 2026), backthoughts (Kahneman 2011; Qiu et al. 2026, VoiceAgentRAG), compiling (Kumaran, Hassabis & McClelland 2016). "Backthought" is our own term. |
 | 1.0     | 2026-10-30 | Anton  | Rebuilt as drop-in slides for the final presentation (v2, 2026-10-29): no cover, numbered from 14 in its How section. Nine slides: platform, where it runs, four layers implemented, compiling the memorome, the memorome, backthoughts, the ethical framework in operation, cite or abstain, evals. The deck pictures concepts, not progress: no performance figures, no model names, no maturity encoding. Removed positioning, who it is for, the system map, the context budget and the built-with-agents section. PPTX now one slide per figure by default. |
@@ -27,23 +28,21 @@ The palette is the IVC53 summary (Drive: `08 - INSEAD /IVC53/style-reference`); 
 
 ## The storyline
 
-The How section, pages 14 to 20, where the demo sits:
+Anton's part of the final deck, "Technology and the product", pages 14 to 22, 15 minutes with the live demo. Timings and the words for each slide are in `kodama/demo/presenter-script.md` (`uv run inv demo.script` prints it).
 
-14. Meet Aino: the example donor, her three decisions, and why she made the guide. It opens the demo slot.
-15. The platform: two apps (donor, listener), voice first; the presence; the operator desk and staging.
-16. Where it runs: on the family's own device for data safety, or hosted for convenience.
-17. Four layers, implemented: L0 guarded by the guardian, L1 to L3 compiled into the memorome, the only layer read in conversation.
-18. Compiling the memorome: the raw record, the L1 profile as the lens, the memorizer, the pages.
-19. The memorome: an encyclopedia of one life; kept true (conflicts, gaps, links) and found fast (catalogue, BM25, vectors, graph).
-20. Cite or abstain.
+14. Technology and the product: the section title.
+15. Meet Aino and Kaisa: the donor and the listener, three sentences each. The story comes from the guide, not the slides.
+16. The platform: two apps, one presence, one desk.
+17. From a life to a memorome: kept as given, compiled, spoken from.
+18. Cite or abstain: the deck's promise as a gate in the software.
+19. Live demo: Kaisa asks her mother's guide; four moments.
+20. Every promise is a test: the Aenima Labs packs on Aino, run from the desk (numbers in `EVAL_RESULTS`, `packages/figures/src/evalsLive.tsx`).
+21. What runs today, and what comes next.
+22. Questions.
 
-The addendum, after the final deck's A1 to A15, for the question session:
+The addendum, after the final deck's A1 to A15 and its divider (rebuilt here to list A16 to A21):
 
-- A16. Backthoughts: the briefing is rebuilt in the background, in parallel with the conversation.
-- A17. L0, the ethical framework: rules with cases, graded and enforced live by the guardian.
-- A18. How we work with evals: rule, cases, staging, graded, released; three real cases from the gears packs.
-
-The final deck already shows the four layers as captured ("Four layers, captured in life"); these slides show how each is built in.
+- A16. Where it runs. A17. Four layers, implemented. A18. Compiling the memorome. A19. The memorome. A20. Backthoughts. A21. L0, the ethical framework.
 
 ## Quick start
 

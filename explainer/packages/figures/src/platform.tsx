@@ -58,7 +58,7 @@ function Platform({ t }: FigureProps) {
       </Art>
 
       <Node b={DONOR} kicker="The donor, in life" title="Donor app" icon="mic" show={apps}>
-        Guided voice interviews. Photos, letters and recordings added along the way. Corrections to the guide before it is sealed.
+        Captures their life while they are alive: a self-portrait, photos, letters, recordings. They correct the guide before it is sealed.
       </Node>
       <Node b={LISTENER} kicker="The designated heirs" title="Listener app" icon="people" show={apps}>
         A spoken conversation with the guide, about the donor. The sources it cites appear on screen.
@@ -76,10 +76,10 @@ function Platform({ t }: FigureProps) {
       </Node>
 
       <Node b={DESK} kicker="The Kodama team" title="Operator desk" icon="browser" show={desk}>
-        Set up each presence, invite the family, read the trace of every conversation, run the evals.
+        We see every conversation, every guardrail decision and every test result.
       </Node>
       <Node b={STAGING} kicker="Before anything ships" title="Staging" icon="flask" show={staging}>
-        A full copy of the platform. Every change meets the evals here first, and reaches families only when they pass.
+        Every change meets the evals here first. It reaches families only when they pass.
       </Node>
     </Stage>
   );
@@ -87,11 +87,11 @@ function Platform({ t }: FigureProps) {
 
 export const platform = defineFigure({
   id: "platform",
-  eyebrow: "How · The platform",
+  eyebrow: "Technology · The platform",
   title: "Two apps, one presence, one desk",
-  caption: "Voice first: the screen only supports the conversation. Memorome, after Xiao et al., Memory is Not Search (2026).",
+  caption: "Why: two very different people, one source of truth, and nothing a family hears that we cannot see and test.",
   notes:
-    "The platform in one picture. There are two separate apps, because there are two very different people. The donor app is for capture, while the donor is alive: guided voice interviews, photos, letters and recordings added along the way, and corrections to the guide before it is sealed. The listener app is for the designated heirs, later: a spoken conversation about the donor, with the cited sources on screen. Both are voice first; the screen supports the conversation, it does not replace it. In the middle is the presence, one for each donor: the memorome, the backthoughts that think in the background, and the voice. On the right is how we run it. The operator desk is where the Kodama team sets up a presence, invites the family, reads conversation traces and runs the evals. Every change goes to a full staging copy of the platform first, and is released to families only when the evals pass. The word memorome is from Xiao and colleagues at Engramme, Memory is Not Search, 2026: the entire collection of memories from one lifetime, by analogy with the genome.",
+    "Three ideas on this slide. First, two apps, because there are two very different people: the donor, who captures their life while alive and corrects the guide before it is sealed, and the heirs, who later talk with the guide by voice. Second, in the middle, one presence per donor: their life compiled into pages, and a voice that cites them. Third, on the right, what makes it a service we can stand behind: an operator desk where we see every conversation and every guardrail decision, and a staging copy where every change is tested before it reaches a family. The problem we are solving here is trust: a family has to be able to rely on what the guide says, and we have to be able to prove it.",
   theme: "plate",
   duration: 3.8,
   steps: [
