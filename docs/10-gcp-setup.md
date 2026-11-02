@@ -123,7 +123,7 @@ No `deploy.yml` changes are needed to overlay existing secrets — that workflow
 
 ### 6. Initial deployment
 
-Push to `main` — the CI workflow runs lint + unit tests then deploys to `kodama-api-dev` automatically. Or:
+Push to `main` — CI runs, then `kodama-api-dev` deploys. `kodama-platform-dev`, `kodama-admin-dev`, and the donor and listener web bundles deploy in the same workflow only when the running revision is missing a change that belongs to that artifact (the platform binary's Go closure and `config/`, `admin/frontend`, or the app plus its shared packages). A manual dev run uses the same check; the `force` input rebuilds them anyway. Prod stays a manual workflow run and always builds. Or:
 
 ```bash
 uv run inv deploy.build      # build + push :latest image
