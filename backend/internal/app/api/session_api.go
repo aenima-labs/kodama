@@ -464,8 +464,11 @@ func registerSessionRoutesJoinTimeout(
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
-		if !isEval {
-			http.Error(w, "eval token required", http.StatusForbidden)
+		// Besides the eval runner, a named listener may type into their own
+		// text-mode session (scripted demo walkthroughs on a real presence).
+		owner, isOwner := listenerForToken(r.Context(), bearerToken)
+		if !isEval && !isOwner {
+			http.Error(w, "eval token or the session's own listener required", http.StatusForbidden)
 			return
 		}
 
@@ -484,8 +487,12 @@ func registerSessionRoutesJoinTimeout(
 		if kind == "" {
 			kind = data.PresenceKindReal
 		}
-		if kind != data.PresenceKindEval {
+		if isEval && kind != data.PresenceKindEval {
 			http.Error(w, "eval token cannot write real sessions", http.StatusForbidden)
+			return
+		}
+		if !isEval && (!sess.TextMode || sess.ListenerID != owner.ListenerID || sess.PresenceID != owner.PresenceID) {
+			http.Error(w, "only the listener's own text-mode session accepts typed turns", http.StatusForbidden)
 			return
 		}
 
