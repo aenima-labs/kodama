@@ -58,11 +58,13 @@ func collectBrief(ctx context.Context, sc tools.SessionContext, role, donorName,
 	if err != nil {
 		return promptctx.BriefView{}, err
 	}
-	view.KodamaCurrent, err = cappedPage(ctx, sc, memorome.KodamaCurrentMD, briefPageCap)
+	view.KodamaCurrent, err = cappedPage(ctx, sc, memorome.KodamaCurrentFor(sc.ListenerID), briefPageCap)
 	if err != nil {
 		return promptctx.BriefView{}, err
 	}
 	view.HasListener = sc.ListenerID != ""
+	view.ListenerName = sc.ListenerName
+	view.ListenerRelationship = sc.ListenerRelationship
 	if !view.HasListener {
 		return view, nil
 	}

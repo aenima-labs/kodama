@@ -94,6 +94,31 @@ func lookupDeviceRole(ctx context.Context, token string) (string, bool) {
 	return "", false
 }
 
+// boundListener is the named listener a device token was minted for.
+type boundListener struct {
+	PresenceID   string
+	ListenerID   string
+	DisplayName  string
+	Relationship string
+}
+
+// listenerForToken returns the catalog device token's presence and named
+// listener, when the bearer is a device token minted for one.
+func listenerForToken(ctx context.Context, token string) (boundListener, bool) {
+	if requestAuth == nil || requestAuth.cat == nil || token == "" {
+		return boundListener{}, false
+	}
+	t, err := requestAuth.cat.LookupDeviceToken(ctx, token)
+	if err != nil || t.ListenerID == "" {
+		return boundListener{}, false
+	}
+	l, err := requestAuth.cat.GetListener(ctx, t.ListenerID)
+	if err != nil || l.RevokedAt != nil {
+		return boundListener{}, false
+	}
+	return boundListener{PresenceID: t.PresenceID, ListenerID: l.ID, DisplayName: l.DisplayName, Relationship: l.Relationship}, true
+}
+
 type clientCtxKey struct{}
 
 func withClientHeader(next http.Handler) http.Handler {

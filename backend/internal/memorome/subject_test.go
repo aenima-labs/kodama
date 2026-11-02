@@ -20,39 +20,58 @@ func TestSubjectOf(t *testing.T) {
 }
 
 func TestAssertWriteForMode(t *testing.T) {
-	if err := AssertWriteForMode("compiled/events/x.md", "donation"); err != nil {
+	own := "compiled/kodama/listeners/l1/themes/x.md"
+	if err := AssertWriteForMode("compiled/events/x.md", "donation", ""); err != nil {
 		t.Fatalf("donation → donor page: %v", err)
 	}
-	if err := AssertWriteForMode("compiled/kodama/themes/x.md", "interaction"); err != nil {
-		t.Fatalf("interaction → kodama page: %v", err)
+	if err := AssertWriteForMode(own, "interaction", "l1"); err != nil {
+		t.Fatalf("interaction → own listener page: %v", err)
 	}
-	if err := AssertWriteForMode("compiled/kodama/themes/x.md", "donation"); err == nil {
+	if err := AssertWriteForMode(own, "interaction", "l2"); err == nil {
+		t.Fatal("interaction must not write another listener's memory")
+	}
+	if err := AssertWriteForMode("compiled/kodama/themes/x.md", "interaction", "l1"); err == nil {
+		t.Fatal("interaction must not write the shared kodama tree")
+	}
+	if err := AssertWriteForMode(own, "donation", ""); err == nil {
 		t.Fatal("donation must not write kodama compiled")
 	}
-	if err := AssertWriteForMode("compiled/events/x.md", "interaction"); err == nil {
+	if err := AssertWriteForMode("compiled/events/x.md", "interaction", "l1"); err == nil {
 		t.Fatal("interaction must not write donor compiled")
 	}
-	if err := AssertWriteForMode("../etc/passwd", "donation"); err == nil {
+	if err := AssertWriteForMode("../etc/passwd", "donation", ""); err == nil {
 		t.Fatal("path escape must be rejected")
 	}
 }
 
 func TestSearchFilter(t *testing.T) {
-	donor := SearchFilter("donor", "kodama", "kodama")
+	donor := SearchFilter("donor", "kodama", "kodama", "l1")
 	if donor != data.DonorCompiledFilter() {
 		t.Fatal("donor role must ignore requested kodama subject")
 	}
-	listenerDefault := SearchFilter("listener", "", "")
+	listenerDefault := SearchFilter("listener", "", "", "l1")
 	if listenerDefault != data.DonorCompiledFilter() {
 		t.Fatal("listener default search is donor biography")
 	}
-	listenerKodama := SearchFilter("listener", "kodama", "")
-	if listenerKodama != data.KodamaCompiledFilter() {
-		t.Fatal("listener may request kodama subject")
+	listenerKodama := SearchFilter("listener", "kodama", "", "l1")
+	if listenerKodama != data.ListenerCompiledFilter("l1") {
+		t.Fatal("listener kodama search is their own memory only")
 	}
-	ingest := SearchFilter("listener", "", "kodama")
-	if ingest != data.KodamaCompiledFilter() {
-		t.Fatal("interaction ingest defaultSubject kodama")
+	ingest := SearchFilter("listener", "", "kodama", "l2")
+	if ingest != data.ListenerCompiledFilter("l2") {
+		t.Fatal("interaction ingest searches that listener's memory")
+	}
+}
+
+func TestListenerPaths(t *testing.T) {
+	if got := KodamaCurrentFor("a1b2"); got != "compiled/kodama/listeners/a1b2/synthesis/current.md" {
+		t.Fatalf("current = %q", got)
+	}
+	if got := data.ListenerCompiledPrefix("../x"); got != "compiled/kodama/listeners/---x/" {
+		t.Fatalf("unsafe id not neutralised: %q", got)
+	}
+	if got := LogMDRelPath("compiled/kodama/listeners/a1b2/events/e.md"); got != KodamaLogFor("a1b2") {
+		t.Fatalf("listener log = %q", got)
 	}
 }
 

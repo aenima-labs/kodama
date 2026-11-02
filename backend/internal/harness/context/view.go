@@ -55,6 +55,10 @@ type BriefView struct {
 	KodamaCurrent string
 	Recap         string
 	HasListener   bool
+	// ListenerName and ListenerRelationship name the listener when a
+	// passkey signed them in.
+	ListenerName         string
+	ListenerRelationship string
 }
 
 // FactView is one known profile fact, already sorted by the collector.

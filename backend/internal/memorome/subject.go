@@ -26,6 +26,21 @@ const (
 	KodamaIndexMD   = "compiled/kodama/index.md"
 )
 
+// KodamaCurrentFor is a listener's conversation briefing.
+func KodamaCurrentFor(listenerID string) string {
+	return data.ListenerCompiledPrefix(listenerID) + "synthesis/current.md"
+}
+
+// KodamaIndexFor is a listener's compiled-memory index.
+func KodamaIndexFor(listenerID string) string {
+	return data.ListenerCompiledPrefix(listenerID) + "index.md"
+}
+
+// KodamaLogFor is a listener's compiled-memory change log.
+func KodamaLogFor(listenerID string) string {
+	return data.ListenerCompiledPrefix(listenerID) + "log.md"
+}
+
 // SubjectForMode is the compiled subject an ingest pass of [mode] writes.
 func SubjectForMode(mode string) Subject {
 	if mode == "interaction" {
@@ -46,6 +61,9 @@ func SubjectOf(path string) Subject {
 
 // LogMDRelPath is the changelog file for the subject that owns pagePath.
 func LogMDRelPath(pagePath string) string {
+	if id := data.ListenerOfPath(pagePath); id != "" {
+		return KodamaLogFor(id)
+	}
 	if SubjectOf(pagePath) == SubjectKodama {
 		return KodamaLogMD
 	}
@@ -53,9 +71,10 @@ func LogMDRelPath(pagePath string) string {
 }
 
 // AssertWriteForMode rejects cross-subject writes. Donation-mode ingest
-// owns the donor compiled tree; interaction-mode ingest owns compiled/kodama/
-// only. Listener facts must never be filed as if the donor said them.
-func AssertWriteForMode(relPath, mode string) error {
+// owns the donor compiled tree; interaction-mode ingest owns only the
+// listener's own folder under compiled/kodama/listeners/. Listener facts
+// must never be filed as if the donor said them, nor under another listener.
+func AssertWriteForMode(relPath, mode, listenerID string) error {
 	p, err := data.NormalizeCompiledPath(relPath)
 	if err != nil {
 		return err
@@ -66,8 +85,8 @@ func AssertWriteForMode(relPath, mode string) error {
 	kodama := data.IsKodamaPath(p)
 	switch mode {
 	case "interaction":
-		if !kodama {
-			return fmt.Errorf("interaction ingest may only write under %s", data.KodamaCompiledPrefix)
+		if !kodama || !data.InListenerMemory(p, listenerID) {
+			return fmt.Errorf("interaction ingest may only write under %s", data.ListenerCompiledPrefix(listenerID))
 		}
 	default:
 		if kodama {
@@ -82,7 +101,7 @@ func AssertWriteForMode(relPath, mode string) error {
 // (KDL-08: listener compiled must not leak into a donor session). Empty
 // requested subject uses defaultSubject (memorizer ingest of interaction
 // sessions defaults to kodama).
-func SearchFilter(role, requested, defaultSubject string) data.PageFilter {
+func SearchFilter(role, requested, defaultSubject, listenerID string) data.PageFilter {
 	if role == "donor" {
 		return data.DonorCompiledFilter()
 	}
@@ -91,7 +110,7 @@ func SearchFilter(role, requested, defaultSubject string) data.PageFilter {
 		subj = defaultSubject
 	}
 	if subj == string(SubjectKodama) {
-		return data.KodamaCompiledFilter()
+		return data.ListenerCompiledFilter(listenerID)
 	}
 	return data.DonorCompiledFilter()
 }

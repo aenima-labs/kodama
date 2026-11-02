@@ -547,15 +547,16 @@ func memorizerIngest(
 	if readErr != nil {
 		return fmt.Errorf("memorizer: SCHEMA.md: %w", readErr)
 	}
-	mode := ""
+	mode, listenerID := "", ""
 	if len(turns) > 0 {
-		mode = turns[0].Mode
+		mode, listenerID = turns[0].Mode, turns[0].ListenerID
 	}
 
-	systemPrompt := string(schemaBytes) + "\n\n## Your task\n\nYou have just received a session transcript. Read it, then update the appropriate compiled memorome pages.\n\n" + ingestTaskForMode(mode)
+	systemPrompt := string(schemaBytes) + "\n\n## Your task\n\nYou have just received a session transcript. Read it, then update the appropriate compiled memorome pages.\n\n" + IngestTaskForMode(mode, listenerID)
 
 	sc := tools.SessionContext{
 		PresenceID:    presenceID,
+		ListenerID:    listenerID,
 		Embedder:      embedder,
 		Conversations: convRepo,
 		MemoromePages: memoromeRepo,
@@ -563,7 +564,7 @@ func memorizerIngest(
 		SearchSubject: ingestSearchSubject(mode),
 	}
 
-	toolset, err := buildMemorizerTools(ctx, sc, donorMemoromeRoot, presenceID, sessionID, mode, memoromeRepo, memoromeLogRepo, js)
+	toolset, err := buildMemorizerTools(ctx, sc, donorMemoromeRoot, presenceID, sessionID, mode, listenerID, memoromeRepo, memoromeLogRepo, js)
 	if err != nil {
 		return fmt.Errorf("build memorizer tools: %w", err)
 	}
@@ -590,7 +591,11 @@ func memorizerIngest(
 		return fmt.Errorf("memorizer runner: %w", runFailed)
 	}
 
-	if cerr := memorome.RefreshCatalog(donorMemoromeRoot, memorome.SubjectForMode(mode), displayName); cerr != nil {
+	refresh := memorome.RefreshCatalog(donorMemoromeRoot, memorome.SubjectDonor, displayName)
+	if mode == "interaction" {
+		refresh = memorome.RefreshListenerCatalog(donorMemoromeRoot, listenerID, displayName)
+	}
+	if cerr := refresh; cerr != nil {
 		slog.Warn("memorizer: catalog refresh failed", "session_id", sessionID, "slug", slug, "err", cerr)
 	}
 
@@ -612,9 +617,12 @@ func ingestSearchSubject(mode string) string {
 	return ""
 }
 
-func ingestTaskForMode(mode string) string {
+// IngestTaskForMode is the memorizer's task for one session: donation mode
+// writes donor pages; interaction mode writes only that listener's folder.
+func IngestTaskForMode(mode, listenerID string) string {
 	if mode == "interaction" {
-		return "This session is **interaction mode** (a listener talking with Kodama). Write only under `compiled/kodama/` (same inner taxonomy: entities, events, themes, synthesis, voids). Use `memorome_search` with `subject=kodama` (that is the default for this pass). You may `memorome_search` with `subject=donor` to see what is already known about the person — never copy listener-said facts into donor compiled pages. There is no per-listener profile and no listener media. Refresh `compiled/kodama/synthesis/current.md` and `compiled/kodama/index.md`; append to `compiled/kodama/log.md`."
+		dir := data.ListenerCompiledPrefix(listenerID)
+		return "This session is **interaction mode** (a listener talking with Kodama). Write only under `" + dir + "`, this listener's own memory (same inner taxonomy: entities, events, themes, synthesis, voids). Never write about this listener anywhere else, and never under another listener's folder. Use `memorome_search` with `subject=kodama` (that is the default for this pass; it searches only this listener's folder). You may `memorome_search` with `subject=donor` to see what is already known about the person — never copy listener-said facts into donor compiled pages. Refresh `" + dir + "synthesis/current.md` and `" + dir + "index.md`; append to `" + dir + "log.md`."
 	}
 	return "This session is **donation mode**. Write into the donor compiled memorome (`compiled/entities/`, `events/`, `themes/`, `voice/`, `voids/`, `synthesis/`). Do not write under `compiled/kodama/`."
 }
@@ -622,7 +630,7 @@ func ingestTaskForMode(mode string) string {
 func buildMemorizerTools(
 	ctx context.Context,
 	sc tools.SessionContext,
-	donorMemoromeRoot, presenceID, sessionID, sessionMode string,
+	donorMemoromeRoot, presenceID, sessionID, sessionMode, listenerID string,
 	memoromeRepo *data.MemoromePageRepo,
 	memoromeLogRepo *data.MemoromeLogRepo,
 	js jetstream.JetStream,
@@ -653,12 +661,12 @@ func buildMemorizerTools(
 
 	memoromeWriteTool, err := tools.New(tools.Config{
 		Name:        "memorome_write",
-		Description: "Create or overwrite a compiled memorome page. Prefix path with compiled/ (donor pages) or compiled/kodama/ (listener-conversation memory). Do not mix subjects.",
+		Description: "Create or overwrite a compiled memorome page. Prefix path with compiled/ (donor pages) or compiled/kodama/listeners/<listener>/ (this listener's conversation memory). Do not mix subjects.",
 	}, func(ctx adkagent.Context, args struct {
 		Path    string `json:"path"`
 		Content string `json:"content"`
 	}) (map[string]string, error) {
-		if err := memorome.AssertWriteForMode(args.Path, sessionMode); err != nil {
+		if err := memorome.AssertWriteForMode(args.Path, sessionMode, listenerID); err != nil {
 			return nil, err
 		}
 		absPath := filepath.Join(donorMemoromeRoot, args.Path)
@@ -691,7 +699,7 @@ func buildMemorizerTools(
 		Path    string `json:"path"`
 		Content string `json:"content"`
 	}) (map[string]string, error) {
-		if err := memorome.AssertWriteForMode(args.Path, sessionMode); err != nil {
+		if err := memorome.AssertWriteForMode(args.Path, sessionMode, listenerID); err != nil {
 			return nil, err
 		}
 		absPath := filepath.Join(donorMemoromeRoot, args.Path)
@@ -725,7 +733,7 @@ func buildMemorizerTools(
 		Path    string `json:"path"`
 		Summary string `json:"summary"`
 	}) (map[string]string, error) {
-		if err := memorome.AssertWriteForMode(args.Path, sessionMode); err != nil {
+		if err := memorome.AssertWriteForMode(args.Path, sessionMode, listenerID); err != nil {
 			return nil, err
 		}
 		_ = memoromeLogRepo.Append(ctx, presenceID, sessionID, args.Op, args.Path, args.Summary)
@@ -801,9 +809,9 @@ func appendLogMD(donorMemoromeRoot, op, path, summary string) error {
 func formatTranscriptPrompt(sessionID string, turns []data.Turn) string {
 	var sb strings.Builder
 	sb.WriteString(fmt.Sprintf("Session ID: %s\n\n", sessionID))
-	mode := ""
+	mode, listenerID := "", ""
 	if len(turns) > 0 {
-		mode = turns[0].Mode
+		mode, listenerID = turns[0].Mode, turns[0].ListenerID
 	}
 	if mode != "" {
 		sb.WriteString(fmt.Sprintf("Mode: %s\n\n", mode))
@@ -813,7 +821,7 @@ func formatTranscriptPrompt(sessionID string, turns []data.Turn) string {
 		sb.WriteString(fmt.Sprintf("[%s] %s: %s\n\n", t.CreatedAt.Format("15:04:05"), strings.ToUpper(t.Role), t.ContentText))
 	}
 	sb.WriteString("\nBased on this transcript, update the appropriate compiled memorome pages. Follow the SCHEMA.md conventions.\n")
-	sb.WriteString(ingestTaskForMode(mode))
+	sb.WriteString(IngestTaskForMode(mode, listenerID))
 	return sb.String()
 }
 

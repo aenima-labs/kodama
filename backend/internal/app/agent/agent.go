@@ -170,7 +170,10 @@ type sessionPayload struct {
 	PresenceID   string `json:"presence_id"`
 	PresenceSlug string `json:"presence_slug"`
 	ListenerID   string `json:"listener_id"`
-	Role         string `json:"role"`
+	// ListenerName and ListenerRelationship come from the passkey's listener.
+	ListenerName         string `json:"listener_name"`
+	ListenerRelationship string `json:"listener_relationship"`
+	Role                 string `json:"role"`
 	// TextMode, when true, runs a text-only session (eval): no LiveKit, no
 	// speak-first, idle nudge, or TTS. Turns arrive on sessions.{id}.turn.
 	TextMode bool `json:"text_mode"`
@@ -328,28 +331,30 @@ func startVoiceSession(
 
 	vs := harness.NewVoiceSession(payload.SessionID, payload.PresenceID, payload.ListenerID, role,
 		harness.VoiceSessionDeps{
-			Room:              room,
-			AudioCh:           audioCh,
-			TextCh:            textCh,
-			STT:               sttClient,
-			TTS:               ttsClient,
-			STTModel:          payload.ModelSettings.STT.Model,
-			STTProvider:       payload.ModelSettings.STT.Provider,
-			TTSModel:          ttsModelName(payload.ModelSettings),
-			TTSProvider:       payload.ModelSettings.TTS.Provider,
-			Handler:           handler,
-			InterviewerRunner: interviewerRunner,
-			FriendRunner:      friendRunner,
-			JS:                js,
-			AudioMute:         audioMute,
-			PresenceSlug:      payload.PresenceSlug,
-			PromptVersion:     payload.PromptVersion,
-			ControlCh:         controlCh,
-			FocusCh:           focusCh,
-			DeviceCh:          deviceCh,
-			Sessions:          handler.Sessions(),
-			Traces:            handler.Traces(),
-			NATS:              nc,
+			Room:                 room,
+			AudioCh:              audioCh,
+			TextCh:               textCh,
+			STT:                  sttClient,
+			TTS:                  ttsClient,
+			STTModel:             payload.ModelSettings.STT.Model,
+			STTProvider:          payload.ModelSettings.STT.Provider,
+			TTSModel:             ttsModelName(payload.ModelSettings),
+			TTSProvider:          payload.ModelSettings.TTS.Provider,
+			Handler:              handler,
+			InterviewerRunner:    interviewerRunner,
+			FriendRunner:         friendRunner,
+			JS:                   js,
+			AudioMute:            audioMute,
+			PresenceSlug:         payload.PresenceSlug,
+			ListenerName:         payload.ListenerName,
+			ListenerRelationship: payload.ListenerRelationship,
+			PromptVersion:        payload.PromptVersion,
+			ControlCh:            controlCh,
+			FocusCh:              focusCh,
+			DeviceCh:             deviceCh,
+			Sessions:             handler.Sessions(),
+			Traces:               handler.Traces(),
+			NATS:                 nc,
 		},
 	)
 	vs.SetTextMode(payload.TextMode)

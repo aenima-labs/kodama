@@ -25,6 +25,10 @@ type sessionContextKey struct{}
 type SessionContext struct {
 	PresenceID string
 	ListenerID string
+	// ListenerName and ListenerRelationship describe a named listener (a
+	// passkey sign-in). Empty for anonymous, eval and donor sessions.
+	ListenerName         string
+	ListenerRelationship string
 	// SessionID identifies the current voice session — needed by the
 	// onboarding tools (see onboarding.go) to attribute recorded facts and
 	// responses to the session that produced them.
@@ -110,7 +114,7 @@ func MemoromeSearch(ctx adkagent.Context, input MemoromeSearchInput) (MemoromeSe
 		}
 	}
 
-	filter := memorome.SearchFilter(sc.Role, input.Subject, sc.SearchSubject)
+	filter := memorome.SearchFilter(sc.Role, input.Subject, sc.SearchSubject, sc.ListenerID)
 	hits, err := sc.MemoromePages.Search(ctx, sc.PresenceID, input.Query, queryVec, embedModel, input.K, filter)
 	if err != nil {
 		return MemoromeSearchOutput{}, fmt.Errorf("memorome_search: %w", err)
@@ -152,7 +156,7 @@ func MemoromeRead(ctx adkagent.Context, input MemoromeReadInput) (MemoromeReadOu
 	if !ok {
 		return MemoromeReadOutput{}, fmt.Errorf("memorome_read: no session context")
 	}
-	if err := denyDonorKodamaAccess(sc.Role, input.Path); err != nil {
+	if err := denyKodamaAccess(sc, input.Path); err != nil {
 		return MemoromeReadOutput{}, err
 	}
 	page, err := sc.MemoromePages.Get(ctx, sc.PresenceID, input.Path)
@@ -185,30 +189,39 @@ func MemoromeList(ctx adkagent.Context, input MemoromeListInput) (MemoromeListOu
 	if !ok {
 		return MemoromeListOutput{}, fmt.Errorf("memorome_list: no session context")
 	}
-	if err := denyDonorKodamaAccess(sc.Role, input.Folder); err != nil {
+	if err := denyKodamaAccess(sc, input.Folder); err != nil {
 		return MemoromeListOutput{}, err
 	}
 	paths, err := sc.MemoromePages.List(ctx, sc.PresenceID, input.Folder)
 	if err != nil {
 		return MemoromeListOutput{}, fmt.Errorf("memorome_list: %w", err)
 	}
-	if sc.Role == "donor" {
-		filtered := paths[:0]
-		for _, p := range paths {
-			if !data.IsKodamaPath(p) {
-				filtered = append(filtered, p)
-			}
+	filtered := paths[:0]
+	for _, p := range paths {
+		if denyKodamaAccess(sc, p) == nil {
+			filtered = append(filtered, p)
 		}
-		paths = filtered
 	}
-	return MemoromeListOutput{Paths: paths}, nil
+	return MemoromeListOutput{Paths: filtered}, nil
 }
 
-func denyDonorKodamaAccess(role, path string) error {
-	if role == "donor" && data.IsKodamaPath(path) {
+// denyKodamaAccess keeps donor sessions out of compiled/kodama/ (KDL-08) and
+// keeps every other session inside its own listener's folder there. A folder
+// that contains the listener's folder (compiled/, compiled/kodama/) is
+// allowed; List filters what comes back.
+func denyKodamaAccess(sc SessionContext, path string) error {
+	p := strings.TrimSuffix(strings.ReplaceAll(path, "\\", "/"), "/") + "/"
+	if !data.IsKodamaPath(p) {
+		return nil
+	}
+	if sc.Role == "donor" {
 		return fmt.Errorf("donor sessions cannot access compiled/kodama/")
 	}
-	return nil
+	own := data.ListenerCompiledPrefix(sc.ListenerID)
+	if strings.HasPrefix(p, own) || strings.HasPrefix(own, p) {
+		return nil
+	}
+	return fmt.Errorf("this session can only read its own listener's memory under %s", own)
 }
 
 // ---- recall_listener -------------------------------------------------------
