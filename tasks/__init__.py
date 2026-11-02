@@ -39,6 +39,7 @@ from tasks import backend as backend_mod
 from tasks import brand as brand_mod
 from tasks import brand_tree as brand_tree_mod
 from tasks import corpus as corpus_mod
+from tasks import demo as demo_mod
 from tasks import deploy as deploy_mod
 from tasks import dev as dev_mod
 from tasks import docs as docs_mod
@@ -73,4 +74,5 @@ ns.add_collection(Collection.from_module(queue_mod), name="queue")
 ns.add_collection(Collection.from_module(research_mod), name="research")
 ns.add_collection(Collection.from_module(test_mod), name="test")
 ns.add_collection(Collection.from_module(deploy_mod), name="deploy")
+ns.add_collection(Collection.from_module(demo_mod), name="demo")
 ns.add_collection(Collection.from_module(worktree_mod), name="worktree")
