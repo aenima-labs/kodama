@@ -30,6 +30,7 @@ uv run inv memorome.bootstrap --donor=donor-elias --url=https://dev.api.kodama.h
     uv run inv docs.architecture             # render docs/img/kodama-components.{svg,png}
     uv run inv explainer.build               # how-it-works deck: pdf, html, video, pptx
     uv run inv admin.run                     # platform desk (Next on :3000)
+    uv run inv kdctl.install                 # put the operator CLI on the Homebrew bin path
 """
 
 from invoke import Collection
@@ -46,6 +47,7 @@ from tasks import docs as docs_mod
 from tasks import donor as donor_mod
 from tasks import explainer as explainer_mod
 from tasks import infra as infra_mod
+from tasks import kdctl as kdctl_mod
 from tasks import listener as listener_mod
 from tasks import llm as llm_mod
 from tasks import onboarding as onboarding_mod
@@ -76,3 +78,4 @@ ns.add_collection(Collection.from_module(test_mod), name="test")
 ns.add_collection(Collection.from_module(deploy_mod), name="deploy")
 ns.add_collection(Collection.from_module(demo_mod), name="demo")
 ns.add_collection(Collection.from_module(worktree_mod), name="worktree")
+ns.add_collection(Collection.from_module(kdctl_mod), name="kdctl")

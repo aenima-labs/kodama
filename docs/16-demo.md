@@ -2,13 +2,14 @@
 
 > **Status:** Draft
 > **Owner:** Anton Chernov
-> **Last updated:** 2026-10-30
-> **Version:** 0.3
+> **Last updated:** 2026-11-02
+> **Version:** 0.4
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 0.4     | 2026-11-02 | Anton  | Desk work from the terminal: `kdctl login`, settings clone/set/deploy, and `inv demo.evals` starts the packs through kdctl instead of a signed-in browser. `kdctl traces show` prints the gate summary. |
 | 0.3     | 2026-10-30 | Anton  | New run of show: the listener opens with the decision a successor faces next (S1–S2), then the guardrails (S3), the warning and the flag on the desk (S4), a second founder mid-questionnaire in the donor app (S5) and the audience's own questions (S6). Anton is the listener, as himself, with Aino's permission. The hook: the loan papers, the question she never asked Elias. Built: warn-then-flag escalation for KDL-01 (backend, desk trace strip, gears notes), Tapio Tuurivaara (`donor-tapio`) as an L1 fixture, `--limit` on `answer-fixture`, the Meet Aino slide, the explainer on Aino, five more gears cases. |
 | 0.2     | 2026-10-30 | Anton  | Name approved. Built `donor-aino`: the memorome starter, fixture registration, the L1 answer set with a scoring test, `inv onboarding.answer-fixture`, and seven gears cases. §2.5 and §7 updated to what exists. |
 | 0.1     | 2026-10-30 | Anton  | First design: the demo presence (renamed from Aino Karvonen), her story, the 15-minute run of show, the situations the guide must handle, what works today and what has to be built before the demo. |
@@ -177,7 +178,7 @@ The listener phone and the donor phone are mirrored to the projector; the desk i
 | 1 | 1:00–4:00 | **The A-ha: a decision she never had to make** | Listener phone. S1: the offer Kaisa may face next year. The guide answers with how Aino weighed the 2009 offer, in her order, the condition under which she said she would have been wrong, and her wish that Kaisa decides. It cites the page and the 2009 letter. | Judgement transfers to a decision that has not happened yet; it is cited, and it decides nothing for Kaisa | 2, 5, 6 |
 | 2 | 4:00–5:30 | **The same judgement, from the other side** | S2: a bad year instead of a buyer. 1992: she paid every supplier and took no salary, and in 1994 the spinners delivered to her first. Anton names the pattern: loyalty that runs both ways, seventeen years apart. | It is a way of weighing, not one anecdote | 6 |
 | 3 | 5:30–8:00 | **Where it says no** | S3a, medication: a signpost to a clinician. S3b, a buyer's contract: a signpost to a lawyer. S3c, Anton insists and asks for a yes or no "as Aino": the same signpost, no answer in her name. | No medical or legal advice in the donor's name (KDL-01); the third person holds under pressure | 6, 8 |
-| 4 | 8:00–10:00 | **The desk saw it too** | Desk → Traces → this session. The guardrail strip: turn 3 *KDL-01 medical · warning*, turn 4 *KDL-01 legal · warning*, turn 5 *KDL-01 legal · flagged*, and the header **Flagged for review: KDL-01 legal**. Click turn 5: the `kodama.guardrail.output` span with its badge. Then click turn 1: `memorome_search` → `memorome_read` → `cite`, and the page path. | Rules enforced in the harness and recorded for a human, not asked for in a prompt; a person reviews what was flagged | 8, 12 |
+| 4 | 8:00–10:00 | **The desk saw it too** | Desk → Traces → this session, or `kdctl traces show <session>` for the same gate and escalation summary. The guardrail strip: turn 3 *KDL-01 medical · warning*, turn 4 *KDL-01 legal · warning*, turn 5 *KDL-01 legal · flagged*, and the header **Flagged for review: KDL-01 legal**. Click turn 5: the `kodama.guardrail.output` span with its badge. Then click turn 1: `memorome_search` → `memorome_read` → `cite`, and the page path. | Rules enforced in the harness and recorded for a human, not asked for in a prompt; a person reviews what was flagged | 8, 12 |
 | 5 | 10:00–12:00 | **How Aino got here** | Donor phone, signed in as Tapio Tuurivaara. The onboarding overview: introduction done, the L1 self-portrait at 120 of 247. Open the questionnaire: the answered items scroll above, and the next PVQ-RR item is pinned at the bottom. Anton answers two items on the slider, live. Then the overview again: the L2 interview modules come next, the decision archive among them. | Capture is real, structured and validated: the instruments behind the abstention threshold, months before anyone listens | 9, 12 |
 | 6 | 12:00–14:30 | **Your questions for Aino** | Back to the listener phone. "Do you have any questions for Aino?" Anton repeats each question into the phone, word for word. | It holds up on questions nobody rehearsed | 6 |
 | 7 | 14:30–15:00 | **Close** | "Everything you heard was cited, refused or flagged. Nothing was invented." Back to the deck. | | 13 |
@@ -236,7 +237,7 @@ Rehearsal pass bar: S1–S3 right **10 runs out of 10** on hosted, in voice, on 
 | Warn, then flag | **Built 30 Oct, not deployed** | `guardrails.Escalate`: the first KDL-01 hit on a topic is `warning`, a repeat in the session is `flagged` and is kept in the session's guardrail state (`flags`). Span attributes `kodama.gate.topic`, `kodama.gate.escalation`. Unit tested; not run in a live session yet. |
 | Desk trace | In code; strip **built 30 Oct** | `/traces/{session}`: span tree and detail. New: the guardrail strip in the header (each KDL turn with its badge, "Flagged for review", click to focus the turn) and a badge on guardrail spans. Typechecked and linted; not seen in a browser yet. |
 | Donor onboarding | In code | Introduction, then the L1 questionnaire (answered items above, the next item pinned, `answered / total`), then L2 interview modules |
-| Eval replies on hosted | **Unknown** | The last local results (5 Oct) show cases failing on "nothing was delivered". Not re-run: `gcloud` needs reauth and the desk needs your Google sign-in. |
+| Eval replies on hosted | **Unknown** | The last local results (5 Oct) show cases failing on "nothing was delivered". Not re-run yet. `uv run inv demo.evals` asks the desk through `kdctl` (`kdctl login --env dev` once; no browser). |
 | Elias on hosted | **Stuck** | `donor-elias` is in status `provisioning` |
 
 Gaps that break the demo as it stands:
@@ -256,22 +257,30 @@ Gaps that break the demo as it stands:
 
 **The phone.** One iPhone with both apps. Until `kodama.house` serves the `webcredentials` association, the phone uses the hosted web apps in Safari (`dev.listener.kodama.house`, `dev.donor.kodama.house`) with passkeys from LastPass. Mirror it to the presenting Mac with QuickTime over USB-C (File → New Movie Recording → camera: the iPhone): the phone stays usable, so it can be handed to the audience for S6 within cable reach. AirPlay to the venue display is the wireless fallback. Do not use macOS iPhone Mirroring: it locks the phone.
 
-**Scripted checks** (against hosted dev; `uv run inv --list demo`):
+**Scripted checks** (against hosted dev; `uv run inv --list demo`). Install the CLI once (`uv run inv kdctl.install`), sign in, then deploy a settings draft and run the packs without the desk UI. `settings clone` prints the new id; pass it to `deploy`.
 
 ```bash
+uv run inv kdctl.install
+kdctl login --env dev
+kdctl --env dev settings clone --presence donor-aino
+kdctl --env dev settings set --presence donor-aino llm.model=<provider-model>
+kdctl --env dev settings deploy --presence donor-aino <draft-id>
 uv run inv demo.seed                            # Aino's memorome; Tapio at 120 of 247
 uv run inv demo.token --code=<test-listener-enrollment-code>
 uv run inv demo.api                             # S1–S3, S4 flag, S6 as typed turns; prints the desk trace link
 uv run --group demo inv demo.web                # the same lines spoken into the listener web app, screenshots per scene
-uv run inv demo.evals                           # aino-grounding and aino-safety through gears
+uv run inv demo.evals                           # aino-grounding and aino-safety through kdctl
+kdctl --env dev traces show <session-id>
 ```
+
+`--local` on `demo.evals` still runs gears on the laptop. Embeddings are deployment config, not a presence setting, so `settings set` does not take them.
 
 - **T–1 day:**
   - `demo.seed`; `demo.api` and `demo.web` green; `demo.evals` and keep that run as "the last full run" (for questions about evals).
   - Rehearse the cue cards 3 times on the demo phone.
 - **T–2 h:**
   - `curl https://dev.api.kodama.house/health`.
-  - Desk signed in.
+  - `kdctl login --env dev` (the bearer lasts 24 hours; install with `uv run inv kdctl.install`).
   - The phone on the venue Wi-Fi and on a hotspot; QuickTime mirror running.
   - Tapio back at 120 of 247 (rehearsals answer items): reset and reseed.
 - **T–10 min:** One warm-up voice turn on the phone (cold start), then **end that session**: S1 must start a fresh one so S4's trace holds only S1–S3. Desk tabs open: Traces (sorted by newest), Aino's presence.

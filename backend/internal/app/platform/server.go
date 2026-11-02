@@ -1,7 +1,9 @@
 // Package platform runs kodama-platform: the operator API over the Postgres
 // catalog, Google OAuth sign-in with auto-registration for allowed email
 // domains, and the gears eval orchestrator. The desk UI is admin/frontend.
-// It never touches kodama-api's SQLite.
+// kdctl (cmd/kdctl) calls this API with a bearer signed by the session
+// secret for the same operator the browser session would be. It never
+// touches kodama-api's SQLite.
 package platform
 
 import (
