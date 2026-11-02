@@ -60,4 +60,12 @@ func TestCORSPreflight(t *testing.T) {
 	if !strings.Contains(methods, "PATCH") {
 		t.Errorf("Allow-Methods = %q, want PATCH", methods)
 	}
+	// The family apps send X-Kodama-Client on every call; a browser preflight
+	// that does not allow it blocks the whole app.
+	headers := resp.Header.Get("Access-Control-Allow-Headers")
+	for _, want := range []string{"Authorization", "Content-Type", "X-Kodama-Client"} {
+		if !strings.Contains(headers, want) {
+			t.Errorf("Allow-Headers = %q, want %s", headers, want)
+		}
+	}
 }
