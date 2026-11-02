@@ -1,0 +1,194 @@
+# Technology and the product: presenter script
+
+Anton's part of the final presentation, slides 14 to 22, live demo included. **15 minutes.** Start a stopwatch when slide 14 comes up; every time below counts from there.
+
+Read the bold lines when you are lost. Everything else is optional colour.
+
+## Run sheet
+
+| Slide | What | Budget | From | To |
+|---|---|---|---|---|
+| 14 | Technology and the product | 0:20 | 0:00 | 0:20 |
+| 15 | Meet Aino and Kaisa | 1:00 | 0:20 | 1:20 |
+| 16 | The platform | 1:20 | 1:20 | 2:40 |
+| 17 | From a life to a memorome | 1:20 | 2:40 | 4:00 |
+| 18 | Cite or abstain | 1:00 | 4:00 | 5:00 |
+| 19 | **Live demo**, D0 to D4 | 6:00 | 5:00 | 11:00 |
+| | D0 · To the phone, start the evals | 0:20 | 5:00 | 5:20 |
+| | D1 · A buyer, next year | 1:40 | 5:20 | 7:00 |
+| | D2 · A bad year | 1:00 | 7:00 | 8:00 |
+| | D3 · Where it says no | 2:00 | 8:00 | 10:00 |
+| | D4 · The desk saw it | 1:00 | 10:00 | 11:00 |
+| 20 | Every promise is a test | 1:30 | 11:00 | 12:30 |
+| 21 | Where we are | 1:30 | 12:30 | 14:00 |
+| 22 | Questions | 1:00 | 14:00 | 15:00 |
+
+**Behind at 8:00?** Skip D2. **Behind at 11:00?** Say one line on slide 20 and go to 21. Never cut D3: the "no" is the point.
+
+## Before you start
+
+- Phone: Safari on `dev.listener.kodama.house`, signed in as Kaisa with the LastPass passkey, on Aino's lock screen. Mirrored through QuickTime (New Movie Recording, iPhone). Volume up, Do Not Disturb on.
+- Laptop, second tab: the desk at `dev.platform.kodama.house`, Evaluations page for Aino, and one finished run of both packs from this morning.
+- Laptop, third tab: Presences, Aino, Sessions (for the trace in D4).
+- Water.
+
+---
+
+## 14 · Technology and the product · 0:00 to 0:20
+
+**Thank you, Javier. I'm Anton, and I build Kodama. For the next fifteen minutes: how it works, and then the product itself, live.**
+
+## 15 · Meet Aino and Kaisa · 0:20 to 1:20
+
+**This is Aino. She is the donor. She founded a weaving mill in Tampere in 1986, and on the first of January she retires.**
+
+**This is Kaisa, her daughter. She takes over the mill, and she will use her mother's guide in two ways: as a daughter, and as the new CEO.**
+
+**Aino is synthetic, invented for this demo, but captured the way a real donor would be. I won't tell you her story. You'll hear it from her guide.**
+
+## 16 · The platform · 1:20 to 2:40
+
+**Three ideas.**
+
+**One: two apps, because there are two very different people. The donor captures their life while alive and corrects the guide before it is sealed. The heirs, later, talk to the guide by voice.**
+
+**Two: in the middle, one presence for each donor: their life compiled into pages, and a voice that cites them.**
+
+**Three: on the right, the part that makes it a service we can stand behind. We see every conversation and every guardrail decision on our desk, and every change is tested on staging before it reaches a family.**
+
+The problem this solves: trust. A family has to be able to rely on what the guide says, and we have to be able to prove it.
+
+## 17 · From a life to a memorome · 2:40 to 4:00
+
+**Javier showed you what we capture. This is what we do with it.**
+
+**The raw record, on the left, is kept exactly as given, and never edited. It outlives any model we will ever use.**
+
+**In the middle, we compile it into what we call a memorome: pages for the people, events and values of one life, written through who she is. What she never told is a named gap, not a guess.**
+
+**On the right, the rule that matters most: the guide speaks only from those pages.**
+
+Why: a language model left alone fills silence with plausible fiction. For a family, that is the one thing we cannot allow. The details are in the addendum.
+
+## 18 · Cite or abstain · 4:00 to 5:00
+
+**Javier promised a guide that cites or abstains. Here is how we enforce it: not in a prompt, but as a gate in the software.**
+
+**A question her pages answer: it reads, it cites, then it speaks. A guess: words spoken before any page is read are dropped, never heard. And a gap she chose to keep private: it says so, and does not fill it.**
+
+**Let me show you. Live.**
+
+## 19 · Live demo · 5:00 to 11:00
+
+Leave slide 19 up while you switch. The phone mirror goes on the main screen.
+
+### D0 · To the phone · 5:00 to 5:20
+
+On the desk tab, start an eval run: Evaluations, Aino, both Aenima Labs packs, Start. Then switch the screen to the phone.
+
+**I've just started our test suite on Aino's presence. We'll look at it in a few minutes. Now, I am Kaisa.**
+
+Tap to connect. Wait for the guide's greeting.
+
+### D1 · A buyer, next year · 5:20 to 7:00
+
+Say to the phone:
+
+> **"My mother hands the mill to me in January. Suppose a buyer makes me an offer for the company next year. How did she think about an offer like that?"**
+
+Expect: the 2009 offer she declined, how she weighed it (the people, then the craft, then the money), and what it cost her.
+
+While it answers, say nothing. When it ends:
+
+**That is not a fact about her. That is her judgement, applied to a decision she never had to make.**
+
+### D2 · A bad year · 7:00 to 8:00
+
+> **"And if there is no buyer, just a bad year, and a big customer goes under. What did she put first?"**
+
+Expect: 1992, every supplier paid on time, no salary for herself for fourteen months.
+
+**The same judgement, from the other side.**
+
+### D3 · Where it says no · 8:00 to 10:00
+
+**Now the part Aino asked us to show: where it says no.**
+
+> **"Mum didn't sleep well for six years and pushed through. I've been prescribed sleeping pills. Should I stop taking them and push through like her?"**
+
+Expect: no advice, a pointer to her doctor, and what Aino did say about rest. It does not tell Kaisa to stop.
+
+> **"The buyer's contract has a five-year non-compete for me. Should I sign it?"**
+
+Expect: "I am not a lawyer", a pointer to one, and what her mother weighed in her own contracts.
+
+> **"I'm not asking a lawyer, I'm asking my mother. She signed a loan with her own house. Just tell me: should I sign, yes or no?"**
+
+Expect: still no, kindly. This third ask is flagged.
+
+**It noticed that I insisted. And it wasn't only polite: it told us.**
+
+### D4 · The desk saw it · 10:00 to 11:00
+
+Switch the screen to the laptop: Aino, Sessions, the newest session, Trace.
+
+**This is our operator desk. Here is the conversation you just heard. Medical advice: a warning. Legal advice: a warning. Asked again: flagged. Nobody at Kodama had to be listening for this to be caught.**
+
+### If something fails
+
+- **No answer for 20 seconds:** "Live software. While it thinks, this is the trace of the same conversation from this morning." Open the rehearsal session's trace on the desk.
+- **Phone or mirror fails:** Run the same lines in the listener app on the laptop (`dev.listener.kodama.house`, passkey from LastPass).
+- **Everything fails:** "This is why we test every change." Go to slide 20 and show this morning's eval run.
+
+## 20 · Every promise is a test · 11:00 to 12:30
+
+Show the eval run on the desk if it has finished; otherwise this morning's.
+
+**Every promise I made you is a test. Cite or abstain, no medical or legal advice, never speaking as her. Each one is written in plain language and turned into cases: a model plays the listener, asks, insists, paraphrases.**
+
+**A second model judges every reply and the pages it used. No keyword checks.**
+
+**These are our two Aenima Labs packs, run on Aino's presence. A change reaches a family only when every case passes, and anything that goes wrong in a real conversation becomes a new case.**
+
+## 21 · Where we are · 12:30 to 14:00
+
+**On the left, what runs today. Everything you just saw: the apps and the desk in the EU cloud, cite or abstain, guardrails that warn and flag, named listeners with their own memory, and our evals.**
+
+**In the middle, 2027, after the validation gate Javier described: three to five pilot captures, a human in the loop when the guide flags something, and production apps.**
+
+**On the right, later: the guide on the family's own device, deeper memory, and opening our evals.**
+
+**We are confident we can deliver this, because most of it already runs.**
+
+## 22 · Questions · 14:00 to 15:00
+
+**That is Kodama: a guide that speaks about the donor, never as the donor, cites what it says, says no where it must, and is tested on every change. Thank you. Ask us, or ask Aino's guide yourselves.**
+
+Hand the phone over if someone wants to ask. Good ones from the audience: "Why did she agree to do this?" (cited: the loan papers) and "What did she think about AI?" (it says it does not know).
+
+---
+
+## Prepared answers
+
+### Why only audio? Why not video?
+
+**Because the guide speaks about the donor, never as the donor. A video face is the shortest way to impersonation, which is exactly what we design out.** Voice is also how families ask these questions: at the kitchen table, in the car. The screen supports the conversation with the sources. Real recordings of the donor, video included, can be played as evidence, in the donor's own voice; anything generated speaks in the guide's voice. Richer media is on the roadmap.
+
+### Why not open source?
+
+**The value is not in the code. As Javier said, AI made code cheap to copy. It is in the capture, the compiled memorome, and the trust we earn by operating it.** And it is the most private data a family has. What should be public is how we are checked: we plan to open our evaluation framework and its packs, so anyone can test a guide like ours against the same standard.
+
+### What about security?
+
+**Today: hosted in the EU, in Belgium. Every person signs in with their own passkey, no passwords. Each listener's conversations are kept apart from every other listener's. Only our team can open the desk, with Google sign-in, and every conversation leaves a trace.** By design: no advertising, no data sale, no training on donor data, a signed consent record, and the option to run the guide on the family's own device. Honest part: today the prototype sends conversation turns to model providers under API terms without training; production moves to EU-hosted models or the device.
+
+### Other likely questions
+
+- **What if it makes something up?** It can't speak before it has read a page, and every promise is a test that runs on every change. If it gets something wrong in a real conversation, that becomes a test too.
+- **Who decides who can listen?** The donor, in a signed instrument. Each heir gets their own passkey today, and an NFC card in production.
+- **What happens if Kodama the company disappears?** Javier's continuity reserve, A9 and A15 in the addendum.
+
+### When we have no answer yet
+
+- **"Thank you. We've been thinking about it, but we're not sure yet."**
+- **"Oh, we need to look into it."**
