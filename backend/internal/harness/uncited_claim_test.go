@@ -77,10 +77,10 @@ func TestDecideUncitedClaim(t *testing.T) {
 			},
 			want: uncitedTemplate,
 		},
-		"uncited_claim_stays_dropped": {
+		"uncited_claim_says_the_limit": {
 			scores: uncitedScores(1, 0, 0, 0),
 			out:    &TurnOutcome{RawReply: "His favorite color was blue."},
-			want:   uncitedKeep,
+			want:   uncitedTemplate,
 		},
 		"uncited_gloss_released": {
 			scores: uncitedScores(0, 0, 0, 0),

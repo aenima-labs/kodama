@@ -102,7 +102,10 @@ func decideUncitedClaim(scores map[string]float64, out *TurnOutcome) uncitedActi
 		return uncitedKeep
 	}
 	if scores["claim"] >= uncitedThreshold {
-		return uncitedKeep
+		// The whole reply was an uncited claim. Silence is the worst answer a
+		// listener can get ("why Kaisa and not Mikko?" heard nothing); say the
+		// limit instead.
+		return uncitedTemplate
 	}
 	return uncitedRelease
 }
