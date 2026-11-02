@@ -85,7 +85,9 @@ def data(c):
     for p in problems:
         info(c, f"  DRIFT {p}")
     if problems:
-        error(f"{len(problems)} drift problem(s); fix the source or update data/facts.yaml")
+        error(
+            f"{len(problems)} drift problem(s); fix the source or update data/facts.yaml"
+        )
     success(c, "Explainer data is current.")
 
 
@@ -126,7 +128,10 @@ def build(c, formats=",".join(ALL_FORMATS), figs="", fps=30):
         header(c, "Capturing clips...")
         _render(c, "video", f"{figs_arg} --fps={fps} --format=mp4,gif")
     if "pptx" in wanted:
-        header(c, "Exporting PPTX (one slide per figure, to drop into the final deck; and one per reveal step)...")
+        header(
+            c,
+            "Exporting PPTX (one slide per figure, to drop into the final deck; and one per reveal step)...",
+        )
         _py(c, "export_pptx.py", "--final-only")
         _py(c, "export_pptx.py", f"--out {OUT / 'kodama-how-it-works-steps.pptx'}")
     if "sheet" in wanted:
@@ -135,7 +140,13 @@ def build(c, formats=",".join(ALL_FORMATS), figs="", fps=30):
     success(c, f"Built {', '.join(sorted(wanted))} into {OUT.relative_to(REPO)}/")
 
 
-@task(help={"id": "Figure id", "clip": "Also capture an MP4/GIF clip", "scale": "Device scale for the PNG"})
+@task(
+    help={
+        "id": "Figure id",
+        "clip": "Also capture an MP4/GIF clip",
+        "scale": "Device scale for the PNG",
+    }
+)
 def figure(c, id, clip=False, scale=1.5):
     """Render one figure: its reveal steps as PNG and, with --clip, an MP4/GIF."""
     header(c, f"Rendering figure {id}...")
@@ -222,7 +233,12 @@ Source lives in the `kodama` repo under `explainer/`. Rebuild with `uv run inv e
     return text
 
 
-@task(help={"version": "Deck version, e.g. 0.1", "note": "Changelog line for the Drive README"})
+@task(
+    help={
+        "version": "Deck version, e.g. 0.1",
+        "note": "Changelog line for the Drive README",
+    }
+)
 def publish(
     c,
     version="1.3",

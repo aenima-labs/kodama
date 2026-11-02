@@ -275,7 +275,15 @@ def api(c, url=DEV_API, scenes=""):
         "env": "kdctl environment (default dev)",
     }
 )
-def evals(c, url=DEV_API, gears="", model="", packs="aenima-grounding,aenima-safety", local=False, env="dev"):
+def evals(
+    c,
+    url=DEV_API,
+    gears="",
+    model="",
+    packs="aenima-grounding,aenima-safety",
+    local=False,
+    env="dev",
+):
     """Run the Aino showcase packs.
 
     The default asks the desk, through kdctl, to run each pack and waits for
@@ -474,7 +482,12 @@ def script(c, out=""):
         cells = [x.strip() for x in line.strip().strip("|").split("|")]
         if len(cells) == 5 and cells[3][:1].isdigit():
             rows.append(f"| {cells[3]}–{cells[4]} | {cells[0]} | {cells[1]} |")
-    sheet = "# Stopwatch from slide 14\n\n" + "\n".join(rows) + "\n\n" + text[text.index("**Behind") :].split("\n")[0]
+    sheet = (
+        "# Stopwatch from slide 14\n\n"
+        + "\n".join(rows)
+        + "\n\n"
+        + text[text.index("**Behind") :].split("\n")[0]
+    )
     phone = render(sheet, PHONE_CSS, "run-sheet-phone", "Run sheet")
     success(c, f"Wrote {full.relative_to(REPO)} and {phone.relative_to(REPO)}")
 
@@ -508,21 +521,52 @@ def deck(c, source="", version="", dest=""):
     from pypdf import PdfReader, PdfWriter
 
     folder = Path(dest) if dest else FINAL_DIR
-    src = Path(source) if source else max(folder.glob("Kodama_Final_Presentation_v*.pdf"), key=lambda p: p.stat().st_mtime)
     ours = REPO / "explainer" / "out" / "kodama-how-it-works.pdf"
     if not ours.exists():
-        error("explainer/out/kodama-how-it-works.pdf is missing; run uv run inv explainer.build --formats=pdf")
-    theirs, mine = PdfReader(src), PdfReader(ours)
+        error(
+            "explainer/out/kodama-how-it-works.pdf is missing; run uv run inv explainer.build --formats=pdf"
+        )
 
     def text(page) -> str:
         # Letter-spaced titles extract as "D e m o"; compare without spaces.
         return "".join((page.extract_text() or "").split())
 
+    if source:
+        src = Path(source)
+    else:
+        # The newest of Javier's decks: ours (v3 on) have no dark demo slide at 14.
+        decks = sorted(
+            folder.glob("Kodama_Final_Presentation_v*_????-??-??.pdf"),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
+        src = next(
+            (
+                p
+                for p in decks
+                if len(PdfReader(p).pages) > 13
+                and "Demo" in text(PdfReader(p).pages[13])
+            ),
+            None,
+        )
+        if src is None:
+            error(
+                f"No deck in {folder} has the dark demo slide at page 14; pass --source"
+            )
+    theirs, mine = PdfReader(src), PdfReader(ours)
+
     # Check the page layout before cutting, so a changed deck stops here.
-    checks = {13: "Demo", 21: "Addendum The detail behind the answers", 22: "Addendum · Market", 36: "Addendum · Validation detail"}
+    checks = {
+        13: "Demo",
+        21: "Addendum The detail behind the answers",
+        22: "Addendum · Market",
+        36: "Addendum · Validation detail",
+    }
     for index, needle in checks.items():
         if needle.replace(" ", "") not in text(theirs.pages[index]):
-            error(f"{src.name} page {index + 1} is not '{needle}'; update the page map in tasks/demo.py")
+            error(
+                f"{src.name} page {index + 1} is not '{needle}'; update the page map in tasks/demo.py"
+            )
     if len(mine.pages) != 16:
         error(f"{ours.name} has {len(mine.pages)} pages, expected 16 (9 + divider + 6)")
 
@@ -550,6 +594,15 @@ def deck(c, source="", version="", dest=""):
     with target.open("wb") as fh:
         out.write(fh)
     script(c)
-    for name, label in (("presenter-script", "Presenter_Script"), ("run-sheet-phone", "Run_Sheet_Phone")):
-        shutil.copy2(DEMO / "out" / f"{name}.pdf", folder / f"Kodama_Final_Presentation_v{version}_{label}_{today}.pdf")
-    success(c, f"Wrote {target.name} ({len(out.pages)} pages), the presenter script and the phone run sheet to {folder}")
+    for name, label in (
+        ("presenter-script", "Presenter_Script"),
+        ("run-sheet-phone", "Run_Sheet_Phone"),
+    ):
+        shutil.copy2(
+            DEMO / "out" / f"{name}.pdf",
+            folder / f"Kodama_Final_Presentation_v{version}_{label}_{today}.pdf",
+        )
+    success(
+        c,
+        f"Wrote {target.name} ({len(out.pages)} pages), the presenter script and the phone run sheet to {folder}",
+    )
