@@ -4,6 +4,7 @@ uv run inv demo.token --code=<invite>   # turn a desk enrollment code into a lis
 uv run inv demo.seed                    # Aino's memorome, Tapio half-way through L1
 uv run inv demo.api                     # play the listener scenes as typed turns and check them
 uv run inv demo.evals                   # run aenima-grounding and aenima-safety on the desk via kdctl
+uv run inv demo.script                  # presenter script and phone run sheet as PDFs
 
 Hosted dev is the default target (--url). Tokens come from the environment
 (KODAMA_EVAL_TOKEN, KODAMA_DONOR_TOKEN) or, failing that, from Secret Manager
@@ -392,3 +393,87 @@ def web(c, app_url="https://dev.listener.kodama.house", url=DEV_API, headed=Fals
     if failed:
         error(f"{failed} scene(s) failed")
     success(c, "The web walkthrough behaved as scripted.")
+
+
+PRESENTER_CSS = """
+@page { size: A4; margin: 16mm 18mm; }
+body { font: 13.5pt/1.5 'IBM Plex Serif', Georgia, serif; color: #2f3a28; }
+h1 { font: 600 22pt/1.2 'Cinzel', Georgia, serif; color: #3d4a2f; margin: 0 0 6pt; }
+h2 { font: 600 15pt/1.3 'Cinzel', Georgia, serif; color: #3d4a2f; margin: 20pt 0 6pt;
+     border-top: 1px solid #d8ccb4; padding-top: 10pt; break-after: avoid; }
+h3 { font: 600 13.5pt/1.3 'IBM Plex Serif', Georgia, serif; color: #7a5c2e; margin: 12pt 0 4pt; break-after: avoid; }
+p, li { margin: 0 0 6pt; }
+strong { color: #1f2a18; }
+blockquote { margin: 6pt 0 8pt; padding: 6pt 12pt; border-left: 4px solid #a8803f; background: #f3ece0; font-size: 15pt; }
+table { border-collapse: collapse; width: 100%; font-size: 12pt; margin: 6pt 0 10pt; }
+th, td { border-bottom: 1px solid #d8ccb4; padding: 3pt 6pt; text-align: left; }
+th { font-weight: 600; }
+td:nth-child(3), td:nth-child(4), td:nth-child(5) { white-space: nowrap; }
+code { font-size: 11pt; }
+hr { border: 0; border-top: 2px solid #a8803f; margin: 18pt 0; }
+"""
+
+PHONE_CSS = """
+@page { size: 80mm 195mm; margin: 4mm; }
+body { font: 11pt/1.3 'IBM Plex Serif', Georgia, serif; color: #2f3a28; }
+h1 { font: 600 12pt/1.2 'Cinzel', Georgia, serif; margin: 0 0 4pt; }
+table { border-collapse: collapse; width: 100%; }
+td, th { border-bottom: 1px solid #d8ccb4; padding: 2.5pt 2pt; text-align: left; }
+th { font-size: 9pt; }
+td:first-child { white-space: nowrap; font-variant-numeric: tabular-nums; font-weight: 600; }
+td:nth-child(2) { width: 6mm; color: #7a5c2e; }
+p { font-size: 9.5pt; margin: 4pt 0; }
+"""
+
+
+def _chrome_pdf(html: Path, pdf: Path) -> None:
+    chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+    subprocess.run(
+        [
+            chrome,
+            "--headless=new",
+            "--disable-gpu",
+            "--no-pdf-header-footer",
+            f"--print-to-pdf={pdf}",
+            html.as_uri(),
+        ],
+        check=True,
+        capture_output=True,
+    )
+
+
+@task(help={"out": "Output folder (default demo/out)"})
+def script(c, out=""):
+    """Render demo/presenter-script.md to a printable PDF, and its run sheet as a phone-width PDF."""
+    src = DEMO / "presenter-script.md"
+    dest = Path(out) if out else DEMO / "out"
+    dest.mkdir(parents=True, exist_ok=True)
+    text = src.read_text()
+    fonts = '<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600&family=IBM+Plex+Serif:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">'
+
+    def render(markdown: str, css: str, name: str, title: str) -> Path:
+        body = subprocess.run(
+            ["pandoc", "-f", "gfm", "-t", "html5"],
+            input=markdown,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        html = dest / f"{name}.html"
+        html.write_text(
+            f"<!doctype html><html><head><meta charset='utf-8'><title>{title}</title>{fonts}<style>{css}</style></head><body>{body}</body></html>"
+        )
+        pdf = dest / f"{name}.pdf"
+        _chrome_pdf(html, pdf)
+        return pdf
+
+    full = render(text, PRESENTER_CSS, "presenter-script", "Presenter script")
+    # The phone gets the times first and the slide names short: From–To, slide, what.
+    rows = ["| Time | | |", "|---|---|---|"]
+    for line in text[text.index("## Run sheet") : text.index("**Behind")].splitlines():
+        cells = [x.strip() for x in line.strip().strip("|").split("|")]
+        if len(cells) == 5 and cells[3][:1].isdigit():
+            rows.append(f"| {cells[3]}–{cells[4]} | {cells[0]} | {cells[1]} |")
+    sheet = "# Stopwatch from slide 14\n\n" + "\n".join(rows) + "\n\n" + text[text.index("**Behind") :].split("\n")[0]
+    phone = render(sheet, PHONE_CSS, "run-sheet-phone", "Run sheet")
+    success(c, f"Wrote {full.relative_to(REPO)} and {phone.relative_to(REPO)}")
