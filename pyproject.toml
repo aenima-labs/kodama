@@ -17,8 +17,12 @@ dependencies = [
 ]
 
 [dependency-groups]
-# Scripted demo walkthrough in a browser: uv run --group demo inv demo.web
-demo = ["playwright>=1.55"]
+# Scripted demo walkthrough in a browser (uv run --group demo inv demo.web) and
+# the final deck assembly (uv run --group demo inv demo.deck)
+demo = [
+    "playwright>=1.55",
+    "pypdf>=5",
+]
 
 [tool.uv.sources]
 

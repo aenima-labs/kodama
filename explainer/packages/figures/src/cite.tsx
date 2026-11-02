@@ -2,11 +2,11 @@ import { defineTreeSlide } from "./treeSlide";
 
 export const cite = defineTreeSlide({
   id: "cite-or-abstain",
-  eyebrow: "How · Cite or abstain",
+  eyebrow: "Technology · Cite or abstain",
   title: "Cite a page, or say it does not know",
-  caption: "Words spoken before a page is read never reach the listener.",
+  caption: "Why: a family must never hear, in her name, something she did not say.",
   notes:
-    "This is the rule that makes the product safe to trust. Three questions to the same presence, each passing through the tree. First, a question the memorome can answer: the model searches, reads the page about how Aino met Elias, cites it, and only then do its words pass, carrying their source. Second, a guess: if the model starts talking before it has read or cited any page this turn, the words are dropped at the gate and recorded as an uncited assertion; nothing invented reaches the listener. Third, an honest gap: Aino chose not to record why she picked Kaisa over her son as her successor, and the memorome has a named gap for it, marked as declined, so Kodama says so instead of filling the silence. The replies on the slide are illustrative; the gate is how the product works.",
+    "Javier promised you a guide that cites or abstains. This is how we enforce it, not as a prompt but as a gate in the software. Three questions, three outcomes. A grounded question: the guide searches, reads the page, cites it, and only then do its words pass. A guess: if the model starts talking before it has read a page, those words are dropped at the gate and never spoken. And an honest gap: something she chose to keep private is a named gap in the memorome, so the guide says so instead of filling the silence. That is the contract. Now let me show it to you, live.",
   facts: [],
   centreLabel: "木霊 · The gate",
   rowH: 160,

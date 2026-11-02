@@ -477,3 +477,79 @@ def script(c, out=""):
     sheet = "# Stopwatch from slide 14\n\n" + "\n".join(rows) + "\n\n" + text[text.index("**Behind") :].split("\n")[0]
     phone = render(sheet, PHONE_CSS, "run-sheet-phone", "Run sheet")
     success(c, f"Wrote {full.relative_to(REPO)} and {phone.relative_to(REPO)}")
+
+
+FINAL_DIR = Path(
+    os.environ.get(
+        "KODAMA_FINAL_DIR",
+        Path.home()
+        / "Library/CloudStorage/GoogleDrive-anton@chernov.io/.shortcut-targets-by-id"
+        / "1cbhgARTs3osulAiZyPmWPGx3Fij98UAc/27009-AMIGOMIRANDA-CHERNOV/Final_Presentation",
+    )
+)
+
+
+@task(
+    help={
+        "source": "Javier's final deck PDF to splice into (default: the newest in the final folder)",
+        "version": "Version for the new file name, e.g. 3",
+        "dest": "Folder to write into (default: the final folder on Drive)",
+    }
+)
+def deck(c, source="", version="", dest=""):
+    """Splice the explainer's "Technology and the product" slides into the final deck PDF.
+
+    Javier's deck: 1–13 his part, 14 the dark demo slide, 15–21 the previous
+    explainer slides, 22 the addendum divider, 23–37 A1–A15, 38–40 the previous
+    A16–A18. The new file keeps 1–13 and A1–A15, and takes 14–22, the divider and
+    A16–A21 from explainer/out/kodama-how-it-works.pdf (uv run inv explainer.build
+    --formats=pdf). Also writes the presenter script and run sheet next to it.
+    """
+    from pypdf import PdfReader, PdfWriter
+
+    folder = Path(dest) if dest else FINAL_DIR
+    src = Path(source) if source else max(folder.glob("Kodama_Final_Presentation_v*.pdf"), key=lambda p: p.stat().st_mtime)
+    ours = REPO / "explainer" / "out" / "kodama-how-it-works.pdf"
+    if not ours.exists():
+        error("explainer/out/kodama-how-it-works.pdf is missing; run uv run inv explainer.build --formats=pdf")
+    theirs, mine = PdfReader(src), PdfReader(ours)
+
+    def text(page) -> str:
+        # Letter-spaced titles extract as "D e m o"; compare without spaces.
+        return "".join((page.extract_text() or "").split())
+
+    # Check the page layout before cutting, so a changed deck stops here.
+    checks = {13: "Demo", 21: "Addendum The detail behind the answers", 22: "Addendum · Market", 36: "Addendum · Validation detail"}
+    for index, needle in checks.items():
+        if needle.replace(" ", "") not in text(theirs.pages[index]):
+            error(f"{src.name} page {index + 1} is not '{needle}'; update the page map in tasks/demo.py")
+    if len(mine.pages) != 16:
+        error(f"{ours.name} has {len(mine.pages)} pages, expected 16 (9 + divider + 6)")
+
+    box = theirs.pages[0].mediabox
+    width, height = float(box.width), float(box.height)
+    out = PdfWriter()
+    for i in range(13):
+        out.add_page(theirs.pages[i])
+    for i in range(10):
+        page = mine.pages[i]
+        page.scale_to(width, height)
+        out.add_page(page)
+    for i in range(22, 37):
+        out.add_page(theirs.pages[i])
+    for i in range(10, 16):
+        page = mine.pages[i]
+        page.scale_to(width, height)
+        out.add_page(page)
+
+    if not version:
+        current = src.stem.split("_v")[-1].split("_")[0]
+        version = str(int(current) + 1) if current.isdigit() else "3"
+    today = dt.date.today().isoformat()
+    target = folder / f"Kodama_Final_Presentation_v{version}_{today}.pdf"
+    with target.open("wb") as fh:
+        out.write(fh)
+    script(c)
+    for name, label in (("presenter-script", "Presenter_Script"), ("run-sheet-phone", "Run_Sheet_Phone")):
+        shutil.copy2(DEMO / "out" / f"{name}.pdf", folder / f"Kodama_Final_Presentation_v{version}_{label}_{today}.pdf")
+    success(c, f"Wrote {target.name} ({len(out.pages)} pages), the presenter script and the phone run sheet to {folder}")
