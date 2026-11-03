@@ -20,6 +20,7 @@ export 'src/ui/mark/kodama_loading_view.dart';
 export 'src/ui/mark/stardust_sphere_painter.dart';
 export 'src/ui/ink/paper_stain.dart';
 export 'src/ui/nfc_wake_binder.dart';
+export 'src/ui/page_rail.dart';
 export 'src/ui/pane_indicator.dart';
 export 'src/ui/paper_mode_service.dart';
 export 'src/ui/paper_theme.dart';

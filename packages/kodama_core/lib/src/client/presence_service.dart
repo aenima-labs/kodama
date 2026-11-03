@@ -32,6 +32,18 @@ class PresenceProfile {
   );
 }
 
+/// A passkey's device token may see only the presence it was minted for.
+/// A static listener or donor token ([deviceToken] empty) still sees [people].
+List<PresenceProfile> presencesVisibleToToken({
+  required List<PresenceProfile> people,
+  required String? deviceToken,
+  required String? boundSlug,
+}) {
+  if (deviceToken == null || deviceToken.isEmpty) return people;
+  if (boundSlug == null || boundSlug.isEmpty) return const [];
+  return [for (final person in people) if (person.slug == boundSlug) person];
+}
+
 /// PresenceService communicates with the backend presence REST API.
 class PresenceService {
   final String baseUrl;

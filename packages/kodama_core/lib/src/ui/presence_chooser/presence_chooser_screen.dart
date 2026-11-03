@@ -28,6 +28,7 @@ class PresenceChooserScreen extends ConsumerStatefulWidget {
     this.title = 'Who are you waking?',
     this.emptyMessage = 'No one here yet.',
     this.allowCreate = false,
+    this.trailingInset = 0,
   });
 
   final ValueChanged<BackendSelection> onSelected;
@@ -46,6 +47,10 @@ class PresenceChooserScreen extends ConsumerStatefulWidget {
   /// When true (opened from the lock identity), a close control returns
   /// without changing the current pair. First-run has nothing to go back to.
   final bool allowDismiss;
+
+  /// Space kept clear on the right of the header so a collapsed page rail
+  /// does not cover Re-check.
+  final double trailingInset;
 
   @override
   ConsumerState<PresenceChooserScreen> createState() =>
@@ -197,11 +202,20 @@ class _PresenceChooserScreenState extends ConsumerState<PresenceChooserScreen> {
     }
 
     try {
-      final token = resolvedBearerToken(house, ref.read(sessionTokenProvider));
-      final people = await PresenceService(
+      final deviceToken = ref.read(sessionTokenProvider);
+      final token = resolvedBearerToken(house, deviceToken);
+      final listed = await PresenceService(
         baseUrl: url,
         bearerToken: token,
       ).list();
+      final bound = deviceToken == null || deviceToken.isEmpty
+          ? null
+          : (await _store.lastPresence(house.id))?.slug;
+      final people = presencesVisibleToToken(
+        people: listed,
+        deviceToken: deviceToken,
+        boundSlug: bound,
+      );
       if (!mounted) return;
       setState(() {
         _people = people;
@@ -268,7 +282,7 @@ class _PresenceChooserScreenState extends ConsumerState<PresenceChooserScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
+              padding: EdgeInsets.fromLTRB(8, 4, 8 + widget.trailingInset, 0),
               child: Row(
                 children: [
                   if (widget.allowDismiss)

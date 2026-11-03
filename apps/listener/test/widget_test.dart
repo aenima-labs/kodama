@@ -8,6 +8,11 @@ import 'package:kodama_listener/main.dart';
 import 'package:kodama_listener/screen/session_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+class _PasskeyToken extends SessionTokenNotifier {
+  @override
+  String? build() => 'device-token';
+}
+
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
@@ -47,6 +52,29 @@ void main() {
     expect(find.byType(PresenceChooserScreen), findsNothing);
     expect(find.text('Elias Karvonen'), findsOneWidget);
     expect(find.text('Kodama'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 30));
+  });
+
+  testWidgets('a passkey shows the presence without the chooser or Dev', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      'kodama_backend_selected_id': 'gcp-dev',
+      'kodama_backend_last_profile': jsonEncode({
+        'gcp-dev': {'slug': 'donor-aino', 'displayName': 'Aino Kaarnisto'},
+      }),
+    });
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [sessionTokenProvider.overrideWith(_PasskeyToken.new)],
+        child: const KodamaListenerApp(),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(PresenceChooserScreen), findsNothing);
+    expect(find.text('Dev'), findsNothing);
+    expect(find.text('Aino Kaarnisto'), findsOneWidget);
     await tester.pump(const Duration(seconds: 30));
   });
 

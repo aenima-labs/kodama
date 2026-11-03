@@ -27,7 +27,10 @@ GoRouter createListenerRouter({
       final loc = state.matchedLocation;
       final enroll = state.uri.queryParameters['enroll'];
       if (enroll != null && enroll.isNotEmpty && loc != '/enroll') {
-        return Uri(path: '/enroll', queryParameters: {'code': enroll}).toString();
+        return Uri(
+          path: '/enroll',
+          queryParameters: {'code': enroll},
+        ).toString();
       }
       if (loc == '/enroll') return null;
       final isLogin = loc == '/login';
@@ -121,6 +124,7 @@ class _KodamaListenerAppState extends ConsumerState<KodamaListenerApp> {
   Widget build(BuildContext context) {
     return MaterialApp.router(
       title: 'Kodama',
+      debugShowCheckedModeBanner: false,
       theme: AenimaTheme.dark,
       darkTheme: AenimaTheme.dark,
       themeMode: ThemeMode.dark,
