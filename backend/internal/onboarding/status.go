@@ -348,6 +348,10 @@ func (e *Engine) buildTasks(ctx context.Context, presenceID string, facts Facts,
 			}
 			done := e.nodeLooksDone(n, facts)
 			switch {
+			case currentSection == "" && currentNode == "" && n.Type == "end" && !done:
+				// A finished journey did not take this exit (consent
+				// declined); it is not one of the donor's steps.
+				task.State = TaskLocked
 			case currentSection == "" && currentNode == "":
 				task.State = TaskDone
 			case n.ID == currentNode && sectionID == currentSection:
