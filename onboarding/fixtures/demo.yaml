@@ -15,13 +15,14 @@
 # (and the memorome starter), nothing else. The personas are synthetic
 # (docs/16-demo.md).
 presences:
+  # Ania Kaarnisto, a synthetic demo presence (the slug keeps its old name).
   donor-aino:
-    display_name: Aino Kaarnisto
+    display_name: Ania Kaarnisto
     status: active
     # Directory under onboarding/fixtures/ holding l1_responses.yaml.
     responses: aino
     facts:
-      preferred_name: Aino
+      preferred_name: Ania
       pronouns: she/her
       consent.data_donorship: true
       safety_contact.name: Kaisa Kaarnisto
