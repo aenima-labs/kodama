@@ -1,6 +1,6 @@
-# Technology and the product: presenter script
+# Presenter script: the opening, and technology and the product
 
-Anton's part of the final presentation, slides 14 to 22, live demo included. **15 minutes.** Start the timer on your laptop when slide 14 comes up; every time below counts from there.
+Anton opens the final presentation on slide 1 and hands over to Javier. His own part is slides 14 to 22, live demo included: **15 minutes.** The opening is not timed. Start the timer on your laptop when slide 14 comes up; every time below counts from there.
 
 Read the bold lines when you are lost. Everything else is optional colour.
 
@@ -34,9 +34,35 @@ Read the bold lines when you are lost. Everything else is optional colour.
 
 ---
 
+## 1 · Opening · not timed
+
+Slide 1 stays up throughout. Keep it short: Javier's slides 2 to 4 tell the problem, why now and the team in full, so name each idea once and leave the detail to him.
+
+### Why we are here
+
+**Thank you for having us. This is our final presentation for Venture Architecture. We will show you Kodama: why it should exist, how it becomes a business, and the product itself, running live.**
+
+### Who we are
+
+**I'm Anton Chernov, the CTO, in Lisbon. Javier Miranda is our CEO, in Copenhagen. Kodama started here, in this GEMBA.**
+
+### The problem
+
+**Everything a person owns has a way to pass on: a will, a deed, a share transfer. What they know, and how they decide, has none. When a founder retires or dies, that judgement fades with the people who remember it. Kodama is built to pass it on.**
+
+### Interruptions and questions
+
+**If something is unclear, please interrupt us. If it is a question, please keep it for the end; we have kept time for it.**
+
+### Hand over
+
+**Let's start. Javier.**
+
+---
+
 ## 14 · Technology and the product · 0:00 to 0:20
 
-**Thank you, Javier. I'm Anton, and I build Kodama. For the next fifteen minutes: how it works, and then the product itself, live.**
+**Thank you, Javier. For the next fifteen minutes: how it works, and then the product itself, live.**
 
 ## 15 · Meet Aino and Kaisa · 0:20 to 1:20
 

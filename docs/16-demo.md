@@ -175,6 +175,7 @@ The deck is on the main screen, from a PDF; the presenter script and a timer are
 
 | Slide | From–To | What | What it proves |
 |---|---|---|---|
+| 1 | not timed | Anton opens: why we are here, who we are, the problem; interrupt for clarifications, questions at the end; hands over to Javier (slides 2–13) | |
 | 14 | 0:00–0:20 | Technology and the product | |
 | 15 | 0:20–1:20 | Meet Aino (the donor) and Kaisa (the listener), three sentences each at most | Who is who; nothing else of the story |
 | 16 | 1:20–2:40 | The platform: two apps, one presence, one desk | Trust: we see and test what a family hears |
