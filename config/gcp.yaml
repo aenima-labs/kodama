@@ -33,6 +33,10 @@ platform:
   eval_job_project: kodama-500509
   eval_job_region: europe-west1
   eval_job_name: gears-run
+  # Pack index and case definitions. Terraform sets
+  # KODAMA_PLATFORM__EVAL_JOB_URL to the gears-catalog service (the gears-run
+  # image, args job-server). Runs still execute as the Cloud Run Job.
+
   # listener_app_url / donor_app_url (enrollment links) are set per
   # environment by Terraform (KODAMA_PLATFORM__LISTENER_APP_URL, …).
 

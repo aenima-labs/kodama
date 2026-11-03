@@ -363,9 +363,13 @@ jobs:
           region: ${{ env.REGION }}
           image: ${{ needs.build-platform.outputs.image }}
 
-      - name: Roll gears-run job to the latest published image (dev)
+      - name: Roll gears-run job and gears-catalog to the latest published image (dev)
         run: |
           gcloud run jobs update gears-run-dev \
+            --region=${{ env.REGION }} \
+            --image=${{ env.REGISTRY }}/gears-run:latest \
+            --project=${{ env.PROJECT_ID }}
+          gcloud run services update gears-catalog-dev \
             --region=${{ env.REGION }} \
             --image=${{ env.REGISTRY }}/gears-run:latest \
             --project=${{ env.PROJECT_ID }}

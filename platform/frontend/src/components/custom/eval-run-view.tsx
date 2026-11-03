@@ -193,6 +193,7 @@ export function EvalRunView({ runId }: { runId: string }) {
         openCase.session_id ? (
           <div className="space-y-3">
             <CaseReadout
+              key={`${openCase.case_id}:${openCase.session_id}`}
               runId={run.id}
               packId={run.pack_id}
               caseId={openCase.case_id}

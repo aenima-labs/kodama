@@ -2,13 +2,14 @@
 
 > **Status:** Active
 > **Owner:** Anton Chernov
-> **Last updated:** 2026-11-02
-> **Version:** 1.14
+> **Last updated:** 2026-11-03
+> **Version:** 1.15
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 1.15    | 2026-11-03 | Anton  | Hosted pack indexes and case definitions come from Cloud Run service `gears-catalog` (the `gears-run` image, command `job-server`). The Cloud Run Job still executes the run. |
 | 1.14    | 2026-11-02 | Anton  | One operator Cloud Run service: `kodama-platform` runs the Next desk and the `cmd/platform` catalog API in one container and one image. `kodama-admin` is retired. The desk moved to `platform/frontend`; task namespace `inv admin.*` is `inv platform.*`. `kodama-api` is unchanged. |
 | 1.13    | 2026-11-02 | Anton  | Named listener, passkey, enrollment link; Kodama compiled is one folder per listener (OD-016 reopened, OD-017). Showcase pack. Folds in the 29 Sep edits: Tech & Product (WS3) replaces "Product and Capture Architecture"; GCP-prod is not planned and `api.kodama.house` has no DNS; listen mode is the microphone mode only. |
 | 1.12    | 2026-10-24 | Anton  | Donor name is `presences.display_name` on every presence for that donor. An eval clone keeps it. The case id stays on the eval run. |
@@ -49,10 +50,10 @@ The product and the companion's spoken name. Also the repo, the `cmd/kodama` bin
 
 ### gears
 
-The eval runner for model–harness pairs. Packs, cases, trials, and the Kodama HTTP subject live here; Kodama itself only exposes `kind=eval` trial APIs. The **platform desk** orchestrates hosted runs (Cloud Run Job `gears-run`) and dev runs (gears Compose `docker-compose.job.yml` / `gears job-server`) and stores their results in the catalog; the runner stays the gears package.
+The eval runner for model–harness pairs. Packs, cases, trials, and the Kodama HTTP subject live here; Kodama itself only exposes `kind=eval` trial APIs. The **platform desk** orchestrates hosted runs (Cloud Run Job `gears-run`) and dev runs (gears Compose `docker-compose.job.yml` / `gears job-server`) and stores their results in the catalog; the runner stays the gears package. Hosted pack indexes and case definitions come from Cloud Run service `gears-catalog` (the same image, command `job-server`).
 
-- **Not:** the product a donor or listener uses; not the platform (which only starts runs and shows results); not a Kodama Compose service.
-- **Identifiers:** sibling `gears` repo, `uv run gears`, Cloud Run Job `gears-run`, `docker-compose.job.yml`, `gears job-server`, catalog tables `eval_runs` / `eval_run_cases`.
+- **Not:** the product a donor or listener uses; not the platform (which starts runs, stores results, and proxies pack reads); not a Kodama Compose service.
+- **Identifiers:** sibling `gears` repo, `uv run gears`, Cloud Run Job `gears-run`, Cloud Run service `gears-catalog`, `docker-compose.job.yml`, `gears job-server`, catalog tables `eval_runs` / `eval_run_cases`.
 - **Deprecated:** none.
 
 ### Tech & Product

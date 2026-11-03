@@ -15,6 +15,18 @@ void main() {
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
+    debugListenButtonPlatformDown = null;
+  });
+
+  test('listen button stays pressable through a live turn', () {
+    expect(listenButtonEnabled(AgentState.listening), isTrue);
+    expect(listenButtonEnabled(AgentState.thinking), isTrue);
+    expect(listenButtonEnabled(AgentState.deciding), isTrue);
+    expect(listenButtonEnabled(AgentState.heardButSilent), isTrue);
+    expect(listenButtonEnabled(AgentState.speaking), isTrue);
+    expect(listenButtonEnabled(AgentState.interrupted), isFalse);
+    expect(listenButtonEnabled(AgentState.error), isFalse);
+    expect(listenButtonEnabled(AgentState.connecting), isFalse);
   });
 
   test('ListenMode.fromName and wireMode', () {
@@ -159,6 +171,38 @@ void main() {
   });
 
   testWidgets(
+    'hold ListenButton ignores an up while the platform button is still down',
+    (tester) async {
+      var starts = 0;
+      var ends = 0;
+      await tester.pumpWidget(
+        _app(
+          home: ListenButton(
+            mode: ListenMode.hold,
+            armed: false,
+            enabled: true,
+            onStart: () => starts++,
+            onEnd: () => ends++,
+          ),
+        ),
+      );
+
+      debugListenButtonPlatformDown = true;
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.byType(ListenButton)),
+        pointer: 1,
+      );
+      expect(starts, 1);
+      await gesture.up();
+      expect(ends, 0);
+
+      debugListenButtonPlatformDown = false;
+      tester.binding.pointerRouter.route(const PointerUpEvent(pointer: 1));
+      expect(ends, 1);
+    },
+  );
+
+  testWidgets(
     'hold ListenButton ends even if the pointer is released off the button',
     (tester) async {
       var starts = 0;
@@ -291,6 +335,39 @@ void main() {
     expect(last, isNotNull);
     expect(last!.nx, greaterThan(0.05));
     expect(last!.ny, lessThan(0.95));
+  });
+
+  testWidgets('a pointer that jumps across the screen does not drag the mic', (
+    tester,
+  ) async {
+    ListenButtonPosition? last;
+    await tester.pumpWidget(
+      _app(
+        home: SizedBox.expand(
+          child: Stack(
+            children: [
+              DraggableListenButton(
+                mode: ListenMode.hold,
+                armed: false,
+                enabled: true,
+                position: ListenButtonPosition.leftBottom,
+                onPositionChanged: (p) => last = p,
+                onStart: _noop,
+                onEnd: _noop,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    final start = tester.getCenter(find.byType(ListenButton));
+    final gesture = await tester.startGesture(start);
+    await gesture.moveTo(const Offset(8, 8));
+    await gesture.up();
+    await tester.pump();
+
+    expect(last, isNull);
   });
 }
 

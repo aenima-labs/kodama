@@ -110,6 +110,21 @@ func newEvalRunner(cfg *config.Config) evalRunner {
 	}
 }
 
+// newJobServer is the gears process that serves pack indexes and case
+// definitions. Empty EvalJobURL means the desk cannot show a pack or a case.
+// A Cloud Run runner still needs this: the job executes a run and then exits,
+// so it has no pack HTTP API.
+func newJobServer(cfg *config.Config) *httpRunner {
+	if cfg.Platform.EvalJobURL == "" {
+		return nil
+	}
+	return &httpRunner{
+		url:    cfg.Platform.EvalJobURL,
+		token:  cfg.Platform.JobToken,
+		client: &http.Client{Timeout: 60 * time.Second},
+	}
+}
+
 // noRunner records runs but never executes them (eval_runner=none).
 type noRunner struct{}
 
@@ -395,6 +410,10 @@ func (r *cloudRunJobRunner) Cancel(context.Context, string, string) error {
 //	GET  /v1/admin/eval-cases?session_id=           — cases for a trace session
 //	GET  /v1/admin/pack?pack_id=                    — rules and cases from the job server
 //	GET  /v1/admin/pack-case?pack_id=&case_id=      — case definition from the job server
+//
+// Pack reads use platform.eval_job_url for every runner. On Cloud Run that
+// URL is the gears-catalog service; the Cloud Run Job only executes runs.
+//
 //	GET  /v1/admin/eval-runs/compare?a=&b=
 //	POST /v1/admin/eval-runs/{id}/cancel            — operator
 //	POST /v1/eval-runs/{id}/started                 — job token
@@ -407,13 +426,12 @@ func (s *Server) handlePackIndex(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "pack_id is required")
 		return
 	}
-	runner, ok := s.runner.(*httpRunner)
-	if !ok || runner.url == "" {
+	if s.jobServer == nil || s.jobServer.url == "" {
 		writeError(w, http.StatusServiceUnavailable, "eval job server is not configured")
 		return
 	}
 	writeJobBody(w, func() ([]byte, int, error) {
-		return runner.packIndex(r.Context(), packID)
+		return s.jobServer.packIndex(r.Context(), packID)
 	})
 }
 
@@ -425,13 +443,12 @@ func (s *Server) handlePackCase(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "pack_id and case_id are required")
 		return
 	}
-	runner, ok := s.runner.(*httpRunner)
-	if !ok || runner.url == "" {
+	if s.jobServer == nil || s.jobServer.url == "" {
 		writeError(w, http.StatusServiceUnavailable, "eval job server is not configured")
 		return
 	}
 	writeJobBody(w, func() ([]byte, int, error) {
-		return runner.caseDefinition(r.Context(), packID, caseID)
+		return s.jobServer.caseDefinition(r.Context(), packID, caseID)
 	})
 }
 

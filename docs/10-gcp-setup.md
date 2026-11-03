@@ -31,6 +31,7 @@ Cloud Run (kodama-platform-dev / kodama-platform-prod)   platform.kodama.house
   └─ Cloud SQL socket: /cloudsql  (owns the catalog)
   └─ GCS FUSE: /memoromes          (scaffolds new presences)
   └─ starts Cloud Run Job gears-run-{env} per eval run
+  └─ reads pack indexes and case definitions from Cloud Run service gears-catalog-{env}
 
 Cloud SQL Postgres (kodama-catalog-{env})
   └─ presences, operators, invites, nfc_keys, device_tokens, eval_runs
@@ -161,7 +162,7 @@ uv run inv deploy.set-secret --name=kodama-platform-oauth-client-secret --value=
 
 Until they are set, `/auth/google` answers 501 and the desk shows the sign-in card without a working button; `/ready` (catalog ping) still passes. Operators auto-register on first sign-in from `@kodama.house` or `@aenimalabs.com` (`platform.allowed_domains`), or from an explicit Google primary on `platform.allowed_emails` (currently `anton@chernov.io`). Sign in with the Google primary, not a Gmail send-as alias. The static `auth.admin_token` is empty on GCP (`config/gcp.yaml`).
 
-Evals: the desk starts Cloud Run Job `gears-run-{env}` (image built from the sibling `gears` repo by `deploy.yml` / `inv deploy.build-gears-run`) with `GEARS_*` overrides; the job runs `gears platform-run` against `dev.api.kodama.house` (the live Cloud Run domain) and posts results back to `/v1/eval-runs/{id}/results`.
+Evals: the desk starts Cloud Run Job `gears-run-{env}` (image built from the sibling `gears` repo by `deploy.yml` / `inv deploy.build-gears-run`) with `GEARS_*` overrides; the job runs `gears platform-run` against `dev.api.kodama.house` (the live Cloud Run domain) and posts results back to `/v1/eval-runs/{id}/results`. Pack indexes and case definitions come from Cloud Run service `gears-catalog-{env}`, the same image with command `job-server` (it listens on 8091). Terraform sets `KODAMA_PLATFORM__EVAL_JOB_URL` to that service. The job itself exits when the run finishes, so it cannot answer those GETs.
 
 ```bash
 uv run inv deploy.build-platform && uv run inv deploy.build-gears-run   # platform = desk + catalog API

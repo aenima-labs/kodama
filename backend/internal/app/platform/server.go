@@ -25,11 +25,15 @@ import (
 
 // Server holds the platform's dependencies.
 type Server struct {
-	cfg          *config.Config
-	cat          *catalog.Store
-	sessions     *sessionManager
-	oauth        *googleOAuth
-	runner       evalRunner
+	cfg      *config.Config
+	cat      *catalog.Store
+	sessions *sessionManager
+	oauth    *googleOAuth
+	runner   evalRunner
+	// jobServer reads pack indexes and case definitions. Locally it is the
+	// same gears job-server that executes runs. On Cloud Run the runner is
+	// the gears-run job, and this client calls the gears-catalog service.
+	jobServer    *httpRunner
 	memoromeRoot string
 }
 
@@ -65,7 +69,8 @@ func Run(ctx context.Context, cfg *config.Config) error {
 	errCh := make(chan error, 1)
 	go func() {
 		slog.Info("platform server starting", "addr", addr, "public_url", cfg.Platform.PublicURL,
-			"web_dir", cfg.Platform.WebDir, "eval_runner", cfg.Platform.EvalRunner)
+			"web_dir", cfg.Platform.WebDir, "eval_runner", cfg.Platform.EvalRunner,
+			"eval_job_url", cfg.Platform.EvalJobURL)
 		if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}
@@ -94,6 +99,7 @@ func NewServer(cfg *config.Config, cat *catalog.Store) (*Server, error) {
 	}
 	s.oauth = newGoogleOAuth(cfg.Platform)
 	s.runner = newEvalRunner(cfg)
+	s.jobServer = newJobServer(cfg)
 	return s, nil
 }
 

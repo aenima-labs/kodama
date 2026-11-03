@@ -295,7 +295,7 @@ func Options(ctx context.Context, cfg *config.Config) ModelOptions {
 		sttDefault = "local"
 	}
 	llmDefault := cfg.Models.LLMProvider
-	if llmDefault == "" {
+	if llmDefault == "" && localOK {
 		llmDefault = "ollama-local"
 	}
 	ttsDefault := cfg.Models.TTSProvider
@@ -328,14 +328,15 @@ func Options(ctx context.Context, cfg *config.Config) ModelOptions {
 		},
 	})
 
-	llmProviders := []ProviderOption{
-		{
+	var llmProviders []ProviderOption
+	if localOK {
+		llmProviders = append(llmProviders, ProviderOption{
 			ID:           "ollama-local",
 			Label:        "Ollama (local)",
 			Available:    llmLocalAvailable,
 			DefaultModel: cfg.Ollama.Model, // no hardcoded fallback — Ollama requires an explicit model
 			Models:       ollamaModels(),
-		},
+		})
 	}
 	llmProviders = append(llmProviders, ProviderOption{
 		ID:           "openai",

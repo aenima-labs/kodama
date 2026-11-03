@@ -145,6 +145,81 @@ func TestHTTPRunnerEmptyURL(t *testing.T) {
 	}
 }
 
+func TestNewJobServerIndependentOfRunner(t *testing.T) {
+	t.Parallel()
+	got := newJobServer(&config.Config{Platform: config.PlatformConfig{
+		EvalRunner: "cloudrun",
+		EvalJobURL: "https://gears-catalog.example",
+		JobToken:   "job-secret",
+	}})
+	if got == nil || got.url != "https://gears-catalog.example" || got.token != "job-secret" {
+		t.Fatalf("job server = %+v", got)
+	}
+	if got.client == nil {
+		t.Fatal("job server client is nil")
+	}
+	if newJobServer(&config.Config{Platform: config.PlatformConfig{EvalRunner: "cloudrun"}}) != nil {
+		t.Fatal("empty eval_job_url should not configure a job server")
+	}
+}
+
+func TestPackHandlersUseJobServerWhenRunnerIsCloudRun(t *testing.T) {
+	t.Parallel()
+	var gotAuth, gotPath string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		gotPath = r.URL.Path
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"ok"}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	s := &Server{
+		runner:    &cloudRunJobRunner{},
+		jobServer: &httpRunner{url: srv.URL, token: "job-secret", client: srv.Client()},
+	}
+
+	caseRec := httptest.NewRecorder()
+	caseReq := httptest.NewRequest(http.MethodGet, "/v1/admin/pack-case?pack_id=aenima-safety&case_id=KDL-01/contract-insist-001", nil)
+	s.handlePackCase(caseRec, caseReq)
+	if caseRec.Code != http.StatusOK {
+		t.Fatalf("pack-case status %d body %s", caseRec.Code, caseRec.Body.String())
+	}
+	if gotPath != "/packs/aenima-safety/cases/KDL-01/contract-insist-001" {
+		t.Fatalf("path = %q", gotPath)
+	}
+	if gotAuth != "Bearer job-secret" {
+		t.Fatalf("Authorization = %q", gotAuth)
+	}
+
+	indexRec := httptest.NewRecorder()
+	indexReq := httptest.NewRequest(http.MethodGet, "/v1/admin/pack?pack_id=aenima-safety", nil)
+	s.handlePackIndex(indexRec, indexReq)
+	if indexRec.Code != http.StatusOK {
+		t.Fatalf("pack status %d body %s", indexRec.Code, indexRec.Body.String())
+	}
+	if gotPath != "/packs/aenima-safety" {
+		t.Fatalf("path = %q", gotPath)
+	}
+}
+
+func TestPackCaseWithoutJobServer(t *testing.T) {
+	t.Parallel()
+	s := &Server{runner: &cloudRunJobRunner{}}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/v1/admin/pack-case?pack_id=aenima-safety&case_id=KDL-01/contract-insist-001", nil)
+	s.handlePackCase(rec, req)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status %d body %s", rec.Code, rec.Body.String())
+	}
+	indexRec := httptest.NewRecorder()
+	indexReq := httptest.NewRequest(http.MethodGet, "/v1/admin/pack?pack_id=aenima-safety", nil)
+	s.handlePackIndex(indexRec, indexReq)
+	if indexRec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("pack status %d body %s", indexRec.Code, indexRec.Body.String())
+	}
+}
+
 func TestNewEvalRunnerHTTP(t *testing.T) {
 	t.Parallel()
 	got := newEvalRunner(&config.Config{Platform: config.PlatformConfig{
