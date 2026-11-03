@@ -417,6 +417,7 @@ func (s *Server) registerAdminRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/admin/presences/{id}/onboarding/facts", require(s.handleOnboardingFacts))
 	mux.HandleFunc("GET /v1/admin/presences/{id}/onboarding/visits", require(s.handleOnboardingVisits))
 	mux.HandleFunc("GET /v1/admin/presences/{id}/onboarding/responses", require(s.handleOnboardingResponses))
+	mux.HandleFunc("POST /v1/admin/presences/{id}/fixtures/{name}", require(s.handleApplyFixture))
 
 	mux.HandleFunc("GET /v1/admin/operators", require(func(w http.ResponseWriter, r *http.Request) {
 		ops, err := s.cat.ListOperators(r.Context())

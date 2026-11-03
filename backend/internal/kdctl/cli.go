@@ -97,6 +97,8 @@ func Run(ctx context.Context, args []string, streams IO, store Store, open func(
 		return a.traces(rest[1:])
 	case "models":
 		return a.models(rest[1:])
+	case "fixtures":
+		return a.fixtures(rest[1:])
 	default:
 		return fail(ExitUsage, "unknown command %q", rest[0])
 	}
@@ -144,6 +146,7 @@ const usage = `kdctl [--env dev|prod] [--json] [--platform URL] [--api URL] <com
   evals run|compare
   traces show|open
   models
+  fixtures apply <name> --presence SLUG
 
 `
 
