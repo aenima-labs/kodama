@@ -13,17 +13,22 @@ import (
 
 // IdentityHooks are the same-turn consumers of profile:true facts. The
 // engine is the source of truth (onboarding_facts); these hooks render
-// that store into the presence row and a mechanical compiled page so the
-// next voice turn and memorome_search see the name without waiting for the
-// memorizer. All fields are optional — tests leave this zero.
+// that store into a mechanical compiled page so the next voice turn and
+// memorome_search see the name without waiting for the memorizer. All
+// fields are optional — tests leave this zero.
+//
+// preferred_name is how the donor wants to be addressed in conversation
+// (the session brief reads it from the facts). It is deliberately not
+// pushed into the presence's display_name: that is the presence's name on
+// the platform and for listeners, owned by the operator, and a donor
+// answering "what should we call you?" must never rename the presence.
 type IdentityHooks struct {
-	MemoromeRoot          string
-	ResolveSlug       func(ctx context.Context, presenceID string) (string, error)
-	UpdateDisplayName func(ctx context.Context, presenceID, name string) error
+	MemoromeRoot string
+	ResolveSlug  func(ctx context.Context, presenceID string) (string, error)
 }
 
-// refreshIdentity pushes profile facts to display_name and
-// compiled/voice/identity.md. Failures are logged, never returned — the fact
+// refreshIdentity renders profile facts to compiled/voice/identity.md.
+// Failures are logged, never returned — the fact
 // row itself is the source of truth and must not roll back because a
 // compiled page write failed (matching RefreshPersonaSpec's warn-and-continue).
 func (e *Engine) refreshIdentity(ctx context.Context, presenceID, changedKey string) {
@@ -35,11 +40,6 @@ func (e *Engine) refreshIdentity(ctx context.Context, presenceID, changedKey str
 	if err != nil {
 		slog.Warn("identity refresh: get facts", "presence_id", presenceID, "err", err)
 		return
-	}
-	if name := strings.TrimSpace(facts["preferred_name"]); name != "" && e.identity.UpdateDisplayName != nil {
-		if err := e.identity.UpdateDisplayName(ctx, presenceID, name); err != nil {
-			slog.Warn("identity refresh: display name", "presence_id", presenceID, "err", err)
-		}
 	}
 	if e.identity.MemoromeRoot == "" || e.identity.ResolveSlug == nil {
 		return

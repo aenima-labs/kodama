@@ -78,14 +78,14 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 		data.NewOnboardingStateRepo(db), data.NewOnboardingStackRepo(db),
 		data.NewOnboardingFactRepo(db), data.NewOnboardingVisitRepo(db), data.NewOnboardingResponseRepo(db))
 	onboardingEngine.SetIdentityHooks(onboarding.IdentityHooks{
-		MemoromeRoot:      config.MemoromeRoot(),
-		ResolveSlug:       presenceRepo.GetSlug,
-		UpdateDisplayName: presenceRepo.UpdateDisplayName,
+		MemoromeRoot: config.MemoromeRoot(),
+		ResolveSlug:  presenceRepo.GetSlug,
 	})
 	if err := materializePresencePrompts(ctx, cat, presenceRepo, config.MemoromeRoot()); err != nil {
 		return fmt.Errorf("api: materialize prompts: %w", err)
 	}
 	registerOnboardingRoutes(mux, cfg, presenceRepo, onboardingEngine, config.MemoromeRoot())
+	registerFixtureRoutes(mux, cfg, presenceRepo, onboardingEngine, onboardingRoot, config.MemoromeRoot())
 	slog.Info("onboarding api ready", "root", onboardingRoot, "version", onboardingDef.Version)
 
 	registerEvalRoutes(mux, cfg, db, presenceRepo, js, nc)
