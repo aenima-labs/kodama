@@ -1,0 +1,26 @@
+name: kodama_passkeys
+description: Passkeys for the Kodama apps on iOS and macOS, through AuthenticationServices.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.9.2
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  plugin:
+    platforms:
+      ios:
+        pluginClass: KodamaPasskeysPlugin
+        sharedDarwinSource: true
+      macos:
+        pluginClass: KodamaPasskeysPlugin
+        sharedDarwinSource: true

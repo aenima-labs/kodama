@@ -23,6 +23,8 @@
     "/\\\\u[0-9a-fA-F]{4}/g"
   ],
   "words": [
+    "webcredentials",
+    "swiftpm",
     "explainer",
     "fontsource",
     "elkjs",

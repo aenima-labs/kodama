@@ -678,6 +678,13 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  kodama_passkeys:
+    dependency: transitive
+    description:
+      path: "../../packages/kodama_passkeys"
+      relative: true
+    source: path
+    version: "0.1.0"
   kodama_permissions:
     dependency: "direct main"
     description:

@@ -17,6 +17,8 @@ dependencies:
   http: ^1.2.0
   kodama_permissions:
     path: ../kodama_permissions
+  kodama_passkeys:
+    path: ../kodama_passkeys
   livekit_client: ^2.11.0
   shared_preferences: ^2.3.0
   uuid: ^4.5.1
