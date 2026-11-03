@@ -23,13 +23,15 @@ type Listener struct {
 }
 
 // Passkey is a registered WebAuthn credential that opens one presence in one
-// role. The credential itself is never returned.
+// role. An admin passkey may also open every other presence: its app shows
+// the presence picker after unlock. The credential itself is never returned.
 type Passkey struct {
 	ID         string     `json:"id"`
 	PresenceID string     `json:"presence_id"`
 	Role       string     `json:"role"`
 	ListenerID string     `json:"listener_id,omitempty"`
 	Label      string     `json:"label"`
+	Admin      bool       `json:"admin"`
 	CreatedAt  time.Time  `json:"created_at"`
 	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
 	RevokedAt  *time.Time `json:"revoked_at,omitempty"`
@@ -246,12 +248,12 @@ func (s *Store) CompleteRegistration(ctx context.Context, inviteID string, userH
 	return Enrollment{Passkey: pk, Token: raw}, nil
 }
 
-const passkeyCols = `id, presence_id, role, COALESCE(listener_id::text,''), label, created_at, last_used_at, revoked_at`
+const passkeyCols = `id, presence_id, role, COALESCE(listener_id::text,''), label, admin, created_at, last_used_at, revoked_at`
 
 func scanPasskey(row interface{ Scan(...any) error }, extra ...any) (Passkey, error) {
 	var p Passkey
 	var used, revoked sql.NullTime
-	dest := append([]any{&p.ID, &p.PresenceID, &p.Role, &p.ListenerID, &p.Label, &p.CreatedAt, &used, &revoked}, extra...)
+	dest := append([]any{&p.ID, &p.PresenceID, &p.Role, &p.ListenerID, &p.Label, &p.Admin, &p.CreatedAt, &used, &revoked}, extra...)
 	err := row.Scan(dest...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Passkey{}, ErrNotFound
@@ -345,6 +347,18 @@ func (s *Store) GetPasskey(ctx context.Context, id string) (Passkey, error) {
 		return Passkey{}, ErrNotFound
 	}
 	return scanPasskey(s.db.QueryRowContext(ctx, `SELECT `+passkeyCols+` FROM passkeys WHERE id = $1`, id))
+}
+
+// SetPasskeyAdmin marks a passkey admin or not. It takes effect on the
+// passkey's existing device tokens at once: they read the flag on every
+// request. A revoked passkey is ErrNotFound.
+func (s *Store) SetPasskeyAdmin(ctx context.Context, id string, admin bool) (Passkey, error) {
+	if _, err := uuid.Parse(id); err != nil {
+		return Passkey{}, ErrNotFound
+	}
+	return scanPasskey(s.db.QueryRowContext(ctx, `
+		UPDATE passkeys SET admin = $2 WHERE id = $1 AND revoked_at IS NULL
+		RETURNING `+passkeyCols, id, admin))
 }
 
 // RevokePasskey revokes a passkey and every device token it minted.

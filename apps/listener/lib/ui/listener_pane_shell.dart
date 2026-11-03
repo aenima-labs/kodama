@@ -2,7 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:kodama_core/ui.dart';
 
 /// Listener pages on the shared [PageRail]: the presence stays full-bleed,
-/// and Speaking and Activity sit at the bottom of the rail.
+/// and Speaking and Activity sit at the bottom of the rail. On a wide screen
+/// a page opens beside the presence instead of over it.
 class ListenerPaneShell extends StatefulWidget {
   const ListenerPaneShell({super.key, required this.presence});
 
@@ -51,6 +52,7 @@ class _ListenerPaneShellState extends State<ListenerPaneShell> {
           icon: (color) => Icon(Icons.terminal, color: color),
         ),
       ],
+      splitWhenWide: true,
       onSelected: (id) => setState(() => _selected = id),
       pageFor: (id) => switch (id) {
         'speaking' => const ListeningScreen(),

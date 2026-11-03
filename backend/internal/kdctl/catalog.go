@@ -1,6 +1,7 @@
 package kdctl
 
 import (
+	"flag"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -169,7 +170,7 @@ func (a *app) invites(args []string) error {
 
 func (a *app) passkeys(args []string) error {
 	if len(args) == 0 {
-		return fail(ExitUsage, "passkeys requires list or revoke")
+		return fail(ExitUsage, "passkeys requires list, revoke, or admin")
 	}
 	switch args[0] {
 	case "list":
@@ -188,14 +189,62 @@ func (a *app) passkeys(args []string) error {
 		}
 		var b strings.Builder
 		for _, k := range list {
-			fmt.Fprintf(&b, "%s  %s  %s\n", k.ID, k.Role, k.Label)
+			fmt.Fprintf(&b, "%s  %s%s  %s\n", k.ID, k.Role, adminMark(k.Admin), k.Label)
 		}
 		return a.emit(list, b.String())
 	case "revoke":
 		return a.revoke("passkeys revoke", "/v1/admin/passkeys/", args[1:])
+	case "admin":
+		return a.passkeyAdmin(args[1:])
 	default:
 		return fail(ExitUsage, "unknown passkeys command %q", args[0])
 	}
+}
+
+// passkeyAdmin turns a passkey's admin flag on or off. An admin passkey
+// opens every presence, and its app shows the presence picker after unlock.
+func (a *app) passkeyAdmin(args []string) error {
+	fs := a.flags("passkeys admin")
+	on := fs.Bool("on", false, "make the passkey admin")
+	off := fs.Bool("off", false, "make the passkey not admin")
+	if err := fs.Parse(interspersed(fs, args)); err != nil {
+		return &ExitError{Code: ExitUsage}
+	}
+	if fs.NArg() != 1 || *on == *off {
+		return fail(ExitUsage, "passkeys admin requires an id and one of --on or --off")
+	}
+	if err := a.signedIn(); err != nil {
+		return err
+	}
+	var updated passkey
+	body := map[string]bool{"admin": *on}
+	if err := a.client.JSON(a.ctx, http.MethodPost, a.client.Platform, "/v1/admin/passkeys/"+url.PathEscape(fs.Arg(0))+"/admin", body, &updated); err != nil {
+		return err
+	}
+	text := fmt.Sprintf("%s  %s%s  %s", updated.ID, updated.Role, adminMark(updated.Admin), updated.Label)
+	return a.emit(updated, text)
+}
+
+func adminMark(admin bool) string {
+	if admin {
+		return "  admin"
+	}
+	return ""
+}
+
+// interspersed moves flags after the first positional argument to the front,
+// so `admin <id> --on` parses like `admin --on <id>`.
+func interspersed(fs *flag.FlagSet, args []string) []string {
+	var flags, rest []string
+	for _, arg := range args {
+		name := strings.TrimLeft(strings.SplitN(arg, "=", 2)[0], "-")
+		if strings.HasPrefix(arg, "-") && fs.Lookup(name) != nil {
+			flags = append(flags, arg)
+		} else {
+			rest = append(rest, arg)
+		}
+	}
+	return append(flags, rest...)
 }
 
 func (a *app) requirePresence(slug string) (presence, error) {
@@ -242,4 +291,5 @@ type passkey struct {
 	ID    string `json:"id"`
 	Role  string `json:"role"`
 	Label string `json:"label"`
+	Admin bool   `json:"admin"`
 }

@@ -336,6 +336,29 @@ func (s *Server) registerAdminRoutes(mux *http.ServeMux) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
 
+	// An admin passkey opens every presence: its app shows the presence
+	// picker after unlock instead of going straight to its own presence.
+	mux.HandleFunc("POST /v1/admin/passkeys/{id}/admin", require(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Admin *bool `json:"admin"`
+		}
+		if err := decodeJSON(r, &req); err != nil || req.Admin == nil {
+			writeError(w, http.StatusBadRequest, `body must be {"admin": true|false}`)
+			return
+		}
+		pk, err := s.cat.SetPasskeyAdmin(r.Context(), r.PathValue("id"), *req.Admin)
+		if err != nil {
+			writeError(w, http.StatusNotFound, "passkey not found or revoked")
+			return
+		}
+		action := "passkey_admin_off"
+		if pk.Admin {
+			action = "passkey_admin_on"
+		}
+		s.audit(r.Context(), pk.PresenceID, operatorFrom(r).Email, action, map[string]string{"passkey_id": pk.ID})
+		writeJSON(w, http.StatusOK, pk)
+	}))
+
 	mux.HandleFunc("GET /v1/admin/presences/{id}/keys", require(func(w http.ResponseWriter, r *http.Request) {
 		keys, err := s.cat.ListNFCKeys(r.Context(), r.PathValue("id"))
 		if err != nil {

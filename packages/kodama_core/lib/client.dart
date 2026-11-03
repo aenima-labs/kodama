@@ -7,6 +7,7 @@ export 'src/client/auth/handoff_links.dart';
 export 'src/client/auth/handoff_service.dart';
 export 'src/client/auth/passkey_service.dart';
 export 'src/client/auth/session_token_store.dart';
+export 'src/client/auth/unlock.dart';
 export 'src/client/backend/backend_discovery.dart';
 export 'src/client/backend/backend_profile.dart';
 export 'src/client/backend/web_runtime.dart';

@@ -1,6 +1,6 @@
 # Kodama — Architecture
 
-> **Last updated:** 2026-11-02
+> **Last updated:** 2026-11-03
 
 Cognition (fast path, backthoughts, memorizer, synchronization): see [`docs/12-cognition.md`](12-cognition.md).
 
@@ -89,7 +89,7 @@ All four previous binaries (`cmd/api`, `cmd/agent-worker`, `cmd/pipeline-worker`
 - `POST /v1/sessions` → creates a session row, issues a LiveKit join token, publishes `sessions.start`. Returns immediately (`status: starting`); the worker has not joined yet.
 - `POST /v1/sessions/{id}/join` → blocks until the worker has subscribed to `sessions.{id}.turn` (HTTP equivalent of LiveKit `JoinRoom`), or 409 if the session ended first, or 504 if it never becomes ready.
 - `POST /v1/sessions/{id}/turns` → typed text turn: the eval token on an eval presence, or a named listener on their own text-mode session (`inv demo.api`). 409 unless the session is ready.
-- Passkeys (`passkey_api.go`, `go-webauthn`): `POST /v1/passkeys/register/{begin,finish}` enrolls from an invite code; `POST /v1/passkeys/login/{begin,finish}` signs in with a discoverable credential. Both mint a catalog device token carrying the presence, the role, the listener and the passkey. Relying party `auth.webauthn_rp_id` (`kodama.house` on GCP) and exact origins `auth.webauthn_origins`. A session started with such a token takes its listener from the token and may open only the token's presence.
+- Passkeys (`passkey_api.go`, `go-webauthn`): `POST /v1/passkeys/register/{begin,finish}` enrolls from an invite code; `POST /v1/passkeys/login/{begin,finish}` signs in with a discoverable credential. Both mint a catalog device token carrying the presence, the role, the listener and the passkey. Relying party `auth.webauthn_rp_id` (`kodama.house` on GCP) and exact origins `auth.webauthn_origins`. A session started with such a token takes its listener from the token and may open only the token's presence, unless the passkey is an admin passkey (`passkeys.admin`, set on the platform): its tokens see every presence in `GET /v1/presences` and may open any of them, joining unnamed on a presence other than their own.
 - `GET /v1/sessions/{id}` → session document (`status` `starting` | `ready` | `ended`, plus turns).
 - Presence CRUD: `GET/POST /v1/presences`, `DELETE /v1/presences/{slug}`, `GET/PUT /v1/presences/{slug}/settings`. Creating a presence scaffolds its memorome from `harness.DefaultSchemaMD`.
 - `GET /v1/model-options` — catalog for the donor app's model-settings screen.
