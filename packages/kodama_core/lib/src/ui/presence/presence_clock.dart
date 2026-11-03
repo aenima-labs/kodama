@@ -1,9 +1,12 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../client/voice_envelope.dart';
 import '../motion.dart';
+import 'dust_drive.dart';
 import 'presence_drive.dart';
 import 'presence_mood.dart';
 
@@ -23,12 +26,14 @@ class PresenceFrame {
     required this.churnPhase,
     required this.pulsePhase,
     required this.spinPhase,
-    required this.driftPhase,
-    required this.orbitPhase,
-    required this.blowPhase,
-    required this.liftPhase,
-    required this.blowAngle,
     required this.drive,
+    this.dust = const DustDrive(),
+    this.dustSpin = 0,
+    this.dustRing = 0,
+    this.dustLane = 0,
+    this.nod = 0,
+    this.mic = 0,
+    this.speechEcho,
   });
 
   /// Seconds since the visual mounted. For wobble and noise, never for
@@ -50,24 +55,42 @@ class PresenceFrame {
   /// so a mood change in spin rate keeps going from where it was.
   final double spinPhase;
 
-  /// Integrated stardust tumble. Advances with [PresenceDrive.drift].
-  final double driftPhase;
-
-  /// Integrated stardust vortex. Advances with [PresenceDrive.orbit], and
-  /// with the voice gust while [PresenceDrive.speech] is on.
-  final double orbitPhase;
-
-  /// Integrated stardust fan. Advances with [PresenceDrive.blow].
-  final double blowPhase;
-
-  /// Integrated upward recirculation. Advances with [PresenceDrive.lift].
-  final double liftPhase;
-
-  /// Fan heading, radians from straight up. Oscillates between −60° and
-  /// −30°; the sign stays negative so the tilt never flips side.
-  final double blowAngle;
-
   final PresenceDrive drive;
+
+  /// Stardust's own drive, eased per axis.
+  final DustDrive dust;
+
+  /// Integrated stardust spin, radians. Stops while [DustDrive.hang].
+  final double dustSpin;
+
+  /// Integrated travel round the thinking ring, radians.
+  final double dustRing;
+
+  /// Integrated radial travel along the mote lanes, in lane lengths.
+  final double dustLane;
+
+  /// 0..1..0 heard-but-silent nod. See [DustLatch].
+  final double nod;
+
+  /// 0..1 smoothed listener voice, gated to listening.
+  final double mic;
+
+  /// Kodama's fast speech envelope, newest first, one sample per
+  /// [echoStep] seconds. Lets the dust delay a syllable by distance so it
+  /// travels outward.
+  final Float32List? speechEcho;
+
+  static const echoStep = 1 / 60;
+
+  /// Speech envelope [seconds] ago; 0 past the buffer.
+  double speechAgo(double seconds) {
+    final echo = speechEcho;
+    if (echo == null || echo.isEmpty) return 0;
+    final i = (seconds / echoStep).round();
+    if (i < 0) return echo.first;
+    if (i >= echo.length) return 0;
+    return echo[i];
+  }
 }
 
 /// Deterministic 0..1 noise from up to three integer coordinates. Styles use
@@ -94,12 +117,18 @@ class PresenceClock extends StatefulWidget {
     required this.builder,
     this.amplitude = 0,
     this.errorTint = false,
+    this.envelope,
   });
 
   final SessionMood mood;
 
-  /// 0..1 live voice energy, smoothed before it reaches the styles.
+  /// 0..1 live voice energy, smoothed before it reaches the styles. The
+  /// coarse active-speaker level; [envelope] wins while it is live.
   final double amplitude;
+
+  /// Per-syllable voice levels. Defaults to [VoiceEnvelope.live], which the
+  /// session's voice room feeds.
+  final VoiceEnvelope? envelope;
 
   final bool errorTint;
 
@@ -115,18 +144,17 @@ class _PresenceClockState extends State<PresenceClock>
   /// heights. Tuned to leaf-fall rather than the Matrix's streak speed.
   static const _flowRate = 0.42;
 
-  /// Radians per second at drift/orbit/blow/lift of 1. Idle orbit (0.48)
-  /// is about one turn every twelve seconds.
-  static const _driftRate = 0.55;
-  static const _orbitRate = 1.15;
-  static const _blowRate = 0.9;
-  static const _liftRate = 0.45;
-
-  /// Quiet moods (dormant / interrupted / idle) paint at ~30 fps.
+  /// Quiet moods (dormant / interrupted / idle) paint at 30 fps.
   static const _idleInterval = 1 / 30;
 
-  /// Speaking and other high-energy moods paint at ~45 fps.
-  static const _activeInterval = 1 / 45;
+  /// Speaking, thinking and listening paint at 60 fps. Both rates divide
+  /// 60 and 120 Hz, so motion advances by even steps instead of judder.
+  static const _activeInterval = 1 / 60;
+
+  /// Slack under the interval, so vsync jitter does not skip a frame.
+  static const _intervalSlack = 0.002;
+
+  static const _echoLength = 96;
 
   late final Ticker _ticker;
   Duration _lastTick = Duration.zero;
@@ -138,11 +166,19 @@ class _PresenceClockState extends State<PresenceClock>
   double _churnPhase = 0;
   double _pulsePhase = 0;
   double _spinPhase = 0;
-  double _driftPhase = 0;
-  double _orbitPhase = 0;
-  double _blowPhase = 0;
-  double _liftPhase = 0;
   double _voice = 0;
+
+  late DustLatch _latch;
+  late DustDrive _dust;
+  double _dustSpin = 0;
+  double _dustRing = 0;
+  double _dustLane = 0;
+  double _speech = 0;
+  double _mic = 0;
+  double _nod = 0;
+  final _echo = Float32List(_echoLength);
+  int _echoHead = 0;
+  double _echoDue = 0;
 
   /// 0..1 progress of the cross-fade from [_from] to [_to].
   double _fade = 1;
@@ -156,6 +192,8 @@ class _PresenceClockState extends State<PresenceClock>
     _from = PresenceDrive.forMood(widget.mood);
     _to = _from;
     _drive = _from.withVoice(0, errorTint: widget.errorTint);
+    _latch = DustLatch(widget.mood);
+    _dust = DustDrive.forMood(_latch.shown);
     _ticker = createTicker(_onTick)..start();
   }
 
@@ -185,50 +223,88 @@ class _PresenceClockState extends State<PresenceClock>
     }
     final blended = PresenceDrive.lerp(_from, _to, _fade);
 
+    // The analyser's per-syllable level when the room has one, else the
+    // coarse active-speaker level the screen passes in. Both only count
+    // while speaking; the listener's voice only while listening.
+    final envelope = widget.envelope ?? VoiceEnvelope.live;
+    final speaking = widget.mood == SessionMood.speaking;
+    final agent = !speaking
+        ? 0.0
+        : envelope.agentLive
+        ? envelope.agent
+        : widget.amplitude.clamp(0.0, 1.0);
+    final mic = widget.mood == SessionMood.listening ? envelope.mic : 0.0;
+
     // Attack faster than release, so a syllable registers immediately but
     // the formation doesn't collapse between words.
-    final target = widget.amplitude.clamp(0.0, 1.0);
-    final rate = target > _voice ? 14.0 : 4.0;
-    _voice += (target - _voice) * math.min(1, dt * rate);
+    final rate = agent > _voice ? 14.0 : 4.0;
+    _voice += (agent - _voice) * math.min(1, dt * rate);
+    // The dust follows syllables, so its envelope is much quicker.
+    _speech = _follow(_speech, agent, dt, attack: 0.02, release: 0.15);
+    _mic = _follow(_mic, mic, dt, attack: 0.03, release: 0.2);
 
     final drive = blended.withVoice(_voice, errorTint: widget.errorTint);
-    // Voice gusts travel only while speaking. Listening stays slow even
-    // when the mic is hot. Quiet speech holds at 0.55; a full syllable
-    // reaches 1.65.
-    final speechWind = 1 + drive.speech * ((0.55 + 1.1 * _voice) - 1);
-    _flowPhase += dt * drive.energy * drive.flow * _flowRate * speechWind;
+    _flowPhase += dt * drive.energy * drive.flow * _flowRate;
     _churnPhase += dt * drive.mutation * 3.5;
     _pulsePhase += dt * (0.14 + drive.energy * 0.5 + _voice * 0.8);
     final thinkSeconds = KMotion.thinkRotation.inMilliseconds / 1000;
     _spinPhase += dt * drive.gapSpin * (2 * math.pi / thinkSeconds);
-    _driftPhase += dt * drive.drift * _driftRate;
-    _orbitPhase += dt * drive.orbit * _orbitRate * speechWind;
-    _blowPhase += dt * drive.blow * _blowRate;
-    _liftPhase += dt * drive.lift * _liftRate;
     _drive = drive;
+
+    final shown = _latch.step(widget.mood, _time);
+    _dust = _dust.approach(
+      DustDrive.forMood(shown),
+      dt,
+      holds: DustDrive.holdsFor(shown),
+    );
+    _nod = _latch.nodAt(_time);
+    final moving = 1 - _dust.hang;
+    _dustSpin += dt * _dust.spin * moving;
+    _dustRing += dt * (0.4 + 1.6 * _dust.ring) * moving;
+    // Kodama's voice carries the dust out; the listener's draws it in.
+    final lane =
+        _dust.lane + _dust.speech * 0.55 * _speech - _dust.listen * 0.35 * _mic;
+    _dustLane += dt * lane * moving;
+    _echoDue += dt;
+    while (_echoDue >= PresenceFrame.echoStep) {
+      _echoDue -= PresenceFrame.echoStep;
+      _echoHead = (_echoHead + 1) % _echoLength;
+      _echo[_echoHead] = _speech;
+    }
 
     // Integrate every vsync so motion stays smooth in time; only rebuild
     // the tree at an activity-scaled interval. The strokes are static
     // shapes, not fast motion — 30–45 fps is indistinguishable, and on a
     // 120 Hz panel this halves or thirds the brush work.
-    final activity = drive.energy + _voice;
+    final activity =
+        drive.energy + _voice + _dust.ring + _dust.flow * 0.3 + _mic + _nod;
     final minInterval = activity < 0.45 ? _idleInterval : _activeInterval;
     final sincePaint = (elapsed - _lastPaint).inMicroseconds / 1e6;
-    if (_paintNow || sincePaint >= minInterval) {
+    if (_paintNow || sincePaint >= minInterval - _intervalSlack) {
       _paintNow = false;
       _lastPaint = elapsed;
       setState(() {});
     }
   }
 
-  /// Heading of the fan, radians from straight up. One lap of
-  /// [KMotion.thinkRotation] swings it from −60° to −30° and back.
-  static double _blowAngle(double time) {
-    const lo = -60 * math.pi / 180;
-    const hi = -30 * math.pi / 180;
-    final seconds = KMotion.thinkRotation.inMilliseconds / 1000;
-    final wobble = math.sin(time * (2 * math.pi / seconds));
-    return (lo + hi) / 2 + (hi - lo) / 2 * wobble;
+  static double _follow(
+    double from,
+    double to,
+    double dt, {
+    required double attack,
+    required double release,
+  }) {
+    final tau = to > from ? attack : release;
+    return from + (to - from) * (1 - math.exp(-dt / tau));
+  }
+
+  /// The echo buffer newest first, copied so the frame stays immutable.
+  Float32List _echoSnapshot() {
+    final out = Float32List(_echoLength);
+    for (var i = 0; i < _echoLength; i++) {
+      out[i] = _echo[(_echoHead - i + _echoLength) % _echoLength];
+    }
+    return out;
   }
 
   @override
@@ -246,12 +322,14 @@ class _PresenceClockState extends State<PresenceClock>
       churnPhase: _churnPhase,
       pulsePhase: _pulsePhase,
       spinPhase: _spinPhase,
-      driftPhase: _driftPhase,
-      orbitPhase: _orbitPhase,
-      blowPhase: _blowPhase,
-      liftPhase: _liftPhase,
-      blowAngle: _blowAngle(_time),
       drive: _drive,
+      dust: _dust,
+      dustSpin: _dustSpin,
+      dustRing: _dustRing,
+      dustLane: _dustLane,
+      nod: _nod,
+      mic: _mic,
+      speechEcho: _echoSnapshot(),
     ),
   );
 }

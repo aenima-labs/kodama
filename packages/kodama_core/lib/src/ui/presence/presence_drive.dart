@@ -16,6 +16,7 @@ import 'presence_mood.dart';
 ///
 /// [PresenceClock] cross-fades between the outgoing and incoming mood's
 /// values over [KMotion.settle] on every mood change, so nothing ever snaps.
+/// Stardust reads its own per-axis [DustDrive] instead.
 @immutable
 class PresenceDrive {
   const PresenceDrive({
@@ -29,12 +30,6 @@ class PresenceDrive {
     this.gapSpin = 0,
     this.voice = 0,
     this.errorTint = false,
-    this.drift = 0,
-    this.orbit = 0,
-    this.blow = 0,
-    this.lift = 0,
-    this.density = _normalDensity,
-    this.speech = 0,
   });
 
   /// 0..1 — overall opacity/weight of the whole formation. A quiet moment
@@ -73,34 +68,6 @@ class PresenceDrive {
   /// Swaps the ink ramp to the terra register for [SessionMood.error].
   final bool errorTint;
 
-  /// Stardust only. 0..1 random-direction tumble, one stable heading per mote.
-  final double drift;
-
-  /// Stardust only. 0..1 spin around the vertical axis, one direction.
-  final double orbit;
-
-  /// Stardust only. 0..1 fan on the back of the sphere (thinking, deciding).
-  final double blow;
-
-  /// Stardust only. 0..1 upward recirculation: fade out at the top, appear
-  /// at the bottom. On while waking.
-  final double lift;
-
-  /// Stardust only. Fraction of the mote pool that is drawn. The boundary
-  /// mote fades so the count eases instead of popping.
-  final double density;
-
-  /// Stardust only. 0..1 how much the smoothed voice level gusts the orbit.
-  /// Speaking is 1; every other mood is 0, so a hot mic does not speed
-  /// listening.
-  final double speech;
-
-  /// Idle vortex speed. Listening is a quarter of this and still moving.
-  static const idleOrbit = 0.48;
-
-  static const _normalDensity = 0.75;
-  static const _idleDrift = 0.04;
-
   static PresenceDrive forMood(SessionMood mood) {
     switch (mood) {
       case SessionMood.dormant:
@@ -112,8 +79,6 @@ class PresenceDrive {
           mutation: 0.04,
           warmth: 0.0,
           gap: 0.05,
-          drift: 0.22,
-          density: 0.55,
         );
       case SessionMood.waking:
         return const PresenceDrive(
@@ -124,9 +89,6 @@ class PresenceDrive {
           mutation: 0.35,
           warmth: 0.35,
           gap: 0.03,
-          drift: 0.08,
-          orbit: 0.64,
-          lift: 1,
         );
       case SessionMood.idle:
         return const PresenceDrive(
@@ -137,8 +99,6 @@ class PresenceDrive {
           mutation: 0.12,
           warmth: 0.25,
           gap: 0.02,
-          drift: _idleDrift,
-          orbit: idleOrbit,
         );
       // Listening reverses the flow: everything drifts gently upward, as if
       // the room's air were being drawn in. The ensō opens toward the top.
@@ -151,11 +111,8 @@ class PresenceDrive {
           mutation: 0.2,
           warmth: 0.5,
           gap: 0.18,
-          drift: 0.03,
-          orbit: idleOrbit * 0.25,
         );
       // Thinking freezes travel and cranks mutation: the gap rotates.
-      // Stardust instead takes a fan on the back of the sphere.
       case SessionMood.thinking:
         return const PresenceDrive(
           presence: 0.9,
@@ -166,8 +123,6 @@ class PresenceDrive {
           warmth: 0.7,
           gap: 0.08,
           gapSpin: 1.0,
-          blow: 0.7,
-          density: 0.9,
         );
       case SessionMood.deciding:
         return const PresenceDrive(
@@ -179,7 +134,6 @@ class PresenceDrive {
           warmth: 0.6,
           gap: 0.06,
           gapSpin: 0.22,
-          blow: 0.4,
         );
       case SessionMood.heardButSilent:
         return const PresenceDrive(
@@ -190,8 +144,6 @@ class PresenceDrive {
           mutation: 0.08,
           warmth: 0.2,
           gap: 0.035,
-          drift: _idleDrift,
-          orbit: idleOrbit,
         );
       case SessionMood.speaking:
         return const PresenceDrive(
@@ -202,13 +154,8 @@ class PresenceDrive {
           mutation: 0.55,
           warmth: 1.0,
           gap: 0.015,
-          drift: 0.02,
-          orbit: 0.58,
-          density: 1,
-          speech: 1,
         );
-      // Interrupted is a held breath for the ensō. Stardust settles to the
-      // idle vortex; the cross-fade is the slowdown.
+      // Interrupted is a held breath for the ensō.
       case SessionMood.interrupted:
         return const PresenceDrive(
           presence: 0.22,
@@ -218,8 +165,6 @@ class PresenceDrive {
           mutation: 0.03,
           warmth: 0.05,
           gap: 0.04,
-          drift: _idleDrift,
-          orbit: idleOrbit,
         );
       case SessionMood.error:
         return const PresenceDrive(
@@ -231,11 +176,6 @@ class PresenceDrive {
           warmth: 0.5,
           gap: 0.22,
           gapSpin: 0.35,
-          drift: 0,
-          orbit: 0,
-          blow: 0,
-          lift: 0,
-          speech: 0,
         );
     }
   }
@@ -255,12 +195,6 @@ class PresenceDrive {
       gapSpin: _lerp(a.gapSpin, b.gapSpin, eased),
       voice: _lerp(a.voice, b.voice, eased),
       errorTint: b.errorTint,
-      drift: _lerp(a.drift, b.drift, eased),
-      orbit: _lerp(a.orbit, b.orbit, eased),
-      blow: _lerp(a.blow, b.blow, eased),
-      lift: _lerp(a.lift, b.lift, eased),
-      density: _lerp(a.density, b.density, eased),
-      speech: _lerp(a.speech, b.speech, eased),
     );
   }
 
@@ -276,12 +210,6 @@ class PresenceDrive {
         gapSpin: gapSpin,
         voice: value,
         errorTint: errorTint,
-        drift: drift,
-        orbit: orbit,
-        blow: blow,
-        lift: lift,
-        density: density,
-        speech: speech,
       );
 
   /// The ink ramp, sampled at [t] (0..1): moss at the cold end, ochre in the

@@ -7,6 +7,8 @@ import 'dart:convert';
 
 import 'package:livekit_client/livekit_client.dart';
 
+import 'voice_envelope.dart';
+
 /// Agent worker identity is `agent-` plus the first 8 chars of the session id.
 bool isAgentParticipant(String identity) => identity.startsWith('agent-');
 
@@ -90,6 +92,17 @@ abstract class VoiceRoom {
 
 /// [VoiceRoom] over a LiveKit [Room].
 class LiveKitVoiceRoom implements VoiceRoom {
+  LiveKitVoiceRoom({VoiceEnvelope? envelope})
+    : _envelope = envelope ?? VoiceEnvelope.live;
+
+  /// Raw bands: [EnvelopeFollower] does its own attack and release,
+  /// and the analyser's default 0.8 smoothing would blur syllables away.
+  static const _visualizerOptions = AudioVisualizerOptions(
+    barCount: 4,
+    centeredBands: false,
+    smoothTransition: false,
+  );
+
   /// Per-call capture options for pause/resume. Stopping the track releases
   /// the input on web; the room default stays non-stopping so any
   /// LiveKit-internal mute stays silent.
@@ -106,8 +119,11 @@ class LiveKitVoiceRoom implements VoiceRoom {
   );
 
   final _events = StreamController<VoiceRoomEvent>.broadcast();
+  final VoiceEnvelope _envelope;
   Room? _room;
   EventsListener<RoomEvent>? _listener;
+  _Tap? _agentTap;
+  _Tap? _micTap;
 
   /// What we last asked the mic to do, so our own mute/unpublish events are
   /// not reported back as [VoiceMicLost].
@@ -160,11 +176,17 @@ class LiveKitVoiceRoom implements VoiceRoom {
       ..on<ParticipantDisconnectedEvent>(
         (e) => _emit(VoiceParticipantLeft(e.participant.identity)),
       )
-      ..on<TrackSubscribedEvent>(
-        (e) => _emit(
-          VoiceTrackSubscribed(e.participant.identity, e.track.kind.name),
-        ),
-      )
+      ..on<TrackSubscribedEvent>((e) {
+        _emit(VoiceTrackSubscribed(e.participant.identity, e.track.kind.name));
+        final track = e.track;
+        if (track is RemoteAudioTrack &&
+            isAgentParticipant(e.participant.identity)) {
+          unawaited(_tapAgent(track));
+        }
+      })
+      ..on<TrackUnsubscribedEvent>((e) {
+        if (identical(e.track, _agentTap?.track)) unawaited(_stopAgentTap());
+      })
       ..on<ActiveSpeakersChangedEvent>((e) {
         var level = 0.0;
         for (final speaker in e.speakers) {
@@ -207,7 +229,14 @@ class LiveKitVoiceRoom implements VoiceRoom {
         true,
         audioCaptureOptions: _stopOnMute,
       );
+      // A stopped capture comes back as a new media track, so the tap is
+      // rebuilt on every resume rather than kept from the first one.
+      final mic = participant
+          .getTrackPublicationBySource(TrackSource.microphone)
+          ?.track;
+      if (mic is LocalAudioTrack) unawaited(_tapMic(mic));
     } else {
+      await _stopMicTap();
       await AudioManager.instance.setEngineAvailability(_inputGatedOff);
       await participant.setMicrophoneEnabled(
         false,
@@ -227,11 +256,51 @@ class LiveKitVoiceRoom implements VoiceRoom {
     );
   }
 
+  Future<void> _tapAgent(AudioTrack track) async {
+    await _stopAgentTap();
+    final tap = await _Tap.start(track, _envelope.feedAgent);
+    if (tap == null) return;
+    if (_room == null) {
+      await tap.stop();
+      return;
+    }
+    _agentTap = tap;
+  }
+
+  Future<void> _stopAgentTap() async {
+    final tap = _agentTap;
+    _agentTap = null;
+    _envelope.clearAgent();
+    await tap?.stop();
+  }
+
+  Future<void> _tapMic(AudioTrack track) async {
+    if (identical(track, _micTap?.track)) return;
+    await _stopMicTap();
+    final tap = await _Tap.start(track, _envelope.feedMic);
+    if (tap == null) return;
+    if (_room == null || !_wantCapturing) {
+      await tap.stop();
+      return;
+    }
+    _micTap = tap;
+  }
+
+  Future<void> _stopMicTap() async {
+    final tap = _micTap;
+    _micTap = null;
+    _envelope.clearMic();
+    await tap?.stop();
+  }
+
   @override
   Future<void> disconnect() async {
     _wantCapturing = false;
     final room = _room;
     _room = null;
+    // After clearing the room, so a tap still starting sees it is gone.
+    await _stopAgentTap();
+    await _stopMicTap();
     await _listener?.dispose();
     _listener = null;
     if (room != null) {
@@ -254,5 +323,48 @@ class LiveKitVoiceRoom implements VoiceRoom {
       } catch (_) {}
     }
     await _events.close();
+  }
+}
+
+/// One running [AudioVisualizer] on a track, feeding [onBands].
+class _Tap {
+  _Tap._(this.track, this._visualizer, this._listener);
+
+  final AudioTrack track;
+  final AudioVisualizer _visualizer;
+  final EventsListener<AudioVisualizerEvent> _listener;
+
+  /// Null when the platform cannot analyse the track; the visual then keeps
+  /// the coarse active-speaker level.
+  static Future<_Tap?> start(
+    AudioTrack track,
+    void Function(Iterable<Object?> bands) onBands,
+  ) async {
+    AudioVisualizer? visualizer;
+    try {
+      visualizer = createVisualizer(
+        track,
+        options: LiveKitVoiceRoom._visualizerOptions,
+      );
+      final listener = visualizer.createListener()
+        ..on<AudioVisualizerEvent>((e) {
+          if (e.event.isNotEmpty) onBands(e.event);
+        });
+      await visualizer.start();
+      return _Tap._(track, visualizer, listener);
+    } catch (_) {
+      try {
+        await visualizer?.dispose();
+      } catch (_) {}
+      return null;
+    }
+  }
+
+  Future<void> stop() async {
+    try {
+      await _listener.dispose();
+      await _visualizer.stop();
+      await _visualizer.dispose();
+    } catch (_) {}
   }
 }

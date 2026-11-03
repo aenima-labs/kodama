@@ -2,25 +2,28 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:aenima_brand/aenima_brand.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../paper_theme.dart';
 import '../presence/presence_clock.dart';
 import 'mark_geometry.dart';
 
-/// Motes of light drifting inside an invisible sphere around the tree.
+/// Motes of light in an invisible sphere around the tree.
 ///
-/// The tree itself never moves; the weather around it does. Stardust reads
-/// the dust weights on the drive (`drift`, `orbit`, `blow`, `lift`,
-/// `density`, `speech`) and the phases the clock integrates for them.
-/// Other presence styles keep using `flow` and `energy`.
+/// The tree itself never moves; the air around it does. Each mood is one
+/// verb (see [DustDrive]): the dust rests in a loose sphere, flows in along
+/// radial lanes while Kodama listens, hangs while it decides, gathers into a
+/// spinning ring while it thinks, and is carried outward by its voice while
+/// it speaks. A syllable reaches the inner shell first and the outer shell
+/// later ([PresenceFrame.speechAgo]), so speech visibly travels.
 ///
-/// The field is a sphere. Motes behind the tree are painted first so an
-/// orbit in one direction is all that shows; nearer motes are larger.
+/// Motes behind the tree are painted first, so the silhouette splits the
+/// field into a far and a near half. Sizes are fractions of the tree, not
+/// logical pixels, so the dust reads the same on a laptop as on a phone.
 ///
-/// Pure function of the frame: every mote's home position comes from
-/// [presenceHash], its travel from the integrated phases. Nothing is stored
-/// between paints.
+/// Pure function of the frame: every mote's home comes from [presenceHash],
+/// its travel from the integrated phases. Nothing is stored between paints.
 class StardustSpherePainter extends CustomPainter {
   StardustSpherePainter(this.frame, {this.opacity = 1, this.mote});
 
@@ -34,7 +37,17 @@ class StardustSpherePainter extends CustomPainter {
 
   static const _defaultMote = KodamaColors.goldPale;
 
-  static const _pool = 56;
+  /// Phones draw fewer motes; laptops and the web have the headroom.
+  static int get pool => switch (defaultTargetPlatform) {
+    TargetPlatform.iOS || TargetPlatform.android => 100,
+    _ => 130,
+  };
+
+  /// Mote radius range as a fraction of the tree's side: about 2.4–5.6
+  /// logical px around the 180 px session tree.
+  static const _minRadius = 0.0133;
+  static const _radiusSpread = 0.0178;
+
   static const _variants = 4;
   static const _spriteSide = 64.0;
 
@@ -108,8 +121,9 @@ class StardustSpherePainter extends CustomPainter {
   }
 
   void _paintHalf(Canvas canvas, Size size, {required bool behind}) {
-    final drive = frame.drive;
-    final shown = _pool * drive.density;
+    final dust = frame.dust;
+    final count = pool;
+    final shown = count * dust.density;
     if (shown <= 0) return;
 
     final asset = MarkGeometry.assetRect(size);
@@ -119,114 +133,146 @@ class StardustSpherePainter extends CustomPainter {
       asset.top + side * MarkGeometry.sphereCenter.dy,
     );
     final radius = side * MarkGeometry.sphereRadius;
-    final wind = _windDir(frame.blowAngle);
-    final gust = drive.speech * drive.voice;
+    final time = frame.time;
+    final nod = frame.nod;
+    final moving = 1 - dust.hang;
+    const floor = MarkGeometry.dustFloor;
+
+    var tint = mote ?? _defaultMote;
+    if (frame.drive.errorTint) {
+      tint = Color.lerp(KodamaColors.error, KodamaColors.mark, 0.45)!;
+    }
+    // Light motes glow additively on the dark paper; the deep gold used on
+    // parchment would vanish under `plus`, so it composites normally.
+    final additive = tint.computeLuminance() > 0.4;
 
     final transforms = <RSTransform>[];
     final rects = <Rect>[];
     final colors = <Color>[];
 
-    for (var k = 0; k < _pool; k++) {
+    for (var k = 0; k < count; k++) {
       final fadeIn = (shown - k).clamp(0.0, 1.0);
       if (fadeIn <= 0) break;
 
-      final h0 = presenceHash(k, 31);
-      final h1 = presenceHash(k, 32);
-      final h2 = presenceHash(k, 33);
-      final h3 = presenceHash(k, 34);
-      final h4 = presenceHash(k, 35);
-      final h5 = presenceHash(k, 36);
+      final h0 = presenceHash(k, 41);
+      final h1 = presenceHash(k, 42);
+      final h2 = presenceHash(k, 43);
+      final h3 = presenceHash(k, 44);
+      final h4 = presenceHash(k, 45);
 
-      final shell = 0.55 + 0.45 * math.sqrt(h0);
       final theta = h1 * math.pi * 2;
       final phi = math.acos((2 * h2 - 1).clamp(-1.0, 1.0));
-      var p = _onShell(shell, theta, phi);
+      final heading = _rotateY(
+        _onShell(1, theta, phi),
+        frame.dustSpin * (0.8 + 0.4 * h3) + h4,
+      );
 
-      p = _rotate(p, _axis(h3, h4, h5), frame.driftPhase * (0.7 + 0.6 * h3));
-      p = _rotate(p, const _V(0, 1, 0), frame.orbitPhase * (0.85 + 0.3 * h4));
-      p = _lift(p, frame.liftPhase * (0.75 + 0.5 * h2));
+      // Each mote rides its own lane from the inner shell to the outer one
+      // (or back), wrapping and fading at both ends.
+      final lane = _frac(h0 + frame.dustLane * (0.75 + 0.5 * h3));
+      final laneR = 0.36 + 0.72 * lane;
+      final laneFade =
+          _smoothstep(0, 0.14, lane) * (1 - _smoothstep(0.82, 1, lane));
+      final shellR = 0.6 + 0.42 * math.sqrt(h0);
+      var r = shellR + (laneR - shellR) * dust.flow;
+      final laneAlpha = 1 + (laneFade - 1) * dust.flow;
+      r *=
+          1 +
+          0.04 *
+              dust.breath *
+              math.sin(time * math.pi * 2 / 5 + h4 * 0.6) *
+              (1 - dust.flow) *
+              moving;
+      r *= 1 - 0.1 * dust.listen - 0.08 * dust.hang;
+      var p = heading * r;
 
-      final strength = _fanStrength(p, wind);
-      final blowAxis = p.cross(wind);
-      if (blowAxis.len > 1e-4 && frame.blowPhase != 0) {
-        p = _rotate(
-          p,
-          blowAxis,
-          frame.blowPhase * strength * (0.75 + 0.5 * h5),
-        );
+      if (dust.ring > 0.001) {
+        final ang = h1 * math.pi * 2 + frame.dustRing * (0.9 + 0.2 * h3);
+        final rr = 0.86 + 0.07 * (h2 - 0.5);
+        var q = _V(math.cos(ang) * rr, (h0 - 0.5) * 0.08, math.sin(ang) * rr);
+        q = _rotateZ(_rotateX(q, 0.42), -0.2);
+        p = p + (q + p * -1) * dust.ring;
       }
 
-      p = _abovePot(p, MarkGeometry.dustFloor);
+      var y =
+          p.y +
+          0.1 * dust.ring +
+          dust.hang * 0.018 * math.sin(time * 1.6 + h3 * math.pi * 2) -
+          dust.sink * 0.35 * (0.5 + 0.5 * h2) -
+          0.11 * nod * (0.6 + 0.4 * h2);
+      var x = p.x;
+      if (dust.jitter > 0.001) {
+        x += dust.jitter * 0.03 * math.sin(time * 23 + h1 * 40);
+        y += dust.jitter * 0.03 * math.cos(time * 19 + h2 * 40);
+      }
+      p = _V(x, y, p.z);
 
-      final layerZ = p.z;
-      if (behind != (layerZ < 0)) continue;
+      final dist = p.len;
+      if (dist < 1e-6) continue;
+      final wave =
+          dust.speech * frame.speechAgo(math.max(0.0, dist - 0.3) * 0.42);
+      p = p * (1 + 0.16 * wave);
+      if (behind != (p.z < 0)) continue;
 
-      final wob = frame.time * (0.4 + 0.6 * h3) + h4 * math.pi * 2;
-      final wobAmp = 0.045 * (0.35 + 0.65 * drive.turbulence);
-      p +=
-          _V(math.sin(wob), math.cos(wob * 0.7), math.sin(wob * 0.45 + 1.3)) *
-          wobAmp;
-      p *= 1 + 0.12 * gust;
-      p = _abovePot(p, MarkGeometry.dustFloor);
-
-      final len2 = p.x * p.x + p.y * p.y + p.z * p.z;
-      final len = math.sqrt(len2);
-      if (len < 1e-6) continue;
-      final unitY = (p.y / len).clamp(-1.0, 1.0);
-      final unitZ = (p.z / len).clamp(-1.0, 1.0);
-
-      final depthT = (unitZ + 1) / 2;
+      final micGlow =
+          dust.listen * frame.mic * (1 - _smoothstep(0.4, 0.95, dist));
+      // Fade out under the pot instead of piling up on its bottom edge.
+      final above = _smoothstep(floor - 0.12, floor + 0.02, p.y);
+      final depthT = ((p.z / dist).clamp(-1.0, 1.0) + 1) / 2;
       final twinkle =
-          0.88 + 0.12 * math.sin(frame.pulsePhase * (2.5 + 3 * h4) + h1 * 9);
-      // High floor in every mood. Nearer motes are a little brighter;
-      // nothing else is allowed to fade one out.
+          1 -
+          dust.ring *
+              0.45 *
+              (0.5 + 0.5 * math.sin(time * (6 + 7 * h4) + h1 * 20));
       final alpha =
           opacity *
-          (0.92 + 0.08 * twinkle) *
-          (0.78 + 0.22 * depthT) *
           fadeIn *
-          _liftMask(unitY, drive.lift) *
-          (1 + 0.25 * gust);
+          above *
+          laneAlpha *
+          (dust.bright + 0.55 * wave + 0.5 * micGlow) *
+          (0.7 + 0.3 * depthT) *
+          twinkle *
+          (1 - 0.45 * nod);
       if (alpha <= 0.02) continue;
 
       // +Y is up on screen. z > 0 is toward the camera.
       final at = Offset(center.dx + p.x * radius, center.dy - p.y * radius);
-      final r = (1.2 + 1.55 * h2) * (0.68 + 0.36 * depthT) * (1 + 0.1 * gust);
-      final a = alpha.clamp(0.0, 1.0);
-      final gold = (mote ?? _defaultMote).withValues(alpha: a);
-      final reach = r * 1.15;
+      final rPx =
+          side *
+          (_minRadius + _radiusSpread * h2) *
+          (0.7 + 0.4 * depthT) *
+          dust.size *
+          (1 + 0.45 * wave);
       final variant = (h3 * _variants).floor().clamp(0, _variants - 1);
       final cell = variant * _spriteSide;
-      final spin = (h4 - 0.5) * 0.5;
-      final anchorX = cell + _spriteSide / 2;
-      const anchorY = _spriteSide / 2;
       transforms.add(
         RSTransform.fromComponents(
-          rotation: spin,
-          scale: reach * 2 / _spriteSide,
-          anchorX: anchorX,
-          anchorY: anchorY,
+          rotation: (h4 - 0.5) * 0.5,
+          scale: rPx * 2.3 / _spriteSide,
+          anchorX: cell + _spriteSide / 2,
+          anchorY: _spriteSide / 2,
           translateX: at.dx,
           translateY: at.dy,
         ),
       );
       rects.add(Rect.fromLTWH(cell, 0, _spriteSide, _spriteSide));
-      colors.add(gold);
+      colors.add(tint.withValues(alpha: alpha.clamp(0.0, 1.0)));
     }
 
     if (transforms.isEmpty) return;
-    final sprite = _moteSprite();
     // Modulate tints the soft sprite with gold and keeps its alpha.
     // SrcOver here would stamp the color across the whole cell, which is
     // the square. The paint composites that tinted sprite onto the field.
     canvas.drawAtlas(
-      sprite,
+      _moteSprite(),
       transforms,
       rects,
       colors,
       BlendMode.modulate,
       null,
-      Paint()..filterQuality = FilterQuality.medium,
+      Paint()
+        ..filterQuality = FilterQuality.medium
+        ..blendMode = additive ? BlendMode.plus : BlendMode.srcOver,
     );
   }
 
@@ -249,8 +295,6 @@ class _V {
   _V operator +(_V o) => _V(x + o.x, y + o.y, z + o.z);
 
   _V operator *(double s) => _V(x * s, y * s, z * s);
-
-  _V cross(_V o) => _V(y * o.z - z * o.y, z * o.x - x * o.z, x * o.y - y * o.x);
 }
 
 _V _onShell(double shell, double theta, double phi) {
@@ -262,78 +306,25 @@ _V _onShell(double shell, double theta, double phi) {
   );
 }
 
-_V _axis(double a, double b, double c) {
-  final v = _V(a * 2 - 1, b * 2 - 1, c * 2 - 1);
-  if (v.len < 0.2) return const _V(0.2, 1, 0.15);
-  return v;
+_V _rotateX(_V v, double a) {
+  final c = math.cos(a);
+  final s = math.sin(a);
+  return _V(v.x, v.y * c - v.z * s, v.y * s + v.z * c);
 }
 
-/// Heading measured from straight up. [angle] is negative, so the tilt
-/// stays toward screen-left and never flips across the vertical.
-_V _windDir(double angle) => _V(math.sin(angle), math.cos(angle), 0);
-
-/// How hard the fan pushes [p]. Full along the heading, gone once the
-/// mote faces the other way.
-double _fanStrength(_V p, _V wind) {
-  final len = p.len;
-  if (len < 1e-6) return 0;
-  final along = (p.x * wind.x + p.y * wind.y + p.z * wind.z) / len;
-  final t = ((along - 0.15) / 0.7).clamp(0.0, 1.0);
-  return t * t * (3 - 2 * t);
+_V _rotateY(_V v, double a) {
+  final c = math.cos(a);
+  final s = math.sin(a);
+  return _V(v.x * c + v.z * s, v.y, -v.x * s + v.z * c);
 }
 
-_V _rotate(_V v, _V axis, double ang) {
-  final l = axis.len;
-  if (l < 1e-8 || ang == 0) return v;
-  final k = axis * (1 / l);
-  final c = math.cos(ang);
-  final s = math.sin(ang);
-  final dot = v.x * k.x + v.y * k.y + v.z * k.z;
-  final crossed = k.cross(v);
-  return v * c + crossed * s + k * (dot * (1 - c));
+_V _rotateZ(_V v, double a) {
+  final c = math.cos(a);
+  final s = math.sin(a);
+  return _V(v.x * c - v.y * s, v.x * s + v.y * c, v.z);
 }
 
-/// Shift height by [distance] and wrap past the top back to the bottom.
-_V _lift(_V p, double distance) {
-  if (distance == 0) return p;
-  final len = p.len;
-  if (len < 1e-6) return p;
-  final unitY = _wrapUnit((p.y / len).clamp(-1.0, 1.0) + distance);
-  final horiz = math.sqrt(math.max(0.0, 1 - unitY * unitY));
-  final hlen = math.sqrt(p.x * p.x + p.z * p.z);
-  if (hlen < 1e-6) return _V(horiz * len, unitY * len, 0);
-  final scale = horiz * len / hlen;
-  return _V(p.x * scale, unitY * len, p.z * scale);
-}
-
-/// Keep [p] on or above [floorY]. A mote that would pass under the pot
-/// rides the pot's bottom edge instead, keeping its horizontal heading.
-_V _abovePot(_V p, double floorY) {
-  if (p.y >= floorY) return p;
-  final len = p.len;
-  final horiz = math.sqrt(math.max(0.0, len * len - floorY * floorY));
-  final hlen = math.sqrt(p.x * p.x + p.z * p.z);
-  if (hlen < 1e-6) return _V(horiz, floorY, 0);
-  final scale = horiz / hlen;
-  return _V(p.x * scale, floorY, p.z * scale);
-}
-
-double _wrapUnit(double v) {
-  const span = 2.0;
-  var w = (v + 1) % span;
-  if (w < 0) w += span;
-  return w - 1;
-}
-
-/// 0 at the bottom (just wrapped in) and at the top (about to leave),
-/// 1 through the middle. [lift] blends the mask off when recirculation
-/// is not the current wind.
-double _liftMask(double unitY, double lift) {
-  if (lift <= 0) return 1;
-  final appear = _smoothstep(-1.0, -0.35, unitY);
-  final vanish = 1 - _smoothstep(0.4, 0.95, unitY);
-  return 1 - lift * (1 - appear * vanish);
-}
+double _frac(double v) => v - v.floorToDouble();
 
 double _smoothstep(double e0, double e1, double x) {
   final t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
