@@ -27,7 +27,7 @@ func TestApplyFixture_ProxiesAndSetsStatus(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"display_name":"Aino Kaarnisto","status":"active","onboarding":{"complete":true}}`))
+		_, _ = w.Write([]byte(`{"display_name":"Ania Kaarnisto","status":"active","onboarding":{"complete":true}}`))
 	}))
 	t.Cleanup(api.Close)
 

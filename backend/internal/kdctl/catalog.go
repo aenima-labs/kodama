@@ -9,7 +9,7 @@ import (
 
 func (a *app) presences(args []string) error {
 	if len(args) == 0 {
-		return fail(ExitUsage, "presences requires list or get")
+		return fail(ExitUsage, "presences requires list, get, or set")
 	}
 	switch args[0] {
 	case "list":
@@ -48,6 +48,39 @@ func (a *app) presences(args []string) error {
 		}
 		text := fmt.Sprintf("%s  %s  %s\n%s\nactive settings %s\n", p.Slug, p.Status, p.DisplayName, p.ID, p.ActiveSettingsID)
 		return a.emit(p, text)
+	case "set":
+		fs := a.flags("presences set")
+		name := fs.String("display-name", "", "new display name")
+		rest := args[1:]
+		slug := ""
+		if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+			slug, rest = rest[0], rest[1:]
+		}
+		if err := fs.Parse(rest); err != nil {
+			return &ExitError{Code: ExitUsage}
+		}
+		if slug == "" && fs.NArg() == 1 {
+			slug = fs.Arg(0)
+		} else if fs.NArg() != 0 {
+			return fail(ExitUsage, "presences set takes one slug")
+		}
+		if slug == "" || strings.TrimSpace(*name) == "" {
+			return fail(ExitUsage, "presences set requires a slug and --display-name")
+		}
+		if err := a.signedIn(); err != nil {
+			return err
+		}
+		p, err := a.presenceBySlug(slug)
+		if err != nil {
+			return err
+		}
+		var updated presence
+		body := map[string]string{"display_name": strings.TrimSpace(*name)}
+		if err := a.client.JSON(a.ctx, http.MethodPatch, a.client.Platform, "/v1/admin/presences/"+url.PathEscape(p.ID), body, &updated); err != nil {
+			return err
+		}
+		text := fmt.Sprintf("%s  %s  %s (was %s)\n", updated.Slug, updated.Status, updated.DisplayName, p.DisplayName)
+		return a.emit(updated, text)
 	default:
 		return fail(ExitUsage, "unknown presences command %q", args[0])
 	}

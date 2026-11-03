@@ -138,7 +138,7 @@ const usage = `kdctl [--env dev|prod] [--json] [--platform URL] [--api URL] <com
   login
   logout
   whoami
-  presences list|get
+  presences list|get|set
   settings list|show|clone|set|diff|deploy
   listeners add|list|revoke
   invites mint

@@ -18,6 +18,7 @@ Use it for presences, settings, listeners, invites, passkeys, evals, traces, and
 
 ```bash
 kdctl --env dev presences get donor-aino
+kdctl --env dev presences set donor-aino --display-name "Ania Kaarnisto"
 kdctl --env dev settings clone --presence donor-aino
 kdctl --env dev settings set --presence donor-aino llm.model=<model>
 kdctl --env dev settings deploy --presence donor-aino <draft-id>
