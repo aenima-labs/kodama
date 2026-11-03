@@ -105,6 +105,15 @@ func TestApplyCompleted_DemoFixture(t *testing.T) {
 		if facts["onboarding.declined"] != "" {
 			t.Errorf("onboarding.declined must stay unset, got %q", facts["onboarding.declined"])
 		}
+		for _, task := range st.Tasks {
+			want := TaskDone
+			if task.ID == "consent_declined" {
+				want = TaskLocked
+			}
+			if task.State != want {
+				t.Errorf("task %s state %s, want %s", task.ID, task.State, want)
+			}
+		}
 		for _, v := range visits.visits {
 			if v.open {
 				t.Errorf("corrupt=%v: visit to %s left open", corrupt, v.nodeID)
