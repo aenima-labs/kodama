@@ -286,6 +286,25 @@ func TestPasskeyEnrollThenSignInCarriesTheListener(t *testing.T) {
 	if code != http.StatusGone {
 		t.Fatalf("replayed ceremony: %d", code)
 	}
+	if signedIn["admin"] != false {
+		t.Fatalf("a new passkey signed in as admin: %v", signedIn)
+	}
+
+	// An operator marks the passkey admin: the next sign-in says so, and the
+	// app shows its presence picker.
+	for id, sp := range store.passkeys {
+		sp.Admin = true
+		store.passkeys[id] = sp
+	}
+	code, lb = postJSON(t, mux, "/v1/passkeys/login/begin", map[string]string{})
+	if code != http.StatusOK {
+		t.Fatalf("admin login begin: %d %v", code, lb)
+	}
+	assertion = key.get(t, lb["options"].(map[string]any))
+	code, signedIn = postJSON(t, mux, "/v1/passkeys/login/finish", map[string]any{"ceremony_id": lb["ceremony_id"], "credential": json.RawMessage(assertion)})
+	if code != http.StatusOK || signedIn["admin"] != true {
+		t.Fatalf("admin sign-in: %d %v", code, signedIn)
+	}
 }
 
 func TestPasskeySignInRejectsAnotherOrigin(t *testing.T) {

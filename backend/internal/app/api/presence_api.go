@@ -23,7 +23,8 @@ import (
 // Routes:
 //
 //	GET    /v1/presences                   — list presence profiles. A passkey
-//	                                       device token sees only its presence.
+//	                                       device token sees only its presence,
+//	                                       unless the passkey is an admin one.
 //	POST   /v1/presences                   — create a new presence profile
 //	DELETE /v1/presences/{slug}            — delete a presence profile
 //	GET    /v1/presences/{slug}/settings   — read a profile's model settings
@@ -312,7 +313,8 @@ func writeSettingsFiles(ctx context.Context, repo data.PresenceStore, slug, disp
 
 // devicePresenceID is the presence a passkey (or other catalog device token)
 // was minted for. Static donor, listener, eval and admin bearers are not
-// scoped: they are deployment credentials, not a person's sign-in.
+// scoped: they are deployment credentials, not a person's sign-in. Nor is an
+// admin passkey's token: it may open every presence.
 func devicePresenceID(r *http.Request, cfg *config.Config) (string, bool) {
 	token := bearerToken(r)
 	if token == "" || cfg == nil || requestAuth == nil || requestAuth.cat == nil {
@@ -323,7 +325,7 @@ func devicePresenceID(r *http.Request, cfg *config.Config) (string, bool) {
 		return "", false
 	}
 	t, err := requestAuth.cat.LookupDeviceToken(r.Context(), token)
-	if err != nil || t.PresenceID == "" {
+	if err != nil || t.PresenceID == "" || t.Admin {
 		return "", false
 	}
 	return t.PresenceID, true

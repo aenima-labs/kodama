@@ -3,12 +3,13 @@
 > **Status:** Active
 > **Owner:** Anton Chernov
 > **Last updated:** 2026-11-03
-> **Version:** 1.15
+> **Version:** 1.16
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 1.16    | 2026-11-03 | Anton  | Admin passkey: an operator can mark any passkey admin; it opens every presence, and its app shows the presence picker after unlock. The listener app unlocks like the donor app: hold the tree. |
 | 1.15    | 2026-11-03 | Anton  | Hosted pack indexes and case definitions come from Cloud Run service `gears-catalog` (the `gears-run` image, command `job-server`). The Cloud Run Job still executes the run. |
 | 1.14    | 2026-11-02 | Anton  | One operator Cloud Run service: `kodama-platform` runs the Next desk and the `cmd/platform` catalog API in one container and one image. `kodama-admin` is retired. The desk moved to `platform/frontend`; task namespace `inv admin.*` is `inv platform.*`. `kodama-api` is unchanged. |
 | 1.13    | 2026-11-02 | Anton  | Named listener, passkey, enrollment link; Kodama compiled is one folder per listener (OD-016 reopened, OD-017). Showcase pack. Folds in the 29 Sep edits: Tech & Product (WS3) replaces "Product and Capture Architecture"; GCP-prod is not planned and `api.kodama.house` has no DNS; listen mode is the microphone mode only. |
@@ -140,10 +141,10 @@ The person conversing with a presence. Also the session role, the Flutter app, a
 
 ### passkey
 
-A WebAuthn credential on the relying party `kodama.house`, kept by the person's browser or password manager (LastPass included), that opens one presence in one role for the donor or a named listener. The stand-in for the NFC unlock (OD-017). Signing in with it mints a device token that carries the presence, role, listener and passkey; revoking the passkey revokes those tokens. Not a WebAuthn second factor on an account: there is no account and no password.
+A WebAuthn credential on the relying party `kodama.house`, kept by the person's browser or password manager (LastPass included), that opens one presence in one role for the donor or a named listener. The stand-in for the NFC unlock (OD-017). Signing in with it mints a device token that carries the presence, role, listener and passkey; revoking the passkey revokes those tokens. Not a WebAuthn second factor on an account: there is no account and no password. In the listener app the passkey is asked for when the hold on the lock screen's tree completes. An **admin passkey** (set by an operator on the platform or with `kdctl passkeys admin <id> --on`) opens every presence: after unlock its app shows the presence picker instead of going straight to the passkey's own presence.
 
-- **Not:** a password; an invite code; an NFC pad (a pad will map to the same listener record later).
-- **Identifiers:** catalog `passkeys`, `POST /v1/passkeys/{register,login}/{begin,finish}`, `auth.webauthn_rp_id`, `PasskeyService`.
+- **Not:** a password; an invite code; an NFC pad (a pad will map to the same listener record later); an operator login.
+- **Identifiers:** catalog `passkeys` (`admin`), `POST /v1/passkeys/{register,login}/{begin,finish}`, `POST /v1/admin/passkeys/{id}/admin`, `auth.webauthn_rp_id`, `PasskeyService`, `PasskeyUnlocker`, `UnlockMethod`.
 - **Deprecated:** none.
 
 ### enrollment link

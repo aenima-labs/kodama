@@ -192,6 +192,7 @@ CREATE TABLE IF NOT EXISTS passkeys (
     role          TEXT        NOT NULL,
     listener_id   UUID        REFERENCES listeners(id) ON DELETE CASCADE,
     label         TEXT        NOT NULL DEFAULT '',
+    admin         BOOLEAN     NOT NULL DEFAULT false,
     created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
     last_used_at  TIMESTAMPTZ,
     revoked_at    TIMESTAMPTZ

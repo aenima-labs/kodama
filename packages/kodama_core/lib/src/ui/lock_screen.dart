@@ -11,6 +11,7 @@ import 'motion.dart';
 import 'paper_theme.dart';
 import 'presence/presence_clock.dart';
 import 'presence/presence_mood.dart';
+import 'screen_scale.dart';
 
 /// The gate in front of every session. Stands in for tapping the physical
 /// NFC-enabled bonsai: press and hold the tree, and the ensō ring fills
@@ -31,6 +32,12 @@ import 'presence/presence_mood.dart';
 /// Everything is drawn on cold-press paper in the [PaperPalette] for the
 /// nearest [PaperModeScope]: gold leaf on parchment or on forest-deep. The
 /// ring and the tree are cut out of the same sheet as the ground.
+///
+/// When [authorize] is set, a completed hold first asks it (the listener's
+/// passkey); the ring stays drawn while it runs, and a refusal lets the ring
+/// fall back so the hold can start again.
+///
+/// On a large screen the ring and the tree grow with it.
 class LockScreen extends StatefulWidget {
   const LockScreen({
     super.key,
@@ -38,9 +45,22 @@ class LockScreen extends StatefulWidget {
     this.presenceName,
     this.houseLabel,
     this.onChangePresence,
+    this.authorize,
+    this.onHoldStart,
+    this.message,
   });
 
   final VoidCallback onUnlock;
+
+  /// Asked when the hold completes, before the wordmark beat. Returns
+  /// whether to unlock. A throw counts as a refusal.
+  final Future<bool> Function()? authorize;
+
+  /// The hold has just started: a chance to get [authorize] ready.
+  final VoidCallback? onHoldStart;
+
+  /// A quiet line under the tree, e.g. why the last unlock was refused.
+  final String? message;
 
   /// Display name of the presence that a completed hold will wake.
   final String? presenceName;
@@ -71,6 +91,13 @@ class _LockScreenState extends State<LockScreen> with TickerProviderStateMixin {
   /// Fraction of the hold [progress] over which the idle ring crossfades
   /// into the hold-progress ring, and vice-versa on early release.
   static const _holdFadeThreshold = 0.15;
+
+  /// On a large screen the ring grows until it spans this much of the
+  /// short side. A phone is unchanged.
+  static final _growMark = GrowWithSpace.toFraction(
+    markSize: _markBoxSize,
+    fraction: 0.6,
+  );
 
   static final _cycleDuration =
       KMotion.idleSeek +
@@ -119,6 +146,9 @@ class _LockScreenState extends State<LockScreen> with TickerProviderStateMixin {
   double _holdProgress = 0;
   SessionMood _stardustMood = SessionMood.dormant;
 
+  /// Bumped when [LockScreen.authorize] refuses, so a fresh hold starts.
+  int _holdGeneration = 0;
+
   @override
   void dispose() {
     _ensoCycle.dispose();
@@ -126,7 +156,25 @@ class _LockScreenState extends State<LockScreen> with TickerProviderStateMixin {
     super.dispose();
   }
 
-  void _onHoldComplete() {
+  Future<void> _onHoldComplete() async {
+    final authorize = widget.authorize;
+    if (authorize != null) {
+      bool ok;
+      try {
+        ok = await authorize();
+      } catch (_) {
+        ok = false;
+      }
+      if (!mounted) return;
+      if (!ok) {
+        setState(() {
+          _holdGeneration++;
+          _holdProgress = 0;
+          _wasHolding = false;
+        });
+        return;
+      }
+    }
     setState(() => _stardustMood = SessionMood.waking);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) setState(() => _stardustMood = SessionMood.idle);
@@ -188,189 +236,211 @@ class _LockScreenState extends State<LockScreen> with TickerProviderStateMixin {
     return SafeArea(
       child: Stack(
         children: [
-          Center(
-            child: HoldToTrigger(
-              onComplete: _onHoldComplete,
-              onProgress: (p) {
-                if (p == _holdProgress) return;
-                setState(() => _holdProgress = p);
-              },
-              builder: (context, progress) {
-                final holding = progress > 0;
-                if (holding && !_wasHolding) {
-                  _frozenCycleT = _ensoCycle.value;
-                  _frozenSeed = _liveSeed;
-                }
-                _wasHolding = holding;
+          GrowWithSpace(
+            scaleFor: _growMark,
+            child: Center(
+              child: HoldToTrigger(
+                key: ValueKey(_holdGeneration),
+                onComplete: _onHoldComplete,
+                onProgress: (p) {
+                  if (p == _holdProgress) return;
+                  if (_holdProgress == 0 && p > 0) widget.onHoldStart?.call();
+                  setState(() => _holdProgress = p);
+                },
+                builder: (context, progress) {
+                  final holding = progress > 0;
+                  if (holding && !_wasHolding) {
+                    _frozenCycleT = _ensoCycle.value;
+                    _frozenSeed = _liveSeed;
+                  }
+                  _wasHolding = holding;
 
-                return AnimatedBuilder(
-                  animation: Listenable.merge([_ensoCycle, _wordmark]),
-                  builder: (context, _) {
-                    // Recomputed every tick so the idle ring keeps
-                    // seeking / drawing / fading while nothing is held;
-                    // holding pauses mid-cycle instead of jumping.
-                    final cycleT = holding ? _frozenCycleT : _ensoCycle.value;
-                    final seeking = cycleT < _seekFraction;
-                    final seed = holding ? _frozenSeed : _liveSeed;
-                    // A fresh place on the ring each lap, held for the
-                    // whole stroke so the plant doesn't crawl.
-                    final spin = math.sin(seed * 12.9898 + 4.141) * 43758.5453;
-                    final startAngle =
-                        2 * math.pi * (spin - spin.floorToDouble());
-                    final drawCurve = SwordDrawCurve.forSeed(seed);
+                  return AnimatedBuilder(
+                    animation: Listenable.merge([_ensoCycle, _wordmark]),
+                    builder: (context, _) {
+                      // Recomputed every tick so the idle ring keeps
+                      // seeking / drawing / fading while nothing is held;
+                      // holding pauses mid-cycle instead of jumping.
+                      final cycleT = holding ? _frozenCycleT : _ensoCycle.value;
+                      final seeking = cycleT < _seekFraction;
+                      final seed = holding ? _frozenSeed : _liveSeed;
+                      // A fresh place on the ring each lap, held for the
+                      // whole stroke so the plant doesn't crawl.
+                      final spin =
+                          math.sin(seed * 12.9898 + 4.141) * 43758.5453;
+                      final startAngle =
+                          2 * math.pi * (spin - spin.floorToDouble());
+                      final drawCurve = SwordDrawCurve.forSeed(seed);
 
-                    final double idleSweep;
-                    if (seeking) {
-                      idleSweep = 0;
-                    } else if (cycleT < _fadeStart) {
-                      final drawT = ((cycleT - _seekFraction) / _drawFraction)
+                      final double idleSweep;
+                      if (seeking) {
+                        idleSweep = 0;
+                      } else if (cycleT < _fadeStart) {
+                        final drawT = ((cycleT - _seekFraction) / _drawFraction)
+                            .clamp(0.0, 1.0);
+                        idleSweep = drawCurve.transform(drawT);
+                      } else {
+                        idleSweep = 1;
+                      }
+                      final idleFadeT = KMotion.idleFadeCurve.transform(
+                        ((cycleT - _fadeStart) / (1 - _fadeStart)).clamp(
+                          0.0,
+                          1.0,
+                        ),
+                      );
+                      final idleStrokeFade = 1 - idleFadeT;
+
+                      final idleRingOpacity = holding
+                          ? (1 -
+                                (progress / _holdFadeThreshold).clamp(0.0, 1.0))
+                          : 1.0;
+                      final holdRingOpacity = (progress / _holdFadeThreshold)
                           .clamp(0.0, 1.0);
-                      idleSweep = drawCurve.transform(drawT);
-                    } else {
-                      idleSweep = 1;
-                    }
-                    final idleFadeT = KMotion.idleFadeCurve.transform(
-                      ((cycleT - _fadeStart) / (1 - _fadeStart)).clamp(
-                        0.0,
-                        1.0,
-                      ),
-                    );
-                    final idleStrokeFade = 1 - idleFadeT;
 
-                    final idleRingOpacity = holding
-                        ? (1 - (progress / _holdFadeThreshold).clamp(0.0, 1.0))
-                        : 1.0;
-                    final holdRingOpacity = (progress / _holdFadeThreshold)
-                        .clamp(0.0, 1.0);
+                      final reveal = _reveal(_wordmark.value);
+                      final dried = _dryAfterHold(_wordmark.value);
+                      final kodamaOpacity = _kodamaOpacity(_wordmark.value);
 
-                    final reveal = _reveal(_wordmark.value);
-                    final dried = _dryAfterHold(_wordmark.value);
-                    final kodamaOpacity = _kodamaOpacity(_wordmark.value);
+                      // Leaf in both papers; the invitation is a touch
+                      // quieter than the hold that answers it.
+                      final idleColor = palette.ring.withValues(alpha: 0.82);
+                      const strokeWidth = 3.0;
+                      final bump = drawCurve.bump;
+                      EnsoBrushPainter brush({
+                        required Color color,
+                        required double sweep,
+                        double dry = 0,
+                        double? flickT,
+                        double gapScale = 1,
+                        double mottle = 0.3,
+                      }) => EnsoBrushPainter(
+                        color: color,
+                        sweep: sweep,
+                        startAngle: startAngle,
+                        strokeWidth: strokeWidth,
+                        seed: seed,
+                        radiusFactor: _ringRadiusFactor,
+                        dry: dry,
+                        flickT: flickT,
+                        gapScale: gapScale,
+                        mottle: mottle,
+                        paper: paper,
+                      );
 
-                    // Leaf in both papers; the invitation is a touch
-                    // quieter than the hold that answers it.
-                    final idleColor = palette.ring.withValues(alpha: 0.82);
-                    const strokeWidth = 3.0;
-                    final bump = drawCurve.bump;
-                    EnsoBrushPainter brush({
-                      required Color color,
-                      required double sweep,
-                      double dry = 0,
-                      double? flickT,
-                      double gapScale = 1,
-                      double mottle = 0.3,
-                    }) => EnsoBrushPainter(
-                      color: color,
-                      sweep: sweep,
-                      startAngle: startAngle,
-                      strokeWidth: strokeWidth,
-                      seed: seed,
-                      radiusFactor: _ringRadiusFactor,
-                      dry: dry,
-                      flickT: flickT,
-                      gapScale: gapScale,
-                      mottle: mottle,
-                      paper: paper,
-                    );
-
-                    return SizedBox(
-                      key: _markKey,
-                      width: _markBoxSize,
-                      height: _markBoxSize,
-                      child: Stack(
-                        clipBehavior: Clip.none,
-                        alignment: Alignment.center,
-                        children: [
-                          // On paper the ink dries into the sheet
-                          // (see InkBrush.stroke); flat ink can only
-                          // fade.
-                          Positioned.fill(
-                            child: Opacity(
-                              opacity: paper != null
-                                  ? idleRingOpacity
-                                  : idleRingOpacity *
-                                        idleStrokeFade *
-                                        (1 - reveal),
-                              child: RepaintBoundary(
-                                child: CustomPaint(
-                                  painter: brush(
-                                    color: idleColor,
-                                    sweep: idleSweep,
-                                    dry: math.max(idleFadeT, dried),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                          if (holdRingOpacity > 0)
+                      return SizedBox(
+                        key: _markKey,
+                        width: _markBoxSize,
+                        height: _markBoxSize,
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          alignment: Alignment.center,
+                          children: [
+                            // On paper the ink dries into the sheet
+                            // (see InkBrush.stroke); flat ink can only
+                            // fade.
                             Positioned.fill(
                               child: Opacity(
                                 opacity: paper != null
-                                    ? holdRingOpacity
-                                    : holdRingOpacity * (1 - reveal),
+                                    ? idleRingOpacity
+                                    : idleRingOpacity *
+                                          idleStrokeFade *
+                                          (1 - reveal),
                                 child: RepaintBoundary(
                                   child: CustomPaint(
                                     painter: brush(
-                                      color: palette.ring.withValues(
-                                        alpha: 0.88 + 0.12 * progress,
-                                      ),
-                                      sweep: drawCurve.transform(progress),
-                                      dry: dried,
-                                      flickT: progress > bump ? bump : null,
-                                      gapScale: progress < 0.88
-                                          ? 1.0
-                                          : 1 -
-                                                ((progress - 0.88) / 0.12)
-                                                    .clamp(0.0, 1.0),
-                                      // Gold leaf as the hold fills.
-                                      mottle: 0.5 + 0.5 * progress,
+                                      color: idleColor,
+                                      sweep: idleSweep,
+                                      dry: math.max(idleFadeT, dried),
                                     ),
                                   ),
                                 ),
                               ),
-                            )
-                          else
-                            const SizedBox.shrink(),
-                          SizedBox(
-                            width: _markImageSize,
-                            height: _markImageSize,
-                            child: PresenceClock(
-                              mood: _stardustMood,
-                              builder: (context, frame) => BonsaiStardust(
-                                frame: frame,
-                                size: _markImageSize,
-                                gold: true,
-                                opacity: reveal,
-                              ),
                             ),
-                          ),
-                          if (kodamaOpacity > 0.01)
-                            Positioned(
-                              top: _markBoxSize + 8,
-                              left: -120,
-                              right: -120,
-                              child: Opacity(
-                                opacity: kodamaOpacity,
-                                child: Text(
-                                  'KODAMA',
-                                  textAlign: TextAlign.center,
-                                  style: GoogleFonts.cinzel(
-                                    color: palette.text,
-                                    fontSize: 32,
-                                    fontWeight: FontWeight.w600,
-                                    letterSpacing: 8,
+                            if (holdRingOpacity > 0)
+                              Positioned.fill(
+                                child: Opacity(
+                                  opacity: paper != null
+                                      ? holdRingOpacity
+                                      : holdRingOpacity * (1 - reveal),
+                                  child: RepaintBoundary(
+                                    child: CustomPaint(
+                                      painter: brush(
+                                        color: palette.ring.withValues(
+                                          alpha: 0.88 + 0.12 * progress,
+                                        ),
+                                        sweep: drawCurve.transform(progress),
+                                        dry: dried,
+                                        flickT: progress > bump ? bump : null,
+                                        gapScale: progress < 0.88
+                                            ? 1.0
+                                            : 1 -
+                                                  ((progress - 0.88) / 0.12)
+                                                      .clamp(0.0, 1.0),
+                                        // Gold leaf as the hold fills.
+                                        mottle: 0.5 + 0.5 * progress,
+                                      ),
+                                    ),
                                   ),
+                                ),
+                              )
+                            else
+                              const SizedBox.shrink(),
+                            SizedBox(
+                              width: _markImageSize,
+                              height: _markImageSize,
+                              child: PresenceClock(
+                                mood: _stardustMood,
+                                builder: (context, frame) => BonsaiStardust(
+                                  frame: frame,
+                                  size: _markImageSize,
+                                  gold: true,
+                                  opacity: reveal,
                                 ),
                               ),
                             ),
-                        ],
-                      ),
-                    );
-                  },
-                );
-              },
+                            if (kodamaOpacity > 0.01)
+                              Positioned(
+                                top: _markBoxSize + 8,
+                                left: -120,
+                                right: -120,
+                                child: Opacity(
+                                  opacity: kodamaOpacity,
+                                  child: Text(
+                                    'KODAMA',
+                                    textAlign: TextAlign.center,
+                                    style: GoogleFonts.cinzel(
+                                      color: palette.text,
+                                      fontSize: 32,
+                                      fontWeight: FontWeight.w600,
+                                      letterSpacing: 8,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      );
+                    },
+                  );
+                },
+              ),
             ),
           ),
+          if (widget.message != null && widget.message!.isNotEmpty)
+            Positioned(
+              left: 32,
+              right: 32,
+              bottom: 112,
+              child: Text(
+                widget.message!,
+                textAlign: TextAlign.center,
+                style: GoogleFonts.sourceSans3(
+                  color: palette.text.withValues(alpha: 0.7),
+                  fontSize: 13,
+                  letterSpacing: 0.4,
+                ),
+              ),
+            ),
           if (widget.presenceName != null && widget.presenceName!.isNotEmpty)
             Positioned(
               left: 0,
