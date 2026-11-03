@@ -40,6 +40,8 @@ platform:
   session_secret: ""
   dev_allow_any: false              # local only: skip the domain allowlist
   job_token: "dev-job-token"
+  listener_app_url: ""              # enrollment links; hosted: KODAMA_PLATFORM__LISTENER_APP_URL
+  donor_app_url: ""
   api_token: ""                     # bearer for kodama-api calls; empty = auth.admin_token (hosted: KODAMA_PLATFORM__API_TOKEN)
   eval_runner: none                 # none | exec | http | cloudrun
   eval_exec_command: ""             # exec: e.g. "cd ../gears && uv run gears platform-run"
