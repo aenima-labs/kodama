@@ -4,6 +4,7 @@
 <dict>
 	<key>com.apple.developer.associated-domains</key>
 	<array>
+		<string>webcredentials:kodama.house</string>
 		<string>applinks:listener.kodama.house</string>
 		<string>applinks:dev.listener.kodama.house</string>
 	</array>
