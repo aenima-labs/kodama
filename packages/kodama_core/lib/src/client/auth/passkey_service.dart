@@ -5,7 +5,8 @@ import 'package:http/http.dart' as http;
 import 'passkey/passkey_platform.dart' as platform;
 
 /// What a passkey opens: one presence, in one role, for the donor or a
-/// named listener.
+/// named listener. An [admin] passkey may open every presence, so the app
+/// shows its presence picker after unlock.
 class PasskeySignIn {
   const PasskeySignIn({
     required this.token,
@@ -13,6 +14,7 @@ class PasskeySignIn {
     required this.presenceSlug,
     required this.presenceName,
     this.listenerName = '',
+    this.admin = false,
   });
 
   final String token;
@@ -20,6 +22,7 @@ class PasskeySignIn {
   final String presenceSlug;
   final String presenceName;
   final String listenerName;
+  final bool admin;
 
   factory PasskeySignIn.fromJson(Map<String, dynamic> json) {
     final listener = json['listener'];
@@ -31,8 +34,23 @@ class PasskeySignIn {
       listenerName: listener is Map
           ? (listener['display_name'] as String? ?? '')
           : '',
+      admin: json['admin'] as bool? ?? false,
     );
   }
+}
+
+/// A sign-in ceremony the server has opened: the challenge the browser or
+/// password manager signs. Valid for a few minutes, and only once.
+class PasskeyLogin {
+  const PasskeyLogin({
+    required this.ceremonyId,
+    required this.options,
+    required this.openedAt,
+  });
+
+  final String ceremonyId;
+  final Map<String, dynamic> options;
+  final DateTime openedAt;
 }
 
 /// An enrollment the server is waiting on: who the passkey will be for.
@@ -48,8 +66,9 @@ class PasskeyEnrollment {
   final Map<String, dynamic> options;
 }
 
-typedef PasskeyCeremony =
-    Future<Map<String, dynamic>> Function(Map<String, dynamic> options);
+typedef PasskeyCeremony = Future<Map<String, dynamic>> Function(
+  Map<String, dynamic> options,
+);
 
 class PasskeyException implements Exception {
   PasskeyException(this.message);
@@ -97,13 +116,24 @@ class PasskeyService {
     return PasskeySignIn.fromJson(body);
   }
 
-  Future<PasskeySignIn> signIn() async {
+  Future<PasskeySignIn> signIn() async => finishSignIn(await beginSignIn());
+
+  /// Opens a sign-in ceremony. Opening it early (while the tree is still
+  /// being held) lets [finishSignIn] ask for the passkey straight away,
+  /// inside the browser's window for a user gesture.
+  Future<PasskeyLogin> beginSignIn() async {
     final begin = await _post('/v1/passkeys/login/begin', const {});
-    final credential = await _get(
-      (begin['options'] as Map).cast<String, dynamic>(),
+    return PasskeyLogin(
+      ceremonyId: begin['ceremony_id'] as String,
+      options: (begin['options'] as Map).cast<String, dynamic>(),
+      openedAt: DateTime.now(),
     );
+  }
+
+  Future<PasskeySignIn> finishSignIn(PasskeyLogin login) async {
+    final credential = await _get(login.options);
     final body = await _post('/v1/passkeys/login/finish', {
-      'ceremony_id': begin['ceremony_id'],
+      'ceremony_id': login.ceremonyId,
       'credential': credential,
     });
     return PasskeySignIn.fromJson(body);

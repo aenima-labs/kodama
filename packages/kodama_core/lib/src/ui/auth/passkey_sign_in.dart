@@ -8,7 +8,9 @@ import '../../client/backend/backend_profile.dart';
 import '../../config/kodama_config.dart';
 import '../mark/kodama_loading_view.dart';
 
-Future<String> _passkeyApiBase() async {
+/// The kodama-api that holds this app's passkeys: the selected fixed house,
+/// or hosted dev.
+Future<String> passkeyApiBase() async {
   final backend = await const BackendProfileStore().selected();
   if (backend.kind == BackendKind.fixed && backend.baseUrl.isNotEmpty) {
     return backend.baseUrl;
@@ -18,7 +20,15 @@ Future<String> _passkeyApiBase() async {
 
 /// Stores a passkey sign-in: the device token, and the bound presence as the
 /// last one opened, so the app goes straight to it without the chooser.
-Future<void> applyPasskeySignIn(WidgetRef ref, PasskeySignIn signIn) async {
+Future<void> applyPasskeySignIn(WidgetRef ref, PasskeySignIn signIn) =>
+    storePasskeySignIn(ref.read(sessionTokenProvider.notifier), signIn);
+
+/// [applyPasskeySignIn] for callers holding the token notifier rather than
+/// a widget ref.
+Future<void> storePasskeySignIn(
+  SessionTokenNotifier tokens,
+  PasskeySignIn signIn,
+) async {
   final role = KodamaConfig.current.role.wire;
   if (signIn.role != role) {
     throw PasskeyException(
@@ -31,7 +41,7 @@ Future<void> applyPasskeySignIn(WidgetRef ref, PasskeySignIn signIn) async {
     backend.id,
     LastPresence(slug: signIn.presenceSlug, displayName: signIn.presenceName),
   );
-  await ref.read(sessionTokenProvider.notifier).setToken(signIn.token);
+  await tokens.setToken(signIn.token);
 }
 
 /// "Sign in with a passkey": the browser or password manager offers the
@@ -57,7 +67,7 @@ class _PasskeySignInButtonState extends ConsumerState<PasskeySignInButton> {
     });
     try {
       final signIn = await PasskeyService(
-        baseUrl: await _passkeyApiBase(),
+        baseUrl: await passkeyApiBase(),
       ).signIn();
       await applyPasskeySignIn(ref, signIn);
       if (mounted) widget.onSignedIn();
@@ -127,7 +137,7 @@ class _EnrollPasskeyScreenState extends ConsumerState<EnrollPasskeyScreen> {
       _enrollment = null;
     });
     try {
-      final service = PasskeyService(baseUrl: await _passkeyApiBase());
+      final service = PasskeyService(baseUrl: await passkeyApiBase());
       final enrollment = await service.beginEnrollment(widget.code);
       if (!mounted) return;
       setState(() {

@@ -1,17 +1,65 @@
 import 'dart:convert';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:kodama_core/client.dart';
 import 'package:kodama_core/ui.dart';
 import 'package:kodama_listener/main.dart';
 import 'package:kodama_listener/screen/session_screen.dart';
+import 'package:kodama_listener/service/listener_gate.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-class _PasskeyToken extends SessionTokenNotifier {
-  @override
-  String? build() => 'device-token';
+/// A passkey service whose browser always hands back a credential, and whose
+/// server signs in as [admin] or not.
+PasskeyUnlocker _fakePasskeys({required bool admin}) {
+  final client = MockClient((request) async {
+    if (request.url.path.endsWith('/login/begin')) {
+      return http.Response(
+        jsonEncode({'ceremony_id': 'c1', 'options': {}}),
+        200,
+      );
+    }
+    return http.Response(
+      jsonEncode({
+        'token': 'passkey-token',
+        'role': 'listener',
+        'presence_slug': 'donor-aino',
+        'presence_name': 'Aino Kaarnisto',
+        'admin': admin,
+      }),
+      200,
+    );
+  });
+  return PasskeyUnlocker(
+    apiBase: () async => 'https://api.test',
+    service: (url) => PasskeyService(
+      baseUrl: url,
+      client: client,
+      get: (options) async => {'id': 'credential'},
+    ),
+  );
 }
+
+/// Presses the lock's tree until the ensō closes, then lets the "KODAMA"
+/// beat run out.
+Future<void> _holdTree(WidgetTester tester) async {
+  final gesture = await tester.startGesture(
+    tester.getCenter(find.byType(HoldToTrigger)),
+  );
+  for (var i = 0; i < 20; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+  await gesture.up();
+  for (var i = 0; i < 25; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+ProviderContainer _container(WidgetTester tester) =>
+    ProviderScope.containerOf(tester.element(find.byType(SessionScreen)));
 
 void main() {
   setUp(() {
@@ -27,18 +75,21 @@ void main() {
 
   tearDown(() => KodamaConfig.install(const KodamaConfig()));
 
-  testWidgets('idle with no saved presence shows the chooser', (tester) async {
+  testWidgets('starts locked behind the tree, with no title or cross', (
+    tester,
+  ) async {
     await tester.pumpWidget(const ProviderScope(child: KodamaListenerApp()));
     await tester.pump();
     await tester.pump();
-    expect(find.byType(PresenceChooserScreen), findsOneWidget);
-    expect(find.text('Who are you visiting?'), findsOneWidget);
+    expect(find.byType(LockScreen), findsOneWidget);
+    expect(find.byType(PresenceChooserScreen), findsNothing);
+    expect(find.text('Kodama'), findsNothing);
+    expect(find.byIcon(Icons.close), findsNothing);
+    expect(find.byIcon(Icons.play_arrow), findsNothing);
     await tester.pump(const Duration(seconds: 30));
   });
 
-  testWidgets('idle with a saved presence shows the identity and connect', (
-    tester,
-  ) async {
+  testWidgets('the lock names the presence it last opened', (tester) async {
     SharedPreferences.setMockInitialValues({
       'kodama_backend_selected_id': 'gcp-dev',
       'kodama_backend_last_profile': jsonEncode({
@@ -48,53 +99,119 @@ void main() {
     await tester.pumpWidget(const ProviderScope(child: KodamaListenerApp()));
     await tester.pump();
     await tester.pump();
-    expect(find.byType(SessionScreen), findsOneWidget);
-    expect(find.byType(PresenceChooserScreen), findsNothing);
+    expect(find.byType(LockScreen), findsOneWidget);
     expect(find.text('Elias Karvonen'), findsOneWidget);
-    expect(find.text('Kodama'), findsOneWidget);
     await tester.pump(const Duration(seconds: 30));
   });
 
-  testWidgets('a passkey shows the presence without the chooser or Dev', (
+  testWidgets('a build with a house key unlocks to the presence picker', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({
-      'kodama_backend_selected_id': 'gcp-dev',
-      'kodama_backend_last_profile': jsonEncode({
-        'gcp-dev': {'slug': 'donor-aino', 'displayName': 'Aino Kaarnisto'},
-      }),
-    });
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [sessionTokenProvider.overrideWith(_PasskeyToken.new)],
+        overrides: [
+          listenerUnlockMethodProvider.overrideWithValue(UnlockMethod.houseKey),
+        ],
         child: const KodamaListenerApp(),
       ),
     );
     await tester.pump();
     await tester.pump();
-    expect(find.byType(PresenceChooserScreen), findsNothing);
-    expect(find.text('Dev'), findsNothing);
-    expect(find.text('Aino Kaarnisto'), findsOneWidget);
+    await _holdTree(tester);
+    expect(find.byType(PresenceChooserScreen), findsOneWidget);
+    expect(find.text('Who are you visiting?'), findsOneWidget);
+    expect(
+      _container(tester).read(listenerGateProvider).gate,
+      ListenerGate.choosing,
+    );
     await tester.pump(const Duration(seconds: 30));
   });
 
-  testWidgets('an install from before the shared store keeps its presence', (
+  testWidgets('an admin passkey unlocks to the presence picker', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({
-      'kodama_backend_selected_id': 'build-default',
-      'kodama_backend_last_profile': jsonEncode({
-        'build-default': {
-          'slug': 'donor-elias',
-          'displayName': 'Elias Karvonen',
-        },
-      }),
-    });
-    await tester.pumpWidget(const ProviderScope(child: KodamaListenerApp()));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          listenerUnlockMethodProvider.overrideWithValue(UnlockMethod.passkey),
+          passkeyUnlockerProvider.overrideWithValue(_fakePasskeys(admin: true)),
+        ],
+        child: const KodamaListenerApp(),
+      ),
+    );
     await tester.pump();
     await tester.pump();
+    await _holdTree(tester);
+    expect(find.byType(PresenceChooserScreen), findsOneWidget);
+    expect(_container(tester).read(sessionTokenProvider), 'passkey-token');
+    await tester.pump(const Duration(seconds: 30));
+  });
+
+  testWidgets('any other passkey goes straight to its presence', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          listenerUnlockMethodProvider.overrideWithValue(UnlockMethod.passkey),
+          passkeyUnlockerProvider.overrideWithValue(
+            _fakePasskeys(admin: false),
+          ),
+        ],
+        child: const KodamaListenerApp(),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    await _holdTree(tester);
+    final container = _container(tester);
     expect(find.byType(PresenceChooserScreen), findsNothing);
-    expect(find.text('Elias Karvonen'), findsOneWidget);
+    expect(container.read(listenerGateProvider).gate, ListenerGate.open);
+    expect(container.read(sessionProvider).presenceSlug, 'donor-aino');
+    expect(container.read(sessionProvider).agentState, isNot(AgentState.idle));
+
+    // Holding the tree again locks and forgets the passkey sign-in.
+    await container.read(listenerGateProvider.notifier).lock();
+    await tester.pump();
+    expect(container.read(listenerGateProvider).gate, ListenerGate.locked);
+    expect(container.read(sessionTokenProvider), isNull);
+    expect(container.read(sessionProvider).agentState, AgentState.idle);
+    expect(find.byType(LockScreen), findsOneWidget);
+    await tester.pump(const Duration(seconds: 30));
+  });
+
+  testWidgets('a refused passkey keeps the lock and says why', (tester) async {
+    final refusing = PasskeyUnlocker(
+      apiBase: () async => 'https://api.test',
+      service: (url) => PasskeyService(
+        baseUrl: url,
+        client: MockClient(
+          (request) async => http.Response(
+            jsonEncode({'ceremony_id': 'c1', 'options': {}}),
+            200,
+          ),
+        ),
+        get: (options) async => throw StateError('No passkey was chosen.'),
+      ),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          listenerUnlockMethodProvider.overrideWithValue(UnlockMethod.passkey),
+          passkeyUnlockerProvider.overrideWithValue(refusing),
+        ],
+        child: const KodamaListenerApp(),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    await _holdTree(tester);
+    expect(find.byType(LockScreen), findsOneWidget);
+    expect(
+      find.text('No passkey was used. Hold the tree to try again.'),
+      findsOneWidget,
+    );
+    expect(_container(tester).read(sessionTokenProvider), isNull);
     await tester.pump(const Duration(seconds: 30));
   });
 }

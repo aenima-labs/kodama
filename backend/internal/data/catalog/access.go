@@ -49,12 +49,14 @@ type NFCKey struct {
 
 // DeviceToken is the hashed bearer a family app holds after consuming an invite
 // or signing in with a passkey. ListenerID is set when it was minted for a
-// named listener.
+// named listener. Admin is true while the passkey that minted it is an admin
+// passkey; such a token is not held to PresenceID.
 type DeviceToken struct {
 	ID         string
 	Role       string
 	PresenceID string
 	ListenerID string
+	Admin      bool
 }
 
 func HashToken(raw string) string {
@@ -239,7 +241,10 @@ func (s *Store) LookupDeviceToken(ctx context.Context, raw string) (DeviceToken,
 	err := s.db.QueryRowContext(ctx, `
 		UPDATE device_tokens SET last_used = now()
 		WHERE token_hash = $1 AND revoked_at IS NULL
-		RETURNING id, role, presence_id, listener_id`, HashToken(raw)).Scan(&t.ID, &t.Role, &presence, &listener)
+		RETURNING id, role, presence_id, listener_id,
+		  COALESCE((SELECT k.admin FROM passkeys k
+		            WHERE k.id = device_tokens.passkey_id AND k.revoked_at IS NULL), false)`,
+		HashToken(raw)).Scan(&t.ID, &t.Role, &presence, &listener, &t.Admin)
 	if errors.Is(err, sql.ErrNoRows) {
 		return DeviceToken{}, ErrNotFound
 	}
