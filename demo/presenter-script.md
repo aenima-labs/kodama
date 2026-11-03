@@ -40,7 +40,7 @@ Slide 1 stays up throughout. Keep it short: Javier's slides 2 to 4 tell the prob
 
 ### Why we are here
 
-**Thank you for having us. This is our final presentation for Venture Architecture. We will show you Kodama: why it should exist, how it becomes a business, and the product itself, running live.**
+**Thank you for having us. This is the presentation of our final INSEAD project. We will show you Kodama: why it should exist, how it becomes a business, and the product itself, running live.**
 
 ### Who we are
 
