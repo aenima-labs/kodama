@@ -14,6 +14,20 @@ import (
 	"github.com/aenimalabs/kodama/internal/data"
 )
 
+func TestScopePresencesKeepsThePasskeyPresence(t *testing.T) {
+	list := []data.Presence{
+		{ID: "aino-id", Slug: "donor-aino", DisplayName: "Aino Kaarnisto"},
+		{ID: "arnold-id", Slug: "arnold-schwarzenegger", DisplayName: "Arnold Schwarzenegger"},
+	}
+	got := scopePresences(list, "aino-id")
+	if len(got) != 1 || got[0].Slug != "donor-aino" {
+		t.Fatalf("scoped = %+v", got)
+	}
+	if all := scopePresences(list, ""); len(all) != 2 {
+		t.Fatalf("unscoped = %+v", all)
+	}
+}
+
 func TestGetPresenceSettings_RequiresDonorOrAdmin(t *testing.T) {
 	db, err := data.OpenSQLite(filepath.Join(t.TempDir(), "kodama.db"))
 	if err != nil {

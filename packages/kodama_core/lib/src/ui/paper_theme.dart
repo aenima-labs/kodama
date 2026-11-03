@@ -123,13 +123,17 @@ class PaperInk {
   Paint paint(Color colour, {double levels = PaperStain.inkLevels}) {
     final at = origin();
     const s = PaperTexture.scale;
+    // White, not black. Impeller (macOS and web) multiplies paint.color
+    // into the shader. PaintMask.coverage is black, which blanks the sheet
+    // there; the phone's renderer kept only the alpha and still showed the
+    // paper. The colour itself is already in the shader's color filter.
     return PaperStain.paint(
       texture: texture,
       placement: Matrix4.translationValues(-at.dx, -at.dy, 0)
         ..scaleByDouble(s, s, 1, 1),
       colour: colour,
       levels: levels,
-    )..color = PaintMask.coverage(colour.a);
+    )..color = Color.from(alpha: colour.a, red: 1, green: 1, blue: 1);
   }
 
   static Offset globalOf(GlobalKey key) {
@@ -240,11 +244,12 @@ class _GroundPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.drawRect(
-      Offset.zero & size,
-      paper?.paint(colour, levels: PaperStain.groundLevels) ??
-          (Paint()..color = colour),
-    );
+    final rect = Offset.zero & size;
+    // Solid ground first, so a shader that fails to cover still leaves
+    // the sheet colour instead of the window.
+    canvas.drawRect(rect, Paint()..color = colour);
+    final ink = paper?.paint(colour, levels: PaperStain.groundLevels);
+    if (ink != null) canvas.drawRect(rect, ink);
   }
 
   @override

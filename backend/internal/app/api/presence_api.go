@@ -22,7 +22,8 @@ import (
 // registerPresenceRoutes wires presence (profile) management routes onto the mux.
 // Routes:
 //
-//	GET    /v1/presences                   — list all presence profiles
+//	GET    /v1/presences                   — list presence profiles. A passkey
+//	                                       device token sees only its presence.
 //	POST   /v1/presences                   — create a new presence profile
 //	DELETE /v1/presences/{slug}            — delete a presence profile
 //	GET    /v1/presences/{slug}/settings   — read a profile's model settings
@@ -36,6 +37,9 @@ func registerPresenceRoutes(mux *http.ServeMux, cfg *config.Config, presenceRepo
 		}
 		if list == nil {
 			list = []data.Presence{}
+		}
+		if id, ok := devicePresenceID(r, cfg); ok {
+			list = scopePresences(list, id)
 		}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(list)
@@ -304,4 +308,38 @@ func writeSettingsFiles(ctx context.Context, repo data.PresenceStore, slug, disp
 		files = settingsutil.FactoryBodies()
 	}
 	return prompts.WriteFiles(config.MemoromeRoot(), slug, displayName, files, prompts.WriteOptions{SkipSchemaIfExists: skipSchema})
+}
+
+// devicePresenceID is the presence a passkey (or other catalog device token)
+// was minted for. Static donor, listener, eval and admin bearers are not
+// scoped: they are deployment credentials, not a person's sign-in.
+func devicePresenceID(r *http.Request, cfg *config.Config) (string, bool) {
+	token := bearerToken(r)
+	if token == "" || cfg == nil || requestAuth == nil || requestAuth.cat == nil {
+		return "", false
+	}
+	switch token {
+	case cfg.Auth.DonorToken, cfg.Auth.ListenerToken, cfg.Auth.EvalToken, cfg.Auth.AdminToken:
+		return "", false
+	}
+	t, err := requestAuth.cat.LookupDeviceToken(r.Context(), token)
+	if err != nil || t.PresenceID == "" {
+		return "", false
+	}
+	return t.PresenceID, true
+}
+
+// scopePresences keeps the presence a passkey opens and drops the rest.
+// An empty id leaves the catalog list unchanged.
+func scopePresences(list []data.Presence, presenceID string) []data.Presence {
+	if presenceID == "" {
+		return list
+	}
+	out := make([]data.Presence, 0, 1)
+	for _, p := range list {
+		if p.ID == presenceID {
+			out = append(out, p)
+		}
+	}
+	return out
 }

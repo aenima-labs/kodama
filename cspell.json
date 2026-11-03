@@ -14,7 +14,8 @@
     "**/go.sum",
     "**/*.lock",
     "**/Generated.xcconfig",
-    "**/flutter_export_environment.sh"
+    "**/flutter_export_environment.sh",
+    "apps/listener/macos/**"
   ],
   "ignoreRegExpList": [
     "/\\b[0-9a-fA-F]{6,}\\b/g",
@@ -279,6 +280,7 @@
     "otlptrace",
     "otlptracehttp",
     "parallelizable",
+    "pbxproj",
     "passwordless",
     "perc",
     "perr",

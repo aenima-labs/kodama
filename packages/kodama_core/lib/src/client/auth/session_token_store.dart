@@ -48,3 +48,9 @@ class SessionTokenNotifier extends Notifier<String?> {
 final sessionTokenProvider = NotifierProvider<SessionTokenNotifier, String?>(
   SessionTokenNotifier.new,
 );
+
+/// A passkey (or a QR handoff) minted this device token. The static listener
+/// and donor bearers are not stored here, so an empty value is the tester
+/// path that still shows the chooser and the house name.
+bool signedInWithPasskey(String? deviceToken) =>
+    deviceToken != null && deviceToken.isNotEmpty;

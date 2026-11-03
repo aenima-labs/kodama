@@ -111,6 +111,12 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
     final sess = ref.watch(sessionProvider);
     final notifier = ref.read(sessionProvider.notifier);
     final listenMode = ref.watch(listenModeProvider);
+    final passkey = signedInWithPasskey(ref.watch(sessionTokenProvider));
+    ref.listen(sessionTokenProvider, (prev, next) {
+      if (signedInWithPasskey(next) && next != prev) {
+        notifier.restoreSession();
+      }
+    });
 
     // Listen-mode publishing, and the armed/enabled state machine for the
     // listen button itself, now live in GlobalSessionOverlay (which hosts
@@ -121,6 +127,12 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
         return const Scaffold(backgroundColor: Colors.transparent);
       }
       if (!sess.hasPresence) {
+        if (passkey) {
+          return const Scaffold(
+            backgroundColor: Colors.transparent,
+            body: Center(child: KodamaLoadingView()),
+          );
+        }
         return PresenceChooserScreen(
           allowCreate: true,
           onSelected: (selection) => notifier.applySelection(selection),
@@ -133,8 +145,8 @@ class _DonorScreenState extends ConsumerState<DonorScreen> {
           presenceName: sess.presenceName.isNotEmpty
               ? sess.presenceName
               : sess.presenceSlug,
-          houseLabel: sess.selectedBackend?.houseLabel,
-          onChangePresence: () => _openChooser(context),
+          houseLabel: passkey ? null : sess.selectedBackend?.houseLabel,
+          onChangePresence: passkey ? null : () => _openChooser(context),
         ),
       );
     }

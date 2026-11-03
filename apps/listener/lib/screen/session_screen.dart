@@ -7,7 +7,7 @@ import 'package:kodama_core/ui.dart';
 import 'package:kodama_permissions/kodama_permissions.dart';
 
 import '../service/listener_live.dart';
-import 'debug/debug_drawer.dart';
+import '../ui/listener_pane_shell.dart';
 
 class SessionScreen extends ConsumerStatefulWidget {
   const SessionScreen({super.key});
@@ -41,12 +41,14 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
 
   Widget _chooser({
     bool allowDismiss = false,
+    double trailingInset = 0,
     required ValueChanged<BackendSelection> onSelected,
   }) {
     return PresenceChooserScreen(
       title: 'Who are you visiting?',
       emptyMessage: 'No one here yet — create a presence from the donor app.',
       allowDismiss: allowDismiss,
+      trailingInset: trailingInset,
       onSelected: onSelected,
     );
   }
@@ -55,6 +57,12 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
   Widget build(BuildContext context) {
     final sess = ref.watch(sessionProvider);
     final notifier = ref.read(sessionProvider.notifier);
+    final passkey = signedInWithPasskey(ref.watch(sessionTokenProvider));
+    ref.listen(sessionTokenProvider, (prev, next) {
+      if (signedInWithPasskey(next) && next != prev) {
+        notifier.restoreSession();
+      }
+    });
     final colors = context.aColors;
     final listenMode = ref.watch(listenModeProvider);
     final cards = ref.watch(revealCardsProvider);
@@ -67,7 +75,18 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     }
 
     if (sess.agentState == AgentState.idle && !sess.hasPresence) {
-      return _chooser(onSelected: notifier.applySelection);
+      if (passkey) {
+        return const Scaffold(
+          backgroundColor: Colors.transparent,
+          body: Center(child: KodamaLoadingView(gold: true)),
+        );
+      }
+      return ListenerPaneShell(
+        presence: _chooser(
+          trailingInset: ListenerPaneShell.collapsedHitWidth,
+          onSelected: notifier.applySelection,
+        ),
+      );
     }
 
     final mood = sessionMoodFor(
@@ -82,111 +101,111 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
         sess.agentState == AgentState.error &&
         (sess.errorMessage?.contains('Could not find') ?? false);
 
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        title: Text(
-          'Kodama',
-          style: context.aText.titleMedium?.copyWith(
-            color: colors.textSecondary,
-            fontWeight: FontWeight.w300,
+    return ListenerPaneShell(
+      presence: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(
+          automaticallyImplyLeading: false,
+          leading: sess.agentState == AgentState.idle
+              ? null
+              : IconButton(
+                  icon: Icon(Icons.close, color: colors.textTertiary),
+                  tooltip: 'End session',
+                  onPressed: () => notifier.disconnect(),
+                ),
+          title: Text(
+            'Kodama',
+            style: context.aText.titleMedium?.copyWith(
+              color: colors.textSecondary,
+              fontWeight: FontWeight.w300,
+            ),
           ),
         ),
-        actions: [
-          if (sess.agentState != AgentState.idle)
-            IconButton(
-              icon: Icon(Icons.close, color: colors.textTertiary),
-              tooltip: 'End session',
-              onPressed: () => notifier.disconnect(),
-            ),
-          IconButton(
-            icon: Icon(Icons.bug_report, size: 18, color: colors.textTertiary),
-            tooltip: 'Debug',
-            onPressed: () => openDebugDrawer(context),
-          ),
-        ],
-      ),
-      body: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          children: [
-            Expanded(
-              flex: 1,
-              child: PresenceVisual(
-                style: PresenceStyle.bonsaiStardust,
-                mood: mood,
-                amplitude: mood == SessionMood.speaking ? sess.amplitude : 0,
-                errorTint: sess.agentState == AgentState.error,
-              ),
-            ),
-
-            if (sess.errorMessage != null)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Text(
-                  sess.errorMessage!,
-                  style: context.aText.bodySmall?.copyWith(color: colors.error),
-                  textAlign: TextAlign.center,
-                ),
-              ),
-
-            if (cards.isNotEmpty)
+        body: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            children: [
               Expanded(
-                flex: 2,
-                child: ListView.builder(
-                  itemCount: cards.length,
-                  reverse: true,
-                  itemBuilder: (_, i) =>
-                      _RevealCardWidget(card: cards[cards.length - 1 - i]),
+                flex: 1,
+                child: PresenceVisual(
+                  style: PresenceStyle.bonsaiStardust,
+                  mood: mood,
+                  amplitude: mood == SessionMood.speaking ? sess.amplitude : 0,
+                  errorTint: sess.agentState == AgentState.error,
                 ),
               ),
 
-            const SizedBox(height: 24),
-
-            if (sess.agentState == AgentState.idle) ...[
-              _IdleIdentity(
-                name: sess.presenceName.isNotEmpty
-                    ? sess.presenceName
-                    : sess.presenceSlug,
-                house: sess.selectedBackend?.houseLabel,
-                onTap: () => _openChooser(context),
-              ),
-              const SizedBox(height: 20),
-              _ConnectButton(onTap: () => notifier.connect()),
-            ] else if (busy)
-              const _ConnectButton(onTap: null, loading: true)
-            else if (sess.agentState == AgentState.error) ...[
-              _ConnectButton(
-                onTap: () => notifier.connect(),
-                semanticLabel: 'Retry connection',
-              ),
-              if (sess.showOpenSettings) ...[
-                const SizedBox(height: 16),
-                AButton.icon(
-                  icon: Icons.settings,
-                  label: 'Open Settings',
-                  variant: AButtonVariant.outlined,
-                  size: AButtonSize.medium,
-                  onPressed: () => const MicrophonePermission().openSettings(),
-                ),
-              ],
-              if (canEnterHost) ...[
-                const SizedBox(height: 16),
-                AButton.icon(
-                  icon: Icons.wifi_off,
-                  label: 'Enter server address',
-                  variant: AButtonVariant.outlined,
-                  size: AButtonSize.medium,
-                  onPressed: () => showManualHostSheet(
-                    context,
-                    onConnect: (host) => notifier.connect(manualHost: host),
+              if (sess.errorMessage != null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Text(
+                    sess.errorMessage!,
+                    style: context.aText.bodySmall?.copyWith(
+                      color: colors.error,
+                    ),
+                    textAlign: TextAlign.center,
                   ),
                 ),
-              ],
-            ],
 
-            const SizedBox(height: 32),
-          ],
+              if (cards.isNotEmpty)
+                Expanded(
+                  flex: 2,
+                  child: ListView.builder(
+                    itemCount: cards.length,
+                    reverse: true,
+                    itemBuilder: (_, i) =>
+                        _RevealCardWidget(card: cards[cards.length - 1 - i]),
+                  ),
+                ),
+
+              const SizedBox(height: 24),
+
+              if (sess.agentState == AgentState.idle) ...[
+                _IdleIdentity(
+                  name: sess.presenceName.isNotEmpty
+                      ? sess.presenceName
+                      : sess.presenceSlug,
+                  house: passkey ? null : sess.selectedBackend?.houseLabel,
+                  onTap: passkey ? null : () => _openChooser(context),
+                ),
+                const SizedBox(height: 20),
+                _ConnectButton(onTap: () => notifier.connect()),
+              ] else if (busy)
+                const _ConnectButton(onTap: null, loading: true)
+              else if (sess.agentState == AgentState.error) ...[
+                _ConnectButton(
+                  onTap: () => notifier.connect(),
+                  semanticLabel: 'Retry connection',
+                ),
+                if (sess.showOpenSettings) ...[
+                  const SizedBox(height: 16),
+                  AButton.icon(
+                    icon: Icons.settings,
+                    label: 'Open Settings',
+                    variant: AButtonVariant.outlined,
+                    size: AButtonSize.medium,
+                    onPressed: () =>
+                        const MicrophonePermission().openSettings(),
+                  ),
+                ],
+                if (canEnterHost) ...[
+                  const SizedBox(height: 16),
+                  AButton.icon(
+                    icon: Icons.wifi_off,
+                    label: 'Enter server address',
+                    variant: AButtonVariant.outlined,
+                    size: AButtonSize.medium,
+                    onPressed: () => showManualHostSheet(
+                      context,
+                      onConnect: (host) => notifier.connect(manualHost: host),
+                    ),
+                  ),
+                ],
+              ],
+
+              const SizedBox(height: 32),
+            ],
+          ),
         ),
       ),
     );
