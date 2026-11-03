@@ -343,3 +343,22 @@ func TestPlatformAllowlists(t *testing.T) {
 		t.Fatalf("AllowedEmailList = %v", got)
 	}
 }
+
+// Viper only reads env vars for keys it already knows, so every platform key
+// Terraform sets must be declared in the repo's base.yaml.
+func TestRepoBase_PlatformEnvKeys(t *testing.T) {
+	t.Setenv("KODAMA_ENV", "gcp")
+	t.Setenv("KODAMA_PLATFORM__LISTENER_APP_URL", "https://dev.listener.kodama.house")
+	t.Setenv("KODAMA_PLATFORM__DONOR_APP_URL", "https://dev.donor.kodama.house")
+	t.Setenv("KODAMA_PLATFORM__API_TOKEN", "service")
+	cfg, err := config.Load(filepath.Join("..", "..", "..", "config"))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Platform.ListenerAppURL != "https://dev.listener.kodama.house" || cfg.Platform.DonorAppURL != "https://dev.donor.kodama.house" {
+		t.Fatalf("app urls = %q, %q", cfg.Platform.ListenerAppURL, cfg.Platform.DonorAppURL)
+	}
+	if cfg.Platform.APIToken != "service" {
+		t.Fatalf("api token not read from env")
+	}
+}
