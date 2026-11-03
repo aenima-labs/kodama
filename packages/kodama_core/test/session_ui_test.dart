@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kodama_core/src/ui/ink/paper_grain.dart';
-import 'package:kodama_core/src/ui/presence/presence_drive.dart';
+import 'package:kodama_core/src/client/voice_envelope.dart';
+import 'package:kodama_core/src/ui/presence/dust_drive.dart';
+import 'package:kodama_core/src/ui/presence/presence_clock.dart';
 import 'package:kodama_core/ui.dart';
 
 void main() {
@@ -180,66 +182,170 @@ void main() {
     });
   });
 
-  group('PresenceDrive stardust wind', () {
-    test('weights follow the mood', () {
-      final dormant = PresenceDrive.forMood(SessionMood.dormant);
-      final idle = PresenceDrive.forMood(SessionMood.idle);
-      final waking = PresenceDrive.forMood(SessionMood.waking);
-      final listening = PresenceDrive.forMood(SessionMood.listening);
-      final thinking = PresenceDrive.forMood(SessionMood.thinking);
-      final deciding = PresenceDrive.forMood(SessionMood.deciding);
-      final speaking = PresenceDrive.forMood(SessionMood.speaking);
-      final error = PresenceDrive.forMood(SessionMood.error);
+  group('DustDrive', () {
+    DustDrive dust(SessionMood mood) => DustDrive.forMood(mood);
 
-      expect(dormant.orbit, 0);
-      expect(dormant.blow, 0);
-      expect(dormant.lift, 0);
-      expect(dormant.speech, 0);
-      expect(dormant.drift, greaterThan(0));
-      expect(dormant.density, lessThan(idle.density));
+    test('each mood moves the dust a different way', () {
+      final idle = dust(SessionMood.idle);
+      final listening = dust(SessionMood.listening);
+      final deciding = dust(SessionMood.deciding);
+      final thinking = dust(SessionMood.thinking);
+      final speaking = dust(SessionMood.speaking);
+      final interrupted = dust(SessionMood.interrupted);
 
-      expect(waking.lift, 1);
-      expect(waking.orbit, greaterThan(idle.orbit));
-      expect(waking.density, greaterThan(dormant.density));
-      expect(waking.drift, lessThan(dormant.drift));
-
-      expect(listening.density, idle.density);
-      expect(listening.orbit, closeTo(idle.orbit * 0.25, 0.001));
-      expect(listening.orbit, greaterThan(0));
-      expect(listening.speech, 0);
-
-      expect(thinking.blow, greaterThan(0));
-      expect(thinking.orbit, 0);
-      expect(thinking.density, greaterThan(idle.density));
-
-      expect(deciding.blow, greaterThan(0));
-      expect(deciding.blow, lessThan(thinking.blow));
-      expect(deciding.density, idle.density);
-
+      // Rest: a breathing sphere, no lanes.
+      expect(idle.flow, 0);
+      expect(idle.breath, greaterThan(0));
+      // Listening draws in, speaking carries out.
+      expect(listening.lane, lessThan(0));
+      expect(speaking.lane, greaterThan(0));
+      expect(listening.flow, 1);
+      expect(speaking.flow, 1);
+      // Only speaking is carried by Kodama's voice, only listening by the
+      // listener's.
       expect(speaking.speech, 1);
-      expect(speaking.density, greaterThan(thinking.density));
-      expect(speaking.orbit, greaterThan(idle.orbit));
+      expect(listening.listen, 1);
+      for (final mood in SessionMood.values) {
+        if (mood != SessionMood.speaking) {
+          expect(dust(mood).speech, 0, reason: mood.name);
+        }
+        if (mood != SessionMood.listening) {
+          expect(dust(mood).listen, 0, reason: mood.name);
+        }
+      }
+      // Thinking is the ring, and spins fastest.
+      expect(thinking.ring, 1);
+      for (final mood in SessionMood.values) {
+        if (mood == SessionMood.thinking) continue;
+        expect(dust(mood).ring, 0, reason: mood.name);
+        expect(dust(mood).spin, lessThan(thinking.spin), reason: mood.name);
+      }
+      // Deciding hangs; interrupted hangs and sinks.
+      expect(deciding.hang, 1);
+      expect(deciding.sink, 0);
+      expect(interrupted.hang, 1);
+      expect(interrupted.sink, 1);
+      expect(interrupted.bright, lessThan(idle.bright));
+      expect(dust(SessionMood.error).jitter, 1);
+      expect(
+        dust(SessionMood.dormant).density,
+        lessThan(dust(SessionMood.speaking).density),
+      );
+    });
 
-      for (final mood in [
-        SessionMood.heardButSilent,
-        SessionMood.interrupted,
-      ]) {
-        final dust = PresenceDrive.forMood(mood);
-        expect(dust.drift, idle.drift, reason: mood.name);
-        expect(dust.orbit, idle.orbit, reason: mood.name);
-        expect(dust.blow, idle.blow, reason: mood.name);
-        expect(dust.lift, idle.lift, reason: mood.name);
-        expect(dust.density, idle.density, reason: mood.name);
-        expect(dust.speech, 0, reason: mood.name);
+    test('approach eases each axis at its own rate and keeps holds', () {
+      final from = DustDrive.forMood(SessionMood.thinking);
+      final to = DustDrive.forMood(SessionMood.speaking);
+      final step = from.approach(to, 0.15);
+      double progress(DustAxis axis) =>
+          (step[axis] - from[axis]) / (to[axis] - from[axis]);
+      // Voice coupling lands faster than the ring dissolves.
+      expect(progress(DustAxis.speech), greaterThan(progress(DustAxis.ring)));
+      expect(progress(DustAxis.ring), inExclusiveRange(0.0, 1.0));
+
+      final held = from.approach(
+        DustDrive.forMood(SessionMood.deciding),
+        0.5,
+        holds: DustDrive.holdsFor(SessionMood.deciding),
+      );
+      expect(held.ring, from.ring);
+      expect(held.hang, greaterThan(0.5));
+    });
+  });
+
+  group('DustLatch', () {
+    test('holds a short deciding for its minimum dwell', () {
+      final latch = DustLatch(SessionMood.listening);
+      expect(latch.step(SessionMood.deciding, 1.0), SessionMood.deciding);
+      expect(latch.step(SessionMood.thinking, 1.3), SessionMood.deciding);
+      expect(latch.step(SessionMood.thinking, 1.95), SessionMood.thinking);
+    });
+
+    test('speaking cuts a hold', () {
+      final latch = DustLatch(SessionMood.listening);
+      latch.step(SessionMood.deciding, 1.0);
+      expect(latch.step(SessionMood.speaking, 1.1), SessionMood.speaking);
+    });
+
+    test('a blip of heard-but-silent still plays the whole nod', () {
+      final latch = DustLatch(SessionMood.deciding);
+      expect(
+        latch.step(SessionMood.heardButSilent, 2.0),
+        SessionMood.listening,
+      );
+      expect(latch.step(SessionMood.listening, 2.08), SessionMood.listening);
+      expect(latch.nodAt(2.0), 0);
+      expect(latch.nodAt(2.0 + DustLatch.nodSeconds / 2), closeTo(1, 1e-9));
+      expect(latch.nodAt(2.0 + DustLatch.nodSeconds + 0.01), 0);
+    });
+  });
+
+  group('VoiceEnvelope', () {
+    test('normalises speech against its own floor and peak', () {
+      var now = DateTime(2026, 11, 3);
+      final env = VoiceEnvelope(now: () => now);
+      void feed(double level) {
+        env.feedAgent([level, level]);
+        now = now.add(const Duration(milliseconds: 32));
       }
 
-      expect(error.drift, 0);
-      expect(error.orbit, 0);
-      expect(error.blow, 0);
-      expect(error.lift, 0);
-      expect(error.speech, 0);
-      expect(error.density, greaterThan(0));
+      // Web-like scale: silence ~0.2, speech 0.6–0.9.
+      for (var i = 0; i < 30; i++) {
+        feed(0.2);
+      }
+      expect(env.agent, 0);
+      // A flat tap is not trusted over the active-speaker fallback.
+      expect(env.agentLive, isFalse);
+      feed(0.85);
+      expect(env.agent, greaterThan(0.9));
+      feed(0.2);
+      expect(env.agent, 0);
+      expect(env.agentLive, isTrue);
     });
+
+    test('a level that stops arriving reads as silence', () {
+      var now = DateTime(2026, 11, 3);
+      final env = VoiceEnvelope(now: () => now);
+      env.feedMic([0.1]);
+      env.feedMic([0.9]);
+      expect(env.mic, greaterThan(0));
+      now = now.add(VoiceEnvelope.staleAfter * 2);
+      expect(env.mic, 0);
+    });
+
+    test('meanLevel ignores non-numbers', () {
+      expect(
+        VoiceEnvelope.meanLevel([0.2, 0.4, null, double.nan]),
+        closeTo(0.3, 1e-9),
+      );
+      expect(VoiceEnvelope.meanLevel(const []), 0);
+    });
+  });
+
+  testWidgets('stardust paints every mood with a live voice', (
+    WidgetTester tester,
+  ) async {
+    final envelope = VoiceEnvelope();
+    Widget build(SessionMood mood) => MaterialApp(
+      home: Scaffold(
+        body: PresenceClock(
+          mood: mood,
+          envelope: envelope,
+          builder: (context, frame) => BonsaiStardust(frame: frame, size: 180),
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(build(SessionMood.dormant));
+    for (final mood in SessionMood.values) {
+      envelope.feedAgent([0.1]);
+      envelope.feedAgent([0.9]);
+      envelope.feedMic([0.9]);
+      await tester.pumpWidget(build(mood));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+    expect(tester.takeException(), isNull);
   });
 
   test('paperGrain is deterministic and in 0..1', () {
