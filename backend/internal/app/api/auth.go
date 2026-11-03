@@ -100,6 +100,8 @@ type boundListener struct {
 	ListenerID   string
 	DisplayName  string
 	Relationship string
+	// Admin is set while the passkey behind the token is an admin passkey.
+	Admin bool
 }
 
 // listenerForToken returns the catalog device token's presence and named
@@ -116,7 +118,7 @@ func listenerForToken(ctx context.Context, token string) (boundListener, bool) {
 	if err != nil || l.RevokedAt != nil {
 		return boundListener{}, false
 	}
-	return boundListener{PresenceID: t.PresenceID, ListenerID: l.ID, DisplayName: l.DisplayName, Relationship: l.Relationship}, true
+	return boundListener{PresenceID: t.PresenceID, ListenerID: l.ID, DisplayName: l.DisplayName, Relationship: l.Relationship, Admin: t.Admin}, true
 }
 
 type clientCtxKey struct{}

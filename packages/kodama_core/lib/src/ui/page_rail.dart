@@ -29,6 +29,11 @@ class PageRailTab {
 /// pulling the dab draws the rail out with it and the dab stays under the
 /// current icon. This is the rail the donor app grew on the phone; the
 /// listener uses the same widget.
+///
+/// With [splitWhenWide], a screen at least [splitMinWidth] wide keeps the
+/// presence in view: a page slides in over the right half, and the
+/// presence narrows to the left half. Narrower screens show pages full
+/// screen, as on a phone.
 class PageRail extends StatefulWidget {
   const PageRail({
     super.key,
@@ -41,6 +46,7 @@ class PageRail extends StatefulWidget {
     required this.pageFor,
     this.handleKey = defaultHandleKey,
     this.railKey = defaultRailKey,
+    this.splitWhenWide = false,
   });
 
   /// Kept mounted while another page is showing, so a live presence does
@@ -57,6 +63,7 @@ class PageRail extends StatefulWidget {
 
   final Key handleKey;
   final Key railKey;
+  final bool splitWhenWide;
 
   static const double railWidth = 56;
   static const double fadeWidth = 32;
@@ -72,12 +79,16 @@ class PageRail extends StatefulWidget {
   static const Duration holdCollapseAfter = Duration(milliseconds: 280);
   static const Duration railAnim = Duration(milliseconds: 220);
 
+  /// Narrowest screen that shows a page beside the presence.
+  static const double splitMinWidth = 840;
+  static const Duration splitAnim = Duration(milliseconds: 380);
+  static const Key splitPageKey = ValueKey<String>('page-rail-split-page');
+
   @override
   State<PageRail> createState() => _PageRailState();
 }
 
-class _PageRailState extends State<PageRail>
-    with SingleTickerProviderStateMixin {
+class _PageRailState extends State<PageRail> with TickerProviderStateMixin {
   final _overlayKey = GlobalKey();
   bool _expanded = false;
   bool _holding = false;
@@ -94,12 +105,55 @@ class _PageRailState extends State<PageRail>
           if (mounted) setState(() {});
         });
 
+  /// 0 = presence alone, 1 = page beside it. Only moves when split.
+  late final AnimationController _split =
+      AnimationController(vsync: this, duration: PageRail.splitAnim)
+        ..addListener(() {
+          if (mounted) setState(() {});
+        });
+
+  /// The page in the right half, kept while it slides back out.
+  String? _splitPage;
+  bool _isSplit = false;
+
   @override
   void dispose() {
     _collapseTimer?.cancel();
     _holdTimer?.cancel();
     _open.dispose();
+    _split.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncSplit();
+  }
+
+  @override
+  void didUpdateWidget(covariant PageRail oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncSplit();
+  }
+
+  void _syncSplit() {
+    final split =
+        widget.splitWhenWide &&
+        MediaQuery.sizeOf(context).width >= PageRail.splitMinWidth;
+    final onPresence = widget.selectedId == widget.presenceId;
+    if (split != _isSplit) {
+      _isSplit = split;
+      // Crossing the threshold jumps rather than animating a resize.
+      _split.value = split && !onPresence ? 1 : 0;
+    }
+    if (!split) return;
+    if (onPresence) {
+      _split.reverse();
+    } else {
+      _splitPage = widget.selectedId;
+      _split.forward();
+    }
   }
 
   void _expand() {
@@ -271,6 +325,62 @@ class _PageRailState extends State<PageRail>
     if (_holding) _onHandleUp();
   }
 
+  /// The presence and the selected page. Full screen, the page covers the
+  /// presence; split, they sit side by side. The presence keeps the same
+  /// place in the tree either way, so a live session survives the switch.
+  Widget _pages(double width, bool onPresence) {
+    final palette = PaperPalette.of(context);
+    final t = Curves.easeOutCubic.transform(_split.value);
+    final half = width / 2;
+    final String? page;
+    final bool presenceVisible;
+    if (_isSplit) {
+      page = onPresence ? (t > 0 ? _splitPage : null) : widget.selectedId;
+      presenceVisible = true;
+    } else {
+      page = onPresence ? null : widget.selectedId;
+      presenceVisible = onPresence;
+    }
+    final presenceWidth = _isSplit ? width - half * t : width;
+    return Stack(
+      children: [
+        Positioned(
+          left: 0,
+          top: 0,
+          bottom: 0,
+          width: presenceWidth,
+          child: TickerMode(
+            enabled: presenceVisible,
+            child: Offstage(offstage: !presenceVisible, child: widget.presence),
+          ),
+        ),
+        if (page != null)
+          Positioned(
+            key: _isSplit ? PageRail.splitPageKey : null,
+            top: 0,
+            bottom: 0,
+            left: _isSplit ? presenceWidth : 0,
+            width: _isSplit ? half : width,
+            child: _isSplit
+                ? DecoratedBox(
+                    decoration: BoxDecoration(
+                      border: Border(
+                        left: BorderSide(
+                          color: palette.text.withValues(alpha: 0.12),
+                        ),
+                      ),
+                    ),
+                    child: KeyedSubtree(
+                      key: ValueKey(page),
+                      child: widget.pageFor(page),
+                    ),
+                  )
+                : widget.pageFor(page),
+          ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = PaperPalette.of(context);
@@ -294,14 +404,8 @@ class _PageRailState extends State<PageRail>
     return Stack(
       children: [
         Positioned.fill(
-          child: Stack(
-            children: [
-              TickerMode(
-                enabled: onPresence,
-                child: Offstage(offstage: !onPresence, child: widget.presence),
-              ),
-              if (!onPresence) Positioned.fill(child: widget.pageFor(selected)),
-            ],
+          child: LayoutBuilder(
+            builder: (context, box) => _pages(box.maxWidth, onPresence),
           ),
         ),
         if (_expanded)
