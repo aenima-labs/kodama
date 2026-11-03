@@ -133,7 +133,7 @@ class PaperInk {
         ..scaleByDouble(s, s, 1, 1),
       colour: colour,
       levels: levels,
-    )..color = Color.from(alpha: colour.a, red: 1, green: 1, blue: 1);
+    )..color = PaintMask.opaque.withValues(alpha: colour.a);
   }
 
   static Offset globalOf(GlobalKey key) {

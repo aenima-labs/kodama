@@ -40,7 +40,8 @@ GoRouter createDonorRouter({
       final isLogin = loc == '/login';
       final isHandoff = loc.startsWith('/l/handoff');
       if (!loggedIn && !isLogin && !isHandoff) return '/login';
-      if (loggedIn && isLogin) return '/';
+      // /login stays open when signed in: a passkey sign-in there replaces
+      // whatever token this browser already holds.
       return null;
     },
     routes: [
