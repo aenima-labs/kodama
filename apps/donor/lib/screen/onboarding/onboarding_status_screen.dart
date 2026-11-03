@@ -27,10 +27,11 @@ class OnboardingStatusScreen extends ConsumerStatefulWidget {
   /// to switch the questionnaire pane in place.
   final void Function(OnboardingTask task)? onOpenForm;
 
-  /// When set, tapping the current ask task calls this instead of pushing
+  /// When set, tapping an ask task calls this instead of pushing
   /// [AskFormScreen] as a new route — used by [DonorPaneShell] to switch
-  /// the ask pane in place.
-  final VoidCallback? onOpenAsk;
+  /// the ask pane in place. The argument is the step to change, or null for
+  /// the current step.
+  final ValueChanged<String?>? onOpenAsk;
 
   /// False when hosted inside [DonorPaneShell] — leaving is a rail switch.
   final bool showCloseButton;
@@ -122,13 +123,18 @@ class _OnboardingStatusScreenState
     }
   }
 
-  Future<void> _openAsk() async {
+  /// Opens an ask step: the current one, or one already answered (any of
+  /// them can be changed, the name included).
+  Future<void> _openAsk(OnboardingTask task, {required bool current}) async {
+    final nodeId = current ? null : task.id;
     if (widget.onOpenAsk != null) {
-      widget.onOpenAsk!();
+      widget.onOpenAsk!(nodeId);
       return;
     }
     await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => AskFormScreen(service: widget.service)),
+      MaterialPageRoute(
+        builder: (_) => AskFormScreen(service: widget.service, nodeId: nodeId),
+      ),
     );
     if (mounted) _refresh();
   }
@@ -147,6 +153,19 @@ class _OnboardingStatusScreenState
       ),
     );
     if (mounted) _refresh();
+  }
+
+  /// What tapping [task] opens. Questionnaires and ask steps the donor has
+  /// reached can always be reopened to change answers; steps still ahead,
+  /// and the spoken steps (nothing to answer), open nothing.
+  VoidCallback? _openerFor(OnboardingTask task, OnboardingStatus status) {
+    if (task.state == 'locked' || task.state == 'pending') return null;
+    if (task.isForm) return () => _openForm(task);
+    if (task.isAsk) {
+      final current = !status.complete && task.id == status.nodeId;
+      return () => _openAsk(task, current: current);
+    }
+    return null;
   }
 
   @override
@@ -176,14 +195,6 @@ class _OnboardingStatusScreenState
       );
     }
     final status = _status!;
-    if (status.complete) {
-      return const AEmptyState(
-        icon: Icons.eco,
-        message:
-            'Self-portrait sessions are complete. The next conversations will be about your life story.',
-      );
-    }
-
     final live = widget.liveProgress;
     final sections = <String, List<OnboardingTask>>{};
     for (final task in status.tasks) {
@@ -199,6 +210,18 @@ class _OnboardingStatusScreenState
         ListenButton.overlayClearance,
       ),
       children: [
+        if (status.complete)
+          Padding(
+            padding: const EdgeInsets.only(bottom: ASpacing.lg),
+            child: ACard(
+              child: Text(
+                'Self-portrait sessions are complete. The next conversations '
+                'will be about your life story. You can still open any step '
+                'below to change your answers.',
+                style: TextStyle(color: colors.textSecondary),
+              ),
+            ),
+          ),
         if (live != null && !live.complete)
           Padding(
             padding: const EdgeInsets.only(bottom: ASpacing.lg),
@@ -227,13 +250,7 @@ class _OnboardingStatusScreenState
               task: task,
               current: task.id == status.nodeId,
               skipping: _skippingId == task.id,
-              onOpen: task.state == 'locked'
-                  ? null
-                  : task.isForm
-                  ? () => _openForm(task)
-                  : task.isAsk && task.id == status.nodeId
-                  ? _openAsk
-                  : null,
+              onOpen: _openerFor(task, status),
               onSkip: task.state == 'skippable' ? () => _skip(task) : null,
             ),
         ],
@@ -301,6 +318,13 @@ class _TaskTile extends StatelessWidget {
                   ],
                 ),
               ),
+              if (onOpen != null && task.state == 'done')
+                Icon(
+                  Icons.edit_outlined,
+                  key: ValueKey('change-${task.id}'),
+                  size: 18,
+                  color: colors.textTertiary,
+                ),
               if (onSkip != null)
                 skipping
                     ? const SizedBox(

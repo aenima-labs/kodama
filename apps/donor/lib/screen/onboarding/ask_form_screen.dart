@@ -10,8 +10,15 @@ import '../../service/onboarding_service.dart';
 /// Native form for onboarding `ask` nodes (preferred name, pronouns,
 /// safety contact). Submits the whole field set in one POST so optional
 /// values land before the engine auto-advances.
+///
+/// With [nodeId] it opens a step the donor already answered, filled with
+/// what they said, so they can change it like an earlier page of a
+/// questionnaire. Saving that does not move onboarding along.
 class AskFormScreen extends ConsumerStatefulWidget {
   final OnboardingService service;
+
+  /// An answered ask step to change, or null for the current step.
+  final String? nodeId;
 
   /// When set, called instead of `Navigator.pop(true)` after a successful
   /// save — used by [DonorPaneShell] to switch back to the self-portrait
@@ -24,6 +31,7 @@ class AskFormScreen extends ConsumerStatefulWidget {
   const AskFormScreen({
     super.key,
     required this.service,
+    this.nodeId,
     this.onComplete,
     this.showCloseButton = true,
   });
@@ -70,7 +78,7 @@ class _AskFormScreenState extends ConsumerState<AskFormScreen> {
       _error = null;
     });
     try {
-      final ask = await widget.service.fetchAsk();
+      final ask = await widget.service.fetchAsk(nodeId: widget.nodeId);
       if (!mounted) return;
       for (final c in _controllers.values) {
         c.dispose();
@@ -95,6 +103,7 @@ class _AskFormScreenState extends ConsumerState<AskFormScreen> {
   Future<void> _submit() async {
     final ask = _ask;
     if (ask == null || _submitting) return;
+    final revising = widget.nodeId != null;
     final facts = <String, String>{};
     for (final field in ask.fields) {
       final v = _controllers[field.key]?.text.trim() ?? '';
@@ -108,23 +117,41 @@ class _AskFormScreenState extends ConsumerState<AskFormScreen> {
         );
         return;
       }
-      if (v.isNotEmpty) facts[field.key] = v;
+      // Changing an earlier step sends cleared optional fields too, so
+      // the donor can take back an answer (pronouns, say).
+      if (v.isNotEmpty || (revising && field.value.isNotEmpty)) {
+        facts[field.key] = v;
+      }
+    }
+    if (facts.isEmpty) {
+      _done();
+      return;
     }
     setState(() => _submitting = true);
     try {
-      await widget.service.submitFacts(facts);
+      await widget.service.submitFacts(facts, nodeId: widget.nodeId);
       if (!mounted) return;
-      if (widget.onComplete != null) {
-        widget.onComplete!();
-      } else {
-        Navigator.of(context).pop(true);
+      setState(() => _submitting = false);
+      if (revising) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Saved')));
       }
+      _done();
     } catch (e) {
       if (!mounted) return;
       setState(() => _submitting = false);
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text('Could not save: $e')));
+    }
+  }
+
+  void _done() {
+    if (widget.onComplete != null) {
+      widget.onComplete!();
+    } else {
+      Navigator.of(context).pop(true);
     }
   }
 

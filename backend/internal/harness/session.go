@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 
 	"github.com/aenimalabs/kodama/internal/config"
@@ -432,11 +433,20 @@ func (h *SessionHandler) BuildSessionContext(presenceID, listenerID, sessionID, 
 	}
 }
 
-// PresenceDisplayName resolves the donor's display name for presenceID, used
-// to address them by name in the session-start continuity brief (see
-// BuildSessionBrief). Returns "" (no error) if no presence store was wired
-// or the presence has no display name.
+// PresenceDisplayName resolves the name to address the donor by in the
+// session-start continuity brief (see BuildSessionBrief): the name they
+// gave onboarding (preferred_name) when there is one, else the presence's
+// display name. Returns "" (no error) if neither is known.
 func (h *SessionHandler) PresenceDisplayName(ctx context.Context, presenceID string) (string, error) {
+	if h.onboarding != nil {
+		facts, err := h.onboarding.Facts(ctx, presenceID)
+		if err != nil {
+			return "", err
+		}
+		if name := strings.TrimSpace(facts["preferred_name"]); name != "" {
+			return name, nil
+		}
+	}
 	if h.presences == nil {
 		return "", nil
 	}

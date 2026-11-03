@@ -154,6 +154,67 @@ void main() {
       expect(find.byIcon(Icons.radio_button_checked), findsOneWidget);
       expect(find.byIcon(Icons.lock_outline), findsNWidgets(2));
     });
+
+    testWidgets('an answered name step opens to be changed', (tester) async {
+      final client = MockClient(
+        (request) async => http.Response(jsonEncode(_statusFixture), 200),
+      );
+      final opened = <String?>[];
+      await tester.pumpWidget(
+        _wrap(
+          OnboardingStatusScreen(
+            service: _service(client),
+            onOpenAsk: opened.add,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('change-ask_preferred_name')),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('ask preferred name'));
+      await tester.pumpAndSettle();
+      expect(opened, ['ask_preferred_name']);
+    });
+
+    testWidgets('a complete self-portrait still lists every step', (
+      tester,
+    ) async {
+      final complete = {
+        ..._statusFixture,
+        'complete': true,
+        'node_id': '',
+        'form': null,
+        'tasks': [
+          for (final t in _statusFixture['tasks']! as List)
+            {...(t as Map<String, dynamic>), 'state': 'done'},
+        ],
+      };
+      final client = MockClient(
+        (request) async => http.Response(jsonEncode(complete), 200),
+      );
+      final opened = <String?>[];
+      await tester.pumpWidget(
+        _wrap(
+          OnboardingStatusScreen(
+            service: _service(client),
+            onOpenAsk: opened.add,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.textContaining('Self-portrait sessions are complete'),
+        findsOneWidget,
+      );
+      expect(find.text('Session 1 · traits'), findsOneWidget);
+      await tester.tap(find.text('ask preferred name'));
+      await tester.pumpAndSettle();
+      expect(opened, ['ask_preferred_name']);
+    });
   });
 
   group('QuestionnaireFormScreen', () {
@@ -379,6 +440,91 @@ void main() {
       expect(posted, {
         'facts': {'preferred_name': 'Anton'},
       });
+    });
+  });
+
+  group('AskFormScreen revisiting', () {
+    testWidgets('changes an answered name and clears pronouns', (tester) async {
+      Uri? fetched;
+      Map<String, dynamic>? posted;
+      var completed = false;
+      final client = MockClient((request) async {
+        if (request.method == 'GET') {
+          fetched = request.url;
+          return http.Response(
+            jsonEncode({
+              'node_id': 'ask_preferred_name',
+              'fields': [
+                {
+                  'key': 'preferred_name',
+                  'type': 'string',
+                  'required': true,
+                  'value': 'Anton',
+                  'label': 'What should we call you?',
+                },
+                {
+                  'key': 'pronouns',
+                  'type': 'string',
+                  'required': false,
+                  'value': 'he/him',
+                  'label': 'Pronouns',
+                },
+              ],
+            }),
+            200,
+          );
+        }
+        posted = jsonDecode(request.body) as Map<String, dynamic>;
+        return http.Response(
+          jsonEncode({
+            'recorded': true,
+            'status': {'complete': true, 'graph_version': 1, 'tasks': []},
+          }),
+          200,
+        );
+      });
+
+      await tester.pumpWidget(
+        _wrap(
+          AskFormScreen(
+            service: _service(client),
+            nodeId: 'ask_preferred_name',
+            onComplete: () => completed = true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(fetched?.queryParameters['node_id'], 'ask_preferred_name');
+      expect(find.text('YOUR NAME'), findsOneWidget);
+      expect(find.text('Anton'), findsOneWidget);
+      await tester.enterText(find.byType(TextField).first, 'Toni');
+      await tester.enterText(find.byType(TextField).last, '');
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+
+      expect(posted, {
+        'facts': {'preferred_name': 'Toni', 'pronouns': ''},
+        'node_id': 'ask_preferred_name',
+      });
+      expect(completed, isTrue);
+    });
+  });
+
+  group('DonorPaneNotifier', () {
+    test('keeps a revisited ask step open when no ask is current', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final notifier = container.read(donorPaneProvider.notifier);
+
+      notifier.openAsk(nodeId: 'ask_preferred_name');
+      notifier.ensureAvailable(formCurrent: false, askCurrent: false);
+      expect(container.read(donorPaneProvider).pane, DonorPane.ask);
+      expect(container.read(donorPaneProvider).askNodeId, 'ask_preferred_name');
+
+      notifier.openAsk();
+      notifier.ensureAvailable(formCurrent: false, askCurrent: false);
+      expect(container.read(donorPaneProvider).pane, DonorPane.selfPortrait);
     });
   });
 

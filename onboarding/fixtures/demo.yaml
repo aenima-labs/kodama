@@ -1,0 +1,32 @@
+# Known-good demo state for each demo presence, applied with
+#
+#   kdctl --env dev fixtures apply demo --presence donor-aino
+#
+# Applying a fixture overwrites what is there, so it also repairs a presence
+# whose state was changed during a demo (a renamed display name, onboarding
+# restarted, a donor's answer recorded over the persona's). It:
+#   - sets the presence's display name and status,
+#   - records `facts` (the donor's answers to the onboarding ask/say steps),
+#   - records the L1 self-portrait answers from <responses>/l1_responses.yaml,
+#   - marks every onboarding step complete, so neither the donor app nor the
+#     interviewer starts onboarding for this presence again.
+#
+# Persona values live here, not in code: renaming a persona edits this file
+# (and the memorome starter), nothing else. The personas are synthetic
+# (docs/16-demo.md).
+presences:
+  # Ania Kaarnisto, a synthetic demo presence (the slug keeps its old name).
+  donor-aino:
+    display_name: Ania Kaarnisto
+    status: active
+    # Directory under onboarding/fixtures/ holding l1_responses.yaml.
+    responses: aino
+    facts:
+      preferred_name: Ania
+      pronouns: she/her
+      consent.data_donorship: true
+      safety_contact.name: Kaisa Kaarnisto
+      safety_contact.method: phone, her daughter
+      locale: Tampere, Finland
+      interest.use_cases: satisfied
+      questionnaire.debrief_given: true

@@ -165,13 +165,11 @@ func registerOnboardingRoutes(mux *http.ServeMux, cfg *config.Config, presenceRe
 		if !ok {
 			return
 		}
-		ask, current, err := eng.CurrentAsk(r.Context(), presenceID)
+		// node_id opens a step the donor already answered, to change it;
+		// without it this is the current step.
+		ask, err := eng.AskFor(r.Context(), presenceID, r.URL.Query().Get("node_id"))
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		if !current {
-			http.Error(w, "no ask form is current", http.StatusConflict)
+			http.Error(w, err.Error(), askErrorStatus(err, http.StatusInternalServerError))
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -184,7 +182,8 @@ func registerOnboardingRoutes(mux *http.ServeMux, cfg *config.Config, presenceRe
 			return
 		}
 		var req struct {
-			Facts map[string]string `json:"facts"`
+			NodeID string            `json:"node_id"`
+			Facts  map[string]string `json:"facts"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "bad request: "+err.Error(), http.StatusBadRequest)
@@ -194,12 +193,8 @@ func registerOnboardingRoutes(mux *http.ServeMux, cfg *config.Config, presenceRe
 			http.Error(w, "facts is required", http.StatusBadRequest)
 			return
 		}
-		if err := eng.RecordFacts(r.Context(), presenceID, "", "form", req.Facts); err != nil {
-			code := http.StatusBadRequest
-			if errors.Is(err, onboarding.ErrNoCurrentAsk) {
-				code = http.StatusConflict
-			}
-			http.Error(w, err.Error(), code)
+		if err := eng.ReviseFacts(r.Context(), presenceID, "", req.NodeID, "form", req.Facts); err != nil {
+			http.Error(w, err.Error(), askErrorStatus(err, http.StatusBadRequest))
 			return
 		}
 		st, _ := eng.Status(r.Context(), presenceID)
@@ -227,6 +222,15 @@ func registerOnboardingRoutes(mux *http.ServeMux, cfg *config.Config, presenceRe
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(scores) //nolint:errcheck
 	})
+}
+
+// askErrorStatus maps "no ask is current" and "that step is still ahead"
+// to 409, and anything else to fallback.
+func askErrorStatus(err error, fallback int) int {
+	if errors.Is(err, onboarding.ErrNoCurrentAsk) || errors.Is(err, onboarding.ErrNodeNotReached) {
+		return http.StatusConflict
+	}
+	return fallback
 }
 
 func buildFormPayload(ctx context.Context, eng *onboarding.Engine, presenceID, ref string) (formPayload, int, error) {
