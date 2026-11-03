@@ -166,9 +166,8 @@ func TestOnboardingAPI_AskFacts(t *testing.T) {
 		data.NewOnboardingStateRepo(db), data.NewOnboardingStackRepo(db),
 		data.NewOnboardingFactRepo(db), data.NewOnboardingVisitRepo(db), data.NewOnboardingResponseRepo(db))
 	eng.SetIdentityHooks(onboarding.IdentityHooks{
-		MemoromeRoot:          dir,
-		ResolveSlug:       presenceRepo.GetSlug,
-		UpdateDisplayName: presenceRepo.UpdateDisplayName,
+		MemoromeRoot: dir,
+		ResolveSlug:  presenceRepo.GetSlug,
 	})
 
 	cfg := &config.Config{Auth: config.AuthConfig{DonorToken: "dev-donor-token"}}
@@ -243,9 +242,10 @@ func TestOnboardingAPI_AskFacts(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		// The donor's form of address is not the presence's name.
 		name, err := presenceRepo.GetDisplayName(context.Background(), presenceID)
-		if err != nil || name != "Anton" {
-			t.Fatalf("display_name=%q err=%v", name, err)
+		if err != nil || name != "Test Donor" {
+			t.Fatalf("display_name=%q err=%v, want it unchanged", name, err)
 		}
 		ident, err := os.ReadFile(filepath.Join(dir, "test-ask", "compiled", "voice", "identity.md"))
 		if err != nil {
@@ -265,6 +265,74 @@ func TestOnboardingAPI_AskFacts(t *testing.T) {
 			"facts": map[string]string{"preferred_name": "Sam"},
 		})
 		resp := do(t, http.MethodPost, "/v1/presences/test-ask/onboarding/facts", body)
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusConflict {
+			t.Fatalf("status %d want 409", resp.StatusCode)
+		}
+	})
+
+	presenceID, err := presenceRepo.ResolveSlug(context.Background(), "test-ask")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("an answered step opens with its values", func(t *testing.T) {
+		resp := do(t, http.MethodGet, "/v1/presences/test-ask/onboarding/ask?node_id=ask_preferred_name", nil)
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status %d", resp.StatusCode)
+		}
+		var ask onboarding.AskProgress
+		if err := json.NewDecoder(resp.Body).Decode(&ask); err != nil {
+			t.Fatal(err)
+		}
+		if ask.NodeID != "ask_preferred_name" || ask.Fields[0].Value != "Anton" {
+			t.Fatalf("unexpected ask: %+v", ask)
+		}
+	})
+
+	t.Run("changing an answered name keeps the journey where it is", func(t *testing.T) {
+		before, _, _, _ := eng.Frontier(context.Background(), presenceID)
+		body, _ := json.Marshal(map[string]any{
+			"node_id": "ask_preferred_name",
+			"facts":   map[string]string{"preferred_name": "Toni", "pronouns": ""},
+		})
+		resp := do(t, http.MethodPost, "/v1/presences/test-ask/onboarding/facts", body)
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status %d", resp.StatusCode)
+		}
+		facts, err := eng.Facts(context.Background(), presenceID)
+		if err != nil || facts["preferred_name"] != "Toni" || facts["pronouns"] != "" {
+			t.Fatalf("facts=%v err=%v", facts, err)
+		}
+		after, _, _, _ := eng.Frontier(context.Background(), presenceID)
+		if after.Top.ID != before.Top.ID {
+			t.Fatalf("frontier moved %s -> %s", before.Top.ID, after.Top.ID)
+		}
+		ident, _ := os.ReadFile(filepath.Join(dir, "test-ask", "compiled", "voice", "identity.md"))
+		if !strings.Contains(string(ident), "preferred_name: Toni") || strings.Contains(string(ident), "pronouns") {
+			t.Fatalf("identity.md not updated:\n%s", ident)
+		}
+		if name, _ := presenceRepo.GetDisplayName(context.Background(), presenceID); name != "Test Donor" {
+			t.Fatalf("display_name=%q, want it unchanged", name)
+		}
+	})
+
+	t.Run("a required answer cannot be cleared", func(t *testing.T) {
+		body, _ := json.Marshal(map[string]any{
+			"node_id": "ask_preferred_name",
+			"facts":   map[string]string{"preferred_name": " "},
+		})
+		resp := do(t, http.MethodPost, "/v1/presences/test-ask/onboarding/facts", body)
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Fatalf("status %d want 400", resp.StatusCode)
+		}
+	})
+
+	t.Run("a step still ahead is 409", func(t *testing.T) {
+		resp := do(t, http.MethodGet, "/v1/presences/test-ask/onboarding/ask?node_id=setup_safety_contact", nil)
 		defer resp.Body.Close()
 		if resp.StatusCode != http.StatusConflict {
 			t.Fatalf("status %d want 409", resp.StatusCode)

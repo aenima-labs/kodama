@@ -36,6 +36,7 @@ class DonorPaneState {
     this.pane = DonorPane.presence,
     this.formRef,
     this.viewingPastForm = false,
+    this.askNodeId,
   });
 
   final DonorPane pane;
@@ -49,6 +50,12 @@ class DonorPaneState {
   /// back to overview in that case.
   final bool viewingPastForm;
 
+  /// Ask step shown by [DonorPane.ask] when the donor is changing an answer
+  /// they already gave, or null for the current step. Like
+  /// [viewingPastForm], it keeps [DonorPaneNotifier.ensureAvailable] from
+  /// closing the pane when no ask step is current.
+  final String? askNodeId;
+
   DonorPaneState copyWith({
     DonorPane? pane,
     String? formRef,
@@ -58,6 +65,7 @@ class DonorPaneState {
     pane: pane ?? this.pane,
     formRef: clearFormRef ? null : (formRef ?? this.formRef),
     viewingPastForm: viewingPastForm ?? this.viewingPastForm,
+    askNodeId: askNodeId,
   );
 }
 
@@ -72,6 +80,7 @@ class DonorPaneNotifier extends Notifier<DonorPaneState> {
       viewingPastForm: pane == DonorPane.questionnaire
           ? state.viewingPastForm
           : false,
+      askNodeId: pane == DonorPane.ask ? state.askNodeId : null,
     );
   }
 
@@ -83,8 +92,9 @@ class DonorPaneNotifier extends Notifier<DonorPaneState> {
     );
   }
 
-  void openAsk() {
-    state = const DonorPaneState(pane: DonorPane.ask);
+  /// Opens the current ask step, or with [nodeId] an earlier one to change.
+  void openAsk({String? nodeId}) {
+    state = DonorPaneState(pane: DonorPane.ask, askNodeId: nodeId);
   }
 
   /// Switch to the pane that matches a live onboarding snapshot.
@@ -109,7 +119,9 @@ class DonorPaneNotifier extends Notifier<DonorPaneState> {
         !formCurrent &&
         !state.viewingPastForm) {
       select(DonorPane.selfPortrait);
-    } else if (pane == DonorPane.ask && !askCurrent) {
+    } else if (pane == DonorPane.ask &&
+        !askCurrent &&
+        state.askNodeId == null) {
       select(DonorPane.selfPortrait);
     }
   }

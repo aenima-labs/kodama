@@ -167,12 +167,16 @@ func (e *Engine) currentAskProgress(ctx context.Context, presenceID string, fr F
 	if err != nil {
 		return nil, fmt.Errorf("onboarding: get facts: %w", err)
 	}
-	if facts == nil {
-		facts = Facts{}
-	}
-	required := fr.Top.successFactKeys()
-	fields := make([]AskField, 0, len(fr.Top.Records))
-	for _, key := range fr.Top.Records {
+	ap := e.askProgressFor(fr.Top, facts)
+	return &ap, nil
+}
+
+// askProgressFor renders node's fields with their current values. Facts may
+// be nil.
+func (e *Engine) askProgressFor(node Node, facts Facts) AskProgress {
+	required := node.successFactKeys()
+	fields := make([]AskField, 0, len(node.Records))
+	for _, key := range node.Records {
 		fact, ok := e.def.Facts[key]
 		typ := "string"
 		if ok {
@@ -186,7 +190,7 @@ func (e *Engine) currentAskProgress(ctx context.Context, presenceID string, fr F
 			Label:    askFieldLabel(key),
 		})
 	}
-	return &AskProgress{NodeID: fr.Top.ID, Goal: fr.Top.Goal, Fields: fields}, nil
+	return AskProgress{NodeID: node.ID, Goal: node.Goal, Fields: fields}
 }
 
 func askFieldLabel(key string) string {
@@ -344,6 +348,10 @@ func (e *Engine) buildTasks(ctx context.Context, presenceID string, facts Facts,
 			}
 			done := e.nodeLooksDone(n, facts)
 			switch {
+			case currentSection == "" && currentNode == "" && n.Type == "end" && !done:
+				// A finished journey did not take this exit (consent
+				// declined); it is not one of the donor's steps.
+				task.State = TaskLocked
 			case currentSection == "" && currentNode == "":
 				task.State = TaskDone
 			case n.ID == currentNode && sectionID == currentSection:

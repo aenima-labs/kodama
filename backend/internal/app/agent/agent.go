@@ -55,9 +55,8 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, js
 		data.NewOnboardingStateRepo(db), data.NewOnboardingStackRepo(db),
 		data.NewOnboardingFactRepo(db), data.NewOnboardingVisitRepo(db), data.NewOnboardingResponseRepo(db))
 	onboardingEngine.SetIdentityHooks(onboarding.IdentityHooks{
-		MemoromeRoot:      memoromeRoot,
-		ResolveSlug:       presenceRepo.GetSlug,
-		UpdateDisplayName: presenceRepo.UpdateDisplayName,
+		MemoromeRoot: memoromeRoot,
+		ResolveSlug:  presenceRepo.GetSlug,
 	})
 
 	slog.Info("agent worker starting",
