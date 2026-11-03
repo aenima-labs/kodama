@@ -7,6 +7,7 @@ import 'package:kodama_core/ui.dart';
 import 'package:kodama_permissions/kodama_permissions.dart';
 
 import '../service/listener_live.dart';
+import '../ui/heard_quiet_cue.dart';
 import '../ui/listener_pane_shell.dart';
 
 class SessionScreen extends ConsumerStatefulWidget {
@@ -146,6 +147,8 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
                     textAlign: TextAlign.center,
                   ),
                 ),
+
+              const HeardQuietCue(),
 
               if (cards.isNotEmpty)
                 Expanded(
