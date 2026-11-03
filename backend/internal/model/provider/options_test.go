@@ -135,7 +135,7 @@ func TestOptions_HostedOmitsLocalProviders(t *testing.T) {
 	assertAbsent := func(providers []ProviderOption) {
 		t.Helper()
 		for _, p := range providers {
-			if p.ID == "local" {
+			if p.ID == "local" || p.ID == "ollama-local" {
 				t.Fatalf("hosted catalog listed local provider %q", p.Label)
 			}
 		}

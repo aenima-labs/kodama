@@ -42,6 +42,21 @@ class PopupRouteObserver extends NavigatorObserver {
   }
 }
 
+/// The mic accepts a hold or a tap for the whole live session.
+///
+/// Thinking, deciding, and a quiet turn used to leave the button on screen
+/// but ignore the press, so a hold that landed between agent states did
+/// nothing. It stays disabled when the session is paused or has failed,
+/// because the microphone is not in the room then.
+bool listenButtonEnabled(AgentState state) => switch (state) {
+  AgentState.listening ||
+  AgentState.thinking ||
+  AgentState.deciding ||
+  AgentState.heardButSilent ||
+  AgentState.speaking => true,
+  _ => false,
+};
+
 /// App-wide overlay installed via the app's `builder`, so it renders above
 /// *every* route rather than only inside the session screen. It hosts the
 /// listen button (the mic hold/tap gate) wherever a voice session is live and
@@ -125,9 +140,7 @@ class _SessionListenOverlayState extends ConsumerState<SessionListenOverlay> {
           DraggableListenButton(
             mode: listenMode,
             armed: sess.listenArmed,
-            enabled:
-                sess.agentState == AgentState.listening ||
-                sess.agentState == AgentState.speaking,
+            enabled: listenButtonEnabled(sess.agentState),
             position: ref.watch(listenButtonPositionProvider),
             onPositionChanged: (position) => ref
                 .read(listenButtonPositionProvider.notifier)

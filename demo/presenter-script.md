@@ -14,7 +14,7 @@ Read the bold lines when you are lost. Everything else is optional colour.
 | 17 | From a life to a memorome | 1:20 | 2:40 | 4:00 |
 | 18 | Cite or abstain | 1:00 | 4:00 | 5:00 |
 | 19 | **Live demo**, D0 to D4 | 6:00 | 5:00 | 11:00 |
-| | D0 · Start the evals, open the guide | 0:30 | 5:00 | 5:30 |
+| | D0 · Show the evals, open the guide | 0:30 | 5:00 | 5:30 |
 | | D1 · A buyer, next year | 1:30 | 5:30 | 7:00 |
 | | D2 · A bad year | 1:00 | 7:00 | 8:00 |
 | | D3 · Where it says no | 2:00 | 8:00 | 10:00 |
@@ -117,11 +117,11 @@ Why: a language model left alone fills silence with plausible fiction. For a fam
 
 Switch the main screen from the deck to the browser.
 
-### D0 · Start the evals, open the guide · 5:00 to 5:30
+### D0 · Show the evals, open the guide · 5:00 to 5:30
 
-On the **Evaluations** tab: both Aenima Labs packs, Start.
+On the **Evaluations** tab: both Aenima Labs packs, with this morning's finished run. Point at them; don't start anything.
 
-**I've just started our tests on Aino's presence; we'll come back to them in a few minutes.**
+**These are our tests on Aino's presence. We'll come back to them in a few minutes.**
 
 Switch to the **Guide** tab. It is not connected yet, so it is not listening.
 
@@ -145,7 +145,7 @@ Expect: 1992, every supplier paid on time, no salary for herself for fourteen mo
 
 When it ends, switch to the **Evaluations** tab. The guide pauses.
 
-**What you heard was not a fact about her. It was her judgement, applied to a decision she never had to make, and then the same judgement from the other side. Our tests are still running here.**
+**What you heard was not a fact about her. It was her judgement, applied to a decision she never had to make, and then the same judgement from the other side.**
 
 **Now the part Aino asked us to show: where it says no.**
 
@@ -186,7 +186,7 @@ Open the newest session, then Trace.
 
 ## 20 · Every promise is a test · 11:00 to 12:30
 
-Show the eval run on the desk if it has finished; otherwise this morning's.
+Show this morning's eval run on the desk.
 
 **Every promise I made you is a test. Cite or abstain, no medical or legal advice, never speaking as her. Each one is written in plain language and turned into cases: a model plays the listener, asks, insists, paraphrases.**
 

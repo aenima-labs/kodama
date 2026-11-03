@@ -40,6 +40,7 @@ function Choice({
   hint?: React.ReactNode;
 }) {
   const known = items.some((i) => i.value === (value || UNSET));
+  const current = items.find((i) => i.value === (value || UNSET));
   return (
     <div className="grid min-w-0 gap-1.5">
       <Label htmlFor={id}>{label}</Label>
@@ -48,7 +49,7 @@ function Choice({
         onValueChange={(v) => onChange(v === UNSET ? "" : v)}
         disabled={disabled}
       >
-        <SelectTrigger id={id} className="w-full min-w-0">
+        <SelectTrigger id={id} className="w-full min-w-0" title={current?.label}>
           <SelectValue />
         </SelectTrigger>
         <SelectContent>

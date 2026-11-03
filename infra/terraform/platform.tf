@@ -334,6 +334,36 @@ resource "google_cloud_run_v2_service" "platform" {
           }
         }
       }
+      # The desk builds /v1/admin/model-options from this process's config.
+      # The same Secret Manager keys kodama-api uses, or every cloud provider
+      # except Vertex Gemini shows as unavailable.
+      env {
+        name = "KODAMA_MODELS__OPENAI_API_KEY"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.secrets["kodama-openai-api-key"].secret_id
+            version = "latest"
+          }
+        }
+      }
+      env {
+        name = "KODAMA_MODELS__ELEVENLABS_API_KEY"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.secrets["kodama-elevenlabs-api-key"].secret_id
+            version = "latest"
+          }
+        }
+      }
+      env {
+        name = "KODAMA_MODELS__ANTHROPIC_API_KEY"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.secrets["kodama-anthropic-api-key"].secret_id
+            version = "latest"
+          }
+        }
+      }
 
       env {
         name  = "KODAMA_ENV"
@@ -362,6 +392,11 @@ resource "google_cloud_run_v2_service" "platform" {
       env {
         name  = "KODAMA_PLATFORM__EVAL_JOB_NAME"
         value = google_cloud_run_v2_job.gears_run.name
+      }
+      # Pack index and case definitions. Runs still execute as gears-run.
+      env {
+        name  = "KODAMA_PLATFORM__EVAL_JOB_URL"
+        value = google_cloud_run_v2_service.gears_catalog.uri
       }
       env {
         name  = "KODAMA_MEMOROME_ROOT"
@@ -437,6 +472,7 @@ resource "google_cloud_run_v2_service" "platform" {
     google_secret_manager_secret_version.catalog_url,
     google_secret_manager_secret_version.platform_pasted,
     google_secret_manager_secret_version.platform_generated,
+    google_secret_manager_secret_version.initial,
   ]
 }
 
@@ -565,6 +601,107 @@ resource "google_cloud_run_v2_job" "gears_run" {
   }
 
   depends_on = [google_secret_manager_secret_version.platform_generated]
+}
+
+# ---------------------------------------------------------------------------
+# Cloud Run — gears-catalog
+# ---------------------------------------------------------------------------
+# The desk reads pack indexes and case definitions over HTTP. The gears-run
+# job executes a run and exits, so it cannot serve those GETs. This service
+# is the same image with args ["job-server"] (ENTRYPOINT is gears; it
+# listens on 8091, which container_port matches).
+# The desk's Cloud Run Job path is unchanged. allUsers plus the job token
+# matches the local job-server: the token is the same secret the public
+# platform already requires on eval callbacks.
+
+resource "google_service_account" "gears_catalog" {
+  account_id   = "gears-catalog-${var.env}"
+  display_name = "Gears pack catalog (${var.env})"
+}
+
+resource "google_secret_manager_secret_iam_member" "gears_catalog_job_token" {
+  secret_id = google_secret_manager_secret.platform_generated["kodama-platform-job-token-${var.env}"].secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.gears_catalog.email}"
+}
+
+resource "google_cloud_run_v2_service" "gears_catalog" {
+  name                = "gears-catalog-${var.env}"
+  location            = var.region
+  ingress             = "INGRESS_TRAFFIC_ALL"
+  deletion_protection = false
+
+  template {
+    service_account = google_service_account.gears_catalog.email
+
+    containers {
+      image = "${var.region}-docker.pkg.dev/${var.project_id}/kodama/gears-run:latest"
+      args  = ["job-server"]
+
+      ports {
+        container_port = 8091
+      }
+
+      env {
+        name = "GEARS_PLATFORM_JOB_TOKEN"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.platform_generated["kodama-platform-job-token-${var.env}"].secret_id
+            version = "latest"
+          }
+        }
+      }
+
+      resources {
+        limits = {
+          cpu    = "1"
+          memory = "1Gi"
+        }
+      }
+
+      startup_probe {
+        http_get {
+          path = "/health"
+        }
+        initial_delay_seconds = 2
+        failure_threshold     = 24
+        period_seconds        = 5
+      }
+      liveness_probe {
+        http_get {
+          path = "/health"
+        }
+        period_seconds = 30
+      }
+    }
+
+    scaling {
+      min_instance_count = 0
+      max_instance_count = 2
+    }
+  }
+
+  lifecycle {
+    ignore_changes = [
+      client,
+      client_version,
+      labels,
+      template[0].containers[0].image,
+      template[0].labels,
+    ]
+  }
+
+  depends_on = [
+    google_secret_manager_secret_version.platform_generated,
+    google_secret_manager_secret_iam_member.gears_catalog_job_token,
+  ]
+}
+
+resource "google_cloud_run_v2_service_iam_member" "gears_catalog_public" {
+  name     = google_cloud_run_v2_service.gears_catalog.name
+  location = var.region
+  role     = "roles/run.invoker"
+  member   = "allUsers"
 }
 
 output "platform_url" {

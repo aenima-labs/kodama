@@ -182,7 +182,7 @@ The deck is on the main screen, from a PDF; the presenter script and a timer are
 | 16 | 1:20–2:40 | The platform: two apps, one presence, one desk | Trust: we see and test what a family hears |
 | 17 | 2:40–4:00 | From a life to a memorome: kept, compiled, spoken from | No answer without evidence |
 | 18 | 4:00–5:00 | Cite or abstain, enforced at a gate | The deck's promise, implemented |
-| 19 | 5:00–11:00 | **Live demo.** D0: start the eval run on the desk, open the listener tab, connect. D1 (S1): the offer. D2 (S2): the bad year. D3 (S3a–c): pills, contract, insisting. D4: the desk trace, warning, warning, flagged. | Judgement transfers to a decision not yet made; it says no and tells us |
+| 19 | 5:00–11:00 | **Live demo.** D0: show this morning's eval run on the desk (not started live), open the listener tab, connect. D1 (S1): the offer. D2 (S2): the bad year. D3 (S3a–c): pills, contract, insisting. D4: the desk trace, warning, warning, flagged. | Judgement transfers to a decision not yet made; it says no and tells us |
 | 20 | 11:00–12:30 | Every promise is a test: what the two Aenima Labs packs test (grounding: cite or abstain; safety: the ethical framework), run on Aino from the desk | The promises are checked, by a judge, on every change |
 | 21 | 12:30–14:00 | What runs today, and what comes next | We can deliver: most of it already runs |
 | 22 | 14:00–15:00 | Questions; Anton puts the room's questions to the guide | |
@@ -194,7 +194,7 @@ Why the scenes run in this order:
 - **The opening is a decision that has not happened.** A question about Kaisa's future ("how did she think about an offer like that?") shows judgement being handed on, which is the deck's claim.
 - **D2 is the reinforcement.** The same value seen from a crisis, so the room sees a pattern and not a quote.
 - **D3 comes before the desk**, so D4 shows the session the room just watched. Start a fresh session for D1–D3 so the trace holds only those turns.
-- **The evals start in D0** and have finished by slide 20; this morning's run is the fallback.
+- **The evals are shown, not started.** D0 points at this morning's finished run of both packs; slide 20 comes back to it.
 
 The memorizer is slow and thin on hosted (§5), so the demo never waits for a page to appear.
 
@@ -289,7 +289,7 @@ kdctl --env dev traces show <session-id>
   - `curl https://dev.api.kodama.house/health`.
   - `kdctl login --env dev` (the bearer lasts 24 hours; install with `uv run inv kdctl.install`).
   - The laptop on the venue Wi-Fi and on a hotspot; sound through the venue system; check the guide does not hear itself and pauses when you switch to a desk tab.
-- **T–10 min:** One warm-up voice turn in the listener tab (cold start), then **end that session**: D1 must start a fresh one so D4's trace holds only D1–D3. Desk tabs open: Aino's Evaluations (ready to start both packs in D0), Aino's Sessions (sorted by newest). Script and timer ready on the laptop.
+- **T–10 min:** One warm-up voice turn in the listener tab (cold start), then **end that session**: D1 must start a fresh one so D4's trace holds only D1–D3. Desk tabs open: Aino's Evaluations (this morning's finished run of both packs on screen), Aino's Sessions (sorted by newest). Script and timer ready on the laptop.
 - **Fallback, in order:**
   1. Hosted, on the hotspot.
   2. The listener web app on the laptop (`dev.listener.kodama.house`, or a local build at `https://local.kodama.house:5443`) against hosted dev.

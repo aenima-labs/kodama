@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { ChevronRight } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { api, type CaseDefinition, type EvalCaseLink, type SessionDocument } from "@/lib/api";
 import {
   placeCaseReadout,
@@ -28,7 +29,8 @@ export function CaseReadout({
   sessionId: string;
 }) {
   const [model, setModel] = useState<CaseReadoutModel | null>(null);
-  const [error, setError] = useState<Error | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -37,20 +39,37 @@ export function CaseReadout({
         if (cancelled) {
           return;
         }
+        setError(null);
         setModel(readoutModel(runId, caseId, definition, session, links));
       })
       .catch((err: unknown) => {
         if (!cancelled) {
-          setError(err instanceof Error ? err : new Error(String(err)));
+          setError(err instanceof Error ? err.message : String(err));
         }
       });
     return () => {
       cancelled = true;
     };
-  }, [runId, packId, caseId, sessionId]);
+  }, [runId, packId, caseId, sessionId, attempt]);
 
   if (error) {
-    throw error;
+    return (
+      <div className="space-y-2">
+        <p className="text-destructive text-sm">{error}</p>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            setError(null);
+            setModel(null);
+            setAttempt((current) => current + 1);
+          }}
+        >
+          Retry
+        </Button>
+      </div>
+    );
   }
   if (model === null) {
     return <p className="text-muted-foreground text-sm">Loading case…</p>;

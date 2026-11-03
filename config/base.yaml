@@ -45,7 +45,7 @@ platform:
   api_token: ""                     # bearer for kodama-api calls; empty = auth.admin_token (hosted: KODAMA_PLATFORM__API_TOKEN)
   eval_runner: none                 # none | exec | http | cloudrun
   eval_exec_command: ""             # exec: e.g. "cd ../gears && uv run gears platform-run"
-  eval_job_url: ""                  # http: gears job-server origin, e.g. http://host.docker.internal:8091
+  eval_job_url: ""                  # gears job-server origin: run POSTs when eval_runner=http, and pack/case reads for every runner
   eval_job_project: ""
   eval_job_region: europe-west1
   eval_job_name: gears-run

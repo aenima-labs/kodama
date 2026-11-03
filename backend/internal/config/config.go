@@ -118,7 +118,11 @@ type PlatformConfig struct {
 	// EvalExecCommand is the shell command for eval_runner=exec; it receives
 	// the GEARS_* / KODAMA_* env vars documented in internal/app/platform/evals.go.
 	EvalExecCommand string `mapstructure:"eval_exec_command"`
-	// EvalJobURL is the gears job-server origin for eval_runner=http.
+	// EvalJobURL is the gears job-server origin. eval_runner=http POSTs runs
+	// there. Every runner reads pack indexes and case definitions from it
+	// when it is set. On Cloud Run, Terraform points this at gears-catalog
+	// (the gears-run image, command job-server) while runs still execute as
+	// the Cloud Run Job.
 	EvalJobURL string `mapstructure:"eval_job_url"`
 	// Cloud Run Job coordinates for eval_runner=cloudrun.
 	EvalJobProject string `mapstructure:"eval_job_project"`

@@ -1,9 +1,21 @@
+import 'dart:ui' show SemanticsHitTestBehavior;
+
 import 'package:aenima_brand/aenima_brand.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../client/listen_mode_service.dart';
 import 'listen_button_position.dart';
+import 'web_primary_button.dart';
+
+/// Test hook for the web "button still physically down" check.
+///
+/// Null follows the platform. Tests set this so a synthesized pointer-up
+/// can be ignored the way a trackpad's `buttons: 0` move is ignored on web.
+@visibleForTesting
+bool? debugListenButtonPlatformDown;
 
 /// Bottom-left mic control for hold-to-talk / tap-to-talk.
 ///
@@ -53,6 +65,8 @@ class ListenButton extends StatefulWidget {
 class _ListenButtonState extends State<ListenButton>
     with SingleTickerProviderStateMixin {
   int? _pointer;
+  bool _menuSuppressed = false;
+  WebPrimaryRelease? _platformRelease;
 
   static const _armedPulse = Duration(milliseconds: 900);
   static const _idlePulse = Duration(milliseconds: 2400);
@@ -89,7 +103,15 @@ class _ListenButtonState extends State<ListenButton>
   void dispose() {
     _pulse.dispose();
     _stopTracking();
+    _untrackPlatformRelease();
+    _restoreContextMenu();
     super.dispose();
+  }
+
+  bool get _platformStillDown {
+    final override = debugListenButtonPlatformDown;
+    if (override != null) return override;
+    return kIsWeb && webPrimaryButtonDown;
   }
 
   void _stopTracking() {
@@ -99,20 +121,67 @@ class _ListenButtonState extends State<ListenButton>
     _pointer = null;
   }
 
+  void _trackPlatformRelease() {
+    ensureWebPrimaryButtonTracker();
+    markWebPrimaryButtonDown();
+    _platformRelease ??= _onPlatformRelease;
+    addWebPrimaryReleaseListener(_platformRelease!);
+  }
+
+  void _untrackPlatformRelease() {
+    final listener = _platformRelease;
+    if (listener == null) return;
+    removeWebPrimaryReleaseListener(listener);
+  }
+
+  void _suppressContextMenu() {
+    if (!kIsWeb || _menuSuppressed) return;
+    _menuSuppressed = true;
+    BrowserContextMenu.disableContextMenu();
+  }
+
+  void _restoreContextMenu() {
+    if (!_menuSuppressed) return;
+    _menuSuppressed = false;
+    if (kIsWeb) BrowserContextMenu.enableContextMenu();
+  }
+
+  void _finish() {
+    if (_pointer == null) return;
+    _stopTracking();
+    _untrackPlatformRelease();
+    _restoreContextMenu();
+    widget.onEnd();
+  }
+
+  void _onPlatformRelease(int pointerId, String pointerType) {
+    if (_pointer == null) return;
+    final mouse = pointerType == 'mouse' || pointerType.isEmpty;
+    if (!mouse && pointerId != _pointer) return;
+    _finish();
+  }
+
   void _onPointerDown(PointerDownEvent event) {
     if (!widget.enabled) return;
+    // A secondary click is the context menu, not a hold.
+    if (event.buttons != 0 && (event.buttons & kPrimaryButton) == 0) return;
     _stopTracking();
     _pointer = event.pointer;
     GestureBinding.instance.pointerRouter.addRoute(event.pointer, _onRoute);
+    _trackPlatformRelease();
+    _suppressContextMenu();
     widget.onStart();
   }
 
   void _onRoute(PointerEvent event) {
     if (event.pointer != _pointer) return;
-    if (event is PointerUpEvent || event is PointerCancelEvent) {
-      _stopTracking();
-      widget.onEnd();
-    }
+    if (event is! PointerUpEvent && event is! PointerCancelEvent) return;
+    // Web synthesizes an up from a pointermove whose coalesced sample says
+    // buttons == 0 while the trackpad is still down. Keep the hold until the
+    // browser's own pointerup. A cancel still ends it: the browser will not
+    // deliver an up after it takes the gesture.
+    if (event is PointerUpEvent && _platformStillDown) return;
+    _finish();
   }
 
   @override
@@ -163,16 +232,27 @@ class _ListenButtonState extends State<ListenButton>
       child: circle,
     );
 
+    // Fixed box, circle centered, so arming (76 → 88) does not shift the hit
+    // target under the pointer. Transparent hit testing keeps the web
+    // semantics node out of the pointer path: a role=button overlay there
+    // is replaced when the button arms and the browser cancels the hold.
+    final face = Semantics(
+      button: true,
+      enabled: widget.enabled,
+      label: label,
+      hitTestBehavior: SemanticsHitTestBehavior.transparent,
+      child: SizedBox(
+        width: ListenButton.armedSize,
+        height: ListenButton.armedSize,
+        child: Center(child: glowing),
+      ),
+    );
+
     if (widget.mode == ListenMode.hold) {
       return Listener(
         behavior: HitTestBehavior.opaque,
         onPointerDown: _onPointerDown,
-        child: Semantics(
-          button: true,
-          enabled: widget.enabled,
-          label: label,
-          child: glowing,
-        ),
+        child: face,
       );
     }
 
@@ -181,12 +261,7 @@ class _ListenButtonState extends State<ListenButton>
       onTap: widget.enabled
           ? () => widget.armed ? widget.onEnd() : widget.onStart()
           : null,
-      child: Semantics(
-        button: true,
-        enabled: widget.enabled,
-        label: label,
-        child: glowing,
-      ),
+      child: face,
     );
   }
 }
@@ -224,6 +299,10 @@ class _DraggableListenButtonState extends State<DraggableListenButton> {
   static const _inset = 20.0;
   static const _bottomInset = 28.0;
   static final _dragSlop = kTouchSlop * 2;
+
+  /// One sample farther than this is a bad web pointer position (a coalesced
+  /// event at 0,0), not the donor dragging the mic.
+  static const _teleport = 160.0;
 
   late double _nx = widget.position.nx;
   late double _ny = widget.position.ny;
@@ -269,11 +348,16 @@ class _DraggableListenButtonState extends State<DraggableListenButton> {
     final origin = _originTopLeft;
     if (start == null || origin == null) return;
     final delta = event.position - start;
+    final slot = _slot(context);
+    if (!_dragging && delta.distance > _teleport) {
+      _pointerStart = event.position;
+      _originTopLeft = Offset(slot.left(_nx), slot.top(_ny));
+      return;
+    }
     if (!_dragging && delta.distance > _dragSlop) {
       _dragging = true;
     }
     if (!_dragging) return;
-    final slot = _slot(context);
     final next = origin + delta;
     setState(() {
       _nx = slot.normalizeX(next.dx);
