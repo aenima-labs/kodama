@@ -3,12 +3,13 @@
 > **Status:** Draft
 > **Owner:** Anton Chernov
 > **Last updated:** 2026-11-02
-> **Version:** 1.4
+> **Version:** 1.5
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 1.5     | 2026-11-03 | Anton  | The live demo runs in the listener web app on the laptop, not on a phone: slide 19's lead says "in the listener app". |
 | 1.4     | 2026-11-02 | Anton  | Anton's notes on v3: the title and Questions slides lose the name and the slide list; the live demo is asked on Kaisa's behalf, not played as her, and its footer says once that Aino is synthetic; the evals slide says what the two Aenima Labs packs test, with no case counts. |
 | 1.3     | 2026-11-02 | Anton  | Javier's rehearsal notes: Anton's part is one 15-minute section, "Technology and the product", pages 14 to 22, read from `kodama/demo/presenter-script.md`. A title slide replaces the dark demo slide. Meet Aino and Kaisa (donor and listener, three sentences each). Ideas over details: the platform, from a life to a memorome (one new slide in place of four), cite or abstain, the live demo, every promise is a test (the Aenima Labs packs on Aino), where we are (today, 2027, later), and Questions. Where it runs, the four layers, compiling, the memorome, backthoughts and the ethical framework are the addendum, A16 to A21; the deck's addendum divider is rebuilt to list them. No interview talk until donor interviews are defined. |
 | 1.2     | 2026-10-30 | Anton  | Aino Kaarnisto, the demo presence, is the example donor throughout. New first slide, Meet Aino: her life, three decisions and the loan papers, why she made the guide. The memorome, compile, layers, cite and evals slides use her memorome (`data/memorome-aino.json`); the evals examples are her judge-only gears cases. Seven How slides (14 to 20); backthoughts, the ethical framework and evals move to the final deck's addendum as A16 to A18. |

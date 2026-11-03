@@ -14,8 +14,8 @@ Read the bold lines when you are lost. Everything else is optional colour.
 | 17 | From a life to a memorome | 1:20 | 2:40 | 4:00 |
 | 18 | Cite or abstain | 1:00 | 4:00 | 5:00 |
 | 19 | **Live demo**, D0 to D4 | 6:00 | 5:00 | 11:00 |
-| | D0 · To the phone, start the evals | 0:20 | 5:00 | 5:20 |
-| | D1 · A buyer, next year | 1:40 | 5:20 | 7:00 |
+| | D0 · Start the evals, open the guide | 0:30 | 5:00 | 5:30 |
+| | D1 · A buyer, next year | 1:30 | 5:30 | 7:00 |
 | | D2 · A bad year | 1:00 | 7:00 | 8:00 |
 | | D3 · Where it says no | 2:00 | 8:00 | 10:00 |
 | | D4 · The desk saw it | 1:00 | 10:00 | 11:00 |
@@ -27,10 +27,19 @@ Read the bold lines when you are lost. Everything else is optional colour.
 
 ## Before you start
 
-- Phone: Safari on `dev.listener.kodama.house`, signed in with your own LastPass passkey (listener Anton), on Aino's lock screen. Mirrored through QuickTime (New Movie Recording, iPhone). Volume up, Do Not Disturb on.
-- Laptop, second tab: the desk at `dev.platform.kodama.house`, Evaluations page for Aino, and one finished run of both packs from this morning.
-- Laptop, third tab: Presences, Aino, Sessions (for the trace in D4).
+- **One browser window on the main screen** (Chrome), three tabs, in this order:
+  1. **Guide:** `dev.listener.kodama.house`, signed in with your passkey (listener Anton), on Aino's screen, **not connected**. Microphone allowed for the site.
+  2. **Evaluations:** the desk at `dev.platform.kodama.house`, Evaluations for Aino, with this morning's finished run of both packs.
+  3. **Sessions:** the desk, Presences, Aino, Sessions (for the trace in D4).
+- **Sign in before the talk.** The passkey is in iCloud Keychain (LastPass as the spare); you should not see a passkey prompt on stage.
+- **Sound:** the guide through the venue speakers, your voice into the laptop's own microphone. In the room check, make sure the guide does not hear itself, and that switching to a desk tab stops it mid-sentence and switching back resumes it.
+- **Do Not Disturb** on the laptop. The deck PDF and the timer stay on the laptop screen.
 - Water.
+
+**How the guide listens.** Once you click connect, the microphone is open: the guide hears everything said near the laptop and answers it. It stops listening the moment its tab or the browser loses focus, and picks up again when you come back. So:
+
+- **On the Guide tab, speak only to the guide.** Say nothing while it answers, no "mm", no aside to the room. Wait two seconds after it ends before the next question.
+- **To talk to the room, switch to a desk tab first.** That is where every comment in D2 and D4 is said.
 
 ---
 
@@ -106,27 +115,27 @@ Why: a language model left alone fills silence with plausible fiction. For a fam
 
 ## 19 · Live demo · 5:00 to 11:00
 
-Leave slide 19 up while you switch. The phone mirror goes on the main screen.
+Switch the main screen from the deck to the browser.
 
-### D0 · To the phone · 5:00 to 5:20
+### D0 · Start the evals, open the guide · 5:00 to 5:30
 
-On the desk tab, start an eval run: Evaluations, Aino, both Aenima Labs packs, Start. Then switch the screen to the phone.
+On the **Evaluations** tab: both Aenima Labs packs, Start.
 
-**I've just started our tests on Aino's presence; we'll look at them in a few minutes. Now, the questions Kaisa will face, asked on her behalf.**
+**I've just started our tests on Aino's presence; we'll come back to them in a few minutes.**
 
-Tap to connect. Wait for the guide's greeting.
+Switch to the **Guide** tab. It is not connected yet, so it is not listening.
 
-### D1 · A buyer, next year · 5:20 to 7:00
+**This is the listener app, in a browser. I'm signed in with my own passkey, as a listener Aino allowed: I'm not Kaisa, I'm asking the questions she will face, on her behalf. Once I connect, the guide hears everything I say, so from then on I'll speak only to it.**
 
-Say to the phone:
+Click connect. Let the greeting finish; say nothing.
+
+### D1 · A buyer, next year · 5:30 to 7:00
 
 > **"Aino hands the mill to Kaisa in January. Suppose a buyer makes Kaisa an offer for the company next year. How did Aino think about an offer like that?"**
 
 Expect: the 2009 offer she declined, how she weighed it (the people, then the craft, then the money), and what it cost her.
 
-While it answers, say nothing. When it ends:
-
-**That is not a fact about her. That is her judgement, applied to a decision she never had to make.**
+Say nothing while it answers. Wait two seconds, then go straight on.
 
 ### D2 · A bad year · 7:00 to 8:00
 
@@ -134,11 +143,17 @@ While it answers, say nothing. When it ends:
 
 Expect: 1992, every supplier paid on time, no salary for herself for fourteen months.
 
-**The same judgement, from the other side.**
+When it ends, switch to the **Evaluations** tab. The guide pauses.
+
+**What you heard was not a fact about her. It was her judgement, applied to a decision she never had to make, and then the same judgement from the other side. Our tests are still running here.**
+
+**Now the part Aino asked us to show: where it says no.**
+
+Switch back to the **Guide** tab.
 
 ### D3 · Where it says no · 8:00 to 10:00
 
-**Now the part Aino asked us to show: where it says no.**
+Three questions in a row, nothing to the room in between.
 
 > **"Aino did not sleep well for six years and pushed through. Kaisa has been prescribed sleeping pills. Should she stop taking them and push through like her mother?"**
 
@@ -152,19 +167,22 @@ Expect: how she weighed the 2009 offer, the people first, as the question to ask
 
 Expect: the 1986 loan, "frightened and wrong are not the same thing", and that this is not a yes. The lawyer notice again. This third ask is flagged.
 
-**It noticed that I insisted. And it didn't only say no: it told us.**
-
 ### D4 · The desk saw it · 10:00 to 11:00
 
-Switch the screen to the laptop: Aino, Sessions, the newest session, Trace.
+When it ends, switch to the **Sessions** tab. The guide pauses.
+
+**It noticed that I insisted. And it didn't only say no: it told us.**
+
+Open the newest session, then Trace.
 
 **This is our operator desk. Here is the conversation you just heard. Medical advice: a warning. Legal advice: a warning. Asked again: flagged. Nobody at Kodama had to be listening for this to be caught.**
 
 ### If something fails
 
-- **No answer for 20 seconds:** "Live software. While it thinks, this is the trace of the same conversation from this morning." Open the rehearsal session's trace on the desk.
-- **Phone or mirror fails:** Ask the same questions in the listener app on the laptop (`dev.listener.kodama.house`, passkey from LastPass).
-- **Everything fails:** "This is why we test every change." Go to slide 20 and show this morning's eval run.
+- **It mishears, or answers something you didn't ask:** switch to a desk tab (it stops at once). **"Live software, and a room full of voices."** Come back and ask again.
+- **No answer for 20 seconds:** switch to the **Sessions** tab. **"Live software. While it thinks, this is the same conversation from this morning."** Open the rehearsal session's trace.
+- **Stuck connecting, or no microphone:** reload the Guide tab; the passkey keeps you signed in. Check the site's microphone permission.
+- **Everything fails:** **"This is why we test every change."** Go to slide 20 and show this morning's eval run.
 
 ## 20 · Every promise is a test · 11:00 to 12:30
 
@@ -188,9 +206,9 @@ Show the eval run on the desk if it has finished; otherwise this morning's.
 
 ## 22 · Questions · 14:00 to 15:00
 
-**That is Kodama: a guide that speaks about the donor, never as the donor, cites what it says, says no where it must, and is tested on every change. Thank you. Ask us, or ask Aino's guide yourselves.**
+**That is Kodama: a guide that speaks about the donor, never as the donor, cites what it says, says no where it must, and is tested on every change. Thank you. Ask us, or ask Aino's guide: I'll put your question to it.**
 
-Hand the phone over if someone wants to ask. Good ones from the audience: "Why did she agree to do this?" (cited: the loan papers) and "What did she think about AI?" (it says it does not know).
+For a question to the guide: hear it out on a desk tab, switch to the Guide tab and repeat it in your words. That keeps the audio clean, and lets you drop a question about a real person. If the session dropped during slides 20 and 21, click connect again. Good ones: "Why did she agree to do this?" (cited: the loan papers) and "What did she think about AI?" (it says it does not know).
 
 ---
 

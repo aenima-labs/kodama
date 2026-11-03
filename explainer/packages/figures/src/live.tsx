@@ -16,7 +16,7 @@ function Live({ t }: FigureProps) {
   return (
     <Stage>
       <Block x={0} y={10} w={1664} h={90}>
-        <div style={{ ...TYPE.lead, fontSize: 32 }}>Questions Kaisa will face, asked on her behalf, on a phone. Nothing is pre-recorded.</div>
+        <div style={{ ...TYPE.lead, fontSize: 32 }}>Questions Kaisa will face, asked on her behalf, in the listener app. Nothing is pre-recorded.</div>
       </Block>
       {MOMENTS.map((m, i) => {
         const dark = m.accent;

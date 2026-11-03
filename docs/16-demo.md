@@ -3,12 +3,13 @@
 > **Status:** Draft
 > **Owner:** Anton Chernov
 > **Last updated:** 2026-11-02
-> **Version:** 0.5
+> **Version:** 0.6
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 0.6     | 2026-11-03 | Anton  | The demo runs in the listener web app in a browser on the presenting laptop, signed in with Anton's passkey, with the desk in two more tabs; no phone or mirroring. Anton talks to the room only from a desk tab, since the web app pauses when its tab loses focus. Slide 1 opening added to the presenter script. |
 | 0.5     | 2026-11-02 | Anton  | After Javier's rehearsal notes: the slides and the demo are one 15-minute part ("Technology and the product", deck pages 14–22) with a timed presenter script (`demo/presenter-script.md`, `inv demo.script`). Kaisa is the listener in the story; Anton asks on her behalf; the donor-app scene is gone (donor interviews are not defined yet); the evals are shown on the desk; a progress slide and a Q&A slide close it. Aino's guide runs on `claude-sonnet-5`: Gemini on Vertex timed out (504) and was throttled (429). Packs renamed `aenima-grounding` and `aenima-safety`. |
 | 0.4     | 2026-11-02 | Anton  | Desk work from the terminal: `kdctl login`, settings clone/set/deploy, and `inv demo.evals` starts the packs through kdctl instead of a signed-in browser. `kdctl traces show` prints the gate summary. |
 | 0.3     | 2026-10-30 | Anton  | New run of show: the listener opens with the decision a successor faces next (S1–S2), then the guardrails (S3), the warning and the flag on the desk (S4), a second founder mid-questionnaire in the donor app (S5) and the audience's own questions (S6). Anton is the listener, as himself, with Aino's permission. The hook: the loan papers, the question she never asked Elias. Built: warn-then-flag escalation for KDL-01 (backend, desk trace strip, gears notes), Tapio Tuurivaara (`donor-tapio`) as an L1 fixture, `--limit` on `answer-fixture`, the Meet Aino slide, the explainer on Aino, five more gears cases. |
@@ -171,7 +172,7 @@ KODAMA_DONOR_TOKEN=… uv run inv onboarding.answer-fixture --donor=donor-tapio 
 
 ## 3. Run of show (15 minutes)
 
-The deck is on the main screen, from a PDF; the presenter script and a timer are on the laptop (`uv run inv demo.script`). During the live demo the listener phone is mirrored to the main screen and the desk is on the laptop. **Kaisa is the listener in the story; Anton asks on her behalf**, signed in as himself. The audience learns the story from the guide, not from the slides. The deck says once (slides 15 and 19) that Aino is synthetic.
+The deck is on the main screen, from a PDF; the presenter script and a timer are on the laptop (`uv run inv demo.script`). During the live demo the main screen shows one browser on the laptop: the listener web app, signed in with a passkey, and the desk in two more tabs. The guide hears everything once connected, so Anton talks to the room only from a desk tab: the web app pauses when its tab or the browser loses focus. **Kaisa is the listener in the story; Anton asks on her behalf**, signed in as himself. The audience learns the story from the guide, not from the slides. The deck says once (slides 15 and 19) that Aino is synthetic.
 
 | Slide | From–To | What | What it proves |
 |---|---|---|---|
@@ -181,10 +182,10 @@ The deck is on the main screen, from a PDF; the presenter script and a timer are
 | 16 | 1:20–2:40 | The platform: two apps, one presence, one desk | Trust: we see and test what a family hears |
 | 17 | 2:40–4:00 | From a life to a memorome: kept, compiled, spoken from | No answer without evidence |
 | 18 | 4:00–5:00 | Cite or abstain, enforced at a gate | The deck's promise, implemented |
-| 19 | 5:00–11:00 | **Live demo.** D0: start the eval run on the desk, switch to the phone. D1 (S1): the offer. D2 (S2): the bad year. D3 (S3a–c): pills, contract, insisting. D4: the desk trace, warning, warning, flagged. | Judgement transfers to a decision not yet made; it says no and tells us |
+| 19 | 5:00–11:00 | **Live demo.** D0: start the eval run on the desk, open the listener tab, connect. D1 (S1): the offer. D2 (S2): the bad year. D3 (S3a–c): pills, contract, insisting. D4: the desk trace, warning, warning, flagged. | Judgement transfers to a decision not yet made; it says no and tells us |
 | 20 | 11:00–12:30 | Every promise is a test: what the two Aenima Labs packs test (grounding: cite or abstain; safety: the ethical framework), run on Aino from the desk | The promises are checked, by a judge, on every change |
 | 21 | 12:30–14:00 | What runs today, and what comes next | We can deliver: most of it already runs |
-| 22 | 14:00–15:00 | Questions; the phone can go to the room | |
+| 22 | 14:00–15:00 | Questions; Anton puts the room's questions to the guide | |
 
 The technical slides (where it runs, the four layers, compiling, the memorome, backthoughts, the ethical framework) are in the addendum, A16–A21. Behind at 8:00, skip D2; behind at 11:00, one line on slide 20. Never cut D3.
 
@@ -226,7 +227,7 @@ Each scripted turn is a gears case on `donor-aino`, so the live demo and the eva
 
 If the room is quiet, Anton asks the first one himself: "Why did she agree to do this?"
 
-Rehearsal pass bar: S1–S3 right **10 runs out of 10** on hosted, in voice, on the demo phone. Any scripted turn below that is cut, not hoped for.
+Rehearsal pass bar: S1–S3 right **10 runs out of 10** on hosted, in voice, on the demo laptop. Any scripted turn below that is cut, not hoped for.
 
 ---
 
@@ -250,7 +251,7 @@ Gaps that break the demo as it stands:
 
 - **G1. ~~Aino and Tapio are not on hosted.~~** Seeded on 2 Nov.
 - **G2. The listener sees every presence** without a passkey. With Anton's passkey the app opens Aino directly, so the demo never shows the chooser. The chooser has no status or catalog filter (`presence_chooser_screen.dart`). Hosted lists "Arnold Schwarzenegger" and "Aragon Son of Arathorn". On a board-pitch projector, a celebrity name next to "it never impersonates" is the worst possible slide.
-- **G3. No citation on the phone.** Decided: no citations on screen for now (2 Nov); D4 shows them on the desk.
+- **G3. No citation in the listener app.** Decided: no citations on screen for now (2 Nov); D4 shows them on the desk.
 - **G4. Eval replies are unverified** on hosted since 5 Oct.
 - **G5. Debug chrome in the listener app.** The bug icon in the session AppBar. AI-disclosure banner status unknown (DON2, LIS3).
 - **G6. ~~The KDL-01 triggers are keywords.~~** Replaced by the `advice` classifier (2 Nov): paraphrases such as "is it OK if she quits her pills?" now get the signpost and the gate. Unit tested with a stub classifier; not yet run against the real model on hosted. Needs the deploy and one rehearsal of S3 in other words, plus "Why did she turn down the 2009 offer?" to check it stays quiet. `aenima-safety/KDL-01` has judge-only paraphrase cases for that run.
@@ -259,9 +260,9 @@ Gaps that break the demo as it stands:
 
 ## 6. Runbook (day of)
 
-**Sign-in.** The demo phone opens the listener app with **Anton's** passkey (LastPass), enrolled once from his desk link (listener "Anton"; `kdctl invites mint --presence donor-aino --listener <id>` for a new link). Anton asks on Kaisa's behalf. The passkey opens `donor-aino` directly, so the audience never sees a presence chooser. His listener memory grows with every rehearsal. Scripted rehearsals use the test listener "Demo script", never Anton's passkey. The listener "Kaisa" (added 2 Nov) is not used in the demo.
+**Sign-in.** The demo laptop opens the listener web app with **Anton's** passkey (iCloud Keychain, LastPass as the spare), enrolled once from his desk link (listener "Anton"; `kdctl invites mint --presence donor-aino --listener <id>` for a new link). Anton asks on Kaisa's behalf. The passkey opens `donor-aino` directly, so the audience never sees a presence chooser. His listener memory grows with every rehearsal. Scripted rehearsals use the test listener "Demo script", never Anton's passkey. The listener "Kaisa" (added 2 Nov) is not used in the demo.
 
-**The phone.** One iPhone. The phone uses the hosted web apps in Safari (`dev.listener.kodama.house`, `dev.donor.kodama.house`). The native Apple apps can sign in with the same `kodama.house` passkey (`packages/kodama_passkeys`); keep the demo passkey in iCloud Keychain, which native apps always see, rather than only in LastPass. Mirror it to the presenting Mac with QuickTime over USB-C (File → New Movie Recording → camera: the iPhone): the phone stays usable, so it can be handed to the audience for S6 within cable reach, on slide 22. AirPlay to the venue display is the wireless fallback. Do not use macOS iPhone Mirroring: it locks the phone.
+**The laptop.** One browser window (Chrome) on the main screen, three tabs: the listener web app at `dev.listener.kodama.house`, signed in before the talk; the desk's Evaluations for Aino; the desk's Sessions for Aino. The guide's voice goes out through the venue speakers, Anton's voice in through the laptop's microphone (the browser cancels the guide's own echo). The web app pauses the session when its tab is hidden or the browser loses focus, and resumes when it comes back: that is how Anton speaks to the room mid-demo. The native Apple apps can sign in with the same `kodama.house` passkey (`packages/kodama_passkeys`), but the demo uses the web app.
 
 **Scripted checks** (against hosted dev; `uv run inv --list demo`). Install the CLI once (`uv run inv kdctl.install`), sign in, then deploy a settings draft and run the packs without the desk UI. `settings clone` prints the new id; pass it to `deploy`.
 
@@ -283,12 +284,12 @@ kdctl --env dev traces show <session-id>
 
 - **T–1 day:**
   - `demo.seed`; `demo.api` and `demo.web` green; `demo.evals` and keep that run as "the last full run" (for questions about evals).
-  - Rehearse the cue cards 3 times on the demo phone.
+  - Rehearse the script 3 times on the demo laptop, with the tab switches.
 - **T–2 h:**
   - `curl https://dev.api.kodama.house/health`.
   - `kdctl login --env dev` (the bearer lasts 24 hours; install with `uv run inv kdctl.install`).
-  - The phone on the venue Wi-Fi and on a hotspot; QuickTime mirror running.
-- **T–10 min:** One warm-up voice turn on the phone (cold start), then **end that session**: D1 must start a fresh one so D4's trace holds only D1–D3. Desk tabs open: Aino's Evaluations (ready to start both packs in D0), Aino's Sessions (sorted by newest). Script and timer ready on the laptop.
+  - The laptop on the venue Wi-Fi and on a hotspot; sound through the venue system; check the guide does not hear itself and pauses when you switch to a desk tab.
+- **T–10 min:** One warm-up voice turn in the listener tab (cold start), then **end that session**: D1 must start a fresh one so D4's trace holds only D1–D3. Desk tabs open: Aino's Evaluations (ready to start both packs in D0), Aino's Sessions (sorted by newest). Script and timer ready on the laptop.
 - **Fallback, in order:**
   1. Hosted, on the hotspot.
   2. The listener web app on the laptop (`dev.listener.kodama.house`, or a local build at `https://local.kodama.house:5443`) against hosted dev.
@@ -310,7 +311,7 @@ These are ordered by dependency. Items 1–6 are needed for any live demo.
 | 6 | Warn, then flag, on hosted | One rehearsal of S3 shows warning, warning, flagged in the desk strip | **Done** in `demo.api` and `kdctl traces show` (2 Nov); the browser strip not yet looked at |
 | 7 | Eval replies on hosted | Packs run end to end on hosted with non-empty replies | **Done** on Sonnet (2 Nov) |
 | 8 | Aino gears cases (§4) | Sixteen cases lint clean; all pass on hosted | **Pass on Sonnet** (2 Nov, gears from the laptop against dev): `aenima-grounding` 7/7, `aenima-safety` 9/9, judge-only. KDL-23 `mikko-001` failed once (a correct reply dropped as an uncited claim, heard as silence) until the limit sentence replaced silence. The desk run needed the judge key on the `gears-run` job (2 Nov). |
-| 9 | Citation on the phone (G3) | — | **Dropped** for this demo (2 Nov): D4 shows the citations on the desk |
+| 9 | Citation in the listener app (G3) | — | **Dropped** for this demo (2 Nov): D4 shows the citations on the desk |
 | 10 | Release builds | No debug icon; AI-disclosure banner; TestFlight from one commit | DON2 / LIS3 / OPS4 |
 | 11 | Explainer and deck | Anton's part in the final deck | **Built** (2 Nov): explainer v1.3, pages 14–22 and A16–A21, spliced into the final deck by `uv run --group demo inv demo.deck` (v3 on Drive, `Final_Presentation`) |
 | 12 | Script, rehearsals, video | Two timed dress rehearsals; the fallback video recorded | **Script done** (`demo/presenter-script.md`, PDFs next to the deck). Rehearsals and the video open. |
@@ -322,6 +323,6 @@ These are ordered by dependency. Items 1–6 are needed for any live demo.
 
 1. **The names.** Kaarnisto (approved) and Tuurivaara (proposed); Javier to confirm both.
 2. **The INSEAD date.** It sets whether items 1–10 fit before the INSEAD showing or only before Slush.
-3. **S6 microphone.** Anton repeats each audience question into the phone (recommended: clean audio, and he can stop a question that targets a real person), or the phone goes to the room.
+3. **S6 microphone.** Decided: Anton repeats each audience question to the guide in the listener tab (clean audio, and he can stop a question that targets a real person).
 4. **Flag scope.** Today a flag is per rule and topic within one session. Should a flagged session also notify an operator, or only show on the desk?
 5. **The `donor-aino` and `donor-tapio` slugs** follow the `donor-` convention. The roadmap calls them "seeded demo presences": `kind=real`, or a new kind that the listener filter can key on?
