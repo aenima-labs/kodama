@@ -135,15 +135,19 @@ func registerSessionRoutesJoinTimeout(
 		promptVersion := strconv.Itoa(v)
 
 		// A passkey-minted token names its listener; that wins over any
-		// identity the client sends, and it opens only its own presence.
+		// identity the client sends, and it opens only its own presence. An
+		// admin passkey may open any presence; on another one its listener
+		// is not that presence's, so it joins unnamed.
 		listenerID := req.Identity
 		bound, hasBound := listenerForToken(r.Context(), bearerToken)
 		if hasBound {
-			if bound.PresenceID != "" && bound.PresenceID != presenceID {
+			switch {
+			case bound.PresenceID == "" || bound.PresenceID == presenceID:
+				listenerID = bound.ListenerID
+			case !bound.Admin:
 				http.Error(w, "this passkey opens another presence", http.StatusForbidden)
 				return
 			}
-			listenerID = bound.ListenerID
 		}
 		if listenerID == "" {
 			if isEval {

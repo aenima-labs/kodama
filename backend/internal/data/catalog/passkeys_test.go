@@ -147,3 +147,49 @@ func TestRevokePasskeyRevokesItsTokens(t *testing.T) {
 		t.Fatalf("second revoke: %v", err)
 	}
 }
+
+func TestPasskeyAdminReachesItsTokens(t *testing.T) {
+	s := openStore(t)
+	ctx := context.Background()
+	p := catalog.Presence{ID: uuid.NewString(), Slug: "pka-" + uuid.NewString()[:8], DisplayName: "Aino"}
+	if err := s.InsertPresence(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.DeletePresence(ctx, p.ID) })
+	inv, err := s.CreateInvite(ctx, p.ID, "listener", "op", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	enrolled, err := s.CompleteRegistration(ctx, inv.ID, []byte("h"), []byte(uuid.NewString()), []byte(`{}`), "Listener · Aino")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if enrolled.Passkey.Admin {
+		t.Fatal("a new passkey should not be admin")
+	}
+	if tok, err := s.LookupDeviceToken(ctx, enrolled.Token); err != nil || tok.Admin {
+		t.Fatalf("token before admin: %v %+v", err, tok)
+	}
+	pk, err := s.SetPasskeyAdmin(ctx, enrolled.Passkey.ID, true)
+	if err != nil || !pk.Admin {
+		t.Fatalf("set admin: %v %+v", err, pk)
+	}
+	if tok, err := s.LookupDeviceToken(ctx, enrolled.Token); err != nil || !tok.Admin {
+		t.Fatalf("existing token should turn admin: %v %+v", err, tok)
+	}
+	if list, err := s.ListPasskeys(ctx, p.ID); err != nil || len(list) != 1 || !list[0].Admin {
+		t.Fatalf("list after admin: %v %+v", err, list)
+	}
+	if pk, err := s.SetPasskeyAdmin(ctx, enrolled.Passkey.ID, false); err != nil || pk.Admin {
+		t.Fatalf("clear admin: %v %+v", err, pk)
+	}
+	if tok, err := s.LookupDeviceToken(ctx, enrolled.Token); err != nil || tok.Admin {
+		t.Fatalf("token after clearing admin: %v %+v", err, tok)
+	}
+	if err := s.RevokePasskey(ctx, enrolled.Passkey.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetPasskeyAdmin(ctx, enrolled.Passkey.ID, true); !errors.Is(err, catalog.ErrNotFound) {
+		t.Fatalf("admin on a revoked passkey: %v", err)
+	}
+}

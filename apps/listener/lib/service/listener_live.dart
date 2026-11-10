@@ -30,6 +30,7 @@ class ListenerLiveNotifier extends Notifier<List<RevealCard>> {
   List<RevealCard> build() {
     final session = ref.read(sessionProvider.notifier);
     final sub = session.messages.listen((message) {
+      if (message.type == 'agent.held') return; // heldSpeechProvider
       if (message.type != 'reveal.transcript_clip') {
         session.log('Unhandled data message type: ${message.type}');
         return;

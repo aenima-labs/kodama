@@ -63,6 +63,8 @@ export type Passkey = {
   role: string;
   listener_id?: string;
   label: string;
+  /** Opens every presence; the app shows its presence picker after unlock. */
+  admin: boolean;
   created_at: string;
   last_used_at?: string;
   revoked_at?: string;
@@ -599,6 +601,8 @@ export const api = {
   passkeys: (presenceId: string) =>
     request<Passkey[]>("GET", `/v1/admin/presences/${presenceId}/passkeys`),
   revokePasskey: (id: string) => request<void>("POST", `/v1/admin/passkeys/${id}/revoke`),
+  setPasskeyAdmin: (id: string, admin: boolean) =>
+    request<Passkey>("POST", `/v1/admin/passkeys/${id}/admin`, { admin }),
   packs: () => request<PacksResponse>("GET", "/v1/admin/packs"),
   packIndex: (packId: string) =>
     request<PackIndex>("GET", `/v1/admin/pack${queryString({ pack_id: packId })}`),

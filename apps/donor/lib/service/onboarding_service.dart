@@ -441,9 +441,14 @@ class OnboardingService {
     return OnboardingStatus.fromJson(decoded['status'] as Map<String, dynamic>);
   }
 
-  Future<OnboardingAsk> fetchAsk() async {
+  /// The current ask step, or — with [nodeId] — a step already answered,
+  /// with its saved values, so the donor can change them.
+  Future<OnboardingAsk> fetchAsk({String? nodeId}) async {
+    final query = (nodeId != null && nodeId.isNotEmpty)
+        ? {'node_id': nodeId}
+        : null;
     final resp = await _http.get(
-      _uri('/v1/presences/$presenceSlug/onboarding/ask'),
+      _uri('/v1/presences/$presenceSlug/onboarding/ask', query),
       headers: _headers,
     );
     if (resp.statusCode != 200) {
@@ -454,11 +459,20 @@ class OnboardingService {
     );
   }
 
-  Future<OnboardingStatus> submitFacts(Map<String, String> facts) async {
+  /// Saves answers to the current ask step, or — with [nodeId] — changes
+  /// the answers to a step already answered. A changed step does not move
+  /// onboarding along; an empty optional value clears it.
+  Future<OnboardingStatus> submitFacts(
+    Map<String, String> facts, {
+    String? nodeId,
+  }) async {
     final resp = await _http.post(
       _uri('/v1/presences/$presenceSlug/onboarding/facts'),
       headers: _headers,
-      body: jsonEncode({'facts': facts}),
+      body: jsonEncode({
+        'facts': facts,
+        if (nodeId != null && nodeId.isNotEmpty) 'node_id': nodeId,
+      }),
     );
     if (resp.statusCode != 200) {
       throw Exception('onboarding facts: ${resp.statusCode} ${resp.body}');

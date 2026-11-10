@@ -234,6 +234,10 @@ type VoiceSession struct {
 	// maxPendingTurnWait.
 	pendingSince time.Time
 
+	// lastExchange is the last answered turn and its reply, for the
+	// addressing gate. Guarded by mu: HTTP turns answer off the Run loop.
+	lastExchange exchange
+
 	// onboardingSpokenNodeID is the onboarding frontier node the agent
 	// already spoke on during this live session. Used so subsequent
 	// ONBOARDING STATE injections say "already delivered" instead of
@@ -1326,14 +1330,15 @@ func (vs *VoiceSession) processTurn(ctx context.Context, utt audio.Utterance, pr
 			slog.Debug("addressing check superseded by new speech — treating as addressed",
 				"session", vs.sessionID)
 		} else if classErr != nil {
-			vs.publishAgentError(shortAgentError("Could not tell if this was addressed to Kodama", classErr))
-			return fmt.Errorf("addressing classifier: %w", classErr)
+			// A slow or failed gate must not drop a question: answer it.
+			// The classifier span already records the error.
+			slog.Warn("addressing classifier failed — treating as addressed",
+				"session", vs.sessionID, "err", classErr)
+			vs.publishAgentNotice(shortAgentError("Could not tell if this was addressed to Kodama, answering", classErr))
 		} else if !addressed {
 			slog.Info("ambient speech detected — staying silent",
 				"session", vs.sessionID, "text", text[:min(len(text), 60)])
-			vs.publishAgentNotice("Heard you, staying quiet — not addressed to Kodama.")
-			vs.publishAgentState("heard_but_silent")
-			vs.abandonOpenTurn()
+			vs.holdUnaddressed(ctx, turnID, text)
 			return nil
 		}
 	}
@@ -1399,6 +1404,31 @@ func (vs *VoiceSession) handleUserText(ctx context.Context, text, kind string) e
 	prov := &provenance.State{}
 	vs.publishTranscript("user", text)
 	return vs.respondToTurn(ctx, prov, time.Now(), text, kind, true)
+}
+
+// holdUnaddressed records speech the addressing gate stayed quiet on. The
+// turn is stored as kind "ambient" with addressed=false, with its STT and
+// classifier spans, so the session document shows what was heard. The
+// client gets agent.held with the text, to offer "answer anyway" (it sends
+// the text back on user.text, which skips this gate).
+func (vs *VoiceSession) holdUnaddressed(ctx context.Context, turnID, text string) {
+	out := NormalizeTurnOutcome(TurnOutcome{Kind: "ambient", Addressed: false})
+	if vs.turnSpan != nil {
+		vs.turnSpan.SetAttributes(attribute.Bool("kodama.addressed", false))
+		vs.finishTurnTrace(vs.turnSpan, &out, turnID)
+	} else {
+		vs.clearOpenTurn()
+	}
+	if err := vs.persistTurn(ctx, turnID, text, out, ""); err != nil {
+		slog.Error("persist held turn", "session", vs.sessionID, "turn_id", turnID, "err", err)
+	}
+	vs.publishAgentNotice("Heard you, staying quiet — not addressed to Kodama.")
+	vs.publishJSON(map[string]string{
+		"type":    "agent.held",
+		"turn_id": turnID,
+		"text":    text,
+	})
+	vs.publishAgentState("heard_but_silent")
 }
 
 func (vs *VoiceSession) persistSilentTurn(ctx context.Context, userText, kind string) error {
@@ -1651,6 +1681,7 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 		vs.publishTurnFailed(turnID, perr.Error())
 		return perr
 	}
+	vs.noteExchange(turnText, out.Reply)
 	if out.Reply == "" && len(out.ToolCalls) == 0 && !out.Abstained {
 		// Text-mode graders wait on turn.completed; always emit it even when
 		// provenance stripped every token (otherwise eval hangs until timeout).

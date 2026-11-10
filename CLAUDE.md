@@ -18,12 +18,16 @@ Use it for presences, settings, listeners, invites, passkeys, evals, traces, and
 
 ```bash
 kdctl --env dev presences get donor-aino
+kdctl --env dev presences set donor-aino --display-name "Ania Kaarnisto"
 kdctl --env dev settings clone --presence donor-aino
 kdctl --env dev settings set --presence donor-aino llm.model=<model>
 kdctl --env dev settings deploy --presence donor-aino <draft-id>
 kdctl --env dev evals run --presence donor-aino --pack aenima-grounding
 kdctl --env dev traces show <session-id>
 kdctl --env dev models
+kdctl --env dev fixtures apply demo --presence donor-aino
 ```
+
+`fixtures apply <name> --presence <slug>` resets a presence to the known-good state in `onboarding/fixtures/<name>.yaml`: display name, status, the donor's onboarding answers, the L1 self-portrait answers from `onboarding/fixtures/<responses>/l1_responses.yaml`, and onboarding marked complete, so neither the donor app nor the interviewer starts onboarding again. It overwrites whatever is there, so run it after a demo has changed the presence. The persona values are data in that YAML file; kodama-api reads it from its image, so an edit to it reaches hosted dev with the next kodama-api deploy.
 
 `--env` is `dev` or `prod`. `--json` is for scripts. `settings clone` prints the new id. `llm.model` is the voice model (`models.realtime`). Embeddings are deployment config, not a presence setting. A missing login exits 3.
