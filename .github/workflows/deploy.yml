@@ -102,8 +102,13 @@ jobs:
   # an image that is not the merged frontend + API image cannot pass its probes.)
   terraform:
     name: Terraform apply
-    needs: [ci]
-    if: needs.ci.result == 'success'
+    # Waits for the Circumstances image: the job and catalogue service it
+    # creates point at circumstances-kodama:latest, which that build pushes.
+    needs: [ci, build-circumstances]
+    if: >-
+      always() &&
+      needs.ci.result == 'success' &&
+      contains(fromJSON('["success", "skipped"]'), needs.build-circumstances.result)
     runs-on: ubuntu-24.04
     # Cloud SQL instance creation alone can take 20+ minutes on first apply.
     timeout-minutes: 45
@@ -153,7 +158,7 @@ jobs:
   build-and-push:
     name: Build & push image
     needs: terraform
-    if: needs.terraform.result == 'success'
+    if: always() && needs.terraform.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
 
@@ -232,6 +237,7 @@ jobs:
           docker buildx build \
             --file evals/Dockerfile \
             --tag "$IMAGE" \
+            --tag "${{ env.REGISTRY }}/circumstances-kodama:latest" \
             --push \
             evals
           echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
@@ -301,6 +307,7 @@ jobs:
 
     # Deploy to dev on every push to main; skip on manual prod deploys.
     if: >-
+      always() &&
       needs.build-and-push.result == 'success' &&
       (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'dev'))
 
@@ -468,6 +475,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     if: >-
+      always() &&
       needs.terraform.result == 'success' &&
       needs.changes.outputs.donor_web == 'true' &&
       (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'dev'))
@@ -538,7 +546,7 @@ jobs:
     needs: terraform
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    if: github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'prod'
+    if: always() && needs.terraform.result == 'success' && github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'prod'
     environment: prod
 
     permissions:
@@ -604,6 +612,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     if: >-
+      always() &&
       needs.terraform.result == 'success' &&
       needs.changes.outputs.listener_web == 'true' &&
       (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'dev'))
@@ -671,7 +680,7 @@ jobs:
     needs: terraform
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    if: github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'prod'
+    if: always() && needs.terraform.result == 'success' && github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'prod'
     environment: prod
 
     permissions:
@@ -743,7 +752,7 @@ jobs:
       contents: read
       id-token: write
 
-    if: github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'prod'
+    if: always() && needs.build-and-push.result == 'success' && github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'prod'
 
     steps:
       - uses: google-github-actions/auth@v3
