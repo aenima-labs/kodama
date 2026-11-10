@@ -19,8 +19,8 @@ import 'mark_geometry.dart';
 /// shell first and the outer shell later ([PresenceFrame.speechAgo]), so
 /// speech visibly travels.
 ///
-/// Each spark is the one from kodama.house: a soft glow under a crisp
-/// four-spike star, some of them ice-white. Their tint, share of ice and
+/// Each spark is a softened kodama.house spark: a glow around a bead of
+/// light with a faint four-point glint, some of them ice-white. Their tint, share of ice and
 /// twinkle follow the mood, and the tree carries the site's moving gold
 /// sheen.
 ///
@@ -50,15 +50,16 @@ class StardustSpherePainter extends CustomPainter {
   };
 
   /// Spark size range as a fraction of the tree's side: about 1–2.7
-  /// logical px around the 180 px session tree. The star's arms reach 2.6×
-  /// that, as on kodama.house. The site's glow reaches 5×, but its tree is
-  /// about 2.5× bigger, so on the session tree the glow stays tighter and
-  /// fainter or the halos merge into fog.
+  /// logical px around the 180 px session tree. The site's glow reaches 5×
+  /// that, but its tree is about 2.5× bigger, so on the session tree the
+  /// glow stays tighter and fainter or the halos merge into fog. The core
+  /// is kept short (the site's star arms reach 2.6×) so a spark reads as a
+  /// point of light rather than a drawn star.
   static const _minSpark = 0.0055;
   static const _sparkSpread = 0.0095;
   static const _glowReach = 3.4;
   static const _glowAlpha = 0.7;
-  static const _starReach = 2.6;
+  static const _starReach = 1.8;
 
   /// The cool sparks on kodama.house. Only drawn on the dark paper, where
   /// they glow; on parchment every spark is the palette's mote.
@@ -72,12 +73,13 @@ class StardustSpherePainter extends CustomPainter {
   static const _starCell = Rect.fromLTWH(_cell, 0, _cell, _cell);
 
   static ui.Image? _sprite;
-  static const _spriteVersion = 7;
+  static const _spriteVersion = 8;
   static int _spriteBuilt = 0;
 
-  /// A white soft glow and a white four-spike star side by side, tinted per
-  /// spark by [Canvas.drawAtlas]. The glow fades linearly from a 0.55 core,
-  /// and the star's sides are concave, the spark from kodama.house.
+  /// A white soft glow and a white core side by side, tinted per spark by
+  /// [Canvas.drawAtlas]. The glow fades linearly from a 0.55 core. The core
+  /// is a round bead of light with kodama.house's four-point spark laid
+  /// faintly over it, so a spark glints without reading as a drawn star.
   static ui.Image _sparkSprite() {
     final cached = _sprite;
     if (cached != null && _spriteBuilt == _spriteVersion) return cached;
@@ -93,15 +95,33 @@ class StardustSpherePainter extends CustomPainter {
           PaintMask.clear,
         ]),
     );
-    const k = half - 2;
+    const k = half - 10;
+    const cx = _cell + half;
+    const bead = Offset(cx, half);
+    canvas.drawCircle(
+      bead,
+      k * 0.55,
+      Paint()
+        ..shader = ui.Gradient.radial(
+          bead,
+          k * 0.55,
+          [PaintMask.opaque, PaintMask.opaque, PaintMask.clear],
+          [0, 0.45, 1],
+        ),
+    );
     final star = Path()
-      ..moveTo(_cell + half, half - k)
-      ..quadraticBezierTo(_cell + half, half, _cell + half + k, half)
-      ..quadraticBezierTo(_cell + half, half, _cell + half, half + k)
-      ..quadraticBezierTo(_cell + half, half, _cell + half - k, half)
-      ..quadraticBezierTo(_cell + half, half, _cell + half, half - k)
+      ..moveTo(cx, half - k)
+      ..quadraticBezierTo(cx, half, cx + k, half)
+      ..quadraticBezierTo(cx, half, cx, half + k)
+      ..quadraticBezierTo(cx, half, cx - k, half)
+      ..quadraticBezierTo(cx, half, cx, half - k)
       ..close();
-    canvas.drawPath(star, Paint()..color = PaintMask.opaque);
+    canvas.drawPath(
+      star,
+      Paint()
+        ..color = PaintMask.opaque.withValues(alpha: 0.3)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.5),
+    );
     final image = recorder.endRecording().toImageSync(
       (_cell * 2).toInt(),
       _cell.toInt(),
@@ -291,8 +311,9 @@ class StardustSpherePainter extends CustomPainter {
       stars.add(
         RSTransform.fromComponents(
           rotation: rotation,
-          scale: spark * _starReach * 2 / (_cell - 4),
-          anchorX: _cell * 1.5,
+          scale: spark * _starReach * 2 / (_cell - 20),
+          // Anchors are in the source rect's own coordinates.
+          anchorX: _cell / 2,
           anchorY: _cell / 2,
           translateX: at.dx,
           translateY: at.dy,
