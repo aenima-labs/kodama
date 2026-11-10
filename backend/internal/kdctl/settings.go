@@ -87,12 +87,19 @@ func (a *app) settingsShow(args []string) error {
 func (a *app) settingsClone(args []string) error {
 	fs := a.flags("settings clone")
 	slug := fs.String("presence", "", "presence slug")
+	from := fs.String("from", "", "copy another presence's deployed settings (its slug)")
 	if err := fs.Parse(args); err != nil {
 		return &ExitError{Code: ExitUsage}
 	}
 	p, rows, err := a.loadSettings(*slug)
 	if err != nil {
 		return err
+	}
+	if *from != "" {
+		if fs.NArg() > 0 {
+			return fail(ExitUsage, "settings clone --from takes no settings id")
+		}
+		return a.settingsCloneFrom(p, *from)
 	}
 	source := ""
 	if fs.NArg() > 1 {
@@ -109,6 +116,27 @@ func (a *app) settingsClone(args []string) error {
 	}
 	var created settingsRow
 	body := map[string]string{"clone_id": source}
+	path := "/v1/admin/presences/" + url.PathEscape(p.ID) + "/settings"
+	if err := a.client.JSON(a.ctx, http.MethodPost, a.client.Platform, path, body, &created); err != nil {
+		return err
+	}
+	return a.emit(created, created.ID)
+}
+
+// settingsCloneFrom starts a draft on p from another presence's deployed
+// document, e.g. a demo copy that has no settings of its own yet. The platform
+// only clones rows of the same presence, so the document goes over whole.
+func (a *app) settingsCloneFrom(p presence, fromSlug string) error {
+	src, rows, err := a.loadSettings(fromSlug)
+	if err != nil {
+		return err
+	}
+	active, ok := findActive(rows)
+	if !ok {
+		return fail(ExitFailure, "%s has no deployed settings to clone", src.Slug)
+	}
+	var created settingsRow
+	body := map[string]json.RawMessage{"document": active.Document}
 	path := "/v1/admin/presences/" + url.PathEscape(p.ID) + "/settings"
 	if err := a.client.JSON(a.ctx, http.MethodPost, a.client.Platform, path, body, &created); err != nil {
 		return err
