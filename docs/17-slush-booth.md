@@ -114,15 +114,15 @@ kdctl login --env dev
 uv run inv memorome.bootstrap --donor=slush-aina --url=https://dev.api.kodama.house   # creates the presence, copies Aina's starter, indexes
 kdctl --env dev fixtures apply demo --presence slush-aina                               # name, status, onboarding complete
 kdctl --env dev presences get slush-aina
-kdctl --env dev settings clone --presence slush-aina                                    # prints <draft-id>
-kdctl --env dev settings set --presence slush-aina llm.provider=anthropic llm.model=claude-sonnet-5 listener.memory=session
+kdctl --env dev settings clone --presence slush-aina --from donor-aino                  # Aina's deployed models and prompts; prints <draft-id>
+kdctl --env dev settings set --presence slush-aina listener.memory=session
 kdctl --env dev settings diff --presence slush-aina <draft-id>
 kdctl --env dev settings deploy --presence slush-aina <draft-id>
 kdctl --env dev listeners add --presence slush-aina --name Kaisa --relationship daughter # prints <kaisa-id>
 kdctl --env dev invites mint --presence slush-aina --listener <kaisa-id>
 ```
 
-Check after the first run: whether a fixture-created presence has active settings to clone (if not, the platform's settings page creates the first draft), and that `fixtures apply demo` leaves the display name "Aina Kaarnisto".
+A fixture-created presence starts with no settings, and the platform clones only within one presence, so `settings clone --from donor-aino` posts `donor-aino`'s deployed document as the first draft (voice Claude Sonnet 5, friend prompt v2, the same ElevenLabs voice). Only `listener.memory` differs. Check after the first run that `fixtures apply demo` leaves the display name "Aina Kaarnisto".
 
 - The memorome's "synthetic demo presence" headers come with the copy.
 - Listener "Kaisa" (relationship "daughter") on `slush-aina`, its passkey enrolled in a **"Booth" Chrome profile** on the booth laptop only.
