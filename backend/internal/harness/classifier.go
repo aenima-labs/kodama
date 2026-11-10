@@ -59,12 +59,6 @@ func (vs *VoiceSession) classifyUncitedClaim(ctx context.Context, view prompts.U
 	return scores, err
 }
 
-func (vs *VoiceSession) classifyAddressing(ctx context.Context, text string) (string, error) {
-	return vs.classifyGoal(ctx, "kodama.classifier.addressing", prompts.ClassifierAddressing, "transcript", text, func(verdict string) (any, error) {
-		return map[string]any{"respond": addressingWantsReply(verdict)}, nil
-	})
-}
-
 func (vs *VoiceSession) classifyTurnComplete(ctx context.Context, text string) (string, error) {
 	return vs.classifyGoal(ctx, "kodama.classifier.turn-complete", prompts.ClassifierTurnComplete, "transcript", text, func(verdict string) (any, error) {
 		return map[string]any{"complete": turnIsComplete(verdict)}, nil

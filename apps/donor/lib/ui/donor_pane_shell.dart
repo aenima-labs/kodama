@@ -109,7 +109,7 @@ class _DonorPaneShellState extends ConsumerState<DonorPaneShell> {
     if (_hasPortrait) DonorPane.selfPortrait,
     if (_formCurrent || current == DonorPane.questionnaire)
       DonorPane.questionnaire,
-    if (_askCurrent) DonorPane.ask,
+    if (_askCurrent || current == DonorPane.ask) DonorPane.ask,
     if (_hasMemorome) DonorPane.knowledgeBase,
     DonorPane.transcript,
   ];
@@ -278,7 +278,8 @@ class _DonorPaneShellState extends ConsumerState<DonorPaneShell> {
                 .read(donorPaneProvider.notifier)
                 .openForm(ref: task.ref, past: !current);
           },
-          onOpenAsk: () => ref.read(donorPaneProvider.notifier).openAsk(),
+          onOpenAsk: (nodeId) =>
+              ref.read(donorPaneProvider.notifier).openAsk(nodeId: nodeId),
         );
       case DonorPane.questionnaire:
         if (service == null) return const SizedBox.shrink();
@@ -294,8 +295,9 @@ class _DonorPaneShellState extends ConsumerState<DonorPaneShell> {
       case DonorPane.ask:
         if (service == null) return const SizedBox.shrink();
         return AskFormScreen(
-          key: const ValueKey('pane-ask'),
+          key: ValueKey('pane-ask-${paneState.askNodeId ?? ""}'),
           service: service,
+          nodeId: paneState.askNodeId,
           showCloseButton: false,
           onComplete: () => ref
               .read(donorPaneProvider.notifier)

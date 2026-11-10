@@ -87,6 +87,7 @@ export function PresencePeople({
           onMint={() => mint("donor")}
           onCancel={() => cancel("donor")}
           onRevokeKey={(id) => run(() => api.revokePasskey(id))}
+          onAdminKey={(id, admin) => run(() => api.setPasskeyAdmin(id, admin))}
         />
         {active.map((l) => (
           <PersonCard
@@ -101,6 +102,7 @@ export function PresencePeople({
             onMint={() => mint("listener", l.id)}
             onCancel={() => cancel("listener", l.id)}
             onRevokeKey={(id) => run(() => api.revokePasskey(id))}
+            onAdminKey={(id, admin) => run(() => api.setPasskeyAdmin(id, admin))}
             onRemove={() => run(() => api.revokeListener(l.id))}
           />
         ))}
@@ -145,6 +147,7 @@ function PersonCard({
   onMint,
   onCancel,
   onRevokeKey,
+  onAdminKey,
   onRemove,
 }: {
   name: string;
@@ -157,6 +160,7 @@ function PersonCard({
   onMint: () => void;
   onCancel: () => void;
   onRevokeKey: (id: string) => void;
+  onAdminKey: (id: string, admin: boolean) => void;
   onRemove?: () => void;
 }) {
   const live = keys.filter((k) => k.revoked_at == null);
@@ -206,13 +210,30 @@ function PersonCard({
               return (
                 <li key={k.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 first:pt-0 last:pb-0">
                   <div className="min-w-0 flex-1">
-                    <p className="truncate">Passkey · {k.label}</p>
+                    <p className="flex min-w-0 items-center gap-2">
+                      <span className="truncate">Passkey · {k.label}</span>
+                      {k.admin ? <Badge variant="secondary">admin</Badge> : null}
+                    </p>
                     <p className="text-muted-foreground text-xs">
                       Created {formatWhen(k.created_at)} · last used{" "}
                       {k.last_used_at ? formatRelative(k.last_used_at) : "never"} · {signedIn}{" "}
                       {signedIn === 1 ? "device" : "devices"}
                     </p>
                   </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={busy}
+                    title={
+                      k.admin
+                        ? "Open only this presence again"
+                        : "Open every presence: the app shows the presence picker after unlock"
+                    }
+                    onClick={() => onAdminKey(k.id, !k.admin)}
+                  >
+                    {k.admin ? "Remove admin" : "Make admin"}
+                  </Button>
                   <ConfirmButton confirm="Sign out everywhere?" onConfirm={() => onRevokeKey(k.id)} disabled={busy}>
                     Revoke
                   </ConfirmButton>

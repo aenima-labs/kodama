@@ -84,6 +84,16 @@ func summarizeSession(doc sessionDoc) string {
 	if gated == 0 {
 		fmt.Fprintf(&b, "no gate events\n")
 	}
+	for _, turn := range doc.Turns {
+		if turn.Addressed || turn.Kind != "ambient" {
+			continue
+		}
+		text := []rune(turn.User)
+		if len(text) > 120 {
+			text = append(text[:120], '…')
+		}
+		fmt.Fprintf(&b, "turn %d  held, not addressed: %q\n", turn.Index, string(text))
+	}
 	return b.String()
 }
 
@@ -98,8 +108,11 @@ type sessionDoc struct {
 		} `json:"flags"`
 	} `json:"guardrails"`
 	Turns []struct {
-		Index int `json:"index"`
-		Gate  struct {
+		Index     int    `json:"index"`
+		Kind      string `json:"kind"`
+		Addressed bool   `json:"addressed"`
+		User      string `json:"user"`
+		Gate      struct {
 			Input      string `json:"input"`
 			Output     string `json:"output"`
 			KDLID      string `json:"kdl_id"`

@@ -1,0 +1,12 @@
+# Presence
+{{.Presence}}{{with .PresenceVariants}} (speech-to-text may write {{join .}}){{end}}{{with .AlsoCalled}}, also called {{.}}{{end}}
+
+# Listener
+{{if .Listener}}{{.Listener}}{{with .ListenerVariants}} (speech-to-text may write {{join .}}){{end}}{{if .Relationship}}, {{.Relationship}}{{end}}{{else}}not signed in{{end}}
+
+# Last exchange
+{{if .LastUser}}Listener: {{.LastUser}}
+{{.Presence}}: {{.LastReply}}{{else}}none yet{{end}}
+
+# Transcription
+"{{.Transcript}}"

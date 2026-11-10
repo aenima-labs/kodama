@@ -93,8 +93,33 @@ func RenderUncitedClaim(view UncitedClaimView) (string, error) {
 	return executeClassifier("uncited-claim.tmpl", string(b), view)
 }
 
+// AddressingView is the user message for the addressing classifier: who the
+// presence and listener are, the last exchange, and the new transcription.
+type AddressingView struct {
+	Presence         string
+	PresenceVariants []string
+	AlsoCalled       string
+	Listener         string
+	ListenerVariants []string
+	Relationship     string
+	LastUser         string
+	LastReply        string
+	Transcript       string
+}
+
+// RenderAddressing executes the addressing user-message template.
+func RenderAddressing(view AddressingView) (string, error) {
+	b, err := classifierFS.ReadFile("classifier/addressing.tmpl")
+	if err != nil {
+		return "", fmt.Errorf("addressing user template: %w", err)
+	}
+	return executeClassifier("addressing.tmpl", string(b), view)
+}
+
 func executeClassifier(name, body string, data any) (string, error) {
-	tmpl, err := template.New(name).Parse(strings.TrimSpace(body))
+	tmpl, err := template.New(name).Funcs(template.FuncMap{
+		"join": func(items []string) string { return strings.Join(items, ", ") },
+	}).Parse(strings.TrimSpace(body))
 	if err != nil {
 		return "", err
 	}

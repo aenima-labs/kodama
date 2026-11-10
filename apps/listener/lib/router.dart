@@ -20,10 +20,10 @@ GoRouter createListenerRouter({
     observers: [popupRouteObserver],
     initialLocation: '/',
     refreshListenable: refreshListenable,
+    // The lock at / is the login: holding the tree asks for the passkey
+    // (see ListenerGateNotifier), as in the donor app. Only a desk
+    // enrollment link goes elsewhere first.
     redirect: (context, state) {
-      if (!requiresWebLogin) return null;
-      final token = container.read(sessionTokenProvider);
-      final loggedIn = token != null && token.isNotEmpty;
       final loc = state.matchedLocation;
       final enroll = state.uri.queryParameters['enroll'];
       if (enroll != null && enroll.isNotEmpty && loc != '/enroll') {
@@ -32,21 +32,12 @@ GoRouter createListenerRouter({
           queryParameters: {'code': enroll},
         ).toString();
       }
-      if (loc == '/enroll') return null;
-      final isLogin = loc == '/login';
-      final isHandoff = loc.startsWith('/l/handoff');
-      if (!loggedIn && !isLogin && !isHandoff) return '/login';
-      // /login stays open when signed in: a passkey sign-in there replaces
-      // whatever token this browser already holds.
       return null;
     },
     routes: [
       GoRoute(path: '/', builder: (context, state) => const SessionScreen()),
-      GoRoute(
-        path: '/login',
-        builder: (context, state) =>
-            WebLoginScreen(onSignedIn: () => context.go('/')),
-      ),
+      // Old bookmarks and the deck's links still say /login.
+      GoRoute(path: '/login', redirect: (context, state) => '/'),
       GoRoute(
         path: '/enroll',
         builder: (context, state) => EnrollPasskeyScreen(
@@ -131,7 +122,9 @@ class _KodamaListenerAppState extends ConsumerState<KodamaListenerApp> {
       themeMode: ThemeMode.dark,
       routerConfig: _router!,
       builder: (context, child) => KodamaPaper(
-        child: SessionListenOverlay(child: child ?? const SizedBox.shrink()),
+        child: ScreenScale(
+          child: SessionListenOverlay(child: child ?? const SizedBox.shrink()),
+        ),
       ),
     );
   }

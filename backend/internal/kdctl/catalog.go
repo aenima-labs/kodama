@@ -1,6 +1,7 @@
 package kdctl
 
 import (
+	"flag"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -9,7 +10,7 @@ import (
 
 func (a *app) presences(args []string) error {
 	if len(args) == 0 {
-		return fail(ExitUsage, "presences requires list or get")
+		return fail(ExitUsage, "presences requires list, get, or set")
 	}
 	switch args[0] {
 	case "list":
@@ -48,6 +49,39 @@ func (a *app) presences(args []string) error {
 		}
 		text := fmt.Sprintf("%s  %s  %s\n%s\nactive settings %s\n", p.Slug, p.Status, p.DisplayName, p.ID, p.ActiveSettingsID)
 		return a.emit(p, text)
+	case "set":
+		fs := a.flags("presences set")
+		name := fs.String("display-name", "", "new display name")
+		rest := args[1:]
+		slug := ""
+		if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+			slug, rest = rest[0], rest[1:]
+		}
+		if err := fs.Parse(rest); err != nil {
+			return &ExitError{Code: ExitUsage}
+		}
+		if slug == "" && fs.NArg() == 1 {
+			slug = fs.Arg(0)
+		} else if fs.NArg() != 0 {
+			return fail(ExitUsage, "presences set takes one slug")
+		}
+		if slug == "" || strings.TrimSpace(*name) == "" {
+			return fail(ExitUsage, "presences set requires a slug and --display-name")
+		}
+		if err := a.signedIn(); err != nil {
+			return err
+		}
+		p, err := a.presenceBySlug(slug)
+		if err != nil {
+			return err
+		}
+		var updated presence
+		body := map[string]string{"display_name": strings.TrimSpace(*name)}
+		if err := a.client.JSON(a.ctx, http.MethodPatch, a.client.Platform, "/v1/admin/presences/"+url.PathEscape(p.ID), body, &updated); err != nil {
+			return err
+		}
+		text := fmt.Sprintf("%s  %s  %s (was %s)\n", updated.Slug, updated.Status, updated.DisplayName, p.DisplayName)
+		return a.emit(updated, text)
 	default:
 		return fail(ExitUsage, "unknown presences command %q", args[0])
 	}
@@ -136,7 +170,7 @@ func (a *app) invites(args []string) error {
 
 func (a *app) passkeys(args []string) error {
 	if len(args) == 0 {
-		return fail(ExitUsage, "passkeys requires list or revoke")
+		return fail(ExitUsage, "passkeys requires list, revoke, or admin")
 	}
 	switch args[0] {
 	case "list":
@@ -155,14 +189,62 @@ func (a *app) passkeys(args []string) error {
 		}
 		var b strings.Builder
 		for _, k := range list {
-			fmt.Fprintf(&b, "%s  %s  %s\n", k.ID, k.Role, k.Label)
+			fmt.Fprintf(&b, "%s  %s%s  %s\n", k.ID, k.Role, adminMark(k.Admin), k.Label)
 		}
 		return a.emit(list, b.String())
 	case "revoke":
 		return a.revoke("passkeys revoke", "/v1/admin/passkeys/", args[1:])
+	case "admin":
+		return a.passkeyAdmin(args[1:])
 	default:
 		return fail(ExitUsage, "unknown passkeys command %q", args[0])
 	}
+}
+
+// passkeyAdmin turns a passkey's admin flag on or off. An admin passkey
+// opens every presence, and its app shows the presence picker after unlock.
+func (a *app) passkeyAdmin(args []string) error {
+	fs := a.flags("passkeys admin")
+	on := fs.Bool("on", false, "make the passkey admin")
+	off := fs.Bool("off", false, "make the passkey not admin")
+	if err := fs.Parse(interspersed(fs, args)); err != nil {
+		return &ExitError{Code: ExitUsage}
+	}
+	if fs.NArg() != 1 || *on == *off {
+		return fail(ExitUsage, "passkeys admin requires an id and one of --on or --off")
+	}
+	if err := a.signedIn(); err != nil {
+		return err
+	}
+	var updated passkey
+	body := map[string]bool{"admin": *on}
+	if err := a.client.JSON(a.ctx, http.MethodPost, a.client.Platform, "/v1/admin/passkeys/"+url.PathEscape(fs.Arg(0))+"/admin", body, &updated); err != nil {
+		return err
+	}
+	text := fmt.Sprintf("%s  %s%s  %s", updated.ID, updated.Role, adminMark(updated.Admin), updated.Label)
+	return a.emit(updated, text)
+}
+
+func adminMark(admin bool) string {
+	if admin {
+		return "  admin"
+	}
+	return ""
+}
+
+// interspersed moves flags after the first positional argument to the front,
+// so `admin <id> --on` parses like `admin --on <id>`.
+func interspersed(fs *flag.FlagSet, args []string) []string {
+	var flags, rest []string
+	for _, arg := range args {
+		name := strings.TrimLeft(strings.SplitN(arg, "=", 2)[0], "-")
+		if strings.HasPrefix(arg, "-") && fs.Lookup(name) != nil {
+			flags = append(flags, arg)
+		} else {
+			rest = append(rest, arg)
+		}
+	}
+	return append(flags, rest...)
 }
 
 func (a *app) requirePresence(slug string) (presence, error) {
@@ -209,4 +291,5 @@ type passkey struct {
 	ID    string `json:"id"`
 	Role  string `json:"role"`
 	Label string `json:"label"`
+	Admin bool   `json:"admin"`
 }
