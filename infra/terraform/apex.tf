@@ -3,7 +3,7 @@
 # .well-known/apple-app-site-association lists them under webcredentials.
 #
 # Both the site and that file are served by GitHub Pages from
-# chernov-consulting/kodama-website; keep its app IDs in step with the
+# aenima-labs/kodama-website; keep its app IDs in step with the
 # apps' entitlements there. Terraform owns only the DNS: the apex points at
 # GitHub Pages, and www is a CNAME that GitHub redirects to the apex.
 #
@@ -50,7 +50,7 @@ resource "aws_route53_record" "apex_www" {
   name            = "www.kodama.house"
   type            = "CNAME"
   ttl             = 300
-  records         = ["chernov-consulting.github.io"]
+  records         = ["aenima-labs.github.io"]
   allow_overwrite = true
 }
 
