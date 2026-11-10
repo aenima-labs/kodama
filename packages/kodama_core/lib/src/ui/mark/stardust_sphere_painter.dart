@@ -63,7 +63,7 @@ class StardustSpherePainter extends CustomPainter {
 
   /// The cool sparks on kodama.house. Only drawn on the dark paper, where
   /// they glow; on parchment every spark is the palette's mote.
-  static const _ice = Color(0xFFD6E8F0);
+  static const _ice = KodamaColors.ice;
 
   /// Share of ice sparks at rest, before [DustDrive.cool] and warm.
   static const _iceShare = 0.18;

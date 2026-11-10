@@ -32,6 +32,9 @@ abstract final class KodamaColors {
   /// Pale gold — the stardust glow on forest-deep.
   static const goldPale = BrandPalette.kodamaGoldPale;
 
+  /// Ice — the cool sparks among the stardust on forest-deep.
+  static const ice = BrandPalette.kodamaIce;
+
   /// Leaf — complete / covered states on forest-deep. Lifted moss; never
   /// the Aenima neon green ([BrandPalette.success]).
   static const success = BrandPalette.kodamaLeaf;
