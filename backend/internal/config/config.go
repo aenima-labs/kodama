@@ -75,7 +75,7 @@ type OTELConfig struct {
 	Instruments           map[string]any `mapstructure:"instruments"`
 }
 
-// PlatformConfig configures kodama-platform (cmd/platform): the operator desk
+// PlatformConfig configures kodama-platform (cmd/platform): the platform
 // web build, Google OAuth sign-in, and the gears eval runner. The catalog
 // connection is database.url.
 type PlatformConfig struct {
@@ -87,7 +87,7 @@ type PlatformConfig struct {
 	// APIBaseURL is kodama-api as seen from the eval job (KODAMA_API_URL).
 	APIBaseURL string `mapstructure:"api_base_url"`
 	// WebDir is an optional static web root to serve; empty disables it (the
-	// desk lives in platform/frontend).
+	// frontend lives in platform/frontend).
 	WebDir string `mapstructure:"web_dir"`
 	// AllowedDomains is a comma-separated list of email domains whose Google
 	// accounts auto-register as operators.
@@ -108,7 +108,7 @@ type PlatformConfig struct {
 	JobToken string `mapstructure:"job_token"`
 	// APIToken is the bearer the platform presents to kodama-api (settings
 	// deploy, trace and eval proxies); kodama-api holds it as auth.admin_token.
-	// It is never accepted for desk sign-in. Empty falls back to
+	// It is never accepted for platform sign-in. Empty falls back to
 	// auth.admin_token, which the laptop stack shares between both services.
 	APIToken string `mapstructure:"api_token"`
 	// EvalRunner selects how runs execute: "none" (record only), "exec"
@@ -128,7 +128,7 @@ type PlatformConfig struct {
 	EvalJobProject string `mapstructure:"eval_job_project"`
 	EvalJobRegion  string `mapstructure:"eval_job_region"`
 	EvalJobName    string `mapstructure:"eval_job_name"`
-	// Packs lists the gears packs the desk offers, comma-separated ids.
+	// Packs lists the gears packs the platform offers, comma-separated ids.
 	Packs string `mapstructure:"packs"`
 	// MaxSequentialCaseErrors is how many cases may crash in a row before the
 	// eval run aborts and is marked error. Nil means 3. 0 disables the abort.

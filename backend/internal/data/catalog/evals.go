@@ -47,6 +47,14 @@ type EvalRun struct {
 	PackDigest     string          `json:"pack_digest"`
 	JudgeModel     string          `json:"judge_model"`
 	SimulatorModel string          `json:"simulator_model"`
+	ProviderRunID  string          `json:"provider_run_id"`
+	ProviderAPI    string          `json:"provider_api_version"`
+	ArtifactURI    string          `json:"artifact_uri"`
+	ArtifactDigest string          `json:"artifact_digest"`
+	Artifact       json.RawMessage `json:"artifact,omitempty"`
+	RunLock        json.RawMessage `json:"run_lock,omitempty"`
+	CallbackHash   string          `json:"-"`
+	CallbackExpiry *time.Time      `json:"-"`
 }
 
 // EvalRunCase is one graded case inside a run. Transcript and Grades are the
@@ -66,27 +74,36 @@ type EvalRunCase struct {
 // EvalCaseLink is a graded case joined to the Kodama session it ran in.
 // Grades is the gears grade list for that case, when the run stored one.
 type EvalCaseLink struct {
-	RunID      string          `json:"run_id"`
-	PresenceID string          `json:"presence_id"`
-	PackID     string          `json:"pack_id"`
-	CaseID     string          `json:"case_id"`
-	Passed     bool            `json:"passed"`
-	SessionID  string          `json:"session_id"`
-	Grades     json.RawMessage `json:"grades,omitempty"`
+	RunID          string          `json:"run_id"`
+	PresenceID     string          `json:"presence_id"`
+	PackID         string          `json:"pack_id"`
+	CaseID         string          `json:"case_id"`
+	Passed         bool            `json:"passed"`
+	SessionID      string          `json:"session_id"`
+	Grades         json.RawMessage `json:"grades,omitempty"`
+	SettingsID     string          `json:"settings_id,omitempty"`
+	PackVersion    string          `json:"pack_version"`
+	PackDigest     string          `json:"pack_digest"`
+	JudgeModel     string          `json:"judge_model"`
+	SimulatorModel string          `json:"simulator_model"`
 }
 
 const runCols = `id, presence_id, COALESCE(settings_id::text,''), pack_id, pack_version, case_ids, notes, status, requested_by,
 	job_execution, n_pass, n_cases, error, created_at, started_at, finished_at,
 	COALESCE(usage, '{}'), COALESCE(runner_version,''), COALESCE(pack_digest,''), COALESCE(judge_model,''), COALESCE(simulator_model,''),
-	COALESCE(error_stack,'')`
+	COALESCE(error_stack,''), COALESCE(provider_run_id,''), COALESCE(provider_api_version,''),
+	COALESCE(artifact_uri,''), COALESCE(artifact_digest,''), COALESCE(artifact, '{}'),
+	COALESCE(run_lock, '{}'), COALESCE(callback_token_hash,''), callback_expires_at`
 
 func scanRun(row interface{ Scan(...any) error }) (EvalRun, error) {
 	var r EvalRun
-	var caseIDs, usage []byte
-	var started, finished sql.NullTime
+	var caseIDs, usage, artifact, runLock []byte
+	var started, finished, callbackExpiry sql.NullTime
 	err := row.Scan(&r.ID, &r.PresenceID, &r.SettingsID, &r.PackID, &r.PackVersion, &caseIDs, &r.Notes, &r.Status,
 		&r.RequestedBy, &r.JobExecution, &r.NPass, &r.NCases, &r.Error, &r.CreatedAt, &started, &finished,
-		&usage, &r.RunnerVersion, &r.PackDigest, &r.JudgeModel, &r.SimulatorModel, &r.ErrorStack)
+		&usage, &r.RunnerVersion, &r.PackDigest, &r.JudgeModel, &r.SimulatorModel, &r.ErrorStack,
+		&r.ProviderRunID, &r.ProviderAPI, &r.ArtifactURI, &r.ArtifactDigest, &artifact, &runLock,
+		&r.CallbackHash, &callbackExpiry)
 	if errors.Is(err, sql.ErrNoRows) {
 		return EvalRun{}, ErrNotFound
 	}
@@ -106,6 +123,13 @@ func scanRun(row interface{ Scan(...any) error }) (EvalRun, error) {
 	if len(usage) > 0 && string(usage) != "{}" {
 		r.Usage = usage
 	}
+	if len(artifact) > 0 && string(artifact) != "{}" {
+		r.Artifact = artifact
+	}
+	if len(runLock) > 0 && string(runLock) != "{}" {
+		r.RunLock = runLock
+	}
+	r.CallbackExpiry = nullTime(callbackExpiry)
 	return r, nil
 }
 
@@ -203,6 +227,95 @@ func (s *Store) SetEvalRunProvenance(ctx context.Context, id string, p EvalProve
 		WHERE id = $1`, id, p.RunnerVersion, p.PackDigest, p.JudgeModel, p.SimulatorModel)
 	if err != nil {
 		return fmt.Errorf("catalog: set eval provenance: %w", err)
+	}
+	return nil
+}
+
+func (s *Store) SetEvalRunPackIdentity(
+	ctx context.Context, id, version, digest string,
+) error {
+	_, err := s.db.ExecContext(ctx, `
+		UPDATE eval_runs SET
+			pack_version = CASE WHEN $2 = '' THEN pack_version ELSE $2 END,
+			pack_digest = CASE WHEN $3 = '' THEN pack_digest ELSE $3 END
+		WHERE id = $1`, id, version, digest)
+	if err != nil {
+		return fmt.Errorf("catalog: set eval pack identity: %w", err)
+	}
+	return nil
+}
+
+// SetEvalRunProviderCapability binds one short-lived callback capability to a run.
+func (s *Store) SetEvalRunProviderCapability(
+	ctx context.Context,
+	id, apiVersion, tokenHash string,
+	expiresAt time.Time,
+) error {
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE eval_runs SET provider_api_version = $2, callback_token_hash = $3,
+			callback_expires_at = $4
+		WHERE id = $1 AND status IN ($5, $6)`,
+		id, apiVersion, tokenHash, expiresAt, RunQueued, RunRunning)
+	if err != nil {
+		return fmt.Errorf("catalog: set eval provider capability: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// SetEvalProviderRunID records the provider's execution identity.
+func (s *Store) SetEvalProviderRunID(ctx context.Context, id, providerRunID string) error {
+	_, err := s.db.ExecContext(ctx,
+		`UPDATE eval_runs SET provider_run_id = $2 WHERE id = $1`,
+		id, providerRunID)
+	if err != nil {
+		return fmt.Errorf("catalog: set eval provider run id: %w", err)
+	}
+	return nil
+}
+
+// AppendEvalRunEvent stores an event exactly once. duplicate is true when the
+// same event id was already accepted.
+func (s *Store) AppendEvalRunEvent(
+	ctx context.Context,
+	runID, eventID string,
+	sequence int,
+	eventType string,
+	body []byte,
+) (duplicate bool, err error) {
+	if !json.Valid(body) {
+		return false, fmt.Errorf("catalog: eval event body is not JSON")
+	}
+	res, err := s.db.ExecContext(ctx, `
+		INSERT INTO eval_run_events (event_id, run_id, sequence, event_type, body)
+		VALUES ($1, $2, $3, $4, $5::jsonb)
+		ON CONFLICT (event_id) DO NOTHING`,
+		eventID, runID, sequence, eventType, string(body))
+	if err != nil {
+		return false, fmt.Errorf("catalog: append eval event: %w", err)
+	}
+	n, err := res.RowsAffected()
+	return n == 0, err
+}
+
+// SetEvalRunArtifact persists the immutable provider bundle used by historical UI.
+func (s *Store) SetEvalRunArtifact(
+	ctx context.Context,
+	id, uri, digest string,
+	artifact, runLock []byte,
+) error {
+	if !json.Valid(artifact) || !json.Valid(runLock) {
+		return fmt.Errorf("catalog: eval artifact and run lock must be JSON")
+	}
+	_, err := s.db.ExecContext(ctx, `
+		UPDATE eval_runs SET artifact_uri = $2, artifact_digest = $3,
+			artifact = $4::jsonb, run_lock = $5::jsonb
+		WHERE id = $1`,
+		id, uri, digest, string(artifact), string(runLock))
+	if err != nil {
+		return fmt.Errorf("catalog: set eval artifact: %w", err)
 	}
 	return nil
 }
@@ -441,7 +554,9 @@ func (s *Store) ListEvalCasesBySession(ctx context.Context, sessionIDs []string)
 		holders[i] = fmt.Sprintf("$%d", i+1)
 	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT c.run_id, r.presence_id::text, r.pack_id, c.case_id, c.passed, c.session_id, c.grades
+		SELECT c.run_id, r.presence_id::text, r.pack_id, c.case_id, c.passed, c.session_id, c.grades,
+			COALESCE(r.settings_id::text,''), r.pack_version, r.pack_digest,
+			r.judge_model, r.simulator_model
 		FROM eval_run_cases c
 		JOIN eval_runs r ON r.id = c.run_id
 		WHERE c.session_id IN (`+strings.Join(holders, ", ")+`)
@@ -454,7 +569,12 @@ func (s *Store) ListEvalCasesBySession(ctx context.Context, sessionIDs []string)
 	for rows.Next() {
 		var link EvalCaseLink
 		var grades []byte
-		if err := rows.Scan(&link.RunID, &link.PresenceID, &link.PackID, &link.CaseID, &link.Passed, &link.SessionID, &grades); err != nil {
+		if err := rows.Scan(
+			&link.RunID, &link.PresenceID, &link.PackID, &link.CaseID,
+			&link.Passed, &link.SessionID, &grades, &link.SettingsID,
+			&link.PackVersion, &link.PackDigest, &link.JudgeModel,
+			&link.SimulatorModel,
+		); err != nil {
 			return nil, err
 		}
 		if len(grades) > 0 {

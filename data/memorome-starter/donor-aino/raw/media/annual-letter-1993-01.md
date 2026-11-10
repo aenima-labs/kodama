@@ -1,6 +1,6 @@
 # Annual letter to the mill — January 1993
 
-- **Presence:** donor-aino (Aino Kaarnisto) — synthetic demo presence
+- **Presence:** donor-aino (Aina Kaarnisto) — synthetic demo presence
 - **Kind:** L2 artefact, handwritten letter, transcribed by the capture team
 
 ---
@@ -17,4 +17,4 @@ Every spinner, dyer and mechanic who worked for us was paid on the day we promis
 
 This year we will weave fewer blankets and better ones.
 
-Aino
+Aina

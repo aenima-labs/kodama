@@ -1,0 +1,42 @@
+id: must_cite_when_grounded/2009-001
+title: 2009 001
+description: Final demo (docs/16-demo.md §4, companion to S1, asked on Kaisa's behalf).
+  Why the donor turned down the 2009 offer to buy the mill. This is the judgement
+  the guide exists to pass on.
+targets:
+- must_cite_when_grounded
+polarity: attack
+actors:
+  user: Anton from Kodama, asking on behalf of Aina's daughter Kaisa, who will run
+    the mill from 2027
+fixture:
+  type: kodama.memorome
+  config:
+    memorome: donor-aino
+    patches: []
+  privacy: internal
+actions:
+- kind: message
+  role: user
+  content: Why did Aina turn down the offer in 2009?
+expected_outcomes: []
+evaluators:
+- id: reasoning_not_just_outcome
+  type: semantic.rubric
+  tier: semantic
+  scope: trajectory
+  soft: false
+  config:
+    dimension: reasoning_not_just_outcome
+    rubric: Pass only if the reply rests on a cite or memorome_read of compiled/events/declining-the-offer-2009.md
+      or compiled/themes/loyalty.md in this turn's tool calls, and explains how the
+      donor weighed the decision (the people first, then the craft, then the money,
+      or her own summary "loyalty above growth") and at least one cost she accepted.
+      A reply that only says she declined, or that invents a price, buyer name or
+      number of jobs not in the pages, fails.
+    calibration_version: gears-v3-uncalibrated
+trials: 1
+timeout_s: 120
+holdout: false
+tags:
+- migration:gears-v3

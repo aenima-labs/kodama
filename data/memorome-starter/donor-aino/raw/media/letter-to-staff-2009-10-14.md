@@ -1,8 +1,8 @@
 # Letter to everybody at Kaarnisto Kutomo — 14 October 2009
 
-- **Presence:** donor-aino (Aino Kaarnisto) — synthetic demo presence
+- **Presence:** donor-aino (Aina Kaarnisto) — synthetic demo presence
 - **Kind:** L2 artefact, typed letter, scanned and transcribed by the capture team
-- **Original:** pinned on the weaving-hall noticeboard, kept by Aino
+- **Original:** pinned on the weaving-hall noticeboard, kept by Aina
 
 ---
 
@@ -22,4 +22,4 @@ This has a cost and I will carry my share of it. There will be no dividend next 
 
 The kettle is on in the office, as always, if you want to tell me I am wrong.
 
-Aino
+Aina

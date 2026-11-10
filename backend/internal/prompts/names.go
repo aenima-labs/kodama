@@ -12,7 +12,7 @@ const (
 	SchemaDefault = "schema_default"
 )
 
-// Names is the closed set of templates the desk can version and deploy.
+// Names is the closed set of templates the platform can version and deploy.
 var Names = []string{Friend, Interviewer, SchemaDefault}
 
 // CheckName rejects anything outside the closed set.

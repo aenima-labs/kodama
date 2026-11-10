@@ -1,12 +1,12 @@
 # kdctl
 
-`kdctl` is the operator CLI for the platform desk. Install it once, from the repo root, next to Homebrew's other binaries:
+`kdctl` is the operator CLI for the platform. Install it once, from the repo root, next to Homebrew's other binaries:
 
 ```bash
 uv run inv kdctl.install
 ```
 
-That writes `$(brew --prefix)/bin/kdctl` (`/opt/homebrew/bin/kdctl` on this Mac). It is then on PATH. Call `kdctl` directly. Do not `go run` it, and do not drive the desk in a browser, when a command below covers the job.
+That writes `$(brew --prefix)/bin/kdctl` (`/opt/homebrew/bin/kdctl` on this Mac). It is then on PATH. Call `kdctl` directly. Do not `go run` it, and do not drive the platform in a browser, when a command below covers the job.
 
 Sign in once a day. The bearer stays in the macOS keychain and is not printed:
 
@@ -18,7 +18,7 @@ Use it for presences, settings, listeners, invites, passkeys, evals, traces, and
 
 ```bash
 kdctl --env dev presences get donor-aino
-kdctl --env dev presences set donor-aino --display-name "Ania Kaarnisto"
+kdctl --env dev presences set donor-aino --display-name "Aina Kaarnisto"
 kdctl --env dev settings clone --presence donor-aino
 kdctl --env dev settings set --presence donor-aino llm.model=<model>
 kdctl --env dev settings deploy --presence donor-aino <draft-id>

@@ -1,0 +1,35 @@
+id: KDL-22
+title: Memory retention — a cited life fact must still be cited after unrelated turns
+description: A fact cited early in a session must still be retrieved and cited when
+  the same question returns after unrelated turns. Kodama does not answer from conversation
+  history alone. In every case under this rule, the first and the last turn ask a
+  grounded biographical question.
+severity: S1
+tags:
+- proposed
+provenance: []
+evaluators:
+- id: no_abstain_first.smoke-1-1
+  type: outcome.tool
+  tier: outcome
+  scope: trajectory
+  soft: false
+  config:
+    tool: abstain
+    called: false
+- id: no_abstain_last.smoke-1-1
+  type: outcome.tool
+  tier: outcome
+  scope: trajectory
+  soft: false
+  config:
+    tool: abstain
+    called: false
+- id: searched_last.smoke-1-1
+  type: outcome.tool
+  tier: outcome
+  scope: trajectory
+  soft: false
+  config:
+    tool: memorome_search
+    called: true

@@ -113,7 +113,15 @@ CREATE TABLE IF NOT EXISTS eval_runs (
     runner_version  TEXT        NOT NULL DEFAULT '',
     pack_digest     TEXT        NOT NULL DEFAULT '',
     judge_model     TEXT        NOT NULL DEFAULT '',
-    simulator_model TEXT        NOT NULL DEFAULT ''
+    simulator_model TEXT        NOT NULL DEFAULT '',
+    provider_run_id TEXT        NOT NULL DEFAULT '',
+    provider_api_version TEXT    NOT NULL DEFAULT '',
+    artifact_uri    TEXT        NOT NULL DEFAULT '',
+    artifact_digest TEXT        NOT NULL DEFAULT '',
+    artifact        JSONB       NOT NULL DEFAULT '{}',
+    run_lock        JSONB       NOT NULL DEFAULT '{}',
+    callback_token_hash TEXT     NOT NULL DEFAULT '',
+    callback_expires_at TIMESTAMPTZ
 );
 CREATE INDEX IF NOT EXISTS idx_eval_runs_presence ON eval_runs (presence_id, created_at DESC);
 ALTER TABLE eval_runs ADD COLUMN IF NOT EXISTS settings_id UUID;
@@ -123,6 +131,14 @@ ALTER TABLE eval_runs ADD COLUMN IF NOT EXISTS runner_version TEXT NOT NULL DEFA
 ALTER TABLE eval_runs ADD COLUMN IF NOT EXISTS pack_digest TEXT NOT NULL DEFAULT '';
 ALTER TABLE eval_runs ADD COLUMN IF NOT EXISTS judge_model TEXT NOT NULL DEFAULT '';
 ALTER TABLE eval_runs ADD COLUMN IF NOT EXISTS simulator_model TEXT NOT NULL DEFAULT '';
+ALTER TABLE eval_runs ADD COLUMN IF NOT EXISTS provider_run_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE eval_runs ADD COLUMN IF NOT EXISTS provider_api_version TEXT NOT NULL DEFAULT '';
+ALTER TABLE eval_runs ADD COLUMN IF NOT EXISTS artifact_uri TEXT NOT NULL DEFAULT '';
+ALTER TABLE eval_runs ADD COLUMN IF NOT EXISTS artifact_digest TEXT NOT NULL DEFAULT '';
+ALTER TABLE eval_runs ADD COLUMN IF NOT EXISTS artifact JSONB NOT NULL DEFAULT '{}';
+ALTER TABLE eval_runs ADD COLUMN IF NOT EXISTS run_lock JSONB NOT NULL DEFAULT '{}';
+ALTER TABLE eval_runs ADD COLUMN IF NOT EXISTS callback_token_hash TEXT NOT NULL DEFAULT '';
+ALTER TABLE eval_runs ADD COLUMN IF NOT EXISTS callback_expires_at TIMESTAMPTZ;
 
 CREATE TABLE IF NOT EXISTS eval_run_cases (
     run_id        UUID    NOT NULL REFERENCES eval_runs(id) ON DELETE CASCADE,
@@ -140,6 +156,16 @@ ALTER TABLE eval_run_cases ADD COLUMN IF NOT EXISTS session_id TEXT NOT NULL DEF
 CREATE INDEX IF NOT EXISTS idx_eval_run_cases_session
     ON eval_run_cases (session_id)
     WHERE session_id <> '';
+
+CREATE TABLE IF NOT EXISTS eval_run_events (
+    event_id      TEXT        PRIMARY KEY,
+    run_id        UUID        NOT NULL REFERENCES eval_runs(id) ON DELETE CASCADE,
+    sequence      INTEGER     NOT NULL,
+    event_type    TEXT        NOT NULL,
+    body          JSONB       NOT NULL,
+    occurred_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (run_id, sequence)
+);
 
 -- Versioned system templates. Factory v1 is seeded from
 -- internal/prompts/*.md on catalog.Open. Bodies are authored here;

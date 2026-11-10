@@ -1,7 +1,7 @@
 {
   "provenance": {
-    "generated": "2026-11-02T16:24:26+00:00",
-    "git_sha": "05f0ff0",
+    "generated": "2026-11-10T11:00:01+00:00",
+    "git_sha": "548361d",
     "sources": [
       "tasks/_architecture.py",
       "explainer/data/overrides/maturity.yaml"
@@ -39,7 +39,7 @@
       "nodes": [
         {
           "id": "desk",
-          "label": "platform desk",
+          "label": "platform",
           "note": "platform/frontend\nNext.js",
           "maturity": "running",
           "glyph": "laptop",
@@ -54,7 +54,7 @@
       "nodes": [
         {
           "id": "desk_web",
-          "label": "Next desk",
+          "label": "Next frontend",
           "note": "public port :3000\nproxies /v1 · /auth · /health",
           "maturity": "running",
           "glyph": "browser",
@@ -66,7 +66,7 @@
           "note": "cmd/platform on :8090\n/v1/admin · /v1/eval-runs",
           "maturity": "running",
           "glyph": "server",
-          "why": "cmd/platform on Cloud Run, in the same container as the Next desk."
+          "why": "cmd/platform on Cloud Run, in the same container as the Next frontend."
         },
         {
           "id": "oauth",

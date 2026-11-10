@@ -111,6 +111,24 @@ type ProfileSettings struct {
 	TTS       TTSSettings `json:"tts"`
 	Memorizer LLMSettings `json:"memorizer"`
 	VAD       VADSettings `json:"vad"`
+	// ListenerMemory is how far back a listener session remembers that
+	// listener: "" or ListenerMemoryRemember (every past session on this
+	// presence) or ListenerMemorySession (only the current session, so each
+	// session is a first meeting). Session mode is for a shared demo sign-in,
+	// where one listener stands for many people who must not hear each other.
+	ListenerMemory string `json:"listener_memory,omitempty"`
+}
+
+// Listener memory modes (ProfileSettings.ListenerMemory).
+const (
+	ListenerMemoryRemember = "remember"
+	ListenerMemorySession  = "session"
+)
+
+// SessionOnlyListenerMemory reports whether a listener session may only
+// recall its own turns.
+func (s ProfileSettings) SessionOnlyListenerMemory() bool {
+	return s.ListenerMemory == ListenerMemorySession
 }
 
 // IsZero reports whether every field is at its zero value (no overrides
@@ -215,7 +233,16 @@ func (s ProfileSettings) Overlay(override ProfileSettings) ProfileSettings {
 		TTS:       overlayTTS(s.TTS, override.TTS),
 		Memorizer: overlayLLM(s.Memorizer, override.Memorizer),
 		VAD:       overlayVAD(s.VAD, override.VAD),
+
+		ListenerMemory: overlayString(s.ListenerMemory, override.ListenerMemory),
 	}
+}
+
+func overlayString(base, o string) string {
+	if o != "" {
+		return o
+	}
+	return base
 }
 
 func overlaySTT(base, o STTSettings) STTSettings {

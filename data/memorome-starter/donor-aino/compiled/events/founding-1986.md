@@ -28,7 +28,7 @@ valid_from: 1986-01-01T00:00:00Z
 
 # Founding the mill (1986)
 
-From 1973 Aino was a pattern designer at a Tampere cotton mill. In 1985 the mill closed its design
+From 1973 Aina was a pattern designer at a Tampere cotton mill. In 1985 the mill closed its design
 studio ("patterns could be bought from catalogues now") and let seven designers go. She was
 thirty-two, with Kaisa aged seven and Mikko aged four.
 

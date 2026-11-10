@@ -24,8 +24,8 @@ func TestFixturesApply(t *testing.T) {
 			_ = json.NewEncoder(w).Encode([]presence{{ID: "p-1", Slug: "donor-aino", DisplayName: "Anton", Status: "active"}})
 		case r.Method == http.MethodPost && r.URL.Path == "/v1/admin/presences/p-1/fixtures/demo":
 			applied = append(applied, r.URL.Path)
-			_, _ = w.Write([]byte(`{"slug":"donor-aino","fixture":"demo","display_name":"Ania Kaarnisto","status":"active",
-				"facts":{"preferred_name":"Ania","pronouns":"she/her"},"responses":272,"onboarding":{"complete":true}}`))
+			_, _ = w.Write([]byte(`{"slug":"donor-aino","fixture":"demo","display_name":"Aina Kaarnisto","status":"active",
+				"facts":{"preferred_name":"Aina","pronouns":"she/her"},"responses":272,"onboarding":{"complete":true}}`))
 		case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/v1/admin/presences/p-1/fixtures/"):
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = w.Write([]byte(`{"error":"onboarding: no such fixture: nope"}`))
@@ -55,7 +55,7 @@ func TestFixturesApply(t *testing.T) {
 			t.Fatalf("%v: %v\n%s", args, err, errOut.String())
 		}
 		got := out.String()
-		for _, want := range []string{"Ania Kaarnisto (was Anton)", "onboarding    complete, 272", "preferred_name = Ania"} {
+		for _, want := range []string{"Aina Kaarnisto (was Anton)", "onboarding    complete, 272", "preferred_name = Aina"} {
 			if !strings.Contains(got, want) {
 				t.Fatalf("output missing %q:\n%s", want, got)
 			}
@@ -109,14 +109,14 @@ func TestPresencesSetDisplayName(t *testing.T) {
 	}
 	var out, errOut strings.Builder
 	err := Run(context.Background(), []string{"--env", "dev", "--platform", srv.URL,
-		"presences", "set", "donor-aino", "--display-name", "Ania Kaarnisto"}, IO{Out: &out, Err: &errOut}, store, nil)
+		"presences", "set", "donor-aino", "--display-name", "Aina Kaarnisto"}, IO{Out: &out, Err: &errOut}, store, nil)
 	if err != nil {
 		t.Fatalf("set: %v\n%s", err, errOut.String())
 	}
-	if patched["display_name"] != "Ania Kaarnisto" || len(patched) != 1 {
+	if patched["display_name"] != "Aina Kaarnisto" || len(patched) != 1 {
 		t.Fatalf("patched %v", patched)
 	}
-	if !strings.Contains(out.String(), "Ania Kaarnisto (was Anton)") {
+	if !strings.Contains(out.String(), "Aina Kaarnisto (was Anton)") {
 		t.Fatalf("output %q", out.String())
 	}
 	var ee *ExitError

@@ -117,6 +117,17 @@ export function EvalRunView({ runId }: { runId: string }) {
         <p className="text-muted-foreground text-sm">
           {run.pack_id} {run.pack_version}
         </p>
+        {run.pack_digest ? (
+          <p className="text-muted-foreground font-mono text-xs">
+            pack {run.pack_digest.slice(0, 16)} · runner {run.runner_version || "unknown"}
+          </p>
+        ) : null}
+        {run.provider_api_version ? (
+          <p className="text-muted-foreground font-mono text-xs">
+            {run.provider_api_version}
+            {run.artifact_digest ? ` · artifact ${run.artifact_digest.slice(0, 16)}` : ""}
+          </p>
+        ) : null}
         {run.case_ids.length > 0 ? (
           <p className="font-mono text-xs">{run.case_ids.join(", ")}</p>
         ) : null}
@@ -190,20 +201,16 @@ export function EvalRunView({ runId }: { runId: string }) {
         })}
       </div>
       {openCase ? (
-        openCase.session_id ? (
-          <div className="space-y-3">
-            <CaseReadout
-              key={`${openCase.case_id}:${openCase.session_id}`}
-              runId={run.id}
-              packId={run.pack_id}
-              caseId={openCase.case_id}
-              sessionId={openCase.session_id}
-            />
-            <DebugTrace sessionId={openCase.session_id} />
-          </div>
-        ) : (
-          <p className="text-muted-foreground text-sm">No session for this case yet.</p>
-        )
+        <div className="space-y-3">
+          <CaseReadout
+            key={`${openCase.case_id}:${openCase.session_id ?? "artifact"}`}
+            runId={run.id}
+            packId={run.pack_id}
+            caseId={openCase.case_id}
+            sessionId={openCase.session_id ?? ""}
+          />
+          {openCase.session_id ? <DebugTrace sessionId={openCase.session_id} /> : null}
+        </div>
       ) : null}
     </div>
   );

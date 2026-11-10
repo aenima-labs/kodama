@@ -3,6 +3,7 @@ package kdctl
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -20,6 +21,14 @@ var settingKeys = map[string][]string{
 	"voice":              {"models", "tts", "voice"},
 	"memorizer.provider": {"models", "memorizer", "provider"},
 	"memorizer.model":    {"models", "memorizer", "model"},
+	// listener.memory=session makes every listener session a first meeting
+	// (a shared demo sign-in); remember is the default.
+	"listener.memory": {"models", "listener_memory"},
+}
+
+// settingValues limits keys that take one of a few values.
+var settingValues = map[string][]string{
+	"listener.memory": {"remember", "session"},
 }
 
 func applyKeys(doc map[string]any, pairs []string) error {
@@ -37,6 +46,9 @@ func applyKeys(doc map[string]any, pairs []string) error {
 		path, known := settingKeys[key]
 		if !known {
 			return fail(ExitUsage, "unknown setting %q", key)
+		}
+		if allowed, limited := settingValues[key]; limited && !slices.Contains(allowed, val) {
+			return fail(ExitUsage, "%s must be one of %s", key, strings.Join(allowed, ", "))
 		}
 		setPath(doc, path, val)
 	}

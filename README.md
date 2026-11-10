@@ -35,7 +35,7 @@ The **listener app** (`apps/listener/`) connects as a friend — Kodama recalls 
 
 Q&A and KDL eval packs live in the sibling [gears](https://github.com/chernov-consulting/gears) repo (Kodama still exposes `kind=eval` trials and `GET /v1/sessions/{id}`).
 
-The operator desk is `uv run inv platform.run` (Next on `:3000`). The same desk work from a terminal is `kdctl`, installed once with `uv run inv kdctl.install` into Homebrew's bin (`/opt/homebrew/bin`). Then `kdctl login --env dev`. Desk **Start run** needs a gears job-server on the dev stack; Kodama Compose does not start it. In the gears checkout: `docker compose -f docker-compose.job.yml up --build`. Then in `config/local.yaml`:
+The platform is `uv run inv platform.run` (Next on `:3000`). The same platform work from a terminal is `kdctl`, installed once with `uv run inv kdctl.install` into Homebrew's bin (`/opt/homebrew/bin`). Then `kdctl login --env dev`. Desk **Start run** needs a gears job-server on the dev stack; Kodama Compose does not start it. In the gears checkout: `docker compose -f docker-compose.job.yml up --build`. Then in `config/local.yaml`:
 
 ```yaml
 platform:
@@ -43,14 +43,14 @@ platform:
   eval_job_url: http://host.docker.internal:8091
 ```
 
-Restart the platform container after that change. Gears posts results to platform `:8090`, not the desk origin `:3000`. Without `eval_runner: http`, Start run records an error (`eval_runner=none`).
+Restart the platform container after that change. Gears posts results to platform `:8090`, not the platform origin `:3000`. Without `eval_runner: http`, Start run records an error (`eval_runner=none`).
 
 ## Task namespaces
 
 | Namespace | Purpose |
 |-----------|---------|
 | `dev.*` | Start/stop/reset the local stack |
-| `platform.*` | Platform desk (Next on :3000) |
+| `platform.*` | Platform (Next on :3000) |
 | `backend.*` | Go build, test, lint, proto-gen |
 | `listener.*` | Flutter listener app — run, analyze, test, config-gen |
 | `donor.*` | Flutter donor app — run, analyze, test, config-gen |

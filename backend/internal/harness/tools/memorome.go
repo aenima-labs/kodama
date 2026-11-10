@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/internal/memorome"
@@ -29,6 +31,11 @@ type SessionContext struct {
 	// passkey sign-in). Empty for anonymous, eval and donor sessions.
 	ListenerName         string
 	ListenerRelationship string
+	// SessionOnlyMemory limits what a listener session remembers of its
+	// listener to this session's own turns: no recap from earlier sessions,
+	// no recall across sessions, no compiled/kodama/ pages. Set from the
+	// presence setting listener_memory=session (a shared demo sign-in).
+	SessionOnlyMemory bool
 	// SessionID identifies the current voice session — needed by the
 	// onboarding tools (see onboarding.go) to attribute recorded facts and
 	// responses to the session that produced them.
@@ -115,6 +122,9 @@ func MemoromeSearch(ctx adkagent.Context, input MemoromeSearchInput) (MemoromeSe
 	}
 
 	filter := memorome.SearchFilter(sc.Role, input.Subject, sc.SearchSubject, sc.ListenerID)
+	if sc.SessionOnlyMemory && filter != data.DonorCompiledFilter() {
+		return MemoromeSearchOutput{Results: []MemoromeSearchResult{}}, nil
+	}
 	hits, err := sc.MemoromePages.Search(ctx, sc.PresenceID, input.Query, queryVec, embedModel, input.K, filter)
 	if err != nil {
 		return MemoromeSearchOutput{}, fmt.Errorf("memorome_search: %w", err)
@@ -217,6 +227,9 @@ func denyKodamaAccess(sc SessionContext, path string) error {
 	if sc.Role == "donor" {
 		return fmt.Errorf("donor sessions cannot access compiled/kodama/")
 	}
+	if sc.SessionOnlyMemory {
+		return fmt.Errorf("this presence keeps no listener memory between sessions")
+	}
 	own := data.ListenerCompiledPrefix(sc.ListenerID)
 	if strings.HasPrefix(p, own) || strings.HasPrefix(own, p) {
 		return nil
@@ -251,6 +264,13 @@ func RecallListener(ctx adkagent.Context, input RecallListenerInput) (RecallList
 	}
 	if input.K == 0 {
 		input.K = 5
+	}
+	if sc.SessionOnlyMemory {
+		turns, err := sessionTurns(ctx, sc)
+		if err != nil {
+			return RecallListenerOutput{}, fmt.Errorf("recall_listener: %w", err)
+		}
+		return RecallListenerOutput{Turns: recalled(matchTurns(turns, input.Query, input.K), "2006-01-02")}, nil
 	}
 
 	var queryVec []float32
@@ -310,6 +330,13 @@ func RecentTurns(ctx adkagent.Context, input RecentTurnsInput) (RecentTurnsOutpu
 	}
 	if sc.ListenerID == "" {
 		return RecentTurnsOutput{Turns: nil}, nil
+	}
+	if sc.SessionOnlyMemory {
+		turns, err := sessionTurns(ctx, sc)
+		if err != nil {
+			return RecentTurnsOutput{}, fmt.Errorf("recent_turns: %w", err)
+		}
+		return RecentTurnsOutput{Turns: recalled(LastTurns(turns, input.K), "2006-01-02 15:04")}, nil
 	}
 
 	turns, err := sc.Conversations.Recent(ctx, sc.ListenerID, sc.PresenceID, input.K)
@@ -466,4 +493,83 @@ func TruncateExcerpt(s string, n int) string {
 		cut = n
 	}
 	return s[:cut] + "..."
+}
+
+// ---- session-only listener memory ------------------------------------------
+
+// sessionTurns returns this session's turns with text, oldest first.
+func sessionTurns(ctx context.Context, sc SessionContext) ([]data.Turn, error) {
+	if sc.Conversations == nil || sc.SessionID == "" {
+		return nil, nil
+	}
+	turns, err := sc.Conversations.BySession(ctx, sc.SessionID)
+	if err != nil {
+		return nil, err
+	}
+	out := turns[:0:0]
+	for _, t := range turns {
+		if strings.TrimSpace(t.ContentText) != "" {
+			out = append(out, t)
+		}
+	}
+	return out, nil
+}
+
+// LastTurns returns the last k of turns (oldest first), or all of them.
+func LastTurns(turns []data.Turn, k int) []data.Turn {
+	if k <= 0 || len(turns) <= k {
+		return turns
+	}
+	return turns[len(turns)-k:]
+}
+
+// matchTurns ranks turns by how many query words they contain and returns
+// the best k in session order. With no query or no match it returns the
+// last k: a session is short, so its tail is a fair recall.
+func matchTurns(turns []data.Turn, query string, k int) []data.Turn {
+	var words []string
+	for _, w := range strings.FieldsFunc(strings.ToLower(query), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	}) {
+		if len([]rune(w)) >= 3 {
+			words = append(words, w)
+		}
+	}
+	type scored struct {
+		i, score int
+	}
+	var hits []scored
+	for i, t := range turns {
+		text := strings.ToLower(t.ContentText)
+		n := 0
+		for _, w := range words {
+			if strings.Contains(text, w) {
+				n++
+			}
+		}
+		if n > 0 {
+			hits = append(hits, scored{i, n})
+		}
+	}
+	if len(hits) == 0 {
+		return LastTurns(turns, k)
+	}
+	sort.SliceStable(hits, func(a, b int) bool { return hits[a].score > hits[b].score })
+	if k > 0 && len(hits) > k {
+		hits = hits[:k]
+	}
+	sort.Slice(hits, func(a, b int) bool { return hits[a].i < hits[b].i })
+	out := make([]data.Turn, 0, len(hits))
+	for _, h := range hits {
+		out = append(out, turns[h.i])
+	}
+	return out
+}
+
+func recalled(turns []data.Turn, layout string) []RecalledTurn {
+	out := make([]RecalledTurn, 0, len(turns))
+	for _, t := range turns {
+		out = append(out, RecalledTurn{Role: t.Role, Content: t.ContentText, When: t.CreatedAt.Format(layout)})
+	}
+	return out
 }

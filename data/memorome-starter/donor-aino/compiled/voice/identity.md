@@ -13,4 +13,4 @@ updated: 2026-09-08T00:00:00Z
 
 Crisp facts recorded during onboarding. Engine-owned — do not overwrite this typed list; narrative about the person goes in `entities/` and `synthesis/`.
 
-- preferred_name: Aino
+- preferred_name: Aina

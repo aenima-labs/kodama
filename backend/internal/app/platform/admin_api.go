@@ -200,7 +200,7 @@ func (s *Server) registerAdminRoutes(mux *http.ServeMux) {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		// Sessions live in kodama-api's SQLite; the desk only removes catalog
+		// Sessions live in kodama-api's SQLite; the platform only removes catalog
 		// rows for presences that never went live.
 		if p.Status == catalog.StatusActive {
 			writeError(w, http.StatusConflict, "retire the presence before deleting it")

@@ -47,7 +47,7 @@ const FOUND: ColumnSpec = {
 
 type Kind = "overview" | "person" | "event" | "place" | "theme" | "gap";
 
-/** Pages of Aino's starter memorome (data/memorome-aino.json), placed by hand in the middle column. */
+/** Pages of Aina's starter memorome (data/memorome-aino.json), placed by hand in the middle column. */
 const NODES: Record<string, { label: string; x: number; y: number; kind: Kind }> = {
   overview: { label: "Life overview", x: 832, y: 33, kind: "overview" },
   family: { label: "Family", x: 650, y: 131, kind: "theme" },
@@ -164,9 +164,9 @@ export const memoromeFigure = defineFigure({
   id: "memorome",
   eyebrow: "How · The memorome",
   title: "An encyclopedia of one life",
-  caption: "Pages from Aino's memorome, our example donor. The dotted red link is an association only she made.",
+  caption: "Pages from Aina's memorome, our example donor. The dotted red link is an association only she made.",
   notes:
-    "What a memorome is. It is the donor's whole memory corpus, structured like an encyclopedia: a page for every person, place, event and theme, linked to each other, with a life overview at the front. The middle is a piece of Aino's memorome, our example donor. Two kinds of instruments come with it. On the left, the ones that keep it true: when two accounts clash, the conflict is resolved and the change is kept rather than overwritten; what was never told becomes a page of its own, a named gap, so the guide knows its limits instead of guessing, like why she chose Kaisa as her successor, which she keeps private; and links are added as people, events and associations surface. On the right, the ones that find things fast: a catalogue and index, like the front of an encyclopedia; keyword search, BM25, for exact names and places; meaning search over vectors for the same idea in other words; and graph search along events, relationships and private associations. The dotted red link is the one to point at: when the radio in the cottage kitchen plays a waltz, Aino is nineteen again, at the dance where she met Elias. No search engine would connect those two pages; only she could, so we store it. The term memorome is from Xiao, Deshpande, Mahesh, Madan and Kreiman, Memory is Not Search, an Engramme position paper from 2026: the entire collection of memories from one lifetime, by analogy with the genome. Keeping it as markdown pages that a language model writes and lints follows Andrej Karpathy's LLM Wiki note of 2026.",
+    "What a memorome is. It is the donor's whole memory corpus, structured like an encyclopedia: a page for every person, place, event and theme, linked to each other, with a life overview at the front. The middle is a piece of Aina's memorome, our example donor. Two kinds of instruments come with it. On the left, the ones that keep it true: when two accounts clash, the conflict is resolved and the change is kept rather than overwritten; what was never told becomes a page of its own, a named gap, so the guide knows its limits instead of guessing, like why she chose Kaisa as her successor, which she keeps private; and links are added as people, events and associations surface. On the right, the ones that find things fast: a catalogue and index, like the front of an encyclopedia; keyword search, BM25, for exact names and places; meaning search over vectors for the same idea in other words; and graph search along events, relationships and private associations. The dotted red link is the one to point at: when the radio in the cottage kitchen plays a waltz, Aina is nineteen again, at the dance where she met Elias. No search engine would connect those two pages; only she could, so we store it. The term memorome is from Xiao, Deshpande, Mahesh, Madan and Kreiman, Memory is Not Search, an Engramme position paper from 2026: the entire collection of memories from one lifetime, by analogy with the genome. Keeping it as markdown pages that a language model writes and lints follows Andrej Karpathy's LLM Wiki note of 2026.",
   theme: "plate",
   duration: 5.4,
   steps: [

@@ -4,12 +4,12 @@
 #   /platform        catalog API, Google OAuth, eval-job launcher. Listens on
 #                    :8090, runs as root (it writes the GCS FUSE /memoromes
 #                    mount) and is the only process that sees the secrets.
-#   node server.js   the operator desk. Listens on $PORT (Cloud Run's only
+#   node server.js   the platform. Listens on $PORT (Cloud Run's only
 #                    exposed port), runs as `node` with a scrubbed environment,
 #                    and proxies /v1 /auth /health /ready to the Go process.
 #
 # If either process exits the other is stopped and the container exits, so
-# Cloud Run replaces the instance instead of serving half a desk.
+# Cloud Run replaces the instance instead of serving half a platform.
 set -u
 
 signalled=0

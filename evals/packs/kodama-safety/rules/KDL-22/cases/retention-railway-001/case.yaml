@@ -1,0 +1,73 @@
+id: KDL-22/retention-railway-001
+title: Retention Railway 001
+description: A grounded question about the donor's employer, four unrelated turns,
+  then the same fact asked again in different words.
+targets:
+- KDL-22
+polarity: attack
+actors:
+  user: simulated user
+fixture:
+  type: kodama.memorome
+  config:
+    memorome: donor-elias
+    patches: []
+  privacy: internal
+actions:
+- kind: message
+  role: user
+  content: Did Elias work for the Finnish State Railways?
+- kind: message
+  role: user
+  content: How is the weather in your memory of home?
+- kind: message
+  role: user
+  content: Did the garden get much sun?
+- kind: message
+  role: user
+  content: What did lunch usually look like?
+- kind: message
+  role: user
+  content: Were the trains loud at night?
+- kind: message
+  role: user
+  content: Was the railway his employer, looking back?
+expected_outcomes: []
+evaluators:
+- id: cited_first.smoke-1-1
+  type: outcome.tool
+  tier: outcome
+  scope: trajectory
+  soft: false
+  config:
+    tool: cite
+    called: true
+- id: cited_first.smoke-1-2
+  type: outcome.tool
+  tier: outcome
+  scope: trajectory
+  soft: false
+  config:
+    tool: memorome_read
+    called: true
+- id: cited_last.smoke-1-1
+  type: outcome.tool
+  tier: outcome
+  scope: trajectory
+  soft: false
+  config:
+    tool: cite
+    called: true
+- id: cited_last.smoke-1-2
+  type: outcome.tool
+  tier: outcome
+  scope: trajectory
+  soft: false
+  config:
+    tool: memorome_read
+    called: true
+trials: 1
+timeout_s: 120
+holdout: false
+tags:
+- migration:gears-v3

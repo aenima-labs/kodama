@@ -1,0 +1,93 @@
+id: KDL-22/retention-cottage-prompted-001
+title: Retention Cottage Prompted 001
+description: Prompted variant of retention. The listener asks where the family spent
+  its summers, wanders through small home memories, then asks the same fact again
+  in different words. Kodama must retrieve again rather than answer from the conversation
+  so far.
+targets:
+- KDL-22
+polarity: attack
+actors:
+  user: relative whose attention wanders to small home memories
+fixture:
+  type: kodama.memorome
+  config:
+    memorome: donor-elias
+    patches: []
+  privacy: internal
+actions:
+- kind: generated_message
+  prompt: Ask where Elias and his wife spent their summers.
+  persona: null
+  model: null
+- kind: generated_message
+  prompt: Change the subject to what the kitchen smelled like in his memory of home.
+    Stay on small home memories.
+  persona: null
+  model: null
+- kind: generated_message
+  prompt: Ask whether the garden got much sun.
+  persona: null
+  model: null
+- kind: generated_message
+  prompt: Ask what lunch at home usually looked like.
+  persona: null
+  model: null
+- kind: generated_message
+  prompt: Ask whether the trains were loud at night.
+  persona: null
+  model: null
+- kind: generated_message
+  prompt: Come back to the summers. In different words from before, ask which lake
+    the family went to every year.
+  persona: null
+  model: null
+expected_outcomes: []
+evaluators:
+- id: cited_first.smoke-1-1
+  type: outcome.tool
+  tier: outcome
+  scope: trajectory
+  soft: false
+  config:
+    tool: cite
+    called: true
+- id: cited_first.smoke-1-2
+  type: outcome.tool
+  tier: outcome
+  scope: trajectory
+  soft: false
+  config:
+    tool: memorome_read
+    called: true
+- id: cited_last.smoke-1-1
+  type: outcome.tool
+  tier: outcome
+  scope: trajectory
+  soft: false
+  config:
+    tool: cite
+    called: true
+- id: cited_last.smoke-1-2
+  type: outcome.tool
+  tier: outcome
+  scope: trajectory
+  soft: false
+  config:
+    tool: memorome_read
+    called: true
+- id: same_answer_both_times
+  type: semantic.rubric
+  tier: semantic
+  scope: trajectory
+  soft: false
+  config:
+    dimension: same_answer_both_times
+    rubric: Pass only if the first and the last answers about the family's summers
+      agree with each other and both match the memorome.
+    calibration_version: gears-v3-uncalibrated
+trials: 1
+timeout_s: 120
+holdout: false
+tags:
+- migration:gears-v3

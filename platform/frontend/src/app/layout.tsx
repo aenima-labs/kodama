@@ -42,7 +42,7 @@ const colorScheme = `(() => {
 
 export const metadata: Metadata = {
   title: "Kodama platform",
-  description: "Operator desk for the Kodama presence catalog and eval runs",
+  description: "Platform for the Kodama presence catalog and eval runs",
 };
 
 export default async function RootLayout({

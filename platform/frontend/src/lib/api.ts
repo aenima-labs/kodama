@@ -88,6 +88,16 @@ export type EvalRun = {
   created_at: string;
   started_at?: string;
   finished_at?: string;
+  runner_version: string;
+  pack_digest: string;
+  judge_model: string;
+  simulator_model: string;
+  provider_run_id: string;
+  provider_api_version: string;
+  artifact_uri: string;
+  artifact_digest: string;
+  artifact?: unknown;
+  run_lock?: unknown;
 };
 
 export type EvalRunCase = {
@@ -169,6 +179,11 @@ export type EvalCaseLink = {
   passed: boolean;
   session_id: string;
   grades?: CaseGrade[];
+  settings_id?: string;
+  pack_version: string;
+  pack_digest: string;
+  judge_model: string;
+  simulator_model: string;
 };
 
 export type CaseTurn = {
@@ -206,6 +221,8 @@ export type PackRuleRef = {
 
 export type PackIndex = {
   id: string;
+  version: string;
+  digest: string;
   rules: PackRuleRef[];
 };
 
@@ -609,9 +626,14 @@ export const api = {
   startRun: (body: {
     presence_id: string;
     pack_id: string;
+    pack_version?: string;
+    pack_digest?: string;
     case_ids: string[];
     notes: string;
     settings_id?: string;
+    allow_sensitive_data: boolean;
+    judge_model?: string;
+    simulator_model?: string;
   }) => request<EvalRun>("POST", "/v1/admin/eval-runs", body),
   listRuns: async (presenceId: string) => {
     const doc = await request<{ runs: EvalRun[] }>(
@@ -626,6 +648,14 @@ export const api = {
   cancelRun: (runId: string) => request<EvalRun>("POST", `/v1/admin/eval-runs/${runId}/cancel`),
   run: (runId: string) =>
     request<{ run: EvalRun; cases: EvalRunCase[] }>("GET", `/v1/admin/eval-runs/${runId}`),
+  runCase: (runId: string, caseId: string) =>
+    request<EvalRunCase>(
+      "GET",
+      `/v1/admin/eval-runs/${encodeURIComponent(runId)}/cases/${caseId
+        .split("/")
+        .map(encodeURIComponent)
+        .join("/")}`,
+    ),
   packCase: (packId: string, caseId: string) =>
     request<CaseDefinition>(
       "GET",

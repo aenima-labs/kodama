@@ -1,6 +1,6 @@
 # kodama-platform: Postgres catalog (Cloud SQL), the one operator Cloud Run
-# service, and the gears-run Cloud Run Job. The service runs one image with
-# two processes: Next (the desk) on the public port 3000, and the Go catalog
+# service, and the private Circumstances provider Cloud Run Job. The service runs one image with
+# two processes: Next (the platform) on the public port 3000, and the Go catalog
 # API (cmd/platform) on :8090 inside the container. Next proxies /v1 /auth
 # /health /ready to Go, so the public origin (platform.kodama.house) maps
 # straight to this service. kodama-api is a separate service (main.tf).
@@ -151,7 +151,7 @@ resource "random_password" "eval_token" {
 
 # Service token the platform presents to kodama-api (settings deploy, trace
 # and eval proxies). kodama-api takes it as its admin bearer; the platform
-# never accepts it for desk sign-in, which stays Google only.
+# never accepts it for platform sign-in, which stays Google only.
 resource "random_password" "platform_api_token" {
   length  = 48
   special = false
@@ -229,15 +229,15 @@ resource "google_storage_bucket_iam_member" "platform_appdata_rw" {
   member = "serviceAccount:${google_service_account.platform.email}"
 }
 
-# Starting the gears-run job (jobs.run) and acting as its runtime SA.
+# Starting the Circumstances provider job (jobs.run).
 resource "google_project_iam_member" "platform_run_developer" {
   project = var.project_id
   role    = "roles/run.developer"
   member  = "serviceAccount:${google_service_account.platform.email}"
 }
 
-resource "google_service_account_iam_member" "platform_acts_as_self" {
-  service_account_id = google_service_account.platform.name
+resource "google_service_account_iam_member" "platform_acts_as_eval_runner" {
+  service_account_id = google_service_account.circumstances_runner.name
   role               = "roles/iam.serviceAccountUser"
   member             = "serviceAccount:${google_service_account.platform.email}"
 }
@@ -334,7 +334,7 @@ resource "google_cloud_run_v2_service" "platform" {
           }
         }
       }
-      # The desk builds /v1/admin/model-options from this process's config.
+      # The platform builds /v1/admin/model-options from this process's config.
       # The same Secret Manager keys kodama-api uses, or every cloud provider
       # except Vertex Gemini shows as unavailable.
       env {
@@ -391,12 +391,12 @@ resource "google_cloud_run_v2_service" "platform" {
       }
       env {
         name  = "KODAMA_PLATFORM__EVAL_JOB_NAME"
-        value = google_cloud_run_v2_job.gears_run.name
+        value = google_cloud_run_v2_job.circumstances_run.name
       }
-      # Pack index and case definitions. Runs still execute as gears-run.
+      # Pack index and case definitions from the same private release as the runner.
       env {
         name  = "KODAMA_PLATFORM__EVAL_JOB_URL"
-        value = google_cloud_run_v2_service.gears_catalog.uri
+        value = google_cloud_run_v2_service.circumstances_catalog.uri
       }
       env {
         name  = "KODAMA_MEMOROME_ROOT"
@@ -506,53 +506,39 @@ resource "aws_route53_record" "platform" {
 }
 
 # ---------------------------------------------------------------------------
-# Cloud Run Job — gears-run
+# Cloud Run Job — private Circumstances provider
 # ---------------------------------------------------------------------------
-# One execution per eval run. The platform overrides GEARS_RUN_ID, GEARS_PACK,
-# GEARS_CASE_IDS, and GEARS_MEMOROME at jobs.run time; the rest is fixed here.
+# One execution per eval run. A single versioned provider request carries
+# short-lived target and callback capabilities; the worker has no platform,
+# database, bucket, Cloud Run administration, or broad Secret Manager role.
 
-resource "google_cloud_run_v2_job" "gears_run" {
-  name                = "gears-run-${var.env}"
+resource "google_service_account" "circumstances_runner" {
+  account_id   = "circumstances-${var.env}"
+  display_name = "Kodama Circumstances runner (${var.env})"
+}
+
+resource "google_secret_manager_secret_iam_member" "circumstances_openai" {
+  secret_id = google_secret_manager_secret.secrets["kodama-openai-api-key"].secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.circumstances_runner.email}"
+}
+
+resource "google_cloud_run_v2_job" "circumstances_run" {
+  name                = "circumstances-run-${var.env}"
   location            = var.region
   deletion_protection = false
 
   template {
     task_count = 1
     template {
-      service_account = google_service_account.platform.email
+      service_account = google_service_account.circumstances_runner.email
       max_retries     = 0
       timeout         = "3600s"
 
       containers {
-        image = "${var.region}-docker.pkg.dev/${var.project_id}/kodama/gears-run:latest"
+        image = "${var.region}-docker.pkg.dev/${var.project_id}/kodama/circumstances-kodama:latest"
 
-        env {
-          name  = "KODAMA_API_URL"
-          value = "https://${local.backend_domain}"
-        }
-        env {
-          name = "KODAMA_EVAL_TOKEN"
-          value_source {
-            secret_key_ref {
-              secret  = google_secret_manager_secret.platform_generated["kodama-eval-token-${var.env}"].secret_id
-              version = "latest"
-            }
-          }
-        }
-        env {
-          name  = "GEARS_PLATFORM_URL"
-          value = "https://${local.platform_domain}"
-        }
-        env {
-          name = "GEARS_PLATFORM_JOB_TOKEN"
-          value_source {
-            secret_key_ref {
-              secret  = google_secret_manager_secret.platform_generated["kodama-platform-job-token-${var.env}"].secret_id
-              version = "latest"
-            }
-          }
-        }
-        # The packs' model judge and simulated listener (openai:gpt-4.1-mini).
+        # The private packs' calibrated judge and simulated users.
         env {
           name = "OPENAI_API_KEY"
           value_source {
@@ -562,21 +548,17 @@ resource "google_cloud_run_v2_job" "gears_run" {
             }
           }
         }
+        env {
+          name  = "CIRCUMSTANCES_JUDGE_MODEL"
+          value = "gpt-4.1-mini"
+        }
+        env {
+          name  = "CIRCUMSTANCES_SIMULATOR_MODEL"
+          value = "gpt-4.1-mini"
+        }
         # Overridden per execution by the platform.
         env {
-          name  = "GEARS_RUN_ID"
-          value = ""
-        }
-        env {
-          name  = "GEARS_PACK"
-          value = "grounding"
-        }
-        env {
-          name  = "GEARS_CASE_IDS"
-          value = ""
-        }
-        env {
-          name  = "GEARS_MEMOROME"
+          name  = "CIRCUMSTANCES_PROVIDER_REQUEST"
           value = ""
         }
 
@@ -600,56 +582,36 @@ resource "google_cloud_run_v2_job" "gears_run" {
     ]
   }
 
-  depends_on = [google_secret_manager_secret_version.platform_generated]
+  depends_on = [google_secret_manager_secret_iam_member.circumstances_openai]
 }
 
 # ---------------------------------------------------------------------------
-# Cloud Run — gears-catalog
+# Cloud Run — private Circumstances catalogue
 # ---------------------------------------------------------------------------
-# The desk reads pack indexes and case definitions over HTTP. The gears-run
-# job executes a run and exits, so it cannot serve those GETs. This service
-# is the same image with args ["job-server"] (ENTRYPOINT is gears; it
-# listens on 8091, which container_port matches).
-# The desk's Cloud Run Job path is unchanged. allUsers plus the job token
-# matches the local job-server: the token is the same secret the public
-# platform already requires on eval callbacks.
+# The platform reads immutable private pack indexes and case definitions over
+# an IAM-authenticated internal service. The executor uses the same image and
+# exact pack release.
 
-resource "google_service_account" "gears_catalog" {
-  account_id   = "gears-catalog-${var.env}"
-  display_name = "Gears pack catalog (${var.env})"
+resource "google_service_account" "circumstances_catalog" {
+  account_id   = "circumstances-cat-${var.env}"
+  display_name = "Circumstances private pack catalogue (${var.env})"
 }
 
-resource "google_secret_manager_secret_iam_member" "gears_catalog_job_token" {
-  secret_id = google_secret_manager_secret.platform_generated["kodama-platform-job-token-${var.env}"].secret_id
-  role      = "roles/secretmanager.secretAccessor"
-  member    = "serviceAccount:${google_service_account.gears_catalog.email}"
-}
-
-resource "google_cloud_run_v2_service" "gears_catalog" {
-  name                = "gears-catalog-${var.env}"
+resource "google_cloud_run_v2_service" "circumstances_catalog" {
+  name                = "circumstances-catalog-${var.env}"
   location            = var.region
-  ingress             = "INGRESS_TRAFFIC_ALL"
+  ingress             = "INGRESS_TRAFFIC_INTERNAL_ONLY"
   deletion_protection = false
 
   template {
-    service_account = google_service_account.gears_catalog.email
+    service_account = google_service_account.circumstances_catalog.email
 
     containers {
-      image = "${var.region}-docker.pkg.dev/${var.project_id}/kodama/gears-run:latest"
-      args  = ["job-server"]
+      image   = "${var.region}-docker.pkg.dev/${var.project_id}/kodama/circumstances-kodama:latest"
+      command = ["kodama-circumstances-catalog"]
 
       ports {
         container_port = 8091
-      }
-
-      env {
-        name = "GEARS_PLATFORM_JOB_TOKEN"
-        value_source {
-          secret_key_ref {
-            secret  = google_secret_manager_secret.platform_generated["kodama-platform-job-token-${var.env}"].secret_id
-            version = "latest"
-          }
-        }
       }
 
       resources {
@@ -692,25 +654,24 @@ resource "google_cloud_run_v2_service" "gears_catalog" {
   }
 
   depends_on = [
-    google_secret_manager_secret_version.platform_generated,
-    google_secret_manager_secret_iam_member.gears_catalog_job_token,
+    google_project_service.apis,
   ]
 }
 
-resource "google_cloud_run_v2_service_iam_member" "gears_catalog_public" {
-  name     = google_cloud_run_v2_service.gears_catalog.name
+resource "google_cloud_run_v2_service_iam_member" "circumstances_catalog_platform" {
+  name     = google_cloud_run_v2_service.circumstances_catalog.name
   location = var.region
   role     = "roles/run.invoker"
-  member   = "allUsers"
+  member   = "serviceAccount:${google_service_account.platform.email}"
 }
 
 output "platform_url" {
-  description = "Kodama platform desk"
+  description = "Kodama platform"
   value       = "https://${local.platform_domain}"
 }
 
 output "platform_service_url" {
-  description = "kodama-platform Cloud Run URL (desk + catalog API)"
+  description = "kodama-platform Cloud Run URL (frontend + catalog API)"
   value       = google_cloud_run_v2_service.platform.uri
 }
 

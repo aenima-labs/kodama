@@ -92,7 +92,7 @@ export const questions = defineFigure({
   caption: "",
   bare: true,
   notes:
-    "That is Kodama: a guide that speaks about the donor, never as the donor, cites what it says, says no where it must, and is tested on every change. The software you saw is running today. Thank you. We are happy to take your questions, and you are welcome to ask Aino's guide yourselves.",
+    "That is Kodama: a guide that speaks about the donor, never as the donor, cites what it says, says no where it must, and is tested on every change. The software you saw is running today. Thank you. We are happy to take your questions, and you are welcome to ask Aina's guide yourselves: I will role-play Kaisa, from her own sign-in, and ask it as her.",
   theme: "plate",
   duration: 1.4,
   steps: [{ id: "title", label: "title", to: 1.4 }],
@@ -101,7 +101,7 @@ export const questions = defineFigure({
     <Divider
       t={t}
       title="Questions"
-      sub="Ask us, or ask Aino's guide."
+      sub="Ask us, or ask Aina's guide, as Kaisa."
     />
   ),
 });

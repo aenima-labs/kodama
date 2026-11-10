@@ -26,7 +26,7 @@ Cloud Run (kodama-api-dev / kodama-api-prod)
 
 Cloud Run (kodama-platform-dev / kodama-platform-prod)   platform.kodama.house
   └─ one image, two processes; the public port is 3000
-  └─ Next desk (platform/frontend) on :3000; proxies /v1 /auth /health /ready to the Go process
+  └─ Next frontend (platform/frontend) on :3000; proxies /v1 /auth /health /ready to the Go process
   └─ platform API + Google OAuth + eval launcher (cmd/platform) on :8090 inside the container
   └─ Cloud SQL socket: /cloudsql  (owns the catalog)
   └─ GCS FUSE: /memoromes          (scaffolds new presences)
@@ -37,7 +37,7 @@ Cloud SQL Postgres (kodama-catalog-{env})
   └─ presences, operators, invites, nfc_keys, device_tokens, eval_runs
 
 Artifact Registry (europe-west1-docker.pkg.dev/kodama-500509/kodama)
-  └─ backend (kodama-api), platform (desk + catalog API) + :<sha> tags
+  └─ backend (kodama-api), platform (frontend + catalog API) + :<sha> tags
 
 GCS
   └─ app-data bucket — Litestream replica + memorome FUSE
@@ -143,9 +143,9 @@ Custom domain for the live Patient-0 / Terraform `env=dev` service: `https://dev
 
 ---
 
-## Kodama platform (operator desk)
+## Kodama platform
 
-`kodama-platform-{env}` is the one operator service: the desk and the catalog API in a single container and a single image (`backend/Dockerfile.platform`, Artifact Registry image `platform`), at `platform.kodama.house` / `dev.platform.kodama.house`. Cloud Run exposes port 3000, where Next (`platform/frontend`) serves the desk and proxies `/v1`, `/auth`, `/health`, `/ready` to the Go process (`cmd/platform`) listening on `:8090` inside the same container (`BACKEND_URL=http://127.0.0.1:8090`). Only Go holds the secrets; `backend/platform-entrypoint.sh` starts Next as an unprivileged user with a scrubbed environment, and the container exits if either process does. `/health` through Next reaches Go, so the Cloud Run probes pass only when both are up. The Go process owns the **Postgres catalog** (Cloud SQL `kodama-catalog-{env}`, db-f1-micro) that both kodama-api and the desk use; kodama-api stays its own service and keeps sessions and the memorome index in SQLite. There is no separate desk service (`kodama-admin-*` is retired). Terraform: `infra/terraform/platform.tf`.
+`kodama-platform-{env}` is the one operator service: the frontend and the catalog API in a single container and a single image (`backend/Dockerfile.platform`, Artifact Registry image `platform`), at `platform.kodama.house` / `dev.platform.kodama.house`. Cloud Run exposes port 3000, where Next (`platform/frontend`) serves the platform and proxies `/v1`, `/auth`, `/health`, `/ready` to the Go process (`cmd/platform`) listening on `:8090` inside the same container (`BACKEND_URL=http://127.0.0.1:8090`). Only Go holds the secrets; `backend/platform-entrypoint.sh` starts Next as an unprivileged user with a scrubbed environment, and the container exits if either process does. `/health` through Next reaches Go, so the Cloud Run probes pass only when both are up. The Go process owns the **Postgres catalog** (Cloud SQL `kodama-catalog-{env}`, db-f1-micro) that both kodama-api and the platform use; kodama-api stays its own service and keeps sessions and the memorome index in SQLite. There is no separate platform-UI service (`kodama-admin-*` is retired). Terraform: `infra/terraform/platform.tf`.
 
 Terraform creates and fills: `kodama-catalog-url-{env}` (DSN over the Cloud SQL Unix socket), `kodama-platform-session-secret-{env}`, `kodama-platform-job-token-{env}`, `kodama-eval-token-{env}` (kodama-api now requires it; the old `dev-eval-token` fallback is gone on GCP). Two secrets are **pasted once** per project:
 
@@ -154,18 +154,18 @@ Terraform creates and fills: `kodama-catalog-url-{env}` (DSN over the Cloud SQL 
 # OAuth client ID (Web). Authorized redirect URIs:
 #   https://platform.kodama.house/auth/google/callback
 #   https://dev.platform.kodama.house/auth/google/callback
-#   http://localhost:3000/auth/google/callback          (Next desk)
+#   http://localhost:3000/auth/google/callback          (Next frontend)
 #   http://localhost:8090/auth/google/callback          (direct API)
 uv run inv deploy.set-secret --name=kodama-platform-oauth-client-id     --value='....apps.googleusercontent.com'
 uv run inv deploy.set-secret --name=kodama-platform-oauth-client-secret --value='GOCSPX-...'
 ```
 
-Until they are set, `/auth/google` answers 501 and the desk shows the sign-in card without a working button; `/ready` (catalog ping) still passes. Operators auto-register on first sign-in from `@kodama.house` or `@aenimalabs.com` (`platform.allowed_domains`), or from an explicit Google primary on `platform.allowed_emails` (currently `anton@chernov.io`). Sign in with the Google primary, not a Gmail send-as alias. The static `auth.admin_token` is empty on GCP (`config/gcp.yaml`).
+Until they are set, `/auth/google` answers 501 and the platform shows the sign-in card without a working button; `/ready` (catalog ping) still passes. Operators auto-register on first sign-in from `@kodama.house` or `@aenimalabs.com` (`platform.allowed_domains`), or from an explicit Google primary on `platform.allowed_emails` (currently `anton@chernov.io`). Sign in with the Google primary, not a Gmail send-as alias. The static `auth.admin_token` is empty on GCP (`config/gcp.yaml`).
 
-Evals: the desk starts Cloud Run Job `gears-run-{env}` (image built from the sibling `gears` repo by `deploy.yml` / `inv deploy.build-gears-run`) with `GEARS_*` overrides; the job runs `gears platform-run` against `dev.api.kodama.house` (the live Cloud Run domain) and posts results back to `/v1/eval-runs/{id}/results`. Pack indexes and case definitions come from Cloud Run service `gears-catalog-{env}`, the same image with command `job-server` (it listens on 8091). Terraform sets `KODAMA_PLATFORM__EVAL_JOB_URL` to that service. The job itself exits when the run finishes, so it cannot answer those GETs.
+Evals: the platform starts Cloud Run Job `gears-run-{env}` (image built from the sibling `gears` repo by `deploy.yml` / `inv deploy.build-gears-run`) with `GEARS_*` overrides; the job runs `gears platform-run` against `dev.api.kodama.house` (the live Cloud Run domain) and posts results back to `/v1/eval-runs/{id}/results`. Pack indexes and case definitions come from Cloud Run service `gears-catalog-{env}`, the same image with command `job-server` (it listens on 8091). Terraform sets `KODAMA_PLATFORM__EVAL_JOB_URL` to that service. The job itself exits when the run finishes, so it cannot answer those GETs.
 
 ```bash
-uv run inv deploy.build-platform && uv run inv deploy.build-gears-run   # platform = desk + catalog API
+uv run inv deploy.build-platform && uv run inv deploy.build-gears-run   # platform = frontend + catalog API
 uv run inv deploy.run-platform --env=dev
 gcloud secrets versions access latest --secret=kodama-eval-token-dev   # for a local `gears run` against dev
 ```

@@ -79,7 +79,7 @@ export function useAccess(presenceId: string, tick: number) {
 }
 
 /**
- * Runs a desk action, reports its error, and reloads the page data after.
+ * Runs a platform action, reports its error, and reloads the page data after.
  * busy is true while any action is in flight so buttons can't double-mint;
  * run resolves to whether the action succeeded.
  */

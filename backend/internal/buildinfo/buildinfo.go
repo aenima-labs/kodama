@@ -11,7 +11,7 @@ var (
 	Time    = ""
 )
 
-// String is the version the desk and session rows store.
+// String is the version the platform and session rows store.
 func String() string {
 	if Time == "" {
 		return fmt.Sprintf("%s (%s)", Version, Commit)

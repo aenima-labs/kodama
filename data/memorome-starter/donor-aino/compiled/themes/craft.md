@@ -25,7 +25,7 @@ updated: 2026-09-29T00:00:00Z
 
 # Craft lives in hands
 
-Aino loved the looms more than the drawing board, "which my supervisor said was a problem". Her
+Aina loved the looms more than the drawing board, "which my supervisor said was a problem". Her
 first rule for the [mill](../entities/kaarnisto-kutomo.md) was "we make nothing that you throw away".
 
 She believes the knowledge of a mill is not written down: "The way Raija sets a linen warp is not

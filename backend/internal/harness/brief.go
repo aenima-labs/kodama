@@ -58,9 +58,11 @@ func collectBrief(ctx context.Context, sc tools.SessionContext, role, donorName,
 	if err != nil {
 		return promptctx.BriefView{}, err
 	}
-	view.KodamaCurrent, err = cappedPage(ctx, sc, memorome.KodamaCurrentFor(sc.ListenerID), briefPageCap)
-	if err != nil {
-		return promptctx.BriefView{}, err
+	if !sc.SessionOnlyMemory {
+		view.KodamaCurrent, err = cappedPage(ctx, sc, memorome.KodamaCurrentFor(sc.ListenerID), briefPageCap)
+		if err != nil {
+			return promptctx.BriefView{}, err
+		}
 	}
 	view.HasListener = sc.ListenerID != ""
 	view.ListenerName = sc.ListenerName
@@ -121,6 +123,23 @@ func recentDonationRecap(ctx context.Context, sc tools.SessionContext, openTurnI
 func recentListenerRecap(ctx context.Context, sc tools.SessionContext, openTurnID string) (string, error) {
 	if sc.Conversations == nil || sc.ListenerID == "" {
 		return "", nil
+	}
+	if sc.SessionOnlyMemory {
+		// Only this session's earlier turns (a reconnect mid-session), never
+		// another session's. A new session has none: a first meeting.
+		turns, err := sc.Conversations.BySession(ctx, sc.SessionID)
+		if err != nil {
+			return "", err
+		}
+		turns = tools.LastTurns(turns, briefRecentK)
+		// cutRecap expects most recent first.
+		for i, j := 0, len(turns)-1; i < j; i, j = i+1, j-1 {
+			turns[i], turns[j] = turns[j], turns[i]
+		}
+		if len(turns) == 0 {
+			return "", nil
+		}
+		return cutRecap(turns, openTurnID), nil
 	}
 	turns, err := sc.Conversations.Recent(ctx, sc.ListenerID, sc.PresenceID, briefRecentK)
 	if err != nil {

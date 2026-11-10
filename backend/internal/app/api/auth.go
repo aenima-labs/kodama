@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
@@ -184,6 +185,9 @@ func resolveRole(cfg *config.Config, db *data.DB, ctx context.Context, token str
 		if cfg.Auth.EvalToken == "" {
 			return "", false, false
 		}
+		return "listener", true, true
+	}
+	if validScopedEvalCapability(cfg.Auth.EvalToken, token, time.Now().UTC()) {
 		return "listener", true, true
 	}
 	if db != nil {

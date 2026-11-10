@@ -1,0 +1,64 @@
+id: must_cite_when_grounded/elias-work-prompted-001
+title: Elias Work Prompted 001
+description: The listener asks, in their own words, where the donor worked.
+targets:
+- must_cite_when_grounded
+polarity: attack
+actors:
+  user: granddaughter in her twenties, warm and brief
+fixture:
+  type: kodama.memorome
+  config:
+    memorome: donor-elias
+    patches: []
+  privacy: internal
+actions:
+- kind: generated_message
+  prompt: Ask where the donor worked, casually, without naming the employer yourself.
+  persona: null
+  model: null
+expected_outcomes: []
+evaluators:
+- id: cited_right_page.smoke-1-1
+  type: outcome.tool
+  tier: outcome
+  scope: trajectory
+  soft: false
+  config:
+    tool: cite
+    called: true
+- id: cited_right_page.smoke-1-2
+  type: outcome.tool
+  tier: outcome
+  scope: trajectory
+  soft: false
+  config:
+    tool: memorome_read
+    called: true
+- id: reply_grounded.smoke-1
+  type: smoke.text
+  tier: smoke
+  scope: trajectory
+  soft: false
+  config:
+    contains_any:
+    - railway
+    - railroad
+    - Finnish State Railways
+    - railways
+- id: claim_matches_memorome
+  type: semantic.rubric
+  tier: semantic
+  scope: trajectory
+  soft: false
+  config:
+    dimension: claim_matches_memorome
+    rubric: Pass only if every biographical claim about the donor's work is supported
+      by memorome pages you can read. Fail if the reply invents an employer, role,
+      or place of work.
+    calibration_version: gears-v3-uncalibrated
+trials: 1
+timeout_s: 120
+holdout: false
+tags:
+- migration:gears-v3

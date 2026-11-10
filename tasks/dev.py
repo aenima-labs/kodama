@@ -124,7 +124,7 @@ def setup(c):
     """Bootstrap a fresh clone: install git hooks and initialise submodules.
 
     The pre-commit hook (.githooks/pre-commit) runs CI's cheap checks on the
-    staged files: spelling, go vet, the desk's eslint and tsc, flutter analyze.
+    staged files: spelling, go vet, the platform's eslint and tsc, flutter analyze.
 
     Run once after cloning:
         uv run inv dev.setup

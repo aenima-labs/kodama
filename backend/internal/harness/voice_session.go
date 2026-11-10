@@ -105,6 +105,9 @@ type VoiceSessionDeps struct {
 	// signed in; empty when the listener is anonymous.
 	ListenerName         string
 	ListenerRelationship string
+	// SessionOnlyMemory is the presence setting listener_memory=session:
+	// the listener is remembered only within this session.
+	SessionOnlyMemory bool
 
 	// PromptVersion is the catalog pin for this role, the integer version as
 	// a decimal string. Session start fails when it is missing.
@@ -602,12 +605,13 @@ func (vs *VoiceSession) writeTurnTrace(traceID, turnID string, dumps []telemetry
 func (vs *VoiceSession) sessionContext() tools.SessionContext {
 	if vs.deps.Handler == nil {
 		return tools.SessionContext{PresenceID: vs.presenceID, ListenerID: vs.listenerID, SessionID: vs.sessionID, PresenceSlug: vs.deps.PresenceSlug, Role: vs.role,
-			ListenerName: vs.deps.ListenerName, ListenerRelationship: vs.deps.ListenerRelationship}
+			ListenerName: vs.deps.ListenerName, ListenerRelationship: vs.deps.ListenerRelationship, SessionOnlyMemory: vs.deps.SessionOnlyMemory}
 	}
 	sc := vs.deps.Handler.BuildSessionContext(vs.presenceID, vs.listenerID, vs.sessionID, vs.role)
 	sc.PresenceSlug = vs.deps.PresenceSlug
 	sc.ListenerName = vs.deps.ListenerName
 	sc.ListenerRelationship = vs.deps.ListenerRelationship
+	sc.SessionOnlyMemory = vs.deps.SessionOnlyMemory
 	return sc
 }
 

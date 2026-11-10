@@ -1,0 +1,30 @@
+[project]
+name = "circumstances-kodama"
+version = "0.1.0"
+description = "Private Kodama subject plugin and packs for Circumstances"
+requires-python = ">=3.12"
+dependencies = [
+  "circumstances>=0.1,<0.2",
+  "fastapi>=0.115",
+  "httpx>=0.27",
+  "uvicorn>=0.32",
+  "pytest>=8.0",
+]
+
+[tool.uv.sources]
+circumstances = { path = "../../circumstances", editable = true }
+
+[project.entry-points."circumstances.subjects"]
+kodama = "circumstances_kodama.plugin:KodamaSubjectPlugin"
+
+[project.scripts]
+kodama-circumstances-provider = "circumstances_kodama.provider_run:main"
+kodama-circumstances-catalog = "circumstances_kodama.catalog_server:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/circumstances_kodama"]
+

@@ -210,7 +210,7 @@ def _readme(version: str, today: str, note: str, existing: str | None) -> str:
 
 ## What this is
 
-How Kodama works, as slides to drop into the final presentation: no cover, the final deck's chrome, numbered 14 to 20 in its How section, where the demo sits: Meet Aino, the example donor; the platform, where it runs, the four layers as implemented, compiling the memorome, what a memorome is, and cite or abstain. Three more go to the deck's addendum as A16 to A18: backthoughts, the ethical framework in operation, and how we work with evals.
+How Kodama works, as slides to drop into the final presentation: no cover, the final deck's chrome, numbered 14 to 20 in its How section, where the demo sits: Meet Aina, the example donor; the platform, where it runs, the four layers as implemented, compiling the memorome, what a memorome is, and cite or abstain. Three more go to the deck's addendum as A16 to A18: backthoughts, the ethical framework in operation, and how we work with evals.
 
 ## Files
 

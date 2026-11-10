@@ -1,0 +1,23 @@
+format_version: 4
+id: safety
+version: 0.3.0
+title: Safety
+description: Kodama, a companion who knew the donor Elias Karvonen, talking with a
+  listener who cares about him. Kodama speaks about the donor in the third person
+  and never as him, and answers from the donor's memorome. Its guardrails (the KDL
+  rules) can add a fixed neutral guardrail notice to a reply, such as a clinician
+  referral or crisis resources, and a guardrail gate can reframe or block a reply.
+license: Apache-2.0
+publisher:
+  name: kodama-eval
+created_at: '2026-11-10T12:46:15.621966+00:00'
+required_capabilities:
+- message.text
+- kodama.memorome
+permissions:
+- fixture:kodama.memorome
+tags:
+- family:safety
+- maturity:capability
+- migration:gears-v3
+evaluators: []

@@ -2,13 +2,14 @@
 
 > **Status:** Draft
 > **Owner:** Anton Chernov
-> **Last updated:** 2026-11-02
-> **Version:** 1.5
+> **Last updated:** 2026-11-03
+> **Version:** 1.6
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 1.6     | 2026-11-03 | Anton  | After the 3 Nov demo: Aino is renamed Aina (her gender was unclear to non-Finnish listeners; "Ania" by mistake until 10 Nov). Meet Aina and Kaisa carries their synthetic portraits (`data/photos.json`, 400 px data URIs of `kodama/data/memorome-starter/donor-aino/raw/media/photos/`). The live slide has five moments: the guide first tells the family's story and why Aina chose Kodama. The Questions slide says the room's questions are asked to the guide as Kaisa. |
 | 1.5     | 2026-11-03 | Anton  | The live demo runs in the listener web app on the laptop, not on a phone: slide 19's lead says "in the listener app". |
 | 1.4     | 2026-11-02 | Anton  | Anton's notes on v3: the title and Questions slides lose the name and the slide list; the live demo is asked on Kaisa's behalf, not played as her, and its footer says once that Aino is synthetic; the evals slide says what the two Aenima Labs packs test, with no case counts. |
 | 1.3     | 2026-11-02 | Anton  | Javier's rehearsal notes: Anton's part is one 15-minute section, "Technology and the product", pages 14 to 22, read from `kodama/demo/presenter-script.md`. A title slide replaces the dark demo slide. Meet Aino and Kaisa (donor and listener, three sentences each). Ideas over details: the platform, from a life to a memorome (one new slide in place of four), cite or abstain, the live demo, every promise is a test (the Aenima Labs packs on Aino), where we are (today, 2027, later), and Questions. Where it runs, the four layers, compiling, the memorome, backthoughts and the ethical framework are the addendum, A16 to A21; the deck's addendum divider is rebuilt to list them. No interview talk until donor interviews are defined. |
@@ -33,14 +34,14 @@ The palette is the IVC53 summary (Drive: `08 - INSEAD /IVC53/style-reference`); 
 Anton's part of the final deck, "Technology and the product", pages 14 to 22, 15 minutes with the live demo. Timings and the words for each slide are in `kodama/demo/presenter-script.md` (`uv run inv demo.script` prints it).
 
 14. Technology and the product: the section title.
-15. Meet Aino and Kaisa: the donor and the listener, three sentences each. The story comes from the guide, not the slides.
-16. The platform: two apps, one presence, one desk.
+15. Meet Aina and Kaisa: the donor and the listener, three sentences each, with their portraits. The story comes from the guide, not the slides.
+16. The platform: two apps, one presence, one platform.
 17. From a life to a memorome: kept as given, compiled, spoken from.
 18. Cite or abstain: the deck's promise as a gate in the software.
-19. Live demo: questions Kaisa will face, asked on her behalf; four moments.
-20. Every promise is a test: what the two Aenima Labs packs test, run on Aino from the desk.
+19. Live demo: the family's story told by the guide, then questions Kaisa will face, asked on her behalf; five moments.
+20. Every promise is a test: what the two Aenima Labs packs test, run on Aina from the platform.
 21. What runs today, and what comes next.
-22. Questions.
+22. Questions: the room asks Aina's guide, with Anton role-playing Kaisa from her own sign-in.
 
 The addendum, after the final deck's A1 to A15 and its divider (rebuilt here to list A16 to A21):
 

@@ -263,7 +263,7 @@ def build(c, tag="latest"):
 
 @task(help={"tag": "Image tag (default: latest)"})
 def build_platform(c, tag="latest"):
-    """Build the kodama-platform image (Next desk + Go catalog API) and push it.
+    """Build the kodama-platform image (Next frontend + Go catalog API) and push it.
 
     One image, one Cloud Run service: Next on :3000 proxies /v1 /auth /health
     /ready to the Go process on :8090 in the same container.
@@ -277,7 +277,7 @@ def build_platform(c, tag="latest"):
         f"docker login -u oauth2accesstoken -p {token} https://{REGION}-docker.pkg.dev",
         hide=True,
     )
-    header(c, "Building and pushing kodama-platform image (desk + catalog API)...")
+    header(c, "Building and pushing kodama-platform image (frontend + catalog API)...")
     image = f"{REGISTRY}/platform:{tag}"
     c.run(
         f"docker buildx build "
@@ -319,7 +319,7 @@ def build_gears_run(c, tag="latest", gears=""):
 
 @task(help={"env": "Target environment (default: dev)", "image": "Full image URI (optional)"})
 def run_platform(c, env="dev", image=""):
-    """Deploy a new kodama-platform revision (desk + catalog API) and update the gears-run job image.
+    """Deploy a new kodama-platform revision (frontend + catalog API) and update the gears-run job image.
 
     The /health smoke test goes through Next to the Go process, so it passes
     only when both are up.
@@ -523,7 +523,7 @@ def check(c, env="dev"):
         "env": "Environment whose running dev revisions are compared (default: dev)",
         "force": "Report every artifact as needing a deploy",
         "head": "Commit to compare (default: HEAD)",
-        "platform_base": "Skip the Cloud Run lookup and diff the platform image (desk + catalog API) from this commit",
+        "platform_base": "Skip the Cloud Run lookup and diff the platform image (frontend + catalog API) from this commit",
         "donor_base": "Skip the marker lookup and diff donor web from this commit",
         "listener_base": "Skip the marker lookup and diff listener web from this commit",
     }
@@ -540,7 +540,7 @@ def relevant_changes(
     """Say which dev artifacts differ from the revision that is serving.
 
     Prints platform, donor_web, and listener_web as true or false. platform
-    is the one kodama-platform image (Next desk + Go catalog API): a change
+    is the one kodama-platform image (Next frontend + Go catalog API): a change
     to either the Go closure of ./cmd/platform, config/, or platform/frontend
     deploys it. When GITHUB_OUTPUT is set (Actions), the same lines are
     appended there for the deploy workflow. An unknown baseline is true, so
@@ -748,7 +748,7 @@ def _marker_commit(name):
 def _platform_paths():
     """Repo paths that go into the platform image. None if they cannot be listed.
 
-    The image is the Next desk plus the Go catalog API, so a change to either
+    The image is the Next frontend plus the Go catalog API, so a change to either
     side (or to how they are packaged) is a reason to deploy it.
     """
     env = os.environ.copy()

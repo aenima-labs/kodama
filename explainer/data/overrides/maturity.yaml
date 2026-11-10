@@ -23,7 +23,7 @@ nodes:
   platform_api:
     maturity: running
     glyph: server
-    why: cmd/platform on Cloud Run, in the same container as the Next desk.
+    why: cmd/platform on Cloud Run, in the same container as the Next frontend.
   oauth:
     maturity: running
     glyph: key

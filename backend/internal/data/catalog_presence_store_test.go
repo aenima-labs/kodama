@@ -53,7 +53,7 @@ func TestCatalogPresenceStoreMirrorsIntoSQLite(t *testing.T) {
 	// A row created out-of-band by the platform appears in SQLite on first read.
 	platformID := uuid.NewString()
 	platformSlug := "platform-" + uuid.NewString()[:8]
-	if err := cat.InsertPresence(ctx, catalog.Presence{ID: platformID, Slug: platformSlug, DisplayName: "From desk"}); err != nil {
+	if err := cat.InsertPresence(ctx, catalog.Presence{ID: platformID, Slug: platformSlug, DisplayName: "From platform"}); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = cat.DeletePresence(ctx, platformID) })

@@ -29,7 +29,7 @@ uv run inv memorome.bootstrap --donor=donor-elias --url=https://dev.api.kodama.h
     uv run inv worktree.list                 # list worktrees + dev-stack owner
     uv run inv docs.architecture             # render docs/img/kodama-components.{svg,png}
     uv run inv explainer.build               # how-it-works deck: pdf, html, video, pptx
-    uv run inv platform.run                  # platform desk (Next on :3000)
+    uv run inv platform.run                  # platform (Next on :3000)
     uv run inv kdctl.install                 # put the operator CLI on the Homebrew bin path
 """
 

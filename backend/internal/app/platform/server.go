@@ -1,7 +1,7 @@
 // Package platform runs kodama-platform: the operator API over the Postgres
 // catalog, Google OAuth sign-in with auto-registration for allowed email
-// domains, and the gears eval orchestrator. The desk UI is platform/frontend;
-// both ship in one kodama-platform container, where the desk proxies here.
+// domains, and the gears eval orchestrator. The platform UI is platform/frontend;
+// both ship in one kodama-platform container, where the platform proxies here.
 // kdctl (cmd/kdctl) calls this API with a bearer signed by the session
 // secret for the same operator the browser session would be. It never
 // touches kodama-api's SQLite.
@@ -167,7 +167,7 @@ func decodeJSON(r *http.Request, v any) error {
 	return dec.Decode(v)
 }
 
-// withCORS allows the public desk origin and local Next (localhost / 127.0.0.1
+// withCORS allows the public platform origin and local Next (localhost / 127.0.0.1
 // with any port) to call the API with credentials.
 func withCORS(publicURL string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

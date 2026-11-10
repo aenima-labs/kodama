@@ -65,8 +65,8 @@ function EvalsLive({ t }: FigureProps) {
           data-fit=""
           style={{ boxSizing: "border-box", height: "100%", background: C.moss, borderRadius: 6, padding: "28px 34px", ...rise(res(2)) }}
         >
-          <div style={{ ...TYPE.kicker, fontSize: 21, color: C.goldTan }}>On Aino's presence</div>
-          <div style={{ ...TYPE.heading, fontSize: 32, color: C.parchment, margin: "14px 0 14px" }}>Run from the desk</div>
+          <div style={{ ...TYPE.kicker, fontSize: 21, color: C.goldTan }}>On Aina's presence</div>
+          <div style={{ ...TYPE.heading, fontSize: 32, color: C.parchment, margin: "14px 0 14px" }}>Run from the platform</div>
           <div style={{ ...TYPE.body, fontSize: 25, color: C.paperWarm }}>
             The questions you just heard, and harder ones: paraphrased, insisted on, about what she never said.
           </div>
@@ -85,12 +85,12 @@ export const evalsLive = defineFigure({
   title: "Every promise is a test, run on every change",
   caption: "Why: trust cannot be a feeling. Every promise on these slides is a test that passes before we release.",
   notes:
-    "Everything I promised you is a test. Each promise is written in plain language and turned into cases, in which a model plays a listener who asks, insists and paraphrases, and a model judge reads the reply and the pages the guide used. We have two Aenima Labs packs: grounding, which tests cite or abstain, and safety, which tests the ethical framework. They run on Aino's presence, from the desk, and a change is released only when they pass.",
+    "Everything I promised you is a test. Each promise is written in plain language and turned into cases, in which a model plays a listener who asks, insists and paraphrases, and a model judge reads the reply and the pages the guide used. We have two Aenima Labs packs: grounding, which tests cite or abstain, and safety, which tests the ethical framework. They run on Aina's presence, from the platform, and a change is released only when they pass.",
   theme: "plate",
   duration: 4.0,
   steps: [
     { id: "loop", label: "the loop", to: 1.8 },
-    { id: "results", label: "results on Aino", to: 4.0 },
+    { id: "results", label: "results on Aina", to: 4.0 },
   ],
   facts: [],
   Component: EvalsLive,

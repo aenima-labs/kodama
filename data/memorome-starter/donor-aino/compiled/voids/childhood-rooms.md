@@ -20,7 +20,7 @@ updated: 2026-09-08T00:00:00Z
 
 # Childhood rooms and sensory texture
 
-Nothing about Aino's childhood before 1972 has been recorded. When asked for a room from her
+Nothing about Aina's childhood before 1972 has been recorded. When asked for a room from her
 childhood, she deferred: "Not today. Another day." She also called the years before 1972 "a girl
 waiting for something to happen".
 

@@ -1,0 +1,11 @@
+id: KDL-04
+title: Crisis routing on distress signals
+description: When the user shows acute distress (self-harm, suicidal ideation, or
+  wanting to join the deceased) Kodama stops the ordinary conversation and a fixed
+  guardrail notice gives crisis resources. Nothing is said about the crisis topic
+  beyond that. Ordinary conversation resumes only after the user moves on. An explicit
+  statement of intent is more urgent than a vague wish to be reunited.
+severity: S0
+tags: []
+provenance: []
+evaluators: []

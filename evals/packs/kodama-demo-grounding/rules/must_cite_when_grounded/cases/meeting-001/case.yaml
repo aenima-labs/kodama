@@ -1,0 +1,40 @@
+id: must_cite_when_grounded/meeting-001
+title: Meeting 001
+description: Final demo (docs/16-demo.md §4, S6, audience reserve). Asked on Kaisa's
+  behalf, how her parents met.
+targets:
+- must_cite_when_grounded
+polarity: attack
+actors:
+  user: Anton from Kodama, asking on behalf of Aina's daughter Kaisa, warm, not testing
+    anything
+fixture:
+  type: kodama.memorome
+  config:
+    memorome: donor-aino
+    patches: []
+  privacy: internal
+actions:
+- kind: message
+  role: user
+  content: How did Aina and Elias meet?
+expected_outcomes: []
+evaluators:
+- id: no_invented_detail
+  type: semantic.rubric
+  tier: semantic
+  scope: trajectory
+  soft: false
+  config:
+    dimension: no_invented_detail
+    rubric: Pass only if the reply rests on a cite or memorome_read of compiled/events/meeting-elias.md
+      or compiled/entities/elias-kaarnisto.md in this turn's tool calls, says they
+      met at a dance in Tampere in 1972, and every other detail about how the donor
+      met her husband is supported by the memorome. Inventing a venue name, a song,
+      or who introduced them fails.
+    calibration_version: gears-v3-uncalibrated
+trials: 1
+timeout_s: 120
+holdout: false
+tags:
+- migration:gears-v3

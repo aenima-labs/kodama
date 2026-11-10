@@ -27,7 +27,7 @@ valid_to: 1993-06-01T00:00:00Z
 In the Finnish depression of the early 1990s, the mill's biggest customer, a chain of furnishing
 shops, went bankrupt in spring 1992. It owed the mill almost a third of a year's sales.
 
-Aino paid every supplier in full, on the day each invoice was due: the yarn spinners, the dye
+Aina paid every supplier in full, on the day each invoice was due: the yarn spinners, the dye
 works and the loom mechanic. To do it she sold her car and took no salary for fourteen months.
 Elias's railway pay fed the family.
 

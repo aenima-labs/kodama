@@ -12,7 +12,7 @@ Architectural decisions still open. Closed items stay here so the history is sea
 
 - **Status:** Open (experimentally driven) — **Slush path**
 - **Context:** Hosted default is `gpt-5.6-luna`; it has never been compared against an alternative, and eval text turns with function tools currently fail on it (`reasoning_effort` error, Slush item COR2). Local default is a small Ollama model. Models are per-presence `presence_settings`.
-- **How to close:** Slush item EVP3: run the `grounding` and `safety` packs on two hosted models from the desk and compare. Keep TTFA (`docs/09-latency.md`) as the tie-breaker.
+- **How to close:** Slush item EVP3: run the `grounding` and `safety` packs on two hosted models from the platform and compare. Keep TTFA (`docs/09-latency.md`) as the tie-breaker.
 - **Impact if delayed:** Medium before Slush — every demo turn uses this model. The switch itself is a settings change.
 
 ## OD-002 — Audio format on the Flutter Mac client
@@ -123,5 +123,5 @@ Architectural decisions still open. Closed items stay here so the history is sea
 
 - **Status:** Closed (2026-11-02)
 - **Context:** The product's unlock is an NFC pad that identifies the donor–presence or listener–presence pair. Pads exist in the catalog (`nfc_keys`) but bind a presence, not a person, and the demo needs a named listener now.
-- **Resolution:** WebAuthn passkeys on the relying party `kodama.house` stand in for the pad. A desk enrollment link (a one-use invite that names the listener, or the donor) creates the passkey in the person's browser or password manager; signing in with it mints a device token that carries the presence, role, listener and passkey, so revoking the passkey or the listener revokes its tokens. With no passkey, the app keeps the presence chooser. Web apps first; the iOS apps follow when `kodama.house` serves the `webcredentials` association. A later NFC pad maps to the same listener record.
+- **Resolution:** WebAuthn passkeys on the relying party `kodama.house` stand in for the pad. A platform enrollment link (a one-use invite that names the listener, or the donor) creates the passkey in the person's browser or password manager; signing in with it mints a device token that carries the presence, role, listener and passkey, so revoking the passkey or the listener revokes its tokens. With no passkey, the app keeps the presence chooser. Web apps first; the iOS apps follow when `kodama.house` serves the `webcredentials` association. A later NFC pad maps to the same listener record.
 - **Impact if delayed:** None — closed.
