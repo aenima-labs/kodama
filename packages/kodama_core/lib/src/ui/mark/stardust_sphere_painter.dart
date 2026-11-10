@@ -13,10 +13,16 @@ import 'mark_geometry.dart';
 ///
 /// The tree itself never moves; the air around it does. Each mood is one
 /// verb (see [DustDrive]): the dust rests in a loose sphere, flows in along
-/// radial lanes while Kodama listens, hangs while it decides, gathers into a
-/// spinning ring while it thinks, and is carried outward by its voice while
-/// it speaks. A syllable reaches the inner shell first and the outer shell
-/// later ([PresenceFrame.speechAgo]), so speech visibly travels.
+/// radial lanes while Kodama listens, gathers into a loose rocking band while
+/// it decides, closes that band into a spinning ring while it thinks, and is
+/// carried outward by its voice while it speaks. A syllable reaches the inner
+/// shell first and the outer shell later ([PresenceFrame.speechAgo]), so
+/// speech visibly travels.
+///
+/// Each spark is the one from kodama.house: a soft glow under a crisp
+/// four-spike star, some of them ice-white. Their tint, share of ice and
+/// twinkle follow the mood, and the tree carries the site's moving gold
+/// sheen.
 ///
 /// Motes behind the tree are painted first, so the silhouette splits the
 /// field into a far and a near half. Sizes are fractions of the tree, not
@@ -43,63 +49,62 @@ class StardustSpherePainter extends CustomPainter {
     _ => 130,
   };
 
-  /// Mote radius range as a fraction of the tree's side: about 2.4–5.6
-  /// logical px around the 180 px session tree.
-  static const _minRadius = 0.0133;
-  static const _radiusSpread = 0.0178;
+  /// Spark size range as a fraction of the tree's side: about 1–2.7
+  /// logical px around the 180 px session tree. The star's arms reach 2.6×
+  /// that, as on kodama.house. The site's glow reaches 5×, but its tree is
+  /// about 2.5× bigger, so on the session tree the glow stays tighter and
+  /// fainter or the halos merge into fog.
+  static const _minSpark = 0.0055;
+  static const _sparkSpread = 0.0095;
+  static const _glowReach = 3.4;
+  static const _glowAlpha = 0.7;
+  static const _starReach = 2.6;
 
-  static const _variants = 4;
-  static const _spriteSide = 64.0;
+  /// The cool sparks on kodama.house. Only drawn on the dark paper, where
+  /// they glow; on parchment every spark is the palette's mote.
+  static const _ice = Color(0xFFD6E8F0);
+
+  /// Share of ice sparks at rest, before [DustDrive.cool] and warm.
+  static const _iceShare = 0.18;
+
+  static const _cell = 64.0;
+  static const _glowCell = Rect.fromLTWH(0, 0, _cell, _cell);
+  static const _starCell = Rect.fromLTWH(_cell, 0, _cell, _cell);
 
   static ui.Image? _sprite;
-  static const _spriteVersion = 6;
+  static const _spriteVersion = 7;
   static int _spriteBuilt = 0;
 
-  /// Four soft blobs in one strip. None is a round disc: each is a slight
-  /// ellipse with the bright centre pulled off middle, so a mote reads as
-  /// a fleck of gold rather than a coin.
-  static ui.Image _moteSprite() {
+  /// A white soft glow and a white four-spike star side by side, tinted per
+  /// spark by [Canvas.drawAtlas]. The glow fades linearly from a 0.55 core,
+  /// and the star's sides are concave, the spark from kodama.house.
+  static ui.Image _sparkSprite() {
     final cached = _sprite;
     if (cached != null && _spriteBuilt == _spriteVersion) return cached;
-    const side = 64;
+    const half = _cell / 2;
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder);
-    const shapes = <(double, double, double, double)>[
-      (0.96, 0.84, -0.5, 0.2),
-      (0.86, 1.0, 0.4, -0.4),
-      (1.0, 0.8, 0.2, 0.5),
-      (0.9, 0.9, -0.3, -0.2),
-    ];
-    for (var i = 0; i < shapes.length; i++) {
-      final (sx, sy, ox, oy) = shapes[i];
-      final origin = Offset(i * side + side / 2, side / 2);
-      canvas.save();
-      canvas.clipRect(
-        Rect.fromLTWH(i * side.toDouble(), 0, side.toDouble(), side.toDouble()),
-      );
-      canvas.translate(origin.dx + ox, origin.dy + oy);
-      canvas.scale(sx, sy);
-      canvas.translate(-side / 2, -side / 2);
-      final center = const Offset(side / 2, side / 2);
-      // Core stays crisp; the rest of the circle is a dim halo that
-      // ends before the cell edge.
-      const glow = side * 0.46;
-      canvas.drawCircle(
-        center,
-        glow,
-        Paint()
-          ..shader = ui.Gradient.radial(
-            center,
-            glow,
-            PaintMask.spriteFalloff,
-            const [0.0, 0.30, 0.52, 0.78, 1.0],
-          ),
-      );
-      canvas.restore();
-    }
+    const centre = Offset(half, half);
+    canvas.drawRect(
+      _glowCell,
+      Paint()
+        ..shader = ui.Gradient.radial(centre, half, [
+          PaintMask.opaque.withValues(alpha: 0.55),
+          PaintMask.clear,
+        ]),
+    );
+    const k = half - 2;
+    final star = Path()
+      ..moveTo(_cell + half, half - k)
+      ..quadraticBezierTo(_cell + half, half, _cell + half + k, half)
+      ..quadraticBezierTo(_cell + half, half, _cell + half, half + k)
+      ..quadraticBezierTo(_cell + half, half, _cell + half - k, half)
+      ..quadraticBezierTo(_cell + half, half, _cell + half, half - k)
+      ..close();
+    canvas.drawPath(star, Paint()..color = PaintMask.opaque);
     final image = recorder.endRecording().toImageSync(
-      side * shapes.length,
-      side,
+      (_cell * 2).toInt(),
+      _cell.toInt(),
     );
     _sprite = image;
     _spriteBuilt = _spriteVersion;
@@ -138,17 +143,32 @@ class StardustSpherePainter extends CustomPainter {
     final moving = 1 - dust.hang;
     const floor = MarkGeometry.dustFloor;
 
-    var tint = mote ?? _defaultMote;
-    if (frame.drive.errorTint) {
-      tint = Color.lerp(KodamaColors.error, KodamaColors.mark, 0.45)!;
-    }
+    final base = mote ?? _defaultMote;
     // Light motes glow additively on the dark paper; the deep gold used on
     // parchment would vanish under `plus`, so it composites normally.
-    final additive = tint.computeLuminance() > 0.4;
+    final additive = base.computeLuminance() > 0.4;
+    final error = frame.drive.errorTint;
+    final errorTint = Color.lerp(KodamaColors.error, KodamaColors.mark, 0.45)!;
+    // Warm pulls the gold toward rich gold; cool pulls it toward ice and
+    // turns more of the sparks ice-white. The nod cools for a moment.
+    final cool = (dust.cool + 0.4 * nod).clamp(0.0, 1.0);
+    final gold = additive
+        ? Color.lerp(
+            Color.lerp(base, KodamaColors.gold, 0.8 * dust.warm)!,
+            _ice,
+            0.35 * cool,
+          )!
+        : base;
+    final iceShare = additive
+        ? (_iceShare + 0.5 * cool - 0.15 * dust.warm).clamp(0.0, 0.7)
+        : 0.0;
 
-    final transforms = <RSTransform>[];
-    final rects = <Rect>[];
-    final colors = <Color>[];
+    final glows = <RSTransform>[];
+    final stars = <RSTransform>[];
+    final glowRects = <Rect>[];
+    final starRects = <Rect>[];
+    final glowColors = <Color>[];
+    final starColors = <Color>[];
 
     for (var k = 0; k < count; k++) {
       final fadeIn = (shown - k).clamp(0.0, 1.0);
@@ -159,6 +179,7 @@ class StardustSpherePainter extends CustomPainter {
       final h2 = presenceHash(k, 43);
       final h3 = presenceHash(k, 44);
       final h4 = presenceHash(k, 45);
+      final h5 = presenceHash(k, 46);
 
       final theta = h1 * math.pi * 2;
       final phi = math.acos((2 * h2 - 1).clamp(-1.0, 1.0));
@@ -189,8 +210,13 @@ class StardustSpherePainter extends CustomPainter {
       if (dust.ring > 0.001) {
         final ang = h1 * math.pi * 2 + frame.dustRing * (0.9 + 0.2 * h3);
         final rr = 0.86 + 0.07 * (h2 - 0.5);
-        var q = _V(math.cos(ang) * rr, (h0 - 0.5) * 0.08, math.sin(ang) * rr);
-        q = _rotateZ(_rotateX(q, 0.42), -0.2);
+        // Rocking also loosens the band, so deciding reads as dust gathering
+        // and thinking as the ring it closes into.
+        final thick = 0.08 + 0.22 * dust.rock;
+        var q = _V(math.cos(ang) * rr, (h0 - 0.5) * thick, math.sin(ang) * rr);
+        // Deciding rocks the band like a balance before it starts to turn.
+        final tilt = -0.2 + dust.rock * 0.16 * math.sin(time * 2.4);
+        q = _rotateZ(_rotateX(q, 0.42), tilt);
         p = p + (q + p * -1) * dust.ring;
       }
 
@@ -219,11 +245,11 @@ class StardustSpherePainter extends CustomPainter {
       // Fade out under the pot instead of piling up on its bottom edge.
       final above = _smoothstep(floor - 0.12, floor + 0.02, p.y);
       final depthT = ((p.z / dist).clamp(-1.0, 1.0) + 1) / 2;
+      // Each spark twinkles at its own pace; the ring twinkles faster.
+      final twinkleRate = (0.45 + 1.05 * h3) * (1 + 2.5 * dust.ring);
       final twinkle =
           1 -
-          dust.ring *
-              0.45 *
-              (0.5 + 0.5 * math.sin(time * (6 + 7 * h4) + h1 * 20));
+          dust.sparkle * (0.5 + 0.5 * math.sin(time * twinkleRate + h1 * 9));
       final alpha =
           opacity *
           fadeIn *
@@ -237,43 +263,72 @@ class StardustSpherePainter extends CustomPainter {
 
       // +Y is up on screen. z > 0 is toward the camera.
       final at = Offset(center.dx + p.x * radius, center.dy - p.y * radius);
-      final rPx =
+      final spark =
           side *
-          (_minRadius + _radiusSpread * h2) *
+          (_minSpark + _sparkSpread * h2) *
           (0.7 + 0.4 * depthT) *
           dust.size *
           (1 + 0.45 * wave);
-      final variant = (h3 * _variants).floor().clamp(0, _variants - 1);
-      final cell = variant * _spriteSide;
-      transforms.add(
+      final rotation = (h4 - 0.5) * 0.3;
+      var tone = error ? errorTint : (h5 < iceShare ? _ice : gold);
+      // A syllable heats the spark toward parchment white.
+      if (wave > 0.01 && additive) {
+        tone = Color.lerp(tone, KodamaColors.mark, 0.6 * wave)!;
+      }
+      final a = alpha.clamp(0.0, 1.0);
+      glows.add(
         RSTransform.fromComponents(
-          rotation: (h4 - 0.5) * 0.5,
-          scale: rPx * 2.3 / _spriteSide,
-          anchorX: cell + _spriteSide / 2,
-          anchorY: _spriteSide / 2,
+          rotation: 0,
+          scale: spark * _glowReach * 2 / _cell,
+          anchorX: _cell / 2,
+          anchorY: _cell / 2,
           translateX: at.dx,
           translateY: at.dy,
         ),
       );
-      rects.add(Rect.fromLTWH(cell, 0, _spriteSide, _spriteSide));
-      colors.add(tint.withValues(alpha: alpha.clamp(0.0, 1.0)));
+      glowRects.add(_glowCell);
+      glowColors.add(tone.withValues(alpha: a * _glowAlpha));
+      stars.add(
+        RSTransform.fromComponents(
+          rotation: rotation,
+          scale: spark * _starReach * 2 / (_cell - 4),
+          anchorX: _cell * 1.5,
+          anchorY: _cell / 2,
+          translateX: at.dx,
+          translateY: at.dy,
+        ),
+      );
+      starRects.add(_starCell);
+      starColors.add(tone.withValues(alpha: a));
     }
 
-    if (transforms.isEmpty) return;
-    // Modulate tints the soft sprite with gold and keeps its alpha.
-    // SrcOver here would stamp the color across the whole cell, which is
-    // the square. The paint composites that tinted sprite onto the field.
-    canvas.drawAtlas(
-      _moteSprite(),
-      transforms,
-      rects,
-      colors,
-      BlendMode.modulate,
-      null,
-      Paint()
-        ..filterQuality = FilterQuality.medium
-        ..blendMode = additive ? BlendMode.plus : BlendMode.srcOver,
-    );
+    if (glows.isEmpty) return;
+    final sprite = _sparkSprite();
+    // Modulate tints the white sprite and keeps its alpha. SrcOver here
+    // would stamp the colour across the whole cell, which is the square.
+    // The paint composites the tinted sparks onto the field.
+    final paint = Paint()
+      ..filterQuality = FilterQuality.medium
+      ..blendMode = additive ? BlendMode.plus : BlendMode.srcOver;
+    canvas
+      ..drawAtlas(
+        sprite,
+        glows,
+        glowRects,
+        glowColors,
+        BlendMode.modulate,
+        null,
+        paint,
+      )
+      ..drawAtlas(
+        sprite,
+        stars,
+        starRects,
+        starColors,
+        BlendMode.modulate,
+        null,
+        paint,
+      );
   }
 
   @override
@@ -483,31 +538,56 @@ class _TreeThenDustPainter extends CustomPainter {
         tree.height.toDouble(),
       );
       final paper = this.paper;
-      if (paper == null) {
-        canvas.drawImageRect(
-          tree,
-          src,
-          rect,
-          Paint()..filterQuality = FilterQuality.none,
-        );
-      } else {
+      // One layer for the tree, so the sheen lands on the silhouette only.
+      canvas.saveLayer(rect, Paint());
+      canvas.drawImageRect(
+        tree,
+        src,
+        rect,
+        Paint()..filterQuality = FilterQuality.none,
+      );
+      if (paper != null) {
         // Silhouette first, paper srcIn on top: a dstIn stamp left the
         // antialiased rim of the fill rect behind as hairlines.
-        canvas.saveLayer(rect, Paint());
-        canvas.drawImageRect(
-          tree,
-          src,
-          rect,
-          Paint()..filterQuality = FilterQuality.none,
-        );
         canvas.drawRect(
           rect,
           paper.paint(treeColor)..blendMode = BlendMode.srcIn,
         );
-        canvas.restore();
       }
+      _paintSheen(canvas, rect);
+      canvas.restore();
     }
     dust.paintPass(canvas, size, pass: StardustPass.front);
+  }
+
+  /// The gold sheen from kodama.house: a 115° band, three times the tree's
+  /// width, sliding to and fro across it. Deep gold at the band's ends, pale
+  /// gold at its middle. [DustDrive.glint] sets its strength and each
+  /// syllable adds to it, so the tree catches the voice.
+  void _paintSheen(Canvas canvas, Rect rect) {
+    final dust = frame.dust;
+    final glint =
+        (dust.glint + 0.5 * dust.speech * frame.speechAgo(0)).clamp(0.0, 1.0) *
+        opacity;
+    if (glint <= 0.01) return;
+    final pos = 0.5 - 0.5 * math.cos(frame.sheenPhase);
+    const dir = Offset(0.906, 0.423);
+    final span = rect.width * 3;
+    final peak = rect.center + dir * ((0.5 - pos) * (span - rect.width));
+    final deep = KodamaColors.goldDeep.withValues(alpha: 0.5 * glint);
+    final pale = KodamaColors.goldPale.withValues(alpha: 0.85 * glint);
+    final clearGold = KodamaColors.gold.withValues(alpha: 0);
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..blendMode = BlendMode.srcATop
+        ..shader = ui.Gradient.linear(
+          peak - dir * (span / 2),
+          peak + dir * (span / 2),
+          [deep, clearGold, pale, clearGold, deep],
+          const [0, 0.35, 0.5, 0.65, 1],
+        ),
+    );
   }
 
   @override

@@ -213,16 +213,33 @@ void main() {
           expect(dust(mood).listen, 0, reason: mood.name);
         }
       }
-      // Thinking is the ring, and spins fastest.
+      // Thinking is the ring, and spins fastest. Deciding gathers a looser
+      // band that does not turn but rocks; nothing else forms a ring.
       expect(thinking.ring, 1);
+      expect(deciding.ring, inExclusiveRange(0.0, 1.0));
+      expect(deciding.rock, 1);
+      expect(thinking.rock, 0);
       for (final mood in SessionMood.values) {
         if (mood == SessionMood.thinking) continue;
-        expect(dust(mood).ring, 0, reason: mood.name);
+        if (mood != SessionMood.deciding) {
+          expect(dust(mood).ring, 0, reason: mood.name);
+        }
         expect(dust(mood).spin, lessThan(thinking.spin), reason: mood.name);
       }
       // Deciding hangs; interrupted hangs and sinks.
       expect(deciding.hang, 1);
       expect(deciding.sink, 0);
+      // Light tells them apart too: deciding is dim, cool and still, thinking
+      // bright, warm, twinkling and sweeping the tree's sheen.
+      expect(thinking.bright, greaterThan(deciding.bright));
+      expect(thinking.warm, greaterThan(deciding.warm));
+      expect(deciding.cool, greaterThan(thinking.cool));
+      expect(thinking.sparkle, greaterThan(deciding.sparkle));
+      expect(deciding.sheen, 0);
+      expect(thinking.sheen, greaterThan(idle.sheen));
+      // Listening runs cool, speaking warm.
+      expect(listening.cool, greaterThan(speaking.cool));
+      expect(speaking.warm, greaterThan(listening.warm));
       expect(interrupted.hang, 1);
       expect(interrupted.sink, 1);
       expect(interrupted.bright, lessThan(idle.bright));
@@ -244,9 +261,9 @@ void main() {
       expect(progress(DustAxis.ring), inExclusiveRange(0.0, 1.0));
 
       final held = from.approach(
-        DustDrive.forMood(SessionMood.deciding),
+        DustDrive.forMood(SessionMood.interrupted),
         0.5,
-        holds: DustDrive.holdsFor(SessionMood.deciding),
+        holds: DustDrive.holdsFor(SessionMood.interrupted),
       );
       expect(held.ring, from.ring);
       expect(held.hang, greaterThan(0.5));

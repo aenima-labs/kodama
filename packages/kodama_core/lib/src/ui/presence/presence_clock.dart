@@ -31,6 +31,7 @@ class PresenceFrame {
     this.dustSpin = 0,
     this.dustRing = 0,
     this.dustLane = 0,
+    this.sheenPhase = 0,
     this.nod = 0,
     this.mic = 0,
     this.speechEcho,
@@ -68,6 +69,10 @@ class PresenceFrame {
 
   /// Integrated radial travel along the mote lanes, in lane lengths.
   final double dustLane;
+
+  /// Integrated sweep of the tree's gold sheen, radians; the highlight
+  /// sits at `0.5 - 0.5 * cos(sheenPhase)` across the tree.
+  final double sheenPhase;
 
   /// 0..1..0 heard-but-silent nod. See [DustLatch].
   final double nod;
@@ -173,6 +178,7 @@ class _PresenceClockState extends State<PresenceClock>
   double _dustSpin = 0;
   double _dustRing = 0;
   double _dustLane = 0;
+  double _sheenPhase = 0;
   double _speech = 0;
   double _mic = 0;
   double _nod = 0;
@@ -265,6 +271,8 @@ class _PresenceClockState extends State<PresenceClock>
     final lane =
         _dust.lane + _dust.speech * 0.55 * _speech - _dust.listen * 0.35 * _mic;
     _dustLane += dt * lane * moving;
+    _sheenPhase +=
+        dt * _dust.sheen * (2 * math.pi / DustDrive.sheenSeconds) * moving;
     _echoDue += dt;
     while (_echoDue >= PresenceFrame.echoStep) {
       _echoDue -= PresenceFrame.echoStep;
@@ -327,6 +335,7 @@ class _PresenceClockState extends State<PresenceClock>
       dustSpin: _dustSpin,
       dustRing: _dustRing,
       dustLane: _dustLane,
+      sheenPhase: _sheenPhase,
       nod: _nod,
       mic: _mic,
       speechEcho: _echoSnapshot(),
