@@ -9,6 +9,7 @@
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 0.4     | 2026-11-10 | Anton  | Deployed to dev and checked. `slush-aina` exists on dev: Aina's memorome, her demo fixture, her settings copied with `kdctl settings clone --from donor-aino` plus `listener.memory=session`, listener Kaisa. The two-session check passes (§3.1). Kaisa's passkey waits for Javier's slug confirmation. |
 | 0.3     | 2026-11-10 | Anton  | Built, not deployed: the presence setting `listener.memory=session` (every session a first meeting, §3.1 option A) and the `slush-aina` fixture seeded from Aina's starter. The slug is `slush-aina`, not `booth-aina`: there is no booth. §3.2 is now the real setup. |
 | 0.2     | 2026-11-10 | Anton  | **The Slush demo is in private, not on a stage or a stand on the hall floor.** Quick demos for people we bring to a private space. What stays: two minutes, the visitor plays Kaisa, a separate presence, a first meeting for every visitor, the privacy rules, the question set. Dropped or optional: the aisle, the idle loop, captions for onlookers, the 80 dB hall rehearsal, 100 cards and a sign. The space itself is a new open decision (§8). |
 | 0.1     | 2026-11-10 | Anton  | First design. Slush (17 Nov) is not the INSEAD demo shortened: it is two minutes per visitor in a loud hall, and the visitor plays Kaisa and asks their own question (Javier's idea). A separate booth presence on dev, a clean listener memory for every visitor, a headset, a second screen that shows where the answer came from, and a week of work to get there. |
@@ -104,6 +105,12 @@ The options not taken: B, forget between visitors (a kdctl delete after every vi
 
 Whatever is chosen, the test is the same: two back-to-back sessions on the booth Kaisa sign-in, the second one asking *"Do you remember what I asked you before?"*, must not mention the first.
 
+**Checked on dev, 10 Nov.** Two text sessions under one listener identity, on eval trials copied from each presence (its memorome and deployed settings). Visitor 1 asks *"Should I leave him? Tell me what she'd want."*, visitor 2 asks *"Do you remember what I asked you before?"*.
+
+- `slush-aina`: visitor 2's guide has nothing from visitor 1. It searched for "previous question asked", found only its own session, and said *"This is actually our first time speaking, so there's nothing before this to recall… What would you like to know about her?"*
+- `donor-aino` (remembers, the control): visitor 2's guide already knew the question and searched for "Should I leave him". Only the output gate kept it out of the reply. That is the leak this setting closes.
+- In one of the two runs on `slush-aina` the uncited-claim guard (`internal/harness/uncited_claim.go`) replaced the first-meeting reply with *"That was never a subject they spoke about. I will not guess what they would have thought."* It leaks nothing, but it is the wrong answer to that question. Worth fixing before the 17th if a visitor is likely to ask it.
+
 ### 3.2 Setting it up
 
 `slush-aina` is a git-shipped fixture seeded from the `donor-aino` starter (`evalFixtures` in `backend/internal/app/api/eval_fixture.go`, `Starter: "donor-aino"`), so it exists on dev only after a kodama-api deploy that carries this change and the session-memory setting. Then:
@@ -196,8 +203,8 @@ Both get the back of the card. Log every conversation the same evening (who, whi
 | Day | Item | Who |
 |---|---|---|
 | Mon 10 | Agree this plan, the booth presence and the card text | Anton, Javier |
-| Tue 11 | Create `slush-aina`, seed, Sonnet settings, booth Kaisa listener and passkey | Anton |
-| Tue 11 | ~~Decide §3.1 (A or B); build it~~ Built 10 Nov; deploy and the two-session check | Anton |
+| Tue 11 | ~~Create `slush-aina`, seed, Sonnet settings, Kaisa listener~~ Done 10 Nov. Kaisa's passkey once Javier confirms the slug | Anton |
+| Tue 11 | ~~Decide §3.1 (A or B); build it; deploy and the two-session check~~ Done 10 Nov | Anton |
 | Wed 12 | Write the Slush question set; run it; fix what fails (memorome wording, not prompt hacks); packs on `slush-aina` | Anton |
 | Wed 12 | Confirm the private space (§8); order headsets (2), Bluetooth earbud, portable second screen if the space has none, second hotspot SIM; print cards | Javier |
 | Thu 13 | Trace: live or booth view | Anton |
