@@ -36,6 +36,25 @@ func TestLoadPresenceFixture_DemoAino(t *testing.T) {
 	}
 }
 
+// The Slush presence is an alias of Aina's entry, so it carries her persona.
+func TestLoadPresenceFixture_SlushAinaIsAina(t *testing.T) {
+	root := testDefinitionsRoot(t)
+	aina, ainaResponses, err := LoadPresenceFixture(root, "demo", "donor-aino")
+	if err != nil {
+		t.Fatal(err)
+	}
+	slush, slushResponses, err := LoadPresenceFixture(root, "demo", "slush-aina")
+	if err != nil {
+		t.Fatalf("load slush-aina: %v", err)
+	}
+	if slush.DisplayName != aina.DisplayName || slush.Status != aina.Status || slush.Facts["preferred_name"] != aina.Facts["preferred_name"] {
+		t.Fatalf("slush-aina = %+v, want Aina's entry %+v", slush, aina)
+	}
+	if len(slushResponses["hexaco-pi-r"]) != len(ainaResponses["hexaco-pi-r"]) {
+		t.Fatal("slush-aina did not load Aina's L1 answers")
+	}
+}
+
 func TestLoadPresenceFixture_Unknown(t *testing.T) {
 	root := testDefinitionsRoot(t)
 	for _, tc := range []struct{ set, slug string }{

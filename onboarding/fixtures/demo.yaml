@@ -16,7 +16,7 @@
 # (docs/16-demo.md).
 presences:
   # Aina Kaarnisto, a synthetic demo presence (the slug keeps its old name).
-  donor-aino:
+  donor-aino: &aina
     display_name: Aina Kaarnisto
     status: active
     # Directory under onboarding/fixtures/ holding l1_responses.yaml.
@@ -30,3 +30,7 @@ presences:
       locale: Tampere, Finland
       interest.use_cases: satisfied
       questionnaire.debrief_given: true
+
+  # The Slush copy of Aina (docs/17-slush-booth.md): the same persona, reset
+  # with `kdctl --env dev fixtures apply demo --presence slush-aina`.
+  slush-aina: *aina
