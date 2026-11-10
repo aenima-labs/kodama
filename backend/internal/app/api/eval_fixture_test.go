@@ -13,7 +13,7 @@ func TestKnownFixture(t *testing.T) {
 		t.Fatalf("donor-elias: name=%q ok=%v", name, ok)
 	}
 	name, ok = knownFixture("donor-aino")
-	if !ok || name != "Aino Kaarnisto" {
+	if !ok || name != "Aina Kaarnisto" {
 		t.Fatalf("donor-aino: name=%q ok=%v", name, ok)
 	}
 	if _, ok := knownFixture("arnold"); ok {
@@ -85,8 +85,29 @@ func TestEvalFixtures_ProbePathShipsInStarter(t *testing.T) {
 	t.Parallel()
 	starter := filepath.Join("..", "..", "..", "..", "data", "memorome-starter")
 	for slug, f := range evalFixtures {
-		if _, err := os.Stat(filepath.Join(starter, slug, f.ProbePath)); err != nil {
+		if _, err := os.Stat(filepath.Join(starter, fixtureStarter(slug), f.ProbePath)); err != nil {
 			t.Errorf("%s: probe %s not in starter: %v", slug, f.ProbePath, err)
 		}
+	}
+}
+
+func TestOverlayStarter_SecondPresenceFromTheSameStarter(t *testing.T) {
+	t.Parallel()
+	starter := t.TempDir()
+	volume := t.TempDir()
+	writeStarter(t, starter, "donor-aino", "declining-the-offer-2009.md", "2009\n")
+
+	if name, ok := knownFixture("slush-aina"); !ok || name != "Aina Kaarnisto" {
+		t.Fatalf("slush-aina = %q, %v", name, ok)
+	}
+	if err := overlayStarter(starter, volume, "slush-aina", false); err != nil {
+		t.Fatalf("overlay: %v", err)
+	}
+	got, err := os.ReadFile(filepath.Join(volume, "slush-aina", "compiled", "events", "declining-the-offer-2009.md"))
+	if err != nil || string(got) != "2009\n" {
+		t.Fatalf("slush-aina page = %q, %v", got, err)
+	}
+	if _, err := os.Stat(filepath.Join(volume, "donor-aino")); !os.IsNotExist(err) {
+		t.Fatalf("seeding slush-aina touched donor-aino: %v", err)
 	}
 }

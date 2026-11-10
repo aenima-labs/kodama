@@ -1,17 +1,17 @@
 ---
-description: Use the installed kdctl binary for operator desk work instead of the browser.
+description: Use the installed kdctl binary for platform work instead of the browser.
 alwaysApply: true
 ---
 
 # kdctl
 
-`kdctl` is the operator CLI for the platform desk. Install it once, from the repo root, next to Homebrew's other binaries:
+`kdctl` is the operator CLI for the platform. Install it once, from the repo root, next to Homebrew's other binaries:
 
 ```bash
 uv run inv kdctl.install
 ```
 
-That writes `$(brew --prefix)/bin/kdctl` (`/opt/homebrew/bin/kdctl` on this Mac). It is then on PATH. Call `kdctl` directly. Do not `go run` it, and do not drive the desk in a browser, when a command below covers the job.
+That writes `$(brew --prefix)/bin/kdctl` (`/opt/homebrew/bin/kdctl` on this Mac). It is then on PATH. Call `kdctl` directly. Do not `go run` it, and do not drive the platform in a browser, when a command below covers the job.
 
 Sign in once a day. The bearer stays in the macOS keychain and is not printed:
 

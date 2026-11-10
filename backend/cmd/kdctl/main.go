@@ -1,4 +1,4 @@
-// Command kdctl is the operator desk CLI. It signs an allow-listed operator
+// Command kdctl is the platform CLI. It signs an allow-listed operator
 // in with Google and calls kodama-platform with a short-lived bearer.
 //
 //	go run ./cmd/kdctl --env dev login

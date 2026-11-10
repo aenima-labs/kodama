@@ -7,11 +7,11 @@ const COLUMNS: { heading: string; tagline: string; tone: CardTone; items: [strin
     tagline: "What you just saw, in the EU cloud.",
     tone: "plain",
     items: [
-      ["Two apps, one desk", "Voice first, hosted in the EU."],
+      ["Two apps, one platform", "Voice first, hosted in the EU."],
       ["Cite or abstain", "Enforced at a gate; gaps named."],
-      ["Guardrails", "Warn, then flag on the desk."],
+      ["Guardrails", "Warn, then flag on the platform."],
       ["Named listeners", "A passkey each, and their own memory."],
-      ["Evals", "Judge-graded packs, run from the desk."],
+      ["Evals", "Judge-graded packs, run from the platform."],
     ],
   },
   {
@@ -81,7 +81,7 @@ export const progress = defineFigure({
   title: "What runs today, and what comes next",
   caption: "Built since April 2026. The 2027 plan starts only after the validation gate.",
   notes:
-    "Where we are. On the left, what runs today, and what you just saw: the two apps and the desk in the EU cloud, cite or abstain enforced at a gate, guardrails that warn and then flag, named listeners who sign in with a passkey and are remembered on their own, and our evals, run from the desk. In the middle, what comes next, and only after the validation gate Javier described: three to five pilot captures from the pre-order cohort, a human in the loop when the guide flags something, and production apps with the AI disclosure and the NFC unlock. On the right, later: the same presence on the family's own device, deeper memory, and opening our evaluation framework. We are confident we can deliver this, because most of it already runs.",
+    "Where we are. On the left, what runs today, and what you just saw: the two apps and the platform in the EU cloud, cite or abstain enforced at a gate, guardrails that warn and then flag, named listeners who sign in with a passkey and are remembered on their own, and our evals, run from the platform. In the middle, what comes next, and only after the validation gate Javier described: three to five pilot captures from the pre-order cohort, a human in the loop when the guide flags something, and production apps with the AI disclosure and the NFC unlock. On the right, later: the same presence on the family's own device, deeper memory, and opening our evaluation framework. We are confident we can deliver this, because most of it already runs.",
   theme: "plate",
   duration: 3.2,
   steps: [

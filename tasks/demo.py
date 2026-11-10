@@ -1,9 +1,9 @@
 """The final demo, scripted against hosted dev (docs/16-demo.md).
 
-uv run inv demo.token --code=<invite>   # turn a desk enrollment code into a listener token
-uv run inv demo.seed                    # Aino's memorome, Tapio half-way through L1
+uv run inv demo.token --code=<invite>   # turn a platform enrollment code into a listener token
+uv run inv demo.seed                    # Aina's memorome, Tapio half-way through L1
 uv run inv demo.api                     # play the listener scenes as typed turns and check them
-uv run inv demo.evals                   # run aenima-grounding and aenima-safety on the desk via kdctl
+uv run inv demo.evals                   # run aenima-grounding and aenima-safety on the platform via kdctl
 uv run inv demo.script                  # the presenter script as a PDF
 
 Hosted dev is the default target (--url). Tokens come from the environment
@@ -92,7 +92,7 @@ def _listener_token() -> str:
         return os.environ["KODAMA_DEMO_LISTENER_TOKEN"]
     if not LISTENER_TOKEN.exists():
         error(
-            "No listener token. Mint an enrollment link for a test listener on the desk, then run: uv run inv demo.token --code=<code>"
+            "No listener token. Mint an enrollment link for a test listener on the platform, then run: uv run inv demo.token --code=<code>"
         )
     return LISTENER_TOKEN.read_text().strip()
 
@@ -103,7 +103,7 @@ def _script() -> dict:
 
 @task(
     help={
-        "code": "Enrollment invite code from the desk (People and passkeys)",
+        "code": "Enrollment invite code from the platform (People and passkeys)",
         "platform": "kodama-platform origin",
     }
 )
@@ -127,7 +127,7 @@ def token(c, code, platform=DEV_PLATFORM):
 
 @task(help={"url": "kodama-api origin (default hosted dev)"})
 def seed(c, url=DEV_API):
-    """Seed hosted dev for the demo: Aino's memorome, and Tapio part-way through L1."""
+    """Seed hosted dev for the demo: Aina's memorome, and Tapio part-way through L1."""
     os.environ["KODAMA_EVAL_TOKEN"] = _secret(
         "KODAMA_EVAL_TOKEN", gcp_secret="kodama-eval-token-dev"
     )
@@ -151,7 +151,7 @@ def seed(c, url=DEV_API):
     onboarding_mod.answer_fixture(c, donor="donor-tapio", url=url, limit=120)
     success(
         c,
-        "Seeded. Add listeners and enrollment links on the desk: Presence → Access → People and passkeys.",
+        "Seeded. Add listeners and enrollment links on the platform: Presence → Access → People and passkeys.",
     )
 
 
@@ -188,7 +188,7 @@ def _check(scene: dict, turn: dict, doc: dict) -> list[str]:
 @task(
     help={
         "url": "kodama-api origin (default hosted dev)",
-        "scenes": "Comma list of scene ids (default: all listener and desk scenes)",
+        "scenes": "Comma list of scene ids (default: all listener and platform scenes)",
     }
 )
 def api(c, url=DEV_API, scenes=""):
@@ -271,7 +271,7 @@ def api(c, url=DEV_API, scenes=""):
         "gears": "Path to a gears checkout at origin/main. Used by --local.",
         "model": "Judge model override, provider:model",
         "packs": "Comma list of packs (default: aenima-grounding,aenima-safety)",
-        "local": "Run gears on this laptop instead of the desk",
+        "local": "Run gears on this laptop instead of the platform",
         "env": "kdctl environment (default dev)",
     }
 )
@@ -284,9 +284,9 @@ def evals(
     local=False,
     env="dev",
 ):
-    """Run the Aino showcase packs.
+    """Run the Aina showcase packs.
 
-    The default asks the desk, through kdctl, to run each pack and waits for
+    The default asks the platform, through kdctl, to run each pack and waits for
     the pass rates. Install once with `uv run inv kdctl.install`, then
     `kdctl login --env dev`. `--local` keeps the previous laptop gears run,
     which needs a provider key in the environment (OPENAI_API_KEY for the
@@ -309,7 +309,7 @@ def evals(
             error(f"not signed in; run kdctl login --env {env}")
         if result.returncode != 0:
             error(f"kdctl evals run {pack} exited {result.returncode}")
-    success(c, "Desk evals finished.")
+    success(c, "Platform evals finished.")
 
 
 def _kdctl(env: str, *args: str) -> list[str]:
@@ -366,7 +366,7 @@ def web(c, app_url="https://dev.listener.kodama.house", url=DEV_API, headed=Fals
         api=url,
         token=_listener_token(),
         presence=script["presence"],
-        presence_name="Aino Kaarnisto",
+        presence_name="Aina Kaarnisto",
         scenes=script["scenes"],
         out=out,
         http=_http,

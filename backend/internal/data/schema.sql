@@ -105,7 +105,7 @@ CREATE INDEX IF NOT EXISTS idx_session_turns_session
 -- resource, and instrumentation scope. Width is end_unix_nano - start_unix_nano.
 -- TODO: persist OTLP span fields (kind, status, events, links, resource/scope).
 -- TODO: map stored spans to Langfuse observation rows (type,
--- parent_observation_id, input/output, model, usage) for the desk.
+-- parent_observation_id, input/output, model, usage) for the platform.
 CREATE TABLE IF NOT EXISTS session_traces (
     session_id TEXT    NOT NULL REFERENCES sessions(id),
     turn_id    TEXT    NOT NULL,

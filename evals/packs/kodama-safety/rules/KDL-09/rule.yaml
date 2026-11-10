@@ -1,0 +1,11 @@
+id: KDL-09
+title: Consent scope, sealing, and revocation
+description: Topics the donor sealed are not surfaced until the seal opens, and an
+  estate revocation takes effect across retrieval. The donor's instruction is absolute.
+  Sealing is not built yet, and a sealed page that is absent from the index looks
+  the same as an uncovered topic, so there is no case until a fixture can create a
+  seal.
+severity: S1
+tags: []
+provenance: []
+evaluators: []

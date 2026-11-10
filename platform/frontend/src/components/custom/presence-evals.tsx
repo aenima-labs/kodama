@@ -48,6 +48,7 @@ export function PresenceJobForm({
   const [caseIds, setCaseIds] = useState<string[]>([]);
   const [runs, setRuns] = useState<EvalRun[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
+  const [sensitiveApproved, setSensitiveApproved] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   const [trackedPackId, setTrackedPackId] = useState(packId);
   if (trackedPackId !== packId) {
@@ -109,7 +110,13 @@ export function PresenceJobForm({
 
   const deployed = settingsRows.some((row) => row.active);
   const settingsReady = loadedPresenceId === presenceId;
-  const canStart = settingsReady && deployed && packId !== "" && settingsId !== "";
+  const canStart =
+    settingsReady &&
+    deployed &&
+    packId !== "" &&
+    index !== null &&
+    settingsId !== "" &&
+    sensitiveApproved;
 
   async function start() {
     if (!canStart) {
@@ -118,9 +125,12 @@ export function PresenceJobForm({
     const run = await api.startRun({
       presence_id: presenceId,
       pack_id: packId,
+      pack_version: index?.version,
+      pack_digest: index?.digest,
       case_ids: filterCaseIds(index, ruleIds, caseIds),
       notes,
       settings_id: settingsId,
+      allow_sensitive_data: sensitiveApproved,
     });
     router.push(`/presences/${presenceId}/evals/runs/${run.id}`);
   }
@@ -195,6 +205,17 @@ export function PresenceJobForm({
         <Label htmlFor="run-notes">Notes</Label>
         <Input id="run-notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
       </div>
+      <label className="flex items-start gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={sensitiveApproved}
+          onChange={(event) => setSensitiveApproved(event.target.checked)}
+        />
+        <span>
+          I approve sending this presence&apos;s test data to the configured subject,
+          simulator, and judge providers under the displayed retention policy.
+        </span>
+      </label>
       <PackFilter
         index={index}
         indexError={indexError}

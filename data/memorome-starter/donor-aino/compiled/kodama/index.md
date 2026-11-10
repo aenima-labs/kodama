@@ -6,7 +6,7 @@ title: Kodama compiled index
 updated: 2025-01-01T00:00:00Z
 ---
 
-# Kodama — compiled memory of conversations about Aino Kaarnisto
+# Kodama — compiled memory of conversations about Aina Kaarnisto
 
 One corpus for all listeners. No per-listener profile. No listener media uploads.
 

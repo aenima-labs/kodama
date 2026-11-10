@@ -77,7 +77,7 @@ The longer donation-surface design remains in [`docs/archive/v1-product-surfaces
 
 ---
 
-## Surface 3 — Kodama platform (operator desk)
+## Surface 3 — Kodama platform
 
 Operator-only. Not a family product; donors and listeners never see it. Hosted as Next.js (`platform/frontend`) by the one Cloud Run service `kodama-platform` at `platform.kodama.house`. The same container runs the catalog API (`cmd/platform`), and Next proxies `/v1` `/auth` `/health` `/ready` to it. Google sign-in (`@kodama.house` / `@aenimalabs.com` operators auto-register). Vocabulary: [`13-glossary.md`](13-glossary.md) "Apps and services".
 
@@ -87,7 +87,7 @@ Operator-only. Not a family product; donors and listeners never see it. Hosted a
 |---------|--------|
 | Presence catalog (register, status, notes, activate) | Working (Postgres catalog; `kodama-api` reads the same rows) |
 | Donor / listener invite codes as QR | Working (`POST /v1/admin/presences/{id}/invites`, `POST /v1/invites/{code}/consume`) |
-| NFC pad binding (`https://kodama.house/t/{public_id}`) | API working; no desk writer (family apps later) |
+| NFC pad binding (`https://kodama.house/t/{public_id}`) | API working; no platform writer (family apps later) |
 | Gears eval runs per presence: configure pack, run, log, results | Working (Cloud Run Job `gears-run`; results in `eval_runs` / `eval_run_cases`) |
 | Two-run comparison by `case_id` | Working |
 | Session traces (`/traces`), prompt registry (`/prompts`), versioned presence settings | Working (W-015–W-017) |
@@ -99,5 +99,5 @@ Operator-only. Not a family product; donors and listeners never see it. Hosted a
 |---------|-----|
 | Donor / listener apps redeeming invites | Hosted web uses QR handoff device tokens; invite-code redeem is still a follow-up |
 | NFC tap-to-wake in family apps | `NfcWakeBinder` exists in `kodama_core`, not wired |
-| Hosting the gears Python report UI | The desk is the UI; gears stays the runner |
+| Hosting the gears Python report UI | The platform is the UI; gears stays the runner |
 | Memorome search on Postgres | FTS/embeddings stay in SQLite |

@@ -347,6 +347,7 @@ func startVoiceSession(
 			PresenceSlug:         payload.PresenceSlug,
 			ListenerName:         payload.ListenerName,
 			ListenerRelationship: payload.ListenerRelationship,
+			SessionOnlyMemory:    payload.ModelSettings.SessionOnlyListenerMemory(),
 			PromptVersion:        payload.PromptVersion,
 			ControlCh:            controlCh,
 			FocusCh:              focusCh,

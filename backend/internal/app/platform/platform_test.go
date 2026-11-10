@@ -212,7 +212,11 @@ func TestAdminFlowInviteNFCAndEvals(t *testing.T) {
 	// Eval run with runner=none is recorded as error, then the job callbacks
 	// still work for a run marked queued by hand.
 	resp, run := do(t, http.MethodPost, srv.URL+"/v1/admin/eval-runs", "test-admin",
-		map[string]any{"presence_id": id, "pack_id": "grounding", "case_ids": []string{"must_not_search_when_chitchat/chitchat-001"}})
+		map[string]any{
+			"presence_id": id, "pack_id": "grounding", "pack_version": "1.0.0",
+			"pack_digest": "sha256-test", "allow_sensitive_data": true,
+			"case_ids": []string{"must_not_search_when_chitchat/chitchat-001"},
+		})
 	if resp.StatusCode != http.StatusAccepted || run["status"] != catalog.RunError {
 		t.Fatalf("run with no runner: %d %v", resp.StatusCode, run)
 	}

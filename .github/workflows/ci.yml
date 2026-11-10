@@ -28,7 +28,7 @@ jobs:
       backend: ${{ steps.filter.outputs.backend }}
       flutter: ${{ steps.filter.outputs.flutter }}
       python: ${{ steps.filter.outputs.python }}
-      desk: ${{ steps.filter.outputs.desk }}
+      platform: ${{ steps.filter.outputs.platform }}
       spelling: ${{ steps.filter.outputs.spelling }}
     steps:
       - uses: actions/checkout@v5
@@ -53,7 +53,7 @@ jobs:
             python:
               - 'infra/audio/**'
               - '.github/workflows/ci.yml'
-            desk:
+            platform:
               - 'platform/frontend/**'
               - '.github/workflows/ci.yml'
             spelling:
@@ -257,12 +257,12 @@ jobs:
         if: matrix.app == 'donor'
         run: uv run inv brand.check
 
-  # ---- Operator desk (Next) ------------------------------------------------
+  # ---- Platform (Next) ------------------------------------------------
 
-  desk:
-    name: Platform desk
+  platform:
+    name: Platform
     needs: changes
-    if: needs.changes.outputs.desk == 'true' || github.event_name != 'pull_request'
+    if: needs.changes.outputs.platform == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     defaults:
@@ -346,7 +346,7 @@ jobs:
   # dependencies are fine.
   ci:
     name: CI
-    needs: [go, flutter, python, desk, spelling]
+    needs: [go, flutter, python, platform, spelling]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

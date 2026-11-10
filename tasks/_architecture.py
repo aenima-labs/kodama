@@ -68,7 +68,7 @@ KODAMA = Diagram(
             label="Operator",
             fill=MIST,
             nodes=(
-                Node("desk", "platform desk", "platform/frontend\nNext.js"),
+                Node("desk", "platform", "platform/frontend\nNext.js"),
             ),
         ),
         Cluster(
@@ -77,7 +77,7 @@ KODAMA = Diagram(
             fill=PARCHMENT,
             note="platform.kodama.house · one image",
             nodes=(
-                Node("desk_web", "Next desk", "public port :3000\nproxies /v1 · /auth · /health"),
+                Node("desk_web", "Next frontend", "public port :3000\nproxies /v1 · /auth · /health"),
                 Node("platform_api", "platform API", "cmd/platform on :8090\n/v1/admin · /v1/eval-runs"),
                 Node("oauth", "Google OAuth", "@kodama.house\n@aenimalabs.com"),
                 Node("orchestrator", "eval orchestrator", "starts gears-run"),

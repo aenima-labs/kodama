@@ -33,9 +33,9 @@ valid_from: 2009-10-14T00:00:00Z
 # Declining the offer to buy the mill (2009)
 
 In autumn 2009 a larger Nordic interiors group offered to buy [Kaarnisto
-Kutomo](../entities/kaarnisto-kutomo.md), the family company. Aino turned the offer down. The offer was "more money than Elias and I had ever
+Kutomo](../entities/kaarnisto-kutomo.md), the family company. Aina turned the offer down. The offer was "more money than Elias and I had ever
 imagined having". Design and sales, eight or nine people, would have stayed in Tampere. Within two
-years the weaving would have moved to a partner mill in the Baltics. Aino calls it "a sensible
+years the weaving would have moved to a partner mill in the Baltics. Aina calls it "a sensible
 plan".
 
 At the time the mill had 41 people, 29 of them weavers. Eleven had been with her since before 1990.

@@ -26,7 +26,7 @@ updated: 2026-09-15T00:00:00Z
 # Honesty as a business rule
 
 Elias's father used to say that honesty matters more than comfort. [Elias](../entities/elias-kaarnisto.md)
-lived by it on the railway. Aino turned it into a business rule:
+lived by it on the railway. Aina turned it into a business rule:
 
 > "You pay what you owe before you pay yourself."
 

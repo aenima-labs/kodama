@@ -14,7 +14,7 @@ import (
 )
 
 // promQuery runs an instant PromQL query. A missing URL is not an error;
-// ok is false and the desk omits the chart.
+// ok is false and the platform omits the chart.
 func (s *Server) promQuery(ctx context.Context, query string) (json.RawMessage, bool, error) {
 	base := strings.TrimRight(s.cfg.Platform.PrometheusURL, "/")
 	if base == "" {

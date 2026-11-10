@@ -27,7 +27,7 @@ The mark is the traced bonsai. Cinzel K / Æ / D are gone from icons, favicons, 
 - **Donor icon** — parchment tree on a flat ochre-gold ground. No disc, no grain.
 - **Listener icon** — gold-leaf (`#C9A24E`) tree and pot on a flat forest-deep ground.
 - **Lock / session** — parchment tree, no disc (it swallowed the stars). Listener gold is a second raster (`tree_mark_gold.png`).
-- **Admin** — unchanged. The platform desk is not the Kodama companion mark.
+- **Admin** — unchanged. The platform is not the Kodama companion mark.
 
 `uv run inv brand-tree.explore` traces the illustration, closes pot holes, and writes both tree PNGs. `uv run inv brand.marks` composites flat icon grounds, Icon Composer layers (`washi` / `tree`), and donor web favicons, then bumps each app's `version: x.y.z+N` (and the generated iOS/Android version files) so the installed icon refreshes.
 

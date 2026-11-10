@@ -3,15 +3,16 @@
 > **Status:** Active
 > **Owner:** Anton Chernov
 > **Last updated:** 2026-11-03
-> **Version:** 1.16
+> **Version:** 1.17
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 1.17    | 2026-11-03 | Anton  | "Desk" is deprecated: the operator surface is always **the platform** ("on the platform", "a platform tab", "a platform enrollment link"). Its Next.js code is the platform frontend, its Go process the platform API. |
 | 1.16    | 2026-11-03 | Anton  | Admin passkey: an operator can mark any passkey admin; it opens every presence, and its app shows the presence picker after unlock. The listener app unlocks like the donor app: hold the tree. |
 | 1.15    | 2026-11-03 | Anton  | Hosted pack indexes and case definitions come from Cloud Run service `gears-catalog` (the `gears-run` image, command `job-server`). The Cloud Run Job still executes the run. |
-| 1.14    | 2026-11-02 | Anton  | One operator Cloud Run service: `kodama-platform` runs the Next desk and the `cmd/platform` catalog API in one container and one image. `kodama-admin` is retired. The desk moved to `platform/frontend`; task namespace `inv admin.*` is `inv platform.*`. `kodama-api` is unchanged. |
+| 1.14    | 2026-11-02 | Anton  | One operator Cloud Run service: `kodama-platform` runs the Next frontend and the `cmd/platform` catalog API in one container and one image. `kodama-admin` is retired. The platform moved to `platform/frontend`; task namespace `inv admin.*` is `inv platform.*`. `kodama-api` is unchanged. |
 | 1.13    | 2026-11-02 | Anton  | Named listener, passkey, enrollment link; Kodama compiled is one folder per listener (OD-016 reopened, OD-017). Showcase pack. Folds in the 29 Sep edits: Tech & Product (WS3) replaces "Product and Capture Architecture"; GCP-prod is not planned and `api.kodama.house` has no DNS; listen mode is the microphone mode only. |
 | 1.12    | 2026-10-24 | Anton  | Donor name is `presences.display_name` on every presence for that donor. An eval clone keeps it. The case id stays on the eval run. |
 | 1.11    | 2026-09-25 | Anton  | W-017: presence settings document (versioned models + prompt citations). |
@@ -20,9 +21,9 @@
 | 1.8     | 2026-09-23 | Anton  | W-014: `conversations.turn_id` joins `session_traces.turn_id`. |
 | 1.7     | 2026-09-22 | Anton  | W-013: `session_traces` in kodama-api SQLite; gears keeps eval trials unless `--purge` / `EVAL_PRESERVE=0`. |
 | 1.6     | 2026-09-21 | Anton  | Dev eval runs: gears `docker-compose.job.yml` job-server; Kodama `eval_runner=http`. Cloud Run Job `gears-run` unchanged. |
-| 1.5     | 2026-09-21 | Anton  | Platform desk is Next at `admin/frontend`; `kodama-admin` Cloud Run in front of `kodama-platform`. `apps/admin` Flutter path retired. |
+| 1.5     | 2026-09-21 | Anton  | Platform is Next at `admin/frontend`; `kodama-admin` Cloud Run in front of `kodama-platform`. `apps/admin` Flutter path retired. |
 | 1.4     | 2026-09-15 | Anton  | Runtime environments: laptop stack, GCP-dev, GCP-prod. Laptop client against GCP-dev is not a stack. Eval fixture seed `PUT /v1/eval/fixtures`. |
-| 1.3     | 2026-09-14 | Anton  | Apps and services: donor app, listener app, platform desk, `kodama-api`, `kodama-platform`. Presence rewritten around the Postgres catalog and status lifecycle. aenima labs is company/brand only; "Labs" as a service name deprecated. |
+| 1.3     | 2026-09-14 | Anton  | Apps and services: donor app, listener app, platform, `kodama-api`, `kodama-platform`. Presence rewritten around the Postgres catalog and status lifecycle. aenima labs is company/brand only; "Labs" as a service name deprecated. |
 | 1.2     | 2026-09-10 | Anton  | Two compiled subjects: donor compiled vs Kodama compiled (`compiled/kodama/`). No per-listener profile or listener uploads. [`14-memorome.md`](14-memorome.md) §1a. |
 | 1.1     | 2026-09-09 | Anton  | Associations, cues, importance vs relevance, revision, superseded, void, negative knowledge. [`14-memorome.md`](14-memorome.md). |
 | 1.0     | 2026-09-09 | Anton  | Canonical vocabulary: memorome (paper-faithful), presence, raw/compiled strata, world knowledge, dark matter of memory. Replaces the "wiki" family. |
@@ -39,7 +40,7 @@ The company and the brand (stylised lowercase per Drive `02 - Naming/project-nam
 
 - **Not:** a product a listener talks to; not a hostname the platform runs on; not a database.
 - **Identifiers:** `packages/aenima_brand`, `aenimalabs.com`, operator sign-in domain `@aenimalabs.com`.
-- **Deprecated:** Anima, Ænima/AENIMA casing, Codename The Ark (workspace/codename history only); "Labs", "Aenima Labs app", `labs.db` as the name of the operator desk, its service, or its catalog.
+- **Deprecated:** Anima, Ænima/AENIMA casing, Codename The Ark (workspace/codename history only); "Labs", "Aenima Labs app", `labs.db` as the name of the platform, its service, or its catalog.
 
 ### Kodama
 
@@ -51,7 +52,7 @@ The product and the companion's spoken name. Also the repo, the `cmd/kodama` bin
 
 ### gears
 
-The eval runner for model–harness pairs. Packs, cases, trials, and the Kodama HTTP subject live here; Kodama itself only exposes `kind=eval` trial APIs. The **platform desk** orchestrates hosted runs (Cloud Run Job `gears-run`) and dev runs (gears Compose `docker-compose.job.yml` / `gears job-server`) and stores their results in the catalog; the runner stays the gears package. Hosted pack indexes and case definitions come from Cloud Run service `gears-catalog` (the same image, command `job-server`).
+The eval runner for model–harness pairs. Packs, cases, trials, and the Kodama HTTP subject live here; Kodama itself only exposes `kind=eval` trial APIs. The **platform** orchestrates hosted runs (Cloud Run Job `gears-run`) and dev runs (gears Compose `docker-compose.job.yml` / `gears job-server`) and stores their results in the catalog; the runner stays the gears package. Hosted pack indexes and case definitions come from Cloud Run service `gears-catalog` (the same image, command `job-server`).
 
 - **Not:** the product a donor or listener uses; not the platform (which starts runs, stores results, and proxies pack reads); not a Kodama Compose service.
 - **Identifiers:** sibling `gears` repo, `uv run gears`, Cloud Run Job `gears-run`, Cloud Run service `gears-catalog`, `docker-compose.job.yml`, `gears job-server`, catalog tables `eval_runs` / `eval_run_cases`.
@@ -59,7 +60,7 @@ The eval runner for model–harness pairs. Packs, cases, trials, and the Kodama 
 
 ### Tech & Product
 
-Workstream WS3 of the INSEAD 90-day plan: everything built in `kodama` and `gears` (apps, core platform, desk, evals, hosting) plus the architecture and demo material that presents it. Its plan is the Drive Tech & Product Roadmap (v3.0) and the `Tech & Product` tab of the 90-day Gantt; execution is logged in [`11-worklog.md`](11-worklog.md).
+Workstream WS3 of the INSEAD 90-day plan: everything built in `kodama` and `gears` (apps, core platform, platform UI, evals, hosting) plus the architecture and demo material that presents it. Its plan is the Drive Tech & Product Roadmap (v3.0) and the `Tech & Product` tab of the 90-day Gantt; execution is logged in [`11-worklog.md`](11-worklog.md).
 
 - **Not:** a product name; not the Tech & Product *tab* alone (the INSEAD tab's WS3 rows are the same workstream).
 - **Identifiers:** WS3, lanes `OPS` `COR` `DON` `LIS` `EVF` `EVP` `DOC`, milestones `TP1`–`TP7`.
@@ -73,7 +74,7 @@ Workstream WS3 of the INSEAD 90-day plan: everything built in `kodama` and `gear
 
 The Flutter family app a donor uses to create their presence, run onboarding over voice, fill the L1 self-portrait, and review their memorome. Ships as iOS (TestFlight), macOS, and web (`donor.kodama.house`).
 
-- **Not:** the platform desk; not the listener app.
+- **Not:** the platform; not the listener app.
 - **Identifiers:** `apps/donor`, `inv donor.run`, `donor.kodama.house`, role `donor`.
 - **Deprecated:** none.
 
@@ -81,17 +82,17 @@ The Flutter family app a donor uses to create their presence, run onboarding ove
 
 The Flutter family app a listener uses to hold a voice conversation with a presence. Ships as iOS, macOS, and web (`listener.kodama.house`). A hosted browser signs in by showing a QR that the listener phone app approves.
 
-- **Not:** a second donor-style profile; not the platform desk.
+- **Not:** a second donor-style profile; not the platform.
 - **Identifiers:** `apps/listener`, `inv listener.run`, role `listener`.
 - **Deprecated:** none.
 
-### platform desk
+### platform
 
-The operator Next.js app: presence catalog, status and notes, donor/listener invite codes (QR), versioned system prompts, and gears eval runs with a per-presence run log and two-run comparison. Hosted by `kodama-platform`, in the same container as the catalog API: Next proxies API and OAuth paths (`/v1`, `/auth`, `/health`, `/ready`) to the Go process. NFC pad APIs stay on the platform; the desk does not write pads.
+The operator web app, and the only name for it: say "the platform" ("on the platform", "a platform tab"), never "the desk". Presence catalog, status and notes, donor/listener invite codes (QR), versioned system prompts, and gears eval runs with a per-presence run log and two-run comparison. Hosted by `kodama-platform`, in the same container as the catalog API: Next proxies API and OAuth paths (`/v1`, `/auth`, `/health`, `/ready`) to the Go process. NFC pad APIs stay on the platform; the platform does not write pads.
 
 - **Not:** a family product; not something a donor or listener ever sees; not `kodama-api`; not a Cloud Run service of its own.
 - **Identifiers:** `platform/frontend`, `inv platform.run`, `cmd/kdctl`, `platform.kodama.house`, `/prompts`.
-- **Deprecated:** admin app, Labs desk, Aenima Labs app, `apps/admin`, `admin/frontend`, `kodama-admin`.
+- **Deprecated:** desk, operator desk, platform desk, admin app, Labs desk, Aenima Labs app, `apps/admin`, `admin/frontend`, `kodama-admin`. Code identifiers that still say desk (`desk-shell.tsx`, `TraceDesk`, `tasks/platform_desk.py`) are internal names only.
 
 ### kodama-api
 
@@ -103,15 +104,15 @@ The product Cloud Run service (`cmd/kodama`): session REST, LiveKit agent worker
 
 ### kodama-platform
 
-The one operator Cloud Run service at `platform.kodama.house` / `dev.platform.kodama.house`: one image, two processes. Next (`platform/frontend`) serves the desk on the public port and proxies `/v1`, `/auth`, `/health`, `/ready` to the Go process (`cmd/platform`) in the same container, which serves the platform API (`/v1/admin/*`, `/v1/eval-runs/*`), Google OAuth sign-in, and the gears-run job launcher. Operators auto-register on first sign-in from `@kodama.house` or `@aenimalabs.com`; every other account is rejected. Owns the Postgres catalog. `cmd/kdctl` calls this API with a bearer signed by `platform.session_secret` for the same allow-listed operator the browser session would be.
+The one operator Cloud Run service at `platform.kodama.house` / `dev.platform.kodama.house`: one image, two processes. Next (`platform/frontend`) serves the platform on the public port and proxies `/v1`, `/auth`, `/health`, `/ready` to the Go process (`cmd/platform`) in the same container, which serves the platform API (`/v1/admin/*`, `/v1/eval-runs/*`), Google OAuth sign-in, and the gears-run job launcher. Operators auto-register on first sign-in from `@kodama.house` or `@aenimalabs.com`; every other account is rejected. Owns the Postgres catalog. `cmd/kdctl` calls this API with a bearer signed by `platform.session_secret` for the same allow-listed operator the browser session would be.
 
-- **Not:** `kodama-api`; not hosted on `aenimalabs.com`; not two services (the desk is not deployed separately).
+- **Not:** `kodama-api`; not hosted on `aenimalabs.com`; not two services (the platform is not deployed separately).
 - **Identifiers:** Cloud Run `kodama-platform-dev` / `kodama-platform-prod`, Artifact Registry image `platform`, `backend/Dockerfile.platform`, `cmd/platform`, `cmd/kdctl`, `internal/app/platform`, `internal/data/catalog`, `platform/frontend`.
-- **Deprecated:** kodama-labs, Labs API, `kodama-admin` (the former separate Next desk service and its `admin` image, retired with v1.14), Flutter web embed in `kodama-platform`.
+- **Deprecated:** kodama-labs, Labs API, `kodama-admin` (the former separate Next frontend service and its `admin` image, retired with v1.14), Flutter web embed in `kodama-platform`.
 
 ### kdctl
 
-The operator command line for the platform desk. `kdctl login` signs the operator in with the desk's Google client through a loopback, then stores a 24-hour bearer in the macOS keychain (or `~/.config/kdctl` at mode 0600). Later commands send that bearer. The platform treats it as the same operator as a browser session: same allowlist, same permissions, and the same email on the presence audit log. It does not carry `auth.admin_token`.
+The operator command line for the platform. `kdctl login` signs the operator in with the platform's Google client through a loopback, then stores a 24-hour bearer in the macOS keychain (or `~/.config/kdctl` at mode 0600). Later commands send that bearer. The platform treats it as the same operator as a browser session: same allowlist, same permissions, and the same email on the presence audit log. It does not carry `auth.admin_token`.
 
 - **Not:** a donor or listener credential; not a shared static secret; not a way to widen who may sign in.
 - **Identifiers:** `backend/cmd/kdctl`, `uv run inv kdctl.install`, `$(brew --prefix)/bin/kdctl`, `GET /auth/cli/start`, `POST /auth/cli/exchange`.
@@ -149,7 +150,7 @@ A WebAuthn credential on the relying party `kodama.house`, kept by the person's 
 
 ### enrollment link
 
-A one-use invite that names who it is for (the donor, or a named listener), opened in a family web app as `?enroll=<code>`; it creates that person's passkey. Minted on the desk under Presence → Access → People and passkeys.
+A one-use invite that names who it is for (the donor, or a named listener), opened in a family web app as `?enroll=<code>`; it creates that person's passkey. Minted on the platform under Presence → Access → People and passkeys.
 
 - **Not:** the QR handoff that signs a browser in from a phone; not reusable.
 - **Identifiers:** `invites.listener_id`, `enroll_url`, `EnrollPasskeyScreen`, `platform.listener_app_url` / `donor_app_url`.
@@ -391,7 +392,7 @@ How the app's microphone decides when the person is speaking: **Auto** (server-s
 
 ### presence
 
-The runtime entity a listener meets: one catalog row + exactly one memorome + the Kodama harness reading it. Presence is the actor; memorome is the data. The row lives in the **platform catalog** (Postgres `presences`: `slug`, `display_name`, `kind=real|eval`, `status`, `notes`, `active_settings_id`) with its invites and NFC keys alongside; the memorome lives on disk under `{slug}/` with its SQLite index. Creating a presence — from the donor app or the platform desk — scaffolds an empty memorome.
+The runtime entity a listener meets: one catalog row + exactly one memorome + the Kodama harness reading it. Presence is the actor; memorome is the data. The row lives in the **platform catalog** (Postgres `presences`: `slug`, `display_name`, `kind=real|eval`, `status`, `notes`, `active_settings_id`) with its invites and NFC keys alongside; the memorome lives on disk under `{slug}/` with its SQLite index. Creating a presence — from the donor app or the platform — scaffolds an empty memorome.
 
 `display_name` is the donor name. A clone shares it with the source presence. The instance is distinct by `id`, `slug`, `kind`, and `source_presence_id`. The slug is the instance id, not a name.
 
@@ -427,7 +428,7 @@ Historical name for citing a catalog prompt version on a presence. The integer n
 
 ### session
 
-One conversation between a role (donor or listener) and a presence. The platform desk `/traces` list is these rows (newest first); `/traces/{sessionId}` inspects the session's OTEL tree.
+One conversation between a role (donor or listener) and a presence. The platform `/traces` list is these rows (newest first); `/traces/{sessionId}` inspects the session's OTEL tree.
 
 - **Not:** a presence lifetime.
 - **Identifiers:** `sessions` table, `/v1/sessions`, `/v1/admin/sessions`, `/traces`.
@@ -451,7 +452,7 @@ One user utterance plus the model's reply (and tool calls) inside a session. Liv
 
 ### session_traces
 
-One SQLite row per turn: `session_id`, `turn_id`, `trace_id`, and a JSON array of `SpanDump` (the ended `kodama.turn` subtree). Join transcript utterances with `conversations.session_id` + `conversations.turn_id`. Written when `otel.store` is `sqlite`; omitted when `none`. Session GET/POST JSON does not include `otel`. Read: `GET /v1/sessions/{id}/traces` (kodama-api) and `GET /v1/admin/sessions/{id}/traces` (platform proxy). Unknown session or no rows: empty list. Gears maps a valid dump when a turn still carries `otel`, and treats missing, empty, or malformed `otel` as no dump so session graders still run. The platform desk `/traces/{sessionId}` maps the same JSON in the browser.
+One SQLite row per turn: `session_id`, `turn_id`, `trace_id`, and a JSON array of `SpanDump` (the ended `kodama.turn` subtree). Join transcript utterances with `conversations.session_id` + `conversations.turn_id`. Written when `otel.store` is `sqlite`; omitted when `none`. Session GET/POST JSON does not include `otel`. Read: `GET /v1/sessions/{id}/traces` (kodama-api) and `GET /v1/admin/sessions/{id}/traces` (platform proxy). Unknown session or no rows: empty list. Gears maps a valid dump when a turn still carries `otel`, and treats missing, empty, or malformed `otel` as no dump so session graders still run. The platform `/traces/{sessionId}` maps the same JSON in the browser.
 
 - **Not:** OTLP export; not Langfuse observation rows; not a field on the session blob.
 - **Identifiers:** table `session_traces`, `otel.store`, `SessionRepo.PutTrace` / `ListTracesBySession`, `/traces`.
@@ -524,8 +525,9 @@ A named on-disk memorome (today: Elias) cloned into a `kind=eval` presence for a
 | Fast Talker | fast path | none | [`12-cognition.md`](12-cognition.md) |
 | recipient / service interactant | listener | none | this glossary |
 | Anima / The Ark | aenima labs / Kodama | Drive folder title "Codename The Ark" (historical) | Drive `02 - Naming/project-names.md` |
-| Labs / Aenima Labs app / admin app / kodama-labs | platform desk / `kodama-platform` | none (`inv admin.*` is now `inv platform.*`) | this glossary |
+| Labs / Aenima Labs app / admin app / kodama-labs | platform / `kodama-platform` | none (`inv admin.*` is now `inv platform.*`) | this glossary |
 | `apps/admin` (Flutter desk) | `platform/frontend` | none | this glossary |
+| desk / operator desk / platform desk / Next desk | platform (the Next code: platform frontend) | internal identifiers `desk-shell.tsx`, `TraceDesk`, `tasks/platform_desk.py` | this glossary |
 | `kodama-admin` (Cloud Run), `admin/frontend`, image `admin` | `kodama-platform` (one service), `platform/frontend`, image `platform` | historical entries in [`11-worklog.md`](11-worklog.md) | this glossary |
 | `labs.db` / per-presence SQLite files | Postgres catalog (`internal/data/catalog`) | `data.Plane` / `OpenPlane` scaffolding, unused | this glossary |
 | local hosted / hosted locally | laptop client against GCP-dev, or GCP-dev itself | `inv donor.run --hosted` | this glossary |

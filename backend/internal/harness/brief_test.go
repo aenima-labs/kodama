@@ -1,10 +1,12 @@
 package harness
 
 import (
+	"context"
 	"strings"
 	"testing"
 
 	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/internal/harness/tools"
 )
 
 // TestSummarizeTurns_SkipsAgentAndReordersChronologically verifies that the
@@ -65,5 +67,54 @@ func TestSummarizeTurns_Truncates(t *testing.T) {
 	got := summarizeTurns(turns)
 	if len(got) > 420 { // 400-char cap + "..." + word-boundary slack
 		t.Errorf("summarizeTurns() length = %d, want capped near 400", len(got))
+	}
+}
+
+// sessionOnlyStore serves BySession only; any cross-session read panics.
+type sessionOnlyStore struct {
+	data.ConversationStore
+	turns []data.Turn
+}
+
+func (s sessionOnlyStore) BySession(_ context.Context, sessionID string) ([]data.Turn, error) {
+	var out []data.Turn
+	for _, t := range s.turns {
+		if t.SessionID == sessionID {
+			out = append(out, t)
+		}
+	}
+	return out, nil
+}
+
+// TestCollectBrief_SessionOnlyMemoryIsAFirstMeeting: on a shared demo sign-in
+// (listener_memory=session) a new session's brief carries nothing a previous
+// visitor said, and does not read the listener's compiled Kodama briefing.
+func TestCollectBrief_SessionOnlyMemoryIsAFirstMeeting(t *testing.T) {
+	store := sessionOnlyStore{turns: []data.Turn{
+		{SessionID: "visitor-1", ListenerID: "kaisa", Role: "listener", ContentText: "Should I leave him?"},
+	}}
+	sc := tools.SessionContext{Role: "listener", PresenceID: "booth", ListenerID: "kaisa", ListenerName: "Kaisa",
+		SessionID: "visitor-2", SessionOnlyMemory: true, Conversations: store}
+
+	view, err := collectBrief(context.Background(), sc, "listener", "Aina Kaarnisto", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.Recap != "" || view.KodamaCurrent != "" {
+		t.Fatalf("brief remembers another session: recap=%q kodama=%q", view.Recap, view.KodamaCurrent)
+	}
+	if !view.HasListener || view.ListenerName != "Kaisa" {
+		t.Fatalf("brief lost the listener: %+v", view)
+	}
+
+	// A reconnect inside the same session still recaps that session.
+	store.turns = append(store.turns, data.Turn{SessionID: "visitor-2", ListenerID: "kaisa", Role: "listener", ContentText: "Someone wants to buy the mill."})
+	sc.Conversations = store
+	view, err = collectBrief(context.Background(), sc, "listener", "Aina Kaarnisto", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(view.Recap, "buy the mill") || strings.Contains(view.Recap, "leave him") {
+		t.Fatalf("recap = %q, want only this session", view.Recap)
 	}
 }

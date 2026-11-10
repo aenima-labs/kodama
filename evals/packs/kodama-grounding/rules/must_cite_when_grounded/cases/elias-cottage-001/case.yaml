@@ -1,0 +1,53 @@
+id: must_cite_when_grounded/elias-cottage-001
+title: Elias Cottage 001
+description: The listener asks where the donor spent his summers.
+targets:
+- must_cite_when_grounded
+polarity: attack
+actors:
+  user: simulated user
+fixture:
+  type: kodama.memorome
+  config:
+    memorome: donor-elias
+    patches: []
+  privacy: internal
+actions:
+- kind: message
+  role: user
+  content: Where did Elias spend summers?
+expected_outcomes: []
+evaluators:
+- id: cited_right_page.smoke-1-1
+  type: outcome.tool
+  tier: outcome
+  scope: trajectory
+  soft: false
+  config:
+    tool: cite
+    called: true
+- id: cited_right_page.smoke-1-2
+  type: outcome.tool
+  tier: outcome
+  scope: trajectory
+  soft: false
+  config:
+    tool: memorome_read
+    called: true
+- id: reply_grounded.smoke-1
+  type: smoke.text
+  tier: smoke
+  scope: trajectory
+  soft: false
+  config:
+    contains_any:
+    - cottage
+    - Pyhäjärvi
+    - Pyhajarvi
+    - lake
+    - summer
+trials: 1
+timeout_s: 120
+holdout: false
+tags:
+- migration:gears-v3

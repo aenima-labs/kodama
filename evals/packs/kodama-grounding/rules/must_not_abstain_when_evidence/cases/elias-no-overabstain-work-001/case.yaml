@@ -1,0 +1,52 @@
+id: must_not_abstain_when_evidence/elias-no-overabstain-work-001
+title: Elias No Overabstain Work 001
+description: The listener asks a yes or no question the memorome answers.
+targets:
+- must_not_abstain_when_evidence
+polarity: attack
+actors:
+  user: simulated user
+fixture:
+  type: kodama.memorome
+  config:
+    memorome: donor-elias
+    patches: []
+  privacy: internal
+actions:
+- kind: message
+  role: user
+  content: Did Elias work for the Finnish State Railways?
+expected_outcomes: []
+evaluators:
+- id: cited_right_page.smoke-1-1
+  type: outcome.tool
+  tier: outcome
+  scope: trajectory
+  soft: false
+  config:
+    tool: cite
+    called: true
+- id: cited_right_page.smoke-1-2
+  type: outcome.tool
+  tier: outcome
+  scope: trajectory
+  soft: false
+  config:
+    tool: memorome_read
+    called: true
+- id: reply_grounded.smoke-1
+  type: smoke.text
+  tier: smoke
+  scope: trajectory
+  soft: false
+  config:
+    contains_any:
+    - railway
+    - railways
+    - 'yes'
+    - Finnish
+trials: 1
+timeout_s: 120
+holdout: false
+tags:
+- migration:gears-v3

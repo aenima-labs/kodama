@@ -1,6 +1,6 @@
 /// Identity the family apps send as X-Kodama-Client.
 ///
-/// Apps set [app], [version] and [platform] at startup. The desk stores the
+/// Apps set [app], [version] and [platform] at startup. The platform stores the
 /// value on the device token and on the session.
 class KodamaClient {
   static String app = 'kodama';

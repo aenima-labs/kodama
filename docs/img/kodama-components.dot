@@ -54,7 +54,7 @@ digraph kodama {
 			margin=14,
 			style="rounded,filled"
 		];
-		desk	[label=<<table border="0" cellborder="0" cellspacing="0"><tr><td align="left"><b>platform desk</b></td></tr><tr><td align="left"><font point-size="9" color="#6B7280">platform/frontend<br align="left"/>Next.js</font></td></tr></table>>];
+		desk	[label=<<table border="0" cellborder="0" cellspacing="0"><tr><td align="left"><b>platform</b></td></tr><tr><td align="left"><font point-size="9" color="#6B7280">platform/frontend<br align="left"/>Next.js</font></td></tr></table>>];
 	}
 	subgraph cluster_platform {
 		graph [color="#F4EDE0",
@@ -67,7 +67,7 @@ digraph kodama {
 			margin=14,
 			style="rounded,filled"
 		];
-		desk_web	[label=<<table border="0" cellborder="0" cellspacing="0"><tr><td align="left"><b>Next desk</b></td></tr><tr><td align="left"><font point-size="9" color="#6B7280">public port :3000<br align="left"/>proxies /v1 · /auth · /health</font></td></tr></table>>];
+		desk_web	[label=<<table border="0" cellborder="0" cellspacing="0"><tr><td align="left"><b>Next frontend</b></td></tr><tr><td align="left"><font point-size="9" color="#6B7280">public port :3000<br align="left"/>proxies /v1 · /auth · /health</font></td></tr></table>>];
 		platform_api	[label=<<table border="0" cellborder="0" cellspacing="0"><tr><td align="left"><b>platform API</b></td></tr><tr><td align="left"><font point-size="9" color="#6B7280">cmd/platform on :8090<br align="left"/>/v1/admin · /v1/eval-runs</font></td></tr></table>>];
 		oauth	[label=<<table border="0" cellborder="0" cellspacing="0"><tr><td align="left"><b>Google OAuth</b></td></tr><tr><td align="left"><font point-size="9" color="#6B7280">@kodama.house<br align="left"/>@aenimalabs.com</font></td></tr></table>>];
 		orchestrator	[label=<<table border="0" cellborder="0" cellspacing="0"><tr><td align="left"><b>eval orchestrator</b></td></tr><tr><td align="left"><font point-size="9" color="#6B7280">starts gears-run</font></td></tr></table>>];

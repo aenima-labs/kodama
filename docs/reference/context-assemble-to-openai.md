@@ -18,7 +18,7 @@ kodama.session
         └── openai.responses            input = instructions, input, tools
 ```
 
-The desk badges `openai.responses` input items in place. Text that starts with `# kodama-working-memory` is `working memory`. The last user message is `this turn`. Earlier user and assistant messages are `history`. `instructions` stays the system line. Function calls, function outputs, and reasoning keep their own badges.
+The platform badges `openai.responses` input items in place. Text that starts with `# kodama-working-memory` is `working memory`. The last user message is `this turn`. Earlier user and assistant messages are `history`. `instructions` stays the system line. Function calls, function outputs, and reasoning keep their own badges.
 
 `HTTPCapture` starts `openai.responses` only for `POST` paths ending in `/responses` or `/chat/completions`, and only when the namespace `openai.http` is on. The span input keeps `instructions`, `input`, and `tools` from the request JSON. The span output keeps the response `output` array, except on `text/event-stream` bodies, which are not copied.
 

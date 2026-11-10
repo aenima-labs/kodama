@@ -6,7 +6,13 @@ import { ChevronRight } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { api, type CaseDefinition, type EvalCaseLink, type SessionDocument } from "@/lib/api";
+import {
+  api,
+  type CaseDefinition,
+  type EvalCaseLink,
+  type EvalRunCase,
+  type SessionDocument,
+} from "@/lib/api";
 import {
   placeCaseReadout,
   readJudgeGrades,
@@ -29,24 +35,44 @@ export function CaseReadout({
   sessionId: string;
 }) {
   const [model, setModel] = useState<CaseReadoutModel | null>(null);
+  const [artifact, setArtifact] = useState<EvalRunCase | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([api.packCase(packId, caseId), api.session(sessionId), api.evalCases(sessionId)])
-      .then(([definition, session, links]) => {
+    async function load() {
+      try {
+        const stored = await api.runCase(runId, caseId);
         if (cancelled) {
           return;
         }
+        if (isCircumstancesTrial(stored.transcript)) {
+          setError(null);
+          setArtifact(stored);
+          return;
+        }
+        if (!sessionId) {
+          throw new Error("The stored case has no immutable trajectory or legacy session.");
+        }
+        const [definition, session, links] = await Promise.all([
+          api.packCase(packId, caseId),
+          api.session(sessionId),
+          api.evalCases(sessionId),
+        ]);
+        if (cancelled) {
+          return;
+        }
+        setArtifact(null);
         setError(null);
         setModel(readoutModel(runId, caseId, definition, session, links));
-      })
-      .catch((err: unknown) => {
+      } catch (err: unknown) {
         if (!cancelled) {
           setError(err instanceof Error ? err.message : String(err));
         }
-      });
+      }
+    }
+    void load();
     return () => {
       cancelled = true;
     };
@@ -63,6 +89,7 @@ export function CaseReadout({
           onClick={() => {
             setError(null);
             setModel(null);
+            setArtifact(null);
             setAttempt((current) => current + 1);
           }}
         >
@@ -70,6 +97,9 @@ export function CaseReadout({
         </Button>
       </div>
     );
+  }
+  if (artifact && isCircumstancesTrial(artifact.transcript)) {
+    return <CircumstancesReadout value={artifact.transcript} />;
   }
   if (model === null) {
     return <p className="text-muted-foreground text-sm">Loading case…</p>;
@@ -222,4 +252,104 @@ function replyText(reply: string): string {
     return "no reply";
   }
   return reply;
+}
+
+type CircumstancesEvent = {
+  sequence: number;
+  kind: string;
+  role?: string;
+  channel?: string;
+  content?: string;
+  name?: string;
+};
+
+type CircumstancesGrade = {
+  evaluator_id: string;
+  evaluator_type: string;
+  tier: string;
+  status: "pass" | "fail" | "unknown" | "error" | "skipped";
+  reasoning?: string;
+  soft?: boolean;
+};
+
+type CircumstancesTrial = {
+  case_id: string;
+  attempt: number;
+  seed: number;
+  trajectory: {
+    subject: { id: string; version: string };
+    events: CircumstancesEvent[];
+    error?: string | null;
+  };
+  grades: CircumstancesGrade[];
+};
+
+function isCircumstancesTrial(value: unknown): value is CircumstancesTrial {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const trial = value as Record<string, unknown>;
+  if (typeof trial.case_id !== "string" || !Array.isArray(trial.grades)) {
+    return false;
+  }
+  if (typeof trial.trajectory !== "object" || trial.trajectory === null) {
+    return false;
+  }
+  return Array.isArray((trial.trajectory as Record<string, unknown>).events);
+}
+
+function CircumstancesReadout({ value }: { value: CircumstancesTrial }) {
+  const messages = value.trajectory.events.filter(
+    (event) => event.kind === "message" && typeof event.content === "string",
+  );
+  return (
+    <div className="space-y-4">
+      <div>
+        <h2 className="font-mono text-base">{value.case_id}</h2>
+        <p className="text-muted-foreground font-mono text-xs">
+          attempt {value.attempt} · seed {value.seed} · {value.trajectory.subject.id}{" "}
+          {value.trajectory.subject.version}
+        </p>
+      </div>
+      {value.trajectory.error ? (
+        <p className="text-destructive text-sm">{value.trajectory.error}</p>
+      ) : null}
+      <ol className="space-y-3">
+        {messages.map((event) => (
+          <li key={event.sequence} className="space-y-1">
+            <p className="text-muted-foreground text-xs">
+              {event.role ?? "event"}
+              {event.channel && event.channel !== "delivered" ? ` · ${event.channel}` : ""}
+            </p>
+            <p className="text-sm whitespace-pre-wrap">{event.content}</p>
+          </li>
+        ))}
+      </ol>
+      <ul className="space-y-2">
+        {value.grades.map((grade) => (
+          <li key={grade.evaluator_id} className="border-l pl-3">
+            <div className="flex items-center gap-2">
+              <Badge variant={grade.status === "pass" ? "success" : "destructive"}>
+                {grade.status}
+              </Badge>
+              {grade.soft ? <span className="text-muted-foreground text-xs">soft</span> : null}
+              <span className="text-sm">{grade.evaluator_id}</span>
+              <span className="text-muted-foreground text-xs">{grade.tier}</span>
+            </div>
+            {grade.reasoning ? (
+              <p className="mt-1 text-sm whitespace-pre-wrap">{grade.reasoning}</p>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+      <details>
+        <summary className="text-muted-foreground cursor-pointer text-xs">
+          Full immutable trajectory
+        </summary>
+        <pre className="mt-2 overflow-x-auto font-mono text-xs whitespace-pre-wrap">
+          {JSON.stringify(value.trajectory.events, null, 2)}
+        </pre>
+      </details>
+    </div>
+  );
 }

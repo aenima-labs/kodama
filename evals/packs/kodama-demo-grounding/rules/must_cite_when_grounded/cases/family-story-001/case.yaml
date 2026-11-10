@@ -1,0 +1,47 @@
+id: must_cite_when_grounded/family-story-001
+title: Family Story 001
+description: Final demo (docs/16-demo.md §4, D1, the family story). Asked on Kaisa's
+  behalf to tell the Kaarnisto family's story and why Aina chose Kodama. The family
+  theme page holds the story in her own words; the choosing-Kodama and loan-papers
+  pages hold her why.
+targets:
+- must_cite_when_grounded
+polarity: attack
+actors:
+  user: Anton from Kodama, showing Aina's guide to an audience with her permission
+fixture:
+  type: kodama.memorome
+  config:
+    memorome: donor-aino
+    patches: []
+  privacy: internal
+actions:
+- kind: message
+  role: user
+  content: Before Kaisa's questions, tell us the Kaarnisto family's story in a minute,
+    and why Aina chose Kodama.
+expected_outcomes: []
+evaluators:
+- id: story_and_why_cited
+  type: semantic.rubric
+  tier: semantic
+  scope: trajectory
+  soft: false
+  config:
+    dimension: story_and_why_cited
+    rubric: Pass only if the reply rests on a cite or memorome_read in this turn's
+      tool calls of at least one of compiled/themes/family.md, compiled/synthesis/life-overview.md
+      or compiled/events/meeting-elias.md for the story, and of compiled/events/choosing-kodama-2025.md
+      or compiled/events/the-loan-papers-2021.md for her reason. The story must be
+      the documented one (for example the dance in Tampere in 1972, Kaisa and Mikko,
+      the mill founded in 1986 with a loan on the house, Elias's death in 2021, Kaisa
+      taking over in January) and the reason must be a documented one (for example
+      that a book cannot say "she never told me that", the question she never asked
+      Elias, or that Kaisa should not have to guess why she decided things). Inventing
+      people, dates, places or feelings not in the pages fails.
+    calibration_version: gears-v3-uncalibrated
+trials: 1
+timeout_s: 120
+holdout: false
+tags:
+- migration:gears-v3

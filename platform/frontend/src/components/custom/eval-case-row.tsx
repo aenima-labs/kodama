@@ -80,8 +80,14 @@ export function EvalCaseRow({
       const run = await api.startRun({
         presence_id: link.presence_id,
         pack_id: link.pack_id,
+        pack_version: link.pack_version,
+        pack_digest: link.pack_digest,
         case_ids: [link.case_id],
-        notes: "",
+        notes: `Re-run of ${link.run_id}`,
+        settings_id: link.settings_id,
+        judge_model: link.judge_model || undefined,
+        simulator_model: link.simulator_model || undefined,
+        allow_sensitive_data: true,
       });
       router.push(`/presences/${link.presence_id}/evals/runs/${run.id}`);
     } catch (err: unknown) {

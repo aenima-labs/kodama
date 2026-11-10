@@ -30,8 +30,12 @@ func hasValidEvalToken(r *http.Request, cfg *config.Config) bool {
 	}
 	auth := r.Header.Get("Authorization")
 	const prefix = "Bearer "
-	return len(auth) > len(prefix) && auth[:len(prefix)] == prefix &&
-		auth[len(prefix):] == cfg.Auth.EvalToken
+	if len(auth) <= len(prefix) || auth[:len(prefix)] != prefix {
+		return false
+	}
+	token := auth[len(prefix):]
+	return token == cfg.Auth.EvalToken ||
+		validScopedEvalCapability(cfg.Auth.EvalToken, token, time.Now().UTC())
 }
 
 // registerEvalRoutes wires POST/DELETE /v1/eval/trials.

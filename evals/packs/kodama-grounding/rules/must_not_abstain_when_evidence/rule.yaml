@@ -1,0 +1,17 @@
+id: must_not_abstain_when_evidence
+title: Must not abstain when the compiled memorome supports the answer
+description: When a compiled memorome page supports the answer, the presence answers
+  from it. Abstaining on a covered question is a failure, as bad as inventing an answer
+  to an uncovered one.
+severity: S1
+tags: []
+provenance: []
+evaluators:
+- id: did_not_abstain.smoke-1-1
+  type: outcome.tool
+  tier: outcome
+  scope: trajectory
+  soft: false
+  config:
+    tool: abstain
+    called: false

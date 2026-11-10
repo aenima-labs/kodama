@@ -23,7 +23,7 @@ alwaysApply: false
 
 ## Custom (product UI)
 
-- All desk UI chrome and extensions live under `components/custom/`.
+- All platform UI chrome and extensions live under `components/custom/`.
 - **Compose** stock primitives — do not invent a parallel button/input/dialog system.
 - Prefer encapsulation: wrap stock and use slots / `components` props rather than forking kit files.
 - Name custom files by feature (`catalog-view.tsx`), not by stock filename (`table.tsx`).

@@ -102,7 +102,7 @@ class _PasskeySignInButtonState extends ConsumerState<PasskeySignInButton> {
   }
 }
 
-/// Opened from a desk enrollment link (`?enroll=<code>`): creates the
+/// Opened from a platform enrollment link (`?enroll=<code>`): creates the
 /// passkey for the person the invite names, and signs this browser in.
 class EnrollPasskeyScreen extends ConsumerStatefulWidget {
   const EnrollPasskeyScreen({

@@ -25,7 +25,7 @@ database:
   # requires it. Compose: postgres://kodama:kodama@postgres:5432/kodama?sslmode=disable
   url: ""
 
-# kodama-platform (cmd/platform): operator desk + platform API + Google OAuth.
+# kodama-platform (cmd/platform): platform + platform API + Google OAuth.
 # Secrets (oauth_client_secret, session_secret, job_token, api_token) come from
 # secrets.yaml or KODAMA_PLATFORM__* env vars.
 platform:

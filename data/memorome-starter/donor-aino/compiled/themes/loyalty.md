@@ -22,7 +22,7 @@ updated: 2026-09-29T00:00:00Z
 
 # Loyalty above growth
 
-The value Aino named herself when describing her hardest decision, the [2009
+The value Aina named herself when describing her hardest decision, the [2009
 offer](../events/declining-the-offer-2009.md):
 
 > "I put loyalty above growth. I would do it again."

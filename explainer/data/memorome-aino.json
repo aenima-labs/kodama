@@ -1,14 +1,33 @@
 {
   "provenance": {
-    "generated": "2026-10-30T16:53:50+00:00",
-    "git_sha": "2050113",
+    "generated": "2026-11-10T11:00:01+00:00",
+    "git_sha": "548361d",
     "sources": [
       "data/memorome-starter/donor-aino/compiled"
     ]
   },
-  "donor": "Aino Kaarnisto (synthetic demo presence)",
+  "donor": "Aina Kaarnisto (synthetic demo presence)",
   "raw_present_in_starter": true,
   "pages": [
+    {
+      "id": "entities/eero",
+      "path": "compiled/entities/eero.md",
+      "title": "Eero, Kaisa's son",
+      "category": "entities",
+      "subject": "donor",
+      "tags": [
+        "entity",
+        "person",
+        "family"
+      ],
+      "status": "unverified",
+      "importance": "medium",
+      "lifecycle": null,
+      "origin": null,
+      "priority": null,
+      "updated": "2026-10-27 00:00:00+00:00",
+      "chars": 1198
+    },
     {
       "id": "entities/elias-kaarnisto",
       "path": "compiled/entities/elias-kaarnisto.md",
@@ -25,8 +44,8 @@
       "lifecycle": null,
       "origin": null,
       "priority": null,
-      "updated": "2026-10-13 00:00:00+00:00",
-      "chars": 2088
+      "updated": "2026-10-27 00:00:00+00:00",
+      "chars": 2843
     },
     {
       "id": "entities/kaarnisto-kutomo",
@@ -58,15 +77,16 @@
         "entity",
         "person",
         "family",
-        "succession"
+        "succession",
+        "relationships"
       ],
       "status": "unverified",
       "importance": "high",
       "lifecycle": null,
       "origin": null,
       "priority": null,
-      "updated": "2026-10-13 00:00:00+00:00",
-      "chars": 1079
+      "updated": "2026-10-27 00:00:00+00:00",
+      "chars": 2218
     },
     {
       "id": "entities/lake-pyhajarvi",
@@ -88,6 +108,25 @@
       "chars": 596
     },
     {
+      "id": "entities/martta",
+      "path": "compiled/entities/martta.md",
+      "title": "Martta, Aina's mother",
+      "category": "entities",
+      "subject": "donor",
+      "tags": [
+        "entity",
+        "person",
+        "family"
+      ],
+      "status": "unverified",
+      "importance": "medium",
+      "lifecycle": null,
+      "origin": null,
+      "priority": null,
+      "updated": "2026-10-27 00:00:00+00:00",
+      "chars": 1364
+    },
+    {
       "id": "entities/mikko-kaarnisto",
       "path": "compiled/entities/mikko-kaarnisto.md",
       "title": "Mikko Kaarnisto",
@@ -103,8 +142,8 @@
       "lifecycle": null,
       "origin": null,
       "priority": null,
-      "updated": "2026-10-13 00:00:00+00:00",
-      "chars": 1351
+      "updated": "2026-10-27 00:00:00+00:00",
+      "chars": 1796
     },
     {
       "id": "events/choosing-a-successor-2024",
@@ -126,6 +165,25 @@
       "priority": null,
       "updated": "2026-10-13 00:00:00+00:00",
       "chars": 1650
+    },
+    {
+      "id": "events/choosing-kodama-2025",
+      "path": "compiled/events/choosing-kodama-2025.md",
+      "title": "Choosing Kodama (2025)",
+      "category": "events",
+      "subject": "donor",
+      "tags": [
+        "event",
+        "family",
+        "motivation"
+      ],
+      "status": "unverified",
+      "importance": "high",
+      "lifecycle": null,
+      "origin": null,
+      "priority": null,
+      "updated": "2026-10-27 00:00:00+00:00",
+      "chars": 2616
     },
     {
       "id": "events/declining-the-offer-2009",
@@ -242,7 +300,7 @@
       "origin": null,
       "priority": null,
       "updated": "2026-10-13 00:00:00+00:00",
-      "chars": 1896
+      "chars": 2098
     },
     {
       "id": "index",
@@ -258,8 +316,8 @@
       "lifecycle": null,
       "origin": null,
       "priority": null,
-      "updated": "2026-10-13 00:00:00+00:00",
-      "chars": 2324
+      "updated": "2026-10-27 00:00:00+00:00",
+      "chars": 2800
     },
     {
       "id": "kodama/index",
@@ -316,7 +374,7 @@
     {
       "id": "log",
       "path": "compiled/log.md",
-      "title": "Aino Kaarnisto — Change Log",
+      "title": "Aina Kaarnisto — Change Log",
       "category": "meta",
       "subject": "donor",
       "tags": [],
@@ -326,7 +384,7 @@
       "origin": null,
       "priority": null,
       "updated": "",
-      "chars": 1848
+      "chars": 2756
     },
     {
       "id": "synthesis/current",
@@ -343,13 +401,13 @@
       "lifecycle": null,
       "origin": null,
       "priority": null,
-      "updated": "2026-10-13 00:00:00+00:00",
-      "chars": 1139
+      "updated": "2026-10-27 00:00:00+00:00",
+      "chars": 1401
     },
     {
       "id": "synthesis/life-overview",
       "path": "compiled/synthesis/life-overview.md",
-      "title": "Life Overview — Aino Kaarnisto",
+      "title": "Life Overview — Aina Kaarnisto",
       "category": "synthesis",
       "subject": "donor",
       "tags": [
@@ -361,8 +419,28 @@
       "lifecycle": null,
       "origin": null,
       "priority": null,
-      "updated": "2026-10-13 00:00:00+00:00",
-      "chars": 2444
+      "updated": "2026-10-27 00:00:00+00:00",
+      "chars": 3320
+    },
+    {
+      "id": "themes/approval",
+      "path": "compiled/themes/approval.md",
+      "title": "Approval and the people you love",
+      "category": "themes",
+      "subject": "donor",
+      "tags": [
+        "theme",
+        "family",
+        "relationships",
+        "approval"
+      ],
+      "status": "unverified",
+      "importance": "high",
+      "lifecycle": null,
+      "origin": null,
+      "priority": null,
+      "updated": "2026-10-27 00:00:00+00:00",
+      "chars": 4245
     },
     {
       "id": "themes/craft",
@@ -398,8 +476,8 @@
       "lifecycle": null,
       "origin": null,
       "priority": null,
-      "updated": "2026-10-13 00:00:00+00:00",
-      "chars": 1307
+      "updated": "2026-10-27 00:00:00+00:00",
+      "chars": 3208
     },
     {
       "id": "themes/honesty",
@@ -475,8 +553,8 @@
       "lifecycle": null,
       "origin": null,
       "priority": null,
-      "updated": "2026-10-13 00:00:00+00:00",
-      "chars": 1102
+      "updated": "2026-10-27 00:00:00+00:00",
+      "chars": 1348
     },
     {
       "id": "voids/childhood-rooms",
@@ -495,6 +573,25 @@
       "priority": "high",
       "updated": "2026-09-08 00:00:00+00:00",
       "chars": 671
+    },
+    {
+      "id": "voids/kaisas-partner",
+      "path": "compiled/voids/kaisas-partner.md",
+      "title": "What she thinks of Kaisa's partner",
+      "category": "voids",
+      "subject": "donor",
+      "tags": [
+        "void",
+        "family",
+        "relationships"
+      ],
+      "status": "verified",
+      "importance": null,
+      "lifecycle": "declined",
+      "origin": "template",
+      "priority": "high",
+      "updated": "2026-10-27 00:00:00+00:00",
+      "chars": 1017
     },
     {
       "id": "voids/succession-reasons",
@@ -518,6 +615,39 @@
   ],
   "edges": [
     {
+      "from": "entities/eero",
+      "to": "entities/kaisa-kaarnisto",
+      "via": "body"
+    },
+    {
+      "from": "entities/eero",
+      "to": "entities/elias-kaarnisto",
+      "via": "body"
+    },
+    {
+      "from": "entities/eero",
+      "to": "events/choosing-kodama-2025",
+      "via": "body"
+    },
+    {
+      "from": "entities/eero",
+      "to": "entities/kaisa-kaarnisto",
+      "via": "frontmatter",
+      "kind": "involves",
+      "importance": null,
+      "stated_by": "donor",
+      "cues": []
+    },
+    {
+      "from": "entities/eero",
+      "to": "events/choosing-kodama-2025",
+      "via": "frontmatter",
+      "kind": "about",
+      "importance": null,
+      "stated_by": "donor",
+      "cues": []
+    },
+    {
       "from": "entities/elias-kaarnisto",
       "to": "events/meeting-elias",
       "via": "body"
@@ -544,6 +674,16 @@
     },
     {
       "from": "entities/elias-kaarnisto",
+      "to": "entities/martta",
+      "via": "body"
+    },
+    {
+      "from": "entities/elias-kaarnisto",
+      "to": "themes/approval",
+      "via": "body"
+    },
+    {
+      "from": "entities/elias-kaarnisto",
       "to": "events/meeting-elias",
       "via": "frontmatter",
       "kind": "involves",
@@ -563,6 +703,24 @@
     {
       "from": "entities/elias-kaarnisto",
       "to": "events/the-loan-papers-2021",
+      "via": "frontmatter",
+      "kind": "involves",
+      "importance": null,
+      "stated_by": "donor",
+      "cues": []
+    },
+    {
+      "from": "entities/elias-kaarnisto",
+      "to": "themes/approval",
+      "via": "frontmatter",
+      "kind": "about",
+      "importance": null,
+      "stated_by": "donor",
+      "cues": []
+    },
+    {
+      "from": "entities/elias-kaarnisto",
+      "to": "entities/martta",
       "via": "frontmatter",
       "kind": "involves",
       "importance": null,
@@ -609,6 +767,21 @@
     },
     {
       "from": "entities/kaisa-kaarnisto",
+      "to": "entities/eero",
+      "via": "body"
+    },
+    {
+      "from": "entities/kaisa-kaarnisto",
+      "to": "themes/approval",
+      "via": "body"
+    },
+    {
+      "from": "entities/kaisa-kaarnisto",
+      "to": "voids/kaisas-partner",
+      "via": "body"
+    },
+    {
+      "from": "entities/kaisa-kaarnisto",
       "to": "events/choosing-a-successor-2024",
       "via": "frontmatter",
       "kind": "involves",
@@ -617,6 +790,33 @@
       "cues": []
     },
     {
+      "from": "entities/kaisa-kaarnisto",
+      "to": "themes/approval",
+      "via": "frontmatter",
+      "kind": "about",
+      "importance": null,
+      "stated_by": "donor",
+      "cues": []
+    },
+    {
+      "from": "entities/kaisa-kaarnisto",
+      "to": "entities/eero",
+      "via": "frontmatter",
+      "kind": "involves",
+      "importance": null,
+      "stated_by": "donor",
+      "cues": []
+    },
+    {
+      "from": "entities/kaisa-kaarnisto",
+      "to": "voids/kaisas-partner",
+      "via": "frontmatter",
+      "kind": "about",
+      "importance": null,
+      "stated_by": "donor",
+      "cues": []
+    },
+    {
       "from": "entities/lake-pyhajarvi",
       "to": "events/summer-cottage",
       "via": "body"
@@ -631,6 +831,39 @@
       "cues": []
     },
     {
+      "from": "entities/martta",
+      "to": "entities/elias-kaarnisto",
+      "via": "body"
+    },
+    {
+      "from": "entities/martta",
+      "to": "themes/approval",
+      "via": "body"
+    },
+    {
+      "from": "entities/martta",
+      "to": "voids/childhood-rooms",
+      "via": "body"
+    },
+    {
+      "from": "entities/martta",
+      "to": "themes/approval",
+      "via": "frontmatter",
+      "kind": "about",
+      "importance": null,
+      "stated_by": "donor",
+      "cues": []
+    },
+    {
+      "from": "entities/martta",
+      "to": "entities/elias-kaarnisto",
+      "via": "frontmatter",
+      "kind": "involves",
+      "importance": null,
+      "stated_by": "donor",
+      "cues": []
+    },
+    {
       "from": "entities/mikko-kaarnisto",
       "to": "events/declining-the-offer-2009",
       "via": "body"
@@ -638,6 +871,11 @@
     {
       "from": "entities/mikko-kaarnisto",
       "to": "voids/succession-reasons",
+      "via": "body"
+    },
+    {
+      "from": "entities/mikko-kaarnisto",
+      "to": "events/choosing-kodama-2025",
       "via": "body"
     },
     {
@@ -654,6 +892,15 @@
       "to": "voids/succession-reasons",
       "via": "frontmatter",
       "kind": "about",
+      "importance": null,
+      "stated_by": "donor",
+      "cues": []
+    },
+    {
+      "from": "entities/mikko-kaarnisto",
+      "to": "events/choosing-kodama-2025",
+      "via": "frontmatter",
+      "kind": "involves",
       "importance": null,
       "stated_by": "donor",
       "cues": []
@@ -696,6 +943,57 @@
       "to": "voids/succession-reasons",
       "via": "frontmatter",
       "kind": "about",
+      "importance": null,
+      "stated_by": "donor",
+      "cues": []
+    },
+    {
+      "from": "events/choosing-kodama-2025",
+      "to": "events/the-loan-papers-2021",
+      "via": "body"
+    },
+    {
+      "from": "events/choosing-kodama-2025",
+      "to": "entities/mikko-kaarnisto",
+      "via": "body"
+    },
+    {
+      "from": "events/choosing-kodama-2025",
+      "to": "entities/eero",
+      "via": "body"
+    },
+    {
+      "from": "events/choosing-kodama-2025",
+      "to": "events/the-loan-papers-2021",
+      "via": "frontmatter",
+      "kind": "about",
+      "importance": null,
+      "stated_by": "donor",
+      "cues": []
+    },
+    {
+      "from": "events/choosing-kodama-2025",
+      "to": "entities/mikko-kaarnisto",
+      "via": "frontmatter",
+      "kind": "involves",
+      "importance": null,
+      "stated_by": "donor",
+      "cues": []
+    },
+    {
+      "from": "events/choosing-kodama-2025",
+      "to": "entities/eero",
+      "via": "frontmatter",
+      "kind": "involves",
+      "importance": null,
+      "stated_by": "donor",
+      "cues": []
+    },
+    {
+      "from": "events/choosing-kodama-2025",
+      "to": "entities/kaisa-kaarnisto",
+      "via": "frontmatter",
+      "kind": "involves",
       "importance": null,
       "stated_by": "donor",
       "cues": []
@@ -868,6 +1166,11 @@
     },
     {
       "from": "events/the-loan-papers-2021",
+      "to": "events/choosing-kodama-2025",
+      "via": "body"
+    },
+    {
+      "from": "events/the-loan-papers-2021",
       "to": "entities/elias-kaarnisto",
       "via": "frontmatter",
       "kind": "involves",
@@ -894,6 +1197,15 @@
       "cues": []
     },
     {
+      "from": "events/the-loan-papers-2021",
+      "to": "events/choosing-kodama-2025",
+      "via": "frontmatter",
+      "kind": "about",
+      "importance": null,
+      "stated_by": "inferred",
+      "cues": []
+    },
+    {
       "from": "index",
       "to": "synthesis/life-overview",
       "via": "body"
@@ -916,6 +1228,16 @@
     {
       "from": "index",
       "to": "entities/mikko-kaarnisto",
+      "via": "body"
+    },
+    {
+      "from": "index",
+      "to": "entities/eero",
+      "via": "body"
+    },
+    {
+      "from": "index",
+      "to": "entities/martta",
       "via": "body"
     },
     {
@@ -965,6 +1287,11 @@
     },
     {
       "from": "index",
+      "to": "events/choosing-kodama-2025",
+      "via": "body"
+    },
+    {
+      "from": "index",
       "to": "themes/loyalty",
       "via": "body"
     },
@@ -985,7 +1312,17 @@
     },
     {
       "from": "index",
+      "to": "themes/approval",
+      "via": "body"
+    },
+    {
+      "from": "index",
       "to": "voids/succession-reasons",
+      "via": "body"
+    },
+    {
+      "from": "index",
+      "to": "voids/kaisas-partner",
       "via": "body"
     },
     {
@@ -1044,6 +1381,16 @@
     },
     {
       "from": "synthesis/life-overview",
+      "to": "entities/eero",
+      "via": "body"
+    },
+    {
+      "from": "synthesis/life-overview",
+      "to": "themes/family",
+      "via": "body"
+    },
+    {
+      "from": "synthesis/life-overview",
       "to": "events/founding-1986",
       "via": "body"
     },
@@ -1070,6 +1417,16 @@
     {
       "from": "synthesis/life-overview",
       "to": "events/the-loan-papers-2021",
+      "via": "body"
+    },
+    {
+      "from": "synthesis/life-overview",
+      "to": "events/choosing-kodama-2025",
+      "via": "body"
+    },
+    {
+      "from": "synthesis/life-overview",
+      "to": "themes/approval",
       "via": "body"
     },
     {
@@ -1109,6 +1466,108 @@
       "cues": []
     },
     {
+      "from": "synthesis/life-overview",
+      "to": "events/choosing-kodama-2025",
+      "via": "frontmatter",
+      "kind": "about",
+      "importance": null,
+      "stated_by": "inferred",
+      "cues": []
+    },
+    {
+      "from": "synthesis/life-overview",
+      "to": "themes/family",
+      "via": "frontmatter",
+      "kind": "about",
+      "importance": null,
+      "stated_by": "inferred",
+      "cues": []
+    },
+    {
+      "from": "synthesis/life-overview",
+      "to": "themes/approval",
+      "via": "frontmatter",
+      "kind": "about",
+      "importance": null,
+      "stated_by": "inferred",
+      "cues": []
+    },
+    {
+      "from": "themes/approval",
+      "to": "entities/martta",
+      "via": "body"
+    },
+    {
+      "from": "themes/approval",
+      "to": "entities/elias-kaarnisto",
+      "via": "body"
+    },
+    {
+      "from": "themes/approval",
+      "to": "events/founding-1986",
+      "via": "body"
+    },
+    {
+      "from": "themes/approval",
+      "to": "entities/kaisa-kaarnisto",
+      "via": "body"
+    },
+    {
+      "from": "themes/approval",
+      "to": "events/depression-1992",
+      "via": "body"
+    },
+    {
+      "from": "themes/approval",
+      "to": "voids/kaisas-partner",
+      "via": "body"
+    },
+    {
+      "from": "themes/approval",
+      "to": "entities/martta",
+      "via": "frontmatter",
+      "kind": "involves",
+      "importance": null,
+      "stated_by": "donor",
+      "cues": []
+    },
+    {
+      "from": "themes/approval",
+      "to": "entities/elias-kaarnisto",
+      "via": "frontmatter",
+      "kind": "involves",
+      "importance": null,
+      "stated_by": "donor",
+      "cues": []
+    },
+    {
+      "from": "themes/approval",
+      "to": "entities/kaisa-kaarnisto",
+      "via": "frontmatter",
+      "kind": "involves",
+      "importance": null,
+      "stated_by": "donor",
+      "cues": []
+    },
+    {
+      "from": "themes/approval",
+      "to": "voids/kaisas-partner",
+      "via": "frontmatter",
+      "kind": "about",
+      "importance": null,
+      "stated_by": "donor",
+      "cues": []
+    },
+    {
+      "from": "themes/approval",
+      "to": "events/founding-1986",
+      "via": "frontmatter",
+      "kind": "about",
+      "importance": null,
+      "stated_by": "inferred",
+      "cues": []
+    },
+    {
       "from": "themes/craft",
       "to": "entities/kaarnisto-kutomo",
       "via": "body"
@@ -1153,7 +1612,57 @@
     },
     {
       "from": "themes/family",
+      "to": "entities/eero",
+      "via": "body"
+    },
+    {
+      "from": "themes/family",
+      "to": "entities/martta",
+      "via": "body"
+    },
+    {
+      "from": "themes/family",
       "to": "events/summer-cottage",
+      "via": "body"
+    },
+    {
+      "from": "themes/family",
+      "to": "events/meeting-elias",
+      "via": "body"
+    },
+    {
+      "from": "themes/family",
+      "to": "events/founding-1986",
+      "via": "body"
+    },
+    {
+      "from": "themes/family",
+      "to": "events/depression-1992",
+      "via": "body"
+    },
+    {
+      "from": "themes/family",
+      "to": "events/declining-the-offer-2009",
+      "via": "body"
+    },
+    {
+      "from": "themes/family",
+      "to": "events/choosing-a-successor-2024",
+      "via": "body"
+    },
+    {
+      "from": "themes/family",
+      "to": "events/the-loan-papers-2021",
+      "via": "body"
+    },
+    {
+      "from": "themes/family",
+      "to": "events/choosing-kodama-2025",
+      "via": "body"
+    },
+    {
+      "from": "themes/family",
+      "to": "themes/approval",
       "via": "body"
     },
     {
@@ -1184,6 +1693,42 @@
       "cues": []
     },
     {
+      "from": "themes/family",
+      "to": "entities/martta",
+      "via": "frontmatter",
+      "kind": "involves",
+      "importance": null,
+      "stated_by": "donor",
+      "cues": []
+    },
+    {
+      "from": "themes/family",
+      "to": "entities/eero",
+      "via": "frontmatter",
+      "kind": "involves",
+      "importance": null,
+      "stated_by": "donor",
+      "cues": []
+    },
+    {
+      "from": "themes/family",
+      "to": "themes/approval",
+      "via": "frontmatter",
+      "kind": "about",
+      "importance": null,
+      "stated_by": "donor",
+      "cues": []
+    },
+    {
+      "from": "themes/family",
+      "to": "events/choosing-kodama-2025",
+      "via": "frontmatter",
+      "kind": "about",
+      "importance": null,
+      "stated_by": "donor",
+      "cues": []
+    },
+    {
       "from": "themes/honesty",
       "to": "entities/elias-kaarnisto",
       "via": "body"
@@ -1224,6 +1769,16 @@
       "importance": null,
       "stated_by": "donor",
       "cues": []
+    },
+    {
+      "from": "voids/kaisas-partner",
+      "to": "entities/kaisa-kaarnisto",
+      "via": "body"
+    },
+    {
+      "from": "voids/kaisas-partner",
+      "to": "themes/approval",
+      "via": "body"
     },
     {
       "from": "voids/succession-reasons",

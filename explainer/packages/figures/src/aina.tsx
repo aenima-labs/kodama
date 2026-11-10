@@ -1,16 +1,20 @@
 import { Art, Block, C, GRID, Path, Stage, TYPE, Thread, colX, defineFigure, easeCubicOut, pt, rise, seg, type FigureProps } from "@explainer/kit";
 import { Icon, Sources, box } from "./schematic";
+import photos from "../../../data/photos.json";
 
 const CARD_Y = 40;
 const CARD_H = 470;
 const NOTE = box(0, 590, 1664, 90);
 
-/** One person: who they are, in at most three sentences. */
+const PHOTO = 150;
+
+/** One person: who they are, in at most three sentences, with a synthetic portrait (kodama/docs/16-demo.md §2.7). */
 function Person({
   x,
   role,
   name,
   lines,
+  photo,
   accent,
   show,
 }: {
@@ -18,6 +22,7 @@ function Person({
   role: string;
   name: string;
   lines: string[];
+  photo: string;
   accent?: boolean;
   show: number;
 }) {
@@ -34,8 +39,17 @@ function Person({
           ...rise(show),
         }}
       >
-        <div style={{ ...TYPE.kicker, fontSize: 22, color: accent ? C.oxbloodHead : C.ochre, marginBottom: 14 }}>{role}</div>
-        <div style={{ ...TYPE.heading, fontSize: 40, color: accent ? C.parchment : C.moss, marginBottom: 22 }}>{name}</div>
+        <div style={{ display: "flex", alignItems: "center", gap: 24, marginBottom: 22 }}>
+          <img
+            src={photo}
+            alt=""
+            style={{ width: PHOTO, height: PHOTO, objectFit: "cover", objectPosition: "50% 25%", borderRadius: 4, flexShrink: 0 }}
+          />
+          <div>
+            <div style={{ ...TYPE.kicker, fontSize: 22, color: accent ? C.oxbloodHead : C.ochre, marginBottom: 14 }}>{role}</div>
+            <div style={{ ...TYPE.heading, fontSize: 40, color: accent ? C.parchment : C.moss }}>{name}</div>
+          </div>
+        </div>
         {lines.map((l) => (
           <div key={l} style={{ ...TYPE.body, fontSize: 27, lineHeight: 1.45, color: accent ? C.oxbloodInk : C.sage, marginBottom: 14 }}>
             {l}
@@ -46,7 +60,7 @@ function Person({
   );
 }
 
-function Aino({ t }: FigureProps) {
+function Aina({ t }: FigureProps) {
   const donor = seg(t, 0, 0.8, easeCubicOut);
   const guide = seg(t, 0.8, 1.6, easeCubicOut);
   const listener = seg(t, 1.6, 2.4, easeCubicOut);
@@ -63,7 +77,8 @@ function Aino({ t }: FigureProps) {
       <Person
         x={colX(0)}
         role="The donor"
-        name="Aino, 73"
+        name="Aina, 73"
+        photo={photos["aina-2026"]}
         lines={["Founded a weaving mill in Tampere in 1986.", "On 1 January 2027 she retires."]}
         show={donor}
       />
@@ -94,25 +109,26 @@ function Aino({ t }: FigureProps) {
         x={colX(2)}
         role="The listener"
         name="Kaisa, her daughter"
+        photo={photos["kaisa-2026"]}
         lines={["Takes over the mill.", "Will ask the guide as a daughter, and as the new CEO."]}
         accent
         show={listener}
       />
       <Sources b={NOTE} title="A synthetic donor" show={note}>
-        Aino is invented for this demo, and captured the way a real donor would be.{" "}
+        Aina is invented for this demo, and captured the way a real donor would be.{" "}
         <span style={{ color: C.parchment }}>Everything you will hear comes from her archive.</span>
       </Sources>
     </Stage>
   );
 }
 
-export const aino = defineFigure({
-  id: "aino",
+export const aina = defineFigure({
+  id: "aina",
   eyebrow: "Technology · Our example",
-  title: "Meet Aino and Kaisa",
+  title: "Meet Aina and Kaisa",
   caption: "One donor, one listener. The rest of their story you will hear from the guide.",
   notes:
-    "Meet Aino. She is the donor: 73, she founded a weaving mill in Tampere in 1986, and on the first of January she retires. The listener is her daughter Kaisa, who takes over the mill and will use the guide both as a daughter and as the new CEO. Aino is synthetic, invented for this demo and captured the way a real donor would be. I will not tell you her story; you will hear it from her guide.",
+    "Meet Aina. She is the donor: 73, she founded a weaving mill in Tampere in 1986, and on the first of January she retires. The listener is her daughter Kaisa, who takes over the mill and will use the guide both as a daughter and as the new CEO. Aina is synthetic, invented for this demo and captured the way a real donor would be. I will not tell you her story; you will hear it from her guide.",
   theme: "plate",
   duration: 3.0,
   steps: [
@@ -121,5 +137,5 @@ export const aino = defineFigure({
     { id: "listener", label: "the listener", to: 3.0 },
   ],
   facts: [],
-  Component: Aino,
+  Component: Aina,
 });

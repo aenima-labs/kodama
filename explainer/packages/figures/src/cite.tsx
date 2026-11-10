@@ -15,7 +15,7 @@ export const cite = defineTreeSlide({
     heading: "A listener asks",
     tagline: "Three questions to the same presence.",
     rows: [
-      { kicker: "Grounded", title: "“How did Aino meet Elias?”", variant: "quote", code: "search → read → cite" },
+      { kicker: "Grounded", title: "“How did Aina meet Elias?”", variant: "quote", code: "search → read → cite" },
       { kicker: "Spoken first", title: "“What was her favourite song?”", variant: "quote", code: "no page read" },
       { kicker: "An honest gap", title: "“Why Kaisa and not Mikko?”", variant: "quote", code: "search → read → abstain" },
     ],

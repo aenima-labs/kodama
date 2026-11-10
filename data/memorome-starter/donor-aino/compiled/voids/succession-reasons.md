@@ -21,7 +21,7 @@ updated: 2026-10-13T00:00:00Z
 
 # Why Kaisa and not Mikko
 
-Aino chose not to record her reasons for choosing [Kaisa](../entities/kaisa-kaarnisto.md) over
+Aina chose not to record her reasons for choosing [Kaisa](../entities/kaisa-kaarnisto.md) over
 [Mikko](../entities/mikko-kaarnisto.md) as her successor.
 
 > "That is between Mikko and me, and we have talked. I do not want it on record. Write down that I

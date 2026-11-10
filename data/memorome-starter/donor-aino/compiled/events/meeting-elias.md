@@ -32,7 +32,7 @@ valid_from: 1972-05-01T00:00:00Z
 
 # Meeting Elias (1972)
 
-Aino met her husband [Elias](../entities/elias-kaarnisto.md) at a Saturday dance in Tampere in
+Aina met her husband [Elias](../entities/elias-kaarnisto.md) at a Saturday dance in Tampere in
 May 1972. She was nineteen; he was a railwayman, a locomotive fireman.
 
 He asked her to dance twice. The first time she said no, because she was in the middle of

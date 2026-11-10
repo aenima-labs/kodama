@@ -21,6 +21,7 @@ import (
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data/catalog"
 	"golang.org/x/oauth2/google"
+	"google.golang.org/api/idtoken"
 )
 
 // runRequest is what the platform hands a gears job. Connectivity
@@ -31,13 +32,14 @@ import (
 // GEARS_JUDGE_MODEL and GEARS_SIMULATOR_MODEL.
 // exec is the exception: it has no template, so jobEnv includes connectivity too.
 type runRequest struct {
-	RunID          string
-	PackID         string
-	CaseIDs        []string
-	PresenceSlug   string
-	SettingsID     string
-	JudgeModel     string
-	SimulatorModel string
+	RunID           string
+	PackID          string
+	CaseIDs         []string
+	PresenceSlug    string
+	SettingsID      string
+	JudgeModel      string
+	SimulatorModel  string
+	ProviderRequest string
 }
 
 func (s *Server) runOverrides(req runRequest) []string {
@@ -66,6 +68,9 @@ func (s *Server) runOverrides(req runRequest) []string {
 	}
 	if simulator != "" {
 		env = append(env, "GEARS_SIMULATOR_MODEL="+simulator)
+	}
+	if req.ProviderRequest != "" {
+		env = append(env, "CIRCUMSTANCES_PROVIDER_REQUEST="+req.ProviderRequest)
 	}
 	return env
 }
@@ -111,18 +116,24 @@ func newEvalRunner(cfg *config.Config) evalRunner {
 }
 
 // newJobServer is the gears process that serves pack indexes and case
-// definitions. Empty EvalJobURL means the desk cannot show a pack or a case.
+// definitions. Empty EvalJobURL means the platform cannot show a pack or a case.
 // A Cloud Run runner still needs this: the job executes a run and then exits,
 // so it has no pack HTTP API.
 func newJobServer(cfg *config.Config) *httpRunner {
 	if cfg.Platform.EvalJobURL == "" {
 		return nil
 	}
-	return &httpRunner{
+	runner := &httpRunner{
 		url:    cfg.Platform.EvalJobURL,
 		token:  cfg.Platform.JobToken,
 		client: &http.Client{Timeout: 60 * time.Second},
 	}
+	if strings.Contains(cfg.Platform.EvalJobURL, ".run.app") {
+		runner.audience = strings.TrimRight(cfg.Platform.EvalJobURL, "/")
+		runner.token = ""
+		runner.client = nil
+	}
+	return runner
 }
 
 // noRunner records runs but never executes them (eval_runner=none).
@@ -178,14 +189,24 @@ func (r *execRunner) Cancel(_ context.Context, _, execution string) error {
 
 // httpRunner POSTs per-run overrides to a gears job-server (dev Compose).
 type httpRunner struct {
-	url, token string
-	client     *http.Client
+	url, token, audience string
+	client               *http.Client
 }
 
 func (r *httpRunner) Name() string { return "http" }
 
 func (r *httpRunner) origin() string {
 	return strings.TrimRight(r.url, "/")
+}
+
+func (r *httpRunner) clientFor(ctx context.Context) (*http.Client, error) {
+	if r.client != nil {
+		return r.client, nil
+	}
+	if r.audience != "" {
+		return idtoken.NewClient(ctx, r.audience)
+	}
+	return &http.Client{Timeout: 15 * time.Second}, nil
 }
 
 // caseDefinition GETs the pack case the job server loaded from disk.
@@ -199,9 +220,9 @@ func (r *httpRunner) caseDefinition(ctx context.Context, packID, caseID string) 
 		return nil, 0, fmt.Errorf("pack case %s/%s", packID, caseID)
 	}
 	endpoint := r.origin() + "/packs/" + url.PathEscape(packID) + "/cases/" + url.PathEscape(ruleID) + "/" + url.PathEscape(caseName)
-	client := r.client
-	if client == nil {
-		client = &http.Client{Timeout: 15 * time.Second}
+	client, err := r.clientFor(ctx)
+	if err != nil {
+		return nil, 0, fmt.Errorf("eval catalogue credentials: %w", err)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
@@ -230,9 +251,9 @@ func (r *httpRunner) packIndex(ctx context.Context, packID string) (body []byte,
 		return nil, 0, fmt.Errorf("pack %s", packID)
 	}
 	endpoint := r.origin() + "/packs/" + url.PathEscape(packID)
-	client := r.client
-	if client == nil {
-		client = &http.Client{Timeout: 15 * time.Second}
+	client, err := r.clientFor(ctx)
+	if err != nil {
+		return nil, 0, fmt.Errorf("eval catalogue credentials: %w", err)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
@@ -269,9 +290,9 @@ func (r *httpRunner) Start(ctx context.Context, env []string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	client := r.client
-	if client == nil {
-		client = &http.Client{Timeout: 15 * time.Second}
+	client, err := r.clientFor(ctx)
+	if err != nil {
+		return "", fmt.Errorf("eval provider credentials: %w", err)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, r.origin()+"/runs", bytes.NewReader(body))
 	if err != nil {
@@ -306,9 +327,9 @@ func (r *httpRunner) Cancel(ctx context.Context, runID, _ string) error {
 	if r.url == "" {
 		return errors.New("platform.eval_job_url is empty")
 	}
-	client := r.client
-	if client == nil {
-		client = &http.Client{Timeout: 15 * time.Second}
+	client, err := r.clientFor(ctx)
+	if err != nil {
+		return fmt.Errorf("eval provider credentials: %w", err)
 	}
 	u := r.origin() + "/runs/" + url.PathEscape(runID) + "/cancel"
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, nil)
@@ -393,8 +414,33 @@ func (r *cloudRunJobRunner) Start(ctx context.Context, env []string) (string, er
 	return op.Name, nil
 }
 
-func (r *cloudRunJobRunner) Cancel(context.Context, string, string) error {
-	return errors.New("cancel not implemented for cloudrun")
+func (r *cloudRunJobRunner) Cancel(ctx context.Context, _, execution string) error {
+	if execution == "" || !strings.Contains(execution, "/executions/") {
+		return fmt.Errorf("cloud run cancel: execution resource unavailable: %q", execution)
+	}
+	if r.client == nil {
+		c, err := google.DefaultClient(ctx, "https://www.googleapis.com/auth/cloud-platform")
+		if err != nil {
+			return fmt.Errorf("cloud run credentials: %w", err)
+		}
+		r.client = c
+	}
+	endpoint := "https://run.googleapis.com/v2/" + strings.TrimPrefix(execution, "/") + ":cancel"
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader([]byte("{}")))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := r.client.Do(req)
+	if err != nil {
+		return fmt.Errorf("cloud run executions.cancel: %w", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode/100 != 2 && resp.StatusCode != http.StatusNotFound {
+		return fmt.Errorf("cloud run executions.cancel: status %d: %s", resp.StatusCode, body)
+	}
+	return nil
 }
 
 // ---- API ----------------------------------------------------------------------
@@ -479,6 +525,7 @@ func writeJobBody(w http.ResponseWriter, fetch func() ([]byte, int, error)) {
 
 func (s *Server) registerEvalRoutes(mux *http.ServeMux) {
 	require := s.requireOperator
+	s.registerCircumstancesProviderRoutes(mux)
 
 	mux.HandleFunc("GET /v1/admin/pack", require(s.handlePackIndex))
 	mux.HandleFunc("GET /v1/admin/pack-case", require(s.handlePackCase))
@@ -494,11 +541,14 @@ func (s *Server) registerEvalRoutes(mux *http.ServeMux) {
 		var req struct {
 			PresenceID     string   `json:"presence_id"`
 			PackID         string   `json:"pack_id"`
+			PackVersion    string   `json:"pack_version"`
+			PackDigest     string   `json:"pack_digest"`
 			CaseIDs        []string `json:"case_ids"`
 			Notes          string   `json:"notes"`
 			SettingsID     string   `json:"settings_id"`
 			JudgeModel     string   `json:"judge_model"`
 			SimulatorModel string   `json:"simulator_model"`
+			AllowSensitive bool     `json:"allow_sensitive_data"`
 		}
 		if err := decodeJSON(r, &req); err != nil {
 			writeError(w, http.StatusBadRequest, "invalid JSON")
@@ -506,6 +556,10 @@ func (s *Server) registerEvalRoutes(mux *http.ServeMux) {
 		}
 		if req.PresenceID == "" {
 			writeError(w, http.StatusBadRequest, "presence_id is required")
+			return
+		}
+		if req.PackVersion == "" || req.PackDigest == "" {
+			writeError(w, http.StatusBadRequest, "pack_version and pack_digest are required")
 			return
 		}
 		presenceID := req.PresenceID
@@ -520,6 +574,14 @@ func (s *Server) registerEvalRoutes(mux *http.ServeMux) {
 		}
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if !req.AllowSensitive {
+			writeError(
+				w,
+				http.StatusPreconditionRequired,
+				"allow_sensitive_data acknowledgement is required for presence evaluation",
+			)
 			return
 		}
 		settings, err := s.resolvePresenceSettings(r.Context(), presenceID, req.SettingsID)
@@ -544,9 +606,26 @@ func (s *Server) registerEvalRoutes(mux *http.ServeMux) {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
+		run.PackVersion = req.PackVersion
+		run.PackDigest = req.PackDigest
+		if err := s.cat.SetEvalRunPackIdentity(
+			r.Context(), run.ID, req.PackVersion, req.PackDigest,
+		); err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		providerRequest, err := s.prepareCircumstancesRun(
+			r.Context(), run, p.Slug, settings.ID,
+		)
+		if err != nil {
+			_ = s.cat.MarkEvalRunError(r.Context(), run.ID, err.Error(), "")
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
 		execution, err := s.runner.Start(r.Context(), s.runnerEnv(runRequest{
 			RunID: run.ID, PackID: req.PackID, CaseIDs: req.CaseIDs, PresenceSlug: p.Slug, SettingsID: settings.ID,
 			JudgeModel: req.JudgeModel, SimulatorModel: req.SimulatorModel,
+			ProviderRequest: providerRequest,
 		}))
 		if err != nil {
 			_ = s.cat.MarkEvalRunError(r.Context(), run.ID, err.Error(), "")
@@ -594,6 +673,10 @@ func (s *Server) registerEvalRoutes(mux *http.ServeMux) {
 			return
 		}
 		if err != nil {
+			if strings.Contains(err.Error(), "incompatible runs") {
+				writeError(w, http.StatusConflict, err.Error())
+				return
+			}
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
@@ -643,7 +726,7 @@ func (s *Server) registerEvalRoutes(mux *http.ServeMux) {
 		writeJSON(w, http.StatusOK, map[string]any{"run": run, "cases": cases})
 	}))
 
-	mux.HandleFunc("GET /v1/admin/eval-runs/{id}/cases/{case}", require(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /v1/admin/eval-runs/{id}/cases/{case...}", require(func(w http.ResponseWriter, r *http.Request) {
 		c, err := s.cat.GetEvalRunCase(r.Context(), r.PathValue("id"), r.PathValue("case"))
 		if errors.Is(err, catalog.ErrNotFound) {
 			writeError(w, http.StatusNotFound, "case not found")
@@ -830,6 +913,18 @@ func (s *Server) compareRuns(ctx context.Context, aID, bID string) (runCompariso
 	b, err := s.cat.GetEvalRun(ctx, bID)
 	if err != nil {
 		return out, err
+	}
+	if a.PresenceID != b.PresenceID {
+		return out, fmt.Errorf("incompatible runs: presence differs")
+	}
+	if a.PackID != b.PackID || a.PackVersion != b.PackVersion ||
+		a.PackDigest != b.PackDigest {
+		return out, fmt.Errorf("incompatible runs: pack identity differs")
+	}
+	if a.RunnerVersion != b.RunnerVersion ||
+		a.JudgeModel != b.JudgeModel ||
+		a.SimulatorModel != b.SimulatorModel {
+		return out, fmt.Errorf("incompatible runs: runner or model identity differs")
 	}
 	out.A, out.B = a, b
 	casesA, err := s.cat.ListEvalRunCases(ctx, aID)

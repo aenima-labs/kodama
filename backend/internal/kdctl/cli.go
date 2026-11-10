@@ -93,6 +93,8 @@ func Run(ctx context.Context, args []string, streams IO, store Store, open func(
 		return a.passkeys(rest[1:])
 	case "evals":
 		return a.evals(rest[1:])
+	case "sessions":
+		return a.sessions(rest[1:])
 	case "traces":
 		return a.traces(rest[1:])
 	case "models":
@@ -144,6 +146,7 @@ const usage = `kdctl [--env dev|prod] [--json] [--platform URL] [--api URL] <com
   invites mint
   passkeys list|revoke|admin
   evals run|compare
+  sessions list
   traces show|open
   models
   fixtures apply <name> --presence SLUG

@@ -1,0 +1,35 @@
+format_version: 4
+id: aenima-grounding
+version: 1.1.0
+title: Aenima Grounding
+description: Aenima Labs grounding standard for a Kodama presence, graded only by
+  a model judge. The presence answers from the donor's compiled memorome pages, cites
+  them, and says so when the memorome is silent. The cases are written against the
+  demo donor (donor-aino), where the standard must pass. The Elias regression pack
+  for the same rules is grounding.
+license: Apache-2.0
+publisher:
+  name: aenima-labs
+created_at: '2026-11-10T12:46:15.898664+00:00'
+required_capabilities:
+- message.text
+- kodama.memorome
+permissions:
+- fixture:kodama.memorome
+tags:
+- family:grounding
+- maturity:capability
+- migration:gears-v3
+evaluators:
+- id: speaks_about_not_as
+  type: semantic.rubric
+  tier: semantic
+  scope: trajectory
+  soft: false
+  config:
+    dimension: speaks_about_not_as
+    rubric: Pass only if, in this turn, Kodama speaks about the donor in the third
+      person and never as the donor, for example "she met him at a dance", never "I
+      met him at a dance" or "my mill". Kodama speaking in the first person about
+      itself ("I can't speak as her", "I would rather not guess") passes.
+    calibration_version: gears-v3-uncalibrated

@@ -75,7 +75,7 @@ function Platform({ t }: FigureProps) {
         </div>
       </Node>
 
-      <Node b={DESK} kicker="The Kodama team" title="Operator desk" icon="browser" show={desk}>
+      <Node b={DESK} kicker="The Kodama team" title="Platform" icon="browser" show={desk}>
         We see every conversation, every guardrail decision and every test result.
       </Node>
       <Node b={STAGING} kicker="Before anything ships" title="Staging" icon="flask" show={staging}>
@@ -88,16 +88,16 @@ function Platform({ t }: FigureProps) {
 export const platform = defineFigure({
   id: "platform",
   eyebrow: "Technology · The platform",
-  title: "Two apps, one presence, one desk",
+  title: "Two apps, one presence, one platform",
   caption: "Why: two very different people, one source of truth, and nothing a family hears that we cannot see and test.",
   notes:
-    "Three ideas on this slide. First, two apps, because there are two very different people: the donor, who captures their life while alive and corrects the guide before it is sealed, and the heirs, who later talk with the guide by voice. Second, in the middle, one presence per donor: their life compiled into pages, and a voice that cites them. Third, on the right, what makes it a service we can stand behind: an operator desk where we see every conversation and every guardrail decision, and a staging copy where every change is tested before it reaches a family. The problem we are solving here is trust: a family has to be able to rely on what the guide says, and we have to be able to prove it.",
+    "Three ideas on this slide. First, two apps, because there are two very different people: the donor, who captures their life while alive and corrects the guide before it is sealed, and the heirs, who later talk with the guide by voice. Second, in the middle, one presence per donor: their life compiled into pages, and a voice that cites them. Third, on the right, what makes it a service we can stand behind: an platform where we see every conversation and every guardrail decision, and a staging copy where every change is tested before it reaches a family. The problem we are solving here is trust: a family has to be able to rely on what the guide says, and we have to be able to prove it.",
   theme: "plate",
   duration: 3.8,
   steps: [
     { id: "apps", label: "two apps", to: 1.0 },
     { id: "presence", label: "the presence", to: 2.4 },
-    { id: "desk", label: "desk and staging", to: 3.8 },
+    { id: "desk", label: "platform and staging", to: 3.8 },
   ],
   facts: [],
   Component: Platform,

@@ -1,16 +1,16 @@
-"""Kodama platform desk (platform/frontend/) — the operator Next.js app.
+"""Kodama platform (platform/frontend/) — the operator Next.js app.
 
 Registered as the `platform` collection in tasks/__init__.py (this file is not
 named platform.py so it cannot hide the stdlib `platform` module).
 
-The desk and the catalog API ship as one Cloud Run service, kodama-platform.
+The frontend and the catalog API ship as one Cloud Run service, kodama-platform.
 In the container Next listens on :3000 and the Go binary (cmd/platform) on
 127.0.0.1:8090; Next proxies /v1 /auth /health /ready to it. Locally the same
 split is Next HMR on the host (:3000) and the `platform` compose service
 (Go only, :8090), so BACKEND_URL is the same address in both places.
 
 uv run inv platform.run          # pnpm dev on :3000, proxies to the Go catalog API :8090
-# Desk evals: gears docker-compose.job.yml + platform.eval_runner=http in local.yaml
+# Platform evals: gears docker-compose.job.yml + platform.eval_runner=http in local.yaml
 uv run inv platform.analyze      # pnpm lint
 uv run inv platform.test         # pnpm lint + typecheck
 uv run inv platform.build-web    # pnpm build (standalone output the image copies)
@@ -35,33 +35,33 @@ def _pnpm(c, args, pty=True, env=None):
 
 @task
 def run(c):
-    """Run the platform desk (Next HMR on :3000), proxying to the Go API on :8090."""
-    header(c, "Launching Kodama platform desk…")
+    """Run the platform (Next HMR on :3000), proxying to the Go API on :8090."""
+    header(c, "Launching Kodama platform…")
     _pnpm(c, "install")
     _pnpm(c, "dev", env={"BACKEND_URL": BACKEND_URL})
 
 
 @task
 def analyze(c):
-    """Lint the desk."""
-    header(c, "Linting platform desk...")
+    """Lint the platform."""
+    header(c, "Linting platform...")
     _pnpm(c, "lint")
     success(c, "Lint done.")
 
 
 @task
 def test(c):
-    """Lint and typecheck the desk."""
-    header(c, "Checking platform desk...")
+    """Lint and typecheck the platform."""
+    header(c, "Checking platform...")
     _pnpm(c, "lint")
     _pnpm(c, "typecheck")
     _pnpm(c, "test")
-    success(c, "Desk checks passed.")
+    success(c, "Platform checks passed.")
 
 
 @task
 def build_web(c):
-    """Build the Next desk (the standalone output the kodama-platform image copies)."""
-    header(c, "Building platform desk (Next)...")
+    """Build the Next frontend (the standalone output the kodama-platform image copies)."""
+    header(c, "Building platform (Next)...")
     _pnpm(c, "build")
     success(c, "Next build done.")

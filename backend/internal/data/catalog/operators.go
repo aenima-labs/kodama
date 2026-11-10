@@ -11,7 +11,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// Operator is a platform desk user, auto-registered on first Google sign-in
+// Operator is a platform user, auto-registered on first Google sign-in
 // from an allowed email domain.
 type Operator struct {
 	ID          string     `json:"id"`

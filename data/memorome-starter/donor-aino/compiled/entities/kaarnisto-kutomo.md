@@ -27,16 +27,16 @@ valid_from: 1986-01-01T00:00:00Z
 
 # Kaarnisto Kutomo Oy
 
-The weaving mill Aino [founded in 1986](../events/founding-1986.md) in an old dye-house building
+The weaving mill Aina [founded in 1986](../events/founding-1986.md) in an old dye-house building
 in Tampere, with two second-hand looms. The name is the family name plus *kutomo*, weaving mill.
 Elias joked that if it failed, at least everybody would know whose fault it was.
 
 - **Makes:** linen and wool: blankets, table linen, later curtains
 - **First rule:** "We make nothing that you throw away."
 - **People:** 41 in 2009, of them 29 weavers; around 40 then and now
-- **From 2027:** [Kaisa](kaisa-kaarnisto.md) is managing director; Aino stays on the board for one year
+- **From 2027:** [Kaisa](kaisa-kaarnisto.md) is managing director; Aina stays on the board for one year
 
-Aino's view of what a mill is: "A mill is not the looms, a mill is the people who know the
+Aina's view of what a mill is: "A mill is not the looms, a mill is the people who know the
 looms."
 
 On whether to sell the company one day: "When I am gone from the mill, it is Kaisa's to decide. I only ask that

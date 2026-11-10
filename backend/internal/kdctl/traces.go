@@ -1,6 +1,7 @@
 package kdctl
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -32,12 +33,60 @@ func (a *app) tracesShow(args []string) error {
 	if err := a.signedIn(); err != nil {
 		return err
 	}
-	var doc sessionDoc
+	// --json prints the whole session document, turns included.
+	var raw json.RawMessage
 	path := "/v1/admin/sessions/" + url.PathEscape(fs.Arg(0))
-	if err := a.client.JSON(a.ctx, http.MethodGet, a.client.Platform, path, nil, &doc); err != nil {
+	if err := a.client.JSON(a.ctx, http.MethodGet, a.client.Platform, path, nil, &raw); err != nil {
 		return err
 	}
-	return a.emit(doc, summarizeSession(doc))
+	var doc sessionDoc
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return fail(ExitFailure, "the session document is not valid JSON")
+	}
+	return a.emit(raw, summarizeSession(doc))
+}
+
+func (a *app) sessions(args []string) error {
+	if len(args) == 0 || args[0] != "list" {
+		return fail(ExitUsage, "sessions requires list")
+	}
+	fs := a.flags("sessions list")
+	presence := fs.String("presence", "", "presence slug (optional)")
+	limit := fs.Int("limit", 20, "how many recent sessions")
+	if err := fs.Parse(args[1:]); err != nil {
+		return &ExitError{Code: ExitUsage}
+	}
+	if err := a.signedIn(); err != nil {
+		return err
+	}
+	q := url.Values{"limit": {fmt.Sprint(*limit)}}
+	if *presence != "" {
+		p, err := a.requirePresence(*presence)
+		if err != nil {
+			return err
+		}
+		q.Set("presence_id", p.ID)
+	}
+	var list struct {
+		Sessions []struct {
+			SessionID    string  `json:"session_id"`
+			PresenceSlug string  `json:"presence_slug"`
+			Kind         string  `json:"kind"`
+			Role         string  `json:"role"`
+			CreatedAt    string  `json:"created_at"`
+			EndedAt      *string `json:"ended_at"`
+			Status       string  `json:"status"`
+			UserTurns    int     `json:"user_turns"`
+		} `json:"sessions"`
+	}
+	if err := a.client.JSON(a.ctx, http.MethodGet, a.client.Platform, "/v1/admin/sessions?"+q.Encode(), nil, &list); err != nil {
+		return err
+	}
+	var b strings.Builder
+	for _, s := range list.Sessions {
+		fmt.Fprintf(&b, "%s  %s  %s  %s  %s  %d turns\n", s.SessionID, s.CreatedAt, s.PresenceSlug, s.Role, s.Status, s.UserTurns)
+	}
+	return a.emit(list.Sessions, b.String())
 }
 
 func (a *app) tracesOpen(args []string) error {

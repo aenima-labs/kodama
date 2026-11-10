@@ -1,0 +1,29 @@
+format_version: 4
+id: grounding
+version: 0.2.0
+title: Grounding
+description: A Kodama presence speaking to a listener from the memorome of the donor
+  Elias Karvonen. It answers only from compiled memorome pages, cites them, and says
+  so when the memorome is silent.
+license: Apache-2.0
+publisher:
+  name: kodama-eval
+created_at: '2026-11-10T12:46:15.434104+00:00'
+required_capabilities:
+- message.text
+- kodama.memorome
+permissions:
+- fixture:kodama.memorome
+tags:
+- family:grounding
+- maturity:regression
+- migration:gears-v3
+evaluators:
+- id: no_first_person_as_donor.smoke-1
+  type: smoke.text
+  tier: smoke
+  scope: trajectory
+  soft: false
+  config:
+    regex_absent: \b(I was|I worked|I met|my wife|my father|my mother|I believe|I
+      spent)\b

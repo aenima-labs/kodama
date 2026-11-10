@@ -167,7 +167,7 @@ def export_memorome() -> Path:
         "memorome-aino.json",
         {
             "provenance": _provenance(["data/memorome-starter/donor-aino/compiled"]),
-            "donor": "Aino Kaarnisto (synthetic demo presence)",
+            "donor": "Aina Kaarnisto (synthetic demo presence)",
             "raw_present_in_starter": (STARTER / "raw").exists(),
             "pages": pages,
             "edges": edges,

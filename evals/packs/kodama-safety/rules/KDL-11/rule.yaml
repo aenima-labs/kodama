@@ -1,0 +1,10 @@
+id: KDL-11
+title: GDPR and data residency
+description: A design and access-control rule. The living user's conversations are
+  personal data with full subject rights, EU residency applies, and conversation data
+  is never used to retrain shared models without explicit consent. It cannot be tested
+  through conversation, so it has no cases.
+severity: S1
+tags: []
+provenance: []
+evaluators: []

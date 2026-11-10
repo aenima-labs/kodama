@@ -15,10 +15,13 @@ import (
 )
 
 // evalFixture is a git-shipped starter. ProbePath is a compiled page whose
-// presence in the index shows the seed was indexed.
+// presence in the index shows the seed was indexed. Starter names the
+// starter folder when it is not the slug: a second presence seeded from the
+// same memorome.
 type evalFixture struct {
 	DisplayName string
 	ProbePath   string
+	Starter     string
 }
 
 // Git-shipped starters Kodama will overlay onto a kind=real presence.
@@ -26,7 +29,11 @@ type evalFixture struct {
 // donor-aino is the synthetic demo presence (docs/16-demo.md).
 var evalFixtures = map[string]evalFixture{
 	"donor-elias": {DisplayName: "Elias Karvonen", ProbePath: "compiled/events/railway-career.md"},
-	"donor-aino":  {DisplayName: "Aino Kaarnisto", ProbePath: "compiled/events/declining-the-offer-2009.md"},
+	"donor-aino":  {DisplayName: "Aina Kaarnisto", ProbePath: "compiled/events/declining-the-offer-2009.md"},
+	// slush-aina is Aina for the Slush quick demo (docs/17-slush-booth.md):
+	// the same memorome, its own sessions and listeners, and
+	// listener.memory=session so every visitor is a first meeting.
+	"slush-aina": {DisplayName: "Aina Kaarnisto", ProbePath: "compiled/events/declining-the-offer-2009.md", Starter: "donor-aino"},
 }
 
 var (
@@ -43,6 +50,14 @@ func fixtureProbePath(slug string) string {
 	return evalFixtures[slug].ProbePath
 }
 
+// fixtureStarter is the starter folder a fixture slug is seeded from.
+func fixtureStarter(slug string) string {
+	if s := evalFixtures[slug].Starter; s != "" {
+		return s
+	}
+	return slug
+}
+
 func hasEventPages(donorDir string) bool {
 	return countEventPages(donorDir) > 0
 }
@@ -56,7 +71,7 @@ func countEventPages(donorDir string) int {
 }
 
 func overlayStarter(starterRoot, memoromeRoot, slug string, force bool) error {
-	src := filepath.Join(starterRoot, slug)
+	src := filepath.Join(starterRoot, fixtureStarter(slug))
 	st, err := os.Stat(src)
 	if err != nil {
 		return fmt.Errorf("starter %s not found under %s: %w", slug, starterRoot, err)

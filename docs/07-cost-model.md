@@ -31,7 +31,7 @@ Estimated from the deployed configuration, not from billing (the project has no 
 |-----------|---------------|-------------------|
 | `kodama-api-dev` (Cloud Run) | min 1, max 1 instance, 2 vCPU, 2 GiB, CPU always allocated | ~$105 |
 | `kodama-catalog-dev` (Cloud SQL Postgres) | `db-f1-micro`, 10 GB, zonal | ~$10–12 |
-| `kodama-platform-dev` (Cloud Run; desk + catalog API in one container) | min 0, 1 vCPU, 1 GiB | a few dollars at desk traffic |
+| `kodama-platform-dev` (Cloud Run; frontend + catalog API in one container) | min 0, 1 vCPU, 1 GiB | a few dollars at platform traffic |
 | `gears-run-dev` (Cloud Run Job) | per eval run | cents per run |
 | Artifact Registry | ~4.5 GB of images | <$1 |
 | Cloud Storage (memoromes, media, web apps, state) | small | <$1 |

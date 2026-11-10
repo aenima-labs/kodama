@@ -12,7 +12,7 @@ updated: 2025-01-01T00:00:00Z
 
 # What Kodama remembers of conversations
 
-No listener sessions compiled yet. This is Kodama's memory of talking with people about Aino Kaarnisto, not Aino's own life.
+No listener sessions compiled yet. This is Kodama's memory of talking with people about Aina Kaarnisto, not Aina's own life.
 
 ## Recently covered
 

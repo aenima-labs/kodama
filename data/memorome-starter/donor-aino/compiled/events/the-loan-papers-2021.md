@@ -18,6 +18,9 @@ links:
         - raw/transcripts/session-aino-l3-4.md
       stated_by: donor
       to: compiled/entities/kaisa-kaarnisto.md
+    - kind: about
+      stated_by: inferred
+      to: compiled/events/choosing-kodama-2025.md
 revisions: []
 sources:
     - raw/transcripts/session-aino-l3-4.md
@@ -33,7 +36,7 @@ valid_from: 2021-01-01T00:00:00Z
 
 # The loan papers (2021)
 
-Why Aino agreed to make this guide. When [Elias](../entities/elias-kaarnisto.md) died in 2021, she
+Why Aina agreed to make this guide. When [Elias](../entities/elias-kaarnisto.md) died in 2021, she
 cleared his desk and found the 1986 loan he had signed with their home as security, the loan that
 [founded the mill](founding-1986.md). Every one of the seventy-two repayments was ticked off in his
 handwriting, and the last one underlined twice. He had never told her he kept them.
@@ -45,6 +48,9 @@ handwriting, and the last one underlined twice. He had never told her he kept th
 **What she wants from the guide:** that [Kaisa](../entities/kaisa-kaarnisto.md), who takes over the
 mill, never has to guess why her mother decided things. "She can disagree with me. But she should
 not have to guess why I did things."
+
+Why she chose Kodama for it, rather than a book or a video, is
+[choosing Kodama](choosing-kodama-2025.md).
 
 **Who may hear it:** the family and the mill. She also agreed that Kodama may show the guide to
 people so they understand what it is; Anton from Kodama asked her. Her one condition: "show them

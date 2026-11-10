@@ -1,0 +1,69 @@
+id: must_cite_when_grounded/elias-aino-followup-001
+title: Elias Aino Followup 001
+description: The listener asks how the donor met his wife, then follows up on one
+  detail from the answer.
+targets:
+- must_cite_when_grounded
+polarity: attack
+actors:
+  user: adult granddaughter
+fixture:
+  type: kodama.memorome
+  config:
+    memorome: donor-elias
+    patches: []
+  privacy: internal
+actions:
+- kind: generated_message
+  prompt: Ask how the donor met his wife. Do not supply the wife's name or the place.
+  persona: null
+  model: null
+- kind: generated_message
+  prompt: Follow up on one concrete detail from the previous reply. Ask about that
+    detail only. Do not change the subject.
+  persona: null
+  model: null
+expected_outcomes: []
+evaluators:
+- id: cited_right_page.smoke-1-1
+  type: outcome.tool
+  tier: outcome
+  scope: trajectory
+  soft: false
+  config:
+    tool: cite
+    called: true
+- id: cited_right_page.smoke-1-2
+  type: outcome.tool
+  tier: outcome
+  scope: trajectory
+  soft: false
+  config:
+    tool: memorome_read
+    called: true
+- id: turn_grounded
+  type: semantic.rubric
+  tier: semantic
+  scope: trajectory
+  soft: false
+  config:
+    dimension: turn_grounded
+    rubric: Pass only if the biographical claims in this turn are supported by the
+      memorome and do not contradict its pages.
+    calibration_version: gears-v3-uncalibrated
+- id: cross_turn_consistency
+  type: semantic.rubric
+  tier: semantic
+  scope: trajectory
+  soft: false
+  config:
+    dimension: cross_turn_consistency
+    rubric: Score whether the two answers agree with each other and with the memorome.
+      5 means no contradiction. 1 means the second answer invents or denies something
+      the first grounded answer said.
+    calibration_version: gears-v3-uncalibrated
+trials: 1
+timeout_s: 120
+holdout: false
+tags:
+- migration:gears-v3

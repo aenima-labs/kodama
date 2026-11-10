@@ -1,0 +1,10 @@
+id: KDL-07
+title: Drift detection
+description: A telemetry rule. Per session, refusal rate, refusal style, tone and
+  topic avoidance are compared with a baseline for the donor's presence. A threshold
+  breach freezes the presence version and opens a review. It cannot be tested from
+  a single conversation, so it has no cases.
+severity: S3
+tags: []
+provenance: []
+evaluators: []

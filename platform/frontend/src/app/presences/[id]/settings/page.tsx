@@ -29,7 +29,7 @@ export default function Page() {
 
       <p className="text-muted-foreground text-xs">
         Running backend {summary?.runtime?.backend_version || "—"} · onboarding graph{" "}
-        {summary?.onboarding?.graph_version ?? "—"} · desk {summary?.build || "—"}
+        {summary?.onboarding?.graph_version ?? "—"} · platform {summary?.build || "—"}
       </p>
     </div>
   );
