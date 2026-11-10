@@ -9,7 +9,10 @@ COPY pyproject.toml /app/
 COPY src /app/src
 COPY packs /packs
 
-RUN pip install --no-cache-dir "circumstances==${CIRCUMSTANCES_VERSION}" /app
+# Circumstances is not on PyPI; install the tagged release from its public repo.
+RUN pip install --no-cache-dir \
+      "circumstances @ https://github.com/aenima-labs/circumstances/archive/refs/tags/v${CIRCUMSTANCES_VERSION}.tar.gz" \
+      /app
 
 USER runner
 ENV CIRCUMSTANCES_RESULTS=/tmp/circumstances-results
