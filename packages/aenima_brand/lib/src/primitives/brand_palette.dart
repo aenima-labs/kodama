@@ -71,6 +71,10 @@ abstract final class BrandPalette {
   /// Pale gold — the stardust glow on forest-deep.
   static const kodamaGoldPale = Color(0xFFE3CE95);
 
+  /// Ice — the cool sparks on kodama.house, drawn among the gold stardust
+  /// on forest-deep.
+  static const kodamaIce = Color(0xFFD6E8F0);
+
   /// Lifted moss — complete / covered states on forest-deep. Same hue as
   /// [kodamaMoss], light enough to read as a leaf rather than the Aenima
   /// neon [success] green. Design System v2: wood / stone / leaf only.
