@@ -21,7 +21,13 @@ func (vs *VoiceSession) classifyQuestionnaire(ctx context.Context, text string) 
 }
 
 func (vs *VoiceSession) classifyUncitedClaim(ctx context.Context, view prompts.UncitedClaimView) (map[string]float64, error) {
-	ctx, span := telemetry.Tracer().Start(ctx, "kodama.classifier.uncited-claim", trace.WithAttributes(
+	return vs.classifyUncitedClaimWith(ctx, prompts.ClassifierUncitedClaim, view)
+}
+
+// classifyUncitedClaimWith runs the uncited-claim prompt on the classifier
+// client configured under clientID.
+func (vs *VoiceSession) classifyUncitedClaimWith(ctx context.Context, clientID string, view prompts.UncitedClaimView) (map[string]float64, error) {
+	ctx, span := telemetry.Tracer().Start(ctx, "kodama.classifier."+clientID, trace.WithAttributes(
 		attribute.String("kodama.operation", "classifier"),
 	))
 	defer span.End()
@@ -36,7 +42,7 @@ func (vs *VoiceSession) classifyUncitedClaim(ctx context.Context, view prompts.U
 		return nil, err
 	}
 	var scores map[string]float64
-	_, err = vs.finishClassify(ctx, span, prompts.ClassifierUncitedClaim, prompt, user, map[string]any{
+	_, err = vs.finishClassify(ctx, span, clientID, prompt, user, map[string]any{
 		"turn":      view.Turn,
 		"draft":     view.Draft,
 		"searched":  view.Searched,
@@ -99,7 +105,7 @@ func (vs *VoiceSession) classifyGreeting(ctx context.Context, turn, draft string
 		if parseErr != nil {
 			return nil, parseErr
 		}
-		decision = classpack.Greeting.Decide(scores)
+		decision = classpack.DecideGreeting(scores)
 		return decision.TraceOutput(scores), nil
 	})
 	return decision, err

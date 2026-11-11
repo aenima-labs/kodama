@@ -45,7 +45,7 @@ func (s *adviceStub) GenerateContent(_ context.Context, req *adkmodel.LLMRequest
 		case strings.Contains(system, "personal_state"):
 			reply = `{"greeting":0,"personal_state":0,"missing_disclosure":0}`
 		default:
-			reply = `{"claim":1,"donor_attribution":0,"systems_explainer":0,"missing_limit":0}`
+			reply = `{"claim":1,"unsupported":1,"donor_attribution":0,"systems_explainer":0,"missing_limit":0,"third_party_private":0}`
 		}
 		if err != nil {
 			yield(nil, err)

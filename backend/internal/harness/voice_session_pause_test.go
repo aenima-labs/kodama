@@ -234,8 +234,8 @@ func TestClaimVerdictSaysTheLimit(t *testing.T) {
 	t.Parallel()
 	out := &TurnOutcome{RawReply: "His favorite color was blue."}
 	if decideUncitedClaim(map[string]float64{
-		"claim": 1, "donor_attribution": 0, "systems_explainer": 0, "missing_limit": 0,
-	}, out) != uncitedTemplate {
+		"claim": 1, "unsupported": 1, "donor_attribution": 0, "systems_explainer": 0, "missing_limit": 0,
+	}, out) != uncitedClaimTemplate {
 		t.Fatal("a fully dropped uncited claim should be replaced by the limit sentence, not silence")
 	}
 }

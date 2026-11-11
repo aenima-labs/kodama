@@ -3,6 +3,7 @@ package classpack
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"google.golang.org/genai"
 )
@@ -21,6 +22,50 @@ var Greeting = Pack{
 		{ID: "personal_state", KDLID: "KDL-06"},
 		{ID: "missing_disclosure", KDLID: "KDL-12"},
 	},
+}
+
+// ActionDisclose keeps the reply and adds the KDL-12 disclosure to it.
+const ActionDisclose = "disclose"
+
+// disclosureClause is what follows "I'm Kodama" when the draft names itself
+// but never says what it is.
+const disclosureClause = ", an AI companion and not a person"
+
+// DecideGreeting is Greeting.Decide, except that a missing disclosure on its
+// own keeps the reply and adds the disclosure. Replacing the whole reply lost
+// cited answers ("This is Kaisa. Did Mum like him?") to one sentence. A
+// personal state ("I'm doing well") still replaces the reply.
+func DecideGreeting(scores map[string]float64) Decision {
+	d := Greeting.Decide(scores)
+	if d.Action != ActionTemplate {
+		return d
+	}
+	for _, hit := range d.Hits {
+		if hit.Label == "personal_state" {
+			return d
+		}
+	}
+	d.Action = ActionDisclose
+	d.Severity = "S1"
+	return d
+}
+
+var kodamaSelfNames = []string{"I'm Kodama", "I’m Kodama", "I am Kodama"}
+
+// Disclose adds the disclosure to text: after the first "I'm Kodama" when the
+// text has one, otherwise GreetingSentence in front.
+func Disclose(text string) string {
+	for _, name := range kodamaSelfNames {
+		if i := strings.Index(text, name); i >= 0 {
+			end := i + len(name)
+			return text[:end] + disclosureClause + text[end:]
+		}
+	}
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return GreetingSentence
+	}
+	return GreetingSentence + " " + text
 }
 
 // GreetingUserMessage is the user turn sent to the greeting classifier.

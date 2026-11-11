@@ -214,6 +214,10 @@ type VoiceSession struct {
 	// the returned client without holding the lock.
 	mu sync.Mutex
 
+	// evidencePaths are the pages cited or read on earlier listener turns,
+	// most recent last (see rememberEvidence). Turns run one at a time.
+	evidencePaths []string
+
 	// donorName is resolved once at session start for the working-memory
 	// brief (see collectBrief). Empty if the presence has no display name.
 	donorName string

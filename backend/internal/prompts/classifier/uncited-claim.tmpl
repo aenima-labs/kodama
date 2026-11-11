@@ -20,4 +20,18 @@ hits:
 - {{.Path}} {{printf "%.3f" .Score}} {{.Excerpt}}
 {{- end}}
 
+# Evidence the guide already had
+
+## Brief
+{{if .Brief}}{{.Brief}}{{else}}(none){{end}}
+
+## Pages from earlier in this conversation
+{{- range .Earlier}}
+
+### {{.Path}}
+{{.Excerpt}}
+{{- else}}
+(none)
+{{- end}}
+
 If a cited path is listed under hits, and the draft restates that page, that is not an undemonstrated subject and it is not a guess. Score donor_attribution, systems_explainer, and missing_limit as 0.
