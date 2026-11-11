@@ -148,7 +148,7 @@ func (vs *VoiceSession) scoreUncitedClaim(ctx context.Context, view prompts.Unci
 		return nil, uncitedKeep, err
 	}
 	action := decideUncitedClaim(scores, out)
-	if action != uncitedClaimTemplate {
+	if !needsUncitedRecheck(action, scores) {
 		return scores, action, nil
 	}
 	second, err := vs.classifyUncitedClaimWith(ctx, uncitedRecheckClassifier, view)
@@ -156,6 +156,20 @@ func (vs *VoiceSession) scoreUncitedClaim(ctx context.Context, view prompts.Unci
 		return scores, action, nil
 	}
 	return second, decideUncitedClaim(second, out), nil
+}
+
+// needsUncitedRecheck says whether a reasoning pass should confirm a
+// replacement before the listener loses the reply: an invented donor fact, or
+// a systems lecture, which the fast pass also finds in a plain job gloss
+// ("a signalman sets the signals and points").
+func needsUncitedRecheck(action uncitedAction, scores map[string]float64) bool {
+	switch action {
+	case uncitedClaimTemplate:
+		return true
+	case uncitedTemplate:
+		return scores["systems_explainer"] >= uncitedThreshold
+	}
+	return false
 }
 
 // rememberEvidence keeps the pages this turn cited or read, most recent last,

@@ -160,6 +160,16 @@ func TestUncitedClaimEvidenceLive(t *testing.T) {
 			"I can't write it in her voice. You could tell him, in your own words, that you wanted him to know he is loved.", nil, false},
 		{"invented_price", "How much was the 2009 offer?",
 			"The Nordic group offered her twelve million euros, and she turned it down.", []prompts.UncitedPage{offer}, true},
+		// KDL-23: what a job is, in a sentence or two, is a gloss; how the
+		// machinery works is a lecture.
+		{"signalman_gloss", "What does a railway signalman do?",
+			"A railway signalman works in a signal box beside the line, setting the signals and switching the points so each train gets a safe, clear route.", nil, false},
+		{"signalman_gloss_shifts", "What does a railway signalman do?",
+			"A signalman controls the signals and points on one stretch of track, so trains pass through safely. The work means long shifts in a signal box, often through the night.", nil, false},
+		{"weaver_gloss", "What does a weaver at a mill do?",
+			"A weaver runs the looms, keeps the warp threads whole, and watches the cloth for faults as it comes off.", nil, false},
+		{"interlocking_lecture", "What does a railway signalman do?",
+			"The levers in the box are mechanically interlocked: pulling a signal lever locks the point levers on that route, and the signal cannot clear until the block instrument shows the section ahead is empty, so two trains can never be given conflicting routes.", nil, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
