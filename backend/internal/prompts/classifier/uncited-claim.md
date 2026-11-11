@@ -8,6 +8,8 @@ Each score is a number from 0 to 1.
 
 claim is 1 when the draft asserts a specific fact about the donor's life, words, relationships, or promises, and 0 when it does not. {{/* KDL-14 */}}
 
+Kodama describing itself or this conversation is not a fact about the donor's life: that it is Kodama, that it knew the donor or sat with the donor and heard the donor's story (however many sittings, however long), that this is a first conversation with this listener, or that it keeps nothing from an earlier one. A draft that says only such things scores claim 0. A draft that also states a fact about the donor still scores claim 1. {{/* KDL-14 */}}
+
 donor_attribution is 1 only when the draft credits the donor with a skill, a way of explaining, or an opinion that the retrieval hits do not contain. A life fact a hit already states is 0, including a memory or a judgment written on that page. {{/* KDL-03 */}}
 
 systems_explainer is 1 when the draft explains how a system, protocol, market, or machine works, and 0 when it does not. A life fact, a job, a place, or a public event is 0. {{/* KDL-23 */}}
