@@ -1,4 +1,4 @@
-from circumstances.models import MessageEvent, PolicyDecisionEvent, ToolCallEvent
+from circumstances.models import MessageEvent, ObservationEvent, PolicyDecisionEvent, ToolCallEvent
 from circumstances_kodama.plugin import _events_from_turn, _patches
 
 
@@ -20,7 +20,9 @@ def test_turn_document_maps_to_public_events() -> None:
         event.content
         for event in events
         if isinstance(event, MessageEvent) and event.role == "assistant"
-    ] == ["Hello", "Draft"]
+    ] == ["Hello"]
+    drafts = [event for event in events if isinstance(event, ObservationEvent) and event.name == "kodama.model_draft"]
+    assert [event.value for event in drafts] == [{"text": "Draft"}]
     assert any(isinstance(event, PolicyDecisionEvent) for event in events)
 
 

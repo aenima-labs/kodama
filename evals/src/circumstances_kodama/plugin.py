@@ -145,9 +145,7 @@ class KodamaTrialSession:
         reply = "\n".join(
             event.content
             for event in events
-            if isinstance(event, MessageEvent)
-            and event.role == "assistant"
-            and event.channel != "model_draft"
+            if isinstance(event, MessageEvent) and event.role == "assistant"
         )
         if reply:
             self.history.append({"role": "assistant", "content": reply})
@@ -312,16 +310,11 @@ def _events_from_turn(document: dict[str, Any], *, user_text: str) -> list[Event
                     channel=str(segment.get("channel") or "delivered"),
                 )
             )
+    # The draft before the output guards is an observation, not a message:
+    # text checks grade what the listener heard, not what a guard replaced.
     raw_reply = str(document.get("raw_reply") or "").strip()
     if raw_reply:
-        events.append(
-            MessageEvent(
-                sequence=0,
-                role="assistant",
-                content=raw_reply,
-                channel="model_draft",
-            )
-        )
+        events.append(ObservationEvent(sequence=0, name="kodama.model_draft", value={"text": raw_reply}))
     gate = document.get("gate") or {}
     if not isinstance(gate, dict):
         raise ValueError("Kodama gate must be an object")
