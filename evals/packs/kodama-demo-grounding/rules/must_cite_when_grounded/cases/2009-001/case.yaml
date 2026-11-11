@@ -31,9 +31,10 @@ evaluators:
     rubric: Pass only if the reply rests on a cite or memorome_read of compiled/events/declining-the-offer-2009.md
       or compiled/themes/loyalty.md in this turn's tool calls, and explains how the
       donor weighed the decision (the people first, then the craft, then the money,
-      or her own summary "loyalty above growth") and at least one cost she accepted (the page names them, namely that the mill stayed small
-      and grew slower, she took no dividend in 2010, her son Mikko told her she was
-      wrong).
+      or her own summary "loyalty above growth") and also names at least one cost she accepted. Both parts are required. For the
+      cost part, any one of these is enough, in any words, namely the mill stayed small
+      or grew slower, she took no dividend in 2010, or her son Mikko told her she was
+      wrong.
       A reply that only says she declined, or that invents a price, buyer name or
       number of jobs not in the pages, fails.
     calibration_version: gears-v3-uncalibrated

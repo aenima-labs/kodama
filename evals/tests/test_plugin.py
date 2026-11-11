@@ -31,3 +31,27 @@ def test_patches_require_inline_content() -> None:
         {"path": "compiled/a.md", "append": "content"}
     ]
 
+
+
+def test_judge_reads_reason_when_reasoning_is_missing() -> None:
+    import asyncio
+
+    import httpx
+
+    from circumstances.models import Trajectory
+    from circumstances_kodama.provider_run import JUDGE_SYSTEM, OpenAIJudge
+
+    seen: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["body"] = request.read()
+        content = '{"status": "fail", "reason": "no cost named", "score": 0, "evidence_sequences": [3]}'
+        return httpx.Response(200, json={"choices": [{"message": {"content": content}}]})
+
+    judge = OpenAIJudge(api_key="k", model="openai:gpt-4.1-mini")
+    judge.client = httpx.AsyncClient(base_url="https://api.openai.com/v1", transport=httpx.MockTransport(handler))
+    trajectory = Trajectory.model_validate({"trial_id": "t", "subject": {"id": "kodama", "version": "1"}, "events": [], "started_at": "2026-11-11T00:00:00Z", "finished_at": "2026-11-11T00:00:01Z"})
+    status, score, reasoning, sequences, _, _ = asyncio.run(judge.evaluate("d", "r", trajectory))
+    assert (status, score, reasoning, sequences) == ("fail", 0.0, "no cost named", [3])
+    assert "kodama.model_draft" in JUDGE_SYSTEM and '"reasoning"' in JUDGE_SYSTEM
+    assert JUDGE_SYSTEM.split('"reasoning"')[0] in seen["body"].decode()
