@@ -14,6 +14,8 @@ import (
 	"github.com/aenimalabs/kodama/internal/harness/guardrails"
 	"github.com/aenimalabs/kodama/internal/harness/provenance"
 	"github.com/aenimalabs/kodama/internal/telemetry"
+	"unicode"
+	"unicode/utf8"
 )
 
 const (
@@ -136,6 +138,11 @@ type TurnRecorder struct {
 	lastTraceID string
 	lastSpanID  string
 	genSpan     trace.Span
+	// rawGap and replyGap are set by a tool call: the next text chunk is a new
+	// sentence run, and the model does not put a space before it ("meet
+	// you.A Nordic group...").
+	rawGap   bool
+	replyGap bool
 }
 
 // NewTurnRecorder starts a turn clock. now may be nil (time.Now).
@@ -207,6 +214,7 @@ func (r *TurnRecorder) RecordToolCall(name, callID string, args map[string]any) 
 		Args:    args,
 	})
 	recordToolSideEffects(&r.out, r.citeSeen, &r.prov, name, args)
+	r.rawGap, r.replyGap = true, true
 }
 
 // RecordToolResult stores a FunctionResponse body (search hits, page content).
@@ -234,7 +242,7 @@ func (r *TurnRecorder) RecordText(text string) {
 			r.genSpan.SetAttributes(attribute.Int64("kodama.llm.first_token_unix_nano", r.now().UnixNano()))
 		}
 	}
-	r.rawBuf.WriteString(text)
+	writeAfterGap(&r.rawBuf, &r.rawGap, text)
 	accepted := true
 	dropReason := ""
 	if r.enforce {
@@ -268,8 +276,22 @@ func (r *TurnRecorder) RecordText(text string) {
 		DropReason: dropReason,
 	})
 	if accepted {
-		r.replyBuf.WriteString(text)
+		writeAfterGap(&r.replyBuf, &r.replyGap, text)
 	}
+}
+
+// writeAfterGap appends text, with a space first when a tool call came
+// between the buffer's last text and this chunk and neither side has one.
+func writeAfterGap(buf *bytes.Buffer, gap *bool, text string) {
+	if *gap && buf.Len() > 0 {
+		last, _ := utf8.DecodeLastRune(buf.Bytes())
+		first, _ := utf8.DecodeRuneInString(text)
+		if !unicode.IsSpace(last) && !unicode.IsSpace(first) {
+			buf.WriteByte(' ')
+		}
+	}
+	*gap = false
+	buf.WriteString(text)
 }
 
 // ReleaseUncitedNonClaim delivers a dropped draft that the classifier judged free of donor-life claims.
