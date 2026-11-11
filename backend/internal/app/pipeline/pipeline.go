@@ -494,6 +494,16 @@ func memorizerIngest(
 		slog.Info("memorizer: no turns found, skipping", "session_id", sessionID)
 		return nil
 	}
+	if cfg.Pipeline.SkipEvalMemorizer {
+		kind, kerr := presenceRepo.GetKind(ctx, turns[0].PresenceID)
+		if kerr != nil {
+			return fmt.Errorf("presence kind: %w", kerr)
+		}
+		if kind == data.PresenceKindEval {
+			slog.Info("memorizer: eval presence, skipping", "session_id", sessionID)
+			return nil
+		}
+	}
 
 	claimed, cerr := claimSessionForMemorizer(ctx, convRepo.DB(), sessionID)
 	if cerr != nil {

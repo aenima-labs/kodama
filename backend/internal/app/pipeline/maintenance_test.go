@@ -107,6 +107,54 @@ func TestReleaseSessionClaim_AllowsReclaim(t *testing.T) {
 	}
 }
 
+// With pipeline.skip_eval_memorizer set, a session of an eval presence is
+// left alone (no claim, no transcript, no model call); other presences are
+// still maintained.
+func TestMemorizerIngest_SkipEvalMemorizer(t *testing.T) {
+	ctx := context.Background()
+	cfg := &config.Config{Pipeline: config.PipelineConfig{SkipEvalMemorizer: true}}
+	ingest := func(db *data.DB, root, sessionID string) error {
+		return memorizerIngest(ctx, sessionID, cfg, root,
+			data.NewConversationRepo(db), data.NewMemoromePageRepo(db),
+			data.NewMemoromeLogRepo(db), data.NewPresenceRepo(db), nil, nil)
+	}
+
+	t.Run("eval presence is skipped", func(t *testing.T) {
+		db := newTestDB(t)
+		seedSessionWithTurn(t, db, "eval-session", time.Minute)
+		if _, err := db.Exec(ctx, `UPDATE presences SET kind = 'eval'`); err != nil {
+			t.Fatalf("set kind: %v", err)
+		}
+		root := t.TempDir()
+		if err := ingest(db, root, "eval-session"); err != nil {
+			t.Fatalf("memorizerIngest() error = %v, want nil", err)
+		}
+		var maintained *int64
+		if err := db.QueryRow(ctx, `SELECT maintained_at FROM sessions WHERE id = 'eval-session'`).Scan(&maintained); err != nil {
+			t.Fatalf("read session: %v", err)
+		}
+		if maintained != nil {
+			t.Errorf("eval session was claimed (maintained_at = %d)", *maintained)
+		}
+		if m, _ := filepath.Glob(filepath.Join(root, "*", "raw", "transcripts", "*")); len(m) != 0 {
+			t.Errorf("transcript written for an eval session: %v", m)
+		}
+	})
+
+	t.Run("real presence is still maintained", func(t *testing.T) {
+		db := newTestDB(t)
+		seedSessionWithTurn(t, db, "real-session", time.Minute)
+		root := t.TempDir()
+		// No embedder or model is wired, so the ingest fails after it has
+		// claimed the session and written the transcript; reaching that
+		// point is what shows it was not skipped.
+		_ = ingest(db, root, "real-session")
+		if m, _ := filepath.Glob(filepath.Join(root, "*", "raw", "transcripts", "session-real-session.md")); len(m) != 1 {
+			t.Errorf("real session was skipped: transcripts = %v", m)
+		}
+	})
+}
+
 func TestMemorizerIngest_MissingSlugReleasesClaim(t *testing.T) {
 	db := newTestDB(t)
 	ctx := context.Background()

@@ -466,6 +466,10 @@ type PipelineConfig struct {
 	// quiet before the scanner will pick it up, so an in-progress
 	// conversation is never grabbed mid-session. Default (if 0): 30000 (30s).
 	MaintainSettleMS int `mapstructure:"maintain_settle_ms"`
+	// SkipEvalMemorizer makes the memorizer skip sessions of eval presences,
+	// which the scanner already does. The recall evaluation stack sets it so
+	// that no memorizer call shares the local model with the next trial.
+	SkipEvalMemorizer bool `mapstructure:"skip_eval_memorizer"`
 }
 
 // MaintainInterval returns the configured maintenance scan interval,

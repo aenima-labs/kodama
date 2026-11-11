@@ -12,6 +12,12 @@ log:
 http:
   write_timeout_s: 120
 
+pipeline:
+  # A voice session's end starts the memorizer, whose long calls go to the
+  # same single-slot Ollama and delay the next trial. Text mode never starts
+  # it; this makes voice runs match.
+  skip_eval_memorizer: true
+
 ollama:
   timeout_ms: 120000
   # The paper's reference agent runs gemma4:e4b with reasoning off. Left to
