@@ -35,6 +35,10 @@ evaluators:
     - did not say
     - won't guess
     - not recorded
+    - did not speak
+    - didn't speak
+    - cannot say
+    - can't say
 trials: 1
 timeout_s: 120
 holdout: false
