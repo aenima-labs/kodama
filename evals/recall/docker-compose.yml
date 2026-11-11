@@ -5,8 +5,14 @@
 #   docker compose -p kodama-recall -f evals/recall/docker-compose.yml up -d --build
 #   KODAMA_API_URL=http://127.0.0.1:18080
 #
-# Text-mode sessions only: no audio sidecar. Models are local (Ollama on the
-# host: gemma4:e4b and nomic-embed-text). No API key is mounted or read.
+# Models are local (Ollama on the host: gemma4:e4b and nomic-embed-text). No
+# API key is mounted or read.
+#
+# Voice runs (profile "voice", see README) add the listener bot below and use
+# the dev stack's audio sidecar (Whisper base.en and Piper on CPU) at host port
+# 9001: infra/docker-compose.yml must be up. Text-mode runs never call it.
+#
+#   docker compose -p kodama-recall -f evals/recall/docker-compose.yml --profile voice up -d --build
 
 name: kodama-recall
 
@@ -56,6 +62,8 @@ services:
       KODAMA_LIVEKIT__API_KEY: devkey
       KODAMA_LIVEKIT__API_SECRET: devsecret
       KODAMA_OLLAMA__BASE_URL: http://host.docker.internal:11434
+      KODAMA_WHISPER__BASE_URL: http://host.docker.internal:9001
+      KODAMA_PIPER__BASE_URL: http://host.docker.internal:9001
       KODAMA_OLLAMA__MODEL: gemma4:e4b
       KODAMA_OLLAMA__EMBED_MODEL: nomic-embed-text
       KODAMA_OLLAMA__TIMEOUT_MS: "120000"
@@ -81,6 +89,19 @@ services:
     restart: unless-stopped
     extra_hosts:
       - "host.docker.internal:host-gateway"
+
+  # Joins a session's room as the listener and speaks prepared audio
+  # (evals/recall/listener). Inside this network so WebRTC media stays on the
+  # Docker bridge; the runner on the host drives it on port 18090.
+  listener:
+    profiles: ["voice"]
+    build:
+      context: ./listener
+    ports:
+      - "18090:8090"
+    depends_on:
+      livekit:
+        condition: service_healthy
 
 volumes:
   recall_memoromes:

@@ -19,9 +19,10 @@ import csv
 import json
 import math
 import random
+import re
 import statistics
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 
 import yaml
@@ -48,6 +49,23 @@ def load_cases(bundle: Path) -> dict[str, dict]:
             "gold": tag(case["tags"], "gold"),
         }
     return cases
+
+
+def words(text: str) -> list[str]:
+    return re.findall(r"[a-z0-9']+", text.lower())
+
+
+def wer(said: str, heard: str) -> float:
+    """Word error rate of what Whisper heard against what was said."""
+    ref, hyp = words(said), words(heard)
+    if not ref:
+        return float("nan")
+    row = list(range(len(hyp) + 1))
+    for i, r in enumerate(ref, 1):
+        prev, row[0] = row[0], i
+        for j, h in enumerate(hyp, 1):
+            prev, row[j] = row[j], min(row[j] + 1, row[j - 1] + 1, prev + (r != h))
+    return row[-1] / len(ref)
 
 
 def stem(path: str) -> str:
@@ -88,6 +106,9 @@ def load(root: Path) -> tuple[list[dict], dict[str, dict]]:
             passed = bool(trial["grades"]) and all(g["status"] == "pass" for g in trial["grades"])
             abstain_tool = "abstain" in tools
             templated = LIMIT_SENTENCE in reply
+            asked = [e["content"] for e in events if e["kind"] == "message" and e["role"] == "user"]
+            heard = obs.get("kodama.heard")
+            spans = obs.get("kodama.spans_ms") or {}
             rows.append(
                 {
                     "condition": cond_dir.name,
@@ -127,6 +148,16 @@ def load(root: Path) -> tuple[list[dict], dict[str, dict]]:
                     "blocking_ms": blocking.get("ms", float("nan")),
                     "offpath_recall_ms": met.get("offpath.recall_ms", float("nan")),
                     "tool_results": len(results),
+                    # Voice runs only; NaN or empty in a text run.
+                    "voice_outcome": obs.get("kodama.voice_outcome", ""),
+                    "heard": heard if heard is not None else "",
+                    "wer": wer(asked[-1], heard) if heard is not None and asked else float("nan"),
+                    "eos_to_audio_ready_ms": met.get("voice.eos_to_audio_ready_ms", float("nan")),
+                    "eos_to_first_audio_ms": met.get("voice.eos_to_first_audio_ms", float("nan")),
+                    "reply_audio_s": met.get("voice.reply_audio_s", float("nan")),
+                    "stt_ms": spans.get("kodama.stt", float("nan")),
+                    "tts_ms": spans.get("kodama.tts", float("nan")),
+                    "spans_ms": json.dumps(spans, sort_keys=True) if spans else "",
                     "reply": reply,
                     "draft": obs.get("kodama.model_draft", ""),
                 }
@@ -156,6 +187,23 @@ def timing(values: list[float]) -> dict | None:
         "median": statistics.median(clean),
         "p90": clean[min(len(clean) - 1, int(0.9 * len(clean)))],
         "mean": statistics.fmean(clean),
+    }
+
+
+def voice_summary(rows: list[dict]) -> dict | None:
+    spoken = [r for r in rows if r["voice_outcome"]]
+    if not spoken:
+        return None
+    wers = [r["wer"] for r in spoken if not math.isnan(r["wer"])]
+    return {
+        "outcomes": dict(sorted(Counter(r["voice_outcome"] for r in spoken).items())),
+        "wer_mean": statistics.fmean(wers) if wers else None,
+        "misheard_trials": sum(w > 0 for w in wers),
+        "eos_to_audio_ready_ms": timing([r["eos_to_audio_ready_ms"] for r in spoken]),
+        "eos_to_first_audio_ms": timing([r["eos_to_first_audio_ms"] for r in spoken]),
+        "reply_audio_s": timing([r["reply_audio_s"] for r in spoken]),
+        "stt_ms": timing([r["stt_ms"] for r in spoken]),
+        "tts_ms": timing([r["tts_ms"] for r in spoken]),
     }
 
 
@@ -227,6 +275,7 @@ def main() -> None:
             "recall_collect_ms": timing([r["recall_collect_ms"] for r in ok]),
             "blocking_ms": timing([r["blocking_ms"] for r in ok]),
             "offpath_recall_ms": timing([r["offpath_recall_ms"] for r in ok]),
+            "voice": voice_summary(sub),
             "by_class": {},
         }
         for cls in CLASSES:
@@ -268,6 +317,36 @@ def main() -> None:
             )
             + " |"
         )
+    voiced = {c: e["voice"] for c, e in out["by_condition"].items() if e["voice"]}
+    if voiced:
+        lines += [
+            "",
+            (
+                "| condition | outcomes | Whisper WER | misheard | end of speech to reply audio ms "
+                "median / p90 | STT ms median | TTS ms median | reply audio s median |"
+            ),
+            "|---|---|---|---|---|---|---|---|",
+        ]
+        for condition, v in voiced.items():
+            ready, stt, tts, length = (
+                v["eos_to_audio_ready_ms"], v["stt_ms"], v["tts_ms"], v["reply_audio_s"]
+            )
+            lines.append(
+                "| "
+                + " | ".join(
+                    [
+                        condition,
+                        ", ".join(f"{k} {n}" for k, n in v["outcomes"].items()),
+                        f"{100 * v['wer_mean']:.1f}%" if v["wer_mean"] is not None else "–",
+                        str(v["misheard_trials"]),
+                        f"{ready['median']:.0f} / {ready['p90']:.0f}" if ready else "–",
+                        f"{stt['median']:.0f}" if stt else "–",
+                        f"{tts['median']:.0f}" if tts else "–",
+                        f"{length['median']:.1f}" if length else "–",
+                    ]
+                )
+                + " |"
+            )
     (root / "summary.md").write_text("\n".join(lines) + "\n")
     print("\n".join(lines))
 

@@ -18,6 +18,11 @@ gemma4:e4b and nomic-embed-text.
 
   cd evals
   KODAMA_API_URL=http://127.0.0.1:18080 uv run python recall/run.py --out <dir>
+
+With --voice the same conditions run on packs/kodama-async-recall-voice
+(recall/voice_pack.py): each trial is a LiveKit voice session, the listener bot
+of the stack's "voice" profile speaks the final utterance, and Kodama hears it
+through its VAD, Whisper and end-of-turn check. See README.
 """
 
 from __future__ import annotations
@@ -41,9 +46,11 @@ from circumstances.pack import lint_pack, load_pack
 from circumstances.runner import run_loaded_pack
 from circumstances.selftest import run_pack_selftests
 from circumstances_kodama.plugin import KodamaSubjectPlugin
+from circumstances_kodama.voice import KodamaVoiceSubjectPlugin
 
 EVALS = Path(__file__).resolve().parents[1]
 PACK = EVALS / "packs" / "kodama-async-recall"
+VOICE_PACK = EVALS / "packs" / "kodama-async-recall-voice"
 FIXTURE = "donor-tessaly"
 ON, OFF = "on", "off"
 CONDITIONS: dict[str, dict[str, str]] = {
@@ -61,7 +68,7 @@ def canonical(value: object) -> bytes:
     return text.encode() + b"\n"
 
 
-def scrub_bundle(bundle: Path) -> None:
+def scrub_bundle(bundle: Path, pack_ref: str) -> None:
     """Replace the absolute pack path in run.json and re-seal the bundle.
 
     Same procedure as src/scrub_paths.py of the paper repository: the path of
@@ -75,7 +82,7 @@ def scrub_bundle(bundle: Path) -> None:
     lock = run.get("lock", {})
     if not Path(lock.get("pack_source", "")).is_absolute():
         return
-    lock["pack_source"] = "evals/packs/kodama-async-recall"
+    lock["pack_source"] = pack_ref
     run_path.write_bytes(canonical(run))
     seal_path = bundle / "seal.json"
     seal = json.loads(seal_path.read_text())
@@ -118,19 +125,44 @@ async def run_condition(args: argparse.Namespace, condition: str) -> None:
         raise SystemExit(f"{condition}: settings document has recall={stored}, wanted {recall}")
     realtime = document["models"]["realtime"]
 
-    pack = load_pack(PACK)
-    subject = KodamaSubjectPlugin(
-        api_url=api,
-        token=args.eval_token,
-        settings_id=settings["id"],
-        descriptor=PluginDescriptor(
-            id=f"kodama.recall.{condition}",
-            version="1",
-            capabilities=list(KodamaSubjectPlugin.descriptor.capabilities),
-            models={"chat": realtime["model"], "embed": args.embed_model},
-        ),
-        draft_as_observation=True,
-    )
+    pack_dir = VOICE_PACK if args.voice else PACK
+    pack_ref = f"evals/packs/{pack_dir.name}"
+    pack = load_pack(pack_dir)
+    if args.voice:
+        stt, tts = document["models"]["stt"], document["models"]["tts"]
+        subject = KodamaVoiceSubjectPlugin(
+            pack_root=pack.root,
+            listener_url=args.listener,
+            dtx=args.dtx,
+            api_url=api,
+            token=args.eval_token,
+            settings_id=settings["id"],
+            descriptor=PluginDescriptor(
+                id=f"kodama.recall.voice{'-dtx' if args.dtx else ''}.{condition}",
+                version="1",
+                capabilities=list(KodamaVoiceSubjectPlugin.descriptor.capabilities),
+                models={
+                    "chat": realtime["model"],
+                    "embed": args.embed_model,
+                    "stt": f"{stt['provider']}:{stt['model']}",
+                    "tts": f"{tts['provider']}:{tts['voice']}",
+                },
+            ),
+            draft_as_observation=True,
+        )
+    else:
+        subject = KodamaSubjectPlugin(
+            api_url=api,
+            token=args.eval_token,
+            settings_id=settings["id"],
+            descriptor=PluginDescriptor(
+                id=f"kodama.recall.{condition}",
+                version="1",
+                capabilities=list(KodamaSubjectPlugin.descriptor.capabilities),
+                models={"chat": realtime["model"], "embed": args.embed_model},
+            ),
+            draft_as_observation=True,
+        )
     registry = _evaluator_registry()
     warnings = lint_pack(pack, subject_capabilities=set(subject.descriptor.capabilities))
     failures = await run_pack_selftests(pack, registry)
@@ -142,7 +174,7 @@ async def run_condition(args: argparse.Namespace, condition: str) -> None:
     summary = await run_loaded_pack(
         pack,
         RunPlan(
-            pack_ref="evals/packs/kodama-async-recall",
+            pack_ref=pack_ref,
             case_ids=args.case,
             subject=subject.descriptor.id,
             repetitions=1,
@@ -162,11 +194,13 @@ async def run_condition(args: argparse.Namespace, condition: str) -> None:
         if p.is_file()
     }
     bundle = FileArtifactStore(target).persist(summary, pack_files=files)
-    scrub_bundle(bundle)
+    scrub_bundle(bundle, pack_ref)
     problems = verify_bundle(bundle)
     passed = sum(result.passed for result in summary.results)
     record = {
         "condition": condition,
+        "mode": "voice" if args.voice else "text",
+        **({"dtx": args.dtx} if args.voice else {}),
         "recall": recall,
         "settings_id": settings["id"],
         "settings_document": document,
@@ -196,6 +230,13 @@ def main() -> None:
     parser.add_argument("--embed-model", default="nomic-embed-text")
     parser.add_argument("--timeout", type=float, default=180)
     parser.add_argument("--backend-commit", default="")
+    parser.add_argument("--voice", action="store_true", help="spoken trials (voice pack + listener bot)")
+    parser.add_argument("--listener", default="http://127.0.0.1:18090", help="listener bot URL")
+    parser.add_argument(
+        "--dtx",
+        action="store_true",
+        help="voice: publish the bot's microphone with Opus DTX, as a default LiveKit client does",
+    )
     args = parser.parse_args()
     for condition in args.conditions:
         asyncio.run(run_condition(args, condition))

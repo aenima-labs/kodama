@@ -1545,10 +1545,8 @@ func (vs *VoiceSession) onHTTPTurn(msg *nats.Msg) {
 			_ = msg.Respond([]byte(`{"error":"user and reply required"}`))
 			return
 		}
-		if !vs.textMode {
-			_ = msg.Respond([]byte(`{"error":"kind scripted needs a text-mode session"}`))
-			return
-		}
+		// The API accepts scripted only from the eval token on an eval
+		// session, so a voice eval may also set up its lead-in this way.
 		err = vs.scriptedExchange(ctx, user, reply)
 	case "ambient":
 		text := strings.TrimSpace(req.User)
