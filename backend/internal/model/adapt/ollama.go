@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"iter"
 	"log/slog"
+	"strings"
 
 	"github.com/ollama/ollama/api"
 
@@ -167,15 +168,79 @@ func (m *Ollama) chatRequest(req *adkmodel.LLMRequest, stream bool) (*api.ChatRe
 		opts["num_predict"] = req.Config.MaxOutputTokens
 	}
 
+	format, err := responseFormat(req)
+	if err != nil {
+		return nil, err
+	}
+
 	streamCopy := stream
 	return &api.ChatRequest{
 		Model:    m.modelName,
 		Messages: messages,
 		Stream:   &streamCopy,
+		Format:   format,
 		Tools:    tools,
 		Options:  opts,
 		Think:    m.think,
 	}, nil
+}
+
+// responseFormat maps the request's structured-output settings onto
+// Ollama's format field: the response schema as JSON Schema when one is
+// set, else "json" when only the JSON MIME type is asked for. Ollama then
+// constrains the reply to it. Without this a classifier that requires a
+// JSON verdict gets free text from a local model and its parse fails.
+func responseFormat(req *adkmodel.LLMRequest) (json.RawMessage, error) {
+	if req == nil || req.Config == nil {
+		return nil, nil
+	}
+	var schema any
+	switch {
+	case req.Config.ResponseSchema != nil:
+		schema = req.Config.ResponseSchema
+	case req.Config.ResponseJsonSchema != nil:
+		schema = req.Config.ResponseJsonSchema
+	case req.Config.ResponseMIMEType == "application/json":
+		return json.RawMessage(`"json"`), nil
+	default:
+		return nil, nil
+	}
+	raw, err := json.Marshal(schema)
+	if err != nil {
+		return nil, fmt.Errorf("response schema: %w", err)
+	}
+	var doc any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return nil, fmt.Errorf("response schema: %w", err)
+	}
+	out, err := json.Marshal(lowerSchemaTypes(doc))
+	if err != nil {
+		return nil, fmt.Errorf("response schema: %w", err)
+	}
+	return out, nil
+}
+
+// lowerSchemaTypes rewrites genai's upper-case type names (OBJECT, NUMBER)
+// to the lower-case ones JSON Schema uses, throughout a schema document.
+func lowerSchemaTypes(node any) any {
+	switch v := node.(type) {
+	case map[string]any:
+		for key, child := range v {
+			if name, ok := child.(string); ok && key == "type" {
+				v[key] = strings.ToLower(name)
+				continue
+			}
+			v[key] = lowerSchemaTypes(child)
+		}
+		return v
+	case []any:
+		for i, child := range v {
+			v[i] = lowerSchemaTypes(child)
+		}
+		return v
+	default:
+		return node
+	}
 }
 
 func toolCallNames(calls []api.ToolCall) []string {

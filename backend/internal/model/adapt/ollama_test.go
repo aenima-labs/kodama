@@ -424,3 +424,69 @@ func TestOllama_KeepsGenerationOrder(t *testing.T) {
 		})
 	}
 }
+
+// TestOllama_ResponseSchemaBecomesFormat: a request that asks for a JSON
+// verdict (every gate classifier does) must constrain the local model to
+// that schema. genai writes type names in upper case; JSON Schema, which
+// Ollama reads, in lower case.
+func TestOllama_ResponseSchemaBecomesFormat(t *testing.T) {
+	t.Parallel()
+	lo, hi := 0.0, 1.0
+	schema := &genai.Schema{
+		Type:     genai.TypeObject,
+		Required: []string{"claim"},
+		Properties: map[string]*genai.Schema{
+			"claim": {Type: genai.TypeNumber, Minimum: &lo, Maximum: &hi},
+		},
+	}
+	cases := []struct {
+		name   string
+		config *genai.GenerateContentConfig
+		check  func(t *testing.T, format any, present bool)
+	}{
+		{"schema", &genai.GenerateContentConfig{ResponseMIMEType: "application/json", ResponseSchema: schema},
+			func(t *testing.T, format any, _ bool) {
+				doc, _ := format.(map[string]any)
+				props, _ := doc["properties"].(map[string]any)
+				claim, _ := props["claim"].(map[string]any)
+				if doc["type"] != "object" || claim["type"] != "number" || claim["maximum"] != 1.0 {
+					t.Fatalf("format = %#v", format)
+				}
+			}},
+		{"json without a schema", &genai.GenerateContentConfig{ResponseMIMEType: "application/json"},
+			func(t *testing.T, format any, _ bool) {
+				if format != "json" {
+					t.Fatalf("format = %#v, want \"json\"", format)
+				}
+			}},
+		{"plain text", &genai.GenerateContentConfig{},
+			func(t *testing.T, format any, present bool) {
+				if present {
+					t.Fatalf("format = %#v, want none", format)
+				}
+			}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var gotBody map[string]any
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				raw, _ := io.ReadAll(r.Body)
+				if err := json.Unmarshal(raw, &gotBody); err != nil {
+					t.Errorf("decode body: %v", err)
+				}
+				_, _ = w.Write([]byte(`{"message":{"role":"assistant","content":"{\"claim\":1}"},"done":true}` + "\n"))
+			}))
+			t.Cleanup(srv.Close)
+			m := newTestOllama(t, srv.URL, "gemma4:e4b")
+			req := &adkmodel.LLMRequest{Config: tc.config, Contents: []*genai.Content{genai.NewContentFromText("hi", genai.RoleUser)}}
+			for _, err := range m.GenerateContent(t.Context(), req, false) {
+				if err != nil {
+					t.Fatalf("GenerateContent: %v", err)
+				}
+			}
+			format, present := gotBody["format"]
+			tc.check(t, format, present)
+		})
+	}
+}
