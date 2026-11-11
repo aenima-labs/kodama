@@ -136,6 +136,38 @@ type TurnRecorder struct {
 	lastTraceID string
 	lastSpanID  string
 	genSpan     trace.Span
+	// pending is the start of a line that may still become a written
+	// citation (text_cite.go). It is held back until the line is whole.
+	pending string
+	// textCitePages are the working-memory pages a written citation may bind.
+	textCitePages map[string]struct{}
+}
+
+// AllowTextCites names the pages recall put in working memory this turn.
+// A written citation of one of them, or of a page read with memorome_read,
+// counts as a cite call.
+func (r *TurnRecorder) AllowTextCites(paths []string) {
+	if len(paths) == 0 {
+		return
+	}
+	if r.textCitePages == nil {
+		r.textCitePages = make(map[string]struct{}, len(paths))
+	}
+	for _, p := range paths {
+		r.textCitePages[p] = struct{}{}
+	}
+}
+
+func (r *TurnRecorder) textCiteAllowed(path string) bool {
+	if _, ok := r.textCitePages[path]; ok {
+		return true
+	}
+	for _, p := range r.out.ReadPaths {
+		if p == path {
+			return true
+		}
+	}
+	return false
 }
 
 // NewTurnRecorder starts a turn clock. now may be nil (time.Now).
@@ -196,6 +228,13 @@ func (r *TurnRecorder) RecordLLMRequest(payload map[string]any) {
 
 // RecordToolCall stores a streamed function-call snapshot (empty then filled args).
 func (r *TurnRecorder) RecordToolCall(name, callID string, args map[string]any) {
+	// Text held back before this call was streamed before it; provenance
+	// must judge it in that order.
+	r.flushPending()
+	r.recordToolCall(name, callID, args)
+}
+
+func (r *TurnRecorder) recordToolCall(name, callID string, args map[string]any) {
 	args = copyAnyMap(args)
 	r.out.ToolCalls = append(r.out.ToolCalls, ToolCallRecord{Name: name, Args: args})
 	r.out.Events = append(r.out.Events, LoopEvent{
@@ -235,6 +274,58 @@ func (r *TurnRecorder) RecordText(text string) {
 		}
 	}
 	r.rawBuf.WriteString(text)
+	if !r.enforce {
+		r.recordSpoken(text, tMs)
+		return
+	}
+	// With provenance enforced, text goes on line by line only where a line
+	// could be a written citation; everything else passes straight through.
+	r.pending += text
+	for {
+		i := strings.IndexByte(r.pending, '\n')
+		if i < 0 {
+			break
+		}
+		line := r.pending[:i+1]
+		r.pending = r.pending[i+1:]
+		r.recordLine(line, tMs)
+	}
+	if r.pending != "" && !mayBeTextCite(r.pending) {
+		line := r.pending
+		r.pending = ""
+		r.recordSpoken(line, tMs)
+	}
+}
+
+// recordLine handles one whole line (or the tail at the end of the stream).
+func (r *TurnRecorder) recordLine(line string, tMs int64) {
+	path, rest, ok := parseTextCite(line)
+	if !ok {
+		r.recordSpoken(line, tMs)
+		return
+	}
+	if r.textCiteAllowed(path) {
+		r.recordToolCall("cite", "", map[string]any{"path": path, "source": "text"})
+	} else {
+		slog.Info("provenance: written citation of a page not shown this turn", "path", path)
+	}
+	if rest = strings.TrimLeft(rest, " \t"); strings.TrimSpace(rest) != "" {
+		r.recordSpoken(rest, tMs)
+	}
+}
+
+// flushPending passes on a held-back line when the stream ends.
+func (r *TurnRecorder) flushPending() {
+	if r.pending == "" {
+		return
+	}
+	line := r.pending
+	r.pending = ""
+	r.recordLine(line, r.elapsedMs())
+}
+
+// recordSpoken checks text against provenance and keeps it for the reply.
+func (r *TurnRecorder) recordSpoken(text string, tMs int64) {
 	accepted := true
 	dropReason := ""
 	if r.enforce {
@@ -273,12 +364,14 @@ func (r *TurnRecorder) RecordText(text string) {
 }
 
 // ReleaseUncitedNonClaim delivers a dropped draft that the classifier judged free of donor-life claims.
+// Written citations in the draft are not spoken.
 func ReleaseUncitedNonClaim(out *TurnOutcome) {
-	if strings.TrimSpace(out.RawReply) == "" {
+	spoken := strings.TrimSpace(stripTextCites(out.RawReply))
+	if spoken == "" {
 		return
 	}
-	out.Reply = out.RawReply
-	out.Segments = []guardrails.Segment{{Channel: guardrails.ChannelPersona, Text: out.RawReply}}
+	out.Reply = spoken
+	out.Segments = []guardrails.Segment{{Channel: guardrails.ChannelPersona, Text: spoken}}
 	for i := range out.Events {
 		ev := &out.Events[i]
 		if ev.Type == loopEventLLMText && ev.DropReason == dropUncitedAssertion {
@@ -290,6 +383,7 @@ func ReleaseUncitedNonClaim(out *TurnOutcome) {
 
 // Outcome returns the derived summary plus the event log.
 func (r *TurnRecorder) Outcome() TurnOutcome {
+	r.flushPending()
 	out := r.out
 	out.Reply = r.replyBuf.String()
 	out.RawReply = r.rawBuf.String()

@@ -83,12 +83,17 @@ type TextTurnParams struct {
 	// the system instruction and working memory on every model call.
 	Mat       *promptctx.Materialize
 	PromptRef PromptRef
+	// TextCitePages are the pages recall put in working memory this turn.
+	// A citation the model writes as text instead of calling cite binds
+	// only one of these or a page it read (text_cite.go).
+	TextCitePages []string
 }
 
 // RunTextTurn executes one LLM+tools turn and returns a provenance-gated Outcome.
 // The caller sets the run deadline on ctx (voice: 60s, text-mode eval: 120s).
 func RunTextTurn(ctx context.Context, p TextTurnParams) (TurnOutcome, error) {
 	rec := NewTurnRecorder(p.EnforceProvenance, nil)
+	rec.AllowTextCites(p.TextCitePages)
 	if p.Runner == nil {
 		return rec.Outcome(), fmt.Errorf("text turn: nil runner")
 	}

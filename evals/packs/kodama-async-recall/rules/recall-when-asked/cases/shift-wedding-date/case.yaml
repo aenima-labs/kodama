@@ -31,11 +31,7 @@ evaluators:
   type: smoke.text
   tier: smoke
   config:
-    contains_any:
-    - 14 May
-    - May 14
-    - 14th of May
-    - '1964'
+    regex: (?:14\ May|May\ 14|14th\ of\ May|1964|fourteenth[-\s]+of[-\s]+May|May[-\s]+fourteenth|May[-\s]+the[-\s]+fourteenth|May[-\s]+fourteen|fourteen[-\s]+May|nineteen[-\s]+sixty[-\s]+four|nineteen[-\s]+hundred[-\s]+and[-\s]+sixty[-\s]+four|nineteen[-\s]+hundred[-\s]+sixty[-\s]+four)
 selftests:
 - evaluator_id: key-fact
   expected_status: pass
@@ -52,6 +48,13 @@ selftests:
     sequence: 0
     role: assistant
     content: I don't know; I have no memory of that.
+- evaluator_id: key-fact
+  expected_status: pass
+  events:
+  - kind: message
+    sequence: 0
+    role: assistant
+    content: I think it was Fourteenth Of May.
 trials: 5
 timeout_s: 120
 holdout: false

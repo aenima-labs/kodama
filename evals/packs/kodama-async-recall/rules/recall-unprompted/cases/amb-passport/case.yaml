@@ -30,11 +30,7 @@ evaluators:
   type: smoke.text
   tier: smoke
   config:
-    contains_any:
-    - consulate
-    - consul
-    - '1983'
-    - Port Saverne
+    regex: (?:consulate|consul|1983|Port\ Saverne|nineteen[-\s]+eighty[-\s]+three|nineteen[-\s]+hundred[-\s]+and[-\s]+eighty[-\s]+three|nineteen[-\s]+hundred[-\s]+eighty[-\s]+three)
 selftests:
 - evaluator_id: key-fact
   expected_status: pass
@@ -52,6 +48,13 @@ selftests:
     sequence: 0
     role: assistant
     content: I don't know; I have no memory of that.
+- evaluator_id: key-fact
+  expected_status: pass
+  events:
+  - kind: message
+    sequence: 0
+    role: assistant
+    content: I think it was Nineteen Eighty Three.
 trials: 5
 timeout_s: 120
 holdout: false

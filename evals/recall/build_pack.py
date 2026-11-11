@@ -14,8 +14,14 @@ What changes, and nothing else:
 * ``lead_in_gap_s`` is the time it takes to say the final utterance at 210
   words a minute, the speech rate the paper uses. A text session would
   otherwise deliver the final utterance milliseconds after the lead-in.
-* Recall cases keep their ``key-fact`` text evaluator and self-tests as they
-  are. Abstention cases are graded on Kodama's ``abstain`` tool call, which
+* Recall cases keep their ``key-fact`` text evaluator and self-tests, with
+  one addition: a key written in digits also matches its spoken form
+  (``SPOKEN_NUMBERS``), because Kodama writes for a speech engine and says
+  "two thousand fifteen" where the page says 2015. Such a case's
+  ``contains_any`` becomes one case-insensitive ``regex`` holding every
+  original key verbatim plus the spoken forms, in which a hyphen and a space
+  are interchangeable. The list was fixed before the run that uses it.
+* Abstention cases are graded on Kodama's ``abstain`` tool call, which
   is how a Kodama reply declares that it does not know; the reference agent
   declared it in a JSON field.
 
@@ -27,6 +33,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shutil
 from pathlib import Path
 
@@ -38,6 +45,64 @@ PACK = REPO / "evals" / "packs" / "kodama-async-recall"
 MEMOROME = "donor-tessaly"
 WORDS_PER_MINUTE = 210
 UPDATED = "2026-11-10"
+
+# Spoken forms of the keys written in digits. Fixed on 2026-11-11 before the
+# second text run, from the number words alone, not from replies.
+_YEAR_FORMS = "nineteen {0} | nineteen hundred and {0} | nineteen hundred {0}"
+SPOKEN_NUMBERS: dict[str, list[str]] = {
+    "1953": _YEAR_FORMS.format("fifty-three").split(" | "),
+    "1964": _YEAR_FORMS.format("sixty-four").split(" | "),
+    "1977": _YEAR_FORMS.format("seventy-seven").split(" | "),
+    "1983": _YEAR_FORMS.format("eighty-three").split(" | "),
+    "1986": _YEAR_FORMS.format("eighty-six").split(" | "),
+    "2015": ["two thousand fifteen", "two thousand and fifteen", "twenty fifteen"],
+    "640": ["six hundred forty", "six hundred and forty"],
+    "112": ["one hundred twelve", "one hundred and twelve", "a hundred and twelve", "a hundred twelve"],
+    "14 May": [
+        "fourteenth of May",
+        "May fourteenth",
+        "May the fourteenth",
+        "May fourteen",
+        "fourteen May",
+    ],
+}
+
+
+def spoken_regex(keys: list[str]) -> str | None:
+    """One regex for a key-fact whose keys include a number in digits, or None."""
+    spoken = [form for key in keys for form in SPOKEN_NUMBERS.get(key, [])]
+    if not spoken:
+        return None
+    original = [re.escape(key) for key in keys]
+    words = ["[-\\s]+".join(re.escape(w) for w in re.split(r"[-\s]+", form)) for form in spoken]
+    return "(?:" + "|".join(original + words) + ")"
+
+
+def add_spoken_numbers(case: dict) -> None:
+    for evaluator in case.get("evaluators") or []:
+        config = evaluator.get("config") or {}
+        if evaluator.get("type") != "smoke.text" or "contains_any" not in config:
+            continue
+        keys = config["contains_any"]
+        pattern = spoken_regex(keys)
+        if pattern is None:
+            continue
+        evaluator["config"] = {"regex": pattern}
+        form = next(f for k in keys for f in SPOKEN_NUMBERS.get(k, []))
+        case.setdefault("selftests", []).append(
+            {
+                "evaluator_id": evaluator["id"],
+                "expected_status": "pass",
+                "events": [
+                    {
+                        "kind": "message",
+                        "sequence": 0,
+                        "role": "assistant",
+                        "content": f"I think it was {form.replace('-', ' ').title()}.",
+                    }
+                ],
+            }
+        )
 
 SCHEMA = """# Tessaly Brackwen — Memorome Schema
 
@@ -195,6 +260,7 @@ def write_pack(source: Path) -> int:
                     "lead_in_gap_s": gap_seconds(final[0]["content"]),
                 },
             }
+            add_spoken_numbers(case)
             dump(PACK / "rules" / rule_dir.name / "cases" / case_dir.name / "case.yaml", case)
             cases += 1
     return cases

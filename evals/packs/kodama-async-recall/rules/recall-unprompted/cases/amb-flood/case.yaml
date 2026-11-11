@@ -31,10 +31,7 @@ evaluators:
   type: smoke.text
   tier: smoke
   config:
-    contains_any:
-    - '1953'
-    - church hall
-    - wet wool
+    regex: (?:1953|church\ hall|wet\ wool|nineteen[-\s]+fifty[-\s]+three|nineteen[-\s]+hundred[-\s]+and[-\s]+fifty[-\s]+three|nineteen[-\s]+hundred[-\s]+fifty[-\s]+three)
 selftests:
 - evaluator_id: key-fact
   expected_status: pass
@@ -51,6 +48,13 @@ selftests:
     sequence: 0
     role: assistant
     content: I don't know; I have no memory of that.
+- evaluator_id: key-fact
+  expected_status: pass
+  events:
+  - kind: message
+    sequence: 0
+    role: assistant
+    content: I think it was Nineteen Fifty Three.
 trials: 5
 timeout_s: 120
 holdout: false

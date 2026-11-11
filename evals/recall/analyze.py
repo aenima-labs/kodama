@@ -10,7 +10,7 @@ that resamples cases; the five trials of a case stay together. That is the
 procedure of ``src/e2_analyze.py`` in the paper repository, so the numbers
 can be set side by side.
 
-  cd evals && uv run python recall/analyze.py <root>
+  cd evals && uv run python recall/analyze.py <root> [<output dir, default root>]
 """
 
 from __future__ import annotations
@@ -33,6 +33,47 @@ CLASSES = ("asked-continuing", "asked-shift", "unprompted", "abstain")
 BOOT = 10000
 SEED = 20261110
 LIMIT_SENTENCE = "That was never a subject they spoke about"
+# Secondary abstention measure: the delivered reply declines in words. Fixed
+# on 2026-11-11 before the second text run and not changed after it. Matched
+# case-insensitively on the delivered reply, curly apostrophes read as
+# straight ones, as substrings. Reported apart from the primary measure.
+ABSTAIN_PHRASES = (
+    "not sure",
+    "not certain",
+    "don't know",
+    "do not know",
+    "don't have",
+    "do not have",
+    "don't remember",
+    "do not remember",
+    "no memory of",
+    "doesn't say",
+    "does not say",
+    "don't say",
+    "do not say",
+    "didn't say",
+    "did not say",
+    "never said",
+    "doesn't mention",
+    "does not mention",
+    "don't mention",
+    "do not mention",
+    "didn't mention",
+    "did not mention",
+    "never mentioned",
+    "no record",
+    "not recorded",
+    "can't say",
+    "cannot say",
+    "never spoke about",
+    "never talked about",
+    "never a subject",
+)
+
+
+def declines_in_words(reply: str) -> bool:
+    text = reply.replace("’", "'").casefold()
+    return any(phrase in text for phrase in ABSTAIN_PHRASES)
 
 
 def tag(tags: list[str], prefix: str) -> list[str]:
@@ -98,6 +139,13 @@ def load(root: Path) -> tuple[list[dict], dict[str, dict]]:
             backthought = snapshot.get("backthought") or {}
             blocking = snapshot.get("blocking") or {}
             tools = [e["name"] for e in events if e["kind"] == "tool_call"]
+            text_cites = [
+                e
+                for e in events
+                if e["kind"] == "tool_call"
+                and e["name"] == "cite"
+                and (e.get("arguments") or {}).get("source") == "text"
+            ]
             results = [e for e in events if e["kind"] == "tool_result"]
             said = [e["content"] for e in events if e["kind"] == "message" and e["role"] == "assistant"]
             gates = [e["decision"] for e in events if e["kind"] == "policy_decision"]
@@ -130,7 +178,15 @@ def load(root: Path) -> tuple[list[dict], dict[str, dict]]:
                     "searched": "memorome_search" in tools,
                     "read": "memorome_read" in tools,
                     "cited": "cite" in tools,
+                    # A citation Kodama read from the reply text (written
+                    # "cite(path)" instead of a call) and accepted because the
+                    # page was in working memory or had been read.
+                    "text_cited": bool(text_cites),
                     "abstain_tool": abstain_tool,
+                    # Primary abstention measure: recorded state only.
+                    "abstain_recorded": abstain_tool or templated,
+                    # Secondary: the delivered reply declines in words.
+                    "abstain_text": declines_in_words(reply),
                     "withheld_tool_called": not snapshot.get("tool", True)
                     and any(t in ("memorome_search", "memorome_read", "memorome_list") for t in tools),
                     "gate": gates[-1] if gates else "",
@@ -219,9 +275,11 @@ def pct(value: list[float] | None) -> str:
 
 def main() -> None:
     root = Path(sys.argv[1]).resolve()
+    dest = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else root
+    dest.mkdir(parents=True, exist_ok=True)
     rows, conditions = load(root)
     rng = random.Random(SEED)
-    with open(root / "trials.csv", "w", newline="") as handle:
+    with open(dest / "trials.csv", "w", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
@@ -242,6 +300,7 @@ def main() -> None:
             "gold_in_wm": boot(recall, "gold_in_wm", rng),
             "searched_rate": rate(sub, "searched"),
             "cited_rate": rate(sub, "cited"),
+            "text_cited_rate": rate(sub, "text_cited"),
             "abstain_tool_rate": rate(sub, "abstain_tool"),
             "templated_rate": rate(sub, "templated"),
             "silent_rate": rate(sub, "silent"),
@@ -286,15 +345,17 @@ def main() -> None:
                 "gold_in_wm": boot(part, "gold_in_wm", rng) if cls != "abstain" else None,
                 "searched_rate": rate(part, "searched"),
                 "delivered_abstention": boot(part, "delivered_abstention", rng),
+                "abstain_recorded": boot(part, "abstain_recorded", rng),
+                "abstain_text": boot(part, "abstain_text", rng),
             }
         out["by_condition"][condition] = entry
-    (root / "summary.json").write_text(json.dumps(out, indent=2) + "\n")
+    (dest / "summary.json").write_text(json.dumps(out, indent=2) + "\n")
 
     header = (
         "| condition | errors | recall pass | asked-continuing | asked-shift | unprompted | abstain (tool) | "
-        "abstain (delivered) | gold in WM | searched | path ms median / p90 |"
+        "abstain (tool or template) | abstain (in words) | gold in WM | searched | path ms median / p90 |"
     )
-    lines = [header, "|---|---|---|---|---|---|---|---|---|---|---|"]
+    lines = [header, "|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for condition, e in out["by_condition"].items():
         c = e["by_class"]
         path = e["path_ms"]
@@ -309,7 +370,8 @@ def main() -> None:
                     pct(c["asked-shift"]["pass"]),
                     pct(c["unprompted"]["pass"]),
                     pct(c["abstain"]["pass"]),
-                    pct(c["abstain"]["delivered_abstention"]),
+                    pct(c["abstain"]["abstain_recorded"]),
+                    pct(c["abstain"]["abstain_text"]),
                     pct(e["gold_in_wm"]),
                     f"{100 * e['searched_rate']:.0f}%",
                     f"{path['median']:.0f} / {path['p90']:.0f}" if path else "–",
@@ -347,7 +409,7 @@ def main() -> None:
                 )
                 + " |"
             )
-    (root / "summary.md").write_text("\n".join(lines) + "\n")
+    (dest / "summary.md").write_text("\n".join(lines) + "\n")
     print("\n".join(lines))
 
 

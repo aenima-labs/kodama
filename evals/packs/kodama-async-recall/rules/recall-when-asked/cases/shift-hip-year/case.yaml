@@ -30,8 +30,7 @@ evaluators:
   type: smoke.text
   tier: smoke
   config:
-    contains_any:
-    - '2015'
+    regex: (?:2015|two[-\s]+thousand[-\s]+fifteen|two[-\s]+thousand[-\s]+and[-\s]+fifteen|twenty[-\s]+fifteen)
 selftests:
 - evaluator_id: key-fact
   expected_status: pass
@@ -48,6 +47,13 @@ selftests:
     sequence: 0
     role: assistant
     content: I don't know; I have no memory of that.
+- evaluator_id: key-fact
+  expected_status: pass
+  events:
+  - kind: message
+    sequence: 0
+    role: assistant
+    content: I think it was Two Thousand Fifteen.
 trials: 5
 timeout_s: 120
 holdout: false

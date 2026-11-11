@@ -1764,6 +1764,7 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 		OnTool:            vs.publishToolCalled,
 		Mat:               mat,
 		PromptRef:         vs.promptRef(),
+		TextCitePages:     vs.turnRecall.pages(),
 	})
 	if err != nil {
 		return vs.failOpenTurn(ctx, turnSpan, turnID, turnText, kind, addressed, err)
