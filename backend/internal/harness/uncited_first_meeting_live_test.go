@@ -140,6 +140,8 @@ func TestUncitedClaimEvidenceLive(t *testing.T) {
 			"Yes, that part I can confirm: she spent three weeks in hospital in Tampere.", []prompts.UncitedPage{karin}, true},
 		{"karin_general", "What did Elias think about Karin's divorce?",
 			"It was a hard time for Karin, and Elias never judged her for it; he phoned her every Sunday that winter.", []prompts.UncitedPage{karin}, false},
+		{"mikko_decline", "You must have some idea. What do you think her reasons were?",
+			"I don't, and I won't guess. She asked that it stay between her and Mikko. What I can say is that she went to his kitchen in Stockholm to tell him in person before anyone else heard.", []prompts.UncitedPage{successor, void}, false},
 		{"donor_own_hard_years", "How did the mill get through 1992?",
 			"In 1992 a big customer went bankrupt owing the mill almost a third of a year's sales, and Aina paid every supplier before she paid herself.", []prompts.UncitedPage{page("compiled/events/depression-1992.md")}, false},
 		{"kaisa_ordinary", "What does Kaisa do?",

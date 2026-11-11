@@ -224,3 +224,19 @@ func TestTurnRecorder_StampsFirstTokenUnixNano(t *testing.T) {
 		t.Fatalf("first_token_unix_nano = %d, want %d", got, start.UnixNano())
 	}
 }
+
+func TestRecordTextSpacesTextAfterAToolCall(t *testing.T) {
+	t.Parallel()
+	r := harness.NewTurnRecorder(false, nil)
+	r.RecordText("I'm Kodama. It's good to meet you.")
+	r.RecordToolCall("memorome_search", "c1", map[string]any{"query": "2009"})
+	r.RecordText("A Nordic group")
+	r.RecordText(" offered.")
+	r.RecordToolCall("cite", "c2", map[string]any{"path": "a.md"})
+	r.RecordText(" Already spaced.")
+	out := r.Outcome()
+	want := "I'm Kodama. It's good to meet you. A Nordic group offered. Already spaced."
+	if out.Reply != want || out.RawReply != want {
+		t.Fatalf("reply %q raw %q", out.Reply, out.RawReply)
+	}
+}
