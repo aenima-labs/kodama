@@ -22,7 +22,7 @@ kdctl --env dev presences set donor-aino --display-name "Aina Kaarnisto"
 kdctl --env dev settings clone --presence donor-aino
 kdctl --env dev settings set --presence donor-aino llm.model=<model>
 kdctl --env dev settings deploy --presence donor-aino <draft-id>
-kdctl --env dev evals run --presence donor-aino --pack aenima-grounding
+kdctl --env dev evals run --presence donor-aino --pack aenima-grounding --allow-sensitive-data
 kdctl --env dev traces show <session-id>
 kdctl --env dev models
 kdctl --env dev fixtures apply demo --presence donor-aino

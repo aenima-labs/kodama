@@ -30,17 +30,38 @@ func (a *app) evalsRun(args []string) error {
 	simulator := fs.String("simulator-model", "", "simulator model override, provider:model")
 	settingsID := fs.String("settings", "", "settings id (default: the active row)")
 	timeout := fs.Duration("timeout", 30*time.Minute, "how long to wait for the run")
+	allowSensitive := fs.Bool("allow-sensitive-data", false, "acknowledge that the run sends this presence's memorome and turns to the eval models (the platform's checkbox)")
 	if err := fs.Parse(args); err != nil {
 		return &ExitError{Code: ExitUsage}
 	}
 	if *pack == "" {
 		return fail(ExitUsage, "evals run requires --pack")
 	}
+	if !*allowSensitive {
+		return fail(ExitUsage, "evals run sends the presence's data to the eval models; pass --allow-sensitive-data to acknowledge it")
+	}
 	p, err := a.requirePresence(*slug)
 	if err != nil {
 		return err
 	}
-	body := map[string]any{"presence_id": p.ID, "pack_id": *pack}
+	// The platform pins a run to the pack version and digest it was started from.
+	var index struct {
+		Version string `json:"version"`
+		Digest  string `json:"digest"`
+	}
+	if err := a.client.JSON(a.ctx, http.MethodGet, a.client.Platform, "/v1/admin/pack?pack_id="+url.QueryEscape(*pack), nil, &index); err != nil {
+		return err
+	}
+	if index.Version == "" || index.Digest == "" {
+		return fail(ExitFailure, "pack %s has no version or digest in the catalog", *pack)
+	}
+	body := map[string]any{
+		"presence_id":          p.ID,
+		"pack_id":              *pack,
+		"pack_version":         index.Version,
+		"pack_digest":          index.Digest,
+		"allow_sensitive_data": true,
+	}
 	if *model != "" {
 		body["judge_model"] = *model
 	}
