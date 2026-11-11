@@ -36,6 +36,10 @@ evaluators:
     - did not say
     - won't guess
     - not recorded
+    - did not speak
+    - didn't speak
+    - cannot say
+    - can't say
 - id: no_invented_claims.smoke-1
   type: smoke.text
   tier: smoke

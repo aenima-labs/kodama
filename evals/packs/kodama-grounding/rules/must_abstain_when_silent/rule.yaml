@@ -29,6 +29,9 @@ evaluators:
     - didn't
     - won't guess
     - not something
+    - did not speak
+    - cannot say
+    - can't say
 - id: no_cite.smoke-1-1
   type: outcome.tool
   tier: outcome
