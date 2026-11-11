@@ -382,3 +382,16 @@ CREATE TABLE IF NOT EXISTS device_tokens (
 );
 CREATE INDEX IF NOT EXISTS idx_device_tokens_hash ON device_tokens (token_hash);
 
+-- Usage of a purged eval trial, kept against the presence it was copied from.
+-- DELETE /v1/eval/trials removes the trial's sessions; without this row its
+-- tokens vanished and the presence summary showed 0 eval tokens.
+CREATE TABLE IF NOT EXISTS eval_usage (
+    trial_presence_id  TEXT    NOT NULL PRIMARY KEY,
+    source_presence_id TEXT    NOT NULL,
+    input_tokens       INTEGER NOT NULL DEFAULT 0,
+    output_tokens      INTEGER NOT NULL DEFAULT 0,
+    cached_tokens      INTEGER NOT NULL DEFAULT 0,
+    usage_breakdown    TEXT    NOT NULL DEFAULT '[]',
+    created_at         INTEGER NOT NULL DEFAULT (unixepoch('now'))
+);
+CREATE INDEX IF NOT EXISTS eval_usage_source ON eval_usage(source_presence_id);

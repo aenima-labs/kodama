@@ -108,7 +108,10 @@ func (vs *VoiceSession) applyUncitedClaim(ctx context.Context, turnText string, 
 		return nil
 	}
 	view := uncitedClaimView(turnText, draft, out)
-	view.Brief, view.Earlier = vs.uncitedEvidence(ctx)
+	// Earlier pages only decide a dropped draft (unsupported); a cited reply
+	// is scored against its own hits. Sending them on every turn cost about
+	// 2k classifier tokens a turn for nothing.
+	view.Brief, view.Earlier = vs.uncitedEvidence(ctx, uncitedDropped(out))
 	scores, action, err := vs.scoreUncitedClaim(ctx, view, out)
 	if err != nil {
 		return err
@@ -177,11 +180,14 @@ func (vs *VoiceSession) rememberEvidence(out *TurnOutcome) {
 
 // uncitedEvidence is what the guide already had before this turn: the donor
 // synthesis from its brief and the pages it cited or read on earlier turns.
-func (vs *VoiceSession) uncitedEvidence(ctx context.Context) (string, []prompts.UncitedPage) {
+func (vs *VoiceSession) uncitedEvidence(ctx context.Context, withEarlier bool) (string, []prompts.UncitedPage) {
 	sc := vs.sessionContext()
 	brief, err := cappedPage(ctx, sc, "compiled/synthesis/current.md", briefPageCap)
 	if err != nil {
 		brief = ""
+	}
+	if !withEarlier {
+		return brief, nil
 	}
 	var earlier []prompts.UncitedPage
 	for _, path := range vs.evidencePaths {

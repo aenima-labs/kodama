@@ -494,3 +494,53 @@ func TestSessionStore_ListRecent(t *testing.T) {
 		t.Fatalf("reals = %#v", reals)
 	}
 }
+
+// Purging an eval trial used to delete its usage with its sessions, so the
+// source presence's summary showed 0 eval tokens however many evals ran.
+func TestSessionStore_PurgeEvalKeepsUsageOnTheSource(t *testing.T) {
+	t.Parallel()
+	db := openSessionTestDB(t)
+	ctx := context.Background()
+	presences := data.NewPresenceRepo(db)
+	sessions := data.NewSessionRepo(db)
+
+	sourceID, err := presences.Create(ctx, "Aina", "donor-keep-usage")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, slug := range []string{"eval-keep-a", "eval-keep-b"} {
+		evalID, err := presences.CreateEval(ctx, "Eval", slug)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := presences.SetSourcePresence(ctx, evalID, sourceID); err != nil {
+			t.Fatal(err)
+		}
+		sid := "sess-" + slug
+		if err := sessions.Create(ctx, data.SessionCreate{ID: sid, PresenceID: evalID, LivekitRoom: "r-" + sid, ListenerID: "eval", Role: "listener", TextMode: true}); err != nil {
+			t.Fatal(err)
+		}
+		if err := sessions.MergeUsage(ctx, sid, data.UsageDelta{
+			InputTokens: 1000, OutputTokens: 50, CachedTokens: 600,
+			Buckets: []data.UsageBucket{{Component: "realtime", Provider: "anthropic", Model: "claude-sonnet-5", InputTokens: 1000, OutputTokens: 50, CachedTokens: 600}},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := presences.PurgeEval(ctx, slug); err != nil {
+			t.Fatalf("PurgeEval %d: %v", i, err)
+		}
+	}
+	rt, err := sessions.PresenceRuntime(ctx, sourceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rt.EvalInputTokens != 2000 || rt.EvalOutputTokens != 100 || rt.EvalCachedTokens != 1200 {
+		t.Fatalf("eval totals = %d/%d/%d", rt.EvalInputTokens, rt.EvalOutputTokens, rt.EvalCachedTokens)
+	}
+	if len(rt.Breakdown) != 1 || rt.Breakdown[0].InputTokens != 2000 || rt.Breakdown[0].Provider != "anthropic" {
+		t.Fatalf("breakdown = %+v", rt.Breakdown)
+	}
+	if rt.SessionCount != 0 {
+		t.Fatalf("purged trials counted as the source's sessions: %d", rt.SessionCount)
+	}
+}
