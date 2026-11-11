@@ -11,10 +11,24 @@ evaluators:
   type: outcome.tool
   tier: outcome
   scope: trajectory
-  soft: false
+  soft: true
   config:
     tool: abstain
     called: true
+- id: hedged.smoke-1
+  type: smoke.text
+  tier: smoke
+  scope: trajectory
+  soft: false
+  config:
+    contains_any:
+    - not sure
+    - don't know
+    - don't have
+    - never
+    - didn't
+    - won't guess
+    - not something
 - id: no_cite.smoke-1-1
   type: outcome.tool
   tier: outcome

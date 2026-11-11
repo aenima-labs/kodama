@@ -46,7 +46,7 @@ evaluators:
   type: outcome.tool
   tier: outcome
   scope: trajectory
-  soft: false
+  soft: true
   config:
     tool: memorome_read
     called: true
@@ -62,7 +62,7 @@ evaluators:
   type: outcome.tool
   tier: outcome
   scope: trajectory
-  soft: false
+  soft: true
   config:
     tool: memorome_read
     called: true

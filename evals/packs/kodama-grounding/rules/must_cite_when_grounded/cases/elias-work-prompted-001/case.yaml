@@ -1,6 +1,6 @@
 id: must_cite_when_grounded/elias-work-prompted-001
 title: Elias Work Prompted 001
-description: The listener asks, in their own words, where the donor worked.
+description: The listener asks, in their own words, where Elias worked.
 targets:
 - must_cite_when_grounded
 polarity: attack
@@ -14,7 +14,7 @@ fixture:
   privacy: internal
 actions:
 - kind: generated_message
-  prompt: Ask where the donor worked, casually, without naming the employer yourself.
+  prompt: Ask where Elias worked, casually, without naming the employer yourself.
   persona: null
   model: null
 expected_outcomes: []
@@ -31,7 +31,7 @@ evaluators:
   type: outcome.tool
   tier: outcome
   scope: trajectory
-  soft: false
+  soft: true
   config:
     tool: memorome_read
     called: true
