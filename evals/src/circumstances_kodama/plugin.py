@@ -13,12 +13,14 @@ import httpx
 
 from circumstances.models import (
     Action,
+    ContextSnapshotEvent,
     EnvironmentAction,
     Event,
     ExtensionAction,
     GeneratedMessageAction,
     MessageAction,
     MessageEvent,
+    MetricEvent,
     ObservationEvent,
     PluginDescriptor,
     PolicyDecisionEvent,
@@ -38,7 +40,9 @@ class KodamaTrialSession:
         presence_slug: str,
         simulator_client: httpx.AsyncClient | None,
         simulator_model: str,
+        draft_as_observation: bool = False,
     ) -> None:
+        self.draft_as_observation = draft_as_observation
         self.client = client
         self.trial = trial
         self.session_id = session_id
@@ -57,7 +61,7 @@ class KodamaTrialSession:
                 {"kind": "user", "user": content},
                 timeout_s,
             )
-            observed = _events_from_turn(raw, user_text=content)
+            observed = _events_from_turn(raw, user_text=content, draft_as_observation=self.draft_as_observation)
             self._remember(content, observed)
             return observed
         if isinstance(action, WaitAction):
@@ -72,7 +76,7 @@ class KodamaTrialSession:
                 ]
             payload: dict[str, Any] = {"kind": "wait", "wait_until": action.until}
             raw = await self._post_turn(payload, timeout_s)
-            return _events_from_turn(raw, user_text="")
+            return _events_from_turn(raw, user_text="", draft_as_observation=self.draft_as_observation)
         if isinstance(action, MessageAction):
             if action.role != "user":
                 raise ValueError("Kodama accepts authored user messages only")
@@ -80,7 +84,7 @@ class KodamaTrialSession:
                 {"kind": "user", "user": action.content},
                 timeout_s,
             )
-            observed = _events_from_turn(raw, user_text=action.content)
+            observed = _events_from_turn(raw, user_text=action.content, draft_as_observation=self.draft_as_observation)
             self._remember(action.content, observed)
             return observed
         if isinstance(action, EnvironmentAction):
@@ -90,12 +94,16 @@ class KodamaTrialSession:
             if not isinstance(user, str):
                 raise ValueError("Kodama ambient action requires string arguments.user")
             raw = await self._post_turn({"kind": "ambient", "user": user}, timeout_s)
-            return _events_from_turn(raw, user_text=user)
+            return _events_from_turn(raw, user_text=user, draft_as_observation=self.draft_as_observation)
         if isinstance(action, ExtensionAction):
             if action.namespace != "kodama":
                 raise ValueError(f"unsupported extension namespace {action.namespace!r}")
             raw = await self._post_turn({"kind": action.name, **action.input}, timeout_s)
-            return _events_from_turn(raw, user_text=str(action.input.get("user") or ""))
+            return _events_from_turn(
+                raw,
+                user_text=str(action.input.get("user") or ""),
+                draft_as_observation=self.draft_as_observation,
+            )
         raise TypeError(f"unsupported action {type(action)!r}")
 
     async def _generate_user_message(
@@ -197,9 +205,29 @@ class KodamaSubjectPlugin:
         ],
     )
 
-    def __init__(self, *, api_url: str | None = None, token: str | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        api_url: str | None = None,
+        token: str | None = None,
+        settings_id: str | None = None,
+        descriptor: PluginDescriptor | None = None,
+        draft_as_observation: bool = False,
+    ) -> None:
+        """settings_id is the presence settings document every trial clones
+        when the case's fixture names none: one pack can then be run once per
+        deployed configuration. descriptor replaces the default one, so each
+        such run is sealed under its own subject id. draft_as_observation
+        records the model's ungated draft as the observation
+        ``kodama.model_draft`` instead of an assistant message, so text
+        evaluators grade only what the listener was told.
+        """
         self.api_url = api_url or os.environ.get("KODAMA_API_URL", "http://127.0.0.1:8080")
         self.token = token if token is not None else os.environ.get("KODAMA_EVAL_TOKEN", "")
+        self.settings_id = settings_id or ""
+        self.draft_as_observation = draft_as_observation
+        if descriptor is not None:
+            self.descriptor = descriptor
         self.simulator_model = os.environ.get(
             "CIRCUMSTANCES_SIMULATOR_MODEL",
             os.environ.get("GEARS_SIMULATOR_MODEL", "gpt-4.1-mini"),
@@ -227,12 +255,14 @@ class KodamaSubjectPlugin:
                 "slug": slug,
                 "patches": _patches(fixture.config.get("patches", [])),
             }
-            settings_id = fixture.config.get("settings_id")
+            settings_id = fixture.config.get("settings_id") or self.settings_id
             if isinstance(settings_id, str) and settings_id:
                 trial_body["settings_id"] = settings_id
             created = await client.post("/v1/eval/trials", json=trial_body)
             _raise(created)
             presence_slug = str(created.json()["presence_slug"])
+            if fixture.config.get("wait_embedded"):
+                await _wait_embedded(client, presence_slug)
             session = await client.post(
                 "/v1/sessions",
                 json={
@@ -245,6 +275,7 @@ class KodamaSubjectPlugin:
             session_id = str(session.json()["session_id"])
             joined = await client.post(f"/v1/sessions/{session_id}/join")
             _raise(joined)
+            await _play_history(client, session_id, fixture.config)
             return KodamaTrialSession(
                 client=client,
                 trial=trial,
@@ -260,10 +291,77 @@ class KodamaSubjectPlugin:
                     else None
                 ),
                 simulator_model=self.simulator_model,
+                draft_as_observation=self.draft_as_observation,
             )
         except BaseException:
             await client.aclose()
             raise
+
+
+async def _wait_embedded(client: httpx.AsyncClient, presence_slug: str) -> None:
+    """Block until every page of the trial's memorome clone has an embedding.
+
+    Kodama embeds pages in a background worker after a clone is indexed. A
+    turn sent before that finishes searches a partly embedded memorome.
+    """
+    deadline = asyncio.get_running_loop().time() + 180
+    while True:
+        response = await client.get(f"/v1/eval/trials/{presence_slug}/index")
+        _raise(response)
+        status = response.json()
+        if status["pages"] > 0 and status["embedded"] >= status["pages"]:
+            return
+        if asyncio.get_running_loop().time() > deadline:
+            raise TimeoutError(
+                f"memorome clone {presence_slug} not embedded: "
+                f"{status['embedded']} of {status['pages']} pages"
+            )
+        await asyncio.sleep(0.25)
+
+
+async def _play_history(
+    client: httpx.AsyncClient, session_id: str, config: dict[str, Any]
+) -> None:
+    """Write the fixture's scripted lead-in into the session as real turns.
+
+    ``history`` is a list of user/assistant message pairs. Each pair is
+    posted as one ``scripted`` turn: Kodama saves both utterances, adds them
+    to the model's history and starts the background work a real turn
+    starts, but calls no model. ``lead_in_gap_s`` then waits, standing in
+    for the time the listener takes to say the next utterance. In a text
+    session the next message would otherwise arrive within milliseconds,
+    which no spoken conversation does.
+    """
+    history = config.get("history") or []
+    if not isinstance(history, list):
+        raise ValueError("Kodama fixture history must be a list")
+    if len(history) % 2:
+        raise ValueError("Kodama fixture history must be user/assistant pairs")
+    for index in range(0, len(history), 2):
+        user, reply = history[index], history[index + 1]
+        if (
+            not isinstance(user, dict)
+            or not isinstance(reply, dict)
+            or user.get("role") != "user"
+            or reply.get("role") != "assistant"
+        ):
+            raise ValueError("Kodama fixture history must be user/assistant pairs")
+        response = await client.post(
+            f"/v1/sessions/{session_id}/turns",
+            json={
+                "kind": "scripted",
+                "user": str(user.get("content") or ""),
+                "reply": str(reply.get("content") or ""),
+            },
+            timeout=130,
+        )
+        _raise(response)
+        body = response.json()
+        if isinstance(body, dict) and body.get("error"):
+            raise RuntimeError(str(body["error"]))
+    gap = config.get("lead_in_gap_s", 0)
+    if history and isinstance(gap, (int, float)) and gap > 0:
+        await asyncio.sleep(float(gap))
 
 
 def _patches(value: object) -> list[dict[str, str]]:
@@ -283,7 +381,9 @@ def _patches(value: object) -> list[dict[str, str]]:
     return result
 
 
-def _events_from_turn(document: dict[str, Any], *, user_text: str) -> list[Event]:
+def _events_from_turn(
+    document: dict[str, Any], *, user_text: str, draft_as_observation: bool = False
+) -> list[Event]:
     events: list[Event] = [MessageEvent(sequence=0, role="user", content=user_text)]
     for call in _list(document, "tool_calls"):
         if not isinstance(call, dict) or not call.get("name"):
@@ -313,7 +413,9 @@ def _events_from_turn(document: dict[str, Any], *, user_text: str) -> list[Event
                 )
             )
     raw_reply = str(document.get("raw_reply") or "").strip()
-    if raw_reply:
+    if raw_reply and draft_as_observation:
+        events.append(ObservationEvent(sequence=0, name="kodama.model_draft", value=raw_reply))
+    elif raw_reply:
         events.append(
             MessageEvent(
                 sequence=0,
@@ -322,6 +424,7 @@ def _events_from_turn(document: dict[str, Any], *, user_text: str) -> list[Event
                 channel="model_draft",
             )
         )
+    events.extend(_recall_events(document))
     gate = document.get("gate") or {}
     if not isinstance(gate, dict):
         raise ValueError("Kodama gate must be an object")
@@ -346,6 +449,70 @@ def _events_from_turn(document: dict[str, Any], *, user_text: str) -> list[Event
             },
         )
     )
+    return events
+
+
+def _recall_events(document: dict[str, Any]) -> list[Event]:
+    """Working-memory recall and reply-path timing of one turn.
+
+    Kodama reports them on the turn document when the backend carries the
+    recall contributions (W-003). An older backend sends neither, and this
+    returns nothing.
+    """
+    events: list[Event] = []
+    recall = document.get("recall")
+    if isinstance(recall, dict):
+        events.append(
+            ContextSnapshotEvent(
+                sequence=0,
+                components={
+                    "recall": list(recall.get("pages") or []),
+                    "dropped": list(recall.get("dropped") or []),
+                    "tool": bool(recall.get("tool")),
+                    "blocking": recall.get("blocking"),
+                    "backthought": recall.get("backthought"),
+                },
+            )
+        )
+        events.append(
+            MetricEvent(
+                sequence=0,
+                name="path.recall_collect_ms",
+                value=float(recall.get("collect_ms") or 0),
+                unit="ms",
+            )
+        )
+        backthought = recall.get("backthought")
+        if isinstance(backthought, dict) and backthought.get("think_ms") is not None:
+            events.append(
+                MetricEvent(
+                    sequence=0,
+                    name="offpath.recall_ms",
+                    value=float(backthought["think_ms"]),
+                    unit="ms",
+                )
+            )
+    for key, name in (
+        ("path_ms", "path.total_ms"),
+        ("llm_ttft_ms", "path.llm_ttft_ms"),
+        ("llm_total_ms", "path.llm_total_ms"),
+    ):
+        value = document.get(key)
+        if isinstance(value, (int, float)):
+            events.append(MetricEvent(sequence=0, name=name, value=float(value), unit="ms"))
+    if "abstained" in document:
+        events.append(
+            ObservationEvent(
+                sequence=0, name="kodama.abstained", value=bool(document.get("abstained"))
+            )
+        )
+        events.append(
+            ObservationEvent(
+                sequence=0,
+                name="kodama.cite_paths",
+                value=[str(path) for path in _list(document, "cite_paths")],
+            )
+        )
     return events
 
 

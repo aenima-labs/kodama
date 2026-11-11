@@ -1,0 +1,59 @@
+# Local environment for the recall evaluation stack (evals/recall).
+# Mounted over /config/local.yaml of the kodama container. It is the
+# repository's config/local.yaml with every hosted model replaced by a
+# local one: the evaluation must run without API keys.
+
+env: local
+
+log:
+  level: debug
+  format: text
+
+http:
+  write_timeout_s: 120
+
+ollama:
+  timeout_ms: 120000
+  # The paper's reference agent runs gemma4:e4b with reasoning off. Left to
+  # Ollama, the model reasons before each reply once tools are declared.
+  think: "off"
+
+models:
+  # nomic-embed-text through Ollama, for page and query embeddings.
+  embed_provider: local
+  # The output gates (uncited claim, advice, greeting) run on every reply.
+  # base.yaml points them at a hosted model; here they use the same local
+  # model as the voice slot. Each block is complete, as config load requires.
+  classifiers:
+    default:
+      provider: ollama-local
+      model: gemma4:e4b
+      temperature: 0
+      max_tokens: 96
+      max_retries: 0
+      thinking_mode: ""
+      thinking_effort: none
+    advice:
+      provider: ollama-local
+      model: gemma4:e4b
+      temperature: 0
+      max_tokens: 128
+      max_retries: 0
+      thinking_mode: ""
+      thinking_effort: none
+    greeting:
+      provider: ollama-local
+      model: gemma4:e4b
+      temperature: 0
+      max_tokens: 128
+      max_retries: 0
+      thinking_mode: ""
+      thinking_effort: none
+    uncited-claim:
+      provider: ollama-local
+      model: gemma4:e4b
+      temperature: 0
+      max_tokens: 128
+      max_retries: 0
+      thinking_mode: ""
+      thinking_effort: none

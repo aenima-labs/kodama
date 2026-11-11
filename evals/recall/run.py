@@ -1,0 +1,205 @@
+"""Run the async-recall pack against Kodama once per recall condition.
+
+Each condition is one presence settings document (``models.recall``) on the
+fixture presence ``donor-tessaly`` and one Circumstances run with its own
+sealed bundle under ``<out>/<condition>/<run-id>/``. Every trial clones the
+fixture memorome into a fresh eval presence with that settings document,
+waits until the clone is embedded, plays the scripted lead-in, and sends the
+final utterance.
+
+  a-tool                    shipped behaviour: session brief + memorome tools
+  b-backthought             recall.semantic snapshot only, never waits; no tools
+  c-blocking                search on the reply path; no tools
+  d-blocking-backthought    both recall contributions; no tools
+  e-backthought-tool        snapshot plus the memorome tools
+
+Needs the stack of evals/recall/docker-compose.yml and a local Ollama with
+gemma4:e4b and nomic-embed-text.
+
+  cd evals
+  KODAMA_API_URL=http://127.0.0.1:18080 uv run python recall/run.py --out <dir>
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import hashlib
+import json
+import os
+import shutil
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+
+import httpx
+
+from circumstances.artifacts import FileArtifactStore, verify_bundle
+from circumstances.cli import _evaluator_registry
+from circumstances.models import PluginDescriptor, RunPlan
+from circumstances.pack import lint_pack, load_pack
+from circumstances.runner import run_loaded_pack
+from circumstances.selftest import run_pack_selftests
+from circumstances_kodama.plugin import KodamaSubjectPlugin
+
+EVALS = Path(__file__).resolve().parents[1]
+PACK = EVALS / "packs" / "kodama-async-recall"
+FIXTURE = "donor-tessaly"
+ON, OFF = "on", "off"
+CONDITIONS: dict[str, dict[str, str]] = {
+    "a-tool": {"backthought": OFF, "blocking": OFF, "tool": ON},
+    "b-backthought": {"backthought": ON, "blocking": OFF, "tool": OFF},
+    "c-blocking": {"backthought": OFF, "blocking": ON, "tool": OFF},
+    "d-blocking-backthought": {"backthought": ON, "blocking": ON, "tool": OFF},
+    "e-backthought-tool": {"backthought": ON, "blocking": OFF, "tool": ON},
+}
+
+
+def canonical(value: object) -> bytes:
+    """Byte format Circumstances uses for every JSON file it writes."""
+    text = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return text.encode() + b"\n"
+
+
+def scrub_bundle(bundle: Path) -> None:
+    """Replace the absolute pack path in run.json and re-seal the bundle.
+
+    Same procedure as src/scrub_paths.py of the paper repository: the path of
+    the pack on the machine that ran it is the only local path in a bundle.
+    """
+    run_path = bundle / "run.json"
+    raw = run_path.read_bytes()
+    run = json.loads(raw)
+    if canonical(run) != raw:
+        raise SystemExit(f"{run_path}: not in canonical form, refusing to rewrite")
+    lock = run.get("lock", {})
+    if not Path(lock.get("pack_source", "")).is_absolute():
+        return
+    lock["pack_source"] = "evals/packs/kodama-async-recall"
+    run_path.write_bytes(canonical(run))
+    seal_path = bundle / "seal.json"
+    seal = json.loads(seal_path.read_text())
+    seal["files"] = {
+        p.relative_to(bundle).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+        for p in sorted(bundle.rglob("*"))
+        if p.is_file() and p.name != "seal.json"
+    }
+    seal_path.write_bytes(canonical(seal))
+
+
+def deploy_condition(api: str, eval_token: str, donor_token: str, recall: dict[str, str]) -> dict:
+    """Seed the fixture and write the condition's settings document.
+
+    Returns the settings row. A trial that clones it freezes it, so the next
+    condition's PUT opens a new draft and never edits this one.
+    """
+    with httpx.Client(base_url=api, timeout=120) as client:
+        seeded = client.put(
+            f"/v1/eval/fixtures/{FIXTURE}", headers={"Authorization": f"Bearer {eval_token}"}
+        )
+        seeded.raise_for_status()
+        row = client.put(
+            f"/v1/presences/{FIXTURE}/settings",
+            headers={"Authorization": f"Bearer {donor_token}"},
+            json={"recall": recall},
+        )
+        if row.status_code >= 400:
+            raise SystemExit(f"settings rejected: {row.status_code} {row.text}")
+        return row.json()
+
+
+async def run_condition(args: argparse.Namespace, condition: str) -> None:
+    api = args.api.rstrip("/")
+    recall = CONDITIONS[condition]
+    settings = deploy_condition(api, args.eval_token, args.donor_token, recall)
+    document = settings["document"]
+    stored = document.get("models", {}).get("recall", {})
+    if {key: stored.get(key) for key in recall} != recall:
+        raise SystemExit(f"{condition}: settings document has recall={stored}, wanted {recall}")
+    realtime = document["models"]["realtime"]
+
+    pack = load_pack(PACK)
+    subject = KodamaSubjectPlugin(
+        api_url=api,
+        token=args.eval_token,
+        settings_id=settings["id"],
+        descriptor=PluginDescriptor(
+            id=f"kodama.recall.{condition}",
+            version="1",
+            capabilities=list(KodamaSubjectPlugin.descriptor.capabilities),
+            models={"chat": realtime["model"], "embed": args.embed_model},
+        ),
+        draft_as_observation=True,
+    )
+    registry = _evaluator_registry()
+    warnings = lint_pack(pack, subject_capabilities=set(subject.descriptor.capabilities))
+    failures = await run_pack_selftests(pack, registry)
+    if warnings or failures:
+        raise SystemExit(f"pack is not clean: {warnings + failures}")
+
+    started = time.time()
+    started_at = datetime.now(UTC).isoformat(timespec="seconds")
+    summary = await run_loaded_pack(
+        pack,
+        RunPlan(
+            pack_ref="evals/packs/kodama-async-recall",
+            case_ids=args.case,
+            subject=subject.descriptor.id,
+            repetitions=1,
+            concurrency=1,
+            timeout_s=args.timeout,
+            retention="artifacts",
+        ),
+        subject=subject,
+        evaluators=registry,
+    )
+    target = Path(args.out) / condition
+    if target.exists():
+        shutil.rmtree(target)
+    files = {
+        p.relative_to(pack.root).as_posix(): p.read_bytes()
+        for p in pack.root.rglob("*")
+        if p.is_file()
+    }
+    bundle = FileArtifactStore(target).persist(summary, pack_files=files)
+    scrub_bundle(bundle)
+    problems = verify_bundle(bundle)
+    passed = sum(result.passed for result in summary.results)
+    record = {
+        "condition": condition,
+        "recall": recall,
+        "settings_id": settings["id"],
+        "settings_document": document,
+        "started_at": started_at,
+        "finished_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "seconds": round(time.time() - started),
+        "trials": len(summary.results),
+        "passed": passed,
+        "bundle": bundle.name,
+        "seal_problems": problems,
+        "backend_commit": args.backend_commit,
+        "api": api,
+    }
+    # Beside the bundle, not inside it: the seal covers the bundle only.
+    (target / "condition.json").write_text(json.dumps(record, indent=2) + "\n")
+    print(json.dumps({k: v for k, v in record.items() if k != "settings_document"}), flush=True)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--conditions", nargs="*", default=list(CONDITIONS), choices=list(CONDITIONS))
+    parser.add_argument("--case", action="append", help="run only this case id (repeatable)")
+    parser.add_argument("--out", required=True)
+    parser.add_argument("--api", default=os.environ.get("KODAMA_API_URL", "http://127.0.0.1:18080"))
+    parser.add_argument("--eval-token", default=os.environ.get("KODAMA_EVAL_TOKEN", "dev-eval-token"))
+    parser.add_argument("--donor-token", default=os.environ.get("KODAMA_DONOR_TOKEN", "dev-donor-token"))
+    parser.add_argument("--embed-model", default="nomic-embed-text")
+    parser.add_argument("--timeout", type=float, default=180)
+    parser.add_argument("--backend-commit", default="")
+    args = parser.parse_args()
+    for condition in args.conditions:
+        asyncio.run(run_condition(args, condition))
+
+
+if __name__ == "__main__":
+    main()
