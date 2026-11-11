@@ -29,6 +29,7 @@ func (a *app) evalsRun(args []string) error {
 	model := fs.String("model", "", "judge model override, provider:model")
 	simulator := fs.String("simulator-model", "", "simulator model override, provider:model")
 	settingsID := fs.String("settings", "", "settings id (default: the active row)")
+	cases := fs.String("case", "", "comma-separated case ids to run (default: every case)")
 	timeout := fs.Duration("timeout", 30*time.Minute, "how long to wait for the run")
 	allowSensitive := fs.Bool("allow-sensitive-data", false, "acknowledge that the run sends this presence's memorome and turns to the eval models (the platform's checkbox)")
 	if err := fs.Parse(args); err != nil {
@@ -70,6 +71,9 @@ func (a *app) evalsRun(args []string) error {
 	}
 	if *settingsID != "" {
 		body["settings_id"] = *settingsID
+	}
+	if ids := splitCaseIDs(*cases); len(ids) > 0 {
+		body["case_ids"] = ids
 	}
 	var created evalRun
 	if err := a.client.JSON(a.ctx, http.MethodPost, a.client.Platform, "/v1/admin/eval-runs", body, &created); err != nil {
@@ -220,4 +224,15 @@ type evalCompare struct {
 		CaseID string `json:"case_id"`
 		Change string `json:"change"`
 	} `json:"cases"`
+}
+
+// splitCaseIDs reads --case "a/1,b/2" into case ids, dropping blanks.
+func splitCaseIDs(raw string) []string {
+	var ids []string
+	for _, id := range strings.Split(raw, ",") {
+		if id = strings.TrimSpace(id); id != "" {
+			ids = append(ids, id)
+		}
+	}
+	return ids
 }

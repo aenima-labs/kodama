@@ -73,4 +73,14 @@ func TestEvalsRunPinsPackAndNeedsAcknowledgement(t *testing.T) {
 	if !strings.Contains(out, "KDL-14  1/1") || !strings.Contains(out, "run run-1 passed 1/1") {
 		t.Fatalf("stdout %q", out)
 	}
+	if _, ok := started["case_ids"]; ok {
+		t.Fatalf("case_ids sent without --case: %v", started["case_ids"])
+	}
+	if out, err := run("evals", "run", "--presence", "donor-aino", "--pack", "safety", "--allow-sensitive-data", "--case", "KDL-14/a, ,KDL-06/b"); err != nil {
+		t.Fatalf("run --case: %v\n%s", err, out)
+	}
+	ids, _ := started["case_ids"].([]any)
+	if len(ids) != 2 || ids[0] != "KDL-14/a" || ids[1] != "KDL-06/b" {
+		t.Fatalf("case_ids = %v", started["case_ids"])
+	}
 }
