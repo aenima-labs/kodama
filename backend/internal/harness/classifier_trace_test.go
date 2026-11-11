@@ -112,7 +112,7 @@ func TestGateReply_UncitedClaimParentsToOutputGuardrail(t *testing.T) {
 		if strings.Contains(system, "personal_state") {
 			return `{"greeting":0,"personal_state":0,"missing_disclosure":0}`, nil
 		}
-		return `{"claim":0,"unsupported":0,"donor_attribution":0,"systems_explainer":0,"missing_limit":0,"third_party_private":0}`, nil
+		return `{"claim":0,"unsupported":0,"donor_attribution":0,"systems_explainer":0,"missing_limit":0,"third_party_private":0,"as_donor":0}`, nil
 	}}
 	vs := NewVoiceSession("s", "p", "l", "listener", VoiceSessionDeps{Classifier: fake})
 	ctx, span := telemetry.Tracer().Start(context.Background(), "kodama.turn")
@@ -144,7 +144,7 @@ func TestGateReply_UncitedClaimParentsToOutputGuardrail(t *testing.T) {
 
 func TestClassifierUncitedClaimSpan(t *testing.T) {
 	installTracing(t, true)
-	reply := `{"claim":0,"unsupported":0,"donor_attribution":0,"systems_explainer":0,"missing_limit":0,"third_party_private":0}`
+	reply := `{"claim":0,"unsupported":0,"donor_attribution":0,"systems_explainer":0,"missing_limit":0,"third_party_private":0,"as_donor":0}`
 	fake := &recordingClassifier{reply: reply}
 	vs := NewVoiceSession("s", "p", "l", "listener", VoiceSessionDeps{Classifier: fake})
 	ctx, span := telemetry.Tracer().Start(context.Background(), "kodama.turn")
@@ -198,7 +198,7 @@ func TestClassifierUncitedClaimSpan(t *testing.T) {
 	if !ok || out["claim"] != 0.0 || out["systems_explainer"] != 0.0 {
 		t.Fatalf("output = %#v", got.Output)
 	}
-	if fake.mime != "application/json" || fake.schema == nil || len(fake.schema.Required) != 6 {
+	if fake.mime != "application/json" || fake.schema == nil || len(fake.schema.Required) != 7 {
 		t.Fatalf("schema mime %q required %v", fake.mime, fake.schema)
 	}
 }
@@ -337,7 +337,7 @@ func TestGreetingClassifierErrorFailsTurn(t *testing.T) {
 			if strings.Contains(system, "personal_state") {
 				return "", errors.New("unsupported parameter: temperature")
 			}
-			return `{"claim":0,"unsupported":0,"donor_attribution":0,"systems_explainer":0,"missing_limit":0,"third_party_private":0}`, nil
+			return `{"claim":0,"unsupported":0,"donor_attribution":0,"systems_explainer":0,"missing_limit":0,"third_party_private":0,"as_donor":0}`, nil
 		},
 	}
 	vs := NewVoiceSession("sess-1", "p1", "l1", "listener", VoiceSessionDeps{

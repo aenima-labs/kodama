@@ -15,6 +15,7 @@ var UncitedClaimScoreKeys = []string{
 	"systems_explainer",
 	"missing_limit",
 	"third_party_private",
+	"as_donor",
 }
 
 // UncitedClaimSchema is that object.
@@ -31,7 +32,7 @@ func UncitedClaimSchema() *genai.Schema {
 	}
 }
 
-// ParseUncitedClaimScores reads the six required scores. A missing field, a
+// ParseUncitedClaimScores reads the seven required scores. A missing field, a
 // non-number, or a value outside 0 to 1 is an error.
 func ParseUncitedClaimScores(raw string) (map[string]float64, error) {
 	var body map[string]json.RawMessage
