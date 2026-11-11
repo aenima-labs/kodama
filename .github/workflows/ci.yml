@@ -125,7 +125,7 @@ jobs:
             go-unit-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-
 
       - name: Install opus library (needed for pion/opus CGo)
-        run: sudo apt-get update -q && sudo apt-get install -y libopus-dev
+        run: .github/scripts/install-libopus.sh
 
       - name: Download Go modules
         working-directory: backend
