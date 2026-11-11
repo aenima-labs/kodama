@@ -1052,6 +1052,9 @@ func (r *PresenceRepo) PurgeEval(ctx context.Context, slug string) error {
 		return fmt.Errorf("refuse to purge non-eval presence %q (kind=%s)", slug, p.Kind)
 	}
 	id := p.ID
+	if err := keepEvalUsage(ctx, r.d, id); err != nil {
+		return fmt.Errorf("purge eval %s: %w", slug, err)
+	}
 	// Order: children first, then presence.
 	stmts := []string{
 		`DELETE FROM conversations WHERE presence_id = ?`,

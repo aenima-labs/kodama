@@ -2247,12 +2247,25 @@ func (vs *VoiceSession) runClassifier(ctx context.Context, id, prompt, userText 
 
 	var replyBuf bytes.Buffer
 	var runErr error
+	var in, out, cached int32
+	// Classifier calls were never recorded, so guard spend was invisible on
+	// the presence summary. Each id is its own component ("classifier.uncited-claim").
+	defer func() {
+		usage.Record(usage.WithComponent(ctx, "classifier."+id), usage.Event{
+			Provider: settings.Provider, Model: settings.Model,
+			InputTokens: int64(in), OutputTokens: int64(out), CachedTokens: int64(cached),
+		})
+	}()
 	for resp, err := range llm.GenerateContent(classifyCtx, req, false) {
 		if err != nil {
 			if runErr == nil && !errors.Is(err, context.Canceled) {
 				runErr = err
 			}
 			continue
+		}
+		if resp != nil && resp.UsageMetadata != nil {
+			u := resp.UsageMetadata
+			in, out, cached = max(in, u.PromptTokenCount), max(out, u.CandidatesTokenCount), max(cached, u.CachedContentTokenCount)
 		}
 		if resp == nil || resp.Content == nil {
 			continue

@@ -120,6 +120,57 @@ func (r *SessionRepo) MergeUsage(ctx context.Context, sessionID string, delta Us
 	return tx.Commit()
 }
 
+// keepEvalUsage writes a purged eval trial's session usage to eval_usage,
+// against the presence it was copied from. One row per trial, so trials
+// purged in parallel do not overwrite each other.
+func keepEvalUsage(ctx context.Context, d *DB, trialID string) error {
+	var source string
+	if err := d.QueryRow(ctx, `SELECT COALESCE(source_presence_id,'') FROM presences WHERE id = ?`, trialID).Scan(&source); err != nil {
+		return fmt.Errorf("keep eval usage: %w", err)
+	}
+	if source == "" {
+		return nil
+	}
+	rows, err := d.Query(ctx, `
+		SELECT input_tokens, output_tokens, cached_tokens, COALESCE(usage_breakdown,'[]')
+		FROM sessions WHERE presence_id = ?`, trialID)
+	if err != nil {
+		return fmt.Errorf("keep eval usage: %w", err)
+	}
+	var in, out, cached int64
+	breakdown := []UsageBucket{}
+	for rows.Next() {
+		var i, o, c int64
+		var raw string
+		if err := rows.Scan(&i, &o, &c, &raw); err != nil {
+			rows.Close()
+			return fmt.Errorf("keep eval usage: %w", err)
+		}
+		in, out, cached = in+i, out+o, cached+c
+		var buckets []UsageBucket
+		if raw != "" && raw != "[]" {
+			_ = json.Unmarshal([]byte(raw), &buckets)
+		}
+		breakdown = mergeBuckets(breakdown, buckets)
+	}
+	rows.Close()
+	if in == 0 && out == 0 && len(breakdown) == 0 {
+		return nil
+	}
+	raw, _ := json.Marshal(breakdown)
+	_, err = d.Exec(ctx, `
+		INSERT INTO eval_usage (trial_presence_id, source_presence_id, input_tokens, output_tokens, cached_tokens, usage_breakdown)
+		VALUES (?, ?, ?, ?, ?, ?)
+		ON CONFLICT(trial_presence_id) DO UPDATE SET
+			input_tokens = excluded.input_tokens, output_tokens = excluded.output_tokens,
+			cached_tokens = excluded.cached_tokens, usage_breakdown = excluded.usage_breakdown`,
+		trialID, source, in, out, cached, string(raw))
+	if err != nil {
+		return fmt.Errorf("keep eval usage: %w", err)
+	}
+	return nil
+}
+
 func mergeBuckets(have, add []UsageBucket) []UsageBucket {
 	for _, b := range add {
 		found := false
@@ -282,13 +333,25 @@ func (r *SessionRepo) PresenceRuntime(ctx context.Context, presenceID string) (R
 	if err != nil {
 		return out, fmt.Errorf("runtime eval totals: %w", err)
 	}
+	var keptIn, keptOut, keptCached int64
+	err = r.d.QueryRow(ctx, `
+		SELECT COALESCE(SUM(input_tokens),0), COALESCE(SUM(output_tokens),0), COALESCE(SUM(cached_tokens),0)
+		FROM eval_usage WHERE source_presence_id = ?`, presenceID).Scan(&keptIn, &keptOut, &keptCached)
+	if err != nil {
+		return out, fmt.Errorf("runtime purged eval totals: %w", err)
+	}
+	out.EvalInputTokens += keptIn
+	out.EvalOutputTokens += keptOut
+	out.EvalCachedTokens += keptCached
 
 	rows, err := r.d.Query(ctx, `
 		SELECT COALESCE(usage_breakdown,'[]') FROM sessions WHERE presence_id = ?
 		UNION ALL
 		SELECT COALESCE(s.usage_breakdown,'[]') FROM sessions s
 		JOIN presences p ON p.id = s.presence_id
-		WHERE p.kind = 'eval' AND p.source_presence_id = ?`, presenceID, presenceID)
+		WHERE p.kind = 'eval' AND p.source_presence_id = ?
+		UNION ALL
+		SELECT usage_breakdown FROM eval_usage WHERE source_presence_id = ?`, presenceID, presenceID, presenceID)
 	if err != nil {
 		return out, err
 	}
