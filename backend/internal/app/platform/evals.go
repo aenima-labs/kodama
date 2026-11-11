@@ -902,6 +902,7 @@ type runComparison struct {
 		OnlyA     int `json:"only_a"`
 		OnlyB     int `json:"only_b"`
 	} `json:"summary"`
+	Locks lockReport `json:"locks"`
 }
 
 func (s *Server) compareRuns(ctx context.Context, aID, bID string) (runComparison, error) {
@@ -977,7 +978,102 @@ func (s *Server) compareRuns(ctx context.Context, aID, bID string) (runCompariso
 	if out.Cases == nil {
 		out.Cases = []caseDiff{}
 	}
+	out.Locks = compareRunLocks(a.RunLock, b.RunLock)
 	return out, nil
+}
+
+type lockReport struct {
+	Recorded   bool     `json:"recorded"`
+	Compatible bool     `json:"compatible"`
+	Reasons    []string `json:"reasons"`
+}
+
+type storedRunLock struct {
+	PackDigest string `json:"pack_digest"`
+	Subject    struct {
+		ID           string   `json:"id"`
+		Version      string   `json:"version"`
+		Capabilities []string `json:"capabilities"`
+	} `json:"subject"`
+	EvaluatorVersions map[string]string `json:"evaluator_versions"`
+	Models            map[string]string `json:"models"`
+	FixtureDigests    map[string]string `json:"fixture_digests"`
+}
+
+func compareRunLocks(leftRaw, rightRaw json.RawMessage) lockReport {
+	report := lockReport{Reasons: []string{}}
+	if !lockRecorded(leftRaw) || !lockRecorded(rightRaw) {
+		report.Reasons = []string{"run lock was not recorded"}
+		return report
+	}
+	var left, right storedRunLock
+	if err := json.Unmarshal(leftRaw, &left); err != nil {
+		report.Reasons = []string{"run lock could not be read"}
+		return report
+	}
+	if err := json.Unmarshal(rightRaw, &right); err != nil {
+		report.Reasons = []string{"run lock could not be read"}
+		return report
+	}
+	report.Recorded = true
+	report.Compatible = true
+	if left.PackDigest != right.PackDigest {
+		report.Compatible = false
+		report.Reasons = append(report.Reasons, "pack digest differs")
+	}
+	if left.Subject.ID != right.Subject.ID || left.Subject.Version != right.Subject.Version {
+		report.Compatible = false
+		report.Reasons = append(report.Reasons, "subject identity differs")
+	}
+	if !sameStrings(left.Subject.Capabilities, right.Subject.Capabilities) {
+		report.Compatible = false
+		report.Reasons = append(report.Reasons, "subject capabilities differ")
+	}
+	if !sameStringMap(left.EvaluatorVersions, right.EvaluatorVersions) {
+		report.Compatible = false
+		report.Reasons = append(report.Reasons, "evaluator versions differ")
+	}
+	if !sameStringMap(left.Models, right.Models) {
+		report.Compatible = false
+		report.Reasons = append(report.Reasons, "model identities differ")
+	}
+	if !sameStringMap(left.FixtureDigests, right.FixtureDigests) {
+		report.Compatible = false
+		report.Reasons = append(report.Reasons, "fixture digests differ")
+	}
+	return report
+}
+
+func lockRecorded(raw json.RawMessage) bool {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("{}")) || bytes.Equal(trimmed, []byte("null")) {
+		return false
+	}
+	return true
+}
+
+func sameStrings(left, right []string) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for i := range left {
+		if left[i] != right[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func sameStringMap(left, right map[string]string) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for key, value := range left {
+		if right[key] != value {
+			return false
+		}
+	}
+	return true
 }
 
 func difference(a, b []string) []string {

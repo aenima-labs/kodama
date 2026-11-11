@@ -15,6 +15,25 @@ import (
 	"github.com/google/uuid"
 )
 
+func TestCompareRunLocks(t *testing.T) {
+	missing := compareRunLocks(nil, nil)
+	if missing.Recorded || len(missing.Reasons) != 1 {
+		t.Fatalf("missing locks: %+v", missing)
+	}
+
+	lock := []byte(`{"pack_digest":"abc","subject":{"id":"kodama","version":"1","capabilities":["message.text"]},"evaluator_versions":{"smoke.text":"1"},"models":{"subject":"toy"},"fixture_digests":{}}`)
+	same := compareRunLocks(lock, lock)
+	if !same.Recorded || !same.Compatible || len(same.Reasons) != 0 {
+		t.Fatalf("matching locks: %+v", same)
+	}
+
+	other := []byte(`{"pack_digest":"abc","subject":{"id":"kodama","version":"2","capabilities":["message.text"]},"evaluator_versions":{"smoke.text":"1"},"models":{"subject":"toy"},"fixture_digests":{}}`)
+	differ := compareRunLocks(lock, other)
+	if !differ.Recorded || differ.Compatible || len(differ.Reasons) != 1 || differ.Reasons[0] != "subject identity differs" {
+		t.Fatalf("subject mismatch: %+v", differ)
+	}
+}
+
 func TestAllowlist(t *testing.T) {
 	g := newGoogleOAuth(config.PlatformConfig{
 		AllowedDomains: "kodama.house, aenimalabs.com",
@@ -280,6 +299,10 @@ func TestAdminFlowInviteNFCAndEvals(t *testing.T) {
 	summary := cmp["summary"].(map[string]any)
 	if summary["fixed"].(float64) != 1 || summary["regressed"].(float64) != 1 || summary["same"].(float64) != 1 || summary["only_b"].(float64) != 1 {
 		t.Fatalf("summary %v", summary)
+	}
+	locks, _ := cmp["locks"].(map[string]any)
+	if locks["recorded"] != false {
+		t.Fatalf("locks recorded without a run lock: %v", locks)
 	}
 	for _, c := range cmp["cases"].([]any) {
 		d := c.(map[string]any)
