@@ -598,9 +598,11 @@ resource "google_service_account" "circumstances_catalog" {
 }
 
 resource "google_cloud_run_v2_service" "circumstances_catalog" {
-  name                = "circumstances-catalog-${var.env}"
-  location            = var.region
-  ingress             = "INGRESS_TRAFFIC_INTERNAL_ONLY"
+  name     = "circumstances-catalog-${var.env}"
+  location = var.region
+  # The platform has no VPC egress, so internal-only ingress rejects its calls.
+  # Access stays restricted by IAM: only the platform SA holds run.invoker.
+  ingress             = "INGRESS_TRAFFIC_ALL"
   deletion_protection = false
 
   template {
