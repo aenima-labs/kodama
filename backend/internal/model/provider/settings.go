@@ -2,6 +2,7 @@ package provider
 
 import (
 	"encoding/json"
+	"fmt"
 	"strconv"
 
 	"github.com/aenimalabs/kodama/internal/config"
@@ -117,6 +118,78 @@ type ProfileSettings struct {
 	// session is a first meeting). Session mode is for a shared demo sign-in,
 	// where one listener stands for many people who must not hear each other.
 	ListenerMemory string `json:"listener_memory,omitempty"`
+	// Recall selects how memorome pages reach a turn (docs/12-cognition.md
+	// §4). The zero value is the shipped behaviour: the session brief and
+	// the memorome tools, no recall slot.
+	Recall RecallSettings `json:"recall,omitzero"`
+}
+
+// RecallSettings switches the two recall contributions and the memorome
+// lookup tools independently, so one deployment can run every combination.
+type RecallSettings struct {
+	// Backthought is RecallOn to read the recall.semantic snapshot a
+	// background job wrote after the previous turns. The reply path reads
+	// it and never waits for the job. Empty or RecallOff: not read, and no
+	// job is started.
+	Backthought string `json:"backthought,omitempty"`
+	// Blocking is RecallOn to run the same search on the reply path with
+	// the incoming utterance in the query, before the model is called.
+	Blocking string `json:"blocking,omitempty"`
+	// Tool is RecallOff to withhold memorome_search, memorome_read and
+	// memorome_list from the model for the session. Empty or RecallOn
+	// offers them, as shipped.
+	Tool string `json:"tool,omitempty"`
+	// MaxTurnLag is how many utterances old a backthought snapshot may be
+	// when it is read (OD-008). Zero means DefaultMaxTurnLag.
+	MaxTurnLag int `json:"max_turn_lag,omitempty"`
+	// TopK is how many pages one recall keeps. Zero means the recall
+	// default (thoughts.DefaultRecallTopK).
+	TopK int `json:"top_k,omitempty"`
+}
+
+// Recall switch values.
+const (
+	RecallOn  = "on"
+	RecallOff = "off"
+	// DefaultMaxTurnLag is the staleness bound for a backthought snapshot:
+	// the snapshot computed after Kodama's previous reply is one utterance
+	// old when the next human turn arrives, and the one computed after the
+	// human turn before that is two.
+	DefaultMaxTurnLag = 2
+)
+
+// BackthoughtOn reports whether the session reads and refreshes the
+// recall.semantic snapshot.
+func (r RecallSettings) BackthoughtOn() bool { return r.Backthought == RecallOn }
+
+// BlockingOn reports whether the session searches on the reply path.
+func (r RecallSettings) BlockingOn() bool { return r.Blocking == RecallOn }
+
+// ToolOn reports whether the memorome lookup tools are offered to the model.
+func (r RecallSettings) ToolOn() bool { return r.Tool != RecallOff }
+
+// TurnLag is the staleness bound in utterances.
+func (r RecallSettings) TurnLag() int {
+	if r.MaxTurnLag > 0 {
+		return r.MaxTurnLag
+	}
+	return DefaultMaxTurnLag
+}
+
+// Validate rejects switch values other than on, off or empty, and negative bounds.
+func (r RecallSettings) Validate() error {
+	for name, v := range map[string]string{"backthought": r.Backthought, "blocking": r.Blocking, "tool": r.Tool} {
+		if v != "" && v != RecallOn && v != RecallOff {
+			return fmt.Errorf("recall.%s must be %q or %q, got %q", name, RecallOn, RecallOff, v)
+		}
+	}
+	if r.MaxTurnLag < 0 {
+		return fmt.Errorf("recall.max_turn_lag must not be negative")
+	}
+	if r.TopK < 0 {
+		return fmt.Errorf("recall.top_k must not be negative")
+	}
+	return nil
 }
 
 // Listener memory modes (ProfileSettings.ListenerMemory).
@@ -235,7 +308,21 @@ func (s ProfileSettings) Overlay(override ProfileSettings) ProfileSettings {
 		VAD:       overlayVAD(s.VAD, override.VAD),
 
 		ListenerMemory: overlayString(s.ListenerMemory, override.ListenerMemory),
+		Recall:         overlayRecall(s.Recall, override.Recall),
 	}
+}
+
+func overlayRecall(base, o RecallSettings) RecallSettings {
+	base.Backthought = overlayString(base.Backthought, o.Backthought)
+	base.Blocking = overlayString(base.Blocking, o.Blocking)
+	base.Tool = overlayString(base.Tool, o.Tool)
+	if o.MaxTurnLag != 0 {
+		base.MaxTurnLag = o.MaxTurnLag
+	}
+	if o.TopK != 0 {
+		base.TopK = o.TopK
+	}
+	return base
 }
 
 func overlayString(base, o string) string {

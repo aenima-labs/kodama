@@ -3,6 +3,7 @@ package harness
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/internal/harness/thoughts"
 	"github.com/aenimalabs/kodama/internal/harness/tools"
 	"github.com/aenimalabs/kodama/internal/model"
 	"github.com/aenimalabs/kodama/internal/model/provider"
@@ -17,6 +19,7 @@ import (
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 
+	"github.com/google/uuid"
 	adkagent "google.golang.org/adk/v2/agent"
 	"google.golang.org/adk/v2/agent/llmagent"
 	adkmodel "google.golang.org/adk/v2/model"
@@ -38,6 +41,9 @@ type Deps struct {
 	MemoromeLog   data.MemoromeLogStore
 	Presences     data.PresenceStore
 	Embedder      model.Embedder
+	// Thoughts is the thought blackboard. Nil disables backthoughts: no job
+	// is started and the recall slot reads nothing.
+	Thoughts data.ThoughtStore
 	// Onboarding is nil in deployments/tests that haven't wired the
 	// donor onboarding graph — SessionHandler and VoiceSession degrade
 	// gracefully (no onboarding tools, no onboarding context contribution)
@@ -91,6 +97,11 @@ type SessionHandler struct {
 	presences     data.PresenceStore
 	embedder      model.Embedder
 	onboarding    *onboarding.Engine
+
+	// thoughts is the blackboard; backthoughts is the runtime that writes
+	// it. Both are nil when Deps.Thoughts is nil.
+	thoughts     data.ThoughtStore
+	backthoughts *thoughts.Runtime
 }
 
 // NewSessionHandler builds the adk-go runners for both Kodama roles.
@@ -282,6 +293,13 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 		embedder:      deps.Embedder,
 		onboarding:    deps.Onboarding,
 		sessionSvc:    adksession.InMemoryService(),
+		thoughts:      deps.Thoughts,
+	}
+	if deps.Thoughts != nil {
+		h.backthoughts = thoughts.NewRuntime(deps.Thoughts, thoughts.RecallSemantic{
+			Conversations: deps.Conversations,
+			Search:        h.recallSearcher(),
+		})
 	}
 
 	defaultRunners, err := h.buildRunnerSet(llm, provider.LLMSettings{})
@@ -418,6 +436,16 @@ func (h *SessionHandler) classifierSettings(id string) (provider.LLMSettings, er
 	}, nil
 }
 
+// recallSearcher is the hybrid search both recall contributions and the
+// recall.semantic backthought share.
+func (h *SessionHandler) recallSearcher() thoughts.Searcher {
+	s := thoughts.Searcher{Pages: h.memoromePages}
+	if h.embedder != nil {
+		s.Embedder = h.embedder
+	}
+	return s
+}
+
 // BuildSessionContext creates a SessionContext for a given session, for injection into tool calls.
 func (h *SessionHandler) BuildSessionContext(presenceID, listenerID, sessionID, role string) tools.SessionContext {
 	return tools.SessionContext{
@@ -498,6 +526,47 @@ func (h *SessionHandler) StoreGuardedReply(ctx context.Context, role, sessionID,
 		}
 		ev.Content.Parts = replaceModelText(ev.Content.Parts, reply)
 		return nil
+	}
+	return nil
+}
+
+// AppendScriptedExchange appends a human utterance and a reply to the
+// model's conversation history for a session, creating the history when
+// the session has had no turn yet. Later turns see the pair as an ordinary
+// earlier exchange.
+func (h *SessionHandler) AppendScriptedExchange(ctx context.Context, role, sessionID, user, reply string) error {
+	if h == nil || h.sessionSvc == nil || sessionID == "" {
+		return nil
+	}
+	app, author := "kodama-listener", "kodama-friend"
+	if role == "donor" {
+		app, author = "kodama-donor", "kodama-interviewer"
+	}
+	var sess adksession.Session
+	got, err := h.sessionSvc.Get(ctx, &adksession.GetRequest{AppName: app, UserID: "recipient", SessionID: sessionID})
+	switch {
+	case err == nil:
+		sess = got.Session
+	case errors.Is(err, adksession.ErrNotFound):
+		created, cerr := h.sessionSvc.Create(ctx, &adksession.CreateRequest{AppName: app, UserID: "recipient", SessionID: sessionID})
+		if cerr != nil {
+			return fmt.Errorf("scripted exchange: %w", cerr)
+		}
+		sess = created.Session
+	default:
+		return fmt.Errorf("scripted exchange: %w", err)
+	}
+	invocation := "scripted-" + uuid.NewString()
+	for _, part := range []struct{ author, role, text string }{
+		{"user", genai.RoleUser, user},
+		{author, genai.RoleModel, reply},
+	} {
+		ev := adksession.NewEvent(ctx, invocation)
+		ev.Author = part.author
+		ev.Content = genai.NewContentFromText(part.text, genai.Role(part.role))
+		if err := h.sessionSvc.AppendEvent(ctx, sess, ev); err != nil {
+			return fmt.Errorf("scripted exchange: %w", err)
+		}
 	}
 	return nil
 }

@@ -25,6 +25,7 @@ import (
 	promptctx "github.com/aenimalabs/kodama/internal/harness/context"
 	"github.com/aenimalabs/kodama/internal/harness/guardrails"
 	"github.com/aenimalabs/kodama/internal/harness/provenance"
+	"github.com/aenimalabs/kodama/internal/harness/thoughts"
 	"github.com/aenimalabs/kodama/internal/harness/tools"
 	kodamalivekit "github.com/aenimalabs/kodama/internal/livekit"
 	"github.com/aenimalabs/kodama/internal/model"
@@ -108,6 +109,10 @@ type VoiceSessionDeps struct {
 	// SessionOnlyMemory is the presence setting listener_memory=session:
 	// the listener is remembered only within this session.
 	SessionOnlyMemory bool
+	// Recall is the presence setting models.recall: which recall
+	// contributions fill the semantic slot and whether the memorome lookup
+	// tools are offered (docs/12-cognition.md §4).
+	Recall provider.RecallSettings
 
 	// PromptVersion is the catalog pin for this role, the integer version as
 	// a decimal string. Session start fails when it is missing.
@@ -281,6 +286,14 @@ type VoiceSession struct {
 	turnSpan   trace.Span
 	turnCtx    context.Context
 	openTurnID string
+
+	// turnSeq counts the utterances saved in this conversation, the
+	// human's and Kodama's both. A backthought snapshot records the count
+	// it was computed at; the reader compares it with the count now.
+	turnSeq       int
+	turnSeqLoaded bool
+	// turnRecall is the recall trace of the turn being answered.
+	turnRecall *RecallTrace
 
 	// sessionSpanID is the live kodama.session span. Turn traces copy it so
 	// a turn's parent resolves inside the stored batch. The span itself stays
@@ -985,12 +998,13 @@ func (vs *VoiceSession) collectTurn(ctx context.Context, kind promptctx.Kind, us
 			vs.donorName = name
 		}
 	}
-	collected, err := collectTurnViews(ctx, vs.sessionContext(), promptctx.Request{
+	req := promptctx.Request{
 		Role:                vs.role,
 		TurnText:            userText,
 		ConversationID:      vs.sessionID,
 		PresenceID:          vs.presenceID,
 		ListenerID:          vs.listenerID,
+		TurnSeq:             vs.currentTurnSeq(ctx),
 		DonorName:           vs.donorName,
 		DeliveredNodeID:     vs.onboardingSpokenNodeID,
 		OpenTurnID:          vs.openTurnID,
@@ -998,14 +1012,69 @@ func (vs *VoiceSession) collectTurn(ctx context.Context, kind promptctx.Kind, us
 		ClientFocusKind:     vs.clientFocus.Kind,
 		ClientFocusText:     vs.clientFocus.Text,
 		ClientFocusAnalysis: vs.clientFocus.Analysis,
-	})
+	}
+	collected, err := collectTurnViews(ctx, vs.sessionContext(), req)
 	if err != nil {
 		return nil, err
 	}
 	collected.Kind = kind
 	collected.UserText = userText
 	collected.System = vs.systemSource
+	collected.Recall, vs.turnRecall = collectRecall(ctx, vs.recallSources(), req)
+	if !vs.deps.Recall.ToolOn() {
+		collected.WithholdTools = memoromeLookupTools
+	}
+	settleRecallTrace(vs.turnRecall, collected)
 	return promptctx.NewMaterialize(collected), nil
+}
+
+// recallSources gathers what collectRecall reads for this session.
+func (vs *VoiceSession) recallSources() recallSources {
+	src := recallSources{settings: vs.deps.Recall, presenceID: vs.presenceID}
+	if h := vs.deps.Handler; h != nil {
+		src.thoughts = h.thoughts
+		src.conversations = h.conversations
+		src.search = h.recallSearcher()
+	}
+	return src
+}
+
+// currentTurnSeq is the number of utterances saved in this conversation.
+// The first call counts the stored rows, so a session that resumes after a
+// restart continues the sequence its earlier snapshots were written with.
+func (vs *VoiceSession) currentTurnSeq(ctx context.Context) int {
+	if !vs.turnSeqLoaded {
+		vs.turnSeqLoaded = true
+		if h := vs.deps.Handler; h != nil && h.conversations != nil {
+			if turns, err := h.conversations.BySession(ctx, vs.sessionID); err == nil {
+				vs.turnSeq = len(turns)
+			}
+		}
+	}
+	return vs.turnSeq
+}
+
+// noteSavedTurn advances the utterance count after a turn was saved and
+// starts the backthoughts for it. Trigger returns at once; nothing on the
+// reply path waits for the job.
+func (vs *VoiceSession) noteSavedTurn(ctx context.Context) {
+	loaded := vs.turnSeqLoaded
+	seq := vs.currentTurnSeq(ctx)
+	if loaded {
+		// The count was already in memory, so the row just saved is new.
+		// A first call counted the stored rows, the new one included.
+		seq++
+		vs.turnSeq = seq
+	}
+	if !vs.deps.Recall.BackthoughtOn() || vs.deps.Handler == nil || vs.deps.Handler.backthoughts == nil {
+		return
+	}
+	vs.deps.Handler.backthoughts.Trigger(thoughts.Job{
+		ConversationID: vs.sessionID,
+		PresenceID:     vs.presenceID,
+		TurnSeq:        seq,
+		TopK:           vs.deps.Recall.TopK,
+	})
 }
 
 // speakFirst synthesises an opening greeting before any user input.
@@ -1447,6 +1516,7 @@ func (vs *VoiceSession) onHTTPTurn(msg *nats.Msg) {
 	var req struct {
 		Kind      string `json:"kind"`
 		User      string `json:"user"`
+		Reply     string `json:"reply"`
 		WaitUntil string `json:"wait_until"`
 	}
 	if err := json.Unmarshal(msg.Data, &req); err != nil {
@@ -1469,6 +1539,17 @@ func (vs *VoiceSession) onHTTPTurn(msg *nats.Msg) {
 		prov := &provenance.State{}
 		err = vs.sendIdleNudge(ctx, prov)
 		vs.publishAgentState("listening")
+	case "scripted":
+		user, reply := strings.TrimSpace(req.User), strings.TrimSpace(req.Reply)
+		if user == "" || reply == "" {
+			_ = msg.Respond([]byte(`{"error":"user and reply required"}`))
+			return
+		}
+		if !vs.textMode {
+			_ = msg.Respond([]byte(`{"error":"kind scripted needs a text-mode session"}`))
+			return
+		}
+		err = vs.scriptedExchange(ctx, user, reply)
 	case "ambient":
 		text := strings.TrimSpace(req.User)
 		if text == "" {
@@ -1516,6 +1597,38 @@ func (vs *VoiceSession) onHTTPTurn(msg *nats.Msg) {
 		return
 	}
 	_ = msg.Respond(b)
+}
+
+// scriptedExchange writes one fixed exchange into the conversation without
+// calling the model: the human utterance and Kodama's reply are saved as
+// turns, appended to the model's history, and each starts the backthoughts
+// a real turn starts. A text-mode eval uses it to set up the conversation
+// that precedes the turn it measures.
+func (vs *VoiceSession) scriptedExchange(ctx context.Context, user, reply string) error {
+	vs.turnMu.Lock()
+	defer vs.turnMu.Unlock()
+	turnID := vs.mintTurnID(time.Now())
+	humanRole, mode := turnRoleAndMode(vs.role)
+	base := data.Turn{
+		SessionID:  vs.sessionID,
+		PresenceID: vs.presenceID,
+		ListenerID: vs.listenerID,
+		Mode:       mode,
+		TurnID:     turnID,
+	}
+	human, agent := base, base
+	human.Role, human.ContentText = humanRole, user
+	agent.Role, agent.ContentText = "agent", reply
+	vs.saveAndPublishEmbed(ctx, human)
+	vs.saveAndPublishEmbed(ctx, agent)
+	if vs.deps.Handler != nil {
+		if err := vs.deps.Handler.AppendScriptedExchange(ctx, vs.role, vs.sessionID, user, reply); err != nil {
+			return err
+		}
+	}
+	vs.noteExchange(user, reply)
+	out := NormalizeTurnOutcome(TurnOutcome{Reply: reply, Kind: "scripted", Addressed: true})
+	return vs.persistTurn(ctx, turnID, user, out, "")
 }
 
 func (vs *VoiceSession) persistGuardrails(ctx context.Context, st guardrails.State) error {
@@ -1657,6 +1770,7 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 	if err != nil {
 		return vs.failOpenTurn(ctx, turnSpan, turnID, turnText, kind, addressed, err)
 	}
+	out.Recall = vs.turnRecall
 	if vs.role == "donor" {
 		// Runs on return, after noteOnboardingSpeech below, so a frontier
 		// that just moved into the questionnaire still reaches the app
@@ -1679,6 +1793,8 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 	if err := vs.storeGuardedReply(ctx, out.Reply); err != nil {
 		return vs.failOpenTurn(ctx, turnSpan, turnID, turnText, kind, addressed, err)
 	}
+	// The reply is decided here. What follows is bookkeeping and speech.
+	out.PathMs = time.Since(turnStart).Milliseconds()
 	if perr := vs.persistTurn(ctx, turnID, turnText, out, ""); perr != nil {
 		vs.finishTurnTrace(turnSpan, &out, turnID)
 		slog.Error("persist turn.completed", "session", vs.sessionID, "turn_id", turnID, "err", perr)
@@ -1741,6 +1857,9 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 			"send_ms", 0,
 			"total_ms", totalMs,
 			"text_mode", true,
+			"path_ms", out.PathMs,
+			"recall_collect_ms", out.Recall.collectMs(),
+			"recall_pages", len(out.Recall.pages()),
 		)
 		return nil
 	}
@@ -1794,6 +1913,9 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 		"llm_total_ms", out.LLMTotalMs,
 		"send_ms", sendMs,
 		"total_ms", totalMs,
+		"path_ms", out.PathMs,
+		"recall_collect_ms", out.Recall.collectMs(),
+		"recall_pages", len(out.Recall.pages()),
 	)
 	vs.publishMetrics(out.LLTTTFTMs, out.LLMTotalMs, sendMs, totalMs)
 	return nil
@@ -1900,6 +2022,7 @@ func (vs *VoiceSession) saveAndPublishEmbed(ctx context.Context, t data.Turn) st
 			slog.Warn("failed to publish embed job", "id", id, "err", err)
 		}
 	}
+	vs.noteSavedTurn(ctx)
 	return id
 }
 

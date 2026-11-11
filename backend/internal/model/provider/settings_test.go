@@ -2,6 +2,7 @@ package provider
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/aenimalabs/kodama/internal/config"
@@ -111,5 +112,31 @@ func TestMergeTTS_FallbackProvider(t *testing.T) {
 	inherit := mergeTTS(cfg, TTSSettings{})
 	if inherit.Models.TTSFallbackProvider != "openai" {
 		t.Fatalf("empty overlay dropped yaml default %q", inherit.Models.TTSFallbackProvider)
+	}
+}
+func TestProfileSettings_RecallRoundTripAndOverlay(t *testing.T) {
+	// A document without recall stays without it: the zero value is the
+	// shipped behaviour and must not appear in stored documents.
+	raw, err := json.Marshal(ProfileSettings{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "recall") {
+		t.Fatalf("zero settings marshal a recall block: %s", raw)
+	}
+
+	var got ProfileSettings
+	doc := `{"recall":{"backthought":"on","blocking":"on","tool":"off","max_turn_lag":3}}`
+	if err := json.Unmarshal([]byte(doc), &got); err != nil {
+		t.Fatalf("Unmarshal: %v", err)
+	}
+	if !got.Recall.BackthoughtOn() || !got.Recall.BlockingOn() || got.Recall.ToolOn() || got.Recall.TurnLag() != 3 {
+		t.Fatalf("decoded recall = %+v", got.Recall)
+	}
+
+	merged := got.Overlay(ProfileSettings{Recall: RecallSettings{Blocking: RecallOff, TopK: 6}})
+	want := RecallSettings{Backthought: RecallOn, Blocking: RecallOff, Tool: RecallOff, MaxTurnLag: 3, TopK: 6}
+	if merged.Recall != want {
+		t.Fatalf("overlay = %+v, want %+v", merged.Recall, want)
 	}
 }

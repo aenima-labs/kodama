@@ -24,7 +24,11 @@ type assembled struct {
 func assembleTurn(turn promptctx.Turn) (assembled, error) {
 	var out assembled
 	if body := turn.System.Text(); body != "" {
-		filled, err := prompts.FillRole(body, turn.Brief.DonorName)
+		filled, err := prompts.FillRoleFor(body, prompts.RoleData{
+			DonorName:       turn.Brief.DonorName,
+			Recall:          turn.Recall.Active && len(turn.WithholdTools) == 0,
+			NoMemoromeTools: len(turn.WithholdTools) > 0,
+		})
 		if err != nil {
 			return assembled{}, fmt.Errorf("system instruction: %w", err)
 		}
@@ -62,8 +66,49 @@ func materializeRequest(ctx context.Context, label string, req *adkmodel.LLMRequ
 		req.Config.SystemInstruction = genai.NewContentFromText(out.system, genai.RoleUser)
 	}
 	injectWorkingMemory(req, out.wm)
+	withholdTools(req, m.Turn().WithholdTools)
 	trimHistoryContents(label, req)
 	return out, nil
+}
+
+// withholdTools removes the named function declarations from one model
+// request. The tools stay registered on the shared agent; a call to a
+// withheld name gets ADK's "tool not found" answer.
+func withholdTools(req *adkmodel.LLMRequest, names []string) {
+	if req == nil || len(names) == 0 {
+		return
+	}
+	drop := make(map[string]struct{}, len(names))
+	for _, name := range names {
+		drop[name] = struct{}{}
+		delete(req.Tools, name)
+	}
+	if req.Config == nil {
+		return
+	}
+	tools := req.Config.Tools[:0:0]
+	for _, tool := range req.Config.Tools {
+		if tool == nil || len(tool.FunctionDeclarations) == 0 {
+			tools = append(tools, tool)
+			continue
+		}
+		kept := tool.FunctionDeclarations[:0:0]
+		for _, decl := range tool.FunctionDeclarations {
+			if decl == nil {
+				continue
+			}
+			if _, gone := drop[decl.Name]; !gone {
+				kept = append(kept, decl)
+			}
+		}
+		if len(kept) == 0 {
+			continue
+		}
+		copied := *tool
+		copied.FunctionDeclarations = kept
+		tools = append(tools, &copied)
+	}
+	req.Config.Tools = tools
 }
 
 // materializeBeforeModel is the before-model callback. It materializes the

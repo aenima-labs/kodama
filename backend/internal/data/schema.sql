@@ -117,6 +117,30 @@ CREATE TABLE IF NOT EXISTS session_traces (
 CREATE INDEX IF NOT EXISTS idx_session_traces_session
     ON session_traces (session_id, created_at ASC);
 
+-- ---- Thought blackboard (W-003, docs/12-cognition.md §4) -------------------
+-- One row per (conversation_id, kind): the latest snapshot a backthought
+-- wrote. conversation_id is the session id. The reply path only reads this
+-- table. generation and based_on_turn_seq describe the snapshot in body
+-- (YAML). claim_generation and claim_turn_seq describe the newest job that
+-- was handed out, so a running job never hides the last ready snapshot.
+-- A write lands only when its generation is newer than the stored one.
+-- status is 'pending' (claimed, nothing written yet) or 'ready'.
+CREATE TABLE IF NOT EXISTS thoughts (
+    conversation_id   TEXT    NOT NULL,
+    kind              TEXT    NOT NULL,
+    generation        INTEGER NOT NULL DEFAULT 0,
+    based_on_turn_seq INTEGER NOT NULL DEFAULT 0,
+    status            TEXT    NOT NULL DEFAULT 'pending',
+    priority          INTEGER NOT NULL DEFAULT 0,
+    body              TEXT    NOT NULL DEFAULT '',
+    expires_at        INTEGER,
+    claim_generation  INTEGER NOT NULL DEFAULT 0,
+    claim_turn_seq    INTEGER NOT NULL DEFAULT 0,
+    claimed_at        INTEGER,
+    updated_at        INTEGER NOT NULL DEFAULT (unixepoch('now')),
+    PRIMARY KEY (conversation_id, kind)
+);
+
 -- ---- Conversations ---------------------------------------------------------
 CREATE TABLE IF NOT EXISTS conversations (
     id           TEXT    NOT NULL PRIMARY KEY,

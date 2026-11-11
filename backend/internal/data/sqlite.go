@@ -306,7 +306,7 @@ func (r *ConversationRepo) BySession(ctx context.Context, sessionID string) ([]T
 		       content_text, COALESCE(turn_id,''), created_at
 		FROM conversations
 		WHERE session_id = ?
-		ORDER BY created_at ASC`,
+		ORDER BY created_at ASC, rowid ASC`,
 		sessionID,
 	)
 	if err != nil {
@@ -1058,6 +1058,7 @@ func (r *PresenceRepo) PurgeEval(ctx context.Context, slug string) error {
 		`DELETE FROM memorome_pages WHERE presence_id = ?`,
 		`DELETE FROM memorome_log WHERE presence_id = ?`,
 		`DELETE FROM media WHERE presence_id = ?`,
+		`DELETE FROM thoughts WHERE conversation_id IN (SELECT id FROM sessions WHERE presence_id = ?)`,
 		`DELETE FROM session_traces WHERE session_id IN (SELECT id FROM sessions WHERE presence_id = ?)`,
 		`DELETE FROM session_turns WHERE session_id IN (SELECT id FROM sessions WHERE presence_id = ?)`,
 		`DELETE FROM sessions WHERE presence_id = ?`,

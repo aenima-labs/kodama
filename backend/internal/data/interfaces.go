@@ -125,6 +125,55 @@ type MemoromeLogStore interface {
 	Recent(ctx context.Context, presenceID string, k int) ([]MemoromeLogEntry, error)
 }
 
+// ---- ThoughtStore (the thought blackboard) -----------------------------------
+
+// Thought statuses.
+const (
+	ThoughtPending = "pending"
+	ThoughtReady   = "ready"
+)
+
+// Thought is the latest snapshot a backthought wrote for one conversation
+// and kind. Body is a YAML document owned by that kind.
+type Thought struct {
+	ConversationID string
+	Kind           string
+	Generation     int64
+	BasedOnTurnSeq int
+	Status         string
+	Priority       int
+	Body           string
+	ExpiresAt      time.Time // zero means it does not expire
+	UpdatedAt      time.Time
+}
+
+// ThoughtClaim is the right to write one snapshot. Generation orders claims
+// on a key; TurnSeq is the turn the job was started for.
+type ThoughtClaim struct {
+	ConversationID string
+	Kind           string
+	Generation     int64
+	TurnSeq        int
+}
+
+// ThoughtStore is the thought blackboard (docs/12-cognition.md §4). One row
+// per (conversation, kind). Backthoughts write it; the reply path reads it
+// and never waits on a writer.
+type ThoughtStore interface {
+	// Claim hands out the job for turnSeq on this key. It reports false
+	// when a job for that turn or a later one was already handed out, so
+	// two workers never compute the same snapshot.
+	Claim(ctx context.Context, conversationID, kind string, turnSeq int) (ThoughtClaim, bool, error)
+	// Complete stores the snapshot for a claim as ready. It reports false,
+	// and writes nothing, when a newer snapshot is already stored. A zero
+	// expiresAt means the snapshot does not expire.
+	Complete(ctx context.Context, claim ThoughtClaim, priority int, body string, expiresAt time.Time) (bool, error)
+	// Latest returns the stored ready snapshot. It reports false when no
+	// snapshot was ever completed. It does not apply expiry or staleness;
+	// the reader does.
+	Latest(ctx context.Context, conversationID, kind string) (Thought, bool, error)
+}
+
 // ---- SessionStore ------------------------------------------------------------
 
 // SessionCreate is the header written at POST /v1/sessions.

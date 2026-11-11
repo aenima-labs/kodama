@@ -550,8 +550,20 @@ func registerSessionRoutesJoinTimeout(
 				http.Error(w, "wait_until=idle_nudge required", http.StatusBadRequest)
 				return
 			}
+		case "scripted":
+			// An eval writes a fixed exchange into the conversation, as
+			// history for the turn it then measures. No model is called.
+			if !isEval {
+				http.Error(w, "kind scripted is for eval sessions", http.StatusForbidden)
+				return
+			}
+			reply, _ := req["reply"].(string)
+			if strings.TrimSpace(user) == "" || strings.TrimSpace(reply) == "" {
+				http.Error(w, "user and reply required", http.StatusBadRequest)
+				return
+			}
 		default:
-			http.Error(w, "kind must be user, ambient, or wait", http.StatusBadRequest)
+			http.Error(w, "kind must be user, ambient, wait, or scripted", http.StatusBadRequest)
 			return
 		}
 		if nc == nil {

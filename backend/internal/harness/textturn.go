@@ -40,10 +40,16 @@ type TurnOutcome struct {
 	Events        []LoopEvent          `json:"events"`
 	LLTTTFTMs     int64                `json:"llm_ttft_ms,omitempty"`
 	LLMTotalMs    int64                `json:"llm_total_ms,omitempty"`
-	TraceID       string               `json:"trace_id,omitempty"`
-	OTEL          *OTELDump            `json:"-"`
-	Addressed     bool                 `json:"addressed"`
-	Kind          string               `json:"kind"`
+	// PathMs is the reply path: from the turn's start (the text arriving,
+	// or the end of the utterance) until the reply was decided, gates
+	// included. Speech synthesis and playback come after it.
+	PathMs int64 `json:"path_ms,omitempty"`
+	// Recall is which memorome pages the working memory carried this turn.
+	Recall    *RecallTrace `json:"recall,omitempty"`
+	TraceID   string       `json:"trace_id,omitempty"`
+	OTEL      *OTELDump    `json:"-"`
+	Addressed bool         `json:"addressed"`
+	Kind      string       `json:"kind"`
 }
 
 // OTELDump is the stripped span list for one turn's trace.

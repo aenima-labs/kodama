@@ -150,7 +150,7 @@ Architecture: [`docs/12-cognition.md`](12-cognition.md). Memorome data: [`14-mem
 ### W-003 — Backthought runtime and the thought blackboard
 
 - **Roadmap phases:** New Phase 4.6. The runtime the guardrail monitor (Phase 4) and `topics` (Phase 7) will consume. First and only consumer in this workstream: `recall`.
-- **Status:** Not started. Sequenced after the ephemeral-WM injection (landed 2026-08-31) so recall snapshots are not frozen into ADK history. **Not** blocked on W-002 item 3 — backthoughts are Go workers (claim + JetStream + scanner), not ADK workflow graphs.
+- **Status:** First slice built on branch `w003-backthought-recall` (2026-11-11), not merged. Built: items 1, 3 (as `thoughts.Backthought`: Kind, Priority, Freshness, Timeout, Think), 4, 5 and the `recall.semantic` half of 7, plus a blocking recall contribution on the reply path and presence switches for both (`models.recall`, see [`12-cognition.md`](12-cognition.md) §4). Item 2 is the atomic `ThoughtStore.Claim`; the JetStream consumer and scanner around it are not built, and jobs are started in-process by the session that saved the turn. Not built: item 6, `recall.episodic`. Off by default: with no settings change a presence behaves as before. Evaluation: `evals/recall/` (pack `kodama-async-recall`, fixture `donor-tessaly`), results in the paper repository `aenima-labs/stale-but-on-time` under `results/e3-kodama/`.
 - **What:**
   1. `thoughts` table keyed `(conversation_id, kind)` with `generation`, `based_on_turn_seq`, `expires_at`, `priority`, `body` (YAML), `status`.
   2. `claimThoughtJob` — generalize `claimSessionForMemorizer`'s atomic-claim pattern.

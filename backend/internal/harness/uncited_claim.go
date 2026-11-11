@@ -115,7 +115,7 @@ func citeMatchesHit(out *TurnOutcome) bool {
 		return false
 	}
 	hits := map[string]struct{}{}
-	for _, hit := range uncitedSearchHits(out.Events) {
+	for _, hit := range uncitedEvidence(out) {
 		hits[hit.Path] = struct{}{}
 	}
 	for _, path := range out.CitePaths {
@@ -149,8 +149,29 @@ func uncitedClaimView(turn, draft string, out *TurnOutcome) prompts.UncitedClaim
 	view.Abstained = out.Abstained
 	view.Queries = out.SearchQueries
 	view.Cited = out.CitePaths
-	view.Hits = uncitedSearchHits(out.Events)
+	view.Hits = uncitedEvidence(out)
 	return view
+}
+
+// uncitedEvidence is every page the model was shown this turn: the hits of
+// its own memorome_search calls and the pages recall loaded into working
+// memory. A reply that cites and restates either kind is grounded.
+func uncitedEvidence(out *TurnOutcome) []prompts.UncitedHit {
+	hits := uncitedSearchHits(out.Events)
+	if out.Recall == nil {
+		return hits
+	}
+	seen := make(map[string]struct{}, len(hits))
+	for _, h := range hits {
+		seen[h.Path] = struct{}{}
+	}
+	for _, page := range out.Recall.evidence {
+		if _, dup := seen[page.Path]; dup {
+			continue
+		}
+		hits = append(hits, prompts.UncitedHit{Path: page.Path, Score: page.Score, Excerpt: cutExcerpt(page.Excerpt)})
+	}
+	return hits
 }
 
 func uncitedSearchHits(events []LoopEvent) []prompts.UncitedHit {

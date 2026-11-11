@@ -81,6 +81,7 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, js
 		MemoromeLog:   memoromeLogRepo,
 		Presences:     presenceRepo,
 		Embedder:      embedder,
+		Thoughts:      data.NewThoughtRepo(db),
 		Onboarding:    onboardingEngine,
 	})
 	if err != nil {
@@ -348,6 +349,7 @@ func startVoiceSession(
 			ListenerName:         payload.ListenerName,
 			ListenerRelationship: payload.ListenerRelationship,
 			SessionOnlyMemory:    payload.ModelSettings.SessionOnlyListenerMemory(),
+			Recall:               payload.ModelSettings.Recall,
 			PromptVersion:        payload.PromptVersion,
 			ControlCh:            controlCh,
 			FocusCh:              focusCh,

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -24,11 +25,29 @@ var settingKeys = map[string][]string{
 	// listener.memory=session makes every listener session a first meeting
 	// (a shared demo sign-in); remember is the default.
 	"listener.memory": {"models", "listener_memory"},
+	// Recall (docs/12-cognition.md §4). backthought=on reads the snapshot a
+	// background job wrote after the previous turns; blocking=on searches on
+	// the reply path with the incoming utterance; tool=off withholds the
+	// memorome lookup tools. All three are independent.
+	"recall.backthought":  {"models", "recall", "backthought"},
+	"recall.blocking":     {"models", "recall", "blocking"},
+	"recall.tool":         {"models", "recall", "tool"},
+	"recall.max_turn_lag": {"models", "recall", "max_turn_lag"},
+	"recall.top_k":        {"models", "recall", "top_k"},
 }
 
 // settingValues limits keys that take one of a few values.
 var settingValues = map[string][]string{
-	"listener.memory": {"remember", "session"},
+	"listener.memory":    {"remember", "session"},
+	"recall.backthought": {"on", "off"},
+	"recall.blocking":    {"on", "off"},
+	"recall.tool":        {"on", "off"},
+}
+
+// settingInts are keys stored as JSON numbers, not strings.
+var settingInts = map[string]bool{
+	"recall.max_turn_lag": true,
+	"recall.top_k":        true,
 }
 
 func applyKeys(doc map[string]any, pairs []string) error {
@@ -50,12 +69,20 @@ func applyKeys(doc map[string]any, pairs []string) error {
 		if allowed, limited := settingValues[key]; limited && !slices.Contains(allowed, val) {
 			return fail(ExitUsage, "%s must be one of %s", key, strings.Join(allowed, ", "))
 		}
+		if settingInts[key] {
+			n, err := strconv.Atoi(val)
+			if err != nil || n < 0 {
+				return fail(ExitUsage, "%s must be a whole number, zero or more", key)
+			}
+			setPath(doc, path, n)
+			continue
+		}
 		setPath(doc, path, val)
 	}
 	return nil
 }
 
-func setPath(doc map[string]any, path []string, value string) {
+func setPath(doc map[string]any, path []string, value any) {
 	cur := doc
 	for _, p := range path[:len(path)-1] {
 		next, _ := cur[p].(map[string]any)
