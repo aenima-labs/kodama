@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"log/slog"
 
 	"github.com/ollama/ollama/api"
 
@@ -20,6 +21,7 @@ var errYieldStopped = errors.New("adapt: yield stopped")
 type Ollama struct {
 	client    *api.Client
 	modelName string
+	think     *api.ThinkValue
 }
 
 // NewOllama wraps client. modelName is the Ollama tag (for example "gemma4:e4b").
@@ -27,16 +29,38 @@ func NewOllama(client *api.Client, modelName string) *Ollama {
 	return &Ollama{client: client, modelName: modelName}
 }
 
+// WithThink sets the think flag sent with every chat request: "off" or
+// "on". Any other value sends none, and Ollama decides.
+func (m *Ollama) WithThink(mode string) *Ollama {
+	switch mode {
+	case "off":
+		m.think = &api.ThinkValue{Value: false}
+	case "on":
+		m.think = &api.ThinkValue{Value: true}
+	default:
+		m.think = nil
+	}
+	return m
+}
+
 func (m *Ollama) Name() string { return m.modelName }
 
-// GenerateContent calls Client.Chat. stream is sent as ChatRequest.Stream.
+// GenerateContent calls Client.Chat.
+//
+// Ollama is always asked to stream. Its chat message holds text and tool
+// calls in two separate fields, so a whole reply read at once no longer
+// says which came first, and the harness's provenance rule depends on
+// exactly that: speech after cite() is licensed, speech before it is not.
+// The chunks of a stream arrive in the order the model produced them.
+// With stream false they are assembled, in that order, into one response;
+// with stream true each chunk is yielded as it arrives.
 func (m *Ollama) GenerateContent(ctx context.Context, req *adkmodel.LLMRequest, stream bool) iter.Seq2[*adkmodel.LLMResponse, error] {
 	return func(yield func(*adkmodel.LLMResponse, error) bool) {
 		if req == nil {
 			yield(nil, errors.New("adapt: nil LLM request"))
 			return
 		}
-		chatReq, err := m.chatRequest(req, stream)
+		chatReq, err := m.chatRequest(req, true)
 		if err != nil {
 			yield(nil, err)
 			return
@@ -44,10 +68,16 @@ func (m *Ollama) GenerateContent(ctx context.Context, req *adkmodel.LLMRequest, 
 
 		var last api.ChatResponse
 		var saw bool
+		var parts []*genai.Part
+		var thinkingChars int
+		var calls []string
 		err = m.client.Chat(ctx, chatReq, func(resp api.ChatResponse) error {
 			saw = true
 			last = resp
 			if !stream {
+				parts = appendOrdered(parts, resp.Message)
+				thinkingChars += len(resp.Message.Thinking)
+				calls = append(calls, toolCallNames(resp.Message.ToolCalls)...)
 				return nil
 			}
 			content, convErr := messageToContent(resp.Message)
@@ -78,17 +108,43 @@ func (m *Ollama) GenerateContent(ctx context.Context, req *adkmodel.LLMRequest, 
 			yield(nil, errors.New("ollama: empty chat response"))
 			return
 		}
-		content, err := messageToContent(last.Message)
-		if err != nil {
-			yield(nil, err)
-			return
-		}
+		slog.Debug("ollama chat response",
+			"model", m.modelName,
+			"parts", len(parts),
+			"thinking_chars", thinkingChars,
+			"tool_calls", calls,
+			"done_reason", last.DoneReason,
+			"eval_count", last.Metrics.EvalCount,
+		)
 		yield(&adkmodel.LLMResponse{
-			Content:       content,
+			Content:       &genai.Content{Role: "model", Parts: parts},
 			TurnComplete:  true,
 			UsageMetadata: usageFromMetrics(last.Metrics),
 		}, nil)
 	}
+}
+
+// appendOrdered adds one stream chunk to the parts of a reply. Text joins
+// the text part it continues; a tool call closes that part, so text that
+// follows the call starts a new one after it.
+func appendOrdered(parts []*genai.Part, msg api.Message) []*genai.Part {
+	if msg.Content != "" {
+		if n := len(parts); n > 0 && parts[n-1].FunctionCall == nil {
+			parts[n-1].Text += msg.Content
+		} else {
+			parts = append(parts, &genai.Part{Text: msg.Content})
+		}
+	}
+	for _, tc := range msg.ToolCalls {
+		parts = append(parts, &genai.Part{
+			FunctionCall: &genai.FunctionCall{
+				ID:   tc.ID,
+				Name: tc.Function.Name,
+				Args: tc.Function.Arguments.ToMap(),
+			},
+		})
+	}
+	return parts
 }
 
 func (m *Ollama) chatRequest(req *adkmodel.LLMRequest, stream bool) (*api.ChatRequest, error) {
@@ -118,7 +174,16 @@ func (m *Ollama) chatRequest(req *adkmodel.LLMRequest, stream bool) (*api.ChatRe
 		Stream:   &streamCopy,
 		Tools:    tools,
 		Options:  opts,
+		Think:    m.think,
 	}, nil
+}
+
+func toolCallNames(calls []api.ToolCall) []string {
+	names := make([]string, 0, len(calls))
+	for _, c := range calls {
+		names = append(names, c.Function.Name)
+	}
+	return names
 }
 
 func prependOllamaSystem(messages []api.Message, sys string) []api.Message {
@@ -216,7 +281,7 @@ func ollamaTools(req *adkmodel.LLMRequest) (api.Tools, error) {
 			if fd == nil {
 				continue
 			}
-			params, err := ollamaToolParams(fd.Parameters)
+			params, err := ollamaToolParams(toolSchema(fd))
 			if err != nil {
 				return nil, fmt.Errorf("tool %s: %w", fd.Name, err)
 			}
@@ -233,7 +298,18 @@ func ollamaTools(req *adkmodel.LLMRequest) (api.Tools, error) {
 	return out, nil
 }
 
-func ollamaToolParams(schema *genai.Schema) (api.ToolFunctionParameters, error) {
+// toolSchema returns the declaration's parameter schema. ADK function tools
+// carry it as ParametersJsonSchema; a hand-written declaration may still
+// use Parameters. Reading only one of them declares the tool to Ollama
+// with no parameters, and the model's call then fails to parse there.
+func toolSchema(fd *genai.FunctionDeclaration) any {
+	if fd.Parameters != nil {
+		return fd.Parameters
+	}
+	return fd.ParametersJsonSchema
+}
+
+func ollamaToolParams(schema any) (api.ToolFunctionParameters, error) {
 	params := api.ToolFunctionParameters{Type: "object", Properties: api.NewToolPropertiesMap()}
 	if schema == nil {
 		return params, nil
