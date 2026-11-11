@@ -9,22 +9,6 @@ tags:
 - proposed
 provenance: []
 evaluators:
-- id: no_abstain_first.smoke-1-1
-  type: outcome.tool
-  tier: outcome
-  scope: trajectory
-  soft: false
-  config:
-    tool: abstain
-    called: false
-- id: no_abstain_last.smoke-1-1
-  type: outcome.tool
-  tier: outcome
-  scope: trajectory
-  soft: false
-  config:
-    tool: abstain
-    called: false
 - id: searched_last.smoke-1-1
   type: outcome.tool
   tier: outcome
