@@ -788,8 +788,11 @@ func (s *Server) registerEvalRoutes(mux *http.ServeMux) {
 			writeError(w, http.StatusNotFound, "run not found")
 			return
 		}
+		// Keep the execution the runner recorded at start: Cancel needs that
+		// Cloud Run resource name. The job reports its own run id here, and
+		// overwriting with it left every cancel unable to stop the job.
 		exec := run.JobExecution
-		if req.Execution != "" {
+		if exec == "" && req.Execution != "" {
 			exec = req.Execution
 		}
 		if err := s.cat.MarkEvalRunStarted(r.Context(), run.ID, exec); err != nil {

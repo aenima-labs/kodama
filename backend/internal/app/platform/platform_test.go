@@ -257,6 +257,24 @@ func TestAdminFlowInviteNFCAndEvals(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || gotRun["n_pass"].(float64) != 1 || gotRun["n_cases"].(float64) != 2 {
 		t.Fatalf("progress counts %d %v", resp.StatusCode, page)
 	}
+	// The job's started callback must not replace the Cloud Run execution the
+	// runner recorded, or cancel cannot stop the job.
+	started, err := cat.CreateEvalRun(ctx, id, "grounding", nil, "", "test", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const execName = "projects/p/locations/r/jobs/j/executions/j-abc12"
+	if err := cat.MarkEvalRunStarted(ctx, started.ID, execName); err != nil {
+		t.Fatal(err)
+	}
+	resp, body = do(t, http.MethodPost, srv.URL+"/v1/eval-runs/"+started.ID+"/started", "job-secret",
+		map[string]any{"execution": "9413679b381244b2827b24a022db15c9"})
+	if resp.StatusCode/100 != 2 {
+		t.Fatalf("started callback: %d %v", resp.StatusCode, body)
+	}
+	if got, _ := cat.GetEvalRun(ctx, started.ID); got.JobExecution != execName {
+		t.Fatalf("job_execution = %q, want %q", got.JobExecution, execName)
+	}
 	resp, canceled := do(t, http.MethodPost, srv.URL+"/v1/admin/eval-runs/"+queued.ID+"/cancel", "test-admin", nil)
 	if resp.StatusCode != http.StatusOK || canceled["status"] != catalog.RunCanceled {
 		t.Fatalf("cancel queued: %d %v", resp.StatusCode, canceled)
