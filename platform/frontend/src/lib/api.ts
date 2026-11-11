@@ -417,6 +417,13 @@ export type RunComparison = {
     only_a: number;
     only_b: number;
   };
+  locks?: LockReport;
+};
+
+export type LockReport = {
+  recorded: boolean;
+  compatible: boolean;
+  reasons: string[];
 };
 
 export type PacksResponse = {

@@ -10,6 +10,7 @@ import { TraceDesk } from "@/components/custom/trace-desk";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { api, type EvalRun, type EvalRunCase } from "@/lib/api";
+import { formatRepetition, repetitionsByCase } from "@/lib/eval-repetitions";
 import { runErrorHeadline, runErrorTrace } from "@/lib/eval-run-error";
 import { isRunDone } from "@/lib/slug";
 import { cn } from "@/lib/utils";
@@ -106,6 +107,7 @@ export function EvalRunView({ runId }: { runId: string }) {
 
   const errorHeadline = runErrorHeadline(run.error);
   const errorTrace = runErrorTrace(run.error, run.error_stack ?? "");
+  const repetitions = repetitionsByCase(run.artifact);
 
   return (
     <div className="space-y-4">
@@ -187,7 +189,12 @@ export function EvalRunView({ runId }: { runId: string }) {
                       )}
                       onClick={() => setOpenCaseId(item.case_id)}
                     >
-                      <span className="truncate font-mono text-xs">{name}</span>
+                      <span className="truncate font-mono text-xs">
+                        {name}
+                        {repetitions?.[item.case_id]
+                          ? ` · ${formatRepetition(repetitions[item.case_id])}`
+                          : ""}
+                      </span>
                       <Badge variant={item.passed ? "success" : "destructive"} className="justify-self-start">
                         {item.passed ? "pass" : "fail"}
                       </Badge>

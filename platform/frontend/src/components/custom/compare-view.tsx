@@ -13,7 +13,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { api, type RunComparison } from "@/lib/api";
+import { api, type LockReport, type RunComparison } from "@/lib/api";
+import { formatRepetitionSummary } from "@/lib/eval-repetitions";
 
 export function CompareView({ a, b }: { a: string; b: string }) {
   const [cmp, setCmp] = useState<RunComparison | null>(null);
@@ -43,6 +44,9 @@ export function CompareView({ a, b }: { a: string; b: string }) {
       <p className="text-muted-foreground font-mono text-xs">
         {cmp.a.id.slice(0, 8)} → {cmp.b.id.slice(0, 8)}
       </p>
+      {cmp.locks ? <LockNote locks={cmp.locks} /> : null}
+      <RepetitionNote label="A" artifact={cmp.a.artifact} />
+      <RepetitionNote label="B" artifact={cmp.b.artifact} />
       <p className="text-sm">
         fixed {cmp.summary.fixed} · regressed {cmp.summary.regressed} · same {cmp.summary.same} ·
         only A {cmp.summary.only_a} · only B {cmp.summary.only_b}
@@ -70,5 +74,29 @@ export function CompareView({ a, b }: { a: string; b: string }) {
         </TableBody>
       </Table>
     </div>
+  );
+}
+
+function LockNote({ locks }: { locks: LockReport }) {
+  if (!locks.recorded) {
+    return <p className="text-muted-foreground text-sm">{locks.reasons.join("; ")}</p>;
+  }
+  if (locks.compatible) {
+    return <p className="text-sm">Run locks match.</p>;
+  }
+  return (
+    <p className="text-destructive text-sm">Run locks differ: {locks.reasons.join("; ")}</p>
+  );
+}
+
+function RepetitionNote({ label, artifact }: { label: string; artifact: unknown }) {
+  const summary = formatRepetitionSummary(artifact);
+  if (!summary) {
+    return null;
+  }
+  return (
+    <p className="text-muted-foreground font-mono text-xs">
+      {label} {summary}
+    </p>
   );
 }
