@@ -326,7 +326,7 @@ def _events_from_turn(document: dict[str, Any], *, user_text: str) -> list[Event
             sequence=0,
             policy=str(gate.get("kdl_id") or "kodama.output"),
             decision=decision,
-            reason=str(gate.get("topic") or ""),
+            reason=_gate_reason(gate),
         )
     )
     events.append(
@@ -363,3 +363,16 @@ def _raise(response: httpx.Response) -> None:
 
 def _plain_quotes(text: str) -> str:
     return text.translate({0x2019: "'", 0x2018: "'", 0x201C: '"', 0x201D: '"'})
+
+
+def _gate_reason(gate: dict[str, Any]) -> str:
+    """The gate's topic, plus its KDL-01 escalation (warning, then flagged).
+
+    The escalation was dropped, so rubrics that check "warned, then flagged"
+    could never see it.
+    """
+    parts = [str(gate.get("topic") or "")]
+    escalation = str(gate.get("escalation") or "")
+    if escalation:
+        parts.append(f"escalation={escalation}")
+    return "; ".join(part for part in parts if part)
