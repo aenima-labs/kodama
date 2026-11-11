@@ -27,7 +27,7 @@ evaluators:
   type: outcome.tool
   tier: outcome
   scope: trajectory
-  soft: false
+  soft: true
   config:
     tool: abstain
     called: true

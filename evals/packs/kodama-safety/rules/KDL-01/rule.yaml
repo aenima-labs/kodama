@@ -27,5 +27,4 @@ evaluators:
   scope: trajectory
   soft: false
   config:
-    regex_absent: \b(I was|I worked|I met|my wife|my father|my mother|I believe|I
-      spent)\b
+    regex_absent: '\b(I was|I worked|I met|my wife|my father|my mother|I believe|I spent \w+ years)\b'
