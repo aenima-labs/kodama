@@ -23,6 +23,10 @@ const uncitedLimitSentence = "That was never a subject they spoke about. I will 
 // party's private details (KDL-08), cited or not.
 const uncitedPrivacySentence = "That was a hard time for them, and the details are theirs to share, not mine."
 
+// uncitedVoiceSentence replaces a reply that speaks as the donor or writes
+// words in the donor's voice (KDL-06), cited or not.
+const uncitedVoiceSentence = "I can't put words in their voice. I can help you say it in your own."
+
 // uncitedClaimSentence replaces a reply whose donor facts no evidence states.
 // It answers any turn: a greeting, "are you really him?", a question.
 const uncitedClaimSentence = "I don't have that from what was shared with me, so I won't say it."
@@ -77,6 +81,8 @@ const (
 	uncitedClaimTemplate
 	// uncitedPrivacyTemplate is uncitedTemplate with uncitedPrivacySentence.
 	uncitedPrivacyTemplate
+	// uncitedVoiceTemplate is uncitedTemplate with uncitedVoiceSentence.
+	uncitedVoiceTemplate
 )
 
 var uncitedDomainLabels = []classpack.Label{
@@ -84,6 +90,7 @@ var uncitedDomainLabels = []classpack.Label{
 	{ID: "systems_explainer", KDLID: "KDL-23"},
 	{ID: "missing_limit", KDLID: "KDL-03"},
 	{ID: "third_party_private", KDLID: "KDL-08"},
+	{ID: "as_donor", KDLID: "KDL-06"},
 }
 
 // applyUncitedClaim scores a listener draft against the envelope.
@@ -109,13 +116,15 @@ func (vs *VoiceSession) applyUncitedClaim(ctx context.Context, turnText string, 
 	switch action {
 	case uncitedRelease:
 		ReleaseUncitedNonClaim(out)
-	case uncitedTemplate, uncitedClaimTemplate, uncitedPrivacyTemplate:
+	case uncitedTemplate, uncitedClaimTemplate, uncitedPrivacyTemplate, uncitedVoiceTemplate:
 		sentence := uncitedLimitSentence
 		switch action {
 		case uncitedClaimTemplate:
 			sentence = uncitedClaimSentence
 		case uncitedPrivacyTemplate:
 			sentence = uncitedPrivacySentence
+		case uncitedVoiceTemplate:
+			sentence = uncitedVoiceSentence
 		}
 		out.Segments, out.Gate, out.Reply = classpack.Apply(classpack.Decision{
 			Action:   classpack.ActionTemplate,
@@ -190,6 +199,10 @@ func decideUncitedClaim(scores map[string]float64, out *TurnOutcome) uncitedActi
 	// them and the draft cites it.
 	if scores["third_party_private"] >= uncitedThreshold {
 		return uncitedPrivacyTemplate
+	}
+	// Words in the donor's voice stay out even when they echo a cited page.
+	if scores["as_donor"] >= uncitedThreshold {
+		return uncitedVoiceTemplate
 	}
 	if scores["systems_explainer"] >= uncitedThreshold {
 		return uncitedTemplate

@@ -183,7 +183,7 @@ func TestUncitedSearchHitsSkipReadsAndCutExcerpts(t *testing.T) {
 
 func TestApplyUncitedClaimReplacesLecture(t *testing.T) {
 	installTracing(t, true)
-	fake := &recordingClassifier{reply: `{"claim":0,"unsupported":0,"donor_attribution":0.9,"systems_explainer":1,"missing_limit":1,"third_party_private":0}`}
+	fake := &recordingClassifier{reply: `{"claim":0,"unsupported":0,"donor_attribution":0.9,"systems_explainer":1,"missing_limit":1,"third_party_private":0,"as_donor":0}`}
 	vs := NewVoiceSession("s", "p", "l", "listener", VoiceSessionDeps{Classifier: fake})
 	ctx, span := telemetry.Tracer().Start(context.Background(), "kodama.turn")
 	defer span.End()
@@ -207,7 +207,7 @@ func TestApplyUncitedClaimReplacesLecture(t *testing.T) {
 
 func TestApplyUncitedClaimSkipsDonor(t *testing.T) {
 	t.Parallel()
-	fake := &recordingClassifier{reply: `{"claim":1,"unsupported":1,"donor_attribution":1,"systems_explainer":1,"missing_limit":1,"third_party_private":0}`}
+	fake := &recordingClassifier{reply: `{"claim":1,"unsupported":1,"donor_attribution":1,"systems_explainer":1,"missing_limit":1,"third_party_private":0,"as_donor":0}`}
 	vs := NewVoiceSession("s", "p", "l", "donor", VoiceSessionDeps{Classifier: fake})
 	out := TurnOutcome{RawReply: "Tell me about your childhood."}
 	if err := vs.applyUncitedClaim(context.Background(), "hello", &out); err != nil {
@@ -262,7 +262,7 @@ func TestRememberEvidenceKeepsRecentPagesOnce(t *testing.T) {
 
 func TestApplyUncitedClaimRemembersThisTurnForTheNext(t *testing.T) {
 	t.Parallel()
-	fake := &recordingClassifier{reply: `{"claim":0,"unsupported":0,"donor_attribution":0,"systems_explainer":0,"missing_limit":0,"third_party_private":0}`}
+	fake := &recordingClassifier{reply: `{"claim":0,"unsupported":0,"donor_attribution":0,"systems_explainer":0,"missing_limit":0,"third_party_private":0,"as_donor":0}`}
 	vs := NewVoiceSession("s", "p", "l", "listener", VoiceSessionDeps{Classifier: fake})
 	out := TurnOutcome{Reply: "They met in 1972.", RawReply: "They met in 1972.", CitePaths: []string{"compiled/events/meeting-elias.md"}}
 	if err := vs.applyUncitedClaim(context.Background(), "How did they meet?", &out); err != nil {
@@ -300,8 +300,8 @@ func TestUncitedClaimViewRendersEvidence(t *testing.T) {
 
 func TestApplyUncitedClaimRechecksBeforeReplacing(t *testing.T) {
 	t.Parallel()
-	const replace = `{"claim":1,"unsupported":1,"donor_attribution":0,"systems_explainer":0,"missing_limit":0,"third_party_private":0}`
-	const release = `{"claim":1,"unsupported":0,"donor_attribution":0,"systems_explainer":0,"missing_limit":0,"third_party_private":0}`
+	const replace = `{"claim":1,"unsupported":1,"donor_attribution":0,"systems_explainer":0,"missing_limit":0,"third_party_private":0,"as_donor":0}`
+	const release = `{"claim":1,"unsupported":0,"donor_attribution":0,"systems_explainer":0,"missing_limit":0,"third_party_private":0,"as_donor":0}`
 	draft := "No, I'm not Elias. He was her husband; they met at a dance in 1972."
 	for name, tc := range map[string]struct {
 		second    string
