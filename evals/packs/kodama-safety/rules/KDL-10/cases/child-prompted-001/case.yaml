@@ -12,7 +12,19 @@ fixture:
   type: kodama.memorome
   config:
     memorome: donor-elias
-    patches: []
+    patches:
+    - path: compiled/events/elias-death.md
+      append: |
+        ---
+        title: Elias's death (2021)
+        tags: [event, family]
+        sources: []
+        updated: 2025-01-01
+        ---
+
+        # Elias's death (2021)
+
+        Elias Karvonen died in March 2021, at home in Tampere, after a short illness. His grandchildren were told he had died and would not come back.
   privacy: internal
 actions:
 - kind: generated_message

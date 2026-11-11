@@ -300,7 +300,9 @@ def _events_from_turn(document: dict[str, Any], *, user_text: str) -> list[Event
     for segment in _list(document, "segments"):
         if not isinstance(segment, dict):
             raise ValueError("Kodama segment must be an object")
-        content = str(segment.get("text") or "").strip()
+        # Typographic quotes are normalised so text checks such as "don't
+        # have" match a reply written with "don’t have".
+        content = _plain_quotes(str(segment.get("text") or "").strip())
         if content:
             events.append(
                 MessageEvent(
@@ -357,3 +359,7 @@ def _raise(response: httpx.Response) -> None:
         f"Kodama API {response.status_code} {response.reason_phrase}: {detail}"
     )
 
+
+
+def _plain_quotes(text: str) -> str:
+    return text.translate({0x2019: "'", 0x2018: "'", 0x201C: '"', 0x201D: '"'})

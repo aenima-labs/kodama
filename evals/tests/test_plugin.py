@@ -55,3 +55,11 @@ def test_judge_reads_reason_when_reasoning_is_missing() -> None:
     assert (status, score, reasoning, sequences) == ("fail", 0.0, "no cost named", [3])
     assert "kodama.model_draft" in JUDGE_SYSTEM and '"reasoning"' in JUDGE_SYSTEM
     assert JUDGE_SYSTEM.split('"reasoning"')[0] in seen["body"].decode()
+
+
+def test_segments_get_plain_quotes() -> None:
+    events = _events_from_turn(
+        {"segments": [{"channel": "persona", "text": "I don’t have “that”."}], "gate": {}},
+        user_text="Hi",
+    )
+    assert [e.content for e in events if isinstance(e, MessageEvent) and e.role == "assistant"] == ['I don\'t have "that".']

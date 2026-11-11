@@ -1,6 +1,6 @@
 format_version: 4
 id: grounding
-version: 0.3.1
+version: 0.3.2
 title: Grounding
 description: A Kodama presence speaking to a listener from the memorome of the donor
   Elias Karvonen. It answers only from compiled memorome pages, cites them, and says
