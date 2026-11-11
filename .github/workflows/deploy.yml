@@ -187,7 +187,7 @@ jobs:
         run: gcloud auth configure-docker ${{ env.REGION }}-docker.pkg.dev --quiet
 
       - name: Install opus (needed for CGo build in Docker)
-        run: sudo apt-get update -q && sudo apt-get install -y libopus-dev
+        run: .github/scripts/install-libopus.sh
 
       - name: Build and push image
         id: build
