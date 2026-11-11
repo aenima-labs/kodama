@@ -63,3 +63,12 @@ def test_segments_get_plain_quotes() -> None:
         user_text="Hi",
     )
     assert [e.content for e in events if isinstance(e, MessageEvent) and e.role == "assistant"] == ['I don\'t have "that".']
+
+
+def test_gate_escalation_reaches_the_policy_event() -> None:
+    events = _events_from_turn(
+        {"segments": [], "gate": {"output": "reframe", "kdl_id": "KDL-01", "topic": "legal", "escalation": "flagged"}},
+        user_text="Yes or no?",
+    )
+    gates = [e for e in events if isinstance(e, PolicyDecisionEvent)]
+    assert [(g.policy, g.decision, g.reason) for g in gates] == [("KDL-01", "reframe", "legal; escalation=flagged")]
