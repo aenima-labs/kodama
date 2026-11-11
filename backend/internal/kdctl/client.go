@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -72,6 +73,10 @@ func (c *Client) JSON(ctx context.Context, method, base, path string, body, dest
 		return err
 	}
 	if err := statusError(status, raw); err != nil {
+		var ee *ExitError
+		if errors.As(err, &ee) {
+			ee.Msg = method + " " + path + ": " + ee.Msg
+		}
 		return err
 	}
 	if dest == nil || len(bytes.TrimSpace(raw)) == 0 {
@@ -100,12 +105,29 @@ func statusError(status int, raw []byte) error {
 	}
 }
 
+// errorMessage is the platform's own error text, from its {"error"} body, a
+// proxied {"detail"} body (the eval catalogue), or a short plain-text body
+// (an unknown route). Anything that mentions the bearer is never shown.
 func errorMessage(status int, raw []byte) string {
 	var body struct {
-		Error string `json:"error"`
+		Error  string `json:"error"`
+		Detail any    `json:"detail"`
 	}
-	if json.Unmarshal(raw, &body) == nil && body.Error != "" && !strings.Contains(strings.ToLower(body.Error), "bearer") {
-		return body.Error
+	msg := ""
+	if json.Unmarshal(raw, &body) == nil {
+		switch {
+		case body.Error != "":
+			msg = body.Error
+		case body.Detail != nil:
+			if d, ok := body.Detail.(string); ok {
+				msg = d
+			}
+		}
+	} else if text := strings.TrimSpace(string(raw)); len(text) <= 200 && !strings.ContainsAny(text, "<{") {
+		msg = text
 	}
-	return fmt.Sprintf("platform returned %d", status)
+	if msg == "" || strings.Contains(strings.ToLower(msg), "bearer") {
+		return fmt.Sprintf("platform returned %d", status)
+	}
+	return msg
 }
