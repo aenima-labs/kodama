@@ -34,7 +34,7 @@ func TestAnthropic_PutsSystemInstructionOnWireAndCopiesUsage(t *testing.T) {
 			"model":"claude-sonnet-5",
 			"stop_reason":"end_turn",
 			"content":[{"type":"text","text":"ok"}],
-			"usage":{"input_tokens":100,"output_tokens":20,"cache_read_input_tokens":5}
+			"usage":{"input_tokens":100,"output_tokens":20,"cache_read_input_tokens":5,"cache_creation_input_tokens":7}
 		}`))
 	}))
 	t.Cleanup(srv.Close)
@@ -60,7 +60,9 @@ func TestAnthropic_PutsSystemInstructionOnWireAndCopiesUsage(t *testing.T) {
 	if got == nil || got.UsageMetadata == nil {
 		t.Fatalf("usage missing: %+v", got)
 	}
-	if got.UsageMetadata.PromptTokenCount != 100 || got.UsageMetadata.CandidatesTokenCount != 20 {
+	// Anthropic's input_tokens excludes cache reads and writes; the prompt
+	// count includes them, as OpenAI and Gemini report it.
+	if got.UsageMetadata.PromptTokenCount != 112 || got.UsageMetadata.CandidatesTokenCount != 20 {
 		t.Fatalf("usage = %+v", got.UsageMetadata)
 	}
 	if got.UsageMetadata.CachedContentTokenCount != 5 {
@@ -72,6 +74,44 @@ func TestAnthropic_PutsSystemInstructionOnWireAndCopiesUsage(t *testing.T) {
 	}
 	if gotBody["max_tokens"] != float64(256) {
 		t.Fatalf("max_tokens = %#v", gotBody["max_tokens"])
+	}
+	system, _ := gotBody["system"].([]any)
+	if len(system) != 1 || system[0].(map[string]any)["cache_control"] == nil {
+		t.Fatalf("system block has no cache_control: %#v", gotBody["system"])
+	}
+	msgs, _ := gotBody["messages"].([]any)
+	last := msgs[len(msgs)-1].(map[string]any)["content"].([]any)
+	if last[len(last)-1].(map[string]any)["cache_control"] == nil {
+		t.Fatalf("last message block has no cache_control: %#v", last)
+	}
+}
+
+func TestAnthropic_CachesTheLastToolOnly(t *testing.T) {
+	t.Parallel()
+	m := newTestAnthropic(t, "http://unused", Options{MaxTokens: 256})
+	decl := func(name string) *genai.FunctionDeclaration {
+		return &genai.FunctionDeclaration{Name: name, Description: name, Parameters: &genai.Schema{Type: genai.TypeObject}}
+	}
+	req := &adkmodel.LLMRequest{
+		Config: &genai.GenerateContentConfig{
+			Tools: []*genai.Tool{{FunctionDeclarations: []*genai.FunctionDeclaration{decl("memorome_search"), decl("cite")}}},
+		},
+		Contents: []*genai.Content{genai.NewContentFromText("hello", genai.RoleUser)},
+	}
+	params, err := m.messageParams(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(params.Tools) != 2 {
+		t.Fatalf("tools = %d", len(params.Tools))
+	}
+	first, last := params.Tools[0].GetCacheControl(), params.Tools[1].GetCacheControl()
+	if first == nil || last == nil {
+		t.Fatal("tool cache control unavailable")
+	}
+	raw, _ := json.Marshal(params.Tools)
+	if strings.Count(string(raw), "cache_control") != 1 || !strings.Contains(string(raw[strings.Index(string(raw), "\"cite\""):]), "cache_control") {
+		t.Fatalf("want one cache_control, on the last tool: %s", raw)
 	}
 }
 

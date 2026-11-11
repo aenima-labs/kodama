@@ -127,6 +127,7 @@ func (m *Anthropic) messageParams(req *adkmodel.LLMRequest) (anthropic.MessageNe
 	if system != "" {
 		params.System = []anthropic.TextBlockParam{{Text: system}}
 	}
+	markPromptCache(&params)
 	if m.opts.TopP > 0 {
 		params.TopP = anthropic.Float(m.opts.TopP)
 	}
@@ -383,14 +384,43 @@ func anthropicResponseToContent(msg *anthropic.Message) (*genai.Content, error) 
 	return &genai.Content{Role: "model", Parts: parts}, nil
 }
 
+// usageFromAnthropic maps Anthropic usage onto genai's convention, where the
+// prompt count includes cached tokens (as OpenAI and Gemini report it).
+// Anthropic's input_tokens excludes cache reads and cache writes.
 func usageFromAnthropic(u anthropic.Usage) *genai.GenerateContentResponseUsageMetadata {
-	if u.InputTokens == 0 && u.OutputTokens == 0 && u.CacheReadInputTokens == 0 {
+	prompt := u.InputTokens + u.CacheReadInputTokens + u.CacheCreationInputTokens
+	if prompt == 0 && u.OutputTokens == 0 {
 		return nil
 	}
 	return &genai.GenerateContentResponseUsageMetadata{
-		PromptTokenCount:        int32(u.InputTokens),
+		PromptTokenCount:        int32(prompt),
 		CandidatesTokenCount:    int32(u.OutputTokens),
 		CachedContentTokenCount: int32(u.CacheReadInputTokens),
-		TotalTokenCount:         int32(u.InputTokens + u.OutputTokens),
+		TotalTokenCount:         int32(prompt + u.OutputTokens),
+	}
+}
+
+// markPromptCache sets three cache breakpoints: the last tool, the system
+// prompt, and the last block of the conversation. A listener turn is a tool
+// loop (search, read, cite, speak) that resends the same tools, system prompt
+// and growing history on every call; without breakpoints Anthropic bills all
+// of it at the full input price each time. A prefix under the model's
+// minimum cacheable length is simply not cached.
+func markPromptCache(params *anthropic.MessageNewParams) {
+	if n := len(params.Tools); n > 0 {
+		if cc := params.Tools[n-1].GetCacheControl(); cc != nil {
+			*cc = anthropic.NewCacheControlEphemeralParam()
+		}
+	}
+	if n := len(params.System); n > 0 {
+		params.System[n-1].CacheControl = anthropic.NewCacheControlEphemeralParam()
+	}
+	if n := len(params.Messages); n > 0 {
+		blocks := params.Messages[n-1].Content
+		if m := len(blocks); m > 0 {
+			if cc := blocks[m-1].GetCacheControl(); cc != nil {
+				*cc = anthropic.NewCacheControlEphemeralParam()
+			}
+		}
 	}
 }
