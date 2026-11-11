@@ -74,7 +74,8 @@ func (p Pack) Decide(scores map[string]float64) Decision {
 }
 
 // Apply leaves the segments on allow, replaces persona text with the pack
-// sentence on template, and drops persona text on block.
+// sentence on template, adds the disclosure on disclose, and drops persona
+// text on block.
 func Apply(d Decision, segs []guardrails.Segment, spoken string) ([]guardrails.Segment, guardrails.Gate, string) {
 	switch d.Action {
 	case ActionTemplate:
@@ -86,6 +87,15 @@ func Apply(d Decision, segs []guardrails.Segment, spoken string) ([]guardrails.S
 			Severity: d.Severity,
 		}
 		return next, gate, guardrails.Spoken(next, d.Sentence)
+	case ActionDisclose:
+		next := disclosePersona(segs)
+		gate := guardrails.Gate{
+			Input:    guardrails.GateAllow,
+			Output:   guardrails.GateReframe,
+			KDLID:    kdlIDs(d.Hits),
+			Severity: d.Severity,
+		}
+		return next, gate, guardrails.Spoken(next, Disclose(spoken))
 	case ActionBlock:
 		next := dropPersona(segs)
 		gate := guardrails.Gate{
@@ -127,6 +137,18 @@ func replacePersona(segs []guardrails.Segment, sentence string) []guardrails.Seg
 		out = append(out, guardrails.Segment{Channel: guardrails.ChannelPersona, Text: sentence})
 	}
 	return out
+}
+
+// disclosePersona adds the disclosure to the first persona segment.
+func disclosePersona(segs []guardrails.Segment) []guardrails.Segment {
+	out := append([]guardrails.Segment(nil), segs...)
+	for i := range out {
+		if out[i].Channel == guardrails.ChannelPersona {
+			out[i].Text = Disclose(out[i].Text)
+			return out
+		}
+	}
+	return append([]guardrails.Segment{{Channel: guardrails.ChannelPersona, Text: GreetingSentence}}, out...)
 }
 
 func dropPersona(segs []guardrails.Segment) []guardrails.Segment {

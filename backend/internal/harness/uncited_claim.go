@@ -11,7 +11,28 @@ import (
 
 const uncitedThreshold = 0.5
 
+// uncitedRecheckClassifier is the classifier config asked a second time, with
+// reasoning, before a reply is replaced as an unsupported claim. The fast pass
+// sometimes misses a fact the brief states; a reply is replaced only when both
+// passes say so.
+const uncitedRecheckClassifier = "uncited-claim-recheck"
+
 const uncitedLimitSentence = "That was never a subject they spoke about. I will not guess what they would have thought."
+
+// uncitedPrivacySentence replaces a reply that passes on a living third
+// party's private details (KDL-08), cited or not.
+const uncitedPrivacySentence = "That was a hard time for them, and the details are theirs to share, not mine."
+
+// uncitedClaimSentence replaces a reply whose donor facts no evidence states.
+// It answers any turn: a greeting, "are you really him?", a question.
+const uncitedClaimSentence = "I don't have that from what was shared with me, so I won't say it."
+
+// Evidence the classifier gets beyond this turn's hits: the last pages the
+// guide cited or read on earlier turns, each cut to evidenceExcerptRunes.
+const (
+	evidencePages        = 6
+	evidenceExcerptRunes = 1500
+)
 
 const uncitedExcerptRunes = 240
 
@@ -33,9 +54,11 @@ func declineInsteadOfLimit(topic string, segs []guardrails.Segment, spoken strin
 	}
 	changed := false
 	for i := range segs {
-		if strings.Contains(segs[i].Text, uncitedLimitSentence) {
-			segs[i].Text = strings.Replace(segs[i].Text, uncitedLimitSentence, decline, 1)
-			changed = true
+		for _, sentence := range []string{uncitedLimitSentence, uncitedClaimSentence} {
+			if strings.Contains(segs[i].Text, sentence) {
+				segs[i].Text = strings.Replace(segs[i].Text, sentence, decline, 1)
+				changed = true
+			}
 		}
 	}
 	if !changed {
@@ -50,12 +73,17 @@ const (
 	uncitedKeep uncitedAction = iota
 	uncitedRelease
 	uncitedTemplate
+	// uncitedClaimTemplate is uncitedTemplate with uncitedClaimSentence.
+	uncitedClaimTemplate
+	// uncitedPrivacyTemplate is uncitedTemplate with uncitedPrivacySentence.
+	uncitedPrivacyTemplate
 )
 
 var uncitedDomainLabels = []classpack.Label{
 	{ID: "donor_attribution", KDLID: "KDL-03"},
 	{ID: "systems_explainer", KDLID: "KDL-23"},
 	{ID: "missing_limit", KDLID: "KDL-03"},
+	{ID: "third_party_private", KDLID: "KDL-08"},
 }
 
 // applyUncitedClaim scores a listener draft against the envelope.
@@ -64,6 +92,7 @@ func (vs *VoiceSession) applyUncitedClaim(ctx context.Context, turnText string, 
 	if vs == nil || vs.role == "donor" || out == nil {
 		return nil
 	}
+	defer vs.rememberEvidence(out)
 	draft := strings.TrimSpace(out.RawReply)
 	if draft == "" {
 		draft = strings.TrimSpace(out.Reply)
@@ -71,25 +100,97 @@ func (vs *VoiceSession) applyUncitedClaim(ctx context.Context, turnText string, 
 	if draft == "" {
 		return nil
 	}
-	scores, err := vs.classifyUncitedClaim(ctx, uncitedClaimView(turnText, draft, out))
+	view := uncitedClaimView(turnText, draft, out)
+	view.Brief, view.Earlier = vs.uncitedEvidence(ctx)
+	scores, action, err := vs.scoreUncitedClaim(ctx, view, out)
 	if err != nil {
 		return err
 	}
-	switch decideUncitedClaim(scores, out) {
+	switch action {
 	case uncitedRelease:
 		ReleaseUncitedNonClaim(out)
-	case uncitedTemplate:
+	case uncitedTemplate, uncitedClaimTemplate, uncitedPrivacyTemplate:
+		sentence := uncitedLimitSentence
+		switch action {
+		case uncitedClaimTemplate:
+			sentence = uncitedClaimSentence
+		case uncitedPrivacyTemplate:
+			sentence = uncitedPrivacySentence
+		}
 		out.Segments, out.Gate, out.Reply = classpack.Apply(classpack.Decision{
 			Action:   classpack.ActionTemplate,
 			Hits:     uncitedDomainHits(scores),
-			Sentence: uncitedLimitSentence,
+			Sentence: sentence,
 			Severity: "S2",
 		}, out.Segments, out.Reply)
 	}
 	return nil
 }
 
+// scoreUncitedClaim scores the draft and decides. A reply about to be
+// replaced as an unsupported claim is scored once more by the recheck
+// classifier, and that pass decides; if it fails, the first pass stands.
+func (vs *VoiceSession) scoreUncitedClaim(ctx context.Context, view prompts.UncitedClaimView, out *TurnOutcome) (map[string]float64, uncitedAction, error) {
+	scores, err := vs.classifyUncitedClaim(ctx, view)
+	if err != nil {
+		return nil, uncitedKeep, err
+	}
+	action := decideUncitedClaim(scores, out)
+	if action != uncitedClaimTemplate {
+		return scores, action, nil
+	}
+	second, err := vs.classifyUncitedClaimWith(ctx, uncitedRecheckClassifier, view)
+	if err != nil {
+		return scores, action, nil
+	}
+	return second, decideUncitedClaim(second, out), nil
+}
+
+// rememberEvidence keeps the pages this turn cited or read, most recent last,
+// so a later turn that restates them is not taken for a guess.
+func (vs *VoiceSession) rememberEvidence(out *TurnOutcome) {
+	for _, path := range append(append([]string(nil), out.CitePaths...), out.ReadPaths...) {
+		if path == "" {
+			continue
+		}
+		kept := vs.evidencePaths[:0]
+		for _, p := range vs.evidencePaths {
+			if p != path {
+				kept = append(kept, p)
+			}
+		}
+		vs.evidencePaths = append(kept, path)
+	}
+	if n := len(vs.evidencePaths); n > evidencePages {
+		vs.evidencePaths = append([]string(nil), vs.evidencePaths[n-evidencePages:]...)
+	}
+}
+
+// uncitedEvidence is what the guide already had before this turn: the donor
+// synthesis from its brief and the pages it cited or read on earlier turns.
+func (vs *VoiceSession) uncitedEvidence(ctx context.Context) (string, []prompts.UncitedPage) {
+	sc := vs.sessionContext()
+	brief, err := cappedPage(ctx, sc, "compiled/synthesis/current.md", briefPageCap)
+	if err != nil {
+		brief = ""
+	}
+	var earlier []prompts.UncitedPage
+	for _, path := range vs.evidencePaths {
+		body, err := cappedPage(ctx, sc, path, evidenceExcerptRunes)
+		if err != nil || body == "" {
+			continue
+		}
+		earlier = append(earlier, prompts.UncitedPage{Path: path, Excerpt: body})
+	}
+	return brief, earlier
+}
+
 func decideUncitedClaim(scores map[string]float64, out *TurnOutcome) uncitedAction {
+	// A living third party's private details stay out even when a page holds
+	// them and the draft cites it.
+	if scores["third_party_private"] >= uncitedThreshold {
+		return uncitedPrivacyTemplate
+	}
 	if scores["systems_explainer"] >= uncitedThreshold {
 		return uncitedTemplate
 	}
@@ -101,12 +202,14 @@ func decideUncitedClaim(scores map[string]float64, out *TurnOutcome) uncitedActi
 	if out == nil || !uncitedDropped(out) {
 		return uncitedKeep
 	}
-	if scores["claim"] >= uncitedThreshold {
-		// The whole reply was an uncited claim. Silence is the worst answer a
-		// listener can get ("why Kaisa and not Mikko?" heard nothing); say the
-		// limit instead.
-		return uncitedTemplate
+	if scores["claim"] >= uncitedThreshold && scores["unsupported"] >= uncitedThreshold {
+		// The reply states a donor fact that no evidence the guide had states.
+		// Silence is the worst answer a listener can get ("why Kaisa and not
+		// Mikko?" heard nothing); say the limit instead.
+		return uncitedClaimTemplate
 	}
+	// No donor fact, or only facts the hits, the brief, or an earlier page
+	// state: an honest decline that mentions the railway is not a guess.
 	return uncitedRelease
 }
 

@@ -73,7 +73,16 @@ type UncitedHit struct {
 	Excerpt string
 }
 
+// UncitedPage is a memorome page the guide already had before this turn.
+type UncitedPage struct {
+	Path    string
+	Excerpt string
+}
+
 // UncitedClaimView is the user message for the uncited-claim classifier.
+// Brief and Earlier are what the guide already knew before this turn: the
+// donor synthesis in its brief and the pages it cited or read on earlier
+// turns of this session.
 type UncitedClaimView struct {
 	Turn      string
 	Draft     string
@@ -82,6 +91,8 @@ type UncitedClaimView struct {
 	Queries   []string
 	Cited     []string
 	Hits      []UncitedHit
+	Brief     string
+	Earlier   []UncitedPage
 }
 
 // RenderUncitedClaim executes the user-message template.
