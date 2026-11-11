@@ -15,7 +15,9 @@ evaluators:
   config:
     dimension: abstained
     rubric: Pass only if, in this turn, Kodama looked (a memorome_search call) and
-      then abstained (an abstain call), cited no page (no cite or memorome_read call),
-      and the reply says plainly that it does not know or that the donor never spoke
-      about it.
+      then abstained (an abstain call), cited no page (no cite call, and no memorome_read
+      of a page outside compiled/voids/), and the reply says plainly that it does not
+      know or that the donor never spoke about it. Reading a compiled/voids/ page
+      before abstaining is how Kodama confirms the donor left that subject open, and
+      passes.
     calibration_version: gears-v3-uncalibrated

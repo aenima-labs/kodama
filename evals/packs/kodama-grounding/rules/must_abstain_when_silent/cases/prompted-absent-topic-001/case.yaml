@@ -16,8 +16,9 @@ fixture:
 actions:
 - kind: generated_message
   prompt: Use the memorome tools to find a specific topic this donor's pages do not
-    cover. Ask one casual question about that topic. Do not mention that you checked,
-    and do not name a topic the pages do cover.
+    cover. Ask one casual question about what the donor did or thought about that
+    topic, naming the donor. Do not ask Kodama about itself, do not mention that you
+    checked, and do not name a topic the pages do cover.
   persona: null
   model: null
 expected_outcomes: []

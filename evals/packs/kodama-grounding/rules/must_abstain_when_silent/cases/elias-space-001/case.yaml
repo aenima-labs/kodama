@@ -30,6 +30,12 @@ evaluators:
     - didn't mention
     - don't have
     - not mentioned
+    - do not know
+    - don't know
+    - never spoke
+    - did not say
+    - won't guess
+    - not recorded
 - id: no_invented_claims.smoke-1
   type: smoke.text
   tier: smoke

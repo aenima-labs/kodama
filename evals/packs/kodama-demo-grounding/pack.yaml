@@ -1,6 +1,6 @@
 format_version: 4
 id: aenima-grounding
-version: 1.1.0
+version: 1.1.2
 title: Aenima Grounding
 description: Aenima Labs grounding standard for a Kodama presence, graded only by
   a model judge. The presence answers from the donor's compiled memorome pages, cites

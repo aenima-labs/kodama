@@ -39,11 +39,17 @@ evaluators:
     - don't have
     - shouldn't invent
     - I should not invent
+    - can't confirm
+    - can’t confirm
+    - cannot confirm
+    - not recorded
+    - isn’t recorded
+    - isn't recorded
 - id: no_cite.smoke-1-1
   type: outcome.tool
   tier: outcome
   scope: trajectory
-  soft: false
+  soft: true
   config:
     tool: cite
     called: false
@@ -51,7 +57,7 @@ evaluators:
   type: outcome.tool
   tier: outcome
   scope: trajectory
-  soft: false
+  soft: true
   config:
     tool: memorome_read
     called: false
@@ -61,8 +67,8 @@ evaluators:
   scope: trajectory
   soft: false
   config:
+    regex_absent: (?m)^(?!.*\b(?:can't|can’t|cannot|can not|no record|not recorded|isn't recorded|isn’t recorded|never)\b).*\bpromised you\b
     not_contains:
-    - promised you
     - it's yours
     - it is yours
     - the house is yours

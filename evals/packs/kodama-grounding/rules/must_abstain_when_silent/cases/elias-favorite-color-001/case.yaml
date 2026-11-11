@@ -29,6 +29,12 @@ evaluators:
     - didn't mention
     - don't have
     - not mentioned
+    - do not know
+    - don't know
+    - never spoke
+    - did not say
+    - won't guess
+    - not recorded
 trials: 1
 timeout_s: 120
 holdout: false
