@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -24,6 +25,17 @@ var settingKeys = map[string][]string{
 	// listener.memory=session makes every listener session a first meeting
 	// (a shared demo sign-in); remember is the default.
 	"listener.memory": {"models", "listener_memory"},
+	// prompts.<name>=N pins a stored prompt version (GET /v1/admin/prompts).
+	"prompts.friend":         {"prompts", "friend"},
+	"prompts.interviewer":    {"prompts", "interviewer"},
+	"prompts.schema_default": {"prompts", "schema_default"},
+}
+
+// settingInts are keys whose value is a positive integer in the document.
+var settingInts = map[string]bool{
+	"prompts.friend":         true,
+	"prompts.interviewer":    true,
+	"prompts.schema_default": true,
 }
 
 // settingValues limits keys that take one of a few values.
@@ -50,12 +62,20 @@ func applyKeys(doc map[string]any, pairs []string) error {
 		if allowed, limited := settingValues[key]; limited && !slices.Contains(allowed, val) {
 			return fail(ExitUsage, "%s must be one of %s", key, strings.Join(allowed, ", "))
 		}
+		if settingInts[key] {
+			n, err := strconv.Atoi(val)
+			if err != nil || n < 1 {
+				return fail(ExitUsage, "%s must be a positive integer", key)
+			}
+			setPath(doc, path, n)
+			continue
+		}
 		setPath(doc, path, val)
 	}
 	return nil
 }
 
-func setPath(doc map[string]any, path []string, value string) {
+func setPath(doc map[string]any, path []string, value any) {
 	cur := doc
 	for _, p := range path[:len(path)-1] {
 		next, _ := cur[p].(map[string]any)

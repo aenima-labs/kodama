@@ -31,4 +31,4 @@ kdctl --env dev traces show <session-id>
 kdctl --env dev models
 ```
 
-`--env` is `dev` or `prod`. `--json` is for scripts. `settings clone` prints the new id. `llm.model` is the voice model (`models.realtime`). Embeddings are deployment config, not a presence setting. A missing login exits 3.
+`settings set` also pins a stored prompt version: `prompts.friend=3` (likewise `prompts.interviewer`, `prompts.schema_default`). A prompt edit reaches a presence only through that pin. `--env` is `dev` or `prod`. `--json` is for scripts. `settings clone` prints the new id. `llm.model` is the voice model (`models.realtime`). Embeddings are deployment config, not a presence setting. A missing login exits 3.
