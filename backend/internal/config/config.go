@@ -424,6 +424,10 @@ type OllamaConfig struct {
 	Model      string `mapstructure:"model"`
 	EmbedModel string `mapstructure:"embed_model"`
 	TimeoutMS  int    `mapstructure:"timeout_ms"`
+	// Think is sent as the chat request's think flag: "off" or "on". Empty
+	// sends nothing and leaves it to Ollama, which lets a reasoning-capable
+	// model such as gemma4 reason before every reply.
+	Think string `mapstructure:"think"`
 }
 
 type WhisperConfig struct {
