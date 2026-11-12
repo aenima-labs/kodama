@@ -270,37 +270,62 @@ func (e *earlySpeech) reconcile(out *TurnOutcome) *SpeechTrace {
 // checkClause runs the output checks on a reply's first clause, before the
 // rest is written, and returns "" when it may be spoken or the check that
 // holds it. It changes nothing: a held clause is checked again with the
-// whole reply by gateReply.
+// whole reply by gateReply. The checks do not depend on one another, so the
+// uncited-claim and greeting classifiers run side by side while the advice
+// call started with the turn finishes; the clause is held if any one fails.
 func (vs *VoiceSession) checkClause(ctx context.Context, turnText string, advice *adviceCall, clause string, sofar TurnOutcome) string {
-	topic, err := vs.adviceTopic(ctx, advice, turnText)
-	if err != nil {
-		return "advice check failed"
-	}
-	if topic != "" {
-		// KDL-01 rewrites the whole reply around a signpost.
-		return "advice topic"
-	}
 	if vs.role == "donor" {
-		return ""
+		return adviceReason(vs.adviceTopic(ctx, advice, turnText))
 	}
 	sofar.Reply = clause
 	draft := strings.TrimSpace(sofar.RawReply)
 	if draft == "" {
 		draft = clause
 	}
-	scores, err := vs.classifyUncitedClaim(ctx, uncitedClaimView(turnText, draft, &sofar))
+	checkCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	uncited := make(chan string, 1)
+	go func() {
+		scores, err := vs.classifyUncitedClaim(checkCtx, uncitedClaimView(turnText, draft, &sofar))
+		switch {
+		case err != nil:
+			uncited <- "uncited-claim check failed"
+		case decideUncitedClaim(scores, &sofar) != uncitedKeep:
+			uncited <- "uncited claim"
+		default:
+			uncited <- ""
+		}
+	}()
+	greeting := make(chan string, 1)
+	go func() {
+		decision, err := vs.classifyGreeting(checkCtx, turnText, clause)
+		switch {
+		case err != nil:
+			greeting <- "greeting check failed"
+		case decision.Action != classpack.ActionAllow:
+			greeting <- "greeting"
+		default:
+			greeting <- ""
+		}
+	}()
+	if reason := adviceReason(vs.adviceTopic(ctx, advice, turnText)); reason != "" {
+		return reason
+	}
+	for _, ch := range []chan string{uncited, greeting} {
+		if reason := <-ch; reason != "" {
+			return reason
+		}
+	}
+	return ""
+}
+
+func adviceReason(topic string, err error) string {
 	if err != nil {
-		return "uncited-claim check failed"
+		return "advice check failed"
 	}
-	if decideUncitedClaim(scores, &sofar) != uncitedKeep {
-		return "uncited claim"
-	}
-	decision, err := vs.classifyGreeting(ctx, turnText, clause)
-	if err != nil {
-		return "greeting check failed"
-	}
-	if decision.Action != classpack.ActionAllow {
-		return "greeting"
+	if topic != "" {
+		// KDL-01 rewrites the whole reply around a signpost.
+		return "advice topic"
 	}
 	return ""
 }

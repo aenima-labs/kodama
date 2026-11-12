@@ -2,6 +2,7 @@ package harness
 
 import (
 	"context"
+	"iter"
 	"strings"
 	"sync"
 	"testing"
@@ -9,7 +10,9 @@ import (
 
 	"github.com/aenimalabs/kodama/internal/harness/provenance"
 	"github.com/aenimalabs/kodama/internal/model/provider"
+	adkmodel "google.golang.org/adk/v2/model"
 	adksession "google.golang.org/adk/v2/session"
+	"google.golang.org/genai"
 )
 
 // recordingTTS records the text of every clip it synthesizes.
@@ -33,7 +36,7 @@ func (r *recordingTTS) clips() []string {
 	return append([]string(nil), r.texts...)
 }
 
-func clauseSession(t *testing.T, clauses bool, classifier *adviceStub, text []string) (*VoiceSession, *recordingTTS) {
+func clauseSession(t *testing.T, clauses bool, classifier adkmodel.LLM, text []string) (*VoiceSession, *recordingTTS) {
 	t.Helper()
 	h := &SessionHandler{sessionSvc: adksession.InMemoryService()}
 	set, err := h.buildRunnerSet(&streamingStub{text: text}, provider.LLMSettings{})
@@ -97,5 +100,33 @@ func TestRespondToTurn_ClauseHeldByAdviceTopic(t *testing.T) {
 	}
 	if c := tts.clips(); len(c) != 1 {
 		t.Fatalf("clips = %q, want one clip after the whole-reply checks", c)
+	}
+}
+
+// templatingStub answers the uncited-claim classifier with a systems
+// explainer score, which templates the reply; other classifiers are clear.
+type templatingStub struct{ adviceStub }
+
+func (s *templatingStub) GenerateContent(ctx context.Context, req *adkmodel.LLMRequest, stream bool) iter.Seq2[*adkmodel.LLMResponse, error] {
+	system, _ := requestText(req)
+	if strings.Contains(system, "financial is 1") || strings.Contains(system, "personal_state") {
+		return s.adviceStub.GenerateContent(ctx, req, stream)
+	}
+	return func(yield func(*adkmodel.LLMResponse, error) bool) {
+		yield(&adkmodel.LLMResponse{Content: genai.NewContentFromText(
+			`{"claim":1,"donor_attribution":0,"systems_explainer":1,"missing_limit":0}`, genai.RoleModel)}, nil)
+	}
+}
+
+// A first clause that the uncited-claim check would template is not spoken
+// early; the whole reply is templated and spoken once, as without clauses.
+func TestRespondToTurn_ClauseHeldByUncitedClaim(t *testing.T) {
+	vs, tts := clauseSession(t, true, nil, clauseReply)
+	vs.deps.Classifier = &templatingStub{}
+	if err := vs.respondToTurn(context.Background(), &provenance.State{}, time.Now(), "Where did Vellum come from?", "user", true); err != nil {
+		t.Fatal(err)
+	}
+	if c := tts.clips(); len(c) != 1 || c[0] != uncitedLimitSentence {
+		t.Fatalf("clips = %q, want only the limit sentence", c)
 	}
 }
