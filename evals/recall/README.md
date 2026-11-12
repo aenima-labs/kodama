@@ -100,3 +100,24 @@ uv run python recall/voice_pack.py --audio http://127.0.0.1:9001
 uv run python recall/run.py --voice --out /path/to/results-voice
 uv run python recall/analyze.py /path/to/results-voice
 ```
+
+### On-time correctness
+
+For a voice run `analyze.py` also scores speed and correctness together, and
+writes `on_time_curve.csv`.
+
+- **Time to answer:** from the end of the listener's speech to the moment the
+  answer starts being spoken. For a recall case that is the first key string
+  of the case; for an abstention case it is the start of the reply. Kodama
+  plays a reply as one audio, so the key string is placed inside it in
+  proportion to its character offset, which is an estimate.
+- **On time to H seconds:** a trial scores 1 when its correct answer starts at
+  once, falling linearly to 0 at H; a wrong, late or unspoken answer scores 0.
+  The mean is the area under the curve "share of trials whose correct answer
+  has started by time t", up to H. H is 10 s and 5 s.
+- **Dead air:** silence beyond 1 s before the reply and between its parts.
+- **Why the clock runs to the answer:** an early filler would shorten the time
+  to the first sound without telling the listener anything.
+
+`on_time_curve.csv` holds the curve itself for recall cases, in steps of 0.5 s
+up to 20 s, so it can be read at any horizon.

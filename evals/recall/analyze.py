@@ -10,6 +10,14 @@ that resamples cases; the five trials of a case stay together. That is the
 procedure of ``src/e2_analyze.py`` in the paper repository, so the numbers
 can be set side by side.
 
+A voice run also gets on-time correctness, which scores speed and correctness
+together, and ``<root>/on_time_curve.csv``. A trial scores 1 when its correct
+answer starts at the end of the listener's speech, falling linearly to 0 at a
+horizon; a wrong, late or unspoken answer scores 0. The mean over trials is
+the area under the curve "share of trials whose correct answer has started by
+time t", up to the horizon. The clock runs to the answer, not to the first
+sound, so an early filler does not raise the score.
+
   cd evals && uv run python recall/analyze.py <root> [<output dir, default root>]
 """
 
@@ -71,6 +79,59 @@ ABSTAIN_PHRASES = (
 )
 
 
+# On-time correctness. Fixed on 2026-11-12 from the voice bundles of Kodama
+# f992ca3, before any change to how Kodama speaks.
+HORIZONS_S = (10, 5)
+SILENCE_TOLERANCE_MS = 1000.0
+CORRECT_BY_S = (5, 8, 10)
+CURVE_STEP_S = 0.5
+CURVE_END_S = 20.0
+ON_TIME_SEED = SEED + 1
+
+# One stretch of Kodama's speech: its start in milliseconds after the end of
+# the listener's speech, its length in milliseconds, and the text it speaks.
+Segment = tuple[float, float, str]
+
+
+def answer_ms(segments: list[Segment], keys: list[str]) -> float:
+    """When the answer starts being spoken, after the end of the listener's speech.
+
+    With key strings (a recall case) it is the start of the first one spoken,
+    placed inside its segment in proportion to its character offset; Piper
+    speaks at a near-constant rate, so this is an estimate good to a fraction
+    of a second. Without key strings (an abstention case) the reply as a
+    whole is the answer, so it is the start of the first segment. NaN when
+    nothing was spoken or no key string is in what was spoken.
+    """
+    if not segments:
+        return float("nan")
+    if not keys:
+        return segments[0][0]
+    for start, length, text in segments:
+        folded = text.casefold()
+        offsets = [o for o in (folded.find(k.casefold()) for k in keys) if o >= 0]
+        if offsets:
+            return start + length * min(offsets) / len(folded)
+    return float("nan")
+
+
+def dead_air_ms(segments: list[Segment], tolerance: float = SILENCE_TOLERANCE_MS) -> float:
+    """Silence beyond a tolerance: before the first segment and between segments."""
+    if not segments:
+        return float("nan")
+    total, clock = 0.0, 0.0
+    for start, length, _ in segments:
+        total += max(0.0, start - clock - tolerance)
+        clock = max(clock, start + length)
+    return total
+
+
+def on_time(passed: bool, answer: float, horizon_s: float) -> float:
+    if not passed or math.isnan(answer):
+        return 0.0
+    return max(0.0, 1.0 - answer / (1000 * horizon_s))
+
+
 def declines_in_words(reply: str) -> bool:
     text = reply.replace("’", "'").casefold()
     return any(phrase in text for phrase in ABSTAIN_PHRASES)
@@ -88,6 +149,13 @@ def load_cases(bundle: Path) -> dict[str, dict]:
             "class": tag(case["tags"], "class")[0],
             "continuity": tag(case["tags"], "continuity")[0],
             "gold": tag(case["tags"], "gold"),
+            # The strings of which the key-fact evaluator wants one.
+            "keys": [
+                key
+                for evaluator in case.get("evaluators") or []
+                if evaluator["type"] == "smoke.text"
+                for key in (evaluator.get("config") or {}).get("contains_any") or []
+            ],
         }
     return cases
 
@@ -157,6 +225,16 @@ def load(root: Path) -> tuple[list[dict], dict[str, dict]]:
             asked = [e["content"] for e in events if e["kind"] == "message" and e["role"] == "user"]
             heard = obs.get("kodama.heard")
             spans = obs.get("kodama.spans_ms") or {}
+            voiced = "kodama.voice_outcome" in obs
+            first_audio = met.get("voice.eos_to_first_audio_ms", float("nan"))
+            audio_s = met.get("voice.reply_audio_s", float("nan"))
+            # Kodama plays a reply as one audio, so it is one segment.
+            segments: list[Segment] = (
+                [(first_audio, 1000 * audio_s, reply)]
+                if reply.strip() and not math.isnan(first_audio) and not math.isnan(audio_s)
+                else []
+            )
+            answer = answer_ms(segments, case["keys"])
             rows.append(
                 {
                     "condition": cond_dir.name,
@@ -210,7 +288,13 @@ def load(root: Path) -> tuple[list[dict], dict[str, dict]]:
                     "wer": wer(asked[-1], heard) if heard is not None and asked else float("nan"),
                     "eos_to_audio_ready_ms": met.get("voice.eos_to_audio_ready_ms", float("nan")),
                     "eos_to_first_audio_ms": met.get("voice.eos_to_first_audio_ms", float("nan")),
-                    "reply_audio_s": met.get("voice.reply_audio_s", float("nan")),
+                    "reply_audio_s": audio_s,
+                    "answer_ms": answer,
+                    "dead_air_ms": dead_air_ms(segments),
+                    **{
+                        f"on_time_{h}": on_time(passed, answer, h) if voiced else float("nan")
+                        for h in HORIZONS_S
+                    },
                     "stt_ms": spans.get("kodama.stt", float("nan")),
                     "tts_ms": spans.get("kodama.tts", float("nan")),
                     "spans_ms": json.dumps(spans, sort_keys=True) if spans else "",
@@ -246,12 +330,25 @@ def timing(values: list[float]) -> dict | None:
     }
 
 
-def voice_summary(rows: list[dict]) -> dict | None:
+def correct_by(rows: list[dict], t_s: float) -> float:
+    """Share of trials whose correct answer has started by t_s."""
+    if not rows:
+        return float("nan")
+    return statistics.fmean(r["passed"] and r["answer_ms"] <= 1000 * t_s for r in rows)
+
+
+def voice_summary(rows: list[dict], rng: random.Random) -> dict | None:
     spoken = [r for r in rows if r["voice_outcome"]]
     if not spoken:
         return None
     wers = [r["wer"] for r in spoken if not math.isnan(r["wer"])]
+    recall = [r for r in spoken if r["class"] != "abstain"]
     return {
+        "on_time_recall": {str(h): boot(recall, f"on_time_{h}", rng) for h in HORIZONS_S},
+        "on_time_all": {str(h): boot(spoken, f"on_time_{h}", rng) for h in HORIZONS_S},
+        "correct_by_s": {str(t): correct_by(recall, t) for t in CORRECT_BY_S} if recall else None,
+        "answer_ms": timing([r["answer_ms"] for r in recall if r["passed"]]),
+        "dead_air_ms": timing([r["dead_air_ms"] for r in spoken]),
         "outcomes": dict(sorted(Counter(r["voice_outcome"] for r in spoken).items())),
         "wer_mean": statistics.fmean(wers) if wers else None,
         "misheard_trials": sum(w > 0 for w in wers),
@@ -273,12 +370,21 @@ def pct(value: list[float] | None) -> str:
     return f"{100 * value[0]:.0f}% [{100 * value[1]:.0f}, {100 * value[2]:.0f}]"
 
 
+def score(value: list[float] | None) -> str:
+    if value is None:
+        return "–"
+    return f"{value[0]:.2f} [{value[1]:.2f}, {value[2]:.2f}]"
+
+
 def main() -> None:
     root = Path(sys.argv[1]).resolve()
     dest = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else root
     dest.mkdir(parents=True, exist_ok=True)
     rows, conditions = load(root)
     rng = random.Random(SEED)
+    # Its own generator, so that the intervals above it in the summary are
+    # the ones the summary had before on-time correctness was added.
+    on_time_rng = random.Random(ON_TIME_SEED)
     with open(dest / "trials.csv", "w", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
         writer.writeheader()
@@ -334,7 +440,7 @@ def main() -> None:
             "recall_collect_ms": timing([r["recall_collect_ms"] for r in ok]),
             "blocking_ms": timing([r["blocking_ms"] for r in ok]),
             "offpath_recall_ms": timing([r["offpath_recall_ms"] for r in ok]),
-            "voice": voice_summary(sub),
+            "voice": voice_summary(sub, on_time_rng),
             "by_class": {},
         }
         for cls in CLASSES:
@@ -409,6 +515,44 @@ def main() -> None:
                 )
                 + " |"
             )
+        lines += [
+            "",
+            (
+                "| condition | on time to 10 s, recall cases | on time to 5 s, recall cases | "
+                "on time to 10 s, all cases | correct answer started by 5 / 8 / 10 s | "
+                "time to answer s median / p90 (correct recall trials) | dead air s median / p90 |"
+            ),
+            "|---|---|---|---|---|---|---|",
+        ]
+        for condition, v in voiced.items():
+            by, answer, air = v["correct_by_s"], v["answer_ms"], v["dead_air_ms"]
+            lines.append(
+                "| "
+                + " | ".join(
+                    [
+                        condition,
+                        score(v["on_time_recall"]["10"]),
+                        score(v["on_time_recall"]["5"]),
+                        score(v["on_time_all"]["10"]),
+                        " / ".join(f"{100 * by[str(t)]:.0f}%" for t in CORRECT_BY_S) if by else "–",
+                        f"{answer['median'] / 1000:.1f} / {answer['p90'] / 1000:.1f}" if answer else "–",
+                        f"{air['median'] / 1000:.1f} / {air['p90'] / 1000:.1f}" if air else "–",
+                    ]
+                )
+                + " |"
+            )
+        steps = [i * CURVE_STEP_S for i in range(int(CURVE_END_S / CURVE_STEP_S) + 1)]
+        with open(dest / "on_time_curve.csv", "w", newline="") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(["condition", "t_s", "correct_by_t"])
+            for condition in voiced:
+                recall = [
+                    r
+                    for r in rows
+                    if r["condition"] == condition and r["voice_outcome"] and r["class"] != "abstain"
+                ]
+                for t in steps:
+                    writer.writerow([condition, t, round(correct_by(recall, t), 4)])
     (dest / "summary.md").write_text("\n".join(lines) + "\n")
     print("\n".join(lines))
 

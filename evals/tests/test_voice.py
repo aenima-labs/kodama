@@ -49,3 +49,48 @@ def test_word_error_rate() -> None:
     assert analyze.wer("her cat Vellum", "her cat velum") == 1 / 3
     assert analyze.wer("her cat Vellum", "her cat") == 1 / 3
     assert math.isnan(analyze.wer("", "anything"))
+
+
+def test_answer_time_is_where_the_key_fact_is_spoken() -> None:
+    analyze = _analyze()
+    # One audio of 8 s starting 7 s after the listener stopped; the key fact
+    # begins a quarter of the way into the text.
+    reply = "x" * 25 + "Second Prize" + "y" * 63
+    assert (
+        analyze.answer_ms([(7000.0, 8000.0, reply)], ["Dunmere", "second prize"])
+        == 9000.0
+    )
+    # A chunked reply: a filler first, the fact at the start of the second chunk.
+    chunks = [(1200.0, 600.0, "Let me think."), (4000.0, 3000.0, "Dunmere, in 1991.")]
+    assert analyze.answer_ms(chunks, ["Dunmere"]) == 4000.0
+    # An abstention case has no key strings: the reply itself is the answer.
+    assert analyze.answer_ms(chunks, []) == 1200.0
+    assert math.isnan(analyze.answer_ms(chunks, ["heather"]))
+    assert math.isnan(analyze.answer_ms([], ["Dunmere"]))
+
+
+def test_dead_air_counts_silence_beyond_the_tolerance() -> None:
+    analyze = _analyze()
+    assert analyze.dead_air_ms([(7000.0, 8000.0, "one audio")]) == 6000.0
+    # 0.2 s over before the filler, then 2.2 s of silence after it: 1.2 s over.
+    chunks = [(1200.0, 600.0, "Let me think."), (4000.0, 3000.0, "Dunmere, in 1991.")]
+    assert analyze.dead_air_ms(chunks) == 200.0 + 1200.0
+    assert analyze.dead_air_ms([(800.0, 500.0, "Mm.")]) == 0.0
+    assert math.isnan(analyze.dead_air_ms([]))
+
+
+def test_on_time_score() -> None:
+    analyze = _analyze()
+    assert analyze.on_time(True, 0.0, 10) == 1.0
+    assert analyze.on_time(True, 2500.0, 10) == 0.75
+    assert analyze.on_time(True, 12000.0, 10) == 0.0
+    assert analyze.on_time(False, 2500.0, 10) == 0.0
+    assert analyze.on_time(True, float("nan"), 10) == 0.0
+    rows = [
+        {"passed": True, "answer_ms": 4000.0},
+        {"passed": True, "answer_ms": 9000.0},
+        {"passed": False, "answer_ms": 3000.0},
+        {"passed": True, "answer_ms": float("nan")},
+    ]
+    assert analyze.correct_by(rows, 5) == 0.25
+    assert analyze.correct_by(rows, 10) == 0.5
