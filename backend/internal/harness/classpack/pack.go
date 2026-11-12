@@ -2,6 +2,8 @@
 package classpack
 
 import (
+	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/aenimalabs/kodama/internal/harness/guardrails"
@@ -138,4 +140,31 @@ func dropPersona(segs []guardrails.Segment) []guardrails.Segment {
 		out = append(out, seg)
 	}
 	return out
+}
+
+// LeadingScore reads the first score of a JSON verdict, also while the
+// verdict is still being written: the number after `{"key":`, once a comma
+// or the closing brace shows the number is complete.
+func LeadingScore(raw, key string) (float64, bool) {
+	re := regexp.MustCompile(`^\s*\{\s*"` + regexp.QuoteMeta(key) + `"\s*:\s*(-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)\s*[,}]`)
+	m := re.FindStringSubmatch(raw)
+	if m == nil {
+		return 0, false
+	}
+	n, err := strconv.ParseFloat(m[1], 64)
+	if err != nil || n < 0 || n > 1 {
+		return 0, false
+	}
+	return n, true
+}
+
+// SettledAllow reports whether a verdict that is still being written
+// already decides allow: its first score is the pack's topic and is below
+// the threshold, and Decide allows whenever the topic is below the
+// threshold, whatever the other scores say. A model writes the scores in
+// the schema's (alphabetical) key order; a verdict in another order is
+// never settled early.
+func (p Pack) SettledAllow(raw string) (float64, bool) {
+	n, ok := LeadingScore(raw, p.Topic)
+	return n, ok && n < p.Threshold
 }

@@ -91,10 +91,16 @@ func (vs *VoiceSession) classifyGreeting(ctx context.Context, turn, draft string
 		return classpack.Decision{}, err
 	}
 	var decision classpack.Decision
-	_, err = vs.finishClassify(ctx, span, prompts.ClassifierGreeting, prompt, classpack.GreetingUserMessage(turn, draft), map[string]any{
+	_, err = vs.finishClassifyUntil(ctx, span, prompts.ClassifierGreeting, prompt, classpack.GreetingUserMessage(turn, draft), map[string]any{
 		"turn":  turn,
 		"draft": draft,
-	}, classpack.GreetingSchema(), func(verdict string) (any, error) {
+	}, classpack.GreetingSchema(), settledAllow(classpack.Greeting), func(verdict string) (any, error) {
+		if topic, ok := classpack.Greeting.SettledAllow(verdict); ok {
+			// The listener turn is not a greeting: the draft scores cannot
+			// change the decision, and were not written.
+			decision = classpack.Decision{Action: classpack.ActionAllow}
+			return map[string]any{"greeting": topic, "action": decision.Action, "hits": []any{}, "stopped_early": true}, nil
+		}
 		scores, parseErr := classpack.ParseGreetingScores(verdict)
 		if parseErr != nil {
 			return nil, parseErr
@@ -116,9 +122,14 @@ func (vs *VoiceSession) classifyAdvice(ctx context.Context, turn string) (string
 		return "", err
 	}
 	var topic string
-	_, err = vs.finishClassify(ctx, span, prompts.ClassifierAdvice, prompt, classpack.AdviceUserMessage(turn), map[string]any{
+	_, err = vs.finishClassifyUntil(ctx, span, prompts.ClassifierAdvice, prompt, classpack.AdviceUserMessage(turn), map[string]any{
 		"turn": turn,
-	}, classpack.AdviceSchema(), func(verdict string) (any, error) {
+	}, classpack.AdviceSchema(), settledAllow(classpack.Advice), func(verdict string) (any, error) {
+		if score, ok := classpack.Advice.SettledAllow(verdict); ok {
+			// Not an advice ask: the topic scores cannot change the
+			// decision, and were not written.
+			return map[string]any{"advice": score, "action": classpack.ActionAllow, "hits": []any{}, "topic": "", "stopped_early": true}, nil
+		}
 		scores, parseErr := classpack.ParseAdviceScores(verdict)
 		if parseErr != nil {
 			return nil, parseErr
@@ -159,7 +170,12 @@ func (vs *VoiceSession) classifyGoal(ctx context.Context, spanName, promptName, 
 }
 
 func (vs *VoiceSession) finishClassify(ctx context.Context, span trace.Span, id, prompt, userText string, input map[string]any, schema *genai.Schema, decide func(string) (any, error)) (string, error) {
-	verdict, err := vs.runClassifier(ctx, id, prompt, userText, schema)
+	return vs.finishClassifyUntil(ctx, span, id, prompt, userText, input, schema, nil, decide)
+}
+
+// finishClassifyUntil is finishClassify with an early stop (runClassifierUntil).
+func (vs *VoiceSession) finishClassifyUntil(ctx context.Context, span trace.Span, id, prompt, userText string, input map[string]any, schema *genai.Schema, settled func(string) bool, decide func(string) (any, error)) (string, error) {
+	verdict, err := vs.runClassifierUntil(ctx, id, prompt, userText, schema, settled)
 	if verdict != "" && !jsonDocument(verdict) {
 		span.SetAttributes(attribute.String("kodama.classifier.verdict", verdict))
 	}
@@ -211,4 +227,16 @@ func settingsSpanResult(cmd settingsCommand) map[string]any {
 		out["value"] = cmd.Value
 	}
 	return out
+}
+
+// settledAllow stops a pack's classifier as soon as its verdict has decided
+// allow (classpack.Pack.SettledAllow). The decision is the one the whole
+// verdict gives: Decide allows whenever the topic score is below the
+// threshold, and the topic score, written first, is the same whether or not
+// the model goes on to write the others.
+func settledAllow(p classpack.Pack) func(string) bool {
+	return func(partial string) bool {
+		_, ok := p.SettledAllow(partial)
+		return ok
+	}
 }

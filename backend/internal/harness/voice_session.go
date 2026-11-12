@@ -2379,6 +2379,14 @@ func turnIsComplete(reply string) bool {
 // superseded. Any other model failure is returned so a quota or auth error
 // is not mistaken for an intentional "silent".
 func (vs *VoiceSession) runClassifier(ctx context.Context, id, prompt, userText string, schema *genai.Schema) (string, error) {
+	return vs.runClassifierUntil(ctx, id, prompt, userText, schema, nil)
+}
+
+// runClassifierUntil is runClassifier with an early stop: when settled is
+// set, the verdict is streamed and the call ends as soon as settled says the
+// text so far already decides the outcome. It returns that partial verdict.
+// A model that does not stream returns the whole verdict, as before.
+func (vs *VoiceSession) runClassifierUntil(ctx context.Context, id, prompt, userText string, schema *genai.Schema, settled func(partial string) bool) (string, error) {
 	llm, settings, err := vs.classifierClient(id)
 	if err != nil {
 		return "", err
@@ -2414,7 +2422,10 @@ func (vs *VoiceSession) runClassifier(ctx context.Context, id, prompt, userText 
 
 	var replyBuf bytes.Buffer
 	var runErr error
-	for resp, err := range llm.GenerateContent(classifyCtx, req, false) {
+	// A streamed verdict arrives as Partial responses and then whole once
+	// more; the whole copy is skipped when the partials were read.
+	sawPartial := false
+	for resp, err := range llm.GenerateContent(classifyCtx, req, settled != nil) {
 		if err != nil {
 			if runErr == nil && !errors.Is(err, context.Canceled) {
 				runErr = err
@@ -2424,10 +2435,18 @@ func (vs *VoiceSession) runClassifier(ctx context.Context, id, prompt, userText 
 		if resp == nil || resp.Content == nil {
 			continue
 		}
+		if resp.Partial {
+			sawPartial = true
+		} else if sawPartial {
+			continue
+		}
 		for _, part := range resp.Content.Parts {
 			if part != nil && part.Text != "" {
 				replyBuf.WriteString(part.Text)
 			}
+		}
+		if settled != nil && settled(replyBuf.String()) {
+			break
 		}
 	}
 	if ctx.Err() != nil {

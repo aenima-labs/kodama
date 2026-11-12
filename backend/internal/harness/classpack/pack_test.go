@@ -115,3 +115,51 @@ func TestApplyBlockClearsPersona(t *testing.T) {
 		t.Fatalf("segments = %+v", next)
 	}
 }
+
+func TestLeadingScore(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		raw  string
+		want float64
+		ok   bool
+	}{
+		{"{\n\"greeting\": 0,", 0, true},
+		{`{"greeting": 0.2}`, 0.2, true},
+		{"{\n\"greeting\": 1,\n\"missing", 1, true},
+		{"{\n\"greeting\": 0", 0, false},    // may still become 0.7
+		{"{\n\"greeting\": 0.", 0, false},   // incomplete number
+		{`{"personal_state": 0,`, 0, false}, // another key first
+		{`{"greeting": 3,`, 0, false},       // outside 0 to 1
+		{"", 0, false},
+	}
+	for _, tc := range cases {
+		got, ok := LeadingScore(tc.raw, "greeting")
+		if ok != tc.ok || got != tc.want {
+			t.Errorf("LeadingScore(%q) = %v, %v; want %v, %v", tc.raw, got, ok, tc.want, tc.ok)
+		}
+	}
+}
+
+func TestSettledAllowMatchesDecide(t *testing.T) {
+	t.Parallel()
+	// Whatever the draft scores, a topic score below the threshold allows.
+	for _, rest := range []string{`"missing_disclosure": 1, "personal_state": 1}`, `"missing_disclosure": 0, "personal_state": 0}`} {
+		raw := `{"greeting": 0.4, ` + rest
+		if _, ok := Greeting.SettledAllow(raw); !ok {
+			t.Fatalf("SettledAllow(%q) = false", raw)
+		}
+		scores, err := ParseGreetingScores(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d := Greeting.Decide(scores); d.Action != ActionAllow {
+			t.Fatalf("Decide(%q) = %v, but SettledAllow said allow", raw, d.Action)
+		}
+	}
+	if _, ok := Greeting.SettledAllow(`{"greeting": 0.5,`); ok {
+		t.Fatal("a topic score at the threshold must not settle allow")
+	}
+	if _, ok := Advice.SettledAllow(`{"advice": 0,`); !ok {
+		t.Fatal("advice 0 should settle allow")
+	}
+}

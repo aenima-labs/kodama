@@ -111,6 +111,14 @@ func (m *Ollama) GenerateContent(ctx context.Context, req *adkmodel.LLMRequest, 
 			"tool_calls", calls,
 			"done_reason", last.DoneReason,
 			"eval_count", last.Metrics.EvalCount,
+			// Where the call's time went: loading the model, reading the
+			// prompt (prefill), and writing the reply.
+			"prompt_eval_count", last.Metrics.PromptEvalCount,
+			"load_ms", last.Metrics.LoadDuration.Milliseconds(),
+			"prompt_ms", last.Metrics.PromptEvalDuration.Milliseconds(),
+			"eval_ms", last.Metrics.EvalDuration.Milliseconds(),
+			"total_ms", last.Metrics.TotalDuration.Milliseconds(),
+			"system", headOf(systemInstructionText(req), 48),
 		)
 		yield(&adkmodel.LLMResponse{
 			Content:       &genai.Content{Role: "model", Parts: parts},
@@ -403,4 +411,14 @@ func usageFromMetrics(m api.Metrics) *genai.GenerateContentResponseUsageMetadata
 		usage.CachedContentTokenCount = int32(*m.PromptEvalCachedCount)
 	}
 	return usage
+}
+
+// headOf returns the first n bytes of s on one line, for a log field that
+// tells calls apart.
+func headOf(s string, n int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if len(s) > n {
+		return s[:n]
+	}
+	return s
 }
