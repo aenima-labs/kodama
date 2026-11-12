@@ -53,8 +53,11 @@ func (m *Ollama) Name() string { return m.modelName }
 // says which came first, and the harness's provenance rule depends on
 // exactly that: speech after cite() is licensed, speech before it is not.
 // The chunks of a stream arrive in the order the model produced them.
-// With stream false they are assembled, in that order, into one response;
-// with stream true each chunk is yielded as it arrives.
+// With stream false they are assembled, in that order, into one response.
+// With stream true each chunk that carries text or a tool call is also
+// yielded as it arrives, marked Partial, and the assembled response follows
+// last, not Partial. That is the contract of ADK's flow: it runs tool calls
+// and stores history only from the response that is not Partial.
 func (m *Ollama) GenerateContent(ctx context.Context, req *adkmodel.LLMRequest, stream bool) iter.Seq2[*adkmodel.LLMResponse, error] {
 	return func(yield func(*adkmodel.LLMResponse, error) bool) {
 		if req == nil {
@@ -75,22 +78,17 @@ func (m *Ollama) GenerateContent(ctx context.Context, req *adkmodel.LLMRequest, 
 		err = m.client.Chat(ctx, chatReq, func(resp api.ChatResponse) error {
 			saw = true
 			last = resp
-			if !stream {
-				parts = appendOrdered(parts, resp.Message)
-				thinkingChars += len(resp.Message.Thinking)
-				calls = append(calls, toolCallNames(resp.Message.ToolCalls)...)
+			parts = appendOrdered(parts, resp.Message)
+			thinkingChars += len(resp.Message.Thinking)
+			calls = append(calls, toolCallNames(resp.Message.ToolCalls)...)
+			if !stream || (resp.Message.Content == "" && len(resp.Message.ToolCalls) == 0) {
 				return nil
 			}
 			content, convErr := messageToContent(resp.Message)
 			if convErr != nil {
 				return convErr
 			}
-			if !yield(&adkmodel.LLMResponse{
-				Content:       content,
-				Partial:       !resp.Done,
-				TurnComplete:  resp.Done,
-				UsageMetadata: usageFromMetrics(resp.Metrics),
-			}, nil) {
+			if !yield(&adkmodel.LLMResponse{Content: content, Partial: true}, nil) {
 				return errYieldStopped
 			}
 			return nil
@@ -100,9 +98,6 @@ func (m *Ollama) GenerateContent(ctx context.Context, req *adkmodel.LLMRequest, 
 		}
 		if err != nil {
 			yield(nil, err)
-			return
-		}
-		if stream {
 			return
 		}
 		if !saw {

@@ -94,3 +94,69 @@ def test_on_time_score() -> None:
     ]
     assert analyze.correct_by(rows, 5) == 0.25
     assert analyze.correct_by(rows, 10) == 0.5
+
+
+def test_voice_segments_follow_the_clips() -> None:
+    analyze = _analyze()
+    clips = [
+        {"first_ms": 3900.0, "ready_ms": 3950.0, "play_ms": 3950.0, "audio_s": 3.0},
+        {"first_ms": 5200.0, "ready_ms": 5260.0, "play_ms": 6950.0, "audio_s": 2.5},
+    ]
+    speech = {
+        "mode": "clauses",
+        "early": "spoken",
+        "clips": [{"text": "Her heather honey won second prize."}],
+        "rest": "Dunmere, in 1991.",
+    }
+    segments = analyze.voice_segments(clips, speech, 3900.0, 5.5, "ignored")
+    assert segments == [
+        (3950.0, 3000.0, "Her heather honey won second prize."),
+        (6950.0, 2500.0, "Dunmere, in 1991."),
+    ]
+    assert analyze.answer_ms(segments, ["Dunmere"]) == 6950.0
+    assert analyze.answer_ms(segments, ["second prize"]) > 3950.0
+    # A clip count that does not match the trace falls back to one segment.
+    one = analyze.voice_segments(clips[:1], speech, 3900.0, 3.0, "Whole reply.")
+    assert one == [(3900.0, 3000.0, "Whole reply.")]
+    # Without clause speech the reply is one segment, as before.
+    assert analyze.voice_segments([], None, 7000.0, 8.0, "Reply.") == [
+        (7000.0, 8000.0, "Reply.")
+    ]
+
+
+def test_clip_timeline_plays_clips_in_order() -> None:
+    import io
+    import wave
+
+    def wav(seconds: float) -> bytes:
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(1000)
+            w.writeframes(b"\0\0" * int(1000 * seconds))
+        return buf.getvalue()
+
+    path = Path(__file__).resolve().parents[1] / "recall" / "listener" / "clips.py"
+    spec = importlib.util.spec_from_file_location("listener_clips", path)
+    clips_module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(clips_module)
+    eos = 1_000_000_000
+    clips = [
+        {
+            "parts": {0: wav(3.0)},
+            "first_ns": eos + 4_000_000_000,
+            "ready_ns": eos + 4_050_000_000,
+        },
+        {
+            "parts": {0: wav(2.0)},
+            "first_ns": eos + 5_000_000_000,
+            "ready_ns": eos + 5_100_000_000,
+        },
+        {"parts": {0: b""}, "first_ns": eos + 9_000_000_000},
+    ]
+    got = clips_module.clip_timeline(clips, eos)
+    # The second clip arrived at 5.1 s but plays when the first ends, at 7.05 s;
+    # the third never arrived whole.
+    assert [c["play_ms"] for c in got] == [4050.0, 7050.0]
+    assert [c["audio_s"] for c in got] == [3.0, 2.0]

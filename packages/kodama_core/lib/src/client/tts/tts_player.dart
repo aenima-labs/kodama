@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:audioplayers/audioplayers.dart';
 
+import 'clip_queue.dart';
 import 'tts_playback.dart';
 
 /// Plays assembled TTS audio and survives a wedged platform player.
@@ -17,6 +19,11 @@ class TtsPlayer {
   bool _audioContextSet = false;
 
   AudioPlayer get _active => _player ??= AudioPlayer();
+
+  late final ClipQueue _clips = ClipQueue(_playToEnd);
+
+  /// Longest wait for a clip whose end the platform player never reports.
+  static const _unknownClipLimit = Duration(seconds: 30);
 
   /// PlayAndRecord keeps the microphone live while TTS plays through the
   /// speaker; `defaultToSpeaker` routes to the loudspeaker, not the earpiece.
@@ -43,9 +50,27 @@ class TtsPlayer {
     );
   }
 
-  /// Plays [audio]. On failure the audio session is reconfigured and the
+  /// Plays [audio] after any clip still playing or waiting.
+  Future<void> play(Uint8List audio) => _clips.add(audio);
+
+  Future<void> _playToEnd(Uint8List audio, Future<void> stopped) async {
+    final finished = _active.onPlayerComplete.first;
+    await _start(audio);
+    final length = wavDuration(audio);
+    await Future.any<void>([
+      finished,
+      stopped,
+      Future<void>.delayed(
+        length == null
+            ? _unknownClipLimit
+            : length + const Duration(seconds: 2),
+      ),
+    ]);
+  }
+
+  /// Starts [audio]. On failure the audio session is reconfigured and the
   /// player recreated once before giving up.
-  Future<void> play(Uint8List audio) async {
+  Future<void> _start(Uint8List audio) async {
     try {
       await playWav(_active, audio);
     } catch (e) {
@@ -60,8 +85,10 @@ class TtsPlayer {
     }
   }
 
-  /// Stops any in-progress playback. Safe when nothing is playing.
+  /// Stops any in-progress playback and drops queued clips. Safe when
+  /// nothing is playing.
   Future<void> stop() async {
+    _clips.stop();
     final player = _player;
     if (player == null) return;
     try {

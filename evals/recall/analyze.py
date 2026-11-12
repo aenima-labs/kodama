@@ -115,6 +115,27 @@ def answer_ms(segments: list[Segment], keys: list[str]) -> float:
     return float("nan")
 
 
+def voice_segments(
+    clips: list[dict], speech: dict | None, first_audio: float, audio_s: float, reply: str
+) -> list[Segment]:
+    """The reply as the listener heard it: one segment per audio clip.
+
+    With speech.clauses on, Kodama records the text of each clip (the early
+    clause, then the rest) and the listener bot records when each clip
+    played. Without it, or when the counts do not match, the reply is one
+    segment from the first audio.
+    """
+    if clips and speech:
+        texts = [c.get("text", "") for c in speech.get("clips") or []]
+        if speech.get("rest"):
+            texts.append(speech["rest"])
+        if len(texts) == len(clips) and all(c.get("audio_s") is not None for c in clips):
+            return [(c["play_ms"], 1000 * c["audio_s"], t) for c, t in zip(clips, texts)]
+    if reply.strip() and not math.isnan(first_audio) and not math.isnan(audio_s):
+        return [(first_audio, 1000 * audio_s, reply)]
+    return []
+
+
 def dead_air_ms(segments: list[Segment], tolerance: float = SILENCE_TOLERANCE_MS) -> float:
     """Silence beyond a tolerance: before the first segment and between segments."""
     if not segments:
@@ -228,11 +249,9 @@ def load(root: Path) -> tuple[list[dict], dict[str, dict]]:
             voiced = "kodama.voice_outcome" in obs
             first_audio = met.get("voice.eos_to_first_audio_ms", float("nan"))
             audio_s = met.get("voice.reply_audio_s", float("nan"))
-            # Kodama plays a reply as one audio, so it is one segment.
-            segments: list[Segment] = (
-                [(first_audio, 1000 * audio_s, reply)]
-                if reply.strip() and not math.isnan(first_audio) and not math.isnan(audio_s)
-                else []
+            speech = obs.get("kodama.speech")
+            segments = voice_segments(
+                obs.get("kodama.voice_clips") or [], speech, first_audio, audio_s, reply
             )
             answer = answer_ms(segments, case["keys"])
             rows.append(
@@ -290,6 +309,9 @@ def load(root: Path) -> tuple[list[dict], dict[str, dict]]:
                     "eos_to_first_audio_ms": met.get("voice.eos_to_first_audio_ms", float("nan")),
                     "reply_audio_s": audio_s,
                     "answer_ms": answer,
+                    "clips": len(segments),
+                    "early": (speech or {}).get("early", ""),
+                    "withheld": bool((speech or {}).get("withheld")),
                     "dead_air_ms": dead_air_ms(segments),
                     **{
                         f"on_time_{h}": on_time(passed, answer, h) if voiced else float("nan")

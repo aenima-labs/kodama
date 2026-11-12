@@ -113,6 +113,9 @@ type VoiceSessionDeps struct {
 	// contributions fill the semantic slot and whether the memorome lookup
 	// tools are offered (docs/12-cognition.md §4).
 	Recall provider.RecallSettings
+	// Speech is the presence setting models.speech: whether a voice reply
+	// is spoken clause by clause (speech_clauses.go).
+	Speech provider.SpeechSettings
 
 	// PromptVersion is the catalog pin for this role, the integer version as
 	// a decimal string. Session start fails when it is missing.
@@ -1753,7 +1756,7 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 	advice := vs.startAdvice(adviceCtx, turnText)
 
 	enforceProvenance := vs.role != "donor"
-	out, err := RunTextTurn(runCtx, TextTurnParams{
+	params := TextTurnParams{
 		Runner:            vs.runnerForRole(vs.role),
 		SessionContext:    sc,
 		UserText:          turnText,
@@ -1765,7 +1768,16 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 		Mat:               mat,
 		PromptRef:         vs.promptRef(),
 		TextCitePages:     vs.turnRecall.pages(),
-	})
+	}
+	// With speech.clauses on, the reply is streamed and its first clause
+	// may be spoken before the rest is written (speech_clauses.go).
+	var early *earlySpeech
+	if !vs.textMode && vs.deps.Speech.ClausesOn() {
+		early = vs.newEarlySpeech(runCtx, turnStart, turnText, advice)
+		params.Stream = true
+		params.OnSpoken = early.onSpoken
+	}
+	out, err := RunTextTurn(runCtx, params)
 	if err != nil {
 		return vs.failOpenTurn(ctx, turnSpan, turnID, turnText, kind, addressed, err)
 	}
@@ -1788,6 +1800,10 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 	}
 	if err := vs.gateReply(turnCtx, turnSpan, turnID, turnText, kind, addressed, enforceProvenance, advice, &out); err != nil {
 		return err
+	}
+	if early != nil {
+		early.wait()
+		out.Speech = early.reconcile(&out)
 	}
 	if err := vs.storeGuardedReply(ctx, out.Reply); err != nil {
 		return vs.failOpenTurn(ctx, turnSpan, turnID, turnText, kind, addressed, err)
@@ -1864,6 +1880,15 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 	}
 
 	speechText := sanitizeForSpeech(out.Reply)
+	if early != nil && early.spoken != "" {
+		speechText = sanitizeForSpeech(out.Speech.Rest)
+		if speechText == "" {
+			// The first clause was the whole reply, or the rest was withheld.
+			vs.holdMuteUntil(early.playEnd)
+			vs.finishTurnTrace(turnSpan, &out, turnID)
+			return nil
+		}
+	}
 	if speechText == "" {
 		vs.finishTurnTrace(turnSpan, &out, turnID)
 		vs.publishAgentNotice("Kodama's reply had nothing to speak.")
@@ -1902,7 +1927,12 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 		return nil
 	}
 
-	vs.unmuteAfterPlayback(audioOut)
+	if early != nil && early.spoken != "" {
+		// The client plays this clip when the first one has finished.
+		vs.holdMuteUntil(later(time.Now(), early.playEnd).Add(audio.PlaybackDuration(audioOut)))
+	} else {
+		vs.unmuteAfterPlayback(audioOut)
+	}
 	vs.finishTurnTrace(turnSpan, &out, turnID)
 
 	totalMs := time.Since(turnStart).Milliseconds()
@@ -1925,6 +1955,25 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 // ttsPlaybackMargin) so the agent doesn't hear its own reply as speaker→mic
 // echo and mistake it for a new user utterance. Falls back to an immediate
 // unmute if AudioMuteFor isn't wired (e.g. VAD disabled).
+// holdMuteUntil keeps capture muted until the client has played up to end,
+// plus ttsPlaybackMargin.
+func (vs *VoiceSession) holdMuteUntil(end time.Time) {
+	if vs.deps.AudioMuteFor != nil {
+		vs.deps.AudioMuteFor(max(0, time.Until(end)) + ttsPlaybackMargin)
+		return
+	}
+	if vs.deps.AudioMute != nil {
+		vs.deps.AudioMute(false)
+	}
+}
+
+func later(a, b time.Time) time.Time {
+	if a.After(b) {
+		return a
+	}
+	return b
+}
+
 func (vs *VoiceSession) unmuteAfterPlayback(audioOut []byte) {
 	if vs.deps.AudioMuteFor != nil {
 		vs.deps.AudioMuteFor(audio.PlaybackDuration(audioOut) + ttsPlaybackMargin)

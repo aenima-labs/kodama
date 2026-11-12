@@ -33,6 +33,8 @@ from fastapi import FastAPI, HTTPException
 from livekit import rtc
 from pydantic import BaseModel
 
+from clips import clip_timeline
+
 RATE = 48000
 FRAME_MS = 10
 FRAME_SAMPLES = RATE * FRAME_MS // 1000
@@ -60,14 +62,6 @@ def _pcm48k(wav_bytes: bytes) -> np.ndarray:
     return np.interp(x_new, x_old, samples.astype(np.float32)).astype(np.int16)
 
 
-def _wav_seconds(wav_bytes: bytes) -> float | None:
-    try:
-        with wave.open(io.BytesIO(wav_bytes)) as w:
-            return w.getnframes() / float(w.getframerate())
-    except (wave.Error, EOFError):
-        return None
-
-
 @dataclass
 class Listener:
     room: rtc.Room
@@ -80,7 +74,9 @@ class Listener:
     speech_start_ns: int | None = None
     spoken: asyncio.Event = field(default_factory=asyncio.Event)
     inbox: asyncio.Queue[dict[str, Any]] = field(default_factory=asyncio.Queue)
-    tts: dict[str, Any] = field(default_factory=dict)
+    # One entry per audio clip of the reply, in the order they arrived. A
+    # reply is one clip, or several with speech.clauses on.
+    clips: list[dict[str, Any]] = field(default_factory=list)
 
     async def feed(self) -> None:
         silence = rtc.AudioFrame.create(RATE, 1, FRAME_SAMPLES)
@@ -109,14 +105,13 @@ class Listener:
             offset = int.from_bytes(payload[0:4], "big")
             total = int.from_bytes(payload[4:8], "big")
             body = payload[8:]
-            tts = self.tts
-            if not tts or tts.get("total") != total or offset == 0 and tts.get("got", 0) >= total:
-                tts.clear()
-                tts.update(total=total, got=0, parts={}, first_ns=now)
-            tts["parts"][offset] = body
-            tts["got"] = sum(len(p) for p in tts["parts"].values())
-            if tts["got"] >= total:
-                tts["ready_ns"] = now
+            clip = self.clips[-1] if self.clips else None
+            if clip is None or clip["total"] != total or offset == 0 and clip.get("ready_ns"):
+                clip = {"total": total, "parts": {}, "first_ns": now}
+                self.clips.append(clip)
+            clip["parts"][offset] = body
+            if not clip.get("ready_ns") and sum(len(p) for p in clip["parts"].values()) >= total:
+                clip["ready_ns"] = now
                 self.inbox.put_nowait({"type": "tts.ready", "ns": now})
             return
         try:
@@ -183,7 +178,7 @@ async def say(room_id: str, body: Say) -> dict[str, Any]:
     pcm = _pcm48k(wav_bytes)
     while not listener.inbox.empty():
         listener.inbox.get_nowait()
-    listener.tts.clear()
+    listener.clips.clear()
     listener.spoken.clear()
     listener.eos_ns = None
     await listener.speech.put(pcm)
@@ -224,7 +219,7 @@ async def say(room_id: str, body: Say) -> dict[str, Any]:
         if kind == "agent.state" and msg.get("state") != "listening":
             saw_thinking = True
         if kind == "agent.state" and msg.get("state") == "listening" and saw_thinking:
-            if listener.tts.get("ready_ns"):
+            if any(c.get("ready_ns") for c in listener.clips):
                 outcome = "reply"
                 break
             if WAITING_NOTICE not in last_notice.lower():
@@ -232,16 +227,18 @@ async def say(room_id: str, body: Say) -> dict[str, Any]:
                 break
             saw_thinking = False
 
-    tts = listener.tts
-    audio = b"".join(tts["parts"][k] for k in sorted(tts.get("parts", {}))) if tts else b""
+    clips = clip_timeline(listener.clips, eos)
+    first = clips[0] if clips else {}
+    seconds = [c["audio_s"] for c in clips if c["audio_s"] is not None]
     return {
         "outcome": outcome,
         "speech_start_unix_ns": listener.speech_start_ns,
         "eos_unix_ns": eos,
         "speech_ms": round((eos - (listener.speech_start_ns or eos)) / 1e6, 1),
-        "first_tts_chunk_ms": round((tts["first_ns"] - eos) / 1e6, 1) if tts.get("first_ns") else None,
-        "tts_ready_ms": round((tts["ready_ns"] - eos) / 1e6, 1) if tts.get("ready_ns") else None,
-        "tts_audio_s": _wav_seconds(audio) if audio else None,
+        "first_tts_chunk_ms": first.get("first_ms"),
+        "tts_ready_ms": first.get("ready_ms"),
+        "tts_audio_s": sum(seconds) if seconds else None,
+        "clips": clips,
         "heard": heard,
         "agent_text": agent_text,
         "timeline": timeline,

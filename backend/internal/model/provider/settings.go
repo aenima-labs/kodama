@@ -122,6 +122,36 @@ type ProfileSettings struct {
 	// §4). The zero value is the shipped behaviour: the session brief and
 	// the memorome tools, no recall slot.
 	Recall RecallSettings `json:"recall,omitzero"`
+	// Speech selects how a voice reply is spoken. The zero value is the
+	// shipped behaviour: the reply is checked whole, then spoken as one audio.
+	Speech SpeechSettings `json:"speech,omitzero"`
+}
+
+// SpeechSettings switches how a voice reply reaches the listener.
+type SpeechSettings struct {
+	// Clauses is SpeechOn to stream the model's reply and speak its first
+	// sentence as soon as that sentence has passed the output checks, while
+	// the rest is written and checked whole. The client must play audio
+	// clips one after another (it does from kodama_core with the clip
+	// queue). Empty or SpeechOff: the reply is spoken as one audio.
+	Clauses string `json:"clauses,omitempty"`
+}
+
+// Speech switch values.
+const (
+	SpeechOn  = "on"
+	SpeechOff = "off"
+)
+
+// ClausesOn reports whether a voice reply is spoken clause by clause.
+func (s SpeechSettings) ClausesOn() bool { return s.Clauses == SpeechOn }
+
+// Validate rejects switch values other than on, off or empty.
+func (s SpeechSettings) Validate() error {
+	if s.Clauses != "" && s.Clauses != SpeechOn && s.Clauses != SpeechOff {
+		return fmt.Errorf("speech.clauses must be %q or %q, got %q", SpeechOn, SpeechOff, s.Clauses)
+	}
+	return nil
 }
 
 // RecallSettings switches the two recall contributions and the memorome
@@ -309,6 +339,7 @@ func (s ProfileSettings) Overlay(override ProfileSettings) ProfileSettings {
 
 		ListenerMemory: overlayString(s.ListenerMemory, override.ListenerMemory),
 		Recall:         overlayRecall(s.Recall, override.Recall),
+		Speech:         SpeechSettings{Clauses: overlayString(s.Speech.Clauses, override.Speech.Clauses)},
 	}
 }
 

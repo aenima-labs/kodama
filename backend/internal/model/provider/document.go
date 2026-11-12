@@ -182,6 +182,9 @@ func ValidateComplete(doc SettingsDocument, opts ModelOptions) error {
 	if err := doc.Models.Recall.Validate(); err != nil {
 		return err
 	}
+	if err := doc.Models.Speech.Validate(); err != nil {
+		return err
+	}
 	return nil
 }
 

@@ -34,6 +34,9 @@ var settingKeys = map[string][]string{
 	"recall.tool":         {"models", "recall", "tool"},
 	"recall.max_turn_lag": {"models", "recall", "max_turn_lag"},
 	"recall.top_k":        {"models", "recall", "top_k"},
+	// speech.clauses=on speaks a voice reply's first sentence once it has
+	// passed the output checks, before the rest is written.
+	"speech.clauses": {"models", "speech", "clauses"},
 }
 
 // settingValues limits keys that take one of a few values.
@@ -42,6 +45,7 @@ var settingValues = map[string][]string{
 	"recall.backthought": {"on", "off"},
 	"recall.blocking":    {"on", "off"},
 	"recall.tool":        {"on", "off"},
+	"speech.clauses":     {"on", "off"},
 }
 
 // settingInts are keys stored as JSON numbers, not strings.

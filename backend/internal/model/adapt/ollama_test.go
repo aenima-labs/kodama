@@ -490,3 +490,61 @@ func TestOllama_ResponseSchemaBecomesFormat(t *testing.T) {
 		})
 	}
 }
+
+// TestOllama_StreamYieldsPartialsThenTheWholeResponse: with stream true each
+// chunk of text or tool call comes as a Partial response in generation order,
+// and the assembled response comes last. ADK runs tool calls and stores the
+// turn only from that last one.
+func TestOllama_StreamYieldsPartialsThenTheWholeResponse(t *testing.T) {
+	t.Parallel()
+	chunks := []string{
+		`{"message":{"role":"assistant","content":"Vellum came from "},"done":false}`,
+		`{"message":{"role":"assistant","content":"","tool_calls":[{"id":"call_1","function":{"name":"cite","arguments":{"path":"compiled/events/l-cat.md"}}}]},"done":false}`,
+		`{"message":{"role":"assistant","content":"the lifeboat station."},"done":false}`,
+		`{"message":{"role":"assistant","content":""},"done":true,"done_reason":"stop","prompt_eval_count":1500,"eval_count":46}`,
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/x-ndjson")
+		for _, chunk := range chunks {
+			_, _ = w.Write([]byte(chunk + "\n"))
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	m := newTestOllama(t, srv.URL, "gemma4:e4b")
+	req := &adkmodel.LLMRequest{Contents: []*genai.Content{genai.NewContentFromText("hi", genai.RoleUser)}}
+	var got []string
+	var final *adkmodel.LLMResponse
+	for resp, err := range m.GenerateContent(t.Context(), req, true) {
+		if err != nil {
+			t.Fatalf("GenerateContent: %v", err)
+		}
+		if final != nil {
+			t.Fatalf("response after the complete one: %+v", resp)
+		}
+		if !resp.Partial {
+			final = resp
+			continue
+		}
+		for _, p := range resp.Content.Parts {
+			if p.FunctionCall != nil {
+				got = append(got, "call:"+p.FunctionCall.Name)
+			} else {
+				got = append(got, "text:"+p.Text)
+			}
+		}
+	}
+	want := "text:Vellum came from  | call:cite | text:the lifeboat station."
+	if strings.Join(got, " | ") != want {
+		t.Fatalf("partials = %q, want %q", strings.Join(got, " | "), want)
+	}
+	if final == nil || !final.TurnComplete || len(final.Content.Parts) != 3 {
+		t.Fatalf("final = %+v, want the three parts assembled", final)
+	}
+	if final.Content.Parts[0].Text != "Vellum came from " || final.Content.Parts[1].FunctionCall == nil {
+		t.Fatalf("final parts out of order: %+v", final.Content.Parts)
+	}
+	if u := final.UsageMetadata; u == nil || u.CandidatesTokenCount != 46 {
+		t.Fatalf("usage = %+v, want the final chunk's counts", u)
+	}
+}

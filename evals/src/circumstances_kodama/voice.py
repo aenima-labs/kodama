@@ -256,7 +256,13 @@ def _voice_events(heard: dict[str, Any], turn: dict[str, Any] | None) -> list[Ev
         ),
         ObservationEvent(sequence=0, name="kodama.voice_timeline", value=heard.get("timeline") or []),
         ObservationEvent(sequence=0, name="kodama.voice_dtx", value=bool(heard.get("dtx"))),
+        # The reply's audio clips as the listener received them, and how
+        # Kodama split the reply into clips (speech.clauses on).
+        ObservationEvent(sequence=0, name="kodama.voice_clips", value=heard.get("clips") or []),
     ]
+    speech = (turn or {}).get("speech")
+    if isinstance(speech, dict):
+        events.append(ObservationEvent(sequence=0, name="kodama.speech", value=speech))
     for name, key, unit in (
         ("voice.speech_ms", "speech_ms", "ms"),
         ("voice.eos_to_first_audio_ms", "first_tts_chunk_ms", "ms"),

@@ -50,6 +50,8 @@ type TurnOutcome struct {
 	OTEL      *OTELDump    `json:"-"`
 	Addressed bool         `json:"addressed"`
 	Kind      string       `json:"kind"`
+	// Speech is how a voice reply was spoken, when speech.clauses was on.
+	Speech *SpeechTrace `json:"speech,omitempty"`
 }
 
 // OTELDump is the stripped span list for one turn's trace.
@@ -87,6 +89,12 @@ type TextTurnParams struct {
 	// A citation the model writes as text instead of calling cite binds
 	// only one of these or a page it read (text_cite.go).
 	TextCitePages []string
+	// Stream asks the model for its reply as it is written. The outcome is
+	// the same as without it; OnSpoken then sees the text early.
+	Stream bool
+	// OnSpoken is optional; it receives each piece of text provenance
+	// accepts, as it is accepted (TurnRecorder.OnSpoken).
+	OnSpoken func(text string, sofar TurnOutcome)
 }
 
 // RunTextTurn executes one LLM+tools turn and returns a provenance-gated Outcome.
@@ -94,6 +102,9 @@ type TextTurnParams struct {
 func RunTextTurn(ctx context.Context, p TextTurnParams) (TurnOutcome, error) {
 	rec := NewTurnRecorder(p.EnforceProvenance, nil)
 	rec.AllowTextCites(p.TextCitePages)
+	if p.OnSpoken != nil {
+		rec.OnSpoken(p.OnSpoken)
+	}
 	if p.Runner == nil {
 		return rec.Outcome(), fmt.Errorf("text turn: nil runner")
 	}
@@ -122,14 +133,29 @@ func RunTextTurn(ctx context.Context, p TextTurnParams) (TurnOutcome, error) {
 	agentCtx = WithPromptRef(agentCtx, p.PromptRef)
 	userContent := genai.NewContentFromText(userText, genai.RoleUser)
 
+	runCfg := adkagent.RunConfig{}
+	if p.Stream {
+		runCfg.StreamingMode = adkagent.StreamingModeSSE
+	}
+	// A streamed model reply arrives as Partial events and then once more,
+	// whole, as the event ADK acts on. The parts are recorded from the
+	// partials, in the order they were written, and the whole copy is
+	// skipped. A model that does not stream sends only the whole copy.
+	sawPartial := false
 	var runErr error
-	for event, err := range p.Runner.Run(agentCtx, p.ADKUserKey, p.ADKSessionKey, userContent, adkagent.RunConfig{}) {
+	for event, err := range p.Runner.Run(agentCtx, p.ADKUserKey, p.ADKSessionKey, userContent, runCfg) {
 		if err != nil {
 			slog.Error("runner event error", "err", err)
 			runErr = err
 			break
 		}
 		if event == nil || event.Content == nil {
+			continue
+		}
+		if event.Partial {
+			sawPartial = true
+		} else if sawPartial && event.Content.Role == genai.RoleModel {
+			sawPartial = false
 			continue
 		}
 		for _, part := range event.Content.Parts {

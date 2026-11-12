@@ -71,6 +71,15 @@ TTS is ~15% of P50 total. Sentence-chunking on the data channel would be a **sma
 
 See also OD-002 (inbound RTP closed; outbound remains data-channel).
 
+### Clause speech (speech.clauses, 2026-11-12, off by default)
+
+Revisited for a different reason than TTS time: the output checks (uncited claim, greeting, advice) run on the whole reply after the model has finished, so nothing is spoken until the slowest part of the turn is over. With the presence setting `speech.clauses=on` (`kdctl settings set speech.clauses=on`), a voice turn streams the model reply. Its first sentence (at least 40 characters) is checked as soon as it is written and, when it passes, is synthesized and sent as its own clip while the model goes on writing. The whole reply is then checked exactly as before:
+- **The checked reply still starts with the spoken sentence:** the rest follows as a second clip.
+- **The checks changed the reply:** the rest is withheld. What was spoken is never taken back, and nothing is spoken before its check.
+- **The first sentence fails its check, or the turn has an advice topic:** the turn falls back to one clip after the whole-reply checks.
+
+The turn document records it under `speech` (early clip, check time, whether the rest was withheld). The client must queue clips: `kodama_core` does from `ClipQueue`, and older app builds cut the first clip off when the second arrives. The gain depends on the model server running the check beside the still-streaming reply; a local Ollama with `OLLAMA_NUM_PARALLEL=1` runs them one after the other.
+
 ---
 
 ## Known bottlenecks (hosted)

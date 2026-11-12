@@ -101,6 +101,16 @@ uv run python recall/run.py --voice --out /path/to/results-voice
 uv run python recall/analyze.py /path/to/results-voice
 ```
 
+### Clause speech
+
+`run.py --voice --clauses` sets `speech.clauses=on` for each condition. Kodama
+then speaks a reply's first sentence as soon as it has passed the output
+checks (docs/09-latency.md). Without the flag the runner sets it off
+explicitly. The listener bot records every audio clip of a reply (when it
+arrived, and when a client playing the clips in order hears it), and the
+turn document says which text each clip carried. `analyze.py` uses both to
+place the key fact in the clip that speaks it.
+
 ### On-time correctness
 
 For a voice run `analyze.py` also scores speed and correctness together, and

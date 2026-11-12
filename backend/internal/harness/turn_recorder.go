@@ -141,6 +141,33 @@ type TurnRecorder struct {
 	pending string
 	// textCitePages are the working-memory pages a written citation may bind.
 	textCitePages map[string]struct{}
+	// onSpoken, when set, receives each piece of text provenance accepts,
+	// as it is accepted, with a copy of the turn so far (OnSpoken).
+	onSpoken func(text string, sofar TurnOutcome)
+}
+
+// OnSpoken registers fn to receive each piece of text provenance accepts,
+// in order, with a copy of the turn up to that point: the text accepted so
+// far as Reply, the raw draft so far as RawReply, and the tool calls, cites
+// and search results recorded before it. fn runs on the goroutine that
+// records the turn and must not block it.
+func (r *TurnRecorder) OnSpoken(fn func(text string, sofar TurnOutcome)) {
+	r.onSpoken = fn
+}
+
+// soFar copies the outcome recorded up to now. Slices are copied, so the
+// copy stays valid while recording goes on.
+func (r *TurnRecorder) soFar() TurnOutcome {
+	out := r.out
+	out.Reply = r.replyBuf.String()
+	out.RawReply = r.rawBuf.String()
+	out.CitePaths = append([]string(nil), r.out.CitePaths...)
+	out.SearchQueries = append([]string(nil), r.out.SearchQueries...)
+	out.ReadPaths = append([]string(nil), r.out.ReadPaths...)
+	out.ToolCalls = append([]ToolCallRecord(nil), r.out.ToolCalls...)
+	out.Events = append([]LoopEvent(nil), r.out.Events...)
+	out.Segments = nil
+	return out
 }
 
 // AllowTextCites names the pages recall put in working memory this turn.
@@ -360,6 +387,9 @@ func (r *TurnRecorder) recordSpoken(text string, tMs int64) {
 	})
 	if accepted {
 		r.replyBuf.WriteString(text)
+		if r.onSpoken != nil {
+			r.onSpoken(text, r.soFar())
+		}
 	}
 }
 

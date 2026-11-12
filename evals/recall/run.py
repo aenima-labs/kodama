@@ -23,6 +23,11 @@ With --voice the same conditions run on packs/kodama-async-recall-voice
 (recall/voice_pack.py): each trial is a LiveKit voice session, the listener bot
 of the stack's "voice" profile speaks the final utterance, and Kodama hears it
 through its VAD, Whisper and end-of-turn check. See README.
+
+With --clauses each condition also sets speech.clauses=on: Kodama streams
+the reply and speaks its first sentence once that sentence has passed the
+output checks. Without it the runner sets speech.clauses=off explicitly,
+because a settings PUT keeps any value it does not name.
 """
 
 from __future__ import annotations
@@ -94,7 +99,9 @@ def scrub_bundle(bundle: Path, pack_ref: str) -> None:
     seal_path.write_bytes(canonical(seal))
 
 
-def deploy_condition(api: str, eval_token: str, donor_token: str, recall: dict[str, str]) -> dict:
+def deploy_condition(
+    api: str, eval_token: str, donor_token: str, recall: dict[str, str], speech: dict[str, str]
+) -> dict:
     """Seed the fixture and write the condition's settings document.
 
     Returns the settings row. A trial that clones it freezes it, so the next
@@ -108,7 +115,7 @@ def deploy_condition(api: str, eval_token: str, donor_token: str, recall: dict[s
         row = client.put(
             f"/v1/presences/{FIXTURE}/settings",
             headers={"Authorization": f"Bearer {donor_token}"},
-            json={"recall": recall},
+            json={"recall": recall, "speech": speech},
         )
         if row.status_code >= 400:
             raise SystemExit(f"settings rejected: {row.status_code} {row.text}")
@@ -118,11 +125,15 @@ def deploy_condition(api: str, eval_token: str, donor_token: str, recall: dict[s
 async def run_condition(args: argparse.Namespace, condition: str) -> None:
     api = args.api.rstrip("/")
     recall = CONDITIONS[condition]
-    settings = deploy_condition(api, args.eval_token, args.donor_token, recall)
+    speech = {"clauses": "on" if args.clauses else "off"}
+    settings = deploy_condition(api, args.eval_token, args.donor_token, recall, speech)
     document = settings["document"]
     stored = document.get("models", {}).get("recall", {})
     if {key: stored.get(key) for key in recall} != recall:
         raise SystemExit(f"{condition}: settings document has recall={stored}, wanted {recall}")
+    stored_speech = document.get("models", {}).get("speech", {})
+    if stored_speech.get("clauses") != speech["clauses"]:
+        raise SystemExit(f"{condition}: settings document has speech={stored_speech}, wanted {speech}")
     realtime = document["models"]["realtime"]
 
     pack_dir = VOICE_PACK if args.voice else PACK
@@ -138,7 +149,10 @@ async def run_condition(args: argparse.Namespace, condition: str) -> None:
             token=args.eval_token,
             settings_id=settings["id"],
             descriptor=PluginDescriptor(
-                id=f"kodama.recall.voice{'-dtx' if args.dtx else ''}.{condition}",
+                id=(
+                    f"kodama.recall.voice{'-dtx' if args.dtx else ''}"
+                    f"{'-clauses' if args.clauses else ''}.{condition}"
+                ),
                 version="1",
                 capabilities=list(KodamaVoiceSubjectPlugin.descriptor.capabilities),
                 models={
@@ -202,6 +216,7 @@ async def run_condition(args: argparse.Namespace, condition: str) -> None:
         "mode": "voice" if args.voice else "text",
         **({"dtx": args.dtx} if args.voice else {}),
         "recall": recall,
+        "speech": speech,
         "settings_id": settings["id"],
         "settings_document": document,
         "started_at": started_at,
@@ -237,7 +252,14 @@ def main() -> None:
         action="store_true",
         help="voice: publish the bot's microphone with Opus DTX, as a default LiveKit client does",
     )
+    parser.add_argument(
+        "--clauses",
+        action="store_true",
+        help="voice: speak the reply's first sentence once it has passed the output checks",
+    )
     args = parser.parse_args()
+    if args.clauses and not args.voice:
+        parser.error("--clauses needs --voice: text mode has no speech")
     for condition in args.conditions:
         asyncio.run(run_condition(args, condition))
 
