@@ -474,15 +474,12 @@ func buildMemorizerTools(
 	memoromeWriteTool, err := tools.New(tools.Config{
 		Name:        "memorome_write",
 		Description: "Create or overwrite a compiled memorome page. Prefix path with compiled/ (donor pages) or compiled/kodama/ (listener-conversation memory). Do not mix subjects.",
-	}, func(ctx adkagent.Context, args struct {
-		Path    string `json:"path"`
-		Content string `json:"content"`
-	}) (map[string]string, error) {
+	}, func(ctx adkagent.Context, args pipeline.PageArgs) (map[string]string, error) {
 		if err := memorome.AssertWriteForMode(args.Path, sessionMode, listenerID); err != nil {
 			return nil, err
 		}
 		absPath := filepath.Join(donorMemoromeRoot, args.Path)
-		_, exported, err := memorome.StorePage(ctx, memoromeRepo, presenceID, args.Path, args.Content, time.Now())
+		_, exported, err := memorome.StorePage(ctx, memoromeRepo, presenceID, args.Path, args.Page(), time.Now())
 		if err != nil {
 			return nil, err
 		}
@@ -500,15 +497,12 @@ func buildMemorizerTools(
 	memoromeAppendTool, err := tools.New(tools.Config{
 		Name:        "memorome_append",
 		Description: "Append content to an existing compiled memorome page. Creates the file if it does not exist.",
-	}, func(ctx adkagent.Context, args struct {
-		Path    string `json:"path"`
-		Content string `json:"content"`
-	}) (map[string]string, error) {
+	}, func(ctx adkagent.Context, args pipeline.AppendArgs) (map[string]string, error) {
 		if err := memorome.AssertWriteForMode(args.Path, sessionMode, listenerID); err != nil {
 			return nil, err
 		}
 		absPath := filepath.Join(donorMemoromeRoot, args.Path)
-		_, exported, err := memorome.AppendPage(ctx, memoromeRepo, presenceID, args.Path, args.Content, time.Now())
+		_, exported, err := memorome.AppendPage(ctx, memoromeRepo, presenceID, args.Path, args.Markdown, time.Now())
 		if err != nil {
 			return nil, err
 		}

@@ -282,6 +282,7 @@
     "oggreader",
     "ollama",
     "ollamamodel",
+    "ollamacheck",
     "onone",
     "openaimodel",
     "otellog",
