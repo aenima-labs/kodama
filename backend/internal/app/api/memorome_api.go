@@ -31,7 +31,10 @@ type MemoromeFileEntry struct {
 //	GET  /v1/memoromes/{slug}/file           — serve a file (?path=relative)
 //	GET  /v1/memoromes/{slug}/media          — list media items (JSON)
 //	POST /v1/memoromes/{slug}/media          — upload a media file (multipart)
-func registerMemoromeRoutes(mux *http.ServeMux, cfg *config.Config, presenceRepo data.PresenceStore, mediaStore data.MediaStore, staging data.MediaStagingStore, js jetstream.JetStream) {
+//
+// tree and file need a bearer that may read this presence; see
+// authorizeMemoromeRead.
+func registerMemoromeRoutes(mux *http.ServeMux, cfg *config.Config, db *data.DB, presenceRepo data.PresenceStore, mediaStore data.MediaStore, staging data.MediaStagingStore, js jetstream.JetStream) {
 	memoromeRoot := config.MemoromeRoot()
 	// /v1/wikis aliases stay until the next TestFlight build ships.
 	register := func(pattern string, h http.HandlerFunc) {
@@ -41,8 +44,7 @@ func registerMemoromeRoutes(mux *http.ServeMux, cfg *config.Config, presenceRepo
 
 	register("GET /v1/memoromes/{slug}/tree", func(w http.ResponseWriter, r *http.Request) {
 		slug := r.PathValue("slug")
-		if !isValidSlug(slug) {
-			http.Error(w, "invalid slug", http.StatusBadRequest)
+		if !authorizeMemoromeRead(w, r, cfg, db, presenceRepo, slug) {
 			return
 		}
 		entries, err := buildMemoromeTree(memoromeRoot, slug)
@@ -56,8 +58,7 @@ func registerMemoromeRoutes(mux *http.ServeMux, cfg *config.Config, presenceRepo
 
 	register("GET /v1/memoromes/{slug}/file", func(w http.ResponseWriter, r *http.Request) {
 		slug := r.PathValue("slug")
-		if !isValidSlug(slug) {
-			http.Error(w, "invalid slug", http.StatusBadRequest)
+		if !authorizeMemoromeRead(w, r, cfg, db, presenceRepo, slug) {
 			return
 		}
 		relPath := r.URL.Query().Get("path")
@@ -169,6 +170,36 @@ func registerMemoromeRoutes(mux *http.ServeMux, cfg *config.Config, presenceRepo
 	})
 
 	registerStagingRoutes(register, cfg, presenceRepo, staging, js)
+}
+
+// authorizeMemoromeRead checks that r's bearer may read the memorome of
+// slug, the rule the photo route uses: a token resolveRole accepts (static
+// donor, listener or eval token, or a device token), or the admin token the
+// platform's memorome proxy presents. A passkey-bound listener token reads
+// only its own presence unless it is an admin passkey. On failure it writes
+// the error response and returns false.
+func authorizeMemoromeRead(w http.ResponseWriter, r *http.Request, cfg *config.Config, db *data.DB, presenceRepo data.PresenceStore, slug string) bool {
+	token := bearerToken(r)
+	if token == "" {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return false
+	}
+	if _, _, ok := resolveRole(cfg, db, r.Context(), token); !ok && !hasValidAdminToken(r, cfg) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return false
+	}
+	if !isValidSlug(slug) {
+		http.Error(w, "invalid slug", http.StatusBadRequest)
+		return false
+	}
+	if bound, ok := listenerForToken(r.Context(), token); ok && !bound.Admin && bound.PresenceID != "" {
+		presenceID, err := presenceRepo.ResolveSlug(r.Context(), slug)
+		if err != nil || presenceID != bound.PresenceID {
+			http.Error(w, "this passkey opens another presence", http.StatusForbidden)
+			return false
+		}
+	}
+	return true
 }
 
 // buildMemoromeTree walks the compiled/ and raw/ subdirectories for a slug and returns
