@@ -15,9 +15,10 @@ with the same cases, evaluators and key facts. What changes per case:
   reply (rendered with Kodama's voice) plus a turn gap of 0.2 s, the typical
   pause between turns in conversation. The listener then speaks the final
   utterance in real time, so its own length is no longer part of the gap.
-- ``trials`` is 1. Whisper and the model run at temperature 0 on a fixed audio
-  file, so repeated trials of a case are near copies, and each voice trial
-  takes real time.
+- ``trials`` is 1, because each voice trial takes real time. The audio is a
+  fixed file, but Kodama's reply is sampled (gemma4's defaults under Ollama:
+  temperature 1.0, top_k 64, top_p 0.95; Kodama sends none), so repeated
+  trials of a case would differ.
 
 Audio is rendered once and reused: Piper samples noise, so a second render of
 the same sentence differs slightly. The cache directory holds every WAV by
