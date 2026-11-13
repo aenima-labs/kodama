@@ -52,17 +52,10 @@ const (
 	// longer than the 15s that was enough for the local Piper sidecar.
 	piperTimeout = 45 * time.Second
 
-	// ttsChunkSize is the audio per tts.audio data-channel message. LiveKit
-	// allows 15 KiB of user data in a reliable packet; our 8-byte framing
-	// header counts towards it. At 15 KiB of audio (15,368 bytes with the
-	// header) LiveKit Cloud delivered the small JSON messages of a session
-	// but none of its tts.audio chunks (13 Nov 2026), so the guide was silent
-	// in every client. 12 KiB leaves room for the header and LiveKit's own.
-	ttsChunkSize = 12 * 1024
-
-	// liveKitReliableMax is LiveKit's documented ceiling for the user data
-	// of one reliable packet.
-	liveKitReliableMax = 15 * 1024
+	// ttsChunkSize is the audio per tts.audio data-channel message: the
+	// 8-byte framing header plus the chunk must fit maxDataMessage, so a
+	// reply goes out as many single-packet messages (see data_limit.go).
+	ttsChunkSize = maxDataMessage - 8
 
 	// dataPublishTimeout bounds each PublishDataPacket call. The livekit SDK
 	// call has no context/deadline of its own, and on a degraded network path
@@ -2326,7 +2319,10 @@ func applyClassifierThinking(cfg *genai.GenerateContentConfig, effort string) er
 // publishJSON marshals v and publishes it as a reliable data-channel message,
 // bounded by dataPublishTimeout so a stalled connection can't hang the caller.
 func (vs *VoiceSession) publishJSON(v any) {
-	payload, _ := json.Marshal(v)
+	payload, ok := vs.fitForSend(v)
+	if !ok {
+		return
+	}
 	if err := vs.publishDataPacket(lksdk.UserData(payload)); err != nil {
 		slog.Warn("failed to publish data message", "session", vs.sessionID, "err", err)
 	}
