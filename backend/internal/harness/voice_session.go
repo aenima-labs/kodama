@@ -52,10 +52,17 @@ const (
 	// longer than the 15s that was enough for the local Piper sidecar.
 	piperTimeout = 45 * time.Second
 
-	// ttsChunkSize is the max payload per tts.audio data-channel message.
-	// WebRTC SCTP (Pion) and the LiveKit SFU relay both work reliably at ≤15 KB;
-	// raw WAV blobs can be 400–700 KB and are silently dropped above this threshold.
-	ttsChunkSize = 15 * 1024
+	// ttsChunkSize is the audio per tts.audio data-channel message. LiveKit
+	// allows 15 KiB of user data in a reliable packet; our 8-byte framing
+	// header counts towards it. At 15 KiB of audio (15,368 bytes with the
+	// header) LiveKit Cloud delivered the small JSON messages of a session
+	// but none of its tts.audio chunks (13 Nov 2026), so the guide was silent
+	// in every client. 12 KiB leaves room for the header and LiveKit's own.
+	ttsChunkSize = 12 * 1024
+
+	// liveKitReliableMax is LiveKit's documented ceiling for the user data
+	// of one reliable packet.
+	liveKitReliableMax = 15 * 1024
 
 	// dataPublishTimeout bounds each PublishDataPacket call. The livekit SDK
 	// call has no context/deadline of its own, and on a degraded network path
