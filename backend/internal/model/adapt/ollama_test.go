@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/ollama/ollama/api"
@@ -546,5 +547,113 @@ func TestOllama_StreamYieldsPartialsThenTheWholeResponse(t *testing.T) {
 	}
 	if u := final.UsageMetadata; u == nil || u.CandidatesTokenCount != 46 {
 		t.Fatalf("usage = %+v, want the final chunk's counts", u)
+	}
+}
+
+// droppedServer answers each /api/chat call with the next of replies, each
+// a list of stream chunks, and counts the calls.
+func droppedServer(t *testing.T, replies ...[]string) (*httptest.Server, *atomic.Int32) {
+	t.Helper()
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := int(calls.Add(1)) - 1
+		if n >= len(replies) {
+			t.Errorf("unexpected chat call %d", n+1)
+			n = len(replies) - 1
+		}
+		w.Header().Set("Content-Type", "application/x-ndjson")
+		for _, chunk := range replies[n] {
+			_, _ = w.Write([]byte(chunk + "\n"))
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &calls
+}
+
+// collect ranges over a streamed call and returns the partial texts and
+// the final response.
+func collect(t *testing.T, m *Ollama) ([]string, *adkmodel.LLMResponse) {
+	t.Helper()
+	req := &adkmodel.LLMRequest{Contents: []*genai.Content{genai.NewContentFromText("hi", genai.RoleUser)}}
+	var partials []string
+	var final *adkmodel.LLMResponse
+	for resp, err := range m.GenerateContent(t.Context(), req, true) {
+		if err != nil {
+			t.Fatalf("GenerateContent: %v", err)
+		}
+		if final != nil {
+			t.Fatalf("response after the complete one: %+v", resp)
+		}
+		if !resp.Partial {
+			final = resp
+			continue
+		}
+		for _, p := range resp.Content.Parts {
+			partials = append(partials, p.Text)
+		}
+	}
+	if final == nil {
+		t.Fatal("no complete response")
+	}
+	return partials, final
+}
+
+// Ollama's gemma4 parser can drop the whole of a reply the model wrote (an
+// unclosed thought block while thinking is off, or a reply written inside
+// an unclosed tool call). The stream then holds no text and no tool call,
+// although eval_count says the model wrote tokens.
+var droppedReply = []string{
+	`{"message":{"role":"assistant","content":""},"done":true,"done_reason":"stop","prompt_eval_count":1923,"eval_count":80}`,
+}
+
+// TestOllama_AsksAgainWhenOllamaDroppedTheReply: the request is sent once
+// more, and only the second reply reaches the caller.
+func TestOllama_AsksAgainWhenOllamaDroppedTheReply(t *testing.T) {
+	t.Parallel()
+	srv, calls := droppedServer(t, droppedReply, []string{
+		`{"message":{"role":"assistant","content":"He set it four minutes fast."},"done":false}`,
+		`{"message":{"role":"assistant","content":""},"done":true,"done_reason":"stop","prompt_eval_count":1923,"eval_count":9}`,
+	})
+	partials, final := collect(t, newTestOllama(t, srv.URL, "gemma4:e4b"))
+	if calls.Load() != 2 {
+		t.Fatalf("chat calls = %d, want 2", calls.Load())
+	}
+	if strings.Join(partials, "|") != "He set it four minutes fast." {
+		t.Fatalf("partials = %q, want the second reply only", partials)
+	}
+	if len(final.Content.Parts) != 1 || final.Content.Parts[0].Text != "He set it four minutes fast." {
+		t.Fatalf("final = %+v, want the second reply", final.Content.Parts)
+	}
+	if u := final.UsageMetadata; u == nil || u.CandidatesTokenCount != 9 {
+		t.Fatalf("usage = %+v, want the delivered reply's counts", u)
+	}
+}
+
+// TestOllama_EmptyReplyAfterToolCallIsNotRetried: one token is the end of
+// turn alone, the model's normal way to add nothing after a tool result.
+func TestOllama_EmptyReplyAfterToolCallIsNotRetried(t *testing.T) {
+	t.Parallel()
+	srv, calls := droppedServer(t, []string{
+		`{"message":{"role":"assistant","content":""},"done":true,"done_reason":"stop","prompt_eval_count":1959,"eval_count":1}`,
+	})
+	_, final := collect(t, newTestOllama(t, srv.URL, "gemma4:e4b"))
+	if calls.Load() != 1 {
+		t.Fatalf("chat calls = %d, want 1", calls.Load())
+	}
+	if len(final.Content.Parts) != 0 {
+		t.Fatalf("final = %+v, want empty", final.Content.Parts)
+	}
+}
+
+// TestOllama_AsksAgainOnlyOnce: a second dropped reply is returned empty.
+func TestOllama_AsksAgainOnlyOnce(t *testing.T) {
+	t.Parallel()
+	srv, calls := droppedServer(t, droppedReply, droppedReply)
+	_, final := collect(t, newTestOllama(t, srv.URL, "gemma4:e4b"))
+	if calls.Load() != 2 {
+		t.Fatalf("chat calls = %d, want 2", calls.Load())
+	}
+	if len(final.Content.Parts) != 0 {
+		t.Fatalf("final = %+v, want empty", final.Content.Parts)
 	}
 }

@@ -58,6 +58,9 @@ func (m *Ollama) Name() string { return m.modelName }
 // yielded as it arrives, marked Partial, and the assembled response follows
 // last, not Partial. That is the contract of ADK's flow: it runs tool calls
 // and stores history only from the response that is not Partial.
+//
+// When Ollama passes on nothing although the model wrote a reply, the
+// request is sent once more; see droppedOutput.
 func (m *Ollama) GenerateContent(ctx context.Context, req *adkmodel.LLMRequest, stream bool) iter.Seq2[*adkmodel.LLMResponse, error] {
 	return func(yield func(*adkmodel.LLMResponse, error) bool) {
 		if req == nil {
@@ -70,62 +73,115 @@ func (m *Ollama) GenerateContent(ctx context.Context, req *adkmodel.LLMRequest, 
 			return
 		}
 
-		var last api.ChatResponse
-		var saw bool
-		var parts []*genai.Part
-		var thinkingChars int
-		var calls []string
-		err = m.client.Chat(ctx, chatReq, func(resp api.ChatResponse) error {
-			saw = true
-			last = resp
-			parts = appendOrdered(parts, resp.Message)
-			thinkingChars += len(resp.Message.Thinking)
-			calls = append(calls, toolCallNames(resp.Message.ToolCalls)...)
-			if !stream || (resp.Message.Content == "" && len(resp.Message.ToolCalls) == 0) {
-				return nil
+		var a *chatAttempt
+		for try := 0; ; try++ {
+			a, err = m.chat(ctx, chatReq, stream, yield)
+			if errors.Is(err, errYieldStopped) {
+				return
 			}
-			content, convErr := messageToContent(resp.Message)
-			if convErr != nil {
-				return convErr
+			if err != nil {
+				yield(nil, err)
+				return
 			}
-			if !yield(&adkmodel.LLMResponse{Content: content, Partial: true}, nil) {
-				return errYieldStopped
+			if !a.saw {
+				yield(nil, errors.New("ollama: empty chat response"))
+				return
 			}
-			return nil
-		})
-		if errors.Is(err, errYieldStopped) {
-			return
+			m.logResponse(req, a)
+			if !a.droppedOutput() {
+				break
+			}
+			if try >= droppedOutputRetries {
+				slog.Warn("ollama: the model's output was dropped again; the reply is empty",
+					"model", m.modelName, "eval_count", a.last.Metrics.EvalCount,
+					"system", headOf(systemInstructionText(req), 48))
+				break
+			}
+			slog.Warn("ollama: the model's output was dropped by Ollama's parser; asking again",
+				"model", m.modelName, "eval_count", a.last.Metrics.EvalCount,
+				"system", headOf(systemInstructionText(req), 48))
 		}
-		if err != nil {
-			yield(nil, err)
-			return
-		}
-		if !saw {
-			yield(nil, errors.New("ollama: empty chat response"))
-			return
-		}
-		slog.Debug("ollama chat response",
-			"model", m.modelName,
-			"parts", len(parts),
-			"thinking_chars", thinkingChars,
-			"tool_calls", calls,
-			"done_reason", last.DoneReason,
-			"eval_count", last.Metrics.EvalCount,
-			// Where the call's time went: loading the model, reading the
-			// prompt (prefill), and writing the reply.
-			"prompt_eval_count", last.Metrics.PromptEvalCount,
-			"load_ms", last.Metrics.LoadDuration.Milliseconds(),
-			"prompt_ms", last.Metrics.PromptEvalDuration.Milliseconds(),
-			"eval_ms", last.Metrics.EvalDuration.Milliseconds(),
-			"total_ms", last.Metrics.TotalDuration.Milliseconds(),
-			"system", headOf(systemInstructionText(req), 48),
-		)
 		yield(&adkmodel.LLMResponse{
-			Content:       &genai.Content{Role: "model", Parts: parts},
+			Content:       &genai.Content{Role: "model", Parts: a.parts},
 			TurnComplete:  true,
-			UsageMetadata: usageFromMetrics(last.Metrics),
+			UsageMetadata: usageFromMetrics(a.last.Metrics),
 		}, nil)
 	}
+}
+
+// droppedOutputRetries is how many times a request is sent again after
+// Ollama dropped all of the model's output.
+const droppedOutputRetries = 1
+
+// chatAttempt is one /api/chat call, assembled in the order the model wrote.
+type chatAttempt struct {
+	last          api.ChatResponse
+	saw           bool
+	parts         []*genai.Part
+	thinkingChars int
+	calls         []string
+}
+
+// droppedOutput reports whether the model wrote a reply that Ollama passed
+// on as nothing: no text, no tool call and no thinking, from more than the
+// one end-of-turn token.
+//
+// Ollama parses the model's raw output into text, thinking and tool calls,
+// and its gemma4 parser (0.40) turns two malformed outputs into nothing. A
+// thought block opened while thinking is off is discarded up to its close,
+// so one never closed takes the whole reply with it, without a log line.
+// A tool call left open with the reply written inside it fails to parse
+// when the output ends and is discarded, text and all, with the warning
+// "gemma4 tool call flush on done failed". The listener would hear
+// silence. Nothing was streamed on, so asking again is invisible to the
+// caller. A single token is the end of turn alone, the normal empty reply
+// after a tool call, and is not asked again.
+func (a *chatAttempt) droppedOutput() bool {
+	return a.saw && len(a.parts) == 0 && a.thinkingChars == 0 && a.last.Metrics.EvalCount > 1
+}
+
+// chat makes one streamed /api/chat call. With stream set, each chunk that
+// carries text or a tool call is yielded as a Partial response.
+func (m *Ollama) chat(ctx context.Context, chatReq *api.ChatRequest, stream bool, yield func(*adkmodel.LLMResponse, error) bool) (*chatAttempt, error) {
+	a := &chatAttempt{}
+	err := m.client.Chat(ctx, chatReq, func(resp api.ChatResponse) error {
+		a.saw = true
+		a.last = resp
+		a.parts = appendOrdered(a.parts, resp.Message)
+		a.thinkingChars += len(resp.Message.Thinking)
+		a.calls = append(a.calls, toolCallNames(resp.Message.ToolCalls)...)
+		if !stream || (resp.Message.Content == "" && len(resp.Message.ToolCalls) == 0) {
+			return nil
+		}
+		content, convErr := messageToContent(resp.Message)
+		if convErr != nil {
+			return convErr
+		}
+		if !yield(&adkmodel.LLMResponse{Content: content, Partial: true}, nil) {
+			return errYieldStopped
+		}
+		return nil
+	})
+	return a, err
+}
+
+func (m *Ollama) logResponse(req *adkmodel.LLMRequest, a *chatAttempt) {
+	slog.Debug("ollama chat response",
+		"model", m.modelName,
+		"parts", len(a.parts),
+		"thinking_chars", a.thinkingChars,
+		"tool_calls", a.calls,
+		"done_reason", a.last.DoneReason,
+		"eval_count", a.last.Metrics.EvalCount,
+		// Where the call's time went: loading the model, reading the
+		// prompt (prefill), and writing the reply.
+		"prompt_eval_count", a.last.Metrics.PromptEvalCount,
+		"load_ms", a.last.Metrics.LoadDuration.Milliseconds(),
+		"prompt_ms", a.last.Metrics.PromptEvalDuration.Milliseconds(),
+		"eval_ms", a.last.Metrics.EvalDuration.Milliseconds(),
+		"total_ms", a.last.Metrics.TotalDuration.Milliseconds(),
+		"system", headOf(systemInstructionText(req), 48),
+	)
 }
 
 // appendOrdered adds one stream chunk to the parts of a reply. Text joins
