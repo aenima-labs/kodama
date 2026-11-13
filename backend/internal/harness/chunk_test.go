@@ -19,7 +19,7 @@ import (
 func TestTTSChunkFormat_Roundtrip(t *testing.T) {
 	t.Parallel()
 
-	const chunkSize = 12 * 1024 // matches ttsChunkSize in voice_session.go
+	const chunkSize = 800 - 8 // matches ttsChunkSize: maxDataMessage less the header
 
 	// Simulate encoding the way sendTtsAudio does.
 	audio := make([]byte, 40*1024) // 40 KB synthetic WAV

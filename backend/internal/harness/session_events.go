@@ -1,7 +1,6 @@
 package harness
 
 import (
-	"encoding/json"
 	"log/slog"
 	"time"
 
@@ -27,9 +26,8 @@ func (vs *VoiceSession) publishSessionEvent(v any) {
 	if vs.deps.Room == nil {
 		return
 	}
-	payload, err := json.Marshal(v)
-	if err != nil {
-		slog.Warn("session event marshal failed", "err", err)
+	payload, ok := vs.fitForSend(v)
+	if !ok {
 		return
 	}
 	done := make(chan error, 1)
