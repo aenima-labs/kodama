@@ -17,10 +17,12 @@ package pipeline
 //	KODAMA_CHECK_MODEL    model tag (default gemma4:e4b)
 //	KODAMA_CHECK_THINK    ollama.think: "off" (default, as the recall eval stack), "on" or "" (Ollama decides)
 //	KODAMA_CHECK_LOG      Ollama's server log (default /opt/homebrew/var/log/ollama.log)
+//	KODAMA_CHECK_TEMPERATURE  ollama.memorizer_temperature (default 0.2, as config/base.yaml; 0 sends none)
 //	KODAMA_CHECK_TRACE    a file for every tool call that reached Kodama, as JSON lines (default none)
 //
-// Each write call the model makes is stored, refused by the tool (the
-// model sees that error) or dropped by Ollama (nobody sees it).
+// Each call of a page tool (memorome_write_fields, memorome_write,
+// memorome_append) either reaches Kodama, where it is done or refused (the
+// model sees that error), or is dropped by Ollama (nobody sees it).
 //
 // cspell:words suminagashi Hayato Mori
 //
@@ -89,10 +91,11 @@ var checkSessions = []checkSession{
 	}},
 }
 
-// countingHandler counts the adapter's warnings about output Ollama dropped.
+// countingHandler counts the adapter's warnings about output Ollama
+// dropped, and the memorizer's about frontmatter that got no body.
 type countingHandler struct {
 	slog.Handler
-	retried, gaveUp *atomic.Int64
+	retried, gaveUp, noBody *atomic.Int64
 }
 
 func (h countingHandler) Handle(ctx context.Context, r slog.Record) error {
@@ -101,16 +104,18 @@ func (h countingHandler) Handle(ctx context.Context, r slog.Record) error {
 		h.retried.Add(1)
 	case strings.Contains(r.Message, "dropped again"):
 		h.gaveUp.Add(1)
+	case strings.Contains(r.Message, "got no body was dropped"):
+		h.noBody.Add(1)
 	}
 	return h.Handler.Handle(ctx, r)
 }
 
 func (h countingHandler) WithAttrs(as []slog.Attr) slog.Handler {
-	return countingHandler{h.Handler.WithAttrs(as), h.retried, h.gaveUp}
+	return countingHandler{h.Handler.WithAttrs(as), h.retried, h.gaveUp, h.noBody}
 }
 
 func (h countingHandler) WithGroup(name string) slog.Handler {
-	return countingHandler{h.Handler.WithGroup(name), h.retried, h.gaveUp}
+	return countingHandler{h.Handler.WithGroup(name), h.retried, h.gaveUp, h.noBody}
 }
 
 var droppedCallRe = regexp.MustCompile(`msg="gemma4 tool call[^"]*".*content="?call:([a-z_]+)`)
@@ -172,8 +177,9 @@ func (r *chatRecorder) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			r.seen = map[string]bool{}
 		}
 		for _, m := range chatReq.Messages {
-			if m.Role == "tool" && strings.Contains(m.Content, `"error"`) && !r.seen[m.Content] {
-				r.seen[m.Content] = true
+			key := m.ToolCallID + "\x00" + m.Content
+			if m.Role == "tool" && strings.Contains(m.Content, `"error"`) && !r.seen[key] {
+				r.seen[key] = true
 				r.toolErrors = append(r.toolErrors, m.ToolName+": "+m.Content)
 			}
 		}
@@ -224,23 +230,25 @@ func (r *chatRecorder) take() ([]api.ToolCall, []string) {
 	return calls, errs
 }
 
-// pageOf is the page text of a write call, in any declaration shape tried.
+// pageOf is the page text of a write call, in the shapes tried: one
+// "content" string, a "lines" list, or (fields and) "markdown".
 func pageOf(args map[string]any) string {
 	if s, ok := args["content"].(string); ok {
 		return s
 	}
-	fields, hasFields := args["fields"].(string)
-	markdown, hasMarkdown := args["markdown"].(string)
-	if hasFields || hasMarkdown {
-		return PageArgs{Fields: fields, Markdown: markdown}.Page()
+	if lines, ok := args["lines"].([]any); ok {
+		parts := make([]string, 0, len(lines))
+		for _, l := range lines {
+			s, _ := l.(string)
+			parts = append(parts, s)
+		}
+		return strings.Join(parts, "\n")
 	}
-	lines, _ := args["lines"].([]any)
-	parts := make([]string, 0, len(lines))
-	for _, l := range lines {
-		s, _ := l.(string)
-		parts = append(parts, s)
+	markdown, _ := args["markdown"].(string)
+	if fields, ok := args["fields"].(string); ok {
+		return "---\n" + normalizeFields(fields) + "\n---\n\n" + markdown
 	}
-	return strings.Join(parts, "\n")
+	return markdown
 }
 
 func envOr(key, def string) string {
@@ -339,10 +347,16 @@ func TestMemorizerOllamaWrites(t *testing.T) {
 	cfg.Ollama.Think = envOr("KODAMA_CHECK_THINK", "off")
 	cfg.Ollama.TimeoutMS = 300000
 	cfg.Models.LLMProvider = "ollama-local"
+	temp, err := strconv.ParseFloat(envOr("KODAMA_CHECK_TEMPERATURE", "0.2"), 64)
+	if err != nil {
+		t.Fatalf("KODAMA_CHECK_TEMPERATURE: %v", err)
+	}
+	cfg.Ollama.MemorizerTemperature = temp
+	t.Logf("model %s, think %q, memorizer temperature %v (0: none sent)", cfg.Ollama.Model, cfg.Ollama.Think, cfg.Ollama.MemorizerTemperature)
 
-	var retried, gaveUp atomic.Int64
+	var retried, gaveUp, noBody atomic.Int64
 	prev := slog.Default()
-	slog.SetDefault(slog.New(countingHandler{slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}), &retried, &gaveUp}))
+	slog.SetDefault(slog.New(countingHandler{slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}), &retried, &gaveUp, &noBody}))
 	t.Cleanup(func() { slog.SetDefault(prev) })
 
 	// KODAMA_CHECK_TRACE, when set, is a file that gets every tool call
@@ -357,10 +371,15 @@ func TestMemorizerOllamaWrites(t *testing.T) {
 		trace = json.NewEncoder(f)
 	}
 
-	// Per write call the model made: it reached Kodama and was stored, it
-	// reached Kodama and the tool refused it (the model sees that error),
-	// or Ollama could not parse it and dropped it (nobody sees that).
-	var reached, stored, dropped, emptyPasses int
+	// Every call of a page tool the model made either reached Kodama or
+	// was dropped by Ollama (nobody sees that). One that reached Kodama
+	// was done, or refused by the tool (the model sees that error). A page
+	// is stored by a body write (memorome_write, memorome_append) and, at
+	// the end of a pass, by frontmatter given for a page that exists;
+	// frontmatter for a page that never got a body is dropped then.
+	pageTool := map[string]bool{"memorome_write_fields": true, "memorome_write": true, "memorome_append": true}
+	reached, droppedBy, refusedBy := map[string]int{}, map[string]int{}, map[string]int{}
+	var stored, emptyPasses int
 	for i := 0; i < passes; i++ {
 		s := checkSessions[i%len(checkSessions)]
 		db := newTestDB(t)
@@ -370,7 +389,7 @@ func TestMemorizerOllamaWrites(t *testing.T) {
 
 		start := logSize(t, logPath)
 		began := time.Now()
-		r0, g0 := retried.Load(), gaveUp.Load()
+		r0, g0, n0 := retried.Load(), gaveUp.Load(), noBody.Load()
 		ingestErr := memorizerIngest(context.Background(), sessionID, cfg, root,
 			data.NewConversationRepo(db), data.NewMemoromePageRepo(db),
 			data.NewMemoromeLogRepo(db), data.NewPresenceRepo(db), nil, publishOnlyJS{})
@@ -378,31 +397,47 @@ func TestMemorizerOllamaWrites(t *testing.T) {
 
 		var ok int
 		if err := db.QueryRow(context.Background(),
-			`SELECT COUNT(*) FROM memorome_log WHERE session_id = ? AND summary IN ('memorizer wrote', 'memorizer appended')`, sessionID,
+			`SELECT COUNT(*) FROM memorome_log WHERE session_id = ? AND summary LIKE 'memorizer %'`, sessionID,
 		).Scan(&ok); err != nil {
 			t.Fatalf("count writes: %v", err)
 		}
-		var lost int
+		passCalls, passDropped, passRefused := map[string]int{}, map[string]int{}, map[string]int{}
 		for _, name := range droppedCalls(t, logPath, start) {
-			if name == "memorome_write" || name == "memorome_append" {
-				lost++
+			if pageTool[name] {
+				passDropped[name]++
 			}
 		}
 		calls, toolErrors := rec.take()
-		var got int
 		for _, c := range calls {
-			if c.Function.Name == "memorome_write" || c.Function.Name == "memorome_append" {
-				got++
+			if pageTool[c.Function.Name] {
+				passCalls[c.Function.Name]++
 			}
 		}
-		reached += got
+		for _, e := range toolErrors {
+			name, _, _ := strings.Cut(e, ":")
+			if pageTool[name] {
+				passRefused[name]++
+			}
+		}
+		var made, lost, refused int
+		for name := range pageTool {
+			reached[name] += passCalls[name]
+			droppedBy[name] += passDropped[name]
+			refusedBy[name] += passRefused[name]
+			made += passCalls[name] + passDropped[name]
+			lost += passDropped[name]
+			refused += passRefused[name]
+		}
 		stored += ok
-		dropped += lost
 		if ok == 0 {
 			emptyPasses++
 		}
-		t.Logf("pass %d (%s): write calls %d: stored %d, refused by the tool %d, dropped by Ollama %d; adapter retries %d (gave up %d), %s, err=%v",
-			i, s.listenerID, got+lost, ok, got-ok, lost, retried.Load()-r0, gaveUp.Load()-g0, time.Since(began).Round(time.Second), ingestErr)
+		t.Logf("pass %d (%s): page calls %d (fields %d, write %d, append %d): dropped by Ollama %d, refused by the tool %d; pages stored %d, frontmatter without a body %d; adapter retries %d (gave up %d), %s, err=%v",
+			i, s.listenerID, made,
+			passCalls["memorome_write_fields"]+passDropped["memorome_write_fields"],
+			passCalls["memorome_write"]+passDropped["memorome_write"],
+			passCalls["memorome_append"]+passDropped["memorome_append"],
+			lost, refused, ok, noBody.Load()-n0, retried.Load()-r0, gaveUp.Load()-g0, time.Since(began).Round(time.Second), ingestErr)
 		if trace != nil {
 			for _, c := range calls {
 				_ = trace.Encode(map[string]any{"pass": i, "name": c.Function.Name, "args": c.Function.Arguments.ToMap()})
@@ -413,22 +448,35 @@ func TestMemorizerOllamaWrites(t *testing.T) {
 		}
 		for _, c := range calls {
 			args := c.Function.Arguments.ToMap()
-			if c.Function.Name != "memorome_write" && c.Function.Name != "memorome_append" {
+			switch c.Function.Name {
+			case "memorome_write", "memorome_append":
+				page := pageOf(args)
+				first, _, _ := strings.Cut(page, "\n")
+				t.Logf("    call %s %v: %d bytes, first line %q", c.Function.Name, args["path"], len(page), first)
+			case "memorome_write_fields":
+				fields, _ := args["fields"].(string)
+				first, _, _ := strings.Cut(fields, "\n")
+				t.Logf("    call %s %v: %d bytes, first line %q", c.Function.Name, args["path"], len(fields), first)
+			default:
 				t.Logf("    call %s %v", c.Function.Name, args)
-				continue
 			}
-			page := pageOf(args)
-			first, _, _ := strings.Cut(page, "\n")
-			t.Logf("    call %s %v: %d bytes, frontmatter %v, first line %q", c.Function.Name, args["path"], len(page), strings.HasPrefix(page, "---"), first)
 		}
 	}
-	made := reached + dropped
+	var made, lost, refused int
+	for name := range pageTool {
+		made += reached[name] + droppedBy[name]
+		lost += droppedBy[name]
+		refused += refusedBy[name]
+	}
 	pct := func(n int) float64 {
 		if made == 0 {
 			return 0
 		}
 		return 100 * float64(n) / float64(made)
 	}
-	t.Logf("TOTAL %d passes: write calls %d: stored %d (%.0f%%), refused by the tool %d (%.0f%%), dropped by Ollama %d (%.0f%%); passes that stored nothing %d; adapter retries %d (gave up %d)",
-		passes, made, stored, pct(stored), reached-stored, pct(reached-stored), dropped, pct(dropped), emptyPasses, retried.Load(), gaveUp.Load())
+	t.Logf("TOTAL %d passes: page calls %d: dropped by Ollama %d (%.0f%%), refused by the tool %d (%.0f%%); pages stored %d; frontmatter without a body %d; passes that stored nothing %d; adapter retries %d (gave up %d)",
+		passes, made, lost, pct(lost), refused, pct(refused), stored, noBody.Load(), emptyPasses, retried.Load(), gaveUp.Load())
+	for _, name := range []string{"memorome_write_fields", "memorome_write", "memorome_append"} {
+		t.Logf("    %s: calls %d, dropped by Ollama %d, refused %d", name, reached[name]+droppedBy[name], droppedBy[name], refusedBy[name])
+	}
 }

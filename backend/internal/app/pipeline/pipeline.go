@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
@@ -506,6 +505,15 @@ func memorizerIngest(
 		}
 	}
 
+	// One pass per presence at a time: two sessions of the same presence
+	// (one from the event consumer, one from the backstop scanner) would
+	// otherwise write the same pages at once.
+	release, lerr := LockPresencePass(ctx, turns[0].PresenceID)
+	if lerr != nil {
+		return fmt.Errorf("wait for this presence's other memorizer pass: %w", lerr)
+	}
+	defer release()
+
 	claimed, cerr := claimSessionForMemorizer(ctx, convRepo.DB(), sessionID)
 	if cerr != nil {
 		return fmt.Errorf("claim session: %w", cerr)
@@ -575,7 +583,7 @@ func memorizerIngest(
 		SearchSubject: ingestSearchSubject(mode),
 	}
 
-	toolset, err := buildMemorizerTools(ctx, sc, donorMemoromeRoot, presenceID, sessionID, mode, listenerID, memoromeRepo, memoromeLogRepo, js)
+	toolset, writer, err := buildMemorizerTools(ctx, sc, donorMemoromeRoot, presenceID, sessionID, mode, listenerID, memoromeRepo, memoromeLogRepo, js)
 	if err != nil {
 		return fmt.Errorf("build memorizer tools: %w", err)
 	}
@@ -597,6 +605,13 @@ func memorizerIngest(
 			slog.Warn("memorizer: runner event error", "err", runErr)
 			runFailed = runErr
 		}
+	}
+	saved, dropped := writer.Finish(ctx, runFailed == nil)
+	if len(saved) > 0 {
+		slog.Info("memorizer: frontmatter saved on pages at the end of the pass", "session_id", sessionID, "paths", saved)
+	}
+	for _, path := range dropped {
+		slog.Warn("memorizer: frontmatter of a page that got no body was dropped", "session_id", sessionID, "path", path)
 	}
 	if runFailed != nil {
 		return fmt.Errorf("memorizer runner: %w", runFailed)
@@ -638,63 +653,6 @@ func IngestTaskForMode(mode, listenerID string) string {
 	return "This session is **donation mode**. Write into the donor compiled memorome (`compiled/entities/`, `events/`, `themes/`, `voice/`, `voids/`, `synthesis/`). Do not write under `compiled/kodama/`."
 }
 
-// PageArgs are the arguments of the memorizer's memorome_write: the page
-// path, its frontmatter fields and its markdown body, which Page puts
-// together into the page.
-//
-// The page comes in two strings for gemma4 behind Ollama. Ollama expects
-// every string in a gemma4 tool call between <|"|> delimiters; a call it
-// cannot parse is dropped, with a warning in Ollama's own log only, so the
-// write never reaches Kodama. Asked for the whole page as one string,
-// gemma4:e4b often starts writing the page itself (its "---" frontmatter
-// line or a "##" heading) where the opening delimiter belongs: measured at
-// that point, the delimiter has probability 0.36 against 0.38 for "---".
-// A string that starts with a field name ("title: ...") it opens with the
-// delimiter. Ollama shows a tool's arguments in alphabetical order, and the
-// model writes them in that order, so the names put fields first.
-type PageArgs struct {
-	Path     string `json:"path"`
-	Fields   string `json:"fields" jsonschema:"The page's YAML frontmatter: one field per line, without the --- lines."`
-	Markdown string `json:"markdown" jsonschema:"The page's markdown body, after the frontmatter. Begin with a sentence, not a heading."`
-}
-
-// lineBreakSeparator is an HTML line break or a written-out "\n" where the
-// next frontmatter field's name follows; semicolonSeparator is a semicolon
-// there.
-var (
-	lineBreakSeparator = regexp.MustCompile(`(?:<br\s*/?>|\\n)\s*([A-Za-z_][A-Za-z0-9_]*:)`)
-	semicolonSeparator = regexp.MustCompile(`;\s*([A-Za-z_][A-Za-z0-9_]*:)`)
-)
-
-// Page is the page text: Fields between --- lines, then Markdown. Fields
-// that come with their own --- lines keep only one pair, and a page with
-// no fields is Markdown alone.
-//
-// gemma4 sometimes writes the fields on one line, with "<br>", a
-// written-out "\n" or a semicolon between them ("title: Quince
-// jelly;status: unverified"). Those are put one per line, so that the
-// fields are YAML. A semicolon counts only when the fields are all on one
-// line.
-func (a PageArgs) Page() string {
-	fields := strings.TrimSpace(a.Fields)
-	fields = strings.TrimSpace(strings.TrimPrefix(fields, "---"))
-	fields = strings.TrimSpace(strings.TrimSuffix(fields, "---"))
-	if fields == "" {
-		return a.Markdown
-	}
-	fields = lineBreakSeparator.ReplaceAllString(fields, "\n$1")
-	if !strings.Contains(fields, "\n") {
-		fields = semicolonSeparator.ReplaceAllString(fields, "\n$1")
-	}
-	return "---\n" + fields + "\n---\n\n" + strings.TrimLeft(a.Markdown, "\n")
-}
-
-// AppendArgs are the arguments of the memorizer's memorome_append.
-type AppendArgs struct {
-	Path     string `json:"path"`
-	Markdown string `json:"markdown" jsonschema:"The markdown to add at the end of the page."`
-}
-
 func buildMemorizerTools(
 	ctx context.Context,
 	sc tools.SessionContext,
@@ -702,13 +660,13 @@ func buildMemorizerTools(
 	memoromeRepo *data.MemoromePageRepo,
 	memoromeLogRepo *data.MemoromeLogRepo,
 	js jetstream.JetStream,
-) ([]adktool.Tool, error) {
+) ([]adktool.Tool, *PageWriter, error) {
 	memoromeSearchTool, err := tools.New(tools.Config{
 		Name:        "memorome_search",
 		Description: "Search the compiled memorome for relevant pages.",
 	}, tools.MemoromeSearch)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	memoromeReadTool, err := tools.New(tools.Config{
@@ -716,7 +674,7 @@ func buildMemorizerTools(
 		Description: "Read a compiled memorome page by path.",
 	}, tools.MemoromeRead)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	memoromeListTool, err := tools.New(tools.Config{
@@ -724,67 +682,20 @@ func buildMemorizerTools(
 		Description: "List pages under a folder prefix.",
 	}, tools.MemoromeList)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
-	memoromeWriteTool, err := tools.New(tools.Config{
-		Name:        "memorome_write",
-		Description: "Create or overwrite a compiled memorome page. Prefix path with compiled/ (donor pages) or compiled/kodama/listeners/<listener>/ (this listener's conversation memory). Do not mix subjects.",
-	}, func(ctx adkagent.Context, args PageArgs) (map[string]string, error) {
-		if err := memorome.AssertWriteForMode(args.Path, sessionMode, listenerID); err != nil {
-			return nil, err
-		}
-		absPath := filepath.Join(donorMemoromeRoot, args.Path)
-		pageID, exported, err := memorome.StorePage(ctx, memoromeRepo, presenceID, args.Path, args.Page(), time.Now())
-		if err != nil {
-			return nil, err
-		}
-		if err := atomicWrite(absPath, []byte(exported)); err != nil {
-			return nil, err
-		}
-		if err := memoromeLogRepo.Append(ctx, presenceID, sessionID, "update", args.Path, "memorizer wrote"); err != nil {
-			return nil, err
-		}
-		if err := appendLogMD(donorMemoromeRoot, "update", args.Path, "memorizer wrote"); err != nil {
-			return nil, err
-		}
-		if err := queue.PublishEmbed(ctx, js, queue.EmbedMemoromeSubject, pageID); err != nil {
-			return nil, fmt.Errorf("publish embed job: %w", err)
-		}
-		return map[string]string{"status": "ok", "path": args.Path}, nil
-	})
-	if err != nil {
-		return nil, err
+	writer := &PageWriter{
+		Root: donorMemoromeRoot, PresenceID: presenceID, SessionID: sessionID,
+		Mode: sessionMode, ListenerID: listenerID,
+		Pages: memoromeRepo, Log: memoromeLogRepo,
+		Publish: func(ctx context.Context, pageID string) error {
+			return queue.PublishEmbed(ctx, js, queue.EmbedMemoromeSubject, pageID)
+		},
 	}
-
-	memoromeAppendTool, err := tools.New(tools.Config{
-		Name:        "memorome_append",
-		Description: "Append content to an existing compiled memorome page. Creates the file if it does not exist.",
-	}, func(ctx adkagent.Context, args AppendArgs) (map[string]string, error) {
-		if err := memorome.AssertWriteForMode(args.Path, sessionMode, listenerID); err != nil {
-			return nil, err
-		}
-		absPath := filepath.Join(donorMemoromeRoot, args.Path)
-		pageID, exported, err := memorome.AppendPage(ctx, memoromeRepo, presenceID, args.Path, args.Markdown, time.Now())
-		if err != nil {
-			return nil, err
-		}
-		if err := atomicWrite(absPath, []byte(exported)); err != nil {
-			return nil, err
-		}
-		if err := memoromeLogRepo.Append(ctx, presenceID, sessionID, "append", args.Path, "memorizer appended"); err != nil {
-			return nil, err
-		}
-		if err := appendLogMD(donorMemoromeRoot, "append", args.Path, "memorizer appended"); err != nil {
-			return nil, err
-		}
-		if err := queue.PublishEmbed(ctx, js, queue.EmbedMemoromeSubject, pageID); err != nil {
-			return nil, fmt.Errorf("publish embed job: %w", err)
-		}
-		return map[string]string{"status": "ok", "path": args.Path}, nil
-	})
+	pageTools, err := MemorizerPageTools(writer, "Prefix path with compiled/ (donor pages) or compiled/kodama/listeners/<listener>/ (this listener's conversation memory). Do not mix subjects.")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	logAppendTool, err := tools.New(tools.Config{
@@ -803,13 +714,12 @@ func buildMemorizerTools(
 		return map[string]string{"status": "ok"}, nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
-	return []adktool.Tool{
-		memoromeSearchTool, memoromeReadTool, memoromeListTool,
-		memoromeWriteTool, memoromeAppendTool, logAppendTool,
-	}, nil
+	toolset := []adktool.Tool{memoromeSearchTool, memoromeReadTool, memoromeListTool}
+	toolset = append(toolset, pageTools...)
+	return append(toolset, logAppendTool), writer, nil
 }
 
 // ---- File helpers -----------------------------------------------------------

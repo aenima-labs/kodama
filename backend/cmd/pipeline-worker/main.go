@@ -334,6 +334,13 @@ func memorizerIngest(
 
 	presenceID := turns[0].PresenceID
 
+	// One pass per presence at a time, as in the pipeline.
+	release, err := pipeline.LockPresencePass(ctx, presenceID)
+	if err != nil {
+		return fmt.Errorf("wait for this presence's other memorizer pass: %w", err)
+	}
+	defer release()
+
 	// Determine donor slug from presence UUID
 	var slug, displayName string
 	_ = presenceRepo.DB().QueryRow(ctx, `SELECT COALESCE(slug,''), COALESCE(display_name,'') FROM presences WHERE id = ?`, presenceID).Scan(&slug, &displayName)
@@ -386,7 +393,7 @@ func memorizerIngest(
 		SearchSubject: ingestSearchSubject(mode),
 	}
 
-	toolset, err := buildMemorizerTools(ctx, sc, donorMemoromeRoot, presenceID, sessionID, mode, listenerID, memoromeRepo, memoromeLogRepo, js)
+	toolset, writer, err := buildMemorizerTools(ctx, sc, donorMemoromeRoot, presenceID, sessionID, mode, listenerID, memoromeRepo, memoromeLogRepo, js)
 	if err != nil {
 		return fmt.Errorf("build memorizer tools: %w", err)
 	}
@@ -405,10 +412,19 @@ func memorizerIngest(
 	defer flushUsage()
 	agentCtx := tools.WithSessionContext(usageCtx, sc)
 
+	passOK := true
 	for _, runErr := range runner.Run(agentCtx, "memorizer", sessionID, userContent, adkagent.RunConfig{}) {
 		if runErr != nil {
 			slog.Warn("memorizer: runner event error", "err", runErr)
+			passOK = false
 		}
+	}
+	saved, dropped := writer.Finish(ctx, passOK)
+	if len(saved) > 0 {
+		slog.Info("memorizer: frontmatter saved on pages at the end of the pass", "session_id", sessionID, "paths", saved)
+	}
+	for _, path := range dropped {
+		slog.Warn("memorizer: frontmatter of a page that got no body was dropped", "session_id", sessionID, "path", path)
 	}
 
 	refresh := memorome.RefreshCatalog(donorMemoromeRoot, memorome.SubjectDonor, displayName)
@@ -444,14 +460,14 @@ func buildMemorizerTools(
 	memoromeRepo *data.MemoromePageRepo,
 	memoromeLogRepo *data.MemoromeLogRepo,
 	js jetstream.JetStream,
-) ([]adktool.Tool, error) {
+) ([]adktool.Tool, *pipeline.PageWriter, error) {
 	// Read tools (same as voice agent)
 	memoromeSearchTool, err := tools.New(tools.Config{
 		Name:        "memorome_search",
 		Description: "Search the compiled memorome for relevant pages.",
 	}, tools.MemoromeSearch)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	memoromeReadTool, err := tools.New(tools.Config{
@@ -459,7 +475,7 @@ func buildMemorizerTools(
 		Description: "Read a compiled memorome page by path.",
 	}, tools.MemoromeRead)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	memoromeListTool, err := tools.New(tools.Config{
@@ -467,54 +483,20 @@ func buildMemorizerTools(
 		Description: "List pages under a folder prefix.",
 	}, tools.MemoromeList)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
-	// Write tools — closures use adkagent.Context which embeds context.Context
-	memoromeWriteTool, err := tools.New(tools.Config{
-		Name:        "memorome_write",
-		Description: "Create or overwrite a compiled memorome page. Prefix path with compiled/ (donor pages) or compiled/kodama/ (listener-conversation memory). Do not mix subjects.",
-	}, func(ctx adkagent.Context, args pipeline.PageArgs) (map[string]string, error) {
-		if err := memorome.AssertWriteForMode(args.Path, sessionMode, listenerID); err != nil {
-			return nil, err
-		}
-		absPath := filepath.Join(donorMemoromeRoot, args.Path)
-		_, exported, err := memorome.StorePage(ctx, memoromeRepo, presenceID, args.Path, args.Page(), time.Now())
-		if err != nil {
-			return nil, err
-		}
-		if err := atomicWrite(absPath, []byte(exported)); err != nil {
-			return nil, err
-		}
-		_ = memoromeLogRepo.Append(ctx, presenceID, sessionID, "update", args.Path, "memorizer wrote")
-		_ = appendLogMD(donorMemoromeRoot, "update", args.Path, "memorizer wrote")
-		return map[string]string{"status": "ok", "path": args.Path}, nil
-	})
-	if err != nil {
-		return nil, err
+	// Page writes: fields and body in two calls, each page write applied
+	// whole or not at all (see pipeline.PageWriter). This binary queues no
+	// embed jobs.
+	writer := &pipeline.PageWriter{
+		Root: donorMemoromeRoot, PresenceID: presenceID, SessionID: sessionID,
+		Mode: sessionMode, ListenerID: listenerID,
+		Pages: memoromeRepo, Log: memoromeLogRepo,
 	}
-
-	memoromeAppendTool, err := tools.New(tools.Config{
-		Name:        "memorome_append",
-		Description: "Append content to an existing compiled memorome page. Creates the file if it does not exist.",
-	}, func(ctx adkagent.Context, args pipeline.AppendArgs) (map[string]string, error) {
-		if err := memorome.AssertWriteForMode(args.Path, sessionMode, listenerID); err != nil {
-			return nil, err
-		}
-		absPath := filepath.Join(donorMemoromeRoot, args.Path)
-		_, exported, err := memorome.AppendPage(ctx, memoromeRepo, presenceID, args.Path, args.Markdown, time.Now())
-		if err != nil {
-			return nil, err
-		}
-		if err := atomicWrite(absPath, []byte(exported)); err != nil {
-			return nil, err
-		}
-		_ = memoromeLogRepo.Append(ctx, presenceID, sessionID, "append", args.Path, "memorizer appended")
-		_ = appendLogMD(donorMemoromeRoot, "append", args.Path, "memorizer appended")
-		return map[string]string{"status": "ok", "path": args.Path}, nil
-	})
+	pageTools, err := pipeline.MemorizerPageTools(writer, "Prefix path with compiled/ (donor pages) or compiled/kodama/ (listener-conversation memory). Do not mix subjects.")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	logAppendTool, err := tools.New(tools.Config{
@@ -533,13 +515,12 @@ func buildMemorizerTools(
 		return map[string]string{"status": "ok"}, nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
-	return []adktool.Tool{
-		memoromeSearchTool, memoromeReadTool, memoromeListTool,
-		memoromeWriteTool, memoromeAppendTool, logAppendTool,
-	}, nil
+	toolset := []adktool.Tool{memoromeSearchTool, memoromeReadTool, memoromeListTool}
+	toolset = append(toolset, pageTools...)
+	return append(toolset, logAppendTool), writer, nil
 }
 
 // ---- File helpers -----------------------------------------------------------

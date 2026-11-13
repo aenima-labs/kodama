@@ -428,6 +428,10 @@ type OllamaConfig struct {
 	// sends nothing and leaves it to Ollama, which lets a reasoning-capable
 	// model such as gemma4 reason before every reply.
 	Think string `mapstructure:"think"`
+	// MemorizerTemperature is the memorizer's sampling temperature when it
+	// runs on Ollama and the presence's settings give none. 0 sends none,
+	// and Ollama uses the model's default (1.0 for gemma4).
+	MemorizerTemperature float64 `mapstructure:"memorizer_temperature"`
 }
 
 type WhisperConfig struct {

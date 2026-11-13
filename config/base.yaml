@@ -80,6 +80,12 @@ ollama:
   # think: "off" or "on" is sent with every chat request. Empty leaves it to
   # Ollama, which lets a reasoning-capable model reason before each reply.
   think: ""
+  # The memorizer's temperature on Ollama when the presence's settings set
+  # none (0 sends none: Ollama then uses the model's default, 1.0 for
+  # gemma4). At 1.0 gemma4:e4b often stopped a pass early or wrote pages
+  # without their frontmatter; at 0.2 it did neither in the local check
+  # (backend/internal/app/pipeline/memorizer_ollama_check_test.go).
+  memorizer_temperature: 0.2
 
 whisper:
   base_url: http://localhost:9001

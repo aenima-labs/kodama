@@ -638,16 +638,17 @@ func RunnerForMemorizer(
 	toolset []adktool.Tool,
 	systemPrompt string,
 ) (*adkrunner.Runner, error) {
-	llm, err := provider.BuildLLM(cfg, overrides)
-	if err != nil {
-		return nil, fmt.Errorf("building memorizer LLM: %w", err)
-	}
 	providerName := overrides.Provider
 	if providerName == "" && cfg != nil && cfg.Models.LLMProvider != "" {
 		providerName = cfg.Models.LLMProvider
 	}
 	if providerName == "" {
 		providerName = "ollama-local"
+	}
+	overrides = memorizerTemperature(cfg, providerName, overrides)
+	llm, err := provider.BuildLLM(cfg, overrides)
+	if err != nil {
+		return nil, fmt.Errorf("building memorizer LLM: %w", err)
 	}
 	llm = InstrumentLLM(llm, providerName, overrides.Temperature)
 
@@ -672,6 +673,16 @@ func RunnerForMemorizer(
 		return nil, fmt.Errorf("building memorizer runner: %w", err)
 	}
 	return runner, nil
+}
+
+// memorizerTemperature gives the memorizer ollama.memorizer_temperature
+// when it runs on Ollama and its settings set no temperature. Hosted
+// providers keep their own default (Claude with thinking requires 1).
+func memorizerTemperature(cfg *config.Config, providerName string, o provider.LLMSettings) provider.LLMSettings {
+	if o.Temperature == 0 && providerName == "ollama-local" && cfg != nil && cfg.Ollama.MemorizerTemperature > 0 {
+		o.Temperature = cfg.Ollama.MemorizerTemperature
+	}
+	return o
 }
 
 func (h *SessionHandler) instrumentLLM(llm adkmodel.LLM, o provider.LLMSettings) adkmodel.LLM {
