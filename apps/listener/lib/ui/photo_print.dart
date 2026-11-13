@@ -16,6 +16,7 @@ class PhotoPrint extends StatelessWidget {
       if (photo.caption.isNotEmpty) photo.caption,
       if (photo.year.isNotEmpty) photo.year,
     ].join(' · ');
+    final colors = context.aColors;
     return Semantics(
       image: true,
       label: caption.isEmpty ? 'Family photo' : 'Family photo: $caption',
@@ -23,13 +24,13 @@ class PhotoPrint extends StatelessWidget {
         constraints: const BoxConstraints(maxWidth: 440, maxHeight: 400),
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: const Color(0xFFFBF8F2),
+            color: colors.printPaper,
             borderRadius: BorderRadius.circular(3),
-            boxShadow: const [
+            boxShadow: [
               BoxShadow(
-                color: Color(0x33000000),
+                color: colors.shadow.withValues(alpha: 0.2),
                 blurRadius: 18,
-                offset: Offset(0, 6),
+                offset: const Offset(0, 6),
               ),
             ],
           ),
@@ -54,9 +55,8 @@ class PhotoPrint extends StatelessWidget {
                       textAlign: TextAlign.center,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      // Ink on the print's own paper, in either theme.
                       style: context.aText.bodySmall?.copyWith(
-                        color: const Color(0xFF4A453E),
+                        color: colors.printInk,
                         fontStyle: FontStyle.italic,
                       ),
                     ),

@@ -43,6 +43,13 @@ abstract final class BrandPalette {
   static const inkMuted = Color(0xFF3A3A4E);
   static const outlineLight = Color(0xFF8A8A9A);
 
+  // ---- Photo prints ----------------------------------------------------------
+
+  /// A family photo shown as a print: its paper border and the caption ink
+  /// on that paper (AenimaColors.printPaper / printInk).
+  static const printPaper = Color(0xFFFBF8F2);
+  static const printInk = Color(0xFF4A453E);
+
   // ---- Semantic states -----------------------------------------------------
 
   static const error = Color(0xFFE05555);
