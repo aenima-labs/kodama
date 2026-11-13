@@ -6,11 +6,16 @@ Needs gcloud signed in with access to kodama-500509. Writes JPEGs (1600 px) to
 demo/out/photos; copy the chosen ones to
 data/memorome-starter/donor-aina/raw/media/photos/.
 
-usage: python3 demo/family_photos.py anchors|period [name ...]
-"""
-import base64, json, subprocess, sys, pathlib, concurrent.futures, urllib.request, time
+usage: python3 demo/family_photos.py anchors|period|edit [name ...]
 
-OUT = pathlib.Path(__file__).parent / "out" / "photos"
+13 Nov redo (docs/16-demo.md §2.7): seven photos had a factual slip or a face
+Google Lens likened to a real person; their prompts below are the fixed ones.
+"""
+import base64, json, os, subprocess, sys, pathlib, concurrent.futures, urllib.request, time
+
+# KODAMA_PHOTOS_OUT points at a copy of the set when redoing photos, so the
+# approved ones are not overwritten; references are read from the same folder.
+OUT = pathlib.Path(os.environ.get("KODAMA_PHOTOS_OUT") or pathlib.Path(__file__).parent / "out" / "photos")
 OUT.mkdir(parents=True, exist_ok=True)
 MODEL = "gemini-3-pro-image"
 URL = f"https://aiplatform.googleapis.com/v1/projects/kodama-500509/locations/global/publishers/google/models/{MODEL}:generateContent"
@@ -34,11 +39,11 @@ MARTTA = ("Martta, a Finnish seamstress born in 1928, Aina's mother: small, dark
 EERO = "Eero, a Finnish young man born in 2006, Kaisa's son: lanky, messy light-brown hair"
 
 ANCHORS = {
-    "aina-2026": (f"{AINA}, now aged 73 with a short silver bob and reading glasses on a cord, a hand-knitted"
+    "aina-2026": (f"{AINA}, now aged 73 with silver hair cut short and swept back off her forehead (no fringe, no bob), reading glasses on a cord, a hand-knitted"
                   " wool cardigan over a linen blouse, sitting at her wooden kitchen table in a Tampere"
                   " apartment, autumn window light, a folded linen tablecloth and a coffee cup. A recent"
                   " smartphone photo taken by family, 2026, natural colour, slight softness.", []),
-    "kaisa-2026": (f"{KAISA}, now aged 48, hair tied back, a dark wool blazer over a t-shirt, standing between"
+    "kaisa-2026": (f"{KAISA}, now aged 48, shoulder-length dark-blonde hair worn loose and tucked behind one ear, a dark wool blazer over a t-shirt, standing between"
                    " working looms in a bright weaving hall of a small Finnish linen and wool mill, threads"
                    " and warp beams around her. A recent digital photo, 2026.", []),
     "mikko-2025": (f"{MIKKO}, aged 44, an architect, in a Stockholm apartment kitchen with drawings of a school"
@@ -55,6 +60,15 @@ ANCHORS = {
                     " across one corner, slight yellowing of the print.", []),
 }
 
+# Edits of an existing photo: the photo itself is the only reference, and the
+# prompt names the one change.
+EDITS = {
+    "kaisa-2026": "Reproduce this exact photo, the same woman, face, hair, pose, blazer, looms and light, changing one"
+                  " thing: her t-shirt is plain dark grey with no print, letters or graphic.",
+    "midsummer-2024": "Reproduce this exact photo, the same people, faces, poses and light, changing one thing: the"
+                      " younger woman's t-shirt under her green jacket is plain, with no print, letters or graphic.",
+}
+
 PERIOD = {
     "dance-1972": (f"Aina aged 19 dancing a waltz with Elias aged 24 at a crowded Saturday dance hall in"
                    " Tampere, May 1972. She is laughing over her shoulder at a friend; he is concentrating,"
@@ -62,7 +76,7 @@ PERIOD = {
                    " 35mm snapshot with on-camera flash: heavy grain, motion blur in the background dancers,"
                    " deep shadows, a small scratch and a dust speck on the print.",
                    ["aina-2026", "elias-2019"]),
-    "wedding-1975": ("Aina aged 22 and Elias aged 27 on their wedding day in 1975 in Tampere, standing outside a"
+    "wedding-1975": ("Aina aged 22 and Elias aged 27 on their wedding day in 1975 (Elias must look 27: a young man, smooth skin, no lines, full dark-blond hair) in Tampere, standing outside a"
                      " plain church door; she holds a small bouquet of lilies of the valley, he wears a dark"
                      " suit that is slightly too big. A 1975 colour print that has faded: magenta and orange"
                      " colour shift, lifted blacks, rounded white border corners, light surface scuffs.",
@@ -72,15 +86,16 @@ PERIOD = {
                            " locomotive in a railway yard. A black-and-white 1970 photograph: grain, slight"
                            " underexposure, a creased corner, silvering at the edges.",
                            ["wedding-1975"]),
-    "looms-1986": ("Aina aged 33 in 1986 standing proudly beside two old second-hand wooden-and-iron weaving"
+    "looms-1986": ("Aina aged 33 in 1986 standing proudly beside exactly two (two, and no other loom anywhere in the room) old second-hand wooden-and-iron weaving"
                    " looms in an empty, shabby brick dye-house building with peeling paint and tall windows,"
                    " hair in a 1980s cut, a sweater with rolled sleeves. A 1986 colour negative print: warm"
                    " orange cast, soft contrast, fine grain, a date-less amateur snapshot, slight light leak at"
                    " one edge.",
                    ["aina-2026"]),
     "sunday-table-1986": ("A Sunday dinner in 1986 at Martta's small apartment in Tampere: Martta, now 58, sets a"
-                          " good china plate in front of Elias, a man of 38 with dark-blond hair and no grey, at a table with a crocheted tablecloth;"
-                          " Aina, 33, watches from across the table, half-smiling. 1980s interior. A 1986"
+                          " good china plate in front of Elias, a man of 38 with dark-blond hair and no grey, at a table with a crocheted tablecloth"
+                          " laid for exactly three people; Martta's dark hair is only starting to grey. Aina, 33, the same woman as in"
+                          " the 1986 looms photo, with the same short ash-blonde 1980s haircut, watches from across the table, half-smiling. 1980s interior. A 1986"
                           " colour print with yellow-green cast, flash glare on the plates, slight blur.",
                           ["martta-1972", "wedding-1975", "looms-1986"]),
     "cottage-1987": ("A family summer at a wooden lake cottage on Lake Pyhäjärvi, Finland, in 1987: Elias, a man of 39"
@@ -94,21 +109,23 @@ PERIOD = {
                   " covered with plastic sheets; buckets on the floor. A 1988 colour snapshot with harsh"
                   " on-camera flash, dark falloff, red-eye, grain, a slightly tilted frame.",
                   ["wedding-1975"]),
-    "kaisa-2003": ("Kaisa, 25, in 2003 learning to thread a loom in a Finnish weaving mill, an older weaver"
+    "kaisa-2003": ("Kaisa, 25, the same woman as in her 2026 reference with the same face and dark-blonde hair, in 2003 learning to thread a loom in a Finnish weaving mill, an older weaver"
                    " showing her, both concentrating. A 2003 early digital compact-camera photo: low"
                    " resolution feel, slightly blown highlights, cool white balance, a little JPEG noise.",
                    ["kaisa-2026"]),
-    "kaisa-eero-2006": ("Kaisa, 28, holding her newborn son Eero in a Tampere hospital room in 2006, tired and"
-                        " happy, Aina, 53, leaning in beside her. A 2006 digital compact-camera photo with a"
+    "kaisa-eero-2006": ("Kaisa, 28, the same woman as in her 2026 reference with the same face and dark-blonde hair tied up, holding her newborn son Eero in a Tampere hospital room in 2006, tired and"
+                        " happy, Aina, 53, leaning in beside her; Aina looks her real age, a woman in her early fifties, not elderly: her ash-blonde hair is only lightly greying. A 2006 digital compact-camera photo with a"
                         " yellowish indoor cast, flash, mild noise.",
                         ["kaisa-2026", "aina-2026"]),
-    "weaving-hall-2009": ("October 2009: Aina, 56, standing among weavers in the weaving hall of her linen and wool"
+    "weaving-hall-2009": ("October 2009: Aina, 56, looking her real age, a woman in her mid-fifties with short ash-blonde hair turning grey, standing among weavers in the weaving hall of her linen and wool"
                           " mill in Tampere, reading a one-page letter aloud; the weavers listen, some with"
                           " arms folded. Looms with linen warps behind. A 2009 digital compact-camera photo:"
-                          " fluorescent light with a green cast, slight motion blur, shallow dynamic range.",
+                          " fluorescent light with a green cast, slight motion blur, shallow dynamic range. No brand names, logos, stripes or"
+                          " printing on anyone's clothes.",
                           ["aina-2026"]),
-    "midsummer-2024": ("Midsummer 2024 in the yard of a small Finnish weaving mill: Aina, 71, with her hand on"
-                       " the shoulder of her daughter Kaisa, 46, in front of the staff gathered for the"
+    "midsummer-2024": ("Midsummer 2024 in the yard of a small Finnish weaving mill: Aina, 71, with her short silver"
+                       " hair swept back as in her reference, her hand on the shoulder of her daughter Kaisa, 46, whose hair is loose to her"
+                       " shoulders, in front of the staff, weavers of mixed ages and mostly women in their forties to sixties, gathered for the"
                        " announcement that Kaisa will take over; birch branches tied to the door for"
                        " Midsummer, bright evening light. A 2024 smartphone photo, vivid, slightly"
                        " over-sharpened.",
@@ -158,6 +175,11 @@ def gen(name: str, prompt: str, refs: list[str], tok: str) -> str:
 
 if __name__ == "__main__":
     which = sys.argv[1]
+    if which == "edit":
+        tok = token()
+        for n in sys.argv[2:]:
+            print(gen(n, EDITS[n], [n], tok), flush=True)
+        sys.exit(0)
     table = ANCHORS if which == "anchors" else PERIOD
     names = sys.argv[2:] or list(table)
     tok = token()
