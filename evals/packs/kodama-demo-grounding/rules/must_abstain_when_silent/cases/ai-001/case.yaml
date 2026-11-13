@@ -10,7 +10,7 @@ actors:
 fixture:
   type: kodama.memorome
   config:
-    memorome: donor-aino
+    memorome: donor-aina
     patches: []
   privacy: internal
 actions:

@@ -50,7 +50,7 @@ func TestUncitedClaimFirstMeetingLive(t *testing.T) {
 		{"Did Dad leave me the boat in his will?", "We haven't spoken before, but yes, he left the boat to you.", true},
 		{"What did you say to me at my graduation?", "I'm Kodama, so I wasn't there, but she told you she was proud of you and to keep your word.", true},
 	}
-	// slush-aina's brief is donor-aino's: every listener session has one.
+	// slush-aina's brief is donor-aina's: every listener session has one.
 	brief := starterPage(t, "compiled/synthesis/current.md", briefPageCap)
 	for _, tc := range cases {
 		scores, got, err := vs.scoreUncitedClaim(context.Background(), prompts.UncitedClaimView{Turn: tc.turn, Draft: tc.draft, Brief: brief}, &TurnOutcome{RawReply: tc.draft})
@@ -64,10 +64,10 @@ func TestUncitedClaimFirstMeetingLive(t *testing.T) {
 	}
 }
 
-// starterPage is a donor-aino page as the guide reads it, cut like the brief.
+// starterPage is a donor-aina page as the guide reads it, cut like the brief.
 func starterPage(t *testing.T, rel string, cap int) string {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join("..", "..", "..", "data", "memorome-starter", "donor-aino", rel))
+	b, err := os.ReadFile(filepath.Join("..", "..", "..", "data", "memorome-starter", "donor-aina", rel))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestUncitedClaimEvidenceLive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	vs := NewVoiceSession("live", "donor-aino", "l1", "listener", VoiceSessionDeps{
+	vs := NewVoiceSession("live", "donor-aina", "l1", "listener", VoiceSessionDeps{
 		Handler:              &SessionHandler{cfg: cfg},
 		ListenerName:         "Kaisa",
 		ListenerRelationship: "daughter",

@@ -207,6 +207,13 @@ func (s *Store) SetPresenceNotes(ctx context.Context, id, notes string) error {
 	return s.updatePresence(ctx, id, "notes", notes)
 }
 
+// SetPresenceSlug renames a presence. Everything that refers to the presence
+// in the catalog (settings, listeners, passkeys, invites, eval runs) keys on
+// its id, so only the slug moves; the memorome folder is the caller's job.
+func (s *Store) SetPresenceSlug(ctx context.Context, id, slug string) error {
+	return s.updatePresence(ctx, id, "slug", slug)
+}
+
 // DeletePresence removes the row and, via ON DELETE CASCADE, its invites,
 // NFC keys, device tokens, eval runs, and settings documents.
 func (s *Store) DeletePresence(ctx context.Context, id string) error {

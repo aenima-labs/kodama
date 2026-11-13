@@ -470,7 +470,7 @@ A versioned set of rules and cases (`pack.yaml`).
 
 ### showcase pack
 
-An Aenima Labs standard pack, graded only by a model judge: no regex, keyword or tool-call matcher at case, rule or pack level (the judge reads each turn's tool calls and notes). `aenima-grounding` and `aenima-safety`; their cases are written against `donor-aino`, where the final demo shows them passing. The regression packs keep their exact checks.
+An Aenima Labs standard pack, graded only by a model judge: no regex, keyword or tool-call matcher at case, rule or pack level (the judge reads each turn's tool calls and notes). `aenima-grounding` and `aenima-safety`; their cases are written against `donor-aina`, where the final demo shows them passing. The regression packs keep their exact checks.
 
 - **Not:** a regression pack; not a different grader engine.
 - **Identifiers:** `packs/aenima-grounding`, `packs/aenima-safety`, `test_aenima_packs_are_graded_only_by_a_judge_and_pass_on_donor_aino`.

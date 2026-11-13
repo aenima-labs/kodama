@@ -131,7 +131,7 @@ def seed(c, url=DEV_API):
     os.environ["KODAMA_EVAL_TOKEN"] = _secret(
         "KODAMA_EVAL_TOKEN", gcp_secret="kodama-eval-token-dev"
     )
-    memorome_mod.bootstrap(c, donor="donor-aino", url=url)
+    memorome_mod.bootstrap(c, donor="donor-aina", url=url)
 
     donor_token = _secret("KODAMA_DONOR_TOKEN", yaml_key="auth.gcp_dev_donor_token")
     header(c, "Creating donor-tapio...")
@@ -297,7 +297,7 @@ def evals(
         _evals_local(c, url, gears, model, names)
         return
     script = _script()
-    presence = script.get("presence") or "donor-aino"
+    presence = script.get("presence") or "donor-aina"
     for pack in names:
         header(c, f"kdctl evals run {pack} on {presence}...")
         cmd = _kdctl(env, "evals", "run", "--presence", presence, "--pack", pack)
@@ -331,7 +331,7 @@ def _evals_local(c, url, gears, model, names):
         "KODAMA_EVAL_TOKEN", gcp_secret="kodama-eval-token-dev"
     )
     os.environ["KODAMA_EVAL_TOKEN"] = env["KODAMA_EVAL_TOKEN"]
-    memorome_mod.bootstrap(c, donor="donor-aino", url=url)
+    memorome_mod.bootstrap(c, donor="donor-aina", url=url)
     for pack in names:
         header(c, f"gears run {pack} against {url}...")
         cmd = ["uv", "run", "gears", "run", "--pack", f"packs/{pack}", "--purge"]

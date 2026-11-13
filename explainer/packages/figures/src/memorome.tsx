@@ -47,7 +47,7 @@ const FOUND: ColumnSpec = {
 
 type Kind = "overview" | "person" | "event" | "place" | "theme" | "gap";
 
-/** Pages of Aina's starter memorome (data/memorome-aino.json), placed by hand in the middle column. */
+/** Pages of Aina's starter memorome (data/memorome-aina.json), placed by hand in the middle column. */
 const NODES: Record<string, { label: string; x: number; y: number; kind: Kind }> = {
   overview: { label: "Life overview", x: 832, y: 33, kind: "overview" },
   family: { label: "Family", x: 650, y: 131, kind: "theme" },

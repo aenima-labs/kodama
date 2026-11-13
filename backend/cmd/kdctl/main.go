@@ -2,7 +2,7 @@
 // in with Google and calls kodama-platform with a short-lived bearer.
 //
 //	go run ./cmd/kdctl --env dev login
-//	go run ./cmd/kdctl --env dev settings clone --presence donor-aino
+//	go run ./cmd/kdctl --env dev settings clone --presence donor-aina
 package main
 
 import (

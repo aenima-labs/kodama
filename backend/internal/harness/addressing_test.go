@@ -29,7 +29,7 @@ var roomTalk = []string{
 }
 
 func adrianSession(fake *recordingClassifier) *VoiceSession {
-	vs := NewVoiceSession("c7c440a6-1a4f-4fd5-82f7-3cbabca66c1a", "donor-aino", "l1", "listener", VoiceSessionDeps{
+	vs := NewVoiceSession("c7c440a6-1a4f-4fd5-82f7-3cbabca66c1a", "donor-aina", "l1", "listener", VoiceSessionDeps{
 		Classifier:           fake,
 		ListenerName:         "Kaisa",
 		ListenerRelationship: "daughter",
@@ -186,7 +186,7 @@ func TestAddressingLive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	vs := NewVoiceSession("live", "donor-aino", "l1", "listener", VoiceSessionDeps{
+	vs := NewVoiceSession("live", "donor-aina", "l1", "listener", VoiceSessionDeps{
 		Handler:              &SessionHandler{cfg: cfg},
 		ListenerName:         "Kaisa",
 		ListenerRelationship: "daughter",

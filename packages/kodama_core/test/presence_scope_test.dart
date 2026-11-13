@@ -5,7 +5,7 @@ void main() {
   final people = [
     PresenceProfile(
       id: 'aino',
-      slug: 'donor-aino',
+      slug: 'donor-aina',
       displayName: 'Aino Kaarnisto',
       createdAt: DateTime.utc(2026, 11, 2),
     ),
@@ -24,7 +24,7 @@ void main() {
         deviceToken: null,
         boundSlug: null,
       ).map((p) => p.slug),
-      ['donor-aino', 'arnold-schwarzenegger'],
+      ['donor-aina', 'arnold-schwarzenegger'],
     );
   });
 
@@ -33,9 +33,9 @@ void main() {
       presencesVisibleToToken(
         people: people,
         deviceToken: 'device-token',
-        boundSlug: 'donor-aino',
+        boundSlug: 'donor-aina',
       ).map((p) => p.slug),
-      ['donor-aino'],
+      ['donor-aina'],
     );
   });
 

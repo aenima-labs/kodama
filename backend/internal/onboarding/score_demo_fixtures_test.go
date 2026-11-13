@@ -18,7 +18,7 @@ func TestDemoFixturesScoreMatchProfile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load definitions: %v", err)
 	}
-	for _, name := range []string{"aino", "tapio"} {
+	for _, name := range []string{"aina", "tapio"} {
 		t.Run(name, func(t *testing.T) {
 			checkDemoFixture(t, def, name)
 		})

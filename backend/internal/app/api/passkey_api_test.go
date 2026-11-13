@@ -226,7 +226,7 @@ func postJSON(t *testing.T, mux http.Handler, path string, body any) (int, map[s
 
 func TestPasskeyEnrollThenSignInCarriesTheListener(t *testing.T) {
 	store := newMemPasskeys()
-	presence := catalog.Presence{ID: uuid.NewString(), Slug: "donor-aino", DisplayName: "Aino Kaarnisto"}
+	presence := catalog.Presence{ID: uuid.NewString(), Slug: "donor-aina", DisplayName: "Aina Kaarnisto"}
 	store.presences[presence.ID] = presence
 	anton := catalog.Listener{ID: uuid.NewString(), PresenceID: presence.ID, DisplayName: "Anton Chernov", Relationship: "Kodama representative"}
 	store.listeners[anton.ID] = anton
@@ -244,7 +244,7 @@ func TestPasskeyEnrollThenSignInCarriesTheListener(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("register begin: %d %v", code, begin)
 	}
-	if begin["label"] != "Anton Chernov · Aino Kaarnisto" {
+	if begin["label"] != "Anton Chernov · Aina Kaarnisto" {
 		t.Fatalf("label = %v", begin["label"])
 	}
 	cred := key.create(t, begin["options"].(map[string]any))
@@ -252,7 +252,7 @@ func TestPasskeyEnrollThenSignInCarriesTheListener(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("register finish: %d %v", code, enrolled)
 	}
-	if enrolled["presence_slug"] != "donor-aino" || enrolled["role"] != "listener" {
+	if enrolled["presence_slug"] != "donor-aina" || enrolled["role"] != "listener" {
 		t.Fatalf("enrolled = %v", enrolled)
 	}
 	if store.invites[inv.ID].Status != catalog.InviteConsumed {
@@ -312,14 +312,14 @@ func TestPasskeySignInRejectsAnotherOrigin(t *testing.T) {
 	cfg := &config.Config{Auth: config.AuthConfig{WebAuthnRPID: "localhost", WebAuthnOrigins: "http://localhost:9999"}}
 	mux := http.NewServeMux()
 	registerPasskeyRoutes(mux, cfg, store)
-	presence := catalog.Presence{ID: uuid.NewString(), Slug: "donor-aino", DisplayName: "Aino Kaarnisto"}
+	presence := catalog.Presence{ID: uuid.NewString(), Slug: "donor-aina", DisplayName: "Aina Kaarnisto"}
 	store.presences[presence.ID] = presence
 	inv := catalog.Invite{ID: uuid.NewString(), PresenceID: presence.ID, Role: "donor", Code: "d0n0r001", Status: catalog.InvitePending}
 	store.invites[inv.ID] = inv
 	priv, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	key := &softKey{priv: priv, credID: []byte(uuid.NewString())}
 	_, begin := postJSON(t, mux, "/v1/passkeys/register/begin", map[string]string{"code": inv.Code})
-	if begin["label"] != "Aino Kaarnisto" {
+	if begin["label"] != "Aina Kaarnisto" {
 		t.Fatalf("donor label = %v", begin["label"])
 	}
 	cred := key.create(t, begin["options"].(map[string]any))

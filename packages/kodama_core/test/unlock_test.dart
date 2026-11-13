@@ -61,7 +61,7 @@ void main() {
           jsonEncode({
             'token': 'token-${body['ceremony_id']}',
             'role': 'listener',
-            'presence_slug': 'donor-aino',
+            'presence_slug': 'donor-aina',
             'presence_name': 'Aino Kaarnisto',
             'admin': admin,
           }),
@@ -98,7 +98,7 @@ void main() {
       final one = await unlocker().unlock();
       expect(one.admin, isFalse);
       expect(one.opensOnePresence, isTrue);
-      expect(one.presenceSlug, 'donor-aino');
+      expect(one.presenceSlug, 'donor-aina');
 
       admin = true;
       final all = await unlocker().unlock();

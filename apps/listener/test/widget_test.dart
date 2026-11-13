@@ -26,8 +26,8 @@ PasskeyUnlocker _fakePasskeys({required bool admin}) {
       jsonEncode({
         'token': 'passkey-token',
         'role': 'listener',
-        'presence_slug': 'donor-aino',
-        'presence_name': 'Aino Kaarnisto',
+        'presence_slug': 'donor-aina',
+        'presence_name': 'Aina Kaarnisto',
         'admin': admin,
       }),
       200,
@@ -167,7 +167,7 @@ void main() {
     final container = _container(tester);
     expect(find.byType(PresenceChooserScreen), findsNothing);
     expect(container.read(listenerGateProvider).gate, ListenerGate.open);
-    expect(container.read(sessionProvider).presenceSlug, 'donor-aino');
+    expect(container.read(sessionProvider).presenceSlug, 'donor-aina');
     expect(container.read(sessionProvider).agentState, isNot(AgentState.idle));
 
     // Holding the tree again locks and forgets the passkey sign-in.

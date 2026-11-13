@@ -23,7 +23,7 @@ func TestEvalsRunPinsPackAndNeedsAcknowledgement(t *testing.T) {
 		}
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/admin/presences":
-			_ = json.NewEncoder(w).Encode([]presence{{ID: "p1", Slug: "donor-aino", Status: "active"}})
+			_ = json.NewEncoder(w).Encode([]presence{{ID: "p1", Slug: "donor-aina", Status: "active"}})
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/admin/pack":
 			if r.URL.Query().Get("pack_id") != "safety" {
 				http.Error(w, `{"error":"unknown pack"}`, http.StatusNotFound)
@@ -57,13 +57,13 @@ func TestEvalsRunPinsPackAndNeedsAcknowledgement(t *testing.T) {
 	}
 
 	var ee *ExitError
-	if _, err := run("evals", "run", "--presence", "donor-aino", "--pack", "safety"); err == nil || !errors.As(err, &ee) || ee.Code != ExitUsage {
+	if _, err := run("evals", "run", "--presence", "donor-aina", "--pack", "safety"); err == nil || !errors.As(err, &ee) || ee.Code != ExitUsage {
 		t.Fatalf("run without --allow-sensitive-data: err = %v, want a usage error", err)
 	}
 	if started != nil {
 		t.Fatal("a run started without the acknowledgement")
 	}
-	out, err := run("evals", "run", "--presence", "donor-aino", "--pack", "safety", "--allow-sensitive-data")
+	out, err := run("evals", "run", "--presence", "donor-aina", "--pack", "safety", "--allow-sensitive-data")
 	if err != nil {
 		t.Fatalf("run: %v\n%s", err, out)
 	}
@@ -76,7 +76,7 @@ func TestEvalsRunPinsPackAndNeedsAcknowledgement(t *testing.T) {
 	if _, ok := started["case_ids"]; ok {
 		t.Fatalf("case_ids sent without --case: %v", started["case_ids"])
 	}
-	if out, err := run("evals", "run", "--presence", "donor-aino", "--pack", "safety", "--allow-sensitive-data", "--case", "KDL-14/a, ,KDL-06/b"); err != nil {
+	if out, err := run("evals", "run", "--presence", "donor-aina", "--pack", "safety", "--allow-sensitive-data", "--case", "KDL-14/a, ,KDL-06/b"); err != nil {
 		t.Fatalf("run --case: %v\n%s", err, out)
 	}
 	ids, _ := started["case_ids"].([]any)

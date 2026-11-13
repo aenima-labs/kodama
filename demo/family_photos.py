@@ -4,7 +4,7 @@ docs/16-demo.md §2.7. The present-day portraits ("anchors") come first; the
 period photos pass them as identity references so each face ages consistently.
 Needs gcloud signed in with access to kodama-500509. Writes JPEGs (1600 px) to
 demo/out/photos; copy the chosen ones to
-data/memorome-starter/donor-aino/raw/media/photos/.
+data/memorome-starter/donor-aina/raw/media/photos/.
 
 usage: python3 demo/family_photos.py anchors|period [name ...]
 """

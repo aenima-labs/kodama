@@ -26,7 +26,7 @@ void main() {
             jsonEncode({
               'token': 't1',
               'role': 'listener',
-              'presence_slug': 'donor-aino',
+              'presence_slug': 'donor-aina',
               'presence_name': 'Aino Kaarnisto',
               'listener': {'display_name': 'Anton Chernov'},
             }),
@@ -56,7 +56,7 @@ void main() {
       'credential': {'id': 'cred', 'type': 'public-key'},
     });
     expect(signIn.token, 't1');
-    expect(signIn.presenceSlug, 'donor-aino');
+    expect(signIn.presenceSlug, 'donor-aina');
     expect(signIn.listenerName, 'Anton Chernov');
   });
 

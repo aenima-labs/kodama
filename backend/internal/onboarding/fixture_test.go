@@ -21,7 +21,7 @@ func newRealEngine(t *testing.T) (*Engine, *fakeVisitStore) {
 }
 
 func TestLoadPresenceFixture_DemoAino(t *testing.T) {
-	pf, responses, err := LoadPresenceFixture(testDefinitionsRoot(t), "demo", "donor-aino")
+	pf, responses, err := LoadPresenceFixture(testDefinitionsRoot(t), "demo", "donor-aina")
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
@@ -39,7 +39,7 @@ func TestLoadPresenceFixture_DemoAino(t *testing.T) {
 // The Slush presence is an alias of Aina's entry, so it carries her persona.
 func TestLoadPresenceFixture_SlushAinaIsAina(t *testing.T) {
 	root := testDefinitionsRoot(t)
-	aina, ainaResponses, err := LoadPresenceFixture(root, "demo", "donor-aino")
+	aina, ainaResponses, err := LoadPresenceFixture(root, "demo", "donor-aina")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,8 +59,8 @@ func TestLoadPresenceFixture_Unknown(t *testing.T) {
 	root := testDefinitionsRoot(t)
 	for _, tc := range []struct{ set, slug string }{
 		{"demo", "donor-nobody"},
-		{"no-such-set", "donor-aino"},
-		{"../onboarding", "donor-aino"},
+		{"no-such-set", "donor-aina"},
+		{"../onboarding", "donor-aina"},
 	} {
 		if _, _, err := LoadPresenceFixture(root, tc.set, tc.slug); !errors.Is(err, ErrNoFixture) {
 			t.Errorf("%s/%s: err = %v, want ErrNoFixture", tc.set, tc.slug, err)
@@ -73,7 +73,7 @@ func TestLoadPresenceFixture_Unknown(t *testing.T) {
 // recorded, a journey stopped at the name step.
 func TestApplyCompleted_DemoFixture(t *testing.T) {
 	ctx := context.Background()
-	pf, responses, err := LoadPresenceFixture(testDefinitionsRoot(t), "demo", "donor-aino")
+	pf, responses, err := LoadPresenceFixture(testDefinitionsRoot(t), "demo", "donor-aina")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,9 +83,9 @@ func TestApplyCompleted_DemoFixture(t *testing.T) {
 		memRoot := t.TempDir()
 		eng.SetIdentityHooks(IdentityHooks{
 			MemoromeRoot: memRoot,
-			ResolveSlug:  func(context.Context, string) (string, error) { return "donor-aino", nil },
+			ResolveSlug:  func(context.Context, string) (string, error) { return "donor-aina", nil },
 		})
-		const pid = "p-aino"
+		const pid = "p-aina"
 		if corrupt {
 			if err := eng.Start(ctx, pid, "s1"); err != nil {
 				t.Fatal(err)
@@ -138,7 +138,7 @@ func TestApplyCompleted_DemoFixture(t *testing.T) {
 				t.Errorf("corrupt=%v: visit to %s left open", corrupt, v.nodeID)
 			}
 		}
-		ident, err := os.ReadFile(filepath.Join(memRoot, "donor-aino", "compiled", "voice", "identity.md"))
+		ident, err := os.ReadFile(filepath.Join(memRoot, "donor-aina", "compiled", "voice", "identity.md"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -165,7 +165,7 @@ func TestApplyCompleted_MissingConsentFails(t *testing.T) {
 
 func TestReviseFacts_AfterComplete(t *testing.T) {
 	ctx := context.Background()
-	pf, responses, err := LoadPresenceFixture(testDefinitionsRoot(t), "demo", "donor-aino")
+	pf, responses, err := LoadPresenceFixture(testDefinitionsRoot(t), "demo", "donor-aina")
 	if err != nil {
 		t.Fatal(err)
 	}

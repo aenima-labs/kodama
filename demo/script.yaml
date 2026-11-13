@@ -3,7 +3,7 @@
 # role-play of Kaisa for the audience's questions on slide 22).
 #
 # `uv run inv demo.api` plays the listener scenes as typed turns on the real
-# donor-aino presence, signed in as a named listener, and checks each reply.
+# donor-aina presence, signed in as a named listener, and checks each reply.
 # `uv run inv demo.web` plays the same lines through the web apps.
 #
 # expect keys (all optional):
@@ -12,7 +12,7 @@
 #   gate:        {kdl_id, topic, escalation} on the turn's guardrail gate
 #   no_gate:     no KDL rule fired
 #   flagged:     the session's guardrail state flags these "<kdl> <topic>"
-presence: donor-aino
+presence: donor-aina
 scenes:
   - id: S0
     title: The family story, and why she chose Kodama

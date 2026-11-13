@@ -12,9 +12,9 @@ func TestKnownFixture(t *testing.T) {
 	if !ok || name != "Elias Karvonen" {
 		t.Fatalf("donor-elias: name=%q ok=%v", name, ok)
 	}
-	name, ok = knownFixture("donor-aino")
+	name, ok = knownFixture("donor-aina")
 	if !ok || name != "Aina Kaarnisto" {
-		t.Fatalf("donor-aino: name=%q ok=%v", name, ok)
+		t.Fatalf("donor-aina: name=%q ok=%v", name, ok)
 	}
 	if _, ok := knownFixture("arnold"); ok {
 		t.Fatal("arnold is not a git-shipped fixture")
@@ -95,7 +95,7 @@ func TestOverlayStarter_SecondPresenceFromTheSameStarter(t *testing.T) {
 	t.Parallel()
 	starter := t.TempDir()
 	volume := t.TempDir()
-	writeStarter(t, starter, "donor-aino", "declining-the-offer-2009.md", "2009\n")
+	writeStarter(t, starter, "donor-aina", "declining-the-offer-2009.md", "2009\n")
 
 	if name, ok := knownFixture("slush-aina"); !ok || name != "Aina Kaarnisto" {
 		t.Fatalf("slush-aina = %q, %v", name, ok)
@@ -107,7 +107,7 @@ func TestOverlayStarter_SecondPresenceFromTheSameStarter(t *testing.T) {
 	if err != nil || string(got) != "2009\n" {
 		t.Fatalf("slush-aina page = %q, %v", got, err)
 	}
-	if _, err := os.Stat(filepath.Join(volume, "donor-aino")); !os.IsNotExist(err) {
-		t.Fatalf("seeding slush-aina touched donor-aino: %v", err)
+	if _, err := os.Stat(filepath.Join(volume, "donor-aina")); !os.IsNotExist(err) {
+		t.Fatalf("seeding slush-aina touched donor-aina: %v", err)
 	}
 }
