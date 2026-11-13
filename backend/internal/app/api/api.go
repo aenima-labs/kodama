@@ -60,7 +60,7 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 	mux := http.NewServeMux()
 
 	// Memorome + media routes (tree, file serve, media upload/list).
-	registerMemoromeRoutes(mux, cfg, presenceRepo, mediaStore, stagingStore, js)
+	registerMemoromeRoutes(mux, cfg, db, presenceRepo, mediaStore, stagingStore, js)
 
 	// Presences list + create routes (M4).
 	registerPresenceRoutes(mux, cfg, presenceRepo, nc)

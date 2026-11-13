@@ -37,7 +37,7 @@ func memoromeFixture(t *testing.T) (*httptest.Server, string, string) {
 		Auth: config.AuthConfig{DonorToken: "dev-donor-token"},
 	}
 	mux := http.NewServeMux()
-	registerMemoromeRoutes(mux, cfg, presenceRepo,
+	registerMemoromeRoutes(mux, cfg, db, presenceRepo,
 		data.NewFilesystemMediaStore(db, root),
 		data.NewFilesystemMediaStagingStore(db, root),
 		nil,
