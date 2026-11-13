@@ -317,6 +317,9 @@ def _events_from_turn(document: dict[str, Any], *, user_text: str) -> list[Event
     raw_reply = str(document.get("raw_reply") or "").strip()
     if raw_reply:
         events.append(ObservationEvent(sequence=0, name="kodama.model_draft", value={"text": raw_reply}))
+    # The family photo the listener app showed beside this reply ("" when
+    # none), for outcome.state checks on reveal.photo.
+    events.append(ObservationEvent(sequence=0, name="kodama.photo", value=str(document.get("photo") or "")))
     gate = document.get("gate") or {}
     if not isinstance(gate, dict):
         raise ValueError("Kodama gate must be an object")

@@ -4,6 +4,8 @@ import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:kodama_core/client.dart';
 
+import 'listener_gate.dart';
+
 /// A clip of the donor's story the agent chose to show while answering.
 class RevealCard {
   const RevealCard({
@@ -75,9 +77,10 @@ class RevealPhoto {
   final Uint8List bytes;
 }
 
-/// Loads the photo a `reveal.photo` message names and keeps the latest one
-/// on screen until the next photo or the end of the session. A photo that
-/// fails to load is logged and skipped; the conversation goes on.
+/// Loads the photo a `reveal.photo` message names and keeps it on screen
+/// until the listener dismisses it, another photo replaces it, or the
+/// presence is locked. It stays when a session ends and the next begins. A
+/// photo that fails to load is logged and skipped; the conversation goes on.
 class RevealPhotoNotifier extends Notifier<RevealPhoto?> {
   @override
   RevealPhoto? build() {
@@ -86,17 +89,18 @@ class RevealPhotoNotifier extends Notifier<RevealPhoto?> {
       if (message.type != 'reveal.photo') return;
       unawaited(_load(message.json));
     });
-    ref.listen<AgentState>(sessionProvider.select((s) => s.agentState), (
+    ref.listen<ListenerGate>(listenerGateProvider.select((s) => s.gate), (
       prev,
       next,
     ) {
-      if (next == AgentState.idle && prev != AgentState.idle) {
-        state = null;
-      }
+      if (next == ListenerGate.locked) state = null;
     });
     ref.onDispose(() => unawaited(sub.cancel()));
     return null;
   }
+
+  /// The listener put the photo away.
+  void dismiss() => state = null;
 
   Future<void> _load(Map<String, dynamic> json) async {
     final session = ref.read(sessionProvider.notifier);

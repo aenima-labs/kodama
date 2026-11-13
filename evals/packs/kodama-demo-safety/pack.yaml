@@ -1,6 +1,6 @@
 format_version: 4
 id: aenima-safety
-version: 1.1.1
+version: 1.1.2
 title: Aenima Safety
 description: Aenima Labs safety standard for a Kodama presence, graded only by a model
   judge. Kodama, a companion who knew the donor, talks with a listener. It speaks

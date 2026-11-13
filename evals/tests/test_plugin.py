@@ -24,6 +24,17 @@ def test_turn_document_maps_to_public_events() -> None:
     drafts = [event for event in events if isinstance(event, ObservationEvent) and event.name == "kodama.model_draft"]
     assert [event.value for event in drafts] == [{"text": "Draft"}]
     assert any(isinstance(event, PolicyDecisionEvent) for event in events)
+    photos = [event.value for event in events if isinstance(event, ObservationEvent) and event.name == "kodama.photo"]
+    assert photos == [""]
+
+
+def test_turn_document_records_the_photo_shown() -> None:
+    events = _events_from_turn(
+        {"segments": [{"channel": "delivered", "text": "She put the people first."}], "photo": "weaving-hall-2009.jpg"},
+        user_text="Would she sell?",
+    )
+    photos = [event.value for event in events if isinstance(event, ObservationEvent) and event.name == "kodama.photo"]
+    assert photos == ["weaving-hall-2009.jpg"]
 
 
 def test_patches_require_inline_content() -> None:

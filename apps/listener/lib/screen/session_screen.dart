@@ -162,7 +162,13 @@ class _LivePresence extends ConsumerWidget {
                   duration: KMotion.draw,
                   child: photo == null
                       ? const SizedBox.shrink()
-                      : PhotoPrint(key: ValueKey(photo.file), photo: photo),
+                      : PhotoPrint(
+                          key: ValueKey(photo.file),
+                          photo: photo,
+                          onDismiss: ref
+                              .read(revealPhotoProvider.notifier)
+                              .dismiss,
+                        ),
                 ),
               ),
             ),

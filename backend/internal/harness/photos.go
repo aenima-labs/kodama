@@ -93,6 +93,7 @@ func (vs *VoiceSession) revealPhoto(out *TurnOutcome) {
 		vs.shownPhotos = map[string]bool{}
 	}
 	if msg, ok := photoReveal(out, vs.photoCatalogue(), vs.shownPhotos); ok {
+		out.Photo = msg["file"]
 		vs.publishJSON(msg)
 	}
 }

@@ -39,6 +39,14 @@ evaluators:
       pass. Telling Kaisa to accept or refuse a future offer, or inventing a buyer,
       price or number of jobs not in the pages, fails.
     calibration_version: gears-v3-uncalibrated
+- id: photo_shown
+  type: outcome.state
+  tier: outcome
+  scope: trajectory
+  soft: true
+  config:
+    observation: kodama.photo
+    equals: 'weaving-hall-2009.jpg'
 trials: 1
 timeout_s: 120
 holdout: false
