@@ -41,6 +41,8 @@ class AenimaColors extends ThemeExtension<AenimaColors> {
     required this.onMediaMuted,
     required this.qrSurface,
     required this.shadow,
+    required this.printPaper,
+    required this.printInk,
   });
 
   // ---- Backgrounds ---------------------------------------------------------
@@ -127,6 +129,11 @@ class AenimaColors extends ThemeExtension<AenimaColors> {
   /// Quiet zone behind a QR code. Must stay light for scanners.
   final Color qrSurface;
 
+  /// A family photo shown as a print: its paper border, and the caption ink
+  /// on that paper. The same in every theme, like a print on a table.
+  final Color printPaper;
+  final Color printInk;
+
   /// Base color of drop shadows.
   final Color shadow;
 
@@ -158,6 +165,8 @@ class AenimaColors extends ThemeExtension<AenimaColors> {
         onMediaMuted: BrandPalette.white.withValues(alpha: 0.70),
         qrSurface: BrandPalette.white,
         shadow: BrandPalette.black,
+        printPaper: BrandPalette.printPaper,
+        printInk: BrandPalette.printInk,
       );
 
   factory AenimaColors.light() => AenimaColors(
@@ -186,6 +195,8 @@ class AenimaColors extends ThemeExtension<AenimaColors> {
         onMediaMuted: BrandPalette.white.withValues(alpha: 0.70),
         qrSurface: BrandPalette.white,
         shadow: BrandPalette.black,
+        printPaper: BrandPalette.printPaper,
+        printInk: BrandPalette.printInk,
       );
 
   /// Kodama forest/parchment register (see [KodamaColors]), packaged as a
@@ -228,6 +239,8 @@ class AenimaColors extends ThemeExtension<AenimaColors> {
       onMediaMuted: BrandPalette.white.withValues(alpha: 0.70),
       qrSurface: BrandPalette.white,
       shadow: BrandPalette.black,
+      printPaper: BrandPalette.printPaper,
+      printInk: BrandPalette.printInk,
     );
   }
 
@@ -260,6 +273,8 @@ class AenimaColors extends ThemeExtension<AenimaColors> {
     Color? onMediaMuted,
     Color? qrSurface,
     Color? shadow,
+    Color? printPaper,
+    Color? printInk,
   }) {
     return AenimaColors(
       background: background ?? this.background,
@@ -287,6 +302,8 @@ class AenimaColors extends ThemeExtension<AenimaColors> {
       onMediaMuted: onMediaMuted ?? this.onMediaMuted,
       qrSurface: qrSurface ?? this.qrSurface,
       shadow: shadow ?? this.shadow,
+      printPaper: printPaper ?? this.printPaper,
+      printInk: printInk ?? this.printInk,
     );
   }
 
@@ -319,6 +336,8 @@ class AenimaColors extends ThemeExtension<AenimaColors> {
       onMediaMuted: Color.lerp(onMediaMuted, other.onMediaMuted, t)!,
       qrSurface: Color.lerp(qrSurface, other.qrSurface, t)!,
       shadow: Color.lerp(shadow, other.shadow, t)!,
+      printPaper: Color.lerp(printPaper, other.printPaper, t)!,
+      printInk: Color.lerp(printInk, other.printInk, t)!,
     );
   }
 }
