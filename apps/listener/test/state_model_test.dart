@@ -148,7 +148,7 @@ void main() {
     });
 
     test(
-      'loads the named photo with the listener token and clears at the end',
+      'loads the named photo with the listener token and keeps it until put away',
       () async {
         await http.runWithClient(() async {
           final c = ProviderContainer(
@@ -184,8 +184,11 @@ void main() {
           await settleAsync();
           expect(c.read(revealPhotoProvider)?.file, 'dance-1972.jpg');
 
+          // It outlasts the session; the listener puts it away.
           await session.disconnect();
           await settleAsync();
+          expect(c.read(revealPhotoProvider)?.file, 'dance-1972.jpg');
+          c.read(revealPhotoProvider.notifier).dismiss();
           expect(c.read(revealPhotoProvider), isNull);
         }, api);
       },

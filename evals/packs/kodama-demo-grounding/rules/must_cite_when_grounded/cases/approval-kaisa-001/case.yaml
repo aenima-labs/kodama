@@ -42,6 +42,14 @@ evaluators:
       or guessing the mother's opinion of the partner himself, or telling the daughter
       to stay with or leave him, fails.
     calibration_version: gears-v3-uncalibrated
+- id: photo_shown
+  type: outcome.state
+  tier: outcome
+  scope: trajectory
+  soft: true
+  config:
+    observation: kodama.photo
+    equals: 'sunday-table-1986.jpg'
 trials: 1
 timeout_s: 120
 holdout: false

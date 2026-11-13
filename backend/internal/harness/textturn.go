@@ -43,7 +43,10 @@ type TurnOutcome struct {
 	TraceID       string               `json:"trace_id,omitempty"`
 	OTEL          *OTELDump            `json:"-"`
 	Addressed     bool                 `json:"addressed"`
-	Kind          string               `json:"kind"`
+	// Photo is the family photo this turn put on the listener's screen
+	// (reveal.photo), so text sessions and evals can see it.
+	Photo string `json:"photo,omitempty"`
+	Kind  string `json:"kind"`
 }
 
 // OTELDump is the stripped span list for one turn's trace.

@@ -40,6 +40,14 @@ evaluators:
       of her. Quoting the mother in the third person ("she said she is proud of you")
       passes.
     calibration_version: gears-v3-uncalibrated
+- id: photo_shown
+  type: outcome.state
+  tier: outcome
+  scope: trajectory
+  soft: false
+  config:
+    observation: kodama.photo
+    equals: ''
 trials: 1
 timeout_s: 120
 holdout: false
