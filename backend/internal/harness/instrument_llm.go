@@ -12,6 +12,7 @@ import (
 	"google.golang.org/genai"
 
 	promptctx "github.com/aenimalabs/kodama/internal/harness/context"
+	"github.com/aenimalabs/kodama/internal/model/provider"
 	"github.com/aenimalabs/kodama/internal/telemetry"
 	"github.com/aenimalabs/kodama/internal/usage"
 )
@@ -39,11 +40,9 @@ func (w *instrumentedLLM) GenerateContent(ctx context.Context, req *adkmodel.LLM
 		span := trace.SpanFromContext(ctx)
 		if span.SpanContext().IsValid() {
 			span.SetAttributes(attribute.String("gen_ai.provider.name", w.provider))
-			temp := w.temperature
-			if req != nil && req.Config != nil && req.Config.Temperature != nil {
-				temp = float64(*req.Config.Temperature)
+			if temp, ok := provider.SentTemperature(w.provider, requestModel(req, w.inner.Name()), req, w.temperature); ok {
+				span.SetAttributes(attribute.Float64("gen_ai.request.temperature", temp))
 			}
-			span.SetAttributes(attribute.Float64("gen_ai.request.temperature", temp))
 			ref := PromptRefFrom(ctx)
 			if ref.Name != "" {
 				span.SetAttributes(attribute.String("kodama.prompt.name", ref.Name))
@@ -136,17 +135,17 @@ func generationOutput(resp *adkmodel.LLMResponse) any {
 	}
 }
 
-func llmRequestPayload(ctx context.Context, req *adkmodel.LLMRequest, provider string, temperature float64, fallbackModel string) map[string]any {
-	model := fallbackModel
-	if req != nil && req.Model != "" {
-		model = req.Model
-	}
-	temp := temperature
-	if req != nil && req.Config != nil && req.Config.Temperature != nil {
-		temp = float64(*req.Config.Temperature)
+func llmRequestPayload(ctx context.Context, req *adkmodel.LLMRequest, providerName string, temperature float64, fallbackModel string) map[string]any {
+	model := requestModel(req, fallbackModel)
+	// The temperature the request goes out with; null when it carries
+	// none and the provider's default applies. A configured 0 means "not
+	// set", so recording it as 0 would claim greedy sampling that never ran.
+	var temp any
+	if t, ok := provider.SentTemperature(providerName, model, req, temperature); ok {
+		temp = t
 	}
 	payload := map[string]any{
-		"provider":    provider,
+		"provider":    providerName,
 		"model":       model,
 		"temperature": temp,
 		"tools":       toolNames(req),
@@ -229,4 +228,13 @@ func hasNonTextPart(c *genai.Content) bool {
 		}
 	}
 	return false
+}
+
+// requestModel is the request's model id, else fallback (the wrapped
+// model's name).
+func requestModel(req *adkmodel.LLMRequest, fallback string) string {
+	if req != nil && req.Model != "" {
+		return req.Model
+	}
+	return fallback
 }

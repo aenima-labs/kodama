@@ -160,3 +160,38 @@ def test_clip_timeline_plays_clips_in_order() -> None:
     # the third never arrived whole.
     assert [c["play_ms"] for c in got] == [4050.0, 7050.0]
     assert [c["audio_s"] for c in got] == [3.0, 2.0]
+
+
+def _load_run():
+    spec = importlib.util.spec_from_file_location(
+        "recall_run", ANALYZE.with_name("run.py")
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_sampling_record_reports_model_defaults_when_nothing_is_sent() -> None:
+    run = _load_run()
+    defaults = run.ollama_sampling_defaults(
+        "temperature                    1\ntop_k                          64\ntop_p                          0.95"
+    )
+    assert defaults == {"temperature": 1.0, "top_k": 64.0, "top_p": 0.95}
+    record = run.sampling_record(
+        {"model": "gemma4:e4b", "provider": "ollama-local"}, defaults
+    )
+    assert record["sent"] == {}
+    assert record["effective"] == {"temperature": 1.0, "top_k": 64.0, "top_p": 0.95}
+
+
+def test_sampling_record_a_zero_temperature_is_not_sent() -> None:
+    run = _load_run()
+    defaults = {"temperature": 1.0, "top_k": 64.0, "top_p": 0.95}
+    record = run.sampling_record(
+        {"model": "gemma4:e4b", "temperature": 0, "top_p": 0.5}, defaults
+    )
+    assert record["sent"] == {}
+    assert record["effective"]["temperature"] == 1.0
+    record = run.sampling_record({"model": "gemma4:e4b", "temperature": 0.7}, defaults)
+    assert record["sent"] == {"temperature": 0.7}
+    assert record["effective"] == {"temperature": 0.7, "top_k": 64.0, "top_p": 0.95}

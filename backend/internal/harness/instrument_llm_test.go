@@ -122,3 +122,59 @@ func TestInstrumentLLM_RequestPayloadHasNoPromptBodies(t *testing.T) {
 		t.Fatalf("span output = %#v", dumps[0].Output)
 	}
 }
+
+// TestInstrumentLLM_RecordsTheTemperatureSent: the llm.request payload
+// holds the temperature the request goes out with, and null when it
+// carries none. A slot temperature of 0 means "not set", so the provider's
+// default applies; it used to be recorded as 0.
+func TestInstrumentLLM_RecordsTheTemperatureSent(t *testing.T) {
+	zero := float32(0)
+	cases := []struct {
+		name       string
+		configured float64
+		request    *float32
+		want       any
+	}{
+		{"slot 0, nothing sent", 0, nil, nil},
+		{"slot value", 0.7, nil, 0.7},
+		{"request 0, as the classifiers send it", 0, &zero, 0.0},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			rec := NewTurnRecorder(false, nil)
+			ctx := WithTurnRecorder(context.Background(), rec)
+			req := &adkmodel.LLMRequest{
+				Model:    "gemma4:e4b",
+				Config:   &genai.GenerateContentConfig{Temperature: c.request},
+				Contents: []*genai.Content{genai.NewContentFromText("hi", genai.RoleUser)},
+			}
+			for _, err := range InstrumentLLM(stubLLM{}, "ollama-local", c.configured).GenerateContent(ctx, req, false) {
+				if err != nil {
+					t.Fatalf("GenerateContent: %v", err)
+				}
+			}
+			var payload map[string]any
+			for _, ev := range rec.Outcome().Events {
+				if ev.Type == loopEventLLMRequest {
+					payload = ev.Payload
+				}
+			}
+			if payload == nil {
+				t.Fatal("missing llm.request")
+			}
+			got, present := payload["temperature"]
+			if !present {
+				t.Fatalf("payload has no temperature key: %#v", payload)
+			}
+			if c.want == nil {
+				if got != nil {
+					t.Fatalf("temperature = %#v, want null", got)
+				}
+				return
+			}
+			if g, ok := got.(float64); !ok || float32(g) != float32(c.want.(float64)) {
+				t.Fatalf("temperature = %#v, want %v", got, c.want)
+			}
+		})
+	}
+}

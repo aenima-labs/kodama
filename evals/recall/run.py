@@ -67,6 +67,55 @@ CONDITIONS: dict[str, dict[str, str]] = {
 }
 
 
+SAMPLING_PARAMETERS = ("temperature", "top_k", "top_p")
+
+
+def ollama_sampling_defaults(parameters: str) -> dict[str, float]:
+    """The sampling parameters in an Ollama /api/show ``parameters`` text."""
+    defaults: dict[str, float] = {}
+    for line in parameters.splitlines():
+        fields = line.split()
+        if len(fields) == 2 and fields[0] in SAMPLING_PARAMETERS:
+            try:
+                defaults[fields[0]] = float(fields[1])
+            except ValueError:
+                continue
+    return defaults
+
+
+def sampling_record(realtime: dict, model_defaults: dict[str, float] | None) -> dict:
+    """How the main reply was sampled.
+
+    Kodama treats a slot temperature of 0 as "not set" and then sends none,
+    and its Ollama adapter never sends top_k or top_p. Whatever is not sent
+    is the model's own default, which Ollama reports in /api/show.
+    """
+    sent = (
+        {"temperature": realtime["temperature"]} if realtime.get("temperature") else {}
+    )
+    record: dict = {
+        "provider": realtime.get("provider") or "ollama-local",
+        "model": realtime["model"],
+        "sent": sent,
+    }
+    if model_defaults is not None:
+        record["model_defaults"] = model_defaults
+        record["effective"] = {**model_defaults, **sent}
+    return record
+
+
+async def chat_sampling(realtime: dict, ollama_url: str) -> dict:
+    defaults = None
+    if (realtime.get("provider") or "ollama-local") == "ollama-local":
+        async with httpx.AsyncClient(timeout=10) as client:
+            response = await client.post(
+                f"{ollama_url}/api/show", json={"model": realtime["model"]}
+            )
+            response.raise_for_status()
+            defaults = ollama_sampling_defaults(response.json().get("parameters", ""))
+    return sampling_record(realtime, defaults)
+
+
 def canonical(value: object) -> bytes:
     """Byte format Circumstances uses for every JSON file it writes."""
     text = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
@@ -135,6 +184,7 @@ async def run_condition(args: argparse.Namespace, condition: str) -> None:
     if stored_speech.get("clauses") != speech["clauses"]:
         raise SystemExit(f"{condition}: settings document has speech={stored_speech}, wanted {speech}")
     realtime = document["models"]["realtime"]
+    sampling = await chat_sampling(realtime, args.ollama)
 
     pack_dir = VOICE_PACK if args.voice else PACK
     pack_ref = f"evals/packs/{pack_dir.name}"
@@ -217,6 +267,7 @@ async def run_condition(args: argparse.Namespace, condition: str) -> None:
         **({"dtx": args.dtx} if args.voice else {}),
         "recall": recall,
         "speech": speech,
+        "sampling": sampling,
         "settings_id": settings["id"],
         "settings_document": document,
         "started_at": started_at,
@@ -243,6 +294,11 @@ def main() -> None:
     parser.add_argument("--eval-token", default=os.environ.get("KODAMA_EVAL_TOKEN", "dev-eval-token"))
     parser.add_argument("--donor-token", default=os.environ.get("KODAMA_DONOR_TOKEN", "dev-donor-token"))
     parser.add_argument("--embed-model", default="nomic-embed-text")
+    parser.add_argument(
+        "--ollama",
+        default=os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434"),
+        help="Ollama on the host, asked for the chat model's default sampling",
+    )
     parser.add_argument("--timeout", type=float, default=180)
     parser.add_argument("--backend-commit", default="")
     parser.add_argument("--voice", action="store_true", help="spoken trials (voice pack + listener bot)")
