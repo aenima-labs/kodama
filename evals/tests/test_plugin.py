@@ -126,3 +126,58 @@ def test_history_must_be_user_assistant_pairs() -> None:
             play([{"role": "assistant", "content": "a"}, {"role": "user", "content": "b"}])
         )
     asyncio.run(play([]))
+
+
+def test_close_saves_session_traces_beside_the_bundle(tmp_path) -> None:
+    import asyncio
+    import json as _json
+
+    import httpx
+    from circumstances.models import TrialSpec
+
+    from circumstances_kodama.plugin import KodamaTrialSession
+
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(f"{request.method} {request.url.path}")
+        if request.method == "GET":
+            return httpx.Response(200, json={"session_id": "s1", "traces": [
+                {"turn_id": "t1", "trace_id": "abc", "spans": [{"name": "kodama.turn", "span_id": "1"}]}]})
+        return httpx.Response(204)
+
+    client = httpx.AsyncClient(base_url="http://kodama", transport=httpx.MockTransport(handler))
+    from types import SimpleNamespace
+
+    case = SimpleNamespace(id="rule/case-1")
+    trial = TrialSpec.model_construct(trial_id="rule/case-1--1--x", case=case, attempt=1, seed=7,
+                                      retention="artifacts")
+    path = tmp_path / "telemetry" / "a.kodama-traces.jsonl"
+    session = KodamaTrialSession(client=client, trial=trial, session_id="s1", presence_slug="p1",
+                                 simulator_client=None, simulator_model="m", traces_path=path)
+    asyncio.run(session.close())
+    assert calls == ["GET /v1/sessions/s1/traces", "DELETE /v1/eval/trials/p1"]
+    (line,) = path.read_text().splitlines()
+    record = _json.loads(line)
+    assert record["trial_id"] == "rule/case-1--1--x" and record["seed"] == 7
+    assert record["traces"][0]["trace_id"] == "abc"
+
+
+def test_close_survives_a_failed_trace_fetch(tmp_path) -> None:
+    import asyncio
+
+    import httpx
+    from circumstances.models import TrialSpec
+
+    from circumstances_kodama.plugin import KodamaTrialSession
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(500) if request.method == "GET" else httpx.Response(204)
+
+    client = httpx.AsyncClient(base_url="http://kodama", transport=httpx.MockTransport(handler))
+    trial = TrialSpec.model_construct(trial_id="t", case=None, attempt=1, seed=1, retention="artifacts")
+    path = tmp_path / "x.jsonl"
+    session = KodamaTrialSession(client=client, trial=trial, session_id="s1", presence_slug="p1",
+                                 simulator_client=None, simulator_model="m", traces_path=path)
+    asyncio.run(session.close())
+    assert not path.exists()

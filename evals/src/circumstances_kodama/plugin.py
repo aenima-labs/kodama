@@ -5,8 +5,10 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import logging
 import uuid
 from collections.abc import Sequence
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -41,8 +43,10 @@ class KodamaTrialSession:
         simulator_client: httpx.AsyncClient | None,
         simulator_model: str,
         draft_as_observation: bool = False,
+        traces_path: Path | None = None,
     ) -> None:
         self.draft_as_observation = draft_as_observation
+        self.traces_path = traces_path
         self.client = client
         self.trial = trial
         self.session_id = session_id
@@ -174,11 +178,36 @@ class KodamaTrialSession:
             raise RuntimeError(str(body["error"]))
         return body
 
+    async def _save_traces(self) -> None:
+        """Append this trial's span dumps (GET /v1/sessions/{id}/traces) to
+        ``traces_path``, beside the bundle: the seal covers the bundle only.
+        A failure is logged, not raised: telemetry never fails a trial."""
+        if self.traces_path is None:
+            return
+        try:
+            response = await self.client.get(f"/v1/sessions/{self.session_id}/traces", timeout=30)
+            _raise(response)
+            document = response.json()
+            record = {
+                "trial_id": self.trial.trial_id,
+                "case_id": self.trial.case.id,
+                "attempt": self.trial.attempt,
+                "seed": self.trial.seed,
+                "session_id": self.session_id,
+                "traces": document.get("traces", []),
+            }
+            self.traces_path.parent.mkdir(parents=True, exist_ok=True)
+            with self.traces_path.open("a", encoding="utf-8") as f:
+                f.write(json.dumps(record, sort_keys=True) + "\n")
+        except Exception as exc:  # noqa: BLE001
+            logging.getLogger(__name__).warning("traces for %s not saved: %s", self.trial.trial_id, exc)
+
     async def close(self) -> None:
         if self.closed:
             return
         self.closed = True
         try:
+            await self._save_traces()
             if self.trial.retention != "preserve":
                 response = await self.client.delete(f"/v1/eval/trials/{self.presence_slug}")
                 if response.status_code not in {204, 404}:
@@ -213,6 +242,7 @@ class KodamaSubjectPlugin:
         settings_id: str | None = None,
         descriptor: PluginDescriptor | None = None,
         draft_as_observation: bool = False,
+        traces_path: Path | None = None,
     ) -> None:
         """settings_id is the presence settings document every trial clones
         when the case's fixture names none: one pack can then be run once per
@@ -220,8 +250,12 @@ class KodamaSubjectPlugin:
         such run is sealed under its own subject id. draft_as_observation
         records the model's ungated draft as the observation
         ``kodama.model_draft`` instead of an assistant message, so text
-        evaluators grade only what the listener was told.
+        evaluators grade only what the listener was told. traces_path, when
+        given, receives one JSON line per trial with the session's span dumps
+        (token counts and per-span timings), written before the trial's
+        presence is deleted.
         """
+        self.traces_path = traces_path
         self.api_url = api_url or os.environ.get("KODAMA_API_URL", "http://127.0.0.1:8080")
         self.token = token if token is not None else os.environ.get("KODAMA_EVAL_TOKEN", "")
         self.settings_id = settings_id or ""
@@ -281,6 +315,7 @@ class KodamaSubjectPlugin:
                 trial=trial,
                 session_id=session_id,
                 presence_slug=presence_slug,
+                traces_path=self.traces_path,
                 simulator_client=(
                     httpx.AsyncClient(
                         base_url="https://api.openai.com/v1",

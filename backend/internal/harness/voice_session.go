@@ -451,6 +451,20 @@ func (vs *VoiceSession) loadSystemPrompt() error {
 	return nil
 }
 
+// stampTraceID puts the turn span's trace id on the outcome before the turn
+// is stored. finishTurnTrace sets it too, but text-mode turns are stored
+// first and the turn API answers from the stored row, so without this the
+// reply to POST /v1/sessions/{id}/turns carried no trace_id although the
+// trace itself was written to session_traces.
+func stampTraceID(span trace.Span, out *TurnOutcome) {
+	if span == nil || out == nil {
+		return
+	}
+	if sc := span.SpanContext(); sc.IsValid() {
+		out.TraceID = sc.TraceID().String()
+	}
+}
+
 func (vs *VoiceSession) finishTurnTrace(span trace.Span, out *TurnOutcome, turnID string) {
 	if span == nil || out == nil {
 		return
@@ -1810,6 +1824,7 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 	}
 	// The reply is decided here. What follows is bookkeeping and speech.
 	out.PathMs = time.Since(turnStart).Milliseconds()
+	stampTraceID(turnSpan, &out)
 	if perr := vs.persistTurn(ctx, turnID, turnText, out, ""); perr != nil {
 		vs.finishTurnTrace(turnSpan, &out, turnID)
 		slog.Error("persist turn.completed", "session", vs.sessionID, "turn_id", turnID, "err", perr)

@@ -186,6 +186,10 @@ async def run_condition(args: argparse.Namespace, condition: str) -> None:
     realtime = document["models"]["realtime"]
     sampling = await chat_sampling(realtime, args.ollama)
 
+    # Span dumps per trial, beside the bundles (the seal covers the bundle only).
+    traces_path = Path(args.out) / "telemetry" / f"{condition}.kodama-traces.jsonl"
+    traces_path.unlink(missing_ok=True)
+
     pack_dir = VOICE_PACK if args.voice else PACK
     pack_ref = f"evals/packs/{pack_dir.name}"
     pack = load_pack(pack_dir)
@@ -226,6 +230,7 @@ async def run_condition(args: argparse.Namespace, condition: str) -> None:
                 models={"chat": realtime["model"], "embed": args.embed_model},
             ),
             draft_as_observation=True,
+            traces_path=traces_path,
         )
     registry = _evaluator_registry()
     warnings = lint_pack(pack, subject_capabilities=set(subject.descriptor.capabilities))
