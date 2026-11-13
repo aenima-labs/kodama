@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:http/http.dart' as http;
 
 import 'kodama_client.dart';
@@ -65,6 +67,28 @@ class ApiService {
     return SessionResponse.fromJson(
       jsonDecode(resp.body) as Map<String, dynamic>,
     );
+  }
+
+  /// A family photo from the presence's memorome
+  /// (`raw/media/photos/<file>`), as the guide's `reveal.photo` names it.
+  static Future<Uint8List> fetchPhoto({
+    required String baseUrl,
+    required String bearerToken,
+    required String presenceSlug,
+    required String file,
+  }) async {
+    final uri = Uri.parse(
+      '$baseUrl/v1/presences/${Uri.encodeComponent(presenceSlug)}'
+      '/photos/${Uri.encodeComponent(file)}',
+    );
+    final resp = await http.get(
+      uri,
+      headers: KodamaClient.headers(bearerToken),
+    );
+    if (resp.statusCode != 200) {
+      throw Exception('Failed to load photo $file: ${resp.statusCode}');
+    }
+    return resp.bodyBytes;
   }
 
   /// One page of a presence's donation-mode transcript, oldest turn first.

@@ -65,6 +65,7 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 	// Presences list + create routes (M4).
 	registerPresenceRoutes(mux, cfg, presenceRepo, nc)
 	registerPresencePromptRoutes(mux, cfg, presenceRepo)
+	registerPhotoRoutes(mux, cfg, db, presenceRepo, config.MemoromeRoot())
 
 	onboardingRoot := onboarding.DefaultRoot()
 	onboardingDef, err := onboarding.Load(onboardingRoot)

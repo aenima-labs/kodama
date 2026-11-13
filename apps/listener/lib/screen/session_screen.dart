@@ -9,6 +9,7 @@ import '../service/listener_gate.dart';
 import '../service/listener_live.dart';
 import '../ui/heard_quiet_cue.dart';
 import '../ui/listener_pane_shell.dart';
+import '../ui/photo_print.dart';
 
 /// The listener's one screen, as in the donor app: the lock (hold the tree
 /// to unlock), the presence picker for an admin passkey, and the live
@@ -95,6 +96,7 @@ class _LivePresence extends ConsumerWidget {
     final notifier = ref.read(sessionProvider.notifier);
     final listenMode = ref.watch(listenModeProvider);
     final cards = ref.watch(revealCardsProvider);
+    final photo = ref.watch(revealPhotoProvider);
     final paper = PaperPalette.resolve(
       ref.watch(paperModeProvider),
       MediaQuery.platformBrightnessOf(context),
@@ -150,6 +152,19 @@ class _LivePresence extends ConsumerWidget {
               left: 24,
               right: PageRail.collapsedHitWidth + 24,
               child: const Center(child: HeardQuietCue()),
+            ),
+            Positioned(
+              left: 24,
+              right: PageRail.collapsedHitWidth + 24,
+              bottom: cards.isNotEmpty ? 312 : 24,
+              child: Center(
+                child: AnimatedSwitcher(
+                  duration: KMotion.draw,
+                  child: photo == null
+                      ? const SizedBox.shrink()
+                      : PhotoPrint(key: ValueKey(photo.file), photo: photo),
+                ),
+              ),
             ),
             if (cards.isNotEmpty)
               Positioned(

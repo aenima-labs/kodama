@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:kodama_core/client.dart';
@@ -31,6 +32,7 @@ class ListenerLiveNotifier extends Notifier<List<RevealCard>> {
     final session = ref.read(sessionProvider.notifier);
     final sub = session.messages.listen((message) {
       if (message.type == 'agent.held') return; // heldSpeechProvider
+      if (message.type == 'reveal.photo') return; // revealPhotoProvider
       if (message.type != 'reveal.transcript_clip') {
         session.log('Unhandled data message type: ${message.type}');
         return;
@@ -56,3 +58,82 @@ final revealCardsProvider =
     NotifierProvider<ListenerLiveNotifier, List<RevealCard>>(
       ListenerLiveNotifier.new,
     );
+
+/// A family photo the guide's cited page names, ready to show: the bytes and
+/// the caption the donor gave it.
+class RevealPhoto {
+  const RevealPhoto({
+    required this.file,
+    required this.year,
+    required this.caption,
+    required this.bytes,
+  });
+
+  final String file;
+  final String year;
+  final String caption;
+  final Uint8List bytes;
+}
+
+/// Loads the photo a `reveal.photo` message names and keeps the latest one
+/// on screen until the next photo or the end of the session. A photo that
+/// fails to load is logged and skipped; the conversation goes on.
+class RevealPhotoNotifier extends Notifier<RevealPhoto?> {
+  @override
+  RevealPhoto? build() {
+    final session = ref.read(sessionProvider.notifier);
+    final sub = session.messages.listen((message) {
+      if (message.type != 'reveal.photo') return;
+      unawaited(_load(message.json));
+    });
+    ref.listen<AgentState>(sessionProvider.select((s) => s.agentState), (
+      prev,
+      next,
+    ) {
+      if (next == AgentState.idle && prev != AgentState.idle) {
+        state = null;
+      }
+    });
+    ref.onDispose(() => unawaited(sub.cancel()));
+    return null;
+  }
+
+  Future<void> _load(Map<String, dynamic> json) async {
+    final session = ref.read(sessionProvider.notifier);
+    final file = json['file'] as String? ?? '';
+    final sess = ref.read(sessionProvider);
+    final backend = sess.selectedBackend;
+    final baseUrl =
+        sess.apiUrl ??
+        (backend?.kind == BackendKind.fixed ? backend!.baseUrl : null);
+    final token = resolvedBearerToken(backend, ref.read(sessionTokenProvider));
+    if (file.isEmpty ||
+        baseUrl == null ||
+        baseUrl.isEmpty ||
+        token.isEmpty ||
+        sess.presenceSlug.isEmpty) {
+      return;
+    }
+    try {
+      final bytes = await ApiService.fetchPhoto(
+        baseUrl: baseUrl,
+        bearerToken: token,
+        presenceSlug: sess.presenceSlug,
+        file: file,
+      );
+      session.log('Photo: $file');
+      state = RevealPhoto(
+        file: file,
+        year: json['year'] as String? ?? '',
+        caption: json['caption'] as String? ?? '',
+        bytes: bytes,
+      );
+    } catch (e) {
+      session.log('Photo $file did not load: $e');
+    }
+  }
+}
+
+final revealPhotoProvider = NotifierProvider<RevealPhotoNotifier, RevealPhoto?>(
+  RevealPhotoNotifier.new,
+);

@@ -217,6 +217,11 @@ type VoiceSession struct {
 	// evidencePaths are the pages cited or read on earlier listener turns,
 	// most recent last (see rememberEvidence). Turns run one at a time.
 	evidencePaths []string
+	// photos is the presence's photos.md, read once; shownPhotos are the
+	// family photos already put on the listener's screen this session.
+	photosOnce  sync.Once
+	photos      []familyPhoto
+	shownPhotos map[string]bool
 
 	// donorName is resolved once at session start for the working-memory
 	// brief (see collectBrief). Empty if the presence has no display name.
@@ -1717,6 +1722,7 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 	if out.Reply != "" {
 		vs.publishTranscript("agent", out.Reply)
 	}
+	vs.revealPhoto(&out)
 	vs.publishTurnCompleted(turnID, out)
 
 	agentConvID := vs.saveAndPublishEmbed(ctx, data.Turn{
