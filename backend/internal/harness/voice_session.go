@@ -1688,6 +1688,7 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 	if err := vs.storeGuardedReply(ctx, out.Reply); err != nil {
 		return vs.failOpenTurn(ctx, turnSpan, turnID, turnText, kind, addressed, err)
 	}
+	photo := vs.choosePhoto(&out)
 	if perr := vs.persistTurn(ctx, turnID, turnText, out, ""); perr != nil {
 		vs.finishTurnTrace(turnSpan, &out, turnID)
 		slog.Error("persist turn.completed", "session", vs.sessionID, "turn_id", turnID, "err", perr)
@@ -1722,7 +1723,7 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 	if out.Reply != "" {
 		vs.publishTranscript("agent", out.Reply)
 	}
-	vs.revealPhoto(&out)
+	vs.revealPhoto(photo)
 	vs.publishTurnCompleted(turnID, out)
 
 	agentConvID := vs.saveAndPublishEmbed(ctx, data.Turn{
