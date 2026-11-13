@@ -21,10 +21,10 @@ func TestFixturesApply(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/admin/presences":
-			_ = json.NewEncoder(w).Encode([]presence{{ID: "p-1", Slug: "donor-aino", DisplayName: "Anton", Status: "active"}})
+			_ = json.NewEncoder(w).Encode([]presence{{ID: "p-1", Slug: "donor-aina", DisplayName: "Anton", Status: "active"}})
 		case r.Method == http.MethodPost && r.URL.Path == "/v1/admin/presences/p-1/fixtures/demo":
 			applied = append(applied, r.URL.Path)
-			_, _ = w.Write([]byte(`{"slug":"donor-aino","fixture":"demo","display_name":"Aina Kaarnisto","status":"active",
+			_, _ = w.Write([]byte(`{"slug":"donor-aina","fixture":"demo","display_name":"Aina Kaarnisto","status":"active",
 				"facts":{"preferred_name":"Aina","pronouns":"she/her"},"responses":272,"onboarding":{"complete":true}}`))
 		case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/v1/admin/presences/p-1/fixtures/"):
 			w.WriteHeader(http.StatusNotFound)
@@ -48,8 +48,8 @@ func TestFixturesApply(t *testing.T) {
 	}
 
 	for _, args := range [][]string{
-		{"fixtures", "apply", "demo", "--presence", "donor-aino"},
-		{"fixtures", "apply", "--presence", "donor-aino", "demo"},
+		{"fixtures", "apply", "demo", "--presence", "donor-aina"},
+		{"fixtures", "apply", "--presence", "donor-aina", "demo"},
 	} {
 		if err := run(args...); err != nil {
 			t.Fatalf("%v: %v\n%s", args, err, errOut.String())
@@ -69,16 +69,16 @@ func TestFixturesApply(t *testing.T) {
 	}
 
 	var ee *ExitError
-	if err := run("fixtures", "apply", "nope", "--presence", "donor-aino"); !errors.As(err, &ee) || ee.Code != ExitNotFound {
+	if err := run("fixtures", "apply", "nope", "--presence", "donor-aina"); !errors.As(err, &ee) || ee.Code != ExitNotFound {
 		t.Fatalf("unknown fixture err = %v", err)
 	}
-	if err := run("fixtures", "apply", "--presence", "donor-aino"); !errors.As(err, &ee) || ee.Code != ExitUsage {
+	if err := run("fixtures", "apply", "--presence", "donor-aina"); !errors.As(err, &ee) || ee.Code != ExitUsage {
 		t.Fatalf("missing name err = %v", err)
 	}
 	if err := run("fixtures", "apply", "demo"); !errors.As(err, &ee) || ee.Code != ExitUsage {
 		t.Fatalf("missing presence err = %v", err)
 	}
-	if err := run("--json", "fixtures", "apply", "demo", "--presence", "donor-aino"); err != nil {
+	if err := run("--json", "fixtures", "apply", "demo", "--presence", "donor-aina"); err != nil {
 		t.Fatal(err)
 	}
 	var res fixtureResult
@@ -94,10 +94,10 @@ func TestPresencesSetDisplayName(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/admin/presences":
-			_ = json.NewEncoder(w).Encode([]presence{{ID: "p-1", Slug: "donor-aino", DisplayName: "Anton", Status: "active"}})
+			_ = json.NewEncoder(w).Encode([]presence{{ID: "p-1", Slug: "donor-aina", DisplayName: "Anton", Status: "active"}})
 		case r.Method == http.MethodPatch && r.URL.Path == "/v1/admin/presences/p-1":
 			_ = json.NewDecoder(r.Body).Decode(&patched)
-			_ = json.NewEncoder(w).Encode(presence{ID: "p-1", Slug: "donor-aino", DisplayName: patched["display_name"], Status: "active"})
+			_ = json.NewEncoder(w).Encode(presence{ID: "p-1", Slug: "donor-aina", DisplayName: patched["display_name"], Status: "active"})
 		default:
 			http.NotFound(w, r)
 		}
@@ -109,7 +109,7 @@ func TestPresencesSetDisplayName(t *testing.T) {
 	}
 	var out, errOut strings.Builder
 	err := Run(context.Background(), []string{"--env", "dev", "--platform", srv.URL,
-		"presences", "set", "donor-aino", "--display-name", "Aina Kaarnisto"}, IO{Out: &out, Err: &errOut}, store, nil)
+		"presences", "set", "donor-aina", "--display-name", "Aina Kaarnisto"}, IO{Out: &out, Err: &errOut}, store, nil)
 	if err != nil {
 		t.Fatalf("set: %v\n%s", err, errOut.String())
 	}
@@ -121,7 +121,7 @@ func TestPresencesSetDisplayName(t *testing.T) {
 	}
 	var ee *ExitError
 	err = Run(context.Background(), []string{"--env", "dev", "--platform", srv.URL,
-		"presences", "set", "donor-aino"}, IO{Out: &out, Err: &errOut}, store, nil)
+		"presences", "set", "donor-aina"}, IO{Out: &out, Err: &errOut}, store, nil)
 	if !errors.As(err, &ee) || ee.Code != ExitUsage {
 		t.Fatalf("missing --display-name err = %v", err)
 	}

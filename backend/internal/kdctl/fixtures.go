@@ -47,7 +47,7 @@ func (a *app) fixtures(args []string) error {
 		return fail(ExitUsage, "fixtures apply takes one fixture name")
 	}
 	if name == "" {
-		return fail(ExitUsage, "fixtures apply requires a fixture name, for example: fixtures apply demo --presence donor-aino")
+		return fail(ExitUsage, "fixtures apply requires a fixture name, for example: fixtures apply demo --presence donor-aina")
 	}
 	p, err := a.requirePresence(*presence)
 	if err != nil {

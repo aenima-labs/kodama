@@ -181,7 +181,7 @@ Memorome layout (per presence slug, under the memorome root):
   raw/               transcripts/ (both roles)  media/ (donor uploads only)
 ```
 
-Starter content ships for `data/memorome-starter/donor-elias/` and the demo presence `donor-aino/`. New presences (including Arnold on GCP dev) are scaffolded at `POST /v1/presences` time from `harness.DefaultSchemaMD`.
+Starter content ships for `data/memorome-starter/donor-elias/` and the demo presence `donor-aina/`. New presences (including Arnold on GCP dev) are scaffolded at `POST /v1/presences` time from `harness.DefaultSchemaMD`.
 
 Retrieval tools on the live agents: `memorome_search` (optional `subject=donor|kodama`; default and interviewer always donor; `kodama` means the session's own listener folder only), `memorome_read`, `memorome_list`. A listener session can read no other listener's folder, and a donor session no listener folder at all (KDL-08). The memorizer's interaction ingest may write only the listener's folder. Listener/friend additionally has `cite` / `abstain` with token-level provenance enforcement (`enforceProvenance = vs.role != "donor"`). `cite` rejects `compiled/kodama/` paths. There is no `retrieve_evidence` tool.
 

@@ -26,14 +26,14 @@ type evalFixture struct {
 
 // Git-shipped starters Kodama will overlay onto a kind=real presence.
 // Packs in gears clone these via isolation.memorome; do not add live Patient-0 slugs.
-// donor-aino is the synthetic demo presence (docs/16-demo.md).
+// donor-aina is the synthetic demo presence (docs/16-demo.md).
 var evalFixtures = map[string]evalFixture{
 	"donor-elias": {DisplayName: "Elias Karvonen", ProbePath: "compiled/events/railway-career.md"},
-	"donor-aino":  {DisplayName: "Aina Kaarnisto", ProbePath: "compiled/events/declining-the-offer-2009.md"},
+	"donor-aina":  {DisplayName: "Aina Kaarnisto", ProbePath: "compiled/events/declining-the-offer-2009.md"},
 	// slush-aina is Aina for the Slush quick demo (docs/17-slush-booth.md):
 	// the same memorome, its own sessions and listeners, and
 	// listener.memory=session so every visitor is a first meeting.
-	"slush-aina": {DisplayName: "Aina Kaarnisto", ProbePath: "compiled/events/declining-the-offer-2009.md", Starter: "donor-aino"},
+	"slush-aina": {DisplayName: "Aina Kaarnisto", ProbePath: "compiled/events/declining-the-offer-2009.md", Starter: "donor-aina"},
 }
 
 var (

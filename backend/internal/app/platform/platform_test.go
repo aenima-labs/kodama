@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/aenimalabs/kodama/internal/config"
@@ -504,5 +505,50 @@ func TestAdminSessionGet_Proxies(t *testing.T) {
 	resp, _ = do(t, http.MethodGet, srv.URL+"/v1/admin/sessions/sess-1", "", nil)
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("unauth status %d", resp.StatusCode)
+	}
+}
+
+func TestRenamePresenceCopiesMemoromeAndKeepsID(t *testing.T) {
+	srv, cat := newTestServer(t)
+	slug := "rename-" + strings.ReplaceAll(uuid.NewString()[:8], "-", "")
+	resp, created := do(t, http.MethodPost, srv.URL+"/v1/admin/presences", "test-admin",
+		map[string]string{"slug": slug, "display_name": "Rename Test"})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create: %d %v", resp.StatusCode, created)
+	}
+	id := created["id"].(string)
+	t.Cleanup(func() { _ = cat.DeletePresence(context.Background(), id) })
+	page := filepath.Join(memoromeRoot, slug, "compiled", "events", "one.md")
+	if err := os.WriteFile(page, []byte("# One\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	resp, bad := do(t, http.MethodPost, srv.URL+"/v1/admin/presences/"+id+"/rename", "test-admin", map[string]string{"slug": "no spaces"})
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("invalid slug: %d %v", resp.StatusCode, bad)
+	}
+
+	next := slug + "-new"
+	resp, renamed := do(t, http.MethodPost, srv.URL+"/v1/admin/presences/"+id+"/rename", "test-admin", map[string]string{"slug": next})
+	if resp.StatusCode != http.StatusOK || renamed["slug"] != next || renamed["id"] != id {
+		t.Fatalf("rename: %d %v", resp.StatusCode, renamed)
+	}
+	if b, err := os.ReadFile(filepath.Join(memoromeRoot, next, "compiled", "events", "one.md")); err != nil || string(b) != "# One\n" {
+		t.Fatalf("page not copied: %q %v", b, err)
+	}
+	if _, err := os.Stat(page); err != nil {
+		t.Fatalf("old folder should stay as a backup: %v", err)
+	}
+	if p, err := cat.GetPresenceBySlug(context.Background(), next); err != nil || p.ID != id {
+		t.Fatalf("catalog: %+v %v", p, err)
+	}
+	if _, err := cat.GetPresenceBySlug(context.Background(), slug); err == nil {
+		t.Fatal("old slug still resolves")
+	}
+
+	// Renaming back onto the old slug finds its folder in the way.
+	resp, clash := do(t, http.MethodPost, srv.URL+"/v1/admin/presences/"+id+"/rename", "test-admin", map[string]string{"slug": slug})
+	if resp.StatusCode != http.StatusConflict {
+		t.Fatalf("rename onto an existing folder: %d %v", resp.StatusCode, clash)
 	}
 }

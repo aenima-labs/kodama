@@ -10,7 +10,7 @@ import (
 
 func (a *app) presences(args []string) error {
 	if len(args) == 0 {
-		return fail(ExitUsage, "presences requires list, get, or set")
+		return fail(ExitUsage, "presences requires list, get, set, or rename")
 	}
 	switch args[0] {
 	case "list":
@@ -82,6 +82,28 @@ func (a *app) presences(args []string) error {
 		}
 		text := fmt.Sprintf("%s  %s  %s (was %s)\n", updated.Slug, updated.Status, updated.DisplayName, p.DisplayName)
 		return a.emit(updated, text)
+	case "rename":
+		fs := a.flags("presences rename")
+		if err := fs.Parse(args[1:]); err != nil {
+			return &ExitError{Code: ExitUsage}
+		}
+		if fs.NArg() != 2 {
+			return fail(ExitUsage, "presences rename requires the current slug and the new slug")
+		}
+		if err := a.signedIn(); err != nil {
+			return err
+		}
+		p, err := a.presenceBySlug(fs.Arg(0))
+		if err != nil {
+			return err
+		}
+		var renamed presence
+		body := map[string]string{"slug": fs.Arg(1)}
+		if err := a.client.JSON(a.ctx, http.MethodPost, a.client.Platform, "/v1/admin/presences/"+url.PathEscape(p.ID)+"/rename", body, &renamed); err != nil {
+			return err
+		}
+		text := fmt.Sprintf("%s  %s  %s (was %s; the old memorome folder stays as a backup)\n", renamed.Slug, renamed.Status, renamed.DisplayName, p.Slug)
+		return a.emit(renamed, text)
 	default:
 		return fail(ExitUsage, "unknown presences command %q", args[0])
 	}

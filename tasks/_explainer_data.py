@@ -21,7 +21,7 @@ REPO = Path(__file__).parent.parent
 EXPLAINER = REPO / "explainer"
 DATA = EXPLAINER / "data"
 TOKENS = EXPLAINER / "packages" / "kit" / "tokens.json"
-STARTER = REPO / "data" / "memorome-starter" / "donor-aino"
+STARTER = REPO / "data" / "memorome-starter" / "donor-aina"
 MARK_SVG = REPO / "assets" / "brand" / "tree" / "mark.svg"
 BRAND_PALETTE = REPO / "packages" / "aenima_brand" / "lib" / "src" / "primitives" / "brand_palette.dart"
 ONBOARDING = REPO / "onboarding"
@@ -164,9 +164,9 @@ def export_memorome() -> Path:
     ids = {p["id"] for p in pages}
     edges = [e for e in edges if e["to"] in ids and e["from"] != e["to"]]
     return _write(
-        "memorome-aino.json",
+        "memorome-aina.json",
         {
-            "provenance": _provenance(["data/memorome-starter/donor-aino/compiled"]),
+            "provenance": _provenance(["data/memorome-starter/donor-aina/compiled"]),
             "donor": "Aina Kaarnisto (synthetic demo presence)",
             "raw_present_in_starter": (STARTER / "raw").exists(),
             "pages": pages,

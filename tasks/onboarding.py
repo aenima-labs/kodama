@@ -2,7 +2,7 @@
 
 uv run inv onboarding.validate    # static graph checks; wired into CI
 uv run inv onboarding.graph       # render a mermaid diagram to stdout
-uv run inv onboarding.answer-fixture --donor=donor-aino   # post a fixture's L1 answers
+uv run inv onboarding.answer-fixture --donor=donor-aina   # post a fixture's L1 answers
 """
 
 import json
@@ -66,13 +66,13 @@ def graph(c, out=""):
 
 @task(
     help={
-        "donor": "Presence slug to answer for (donor-aino)",
+        "donor": "Presence slug to answer for (donor-aina)",
         "fixture": "Fixture directory under onboarding/fixtures/ (default: slug without donor-)",
         "url": "kodama-api origin (laptop stack default; GCP-dev is https://dev.api.kodama.house)",
         "limit": "Stop after this many answers (0: answer everything)",
     }
 )
-def answer_fixture(c, donor="donor-aino", fixture="", url="", limit=0):
+def answer_fixture(c, donor="donor-aina", fixture="", url="", limit=0):
     """Post a fixture's L1 self-portrait answers through the onboarding API.
 
     Uses POST /v1/presences/{slug}/onboarding/answer, the same path as the
@@ -82,8 +82,8 @@ def answer_fixture(c, donor="donor-aino", fixture="", url="", limit=0):
     donor part-way through the self-portrait.
 
     Usage:
-        uv run inv memorome.bootstrap --donor=donor-aino
-        uv run inv onboarding.answer-fixture --donor=donor-aino
+        uv run inv memorome.bootstrap --donor=donor-aina
+        uv run inv onboarding.answer-fixture --donor=donor-aina
         uv run inv onboarding.answer-fixture --donor=donor-tapio --limit=120
     """
     api = (url or os.environ.get("KODAMA_API_URL") or "http://127.0.0.1:8080").rstrip("/")

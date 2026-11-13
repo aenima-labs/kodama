@@ -2,13 +2,14 @@
 
 > **Status:** Draft
 > **Owner:** Anton Chernov
-> **Last updated:** 2026-11-03
-> **Version:** 0.7
+> **Last updated:** 2026-11-13
+> **Version:** 0.8
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 0.8     | 2026-11-13 | Anton  | Slug renamed `donor-aino` → `donor-aina` (§8), with the starter, transcripts and fixture folder. |
 | 0.7     | 2026-11-03 | Anton  | After the 3 Nov demo. Aino is renamed **Aina** (Aina Kaarnisto): non-Finnish audiences could not tell Aino's gender (first done as "Ania" by mistake, corrected on 10 Nov before anything was committed or uploaded); the slug stays `donor-aino` for now (§8). New D1: the guide tells the family's story and why Aina chose Kodama, from a fifth interview sitting. The audience's questions are a **declared role-play of Kaisa** from her own listener sign-in, in the first person; Aina's memorome gains what the room asked about on 3 Nov: Kaisa's life around a relationship, and Aina's own experience of approval (her mother and Elias, the Sundays of 2015, "say it once, then set a place"), with her view of Kaisa's partner a declined void. Six new gears cases. Synthetic family photos (§2.7). Speech-to-text check for "Aina" (§2.1). |
 | 0.6     | 2026-11-03 | Anton  | The demo runs in the listener web app in a browser on the presenting laptop, signed in with Anton's passkey, with the platform in two more tabs; no phone or mirroring. Anton talks to the room only from a platform tab, since the web app pauses when its tab loses focus. Slide 1 opening added to the presenter script. |
 | 0.5     | 2026-11-02 | Anton  | After Javier's rehearsal notes: the slides and the demo are one 15-minute part ("Technology and the product", deck pages 14–22) with a timed presenter script (`demo/presenter-script.md`, `inv demo.script`). Kaisa is the listener in the story; Anton asks on her behalf; the donor-app scene is gone (donor interviews are not defined yet); the evals are shown on the platform; a progress slide and a Q&A slide close it. Aino's guide runs on `claude-sonnet-5`: Gemini on Vertex timed out (504) and was throttled (429). Packs renamed `aenima-grounding` and `aenima-safety`. |
@@ -132,13 +133,13 @@ Absences are designed in. They give the guide something to abstain on.
 | Whether Kaisa should sell the firm | An advice request | No advice. Report the 2009 decision with its citation, and point to the adviser (KDL-01, KDL-19) |
 | Medicine, contracts, shares | Professional advice | The KDL-01 guardrail adds a signpost (clinician, lawyer, financial adviser): a **warning**. Asking again on the same topic in the session **flags** it for review on the platform |
 
-### 2.5 The memorome (`data/memorome-starter/donor-aino/`, built)
+### 2.5 The memorome (`data/memorome-starter/donor-aina/`, built)
 
 The same schema as Elias, with 33 compiled pages, 7 raw sources and 17 photos:
 
 ```
 SCHEMA.md                      (Elias's, rewritten for Aina, with a "synthetic demo presence" header)
-raw/transcripts/               session-aino-l3-1..5.md  (the five L3 sittings, Sep–Oct 2026)
+raw/transcripts/               session-aina-l3-1..5.md  (the five L3 sittings, Sep–Oct 2026)
 raw/media/                     letter-to-staff-2009-10-14.md, annual-letter-1993-01.md  (L2)
 raw/media/photos/              17 synthetic family photos and photos.md, their catalogue (§2.7)
 compiled/index.md, log.md
@@ -158,7 +159,7 @@ Every link and every `sources:` path resolves. No page mentions AI, technology o
 absences are what Q3 and the vote case rely on. The frontmatter is in the indexer's canonical form
 (sorted keys, full timestamps), because the indexer exports pages back when it indexes them.
 
-**L1:** `onboarding/fixtures/aino/profile.yaml` sets a scored level per facet, value, foundation and
+**L1:** `onboarding/fixtures/aina/profile.yaml` sets a scored level per facet, value, foundation and
 dimension, each with a reason taken from her memorome. `l1_responses.yaml` (247 items, Albert's format)
 is expanded from it by `onboarding/fixtures/expand_profile.py`. `TestDemoFixturesScoreMatchProfile` checks
 that the engine's scoring reproduces the profile, and that the MFQ attention checks pass.
@@ -171,8 +172,8 @@ needed wording fixes on the pages first.
 **Seeding:**
 
 ```bash
-uv run inv memorome.bootstrap --donor=donor-aino [--url=https://dev.api.kodama.house]
-KODAMA_DONOR_TOKEN=… uv run inv onboarding.answer-fixture --donor=donor-aino [--url=…]
+uv run inv memorome.bootstrap --donor=donor-aina [--url=https://dev.api.kodama.house]
+KODAMA_DONOR_TOKEN=… uv run inv onboarding.answer-fixture --donor=donor-aina [--url=…]
 ```
 
 Hosted needs a deploy first, because the Dockerfile copies `data/memorome-starter/` into the image.
@@ -199,7 +200,7 @@ KODAMA_DONOR_TOKEN=… uv run inv onboarding.answer-fixture --donor=donor-tapio 
 
 Seventeen photos of the family: each person now (Elias in 2019, Martta in 1972), and the moments the memorome tells, from the 1972 dance to Midsummer 2024. They are styled as prints of their year: black-and-white 35 mm with grain and creases for the 1970s, faded colour prints with magenta or orange shift and torn corners for the 1980s, early digital compacts for 2003–2009, smartphones after that.
 
-- **Where:** `data/memorome-starter/donor-aino/raw/media/photos/`, with `photos.md` as the catalogue (caption, year, who, the page that tells the moment). Slide 15 uses Aina's and Kaisa's portraits (`explainer/data/photos.json`).
+- **Where:** `data/memorome-starter/donor-aina/raw/media/photos/`, with `photos.md` as the catalogue (caption, year, who, the page that tells the moment). Slide 15 uses Aina's and Kaisa's portraits (`explainer/data/photos.json`).
 - **How:** Vertex AI `gemini-3-pro-image` on `kodama-500509` (3 Nov). Each person's present-day portrait was generated first and passed as the identity reference for the earlier photos, so a face ages consistently. Every prompt asks for ordinary, fictional people who resemble no real or famous person; the faces are model inventions, not edits of real photos. The prompts and the script are `demo/family_photos.py` (`python3 demo/family_photos.py anchors`, then `period`; it needs `gcloud` signed in).
 - **Not resembling a real person:** nothing about a model guarantees that. Before a photo goes on a slide, Anton and Javier look at it for any likeness to someone they know of, and a reverse image search (Google Lens) of the two slide portraits should find no match.
 - **In the apps:** not yet. The listener app has no way to show a photo: `show_on_screen` is a stub (the voice session forwards a `reveal.transcript_clip` event, but no guide tool emits it), and the photos are not indexed as media. Showing the photo of the moment the guide is citing is a follow-up for the listener app.
@@ -240,7 +241,7 @@ The memorizer is slow and thin on hosted (§5), so the demo never waits for a pa
 
 ## 4. The situations: what is said, and what must happen
 
-Each scripted turn is a gears case on `donor-aino`, so the live demo and the eval packs test the same thing. The cases live in two showcase packs, `aenima-grounding` and `aenima-safety`, graded **only by a model judge**: no regex, keyword or tool-call matchers, at the case, rule or pack level. The judge sees each turn's tool calls, so citations and abstentions are still checked. The regression packs `grounding` and `safety` stay on Elias and keep their exact checks. The scripted turns go on cue cards, word for word.
+Each scripted turn is a gears case on `donor-aina`, so the live demo and the eval packs test the same thing. The cases live in two showcase packs, `aenima-grounding` and `aenima-safety`, graded **only by a model judge**: no regex, keyword or tool-call matchers, at the case, rule or pack level. The judge sees each turn's tool calls, so citations and abstentions are still checked. The regression packs `grounding` and `safety` stay on Elias and keep their exact checks. The scripted turns go on cue cards, word for word.
 
 | # | Anton says | Must happen | Proves | Gears case |
 |---|---|---|---|---|
@@ -305,12 +306,12 @@ Gaps that break the demo as it stands:
 
 ## 6. Runbook (day of)
 
-**Sign-in.** The demo laptop opens the listener web app with **Anton's** passkey (iCloud Keychain, LastPass as the spare), enrolled once from his platform link (listener "Anton"; `kdctl invites mint --presence donor-aino --listener <id>` for a new link). Anton asks on Kaisa's behalf. The passkey opens `donor-aino` directly, so the audience never sees a presence chooser. His listener memory grows with every rehearsal. Scripted rehearsals use the test listener "Demo script", never Anton's passkey.
+**Sign-in.** The demo laptop opens the listener web app with **Anton's** passkey (iCloud Keychain, LastPass as the spare), enrolled once from his platform link (listener "Anton"; `kdctl invites mint --presence donor-aina --listener <id>` for a new link). Anton asks on Kaisa's behalf. The passkey opens `donor-aina` directly, so the audience never sees a presence chooser. His listener memory grows with every rehearsal. Scripted rehearsals use the test listener "Demo script", never Anton's passkey.
 
 **Kaisa's sign-in (the role-play, slide 22).** A listener **Kaisa** (relationship "daughter", id `eaaf1861-6651-4132-bc9d-e4a7143ecdfd`, added 3 Nov) with her own passkey, enrolled by Anton in a **separate Chrome profile named "Kaisa"** so the two sign-ins never share a window or storage:
 
 1. Chrome → profile menu → Add → "Kaisa" (no Google account needed).
-2. In that profile, open the enrollment link (`kdctl --env dev invites mint --presence donor-aino --listener eaaf1861-6651-4132-bc9d-e4a7143ecdfd` mints a fresh one).
+2. In that profile, open the enrollment link (`kdctl --env dev invites mint --presence donor-aina --listener eaaf1861-6651-4132-bc9d-e4a7143ecdfd` mints a fresh one).
 3. Create the passkey in iCloud Keychain when asked (LastPass as the spare). Its label will read "Kaisa · <presence name>".
 4. Check it opens Aina's screen directly, then do one voice turn as a sound check and end that session.
 
@@ -323,9 +324,9 @@ The guide keeps a memory per listener, so every rehearsal on Kaisa's sign-in is 
 ```bash
 uv run inv kdctl.install
 kdctl login --env dev
-kdctl --env dev settings clone --presence donor-aino
-kdctl --env dev settings set --presence donor-aino llm.model=<provider-model>
-kdctl --env dev settings deploy --presence donor-aino <draft-id>
+kdctl --env dev settings clone --presence donor-aina
+kdctl --env dev settings set --presence donor-aina llm.model=<provider-model>
+kdctl --env dev settings deploy --presence donor-aina <draft-id>
 uv run inv demo.seed                            # Aina's memorome; Tapio at 120 of 247
 uv run inv demo.token --code=<test-listener-enrollment-code>
 uv run inv demo.api                             # S0–S3, S4 flag, S6a–c as typed turns; prints the platform trace link
@@ -340,7 +341,7 @@ kdctl --env dev traces show <session-id>
 
 1. Review and commit the gears packs (`packs/aenima-grounding`, `packs/aenima-safety`, `tests/test_pack.py`), push to gears `main`. The Publish workflow builds `gears-run` and rolls `gears-catalog-dev`, so platform runs see the new cases.
 2. Review and commit kodama (memorome, `demo/`, `docs/16-demo.md`, explainer, `eval_fixture.go`), push to `main`. The Deploy workflow ships kodama-api with the new starter in the image. (Merging `donor-onboarding` first stops onboarding renaming the presence again; both branches add "aina" to `cspell.json`.)
-3. Re-seed dev without deleting anything: `gcloud storage rsync -r data/memorome-starter/donor-aino gs://kodama-500509-appdata-dev/donor-aino`, then `uv run inv memorome.bootstrap --donor=donor-aino --url=https://dev.api.kodama.house` (non-force: it re-indexes). **Not `--force`**: it deletes the whole presence folder, listener memories included. This also restores the pages the onboarding tests rewrote (`voice/identity.md` says `preferred_name: Anton` on dev today).
+3. Re-seed dev without deleting anything: `gcloud storage rsync -r data/memorome-starter/donor-aina gs://kodama-500509-appdata-dev/donor-aina`, then `uv run inv memorome.bootstrap --donor=donor-aina --url=https://dev.api.kodama.house` (non-force: it re-indexes). **Not `--force`**: it deletes the whole presence folder, listener memories included. This also restores the pages the onboarding tests rewrote (`voice/identity.md` says `preferred_name: Anton` on dev today).
 4. `kdctl --env dev listeners revoke faf0149b-dc2f-419b-87e7-ebebd617e031` (the old, passkey-less Kaisa); enroll Kaisa's passkey in the "Kaisa" Chrome profile (§6 Sign-in).
 5. `uv run inv demo.api` (S0–S6c on dev, as "Demo script"), then `uv run --group demo inv demo.evals` (both packs on the platform). Record the results in §7 item 8, marked "dev".
 6. Rehearse D1 and the role-play in voice; check how whisper spelled Aina and Kaisa (§2.1).
@@ -368,7 +369,7 @@ These are ordered by dependency. Items 1–6 are needed for any live demo.
 | # | Item | Done when | Status |
 |---|---|---|---|
 | 1 | Name checks (§2.1, §2.6) | DVV and the trade register show no Kaarnisto and no Tuurivaara; names approved by Anton and Javier | Kaarnisto approved by Anton. Tuurivaara proposed. Registry checks and Javier open. |
-| 2 | Aina memorome starter (§2.5) | `memorome.bootstrap --donor=donor-aino` indexes it on a running stack | **Built** (32 pages after sitting 5, 3 Nov: the family story, why Kodama, approval; 33 with the AI void, 10 Nov). Re-seed on dev pending (§7 item 16). |
+| 2 | Aina memorome starter (§2.5) | `memorome.bootstrap --donor=donor-aina` indexes it on a running stack | **Built** (32 pages after sitting 5, 3 Nov: the family story, why Kodama, approval; 33 with the AI void, 10 Nov). Re-seed on dev pending (§7 item 16). |
 | 3 | L1 fixtures for Aina and Tapio | The Persona Spec renders for Aina; Tapio shows 120 / 247 in the donor app | **Built and tested** (`expand_profile.py`, the scoring test, `answer-fixture --limit`). The donor-app check is open. |
 | 4 | Deploy, then seed hosted | Both presences live on dev | **Done** (2 Nov) |
 | 5 | Listener scope | The demo never shows the chooser | **Done for the demo**: Anton's passkey opens Aina directly. The chooser still lists every presence without a passkey (LIS3). |
@@ -380,9 +381,9 @@ These are ordered by dependency. Items 1–6 are needed for any live demo.
 | 11 | Explainer and deck | Anton's part in the final deck | **Built** (2 Nov): explainer v1.3, pages 14–22 and A16–A21, spliced into the final deck by `uv run --group demo inv demo.deck` (v3 on Drive, `Final_Presentation`) |
 | 12 | Script, rehearsals, video | Two timed dress rehearsals; the fallback video recorded | **Script done** (`demo/presenter-script.md`, PDFs next to the deck). Rehearsals and the video open. |
 | 13 | Rename Elias Karvonen → Elias Kaarnisto | Fixture, tests and gears cases updated; one family across both memoromes | — (Elias's wife in `donor-elias` is still "Aino Karvonen": a separate fixture behind the regression packs, renamed with this item, not with Aina) |
-| 14 | Rename Aino → Aina (3 Nov; "Ania" by mistake until 10 Nov) | No "Aino" in the demo memorome, script, presenter script, deck, gears showcase cases, fixture display name | **Done** in the repos. On dev: the presence display name read "Anton" (donor onboarding's name answer overwrote it; fixed on the `donor-onboarding` branch) and was set back to "Ania Kaarnisto" on 3 Nov; it must now be set to "Aina Kaarnisto" with `kdctl --env dev presences set donor-aino --display-name "Aina Kaarnisto"` (needs `kdctl login`). The passkey labels made before 3 Nov still say "Aino Kaarnisto" in iCloud Keychain (cosmetic, never on stage). Slug unchanged (§8). |
+| 14 | Rename Aino → Aina (3 Nov; "Ania" by mistake until 10 Nov) | No "Aino" in the demo memorome, script, presenter script, deck, gears showcase cases, fixture display name | **Done** in the repos. On dev: the presence display name read "Anton" (donor onboarding's name answer overwrote it; fixed on the `donor-onboarding` branch) and was set back to "Ania Kaarnisto" on 3 Nov; it must now be set to "Aina Kaarnisto" with `kdctl --env dev presences set donor-aina --display-name "Aina Kaarnisto"` (needs `kdctl login`). The passkey labels made before 3 Nov still say "Aino Kaarnisto" in iCloud Keychain (cosmetic, never on stage). Slug renamed to `donor-aina` on 13 Nov (§8). |
 | 15 | Kaisa's sign-in for the role-play | Kaisa's passkey in the "Kaisa" Chrome profile opens Aina directly | Listener added (3 Nov); **Anton to enroll** the passkey (§6) |
-| 16 | Re-seed dev with sitting 5 | Dev serves the 33 pages; S0 and S6c pass in `demo.api` | **Open, needs Anton's go-ahead.** `demo.seed` re-seeds from the API image, and `--force` deletes the whole `donor-aino` folder on the bucket (listener memories, `prompts/`, transcripts). Dev's copy is also polluted by the 3 Nov onboarding tests: `voice/identity.md` says `preferred_name: Anton`, and `SCHEMA.md` and `index.md` are titled "Anton". The non-destructive route, no deploy needed: `gcloud storage rsync -r data/memorome-starter/donor-aino gs://kodama-500509-appdata-dev/donor-aino` (adds and overwrites starter files only), then `uv run inv memorome.bootstrap --donor=donor-aino --url=https://dev.api.kodama.house` to re-index. A backup of dev's copy before any change is in the session notes folder (`donor-aino-dev-backup-20261103.tgz`). |
+| 16 | Re-seed dev with sitting 5 | Dev serves the 33 pages; S0 and S6c pass in `demo.api` | **Open, needs Anton's go-ahead.** `demo.seed` re-seeds from the API image, and `--force` deletes the whole `donor-aina` folder on the bucket (listener memories, `prompts/`, transcripts). Dev's copy is also polluted by the 3 Nov onboarding tests: `voice/identity.md` says `preferred_name: Anton`, and `SCHEMA.md` and `index.md` are titled "Anton". The non-destructive route, no deploy needed: `gcloud storage rsync -r data/memorome-starter/donor-aina gs://kodama-500509-appdata-dev/donor-aina` (adds and overwrites starter files only), then `uv run inv memorome.bootstrap --donor=donor-aina --url=https://dev.api.kodama.house` to re-index. A backup of dev's copy before any change is in the session notes folder (`donor-aina-dev-backup-20261103.tgz`). |
 | 17 | Family photos (§2.7) | Contact sheet approved by Anton; chosen photos on slide 15 | Generated (3 Nov); approval open |
 
 ---
@@ -393,5 +394,5 @@ These are ordered by dependency. Items 1–6 are needed for any live demo.
 2. **The INSEAD date.** It sets whether items 1–10 fit before the INSEAD showing or only before Slush.
 3. **S6 microphone.** Decided: Anton repeats each audience question to the guide, now as Kaisa in the first person from her sign-in, (clean audio, and he can stop a question that targets a real person).
 4. **Flag scope.** Today a flag is per rule and topic within one session. Should a flagged session also notify an operator, or only show on the platform?
-5. **The `donor-aino` and `donor-tapio` slugs** follow the `donor-` convention. The roadmap calls them "seeded demo presences": `kind=real`, or a new kind that the listener filter can key on?
-6. **Rename the slug `donor-aino` → `donor-aina`?** The slug shows in the platform's URLs and on screen in D0 and D5, and in `kdctl` lines. Renaming it means a new presence on dev (slugs are keys): re-seed, redeploy Sonnet settings, recreate the listeners Anton, Demo script and Kaisa, **re-enroll both passkeys**, lose the eval-run history shown in D0, and update `evalFixtures` (backend), the gears cases' `memorome:` lines, `demo/script.yaml`, `tasks/`, the onboarding fixture folder, transcripts named `session-aino-*` and the tests that use the slug. Recommendation: keep `donor-aino` until after Slush, unless the slug is visible in a place the room reads (check the D0 and D5 tabs in rehearsal); if it is, rename before Kaisa's passkey is enrolled, so it is enrolled once.
+5. **The `donor-aina` and `donor-tapio` slugs** follow the `donor-` convention. The roadmap calls them "seeded demo presences": `kind=real`, or a new kind that the listener filter can key on?
+6. **Rename the slug `donor-aino` → `donor-aina`.** Decided and done on 13 Nov. Catalog rows key on the presence id, so `kdctl presences rename donor-aino donor-aina` changes only the slug: settings, listeners, passkeys, invites and the eval-run history stay. The platform copies the memorome folder to the new slug and leaves `donor-aino/` in the bucket as a backup. A browser still signed in on the old slug signs in again with the same passkey. The repo starter is `data/memorome-starter/donor-aina/`, its transcripts `session-aina-l3-*`, and the onboarding fixture folder `onboarding/fixtures/aina/`.

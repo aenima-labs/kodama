@@ -16,11 +16,11 @@ import (
 
 func TestScopePresencesKeepsThePasskeyPresence(t *testing.T) {
 	list := []data.Presence{
-		{ID: "aino-id", Slug: "donor-aino", DisplayName: "Aino Kaarnisto"},
+		{ID: "aina-id", Slug: "donor-aina", DisplayName: "Aina Kaarnisto"},
 		{ID: "arnold-id", Slug: "arnold-schwarzenegger", DisplayName: "Arnold Schwarzenegger"},
 	}
-	got := scopePresences(list, "aino-id")
-	if len(got) != 1 || got[0].Slug != "donor-aino" {
+	got := scopePresences(list, "aina-id")
+	if len(got) != 1 || got[0].Slug != "donor-aina" {
 		t.Fatalf("scoped = %+v", got)
 	}
 	if all := scopePresences(list, ""); len(all) != 2 {

@@ -1,7 +1,7 @@
 """Expand a synthetic L1 profile into raw item responses.
 
 Usage (from the repo root):
-    uv run python onboarding/fixtures/expand_profile.py aino "Aina Kaarnisto" donor-aino
+    uv run python onboarding/fixtures/expand_profile.py aina "Aina Kaarnisto" donor-aina
 
 Reads onboarding/fixtures/<name>/profile.yaml and writes l1_responses.yaml next
 to it, in the format of fixtures/albert/l1_responses.yaml.

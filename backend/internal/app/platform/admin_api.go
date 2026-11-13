@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -33,6 +35,7 @@ func isValidSlug(slug string) bool {
 //	POST   /v1/admin/presences                  — register {slug, display_name, notes}
 //	GET    /v1/admin/presences/{id}             — presence + invites + keys
 //	PATCH  /v1/admin/presences/{id}             — {display_name?, status?, notes?}
+//	POST   /v1/admin/presences/{id}/rename      — {slug}; copies the memorome folder
 //	POST   /v1/admin/presences/{id}/activate
 //	DELETE /v1/admin/presences/{id}
 //	GET    /v1/admin/presences/{id}/invites
@@ -173,6 +176,58 @@ func (s *Server) registerAdminRoutes(mux *http.ServeMux) {
 		}
 		s.audit(r.Context(), id, operatorFrom(r).Email, "updated", req)
 		writeJSON(w, http.StatusOK, p)
+	}))
+
+	mux.HandleFunc("POST /v1/admin/presences/{id}/rename", require(func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		var req struct {
+			Slug string `json:"slug"`
+		}
+		if err := decodeJSON(r, &req); err != nil || !isValidSlug(req.Slug) {
+			writeError(w, http.StatusBadRequest, "a valid slug is required")
+			return
+		}
+		p, err := s.cat.GetPresence(r.Context(), id)
+		if errors.Is(err, catalog.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "presence not found")
+			return
+		}
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if p.Slug == req.Slug {
+			writeJSON(w, http.StatusOK, p)
+			return
+		}
+		if _, err := s.cat.GetPresenceBySlug(r.Context(), req.Slug); err == nil {
+			writeError(w, http.StatusConflict, "slug already exists")
+			return
+		}
+		copied, err := copyMemorome(s.memoromeRoot, p.Slug, req.Slug)
+		if err != nil {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
+		if err := s.cat.SetPresenceSlug(r.Context(), id, req.Slug); err != nil {
+			if copied {
+				_ = os.RemoveAll(filepath.Join(s.memoromeRoot, req.Slug))
+			}
+			if catalog.IsUniqueViolation(err) {
+				writeError(w, http.StatusConflict, "slug already exists")
+				return
+			}
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		renamed, err := s.cat.GetPresence(r.Context(), id)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		s.audit(r.Context(), id, operatorFrom(r).Email, "renamed", map[string]string{"from": p.Slug, "to": req.Slug})
+		slog.Info("presence renamed", "from", p.Slug, "to", req.Slug, "memorome_copied", copied, "by", operatorFrom(r).Email)
+		writeJSON(w, http.StatusOK, renamed)
 	}))
 
 	mux.HandleFunc("POST /v1/admin/presences/{id}/activate", require(func(w http.ResponseWriter, r *http.Request) {

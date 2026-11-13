@@ -2,7 +2,7 @@
 
 uv run inv memorome.bootstrap --donor=donor-elias
 uv run inv memorome.bootstrap --donor=donor-elias --url=https://dev.api.kodama.house
-uv run inv memorome.bootstrap --donor=donor-aino   # synthetic demo presence (docs/16-demo.md)
+uv run inv memorome.bootstrap --donor=donor-aina   # synthetic demo presence (docs/16-demo.md)
 uv run inv memorome.maintain --session=<uuid>
 """
 
@@ -21,7 +21,7 @@ DEFAULT_EVAL_TOKEN = "dev-eval-token"
 
 @task(
     help={
-        "donor": "Fixture slug (donor-elias, donor-aino)",
+        "donor": "Fixture slug (donor-elias, donor-aina)",
         "force": "Overwrite an already-seeded memorome",
         "url": "kodama-api origin (laptop stack default; GCP-dev is https://dev.api.kodama.house)",
     }

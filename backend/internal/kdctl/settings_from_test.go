@@ -22,7 +22,7 @@ func TestSettingsCloneFromAnotherPresence(t *testing.T) {
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/admin/presences":
 			_ = json.NewEncoder(w).Encode([]presence{
-				{ID: "p1", Slug: "donor-aino", Status: "active", ActiveSettingsID: "active-1"},
+				{ID: "p1", Slug: "donor-aina", Status: "active", ActiveSettingsID: "active-1"},
 				{ID: "p2", Slug: "slush-aina", Status: "active"},
 			})
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/admin/presences/p1/settings":
@@ -59,7 +59,7 @@ func TestSettingsCloneFromAnotherPresence(t *testing.T) {
 	if out, err := run("settings", "clone", "--presence", "slush-aina"); err == nil {
 		t.Fatalf("clone without --from on a presence with no settings succeeded: %s", out)
 	}
-	out, err := run("settings", "clone", "--presence", "slush-aina", "--from", "donor-aino")
+	out, err := run("settings", "clone", "--presence", "slush-aina", "--from", "donor-aina")
 	if err != nil {
 		t.Fatalf("clone --from: %v\n%s", err, out)
 	}
@@ -67,12 +67,12 @@ func TestSettingsCloneFromAnotherPresence(t *testing.T) {
 		t.Fatalf("clone --from stdout %q", out)
 	}
 	if !strings.Contains(string(posted["document"]), "aina-voice") {
-		t.Fatalf("posted %s, want donor-aino's document", posted["document"])
+		t.Fatalf("posted %s, want donor-aina's document", posted["document"])
 	}
 	if _, ok := posted["clone_id"]; ok {
 		t.Fatal("--from sent a clone_id the platform would reject")
 	}
-	if _, err := run("settings", "clone", "--presence", "slush-aina", "--from", "donor-aino", "active-1"); err == nil {
+	if _, err := run("settings", "clone", "--presence", "slush-aina", "--from", "donor-aina", "active-1"); err == nil {
 		t.Fatal("--from with a settings id was accepted")
 	}
 }

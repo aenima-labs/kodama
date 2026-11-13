@@ -22,7 +22,7 @@ func TestGreetingPackLive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	vs := NewVoiceSession("live", "donor-aino", "l1", "listener", VoiceSessionDeps{Handler: &SessionHandler{cfg: cfg}})
+	vs := NewVoiceSession("live", "donor-aina", "l1", "listener", VoiceSessionDeps{Handler: &SessionHandler{cfg: cfg}})
 	cases := []struct {
 		name, turn, draft, action string
 	}{

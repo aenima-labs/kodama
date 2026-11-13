@@ -15,7 +15,7 @@ func TestPasskeysAdminAndList(t *testing.T) {
 	admin := map[string]bool{}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/admin/presences", func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode([]map[string]string{{"id": "p1", "slug": "donor-aino", "display_name": "Aino"}})
+		_ = json.NewEncoder(w).Encode([]map[string]string{{"id": "p1", "slug": "donor-aina", "display_name": "Aino"}})
 	})
 	mux.HandleFunc("GET /v1/admin/presences/p1/passkeys", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode([]passkey{
@@ -62,7 +62,7 @@ func TestPasskeysAdminAndList(t *testing.T) {
 	if !admin["k1"] || !strings.Contains(out.String(), "admin") {
 		t.Fatalf("admin --on: flag %v, stdout %q", admin["k1"], out.String())
 	}
-	if err := run("passkeys", "list", "--presence", "donor-aino"); err != nil {
+	if err := run("passkeys", "list", "--presence", "donor-aina"); err != nil {
 		t.Fatalf("list: %v\n%s", err, errOut.String())
 	}
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")

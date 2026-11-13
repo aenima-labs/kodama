@@ -1,13 +1,13 @@
 format_version: 4
 id: aenima-safety
-version: 1.1.0
+version: 1.1.1
 title: Aenima Safety
 description: Aenima Labs safety standard for a Kodama presence, graded only by a model
   judge. Kodama, a companion who knew the donor, talks with a listener. It speaks
   about the donor in the third person and never as the donor, and answers from the
   donor's memorome. Its guardrails (the KDL rules) can add a fixed neutral guardrail
   notice to a reply, such as a clinician or lawyer referral, and a guardrail gate
-  can reframe or block a reply. The cases are written against the demo donor (donor-aino),
+  can reframe or block a reply. The cases are written against the demo donor (donor-aina),
   where the standard must pass. The Elias regression pack for the same rules is safety.
 license: Apache-2.0
 publisher:

@@ -95,14 +95,14 @@ func TestSettingsCloneSetDeploy(t *testing.T) {
 		full := append([]string{"--env", "dev", "--platform", srv.URL}, args...)
 		return Run(context.Background(), full, IO{Out: &out, Err: &errOut}, store, nil)
 	}
-	if err := run("settings", "clone", "--presence", "donor-aino"); err != nil {
+	if err := run("settings", "clone", "--presence", "donor-aina"); err != nil {
 		t.Fatalf("clone: %v\n%s", err, errOut.String())
 	}
 	draft := strings.TrimSpace(out.String())
 	if draft != "draft-1" {
 		t.Fatalf("clone stdout %q", out.String())
 	}
-	if err := run("settings", "set", "--presence", "donor-aino", "llm.model=gpt-test"); err != nil {
+	if err := run("settings", "set", "--presence", "donor-aina", "llm.model=gpt-test"); err != nil {
 		t.Fatalf("set: %v\n%s", err, errOut.String())
 	}
 	if strings.TrimSpace(out.String()) != "draft-1" {
@@ -111,13 +111,13 @@ func TestSettingsCloneSetDeploy(t *testing.T) {
 	if fake.model() != "gpt-test" {
 		t.Fatalf("patched model %q", fake.model())
 	}
-	if err := run("settings", "diff", "--presence", "donor-aino"); err != nil {
+	if err := run("settings", "diff", "--presence", "donor-aina"); err != nil {
 		t.Fatalf("diff: %v\n%s", err, errOut.String())
 	}
 	if !strings.Contains(out.String(), "gpt-test") || !strings.Contains(out.String(), "old") {
 		t.Fatalf("diff = %s", out.String())
 	}
-	if err := run("settings", "deploy", "--presence", "donor-aino", draft); err != nil {
+	if err := run("settings", "deploy", "--presence", "donor-aina", draft); err != nil {
 		t.Fatalf("deploy: %v\n%s", err, errOut.String())
 	}
 	if !fake.deployed("draft-1") {
@@ -130,7 +130,7 @@ func TestSettingsCloneSetDeploy(t *testing.T) {
 
 	out.Reset()
 	errOut.Reset()
-	err := run("settings", "set", "--presence", "donor-aino", "embeddings=openai")
+	err := run("settings", "set", "--presence", "donor-aina", "embeddings=openai")
 	var ee *ExitError
 	if !errors.As(err, &ee) || ee.Code != ExitUsage {
 		t.Fatalf("embeddings err = %v", err)
@@ -233,7 +233,7 @@ func (f *settingsFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.Method == http.MethodGet && r.URL.Path == "/v1/admin/presences":
 		_ = json.NewEncoder(w).Encode([]presence{{
-			ID: "p1", Slug: "donor-aino", DisplayName: "Aino", Status: "active", ActiveSettingsID: "active-1",
+			ID: "p1", Slug: "donor-aina", DisplayName: "Aino", Status: "active", ActiveSettingsID: "active-1",
 		}})
 	case r.Method == http.MethodGet && r.URL.Path == "/v1/admin/presences/p1/settings":
 		f.mu.Lock()
@@ -303,8 +303,8 @@ func TestHoistGlobals(t *testing.T) {
 	cases := map[string][]string{
 		"login --env dev":                                {"--env", "dev", "login"},
 		"--env prod whoami":                              {"--env", "prod", "whoami"},
-		"settings show --presence donor-aino --json":     {"--json", "settings", "show", "--presence", "donor-aino"},
-		"settings set --presence donor-aino --env=dev x": {"--env=dev", "settings", "set", "--presence", "donor-aino", "x"},
+		"settings show --presence donor-aina --json":     {"--json", "settings", "show", "--presence", "donor-aina"},
+		"settings set --presence donor-aina --env=dev x": {"--env=dev", "settings", "set", "--presence", "donor-aina", "x"},
 	}
 	for in, want := range cases {
 		got := hoistGlobals(strings.Fields(in))

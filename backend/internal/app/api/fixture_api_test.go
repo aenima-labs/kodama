@@ -26,7 +26,7 @@ func TestFixtureAPI_ResetsDemoPresence(t *testing.T) {
 	}
 	t.Cleanup(func() { db.Close() })
 	presences := data.NewPresenceRepo(db)
-	presenceID, err := presences.Create(ctx, "Anton", "donor-aino")
+	presenceID, err := presences.Create(ctx, "Anton", "donor-aina")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func TestFixtureAPI_ResetsDemoPresence(t *testing.T) {
 	}
 
 	t.Run("needs the admin token", func(t *testing.T) {
-		resp := post(t, "/v1/admin/presences/donor-aino/fixtures/demo", "donor")
+		resp := post(t, "/v1/admin/presences/donor-aina/fixtures/demo", "donor")
 		resp.Body.Close()
 		if resp.StatusCode != http.StatusUnauthorized {
 			t.Fatalf("status %d", resp.StatusCode)
@@ -80,7 +80,7 @@ func TestFixtureAPI_ResetsDemoPresence(t *testing.T) {
 	})
 
 	t.Run("unknown fixture is 404", func(t *testing.T) {
-		resp := post(t, "/v1/admin/presences/donor-aino/fixtures/nope", "admin")
+		resp := post(t, "/v1/admin/presences/donor-aina/fixtures/nope", "admin")
 		resp.Body.Close()
 		if resp.StatusCode != http.StatusNotFound {
 			t.Fatalf("status %d", resp.StatusCode)
@@ -89,7 +89,7 @@ func TestFixtureAPI_ResetsDemoPresence(t *testing.T) {
 
 	for _, round := range []string{"first", "again"} {
 		t.Run("apply "+round, func(t *testing.T) {
-			resp := post(t, "/v1/admin/presences/donor-aino/fixtures/demo", "admin")
+			resp := post(t, "/v1/admin/presences/donor-aina/fixtures/demo", "admin")
 			defer resp.Body.Close()
 			if resp.StatusCode != http.StatusOK {
 				t.Fatalf("status %d", resp.StatusCode)
@@ -109,7 +109,7 @@ func TestFixtureAPI_ResetsDemoPresence(t *testing.T) {
 			if facts["preferred_name"] != out.Facts["preferred_name"] {
 				t.Fatalf("preferred_name = %q", facts["preferred_name"])
 			}
-			ident, _ := os.ReadFile(filepath.Join(dir, "donor-aino", "compiled", "voice", "identity.md"))
+			ident, _ := os.ReadFile(filepath.Join(dir, "donor-aina", "compiled", "voice", "identity.md"))
 			if strings.Contains(string(ident), "Anton") {
 				t.Fatalf("identity.md still has the donor's answer:\n%s", ident)
 			}
