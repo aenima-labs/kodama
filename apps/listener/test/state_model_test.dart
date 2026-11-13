@@ -102,4 +102,93 @@ void main() {
       }, api);
     });
   });
+
+  group('revealPhotoProvider', () {
+    late FakeVoiceRoom room;
+
+    setUp(() {
+      room = FakeVoiceRoom();
+      SharedPreferences.setMockInitialValues({
+        'kodama_backend_last_profile': '{"gcp-dev":{"slug":"donor-aina"}}',
+      });
+      KodamaConfig.install(
+        const KodamaConfig(
+          role: KodamaRole.listener,
+          defaultBackendId: 'gcp-dev',
+          gcpDevBearerToken: 'tok',
+          devListenerId: 'dev-listener',
+        ),
+      );
+    });
+
+    tearDown(() => KodamaConfig.install(const KodamaConfig()));
+
+    final requested = <String>[];
+    http.Client api() => MockClient((request) async {
+      if (request.url.path == '/v1/presences') {
+        return http.Response('[]', 200);
+      }
+      if (request.url.path.contains('/photos/')) {
+        requested.add(
+          '${request.url.path} ${request.headers['Authorization']}',
+        );
+        if (request.url.path.endsWith('/dance-1972.jpg')) {
+          return http.Response.bytes([1, 2, 3], 200);
+        }
+        return http.Response('not found', 404);
+      }
+      return http.Response(
+        jsonEncode({
+          'session_id': 's1',
+          'livekit_token': 'lk',
+          'livekit_url': 'wss://lk.test',
+        }),
+        200,
+      );
+    });
+
+    test(
+      'loads the named photo with the listener token and clears at the end',
+      () async {
+        await http.runWithClient(() async {
+          final c = ProviderContainer(
+            overrides: sessionTestOverrides(room: room),
+          );
+          addTearDown(c.dispose);
+          c.listen(revealPhotoProvider, (_, _) {});
+          c.listen(revealCardsProvider, (_, _) {});
+          final session = c.read(sessionProvider.notifier);
+          await session.restoreSession();
+          await session.connect();
+          await settleAsync();
+
+          room.emitJson({
+            'type': 'reveal.photo',
+            'file': 'dance-1972.jpg',
+            'year': '1972',
+            'caption': 'The dance hall in Tampere, May 1972. He is counting.',
+          });
+          await settleAsync();
+          final photo = c.read(revealPhotoProvider);
+          expect(photo?.file, 'dance-1972.jpg');
+          expect(photo?.year, '1972');
+          expect(photo?.bytes, [1, 2, 3]);
+          expect(
+            requested.single,
+            '/v1/presences/donor-aina/photos/dance-1972.jpg Bearer tok',
+          );
+          expect(c.read(revealCardsProvider), isEmpty);
+
+          // A photo that does not load leaves the last one on screen.
+          room.emitJson({'type': 'reveal.photo', 'file': 'missing.jpg'});
+          await settleAsync();
+          expect(c.read(revealPhotoProvider)?.file, 'dance-1972.jpg');
+
+          await session.disconnect();
+          await settleAsync();
+          expect(c.read(revealPhotoProvider), isNull);
+        }, api);
+      },
+    );
+  });
 }

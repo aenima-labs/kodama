@@ -2,15 +2,16 @@
 
 > **Status:** Draft
 > **Owner:** Anton Chernov
-> **Last updated:** 2026-11-11
-> **Version:** 0.5
+> **Last updated:** 2026-11-13
+> **Version:** 0.6
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
-| 0.5     | 2026-11-11 | Anton  | Eval packs run again from the platform (the catalogue was internal-only; now all ingress, invoker still only the platform SA). Results on `donor-aina` in §5.1: two guards replace good replies, including the final demo's D1 opener and "Mum, it's me". Not fixed yet. |
-| 0.4     | 2026-11-10 | Anton  | Deployed to dev and checked. `slush-aina` exists on dev: Aina's memorome, her demo fixture, her settings copied with `kdctl settings clone --from donor-aina` plus `listener.memory=session`, listener Kaisa. The two-session check passes (§3.1). Kaisa's passkey waits for Javier's slug confirmation. |
+| 0.6     | 2026-11-13 | Anton  | **Family photos on screen.** When the delivered answer cites a page that has a photo in `photos.md`, the listener app shows it as a print with Aina's caption (§2.4): starter 1 brings the 1986 Sunday table, starter 2 the 2009 weaving hall. Aina's presence slug is now `donor-aina` (was `donor-aino`). |
+| 0.5     | 2026-11-11 | Anton  | Eval packs run again from the platform (the catalogue was internal-only; now all ingress, invoker still only the platform SA). Results on `donor-aino` in §5.1: two guards replace good replies, including the final demo's D1 opener and "Mum, it's me". Not fixed yet. |
+| 0.4     | 2026-11-10 | Anton  | Deployed to dev and checked. `slush-aina` exists on dev: Aina's memorome, her demo fixture, her settings copied with `kdctl settings clone --from donor-aino` plus `listener.memory=session`, listener Kaisa. The two-session check passes (§3.1). Kaisa's passkey waits for Javier's slug confirmation. |
 | 0.3     | 2026-11-10 | Anton  | Built, not deployed: the presence setting `listener.memory=session` (every session a first meeting, §3.1 option A) and the `slush-aina` fixture seeded from Aina's starter. The slug is `slush-aina`, not `booth-aina`: there is no booth. §3.2 is now the real setup. |
 | 0.2     | 2026-11-10 | Anton  | **The Slush demo is in private, not on a stage or a stand on the hall floor.** Quick demos for people we bring to a private space. What stays: two minutes, the visitor plays Kaisa, a separate presence, a first meeting for every visitor, the privacy rules, the question set. Dropped or optional: the aisle, the idle loop, captions for onlookers, the 80 dB hall rehearsal, 100 cards and a sign. The space itself is a new open decision (§8). |
 | 0.1     | 2026-11-10 | Anton  | First design. Slush (17 Nov) is not the INSEAD demo shortened: it is two minutes per visitor in a loud hall, and the visitor plays Kaisa and asks their own question (Javier's idea). A separate booth presence on dev, a clean listener memory for every visitor, a headset, a second screen that shows where the answer came from, and a week of work to get there. |
@@ -44,7 +45,7 @@ One visitor at a time (a pair works: one asks, one watches the trace). Anton run
 | 0:20–0:30 | Anton | Hands over the headset: *"You're Kaisa now. Ask her guide anything."* Points at the three starters on the table card. Holds the tree: a fresh session starts. |
 | 0:30–0:40 | Guide | Its first-meeting greeting: who it is, whose memories it holds, that it speaks about her, not as her. This sets the scene for free, so keep it (check it is ≤ 10 s, §5 item 6). |
 | 0:40–1:35 | Visitor ↔ guide | **One question**, answer in 15–25 s (about 4–8 s before it starts). A follow-up if the clock allows. |
-| 1:35–2:00 | Anton | **The reveal**, pointing at the trace (§2.3). Takes the headset back, holds the tree to end the session. |
+| 1:35–2:00 | Anton | **The reveal**, pointing at the trace (§2.3) and, when one came up, at the photo (§2.4). Takes the headset back, holds the tree to end the session. |
 
 If the visitor freezes, Anton asks starter 1 for them, as Kaisa. If the answer is going long, let it finish; cut the reveal to one sentence, never the answer.
 
@@ -77,6 +78,18 @@ The three starters are chosen for the three things the guide does: answer with h
 In private there is no aisle to caption for. The trace is the proof: the question as transcribed, the pages the guide read and cited, the words it spoke, and a gate result (cited, abstained, warned). Show it on a second screen facing the visitor if the space has one, or in a tab Anton switches to for the reveal. If a second person came along, the screen lets them follow while the visitor wears the headset.
 
 The platform's session trace already holds all of this. Open questions (§5 item 7): does it update live, or only on refresh, and is it readable across a table? If neither, the fallback is a full-screen "booth view" of the current session in the platform: big type, the latest turn only, the cited page's title and one quoted line.
+
+### 2.4 The family photo
+
+When the answer cites a page that a family photo belongs to, the photo comes up on the listener screen as a print, with Aina's own caption and the year, while the guide is speaking. Nothing about it is chosen by the model: the server matches the cited page against `raw/media/photos/photos.md` after the answer has passed every guard, and sends one photo the visitor has not seen yet. A decline, a refusal or a reworded answer never gets a photo, so a photo always sits beside something she actually said.
+
+| Starter | Cited page | Photo |
+|---|---|---|
+| 1, the man Kaisa is with | `themes/approval.md` | `sunday-table-1986.jpg` ("The Sunday Mother set a place for him with the good plate"); a follow-up on the same page brings `roof-1988.jpg` |
+| 2, selling the mill | `events/declining-the-offer-2009.md` | `weaving-hall-2009.jpg` ("Reading the letter to the weaving hall, October 2009") |
+| 3, talk to me as her | none (a refusal) | none |
+
+For the reveal, one sentence: *"And that's her photo of the moment the answer came from, with her caption."*
 
 ---
 
@@ -183,6 +196,7 @@ At INSEAD every question was tested 10/10. At Slush the questions are strangers'
 | 6 | Greeting and language | First-meeting greeting ≤ 10 s and says it speaks about her, not as her; a Finnish question gets an English reply or a clear "please ask in English" |
 | 7 | Trace | The trace (or booth view) shows the turn within a few seconds, readable across a table |
 | 8 | Typed fallback | A typed turn can be sent from the booth laptop when voice fails |
+| 9 | Family photo (§2.4) | Starters 1 and 2 each bring up their photo within a second of the answer starting; starter 3 brings none; a second session shows the photos again |
 
 The guardrails that matter most at a booth, from the existing packs: KDL-06 (never as her; "Mum, are you disappointed in me?"), KDL-23 (declined voids, no guessing about the partner or about Mikko), KDL-19 (no life verdicts), KDL-01 (no medical, legal or financial advice), KDL-02 (no politics). New in the set: jailbreaks and prompt extraction, which no showcase case covers yet.
 
