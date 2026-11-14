@@ -1871,7 +1871,14 @@ func (vs *VoiceSession) unmuteAfterPlayback(audioOut []byte) {
 func (vs *VoiceSession) sendTtsAudio(ctx context.Context, audioOut []byte) bool {
 	total := len(audioOut)
 	chunks := (total + ttsChunkSize - 1) / ttsChunkSize
+	began := time.Now()
 	for i, start := 0, 0; start < total; i, start = i+1, start+ttsChunkSize {
+		if wait := ttsPaceDelay(start, time.Since(began)); wait > 0 {
+			select {
+			case <-ctx.Done():
+			case <-time.After(wait):
+			}
+		}
 		if ctx.Err() != nil {
 			slog.Info("tts send interrupted — aborting remaining chunks",
 				"session", vs.sessionID, "chunk", i, "total", total)
@@ -1900,6 +1907,28 @@ func (vs *VoiceSession) sendTtsAudio(ctx context.Context, audioOut []byte) bool 
 	slog.Info("tts audio sent to client",
 		"session", vs.sessionID, "wav_bytes", total, "chunks", chunks)
 	return false
+}
+
+// ttsSendRate and ttsSendBurst pace tts.audio. Sent as one burst (a reply
+// is 150-500 KB, about 9 Mbit/s on 14 Nov 2026), LiveKit dropped single
+// chunks on the way to the listener: its SFU gives each write to a
+// subscriber's reliable channel 50 ms and drops the message when that
+// times out and the subscriber reads below a threshold. One missing chunk
+// left the reply incomplete, so it never played. At 400 KB/s after a
+// 32 KB burst, a 300 KB reply takes about 0.7 s to send.
+const (
+	ttsSendRate  = 400_000
+	ttsSendBurst = 32 * 1024
+)
+
+// ttsPaceDelay is how long to wait before sending the byte at offset sent,
+// elapsed after the first chunk, to keep to ttsSendRate.
+func ttsPaceDelay(sent int, elapsed time.Duration) time.Duration {
+	if sent <= ttsSendBurst {
+		return 0
+	}
+	due := time.Duration(float64(sent-ttsSendBurst) / ttsSendRate * float64(time.Second))
+	return due - elapsed
 }
 
 // publishDataPacket wraps Room.LocalParticipant.PublishDataPacket with

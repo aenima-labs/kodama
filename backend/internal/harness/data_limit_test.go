@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 )
 
@@ -87,5 +88,18 @@ func TestFitDataMessageSkipsWhatCannotBeShortened(t *testing.T) {
 	}
 	if _, _, ok := fitDataMessage(map[string]any{"type": "x", "items": make([]int, 1000)}); ok {
 		t.Fatal("an oversized map without text was reported as fitting")
+	}
+}
+
+func TestTTSPaceDelay(t *testing.T) {
+	if d := ttsPaceDelay(ttsSendBurst, 0); d != 0 {
+		t.Fatalf("within the burst: wait %s", d)
+	}
+	// 400 KB past the burst is due one second after the first chunk.
+	if d := ttsPaceDelay(ttsSendBurst+ttsSendRate, 250*time.Millisecond); d < 740*time.Millisecond || d > 760*time.Millisecond {
+		t.Fatalf("400 KB past the burst at 250 ms: wait %s, want 750ms", d)
+	}
+	if d := ttsPaceDelay(ttsSendBurst+ttsSendRate, 2*time.Second); d > 0 {
+		t.Fatalf("already late: wait %s", d)
 	}
 }
