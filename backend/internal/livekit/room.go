@@ -698,6 +698,31 @@ func NewAgentCallback(audioCh chan<- audio.Utterance, textCh chan<- string, cfg 
 	return cb, as
 }
 
+// SignalFirstAudioTrack wraps cb so the returned channel closes when the
+// first remote audio track is subscribed: the listener's microphone is live.
+func SignalFirstAudioTrack(cb *lksdk.RoomCallback) <-chan struct{} {
+	ready := make(chan struct{})
+	var once sync.Once
+	orig := cb.ParticipantCallback.OnTrackSubscribed
+	cb.ParticipantCallback.OnTrackSubscribed = func(
+		track *webrtc.TrackRemote,
+		pub *lksdk.RemoteTrackPublication,
+		rp *lksdk.RemoteParticipant,
+	) {
+		if orig != nil {
+			orig(track, pub, rp)
+		}
+		signalIfAudio(track.Kind(), &once, ready)
+	}
+	return ready
+}
+
+func signalIfAudio(kind webrtc.RTPCodecType, once *sync.Once, ready chan struct{}) {
+	if kind == webrtc.RTPCodecTypeAudio {
+		once.Do(func() { close(ready) })
+	}
+}
+
 // agentJoinToken issues a short-lived JWT for the agent participant.
 func agentJoinToken(apiKey, apiSecret, room, identity string) (string, error) {
 	at := auth.NewAccessToken(apiKey, apiSecret)

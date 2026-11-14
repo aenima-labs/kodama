@@ -264,6 +264,7 @@ func startVoiceSession(
 		controlCh <-chan bool
 		focusCh   <-chan kodamalivekit.ClientFocus
 		deviceCh  <-chan string
+		micCh     <-chan struct{}
 		audioMute func(bool)
 	)
 
@@ -276,6 +277,7 @@ func startVoiceSession(
 		fCh := make(chan kodamalivekit.ClientFocus, 4)
 		dCh := make(chan string, 4)
 		cb, as = kodamalivekit.NewAgentCallback(aCh, tCh, sessionVadCfg, cCh, fCh, dCh)
+		micCh = kodamalivekit.SignalFirstAudioTrack(cb)
 		origOnDisconnected := cb.OnDisconnected
 		cb.OnDisconnected = func() {
 			if origOnDisconnected != nil {
@@ -352,6 +354,7 @@ func startVoiceSession(
 			ControlCh:            controlCh,
 			FocusCh:              focusCh,
 			DeviceCh:             deviceCh,
+			ListenerMic:          micCh,
 			Sessions:             handler.Sessions(),
 			Traces:               handler.Traces(),
 			NATS:                 nc,

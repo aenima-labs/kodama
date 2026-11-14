@@ -156,6 +156,10 @@ type VoiceSessionDeps struct {
 	// is ignored by the Run select.
 	DeviceCh <-chan string
 
+	// ListenerMic, if set, closes once the listener's microphone track is
+	// subscribed. The opening greeting waits for it (see awaitListenerMic).
+	ListenerMic <-chan struct{}
+
 	// Sessions persists TurnOutcome for GET /v1/sessions/{id}. Nil in unit
 	// tests that do not exercise the durable session document.
 	Sessions data.SessionStore
@@ -794,6 +798,7 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 	// starts (in-app drop reconnect) skip the greeting so Kodama does not
 	// re-introduce itself mid-form.
 	if vs.shouldSpeakFirst(ctx) {
+		vs.awaitListenerMic(ctx)
 		if err := vs.speakFirst(ctx, prov); err != nil {
 			slog.Warn("speak-first failed, continuing silently", "err", err)
 		}
@@ -1015,6 +1020,31 @@ func (vs *VoiceSession) collectTurn(ctx context.Context, kind promptctx.Kind, us
 	collected.UserText = userText
 	collected.System = vs.systemSource
 	return promptctx.NewMaterialize(collected), nil
+}
+
+// listenerMicWait bounds how long the greeting waits for the listener's
+// microphone. A client that never publishes one is still greeted.
+var listenerMicWait = 8 * time.Second
+
+// awaitListenerMic holds the opening greeting until the listener's
+// microphone is live. The listener app drops tts.audio until it has
+// published its microphone, and the agent used to greet as soon as the
+// greeting was synthesised: on 14 Nov 2026 the greeting's first chunks
+// often landed in that gap, so it never played, more often on phones.
+func (vs *VoiceSession) awaitListenerMic(ctx context.Context) {
+	if vs.deps.ListenerMic == nil {
+		return
+	}
+	start := time.Now()
+	select {
+	case <-vs.deps.ListenerMic:
+		slog.Info("listener microphone live; greeting",
+			"session", vs.sessionID, "waited_ms", time.Since(start).Milliseconds())
+	case <-time.After(listenerMicWait):
+		slog.Warn("listener microphone not live; greeting anyway",
+			"session", vs.sessionID, "waited_ms", time.Since(start).Milliseconds())
+	case <-ctx.Done():
+	}
 }
 
 // speakFirst synthesises an opening greeting before any user input.
