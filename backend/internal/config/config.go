@@ -138,7 +138,7 @@ type PlatformConfig struct {
 	// Managed Prometheus query endpoint). Empty disables usage charts.
 	PrometheusURL string `mapstructure:"prometheus_url"`
 	// ListenerAppURL and DonorAppURL are the family web apps. An invite's
-	// enrollment link opens them with ?enroll=<code>. Empty omits the link.
+	// enrollment link is <url>/l/enroll/<code>. Empty omits the link.
 	ListenerAppURL string `mapstructure:"listener_app_url"`
 	DonorAppURL    string `mapstructure:"donor_app_url"`
 }

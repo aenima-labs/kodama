@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:kodama_core/ui.dart';
@@ -24,6 +25,28 @@ void main() {
     expect(find.byType(LockScreen), findsNothing);
     expect(find.text('Begin'), findsNothing);
     // Expire in-flight house probes so the test harness is clean.
+    await tester.pump(const Duration(seconds: 30));
+  });
+
+  testWidgets('an invite link opens the enroll screen for its code', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(const ProviderScope(child: KodamaDonorApp()));
+    await tester.pump();
+    final router = GoRouter.of(
+      tester.element(find.byType(PresenceChooserScreen)),
+    );
+    router.go('/l/enroll/0fe1a234');
+    await tester.pump();
+    await tester.pump();
+    final screen = tester.widget<EnrollPasskeyScreen>(
+      find.byType(EnrollPasskeyScreen),
+    );
+    expect(screen.code, '0fe1a234');
+    expect(
+      router.routerDelegate.currentConfiguration.uri.toString(),
+      '/enroll?code=0fe1a234',
+    );
     await tester.pump(const Duration(seconds: 30));
   });
 

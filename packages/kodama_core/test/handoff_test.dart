@@ -24,7 +24,75 @@ void main() {
     });
 
     test('unrelated uri', () {
-      expect(parseHandoffCode(Uri.parse('https://donor.kodama.house/')), isNull);
+      expect(
+        parseHandoffCode(Uri.parse('https://donor.kodama.house/')),
+        isNull,
+      );
+    });
+
+    test('an enrollment link is not a pairing code', () {
+      for (final link in [
+        'https://dev.listener.kodama.house/l/enroll/0fe1a234',
+        'https://dev.listener.kodama.house/?enroll=0fe1a234',
+        'kodama-listener://enroll/0fe1a234',
+        'kodama-donor://enroll?code=0fe1a234',
+      ]) {
+        expect(parseHandoffCode(Uri.parse(link)), isNull, reason: link);
+      }
+    });
+  });
+
+  group('parseEnrollCode', () {
+    test('the platform link, kept as written', () {
+      expect(
+        parseEnrollCode(
+          Uri.parse('https://dev.listener.kodama.house/l/enroll/0fe1a234'),
+        ),
+        '0fe1a234',
+      );
+      // What the router sees: the location without scheme or host.
+      expect(parseEnrollCode(Uri.parse('/l/enroll/0fe1a234')), '0fe1a234');
+    });
+
+    test('the older query link', () {
+      expect(
+        parseEnrollCode(
+          Uri.parse('https://donor.kodama.house/?enroll=0fe1a234'),
+        ),
+        '0fe1a234',
+      );
+      expect(parseEnrollCode(Uri.parse('/?enroll=0fe1a234')), '0fe1a234');
+    });
+
+    test('either app custom scheme, path or query', () {
+      expect(
+        parseEnrollCode(Uri.parse('kodama-listener://enroll/0fe1a234')),
+        '0fe1a234',
+      );
+      expect(
+        parseEnrollCode(Uri.parse('kodama-donor://enroll?code=0fe1a234')),
+        '0fe1a234',
+      );
+    });
+
+    test('not an enrollment link', () {
+      for (final link in [
+        'https://dev.listener.kodama.house/',
+        'https://dev.listener.kodama.house/l/handoff/ABC123XY',
+        'https://dev.listener.kodama.house/l/enroll/',
+        'https://dev.listener.kodama.house/?enroll=',
+        // The app's own enroll route, after the redirect.
+        '/enroll?code=0fe1a234',
+        'kodama-listener://handoff?code=abc123xy',
+        'kodama-listener://enroll',
+      ]) {
+        expect(parseEnrollCode(Uri.parse(link)), isNull, reason: link);
+      }
+    });
+
+    test('enrollLocation is the app route', () {
+      expect(enrollLocation('0fe1a234'), '/enroll?code=0fe1a234');
+      expect(parseEnrollCode(Uri.parse(enrollLocation('0fe1a234'))), isNull);
     });
   });
 
