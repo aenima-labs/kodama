@@ -35,7 +35,7 @@ class TtsChunkResult {
 
 /// Reassembles chunked `tts.audio` data-channel messages.
 ///
-/// The backend splits each audio blob into ≤15 KB messages, each prefixed
+/// The backend splits each audio blob into messages of at most 800 bytes, each prefixed
 /// with `[uint32 offset BE][uint32 total BE]`. Chunks accumulate here and the
 /// audio is released only when every byte has arrived.
 class TtsChunkAssembler {
@@ -95,6 +95,22 @@ class TtsChunkAssembler {
       started ? TtsChunkOutcome.started : TtsChunkOutcome.partial,
       total: total,
     );
+  }
+
+  /// The reply in flight with its missing chunks left silent, or null. A
+  /// reliable LiveKit channel can still lose a message: the SFU drops one
+  /// for a subscriber that reads too slowly, and a reply missing a single
+  /// 16 ms chunk then never completed and never played. Returns the buffer
+  /// when the first chunk (the WAV header) and at least [minShare] of the
+  /// bytes arrived. Resets either way.
+  Uint8List? takePartial({double minShare = 0.9}) {
+    final buf = _buf;
+    final playable =
+        buf != null &&
+        _seenOffsets.contains(0) &&
+        _received >= _expectedTotal * minShare;
+    reset();
+    return playable ? buf : null;
   }
 
   /// Drops whatever partial reply is in flight (barge-in, session end).

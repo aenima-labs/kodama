@@ -407,12 +407,12 @@ class SessionNotifier extends Notifier<SessionState> {
     late final SessionResponse session;
     try {
       session = await ApiService.createSession(
-      baseUrl: endpoints.apiUrl,
-      bearerToken: bearerToken,
-      identity: await getListenerIdentity(),
-      presenceSlug: state.presenceSlug,
-      quiet: quiet,
-    );
+        baseUrl: endpoints.apiUrl,
+        bearerToken: bearerToken,
+        identity: await getListenerIdentity(),
+        presenceSlug: state.presenceSlug,
+        quiet: quiet,
+      );
     } catch (e) {
       // A paired browser whose token was rejected goes back to login.
       if (e.toString().contains('401')) {
@@ -643,6 +643,9 @@ class SessionNotifier extends Notifier<SessionState> {
           }
         case 'agent.state':
           final s = json['state'] as String? ?? 'listening';
+          // The agent says "listening" only after the reply's last chunk,
+          // so a reply still in flight here lost a chunk on the way.
+          if (s == 'listening' && _ttsChunks.inFlight) _playPartialTts();
           if (_voice.phase != VoicePhase.live) {
             _log('Agent state → $s (ignored while ${_voice.phase.name})');
             return;
@@ -709,6 +712,20 @@ class SessionNotifier extends Notifier<SessionState> {
   Future<void> _stopTtsPlayback() async {
     _ttsChunks.reset();
     await _tts.stop();
+  }
+
+  /// Plays a reply that lost a chunk, with that gap silent, when most of it
+  /// arrived; see [TtsChunkAssembler.takePartial].
+  void _playPartialTts() {
+    final audio = _ttsChunks.takePartial();
+    if (audio == null) {
+      _log('TTS audio incomplete — dropped.');
+      return;
+    }
+    _log('TTS audio incomplete (${audio.length} bytes) — playing with gaps.');
+    if (_voice.phase == VoicePhase.live) {
+      unawaited(_tts.play(audio));
+    }
   }
 
   /// Accumulates a chunked "tts.audio" data-channel message and plays the
