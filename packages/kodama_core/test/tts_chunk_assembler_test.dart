@@ -18,15 +18,48 @@ List<Uint8List> split(Uint8List audio, int chunkSize) => [
     packet(
       start,
       audio.length,
-      audio.sublist(
-        start,
-        (start + chunkSize).clamp(0, audio.length),
-      ),
+      audio.sublist(start, (start + chunkSize).clamp(0, audio.length)),
     ),
 ];
 
 void main() {
   group('TtsChunkAssembler', () {
+    test('a reply that lost one chunk plays with that gap silent', () {
+      final audio = Uint8List.fromList(
+        List<int>.generate(792 * 50, (i) => 1 + i % 250),
+      );
+      final packets = split(audio, 792)..removeAt(27);
+      final a = TtsChunkAssembler();
+      for (final p in packets) {
+        expect(a.add(p).outcome, isNot(TtsChunkOutcome.complete));
+      }
+      expect(a.inFlight, isTrue);
+      final played = a.takePartial()!;
+      expect(played.length, audio.length);
+      expect(played.sublist(0, 792 * 27), audio.sublist(0, 792 * 27));
+      expect(played.sublist(792 * 27, 792 * 28), everyElement(0));
+      expect(played.sublist(792 * 28), audio.sublist(792 * 28));
+      expect(a.inFlight, isFalse);
+    });
+
+    test('a reply missing its header or most of its bytes is dropped', () {
+      final audio = Uint8List.fromList(
+        List<int>.generate(792 * 20, (i) => i % 251),
+      );
+      final noHeader = TtsChunkAssembler();
+      for (final p in split(audio, 792).skip(1)) {
+        noHeader.add(p);
+      }
+      expect(noHeader.takePartial(), isNull);
+      expect(noHeader.inFlight, isFalse);
+
+      final half = TtsChunkAssembler();
+      for (final p in split(audio, 792).take(10)) {
+        half.add(p);
+      }
+      expect(half.takePartial(), isNull);
+    });
+
     test('a single-chunk reply completes immediately', () {
       final audio = List<int>.generate(100, (i) => i % 256);
       final r = TtsChunkAssembler().add(packet(0, audio.length, audio));
@@ -102,7 +135,10 @@ void main() {
       expect(isMp3(wav), isFalse);
       expect(speechExtension(wav), 'wav');
       expect(speechMimeType(wav), 'audio/wav');
-      expect(speechMimeType(Uint8List.fromList([0x49, 0x44, 0x33])), 'audio/mpeg');
+      expect(
+        speechMimeType(Uint8List.fromList([0x49, 0x44, 0x33])),
+        'audio/mpeg',
+      );
     });
   });
 }
