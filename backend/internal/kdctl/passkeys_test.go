@@ -13,6 +13,7 @@ import (
 func TestPasskeysAdminAndList(t *testing.T) {
 	const token = "test-operator-token"
 	admin := map[string]bool{}
+	revoked := "2026-11-13T20:00:00Z"
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/admin/presences", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode([]map[string]string{{"id": "p1", "slug": "donor-aina", "display_name": "Aino"}})
@@ -21,6 +22,7 @@ func TestPasskeysAdminAndList(t *testing.T) {
 		_ = json.NewEncoder(w).Encode([]passkey{
 			{ID: "k1", Role: "listener", Label: "Anton · Aino", Admin: admin["k1"]},
 			{ID: "k2", Role: "donor", Label: "Aino", Admin: admin["k2"]},
+			{ID: "k3", Role: "listener", Label: "Kaisa · Aino", CreatedAt: "2026-11-13T19:00:00Z", RevokedAt: &revoked},
 		})
 	})
 	mux.HandleFunc("POST /v1/admin/passkeys/{id}/admin", func(w http.ResponseWriter, r *http.Request) {
@@ -66,8 +68,11 @@ func TestPasskeysAdminAndList(t *testing.T) {
 		t.Fatalf("list: %v\n%s", err, errOut.String())
 	}
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
-	if len(lines) != 2 || !strings.Contains(lines[0], "admin") || strings.Contains(lines[1], "admin") {
+	if len(lines) != 3 || !strings.Contains(lines[0], "admin") || strings.Contains(lines[1], "admin") {
 		t.Fatalf("list = %q", out.String())
+	}
+	if !strings.Contains(lines[2], "(revoked 2026-11-13)") || strings.Contains(lines[1], "revoked") {
+		t.Fatalf("revoked passkey not marked: %q", out.String())
 	}
 	if err := run("passkeys", "admin", "--off", "k1"); err != nil {
 		t.Fatalf("admin --off: %v\n%s", err, errOut.String())

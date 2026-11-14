@@ -211,7 +211,7 @@ func (a *app) passkeys(args []string) error {
 		}
 		var b strings.Builder
 		for _, k := range list {
-			fmt.Fprintf(&b, "%s  %s%s  %s\n", k.ID, k.Role, adminMark(k.Admin), k.Label)
+			fmt.Fprintf(&b, "%s  %s%s  %s%s\n", k.ID, k.Role, adminMark(k.Admin), k.Label, passkeyState(k))
 		}
 		return a.emit(list, b.String())
 	case "revoke":
@@ -245,6 +245,29 @@ func (a *app) passkeyAdmin(args []string) error {
 	}
 	text := fmt.Sprintf("%s  %s%s  %s", updated.ID, updated.Role, adminMark(updated.Admin), updated.Label)
 	return a.emit(updated, text)
+}
+
+// passkeyState says when a passkey was made and last used, or that it is
+// revoked: the platform lists revoked passkeys too.
+func passkeyState(k passkey) string {
+	if k.RevokedAt != nil {
+		return "  (revoked " + day(*k.RevokedAt) + ")"
+	}
+	out := ""
+	if k.CreatedAt != "" {
+		out += "  created " + day(k.CreatedAt)
+	}
+	if k.LastUsedAt != nil {
+		out += ", last used " + day(*k.LastUsedAt)
+	}
+	return out
+}
+
+func day(ts string) string {
+	if len(ts) >= 10 {
+		return ts[:10]
+	}
+	return ts
 }
 
 func adminMark(admin bool) string {
@@ -310,8 +333,11 @@ type inviteView struct {
 }
 
 type passkey struct {
-	ID    string `json:"id"`
-	Role  string `json:"role"`
-	Label string `json:"label"`
-	Admin bool   `json:"admin"`
+	ID         string  `json:"id"`
+	Role       string  `json:"role"`
+	Label      string  `json:"label"`
+	Admin      bool    `json:"admin"`
+	CreatedAt  string  `json:"created_at,omitempty"`
+	LastUsedAt *string `json:"last_used_at,omitempty"`
+	RevokedAt  *string `json:"revoked_at,omitempty"`
 }
