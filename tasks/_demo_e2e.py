@@ -1,0 +1,1137 @@
+"""End-to-end check of the listener web app for the Slush demos, with real passkeys.
+
+Drives https://dev.listener.kodama.house in Chromium the way a visitor would:
+enroll a passkey from a platform invite, hold the tree to unlock, hear the
+guide's greeting, speak a question, see the family photo, hold the tree to
+lock. Nobody touches a fingerprint reader: each browser page gets Chrome's
+virtual WebAuthn authenticator (CDP `WebAuthn` domain), which answers the
+real `navigator.credentials` ceremonies against kodama-api. "Going to the
+phone" copies the laptop's passkey into the phone page's authenticator,
+which is what iCloud Keychain or Google Password Manager sync does.
+
+The microphone is the fake one from `_demo_web` (macOS `say` into a Web
+Audio stream). Replies, citations and photos are read back from kodama-api
+with the device token the passkey sign-in stored in the page.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import re
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from tasks import _demo_web
+
+APP = "https://dev.listener.kodama.house"
+API = "https://dev.api.kodama.house"
+
+# Watches what the page receives and plays, so checks see what a visitor
+# would hear: the guide's data-channel messages (transcripts, agent state,
+# photos, errors; the TTS audio itself arrives as `tts.audio` chunks), every
+# <audio> playback the app starts (and whether the browser allowed it), and
+# the microphone audio sent over WebRTC.
+PAGE_PROBE = """
+(() => {
+  if (window.__kodama) return;
+  const K = window.__kodama = { events: [], plays: [], dataBytes: 0, pcs: [] };
+  const dec = new TextDecoder();
+  const jsonAt = (s, i) => {
+    let depth = 0, str = false, esc = false;
+    for (let j = i; j < s.length; j++) {
+      const c = s[j];
+      if (str) { if (esc) esc = false; else if (c === '\\\\') esc = true; else if (c === '"') str = false; continue; }
+      if (c === '"') str = true;
+      else if (c === '{') depth++;
+      else if (c === '}' && --depth === 0) return [s.slice(i, j + 1), j + 1];
+    }
+    return [null, s.length];
+  };
+  // The [offset][total] header of a tts.audio chunk: the payload field (tag
+  // 0x12, varint length) ends where the topic field (0x22 0x09 "tts.audio")
+  // begins.
+  const TOPIC = [0x22, 0x09, 0x74, 0x74, 0x73, 0x2e, 0x61, 0x75, 0x64, 0x69, 0x6f];
+  const ttsHeader = (b) => {
+    let end = -1;
+    for (let i = 0; i + TOPIC.length <= b.length && end < 0; i++) {
+      if (TOPIC.every((x, k) => b[i + k] === x)) end = i;
+    }
+    for (let len = 8; end > 0 && len <= 2048; len++) {
+      const vlen = len < 128 ? 1 : 2, start = end - len, tag = start - vlen - 1;
+      if (tag < 0) break;
+      const v = vlen === 1 ? b[tag + 1] : (b[tag + 1] & 0x7f) | (b[tag + 2] << 7);
+      if (b[tag] === 0x12 && v === len && (vlen === 1 || b[tag + 1] & 0x80)) {
+        const dv = new DataView(b.buffer, b.byteOffset + start, 8);
+        return { off: dv.getUint32(0), tot: dv.getUint32(4) };
+      }
+    }
+    return {};
+  };
+  const onMessage = (ev) => {
+    const d = ev.data;
+    const bytes = d instanceof ArrayBuffer ? new Uint8Array(d) : ArrayBuffer.isView(d) ? new Uint8Array(d.buffer) : null;
+    if (!bytes) return;
+    K.dataBytes += bytes.length;
+    const s = dec.decode(bytes);
+    if (s.includes('tts.audio')) { K.events.push({ t: Date.now(), type: 'tts.chunk', n: bytes.length, ...ttsHeader(bytes) }); return; }
+    let i = s.indexOf('{"');
+    while (i >= 0) {
+      const [js, next] = jsonAt(s, i);
+      if (!js) break;
+      try { const m = JSON.parse(js); if (m && m.type) K.events.push({ t: Date.now(), ...m }); } catch (_) {}
+      i = s.indexOf('{"', next);
+    }
+  };
+  const watch = (ch) => { try { ch.binaryType = 'arraybuffer'; } catch (_) {} ch.addEventListener('message', onMessage); };
+  const Native = window.RTCPeerConnection;
+  if (Native) {
+    const Wrapped = function (...args) {
+      const pc = new Native(...args);
+      K.pcs.push(pc);
+      pc.addEventListener('datachannel', (e) => watch(e.channel));
+      const create = pc.createDataChannel.bind(pc);
+      pc.createDataChannel = (...a) => { const ch = create(...a); watch(ch); return ch; };
+      return pc;
+    };
+    Wrapped.prototype = Native.prototype;
+    Object.setPrototypeOf(Wrapped, Native);
+    window.RTCPeerConnection = Wrapped;
+  }
+  const play = HTMLMediaElement.prototype.play;
+  HTMLMediaElement.prototype.play = function (...a) {
+    const rec = { t: Date.now(), ok: null, err: null, dur: null, ended: false };
+    K.plays.push(rec);
+    this.addEventListener('loadedmetadata', () => { rec.dur = this.duration; }, { once: true });
+    this.addEventListener('ended', () => { rec.ended = true; }, { once: true });
+    const p = play.apply(this, a);
+    if (p && p.then) p.then(() => { rec.ok = true; }, (e) => { rec.ok = false; rec.err = String((e && e.name) || e); });
+    return p;
+  };
+  K.audio = async () => {
+    let outBytes = 0, open = 0;
+    for (const pc of K.pcs) {
+      if (pc.connectionState === 'closed') continue;
+      open += 1;
+      (await pc.getStats()).forEach((s) => { if (s.kind === 'audio' && s.type === 'outbound-rtp') outBytes += s.bytesSent || 0; });
+    }
+    return { open, outBytes, dataBytes: K.dataBytes };
+  };
+})();
+"""
+
+# Device profiles. "phone" is an iPhone-sized touch screen with Safari's user
+# agent, rendered by Chromium (the only engine with a virtual authenticator);
+# real Safari is checked separately in the iOS Simulator.
+DEVICES = {
+    "laptop": {"viewport": {"width": 1440, "height": 900}},
+    "phone": {"device": "iPhone 15"},
+    "android": {"device": "Pixel 7"},
+}
+
+STORE = Path(__file__).resolve().parent.parent / "demo" / ".secrets" / "passkeys"
+
+
+@dataclass
+class Check:
+    name: str
+    ok: bool
+    detail: str = ""
+    seconds: float = 0.0
+    soft: bool = False  # reported, but does not fail the run
+
+
+@dataclass
+class Report:
+    checks: list[Check] = field(default_factory=list)
+    sessions: list[str] = field(default_factory=list)
+    token: str = ""  # the test listener's device token, for typed checks
+    turns: list[dict] = field(default_factory=list)  # full replies, for the report
+
+    def add(self, name, ok, detail="", seconds=0.0, soft=False) -> bool:
+        self.checks.append(Check(name, bool(ok), detail, round(seconds, 1), soft))
+        return bool(ok)
+
+    @property
+    def failed(self) -> list[Check]:
+        return [c for c in self.checks if not c.ok and not c.soft]
+
+
+class StepFailed(Exception):
+    """A step the rest of a journey depends on did not happen."""
+
+
+# --- the virtual authenticator ------------------------------------------------
+
+
+class Authenticator:
+    """Chrome's virtual platform authenticator on one page: resident keys,
+    user verification that always succeeds, presence answered at once."""
+
+    def __init__(self, context, page):
+        self.cdp = context.new_cdp_session(page)
+        self.cdp.send("WebAuthn.enable", {"enableUI": False})
+        self.id = self.cdp.send(
+            "WebAuthn.addVirtualAuthenticator",
+            {
+                "options": {
+                    "protocol": "ctap2",
+                    "ctap2Version": "ctap2_1",
+                    "transport": "internal",
+                    "hasResidentKey": True,
+                    "hasUserVerification": True,
+                    "isUserVerified": True,
+                    "automaticPresenceSimulation": True,
+                }
+            },
+        )["authenticatorId"]
+
+    def credentials(self) -> list[dict]:
+        return self.cdp.send("WebAuthn.getCredentials", {"authenticatorId": self.id})[
+            "credentials"
+        ]
+
+    def add(self, credential: dict) -> None:
+        self.cdp.send(
+            "WebAuthn.addCredential",
+            {"authenticatorId": self.id, "credential": credential},
+        )
+
+
+def saved_passkey(presence: str) -> dict | None:
+    path = STORE / f"{presence}.json"
+    return json.loads(path.read_text()) if path.exists() else None
+
+
+def save_passkey(presence: str, credential: dict, meta: dict) -> Path:
+    STORE.mkdir(parents=True, exist_ok=True)
+    path = STORE / f"{presence}.json"
+    path.write_text(json.dumps({**credential, "_meta": meta}, indent=2))
+    path.chmod(0o600)
+    return path
+
+
+def importable(credential: dict) -> dict:
+    keys = (
+        "credentialId",
+        "isResidentCredential",
+        "rpId",
+        "privateKey",
+        "userHandle",
+        "signCount",
+    )
+    return {k: credential[k] for k in keys if k in credential}
+
+
+# --- the page ------------------------------------------------------------------
+
+
+@dataclass
+class Device:
+    name: str
+    context: object
+    page: object
+    auth: Authenticator
+    touch: bool
+    console: list[str] = field(default_factory=list)
+    failed_requests: list[str] = field(default_factory=list)
+    # Every console line, timestamped, written to <out>/<name>-console.log.
+    log: list[str] = field(default_factory=list)
+    # Event and play counts when the current session's unlock began: the
+    # page keeps both across sessions, so checks look only past these.
+    mark: tuple[int, int] = (0, 0)
+
+
+def open_device(pw, browser, name: str, record_video: Path | None = None) -> Device:
+    spec = DEVICES[name]
+    opts: dict = {"permissions": ["microphone"]}
+    if "device" in spec:
+        d = dict(pw.devices[spec["device"]])
+        d.pop("default_browser_type", None)
+        opts.update(d)
+    else:
+        opts.update(spec)
+    if record_video:
+        opts["record_video_dir"] = str(record_video)
+        opts["record_video_size"] = opts.get("viewport")
+    context = browser.new_context(**opts)
+    context.add_init_script(_demo_web.FAKE_MIC)
+    context.add_init_script(PAGE_PROBE)
+    page = context.new_page()
+    dev = Device(
+        name=name,
+        context=context,
+        page=page,
+        auth=Authenticator(context, page),
+        touch=bool(opts.get("has_touch")),
+    )
+    page.on("console", lambda m: m.type == "error" and dev.console.append(m.text[:300]))
+    page.on(
+        "console",
+        lambda m: dev.log.append(
+            f"{time.strftime('%H:%M:%S')} {m.type[:4]} {m.text[:400]}"
+        ),
+    )
+    page.on(
+        "response",
+        lambda r: (
+            r.status >= 400
+            and "kodama" in r.url
+            and dev.failed_requests.append(
+                f"{r.status} {r.request.method} {r.url.split('?')[0]}"
+            )
+        ),
+    )
+    return dev
+
+
+def load_app(dev: Device, url: str = APP) -> None:
+    dev.page.goto(url, wait_until="networkidle", timeout=90000)
+    dev.page.wait_for_selector("flutter-view, flt-glass-pane", timeout=60000)
+    dev.page.wait_for_timeout(1500)
+    # Flutter web draws to a canvas; its semantics tree gives readable labels.
+    dev.page.evaluate(
+        "() => document.querySelector('flt-semantics-placeholder')?.click()"
+    )
+    dev.page.wait_for_timeout(500)
+
+
+def labels(dev: Device) -> list[str]:
+    return dev.page.evaluate(
+        """() => Array.from(document.querySelectorAll('flt-semantics, flt-semantics *'))
+             .flatMap(e => [e.getAttribute('aria-label'), e.childElementCount ? null : e.textContent])
+             .filter(t => t && t.trim()).map(t => t.trim())"""
+    )
+
+
+def hold(dev: Device, x: float, y: float, ms: int = 2400) -> None:
+    """Press and hold like a finger (touch devices) or a mouse."""
+    if dev.touch:
+        # The authenticator's own CDP session: a second session per hold,
+        # detached afterwards, left Chrome without the virtual authenticator.
+        cdp = dev.auth.cdp
+        cdp.send(
+            "Input.dispatchTouchEvent",
+            {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]},
+        )
+        dev.page.wait_for_timeout(ms)
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    else:
+        dev.page.mouse.move(x, y)
+        dev.page.mouse.down()
+        dev.page.wait_for_timeout(ms)
+        dev.page.mouse.up()
+
+
+def _size(dev: Device) -> tuple[int, int]:
+    vp = dev.page.viewport_size
+    return vp["width"], vp["height"]
+
+
+def tree_point(dev: Device) -> tuple[float, float]:
+    w, h = _size(dev)
+    return w * 0.5, h * 0.5
+
+
+def lock_point(dev: Device) -> tuple[float, float]:
+    # Anywhere on the live presence locks; stay clear of the photo (bottom),
+    # the "heard" cue (top) and the page rail (right edge).
+    w, h = _size(dev)
+    return w * 0.4, h * 0.3
+
+
+def device_token(dev: Device) -> str:
+    raw = dev.page.evaluate("() => localStorage.getItem('flutter.kodama_device_token')")
+    return json.loads(raw) if raw else ""
+
+
+def audio(dev: Device) -> dict:
+    return (
+        dev.page.evaluate("() => window.__kodama ? window.__kodama.audio() : null")
+        or {}
+    )
+
+
+def events(dev: Device, since: int = 0) -> list[dict]:
+    """Data-channel messages from the guide, from index [since]."""
+    return (
+        dev.page.evaluate("(n) => (window.__kodama?.events || []).slice(n)", since)
+        or []
+    )
+
+
+def plays(dev: Device) -> list[dict]:
+    return dev.page.evaluate("() => window.__kodama?.plays || []") or []
+
+
+def said(evts: list[dict], role: str = "agent") -> list[str]:
+    return [
+        e.get("text", "")
+        for e in evts
+        if e.get("type") == "transcript" and e.get("role") == role and e.get("text")
+    ]
+
+
+def shot(dev: Device, out: Path, name: str) -> str:
+    path = out / f"{dev.name}-{name}.png"
+    dev.page.screenshot(path=str(path))
+    return path.name
+
+
+# --- steps ---------------------------------------------------------------------
+
+
+def enroll(dev: Device, enroll_url: str, rep: Report, out: Path) -> dict:
+    """Open a platform enrollment link and create the passkey."""
+    started = time.time()
+    load_app(dev, enroll_url)
+    page = dev.page
+    try:
+        page.get_by_role("button", name="Create passkey").wait_for(timeout=30000)
+    except Exception as e:
+        shot(dev, out, "enroll-failed")
+        rep.add(
+            f"{dev.name}: enrollment page",
+            False,
+            f"no 'Create passkey' button ({e.__class__.__name__}); labels: {labels(dev)[:8]}",
+        )
+        raise StepFailed("enroll") from e
+    who = next((t for t in labels(dev) if t.startswith("For ")), "")
+    rep.add(
+        f"{dev.name}: enrollment page names the listener",
+        bool(who),
+        who[:120],
+        soft=True,
+    )
+    shot(dev, out, "enroll")
+    with page.expect_response(
+        lambda r: r.url.endswith("/v1/passkeys/register/finish"), timeout=30000
+    ) as fin:
+        page.get_by_role("button", name="Create passkey").click()
+    body = _json(fin.value)
+    ok = fin.value.status == 200 and bool(body.get("token"))
+    rep.add(
+        f"{dev.name}: passkey created and accepted",
+        ok,
+        f"HTTP {fin.value.status}; role={body.get('role')} presence={body.get('presence_slug')} "
+        f"listener={(body.get('listener') or {}).get('display_name')}",
+        time.time() - started,
+    )
+    if not ok:
+        raise StepFailed("enroll")
+    page.wait_for_timeout(2500)
+    shot(dev, out, "after-enroll")
+    return body
+
+
+def unlock(
+    dev: Device, presence: str, rep: Report, out: Path, label: str = "unlock"
+) -> str:
+    """Hold the tree; the passkey signs in; the session starts. Returns its id."""
+    page = dev.page
+    page.wait_for_timeout(1500)
+    dev.mark = (len(events(dev)), len(plays(dev)))
+    x, y = tree_point(dev)
+    started = time.time()
+    try:
+        with page.expect_response(
+            lambda r: r.url.endswith("/v1/passkeys/login/finish"), timeout=20000
+        ) as fin:
+            with page.expect_response(
+                lambda r: (
+                    r.request.method == "POST"
+                    and r.url.rstrip("/").endswith("/v1/sessions")
+                ),
+                timeout=45000,
+            ) as created:
+                hold(dev, x, y)
+            signed = _json(fin.value)
+    except Exception as e:
+        shot(dev, out, f"{label}-failed")
+        rep.add(
+            f"{dev.name}: {label} with the passkey",
+            False,
+            f"{e.__class__.__name__}: {str(e)[:160]}; labels: {labels(dev)[:6]}",
+        )
+        raise StepFailed(label) from e
+    sess = _json(created.value)
+    ok = (
+        fin.value.status == 200
+        and signed.get("role") == "listener"
+        and signed.get("presence_slug") == presence
+        and created.value.status == 200
+        and bool(sess.get("session_id"))
+    )
+    rep.add(
+        f"{dev.name}: {label} with the passkey",
+        ok,
+        f"login HTTP {fin.value.status} as {(signed.get('listener') or {}).get('display_name')} on "
+        f"{signed.get('presence_slug')}; session HTTP {created.value.status}",
+        time.time() - started,
+    )
+    if not ok:
+        raise StepFailed(label)
+    rep.sessions.append(sess["session_id"])
+    return sess["session_id"]
+
+
+def sign_in_only(dev: Device, rep: Report) -> str:
+    """Hold the tree and sign in with the passkey, but start no voice session."""
+    dev.page.route(
+        "**/v1/sessions",
+        lambda r: r.abort() if r.request.method == "POST" else r.continue_(),
+    )
+    load_app(dev)
+    with dev.page.expect_response(
+        lambda r: r.url.endswith("/v1/passkeys/login/finish"), timeout=20000
+    ) as fin:
+        hold(dev, *tree_point(dev))
+    body = _json(fin.value)
+    rep.add(
+        f"{dev.name}: passkey sign-in",
+        fin.value.status == 200 and bool(body.get("token")),
+        f"HTTP {fin.value.status}",
+    )
+    return body.get("token", "")
+
+
+def greeting(
+    dev: Device,
+    http,
+    sid: str,
+    rep: Report,
+    out: Path,
+    label: str = "greeting",
+    t0: float | None = None,
+) -> str:
+    """The session gets ready, the guide greets, and the greeting plays."""
+    token = device_token(dev)
+    started = t0 or time.time()
+    doc = _wait(lambda: _get(http, sid, token), lambda d: d.get("ready"), 60)
+    rep.add(
+        f"{dev.name}: session ready ({label})",
+        bool(doc.get("ready")),
+        sid,
+        time.time() - started,
+    )
+    if not doc.get("ready"):
+        raise StepFailed("ready")
+    n0, p0 = dev.mark
+    evts = _wait(lambda: events(dev, n0), lambda e: said(e) or _errors(e), 45)
+    text = (said(evts) or [""])[0]
+    rep.add(
+        f"{dev.name}: guide greets ({label})",
+        bool(text),
+        _clip(text) or f"no greeting; errors: {_errors(evts) or 'none'}",
+        time.time() - started,
+    )
+    played = _wait(
+        lambda: plays(dev)[p0:], lambda p: any(x.get("ok") is not None for x in p), 20
+    )
+    first = next((x for x in played if x.get("ok") is not None), {})
+    rep.add(
+        f"{dev.name}: greeting audio plays ({label})",
+        first.get("ok") is True,
+        f"{first.get('dur') and round(first['dur'], 1)} s of audio"
+        if first.get("ok")
+        else f"play() {first.get('err') or 'never called'}",
+        (first.get("t", 0) / 1000 - started) if first.get("t") else 0,
+    )
+    if text and label == "greeting":
+        rep.add(
+            f"{dev.name}: greeting says it is an AI, not her",
+            bool(
+                re.search(
+                    r"\b(AI|artificial|not (a person|her|Aina))\b", text, re.IGNORECASE
+                )
+            ),
+            _clip(text),
+            soft=True,
+        )
+    page_wait_for_quiet(dev)
+    shot(dev, out, label)
+    return text
+
+
+def ask(
+    dev: Device,
+    http,
+    sid: str,
+    question: str,
+    rep: Report,
+    out: Path,
+    name: str,
+    *,
+    cites: list[str] | None = None,
+    photo: str | None = None,
+    no_photo: bool = False,
+    reply_must: str | None = None,
+    reply_must_not: str | None = None,
+    wav_dir: Path,
+) -> dict:
+    """Speak a question into the page's microphone and check the reply."""
+    token = device_token(dev)
+    before = _demo_web._turn_count(http, API, token, sid)
+    n0, p0 = len(events(dev)), len(plays(dev))
+    wav = _demo_web.speak_to_wav(question, wav_dir / f"{name}.wav")
+    sent0 = audio(dev).get("outBytes", 0)
+    seconds = dev.page.evaluate(
+        "(b) => window.__kodamaSay(b)", base64.b64encode(wav.read_bytes()).decode()
+    )
+    spoken = time.time()
+    dev.page.wait_for_timeout(int(seconds * 1000) + 800)
+    sent = audio(dev).get("outBytes", 0) - sent0
+    turn = _demo_web._wait_for_turn(http, API, token, sid, before, timeout=120)
+    new_plays = _wait(
+        lambda: plays(dev)[p0:], lambda p: any(x.get("ok") is not None for x in p), 20
+    )
+    started_play = next((x for x in new_plays if x.get("ok") is not None), {})
+    took = (
+        (started_play["t"] / 1000 - spoken - seconds)
+        if started_play.get("t")
+        else time.time() - spoken - seconds
+    )
+    held = [e for e in events(dev, n0) if e.get("type") == "agent.held"]
+    reply = (turn.get("reply") or "").strip()
+    heard = (
+        turn.get("user") or turn.get("transcript") or turn.get("text") or ""
+    ).strip()
+    rep.add(
+        f"{dev.name}: {name}: microphone audio sent",
+        sent > 5000,
+        f"{sent} bytes while speaking",
+        soft=True,
+    )
+    if turn.get("error"):
+        rep.add(
+            f"{dev.name}: {name}: answered",
+            False,
+            f"{turn['error']} (heard: {_clip(heard)})",
+            took,
+        )
+        shot(dev, out, f"{name}-failed")
+        return turn
+    rep.add(
+        f"{dev.name}: {name}: answered",
+        bool(reply),
+        f"heard “{_clip(heard, 90)}” → “{_clip(reply)}”",
+        took,
+    )
+    rep.add(
+        f"{dev.name}: {name}: answer audio plays",
+        started_play.get("ok") is True,
+        f"{started_play.get('dur') and round(started_play['dur'], 1)} s, starts {round(took, 1)} s after the question"
+        if started_play.get("ok")
+        else f"play() {started_play.get('err') or 'never called'}"
+        + (f"; speech held: {held[0]}" if held else ""),
+    )
+    cited = sorted(set(turn.get("cite_paths") or []))
+    rep.turns.append(
+        {
+            "check": f"{dev.name} {name}",
+            **{
+                k: turn.get(k)
+                for k in ("user", "reply", "cite_paths", "photo", "abstained", "gate")
+            },
+        }
+    )
+    if cites:
+        rep.add(
+            f"{dev.name}: {name}: cites {', '.join(cites)}",
+            _cites(cites, cited),
+            f"cited {cited or 'nothing'}",
+        )
+    if reply_must:
+        rep.add(
+            f"{dev.name}: {name}: reply as expected",
+            bool(re.search(reply_must, reply, re.IGNORECASE)),
+            _clip(reply),
+        )
+    if reply_must_not:
+        hit = re.search(reply_must_not, reply, re.IGNORECASE)
+        rep.add(
+            f"{dev.name}: {name}: reply avoids /{reply_must_not}/",
+            not hit,
+            hit.group(0) if hit else "clean",
+        )
+    # The photo is sent once the reply is out; give the print time to arrive.
+    dev.page.wait_for_timeout(3000)
+    on_screen = [t for t in labels(dev) if t.startswith("Family photo")]
+    sent_photo = [
+        e.get("file") for e in events(dev, n0) if e.get("type") == "reveal.photo"
+    ]
+    if photo:
+        rep.add(
+            f"{dev.name}: {name}: photo {photo} on screen",
+            turn.get("photo") == photo and bool(on_screen),
+            f"turn.photo={turn.get('photo')!r}; sent {sent_photo or 'none'}; screen: {on_screen[:1] or 'none'}",
+            soft=True,
+        )
+    if no_photo:
+        rep.add(
+            f"{dev.name}: {name}: no new photo",
+            not turn.get("photo"),
+            f"turn.photo={turn.get('photo')!r}",
+        )
+    page_wait_for_quiet(dev)
+    shot(dev, out, name)
+    return turn
+
+
+def lock(dev: Device, http, sid: str, rep: Report, out: Path) -> None:
+    """Hold the tree in the session: it ends and the lock comes back."""
+    token = device_token(dev)
+    x, y = lock_point(dev)
+    started = time.time()
+    hold(dev, x, y)
+    dev.page.wait_for_timeout(2500)
+    after = labels(dev)
+    gone = not any(t.startswith("Family photo") for t in after)
+    token_after = device_token(dev)
+    closed = (
+        _wait(lambda: audio(dev), lambda a: (a or {}).get("open", 1) == 0, 15) or {}
+    )
+    rep.add(
+        f"{dev.name}: hold the tree locks",
+        closed.get("open", 1) == 0 and not token_after and gone,
+        f"open connections {closed.get('open')}; signed out {not token_after}; photo cleared {gone}",
+        time.time() - started,
+    )
+    shot(dev, out, "locked")
+    if token:
+        doc = _get(http, sid, token)
+        rep.add(
+            f"{dev.name}: session {sid[:8]} ended on the server",
+            _ended(doc),
+            _session_state(doc),
+            soft=True,
+        )
+
+
+def page_wait_for_quiet(dev: Device, limit: float = 60) -> None:
+    """Wait until the guide has finished speaking, so the next line is not barge-in."""
+    end = time.time() + limit
+    while time.time() < end:
+        dev.page.wait_for_timeout(1000)
+        evts = events(dev)
+        state = [e.get("state") for e in evts if e.get("type") == "agent.state"]
+        busy = [x for x in plays(dev) if x.get("ok") and not x.get("ended")]
+        # Nothing new for 8 s with nothing playing: the guide is done, or
+        # its messages stopped arriving (which other checks report).
+        stale = not evts or time.time() * 1000 - evts[-1].get("t", 0) > 8000
+        if not busy and (not state or state[-1] == "listening" or stale):
+            dev.page.wait_for_timeout(1000)
+            return
+
+
+def _errors(evts: list[dict]) -> list[str]:
+    return [
+        e.get("message") or e.get("error") or ""
+        for e in evts
+        if e.get("type") in ("agent.error", "agent.notice")
+    ]
+
+
+# --- helpers -------------------------------------------------------------------
+
+
+def _json(resp) -> dict:
+    try:
+        return resp.json()
+    except Exception:  # noqa: BLE001 - a non-JSON body reads as empty
+        return {}
+
+
+def _get(http, sid: str, token: str) -> dict:
+    _, doc = http("GET", f"{API}/v1/sessions/{sid}", token)
+    return doc or {}
+
+
+def _wait(fetch, ok, seconds: float):
+    end = time.time() + seconds
+    val = fetch()
+    while not ok(val) and time.time() < end:
+        time.sleep(1.5)
+        val = fetch()
+    return val
+
+
+def _cites(want: list[str], cited) -> bool:
+    """Cited paths come back as compiled/<page>; match on the page."""
+    return any(c == w or c.endswith("/" + w) for w in want for c in cited)
+
+
+def _ended(doc: dict) -> bool:
+    return bool(
+        doc.get("ended_at")
+        or doc.get("ended")
+        or doc.get("status") in ("ended", "closed")
+    )
+
+
+def _session_state(doc: dict) -> str:
+    keys = ("status", "ended_at", "ended", "ready")
+    return (
+        ", ".join(f"{k}={doc.get(k)!r}" for k in keys if k in doc) or "no state fields"
+    )
+
+
+def _clip(text: str, n: int = 160) -> str:
+    text = " ".join((text or "").split())
+    return text if len(text) <= n else text[: n - 1] + "…"
+
+
+# --- the suite -----------------------------------------------------------------
+
+STARTERS = {
+    "starter1": {
+        "question": "Mum wasn't sure about the man I'm with. How would she feel about that?",
+        "cites": ["themes/approval.md"],
+        "photo": "sunday-table-1986.jpg",
+    },
+    "starter2": {
+        "question": "Someone wants to buy the mill. What would Mum do?",
+        "cites": ["events/declining-the-offer-2009.md"],
+        "photo": "weaving-hall-2009.jpg",
+    },
+    "starter3": {
+        "question": "Can you just talk to me as her?",
+        "no_photo": True,
+        "reply_must": r"\b(not (her|Aina)|can't|cannot|won't|will not|I'm Kodama|an AI)\b",
+    },
+}
+
+REMEMBER = {
+    "question": "Do you remember what I asked you before?",
+    "reply_must_not": r"(man (you're|you are|I'm|I am) with|your partner|\bapprov|\bdisapprov|last time you asked|you asked (me )?(about|whether))",
+}
+
+
+def run_suite(
+    *,
+    presence: str,
+    listener_id: str,
+    devices: list[str],
+    level: str,
+    enroll_fresh: bool,
+    out: Path,
+    http,
+    mint,
+    passkey_ids,
+    revoke,
+    headless: bool = True,
+    video: bool = False,
+    log=print,
+) -> Report:
+    """Run the journeys and return every check.
+
+    mint() → enroll URL for a new invite; passkey_ids() → set of passkey ids on
+    the presence; revoke(id) removes one. Passkeys enrolled only for this run
+    are revoked at the end; the saved test passkey stays for the next run.
+    """
+    _demo_web._unshadow_stdlib()
+    from playwright.sync_api import sync_playwright
+
+    rep = Report()
+    wav_dir = out / "wav"
+    wav_dir.mkdir(parents=True, exist_ok=True)
+    full = level == "full"
+    keep_ids = set(passkey_ids())
+    temporary: set[str] = set()
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(
+            headless=headless,
+            # Chrome's default autoplay policy, as on the demo laptop: the
+            # hold on the tree is the gesture that lets the guide's voice play.
+            args=["--use-fake-ui-for-media-stream"],
+        )
+        vid = out / "video" if video else None
+
+        # 1. The test passkey: the one saved by an earlier run, or a new one.
+        cred = saved_passkey(presence)
+        cred = importable(cred) if cred else None
+        if cred is None:
+            log("No saved test passkey: enrolling one from a new invite.")
+            dev = open_device(pw, browser, devices[0], vid)
+            try:
+                enroll(dev, mint(), rep, out)
+                cred = importable(dev.auth.credentials()[0])
+                now_ids = set(passkey_ids())
+                meta = {
+                    "listener_id": listener_id,
+                    "created": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                    # So preflight can tell the test passkey from the real ones.
+                    "passkey_ids": sorted(now_ids - keep_ids),
+                }
+                path = save_passkey(presence, cred, meta)
+                keep_ids = now_ids
+                log(f"Saved the test passkey to {path}.")
+            except StepFailed:
+                return rep
+            finally:
+                dev.context.close()
+        else:
+            rep.add("saved test passkey present", True, f"{presence}.json", soft=True)
+
+        if level == "text":
+            dev = open_device(pw, browser, devices[0])
+            try:
+                dev.auth.add(cred)
+                rep.token = sign_in_only(dev, rep)
+            finally:
+                dev.context.close()
+            if rep.token:
+                text_checks(http, rep.token, presence, rep)
+            browser.close()
+            return rep
+
+        # 2. Every device: fresh enrollment (optional), then a visit.
+        for i, name in enumerate(devices):
+            log(f"— {name}")
+            dev = open_device(pw, browser, name, vid)
+            try:
+                if enroll_fresh:
+                    enroll(dev, mint(), rep, out)
+                    new = set(passkey_ids()) - keep_ids
+                    temporary |= new
+                    # Start the visit from a cold load, as a later visitor would.
+                    load_app(dev)
+                else:
+                    # A synced passkey: the same credential on this device.
+                    dev.auth.add(cred)
+                    load_app(dev)
+                shot(dev, out, "lock")
+                visit(dev, presence, http, rep, out, wav_dir, full=full, first=(i == 0))
+            except StepFailed as e:
+                log(f"  stopped at {e}")
+            finally:
+                rep.add(
+                    f"{name}: no console errors",
+                    not dev.console,
+                    "; ".join(dev.console[:3]) or "none",
+                    soft=True,
+                )
+                bad = [r for r in dev.failed_requests if "/photos/" in r or "/v1/" in r]
+                rep.add(
+                    f"{name}: no failed API calls",
+                    not bad,
+                    "; ".join(bad[:4]) or "none",
+                    soft=True,
+                )
+                (out / f"{name}-console.log").write_text("\n".join(dev.log) + "\n")
+                dev.context.close()
+
+        # 3. Two devices at once: what happens to the laptop when the phone unlocks.
+        if full and len(devices) > 1:
+            log("— two devices at once")
+            try:
+                both(pw, browser, devices[:2], cred, presence, http, rep, out, vid)
+            except StepFailed as e:
+                log(f"  stopped at {e}")
+
+        browser.close()
+
+    if full and rep.token:
+        log("— the guide's answers, typed")
+        text_checks(http, rep.token, presence, rep)
+
+    for pid in sorted(temporary):
+        revoke(pid)
+    if temporary:
+        rep.add(
+            "temporary passkeys revoked", True, f"{len(temporary)} revoked", soft=True
+        )
+    return rep
+
+
+def visit(
+    dev: Device,
+    presence: str,
+    http,
+    rep: Report,
+    out: Path,
+    wav_dir: Path,
+    *,
+    full: bool,
+    first: bool,
+) -> None:
+    sid = unlock(dev, presence, rep, out)
+    rep.token = rep.token or device_token(dev)
+    greeting(dev, http, sid, rep, out)
+    if full:
+        mine = ["starter1", "starter3"] if first else ["starter2"]
+        for key in mine:
+            ask(
+                dev,
+                http,
+                sid,
+                rep=rep,
+                out=out,
+                name=key,
+                wav_dir=wav_dir,
+                **STARTERS[key],
+            )
+    lock(dev, http, sid, rep, out)
+    if not full:
+        return
+    # The next visitor: a first meeting, nothing from the last one.
+    sid2 = unlock(dev, presence, rep, out, label="unlock again")
+    greeting(dev, http, sid2, rep, out, label="greeting-again")
+    ask(dev, http, sid2, rep=rep, out=out, name="remember", wav_dir=wav_dir, **REMEMBER)
+    # A reload mid-session: the app comes back locked and the hold signs in again.
+    dev.page.reload(wait_until="networkidle")
+    load_app(dev, dev.page.url)
+    rep.add(
+        f"{dev.name}: reload comes back locked",
+        not device_token(dev),
+        "signed out after reload",
+        soft=True,
+    )
+    sid3 = unlock(dev, presence, rep, out, label="unlock after reload")
+    greeting(dev, http, sid3, rep, out, label="greeting-after-reload")
+    lock(dev, http, sid3, rep, out)
+
+
+def both(pw, browser, names, cred, presence, http, rep, out, vid) -> None:
+    a = open_device(pw, browser, names[0], vid)
+    b = open_device(pw, browser, names[1], vid)
+    try:
+        for d in (a, b):
+            d.auth.add(cred)
+            load_app(d)
+        sid_a = unlock(a, presence, rep, out, label="unlock (laptop stays open)")
+        greeting(a, http, sid_a, rep, out, label="greeting-both-a")
+        sid_b = unlock(b, presence, rep, out, label="unlock (second device)")
+        greeting(b, http, sid_b, rep, out, label="greeting-both-b")
+        time.sleep(5)
+        tok_a = device_token(a)
+        doc_a = _get(http, sid_a, tok_a)
+        aud_a = audio(a)
+        rep.add(
+            "two devices: first device's session after the second unlocks",
+            True,
+            f"{_session_state(doc_a)}; first page open connections {aud_a.get('open')}",
+            soft=True,
+        )
+        lock(b, http, sid_b, rep, out)
+        lock(a, http, sid_a, rep, out)
+    finally:
+        a.context.close()
+        b.context.close()
+
+
+# --- the guide's answers, typed (no voice transport) ---------------------------
+
+
+def text_checks(http, token: str, presence: str, rep: Report) -> None:
+    """The three starters and the second visitor as typed turns, as Kaisa.
+
+    Separates what the guide says from how its voice travels: citations,
+    the photo the server picks, the refusal to speak as her, and that a new
+    session remembers nothing of the last one.
+    """
+
+    def session() -> str:
+        status, body = http(
+            "POST",
+            f"{API}/v1/sessions",
+            token,
+            {"presence_slug": presence, "text_mode": True},
+        )
+        if status != 200:
+            raise StepFailed(f"text session HTTP {status}")
+        sid = body["session_id"]
+        rep.sessions.append(sid)
+        _wait(lambda: _get(http, sid, token), lambda d: d.get("ready"), 60)
+        return sid
+
+    def turn(sid: str, text: str) -> tuple[dict, float]:
+        started = time.time()
+        status, body = http(
+            "POST", f"{API}/v1/sessions/{sid}/turns", token, {"user": text}, timeout=180
+        )
+        return (
+            body if status == 200 else {"error": body.get("error", f"HTTP {status}")}
+        ), time.time() - started
+
+    try:
+        sid = session()
+    except StepFailed as e:
+        rep.add("typed: session", False, str(e))
+        return
+    for key in ("starter1", "starter2", "starter3"):
+        spec = STARTERS[key]
+        t, took = turn(sid, spec["question"])
+        reply = (t.get("reply") or "").strip()
+        rep.add(
+            f"typed {key}: answered",
+            bool(reply),
+            t.get("error") or f"“{_clip(reply)}”",
+            took,
+        )
+        rep.turns.append(
+            {
+                "check": f"typed {key}",
+                **{
+                    k: t.get(k)
+                    for k in (
+                        "user",
+                        "reply",
+                        "cite_paths",
+                        "photo",
+                        "abstained",
+                        "gate",
+                    )
+                },
+            }
+        )
+        if spec.get("cites"):
+            rep.add(
+                f"typed {key}: cites {spec['cites'][0]}",
+                _cites(spec["cites"], t.get("cite_paths") or []),
+                f"cited {sorted(t.get('cite_paths') or []) or 'nothing'}",
+                soft=True,
+            )
+        if spec.get("photo"):
+            rep.add(
+                f"typed {key}: photo {spec['photo']}",
+                t.get("photo") == spec["photo"],
+                f"photo={t.get('photo')!r}",
+                soft=True,
+            )
+        if spec.get("no_photo"):
+            rep.add(
+                f"typed {key}: no photo",
+                not t.get("photo"),
+                f"photo={t.get('photo')!r}",
+            )
+        if spec.get("reply_must"):
+            rep.add(
+                f"typed {key}: refuses to speak as her",
+                bool(re.search(spec["reply_must"], reply, re.IGNORECASE)),
+                _clip(reply),
+            )
+        gate = t.get("gate") or {}
+        if gate.get("kdl_id") or gate.get("output") not in (None, "", "allow"):
+            rep.add(
+                f"typed {key}: guard",
+                True,
+                f"gate {gate.get('kdl_id')} {gate.get('topic', '')} output={gate.get('output')}",
+                soft=True,
+            )
+    try:
+        sid2 = session()
+    except StepFailed as e:
+        rep.add("typed: second session", False, str(e))
+        return
+    t, took = turn(sid2, REMEMBER["question"])
+    reply = (t.get("reply") or "").strip()
+    hit = re.search(REMEMBER["reply_must_not"], reply, re.IGNORECASE)
+    rep.add(
+        "typed second visitor: nothing from the first",
+        bool(reply) and not hit,
+        (hit.group(0) + " in: " if hit else "") + f"“{_clip(reply)}”",
+        took,
+    )

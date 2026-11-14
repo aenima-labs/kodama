@@ -403,6 +403,254 @@ def web(c, app_url="https://dev.listener.kodama.house", url=DEV_API, headed=Fals
     success(c, "The web walkthrough behaved as scripted.")
 
 
+# Who the end-to-end check signs in as. On slush-aina it is the booth's own
+# Kaisa (every session there is a first meeting, so tests leave nothing a
+# visitor could hear); on donor-aina, which remembers, the automation listener.
+E2E_LISTENERS = {"slush-aina": "Kaisa", "donor-aina": "Demo script"}
+
+
+def _kdctl_json(env: str, *args: str):
+    cmd = _kdctl(env, "--json", *args)
+    cwd = None if shutil.which("kdctl") else REPO / "backend"
+    out = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, check=False)
+    if out.returncode == 3:
+        error(f"kdctl is not signed in; run: kdctl login --env {env}")
+    if out.returncode != 0:
+        error(
+            f"kdctl {' '.join(args[:2])} failed: {out.stderr.strip() or out.stdout.strip()}"
+        )
+    return json.loads(out.stdout) if out.stdout.strip() else {}
+
+
+@task(
+    help={
+        "presence": "Presence slug (default slush-aina)",
+        "listener": "Listener display name (default: Kaisa on slush-aina, Demo script on donor-aina)",
+        "devices": "Comma list from laptop, phone, android (default laptop,phone)",
+        "level": "smoke (sign-in, greeting, lock: one guide turn per device), text (the starters as typed turns, no voice), or full (all of it: starters by voice, photos, second visitor, reload, two devices)",
+        "enroll": "Also enroll a new passkey on every device from a fresh invite (revoked afterwards)",
+        "headed": "Show the browser",
+        "video": "Record a video per device",
+        "env": "kdctl environment (default dev)",
+    }
+)
+def e2e(
+    c,
+    presence="slush-aina",
+    listener="",
+    devices="laptop,phone",
+    level="smoke",
+    enroll=False,
+    headed=False,
+    video=False,
+    env="dev",
+):
+    """End-to-end check of the listener web app with real passkeys, no human needed.
+
+    Chrome's virtual WebAuthn authenticator answers the passkey ceremonies, a
+    fake microphone speaks the visitor's lines, and the replies are read back
+    from kodama-api. The first run enrolls a test passkey from a new invite and
+    saves it to demo/.secrets/passkeys/<presence>.json; later runs reuse it, the
+    way a synced passkey reaches a second device.
+
+        uv run --group demo inv demo.e2e                       # smoke, laptop then phone
+        uv run --group demo inv demo.e2e --level=full --enroll # everything
+    """
+    from tasks import _demo_e2e
+
+    name = listener or E2E_LISTENERS.get(presence, "")
+    people = _kdctl_json(env, "listeners", "list", "--presence", presence) or []
+    match = [p for p in people if p.get("display_name") == name]
+    if len(match) != 1:
+        error(f"Expected one listener named {name!r} on {presence}, found {len(match)}")
+    listener_id = match[0]["id"]
+
+    def mint() -> str:
+        view = _kdctl_json(
+            env, "invites", "mint", "--presence", presence, "--listener", listener_id
+        )
+        if not view.get("enroll_url"):
+            error("invites mint returned no enroll_url")
+        return view["enroll_url"]
+
+    def passkey_ids() -> set[str]:
+        return {
+            k["id"]
+            for k in _kdctl_json(env, "passkeys", "list", "--presence", presence) or []
+        }
+
+    def revoke(pid: str) -> None:
+        _kdctl_json(env, "passkeys", "revoke", pid)
+
+    out = DEMO / "out" / (dt.datetime.now(dt.UTC).strftime("%Y%m%dT%H%M%SZ") + "-e2e")
+    out.mkdir(parents=True, exist_ok=True)
+    wanted = [d.strip() for d in devices.split(",") if d.strip()]
+    header(
+        c,
+        f"E2E on {presence} as {name}: {', '.join(wanted)}, level {level}{', fresh enrollment' if enroll else ''}",
+    )
+    started = time.time()
+    rep = _demo_e2e.run_suite(
+        presence=presence,
+        listener_id=listener_id,
+        devices=wanted,
+        level=level,
+        enroll_fresh=enroll,
+        out=out,
+        http=_http,
+        mint=mint,
+        passkey_ids=passkey_ids,
+        revoke=revoke,
+        headless=not headed,
+        video=video,
+        log=lambda s: info(c, s),
+    )
+    for chk in rep.checks:
+        mark = "ok  " if chk.ok else ("warn" if chk.soft else "FAIL")
+        took = f"  ({chk.seconds} s)" if chk.seconds else ""
+        info(c, f"  {mark}  {chk.name}{took}")
+        if chk.detail and (not chk.ok or chk.soft or "→" in chk.detail):
+            info(c, f"          {chk.detail}")
+    (out / "report.json").write_text(
+        json.dumps(
+            {
+                "presence": presence,
+                "listener": name,
+                "devices": wanted,
+                "level": level,
+                "minutes": round((time.time() - started) / 60, 1),
+                "sessions": rep.sessions,
+                "checks": [chk.__dict__ for chk in rep.checks],
+                "turns": rep.turns,
+            },
+            indent=2,
+        )
+    )
+    for sid in rep.sessions[-3:]:
+        info(c, f"  trace: {DEV_PLATFORM}/traces/{sid}")
+    info(c, f"  report and screenshots: {out.relative_to(REPO)}")
+    if rep.failed:
+        error(f"{len(rep.failed)} check(s) failed")
+    success(
+        c,
+        f"All {len(rep.checks)} checks passed ({sum(1 for x in rep.checks if not x.ok)} warnings).",
+    )
+
+
+@task(
+    help={
+        "presence": "Presence slug (default slush-aina)",
+        "env": "kdctl environment (default dev)",
+        "e2e": "Also run the laptop smoke check (one guide greeting, about a cent)",
+    }
+)
+def preflight(c, presence="slush-aina", env="dev", e2e=True):
+    """Morning-of checks for the Slush demos: sign-in, health, settings, passkeys, one live visit.
+
+    uv run --group demo inv demo.preflight
+    uv run --group demo inv demo.preflight --presence=donor-aina --no-e2e
+    """
+    from tasks import _demo_e2e
+
+    problems: list[str] = []
+
+    def check(ok: bool, label: str, detail: str = "") -> None:
+        info(
+            c,
+            f"  {'ok  ' if ok else 'FAIL'}  {label}"
+            + (f"  ({detail})" if detail else ""),
+        )
+        if not ok:
+            problems.append(label)
+
+    header(c, f"Preflight for {presence} on {env}")
+    status, body = _http("GET", f"{DEV_API}/health")
+    check(
+        status == 200 and body.get("status") == "ok",
+        "kodama-api healthy",
+        f"HTTP {status}",
+    )
+    try:
+        with urllib.request.urlopen(
+            "https://dev.listener.kodama.house/version.json", timeout=15
+        ) as r:
+            ver = json.loads(r.read().decode())
+        check(
+            True,
+            "listener web app reachable",
+            f"{ver.get('version')}+{ver.get('build_number')}",
+        )
+    except Exception as e:  # noqa: BLE001
+        check(False, "listener web app reachable", str(e)[:80])
+
+    me = _kdctl_json(env, "whoami")
+    check(
+        bool(me.get("name")),
+        "kdctl signed in",
+        "log in again at lunch: the bearer lasts 24 h",
+    )
+    pres = _kdctl_json(env, "presences", "get", presence)
+    check(
+        pres.get("status") == "active", "presence active", f"{pres.get('display_name')}"
+    )
+    settings = next(
+        (
+            s
+            for s in (
+                _kdctl_json(env, "settings", "list", "--presence", presence).get(
+                    "settings"
+                )
+                or []
+            )
+            if s.get("active")
+        ),
+        {},
+    )
+    models = (settings.get("document") or {}).get("models") or {}
+    check(
+        bool(settings),
+        "active settings deployed",
+        f"voice {((models.get('realtime') or {}).get('model'))}, tts {((models.get('tts') or {}).get('provider'))}",
+    )
+    if presence == "slush-aina":
+        check(
+            models.get("listener_memory") == "session",
+            "every visitor is a first meeting (listener.memory=session)",
+            str(models.get("listener_memory")),
+        )
+
+    people = _kdctl_json(env, "listeners", "list", "--presence", presence) or []
+    name = E2E_LISTENERS.get(presence, "Kaisa")
+    who = [p for p in people if p.get("display_name") == name]
+    check(len(who) == 1, f"listener {name} exists", f"{len(who)} found")
+    keys = _kdctl_json(env, "passkeys", "list", "--presence", presence) or []
+    saved = _demo_e2e.saved_passkey(presence) or {}
+    test_ids = set((saved.get("_meta") or {}).get("passkey_ids") or [])
+    real = [
+        k
+        for k in keys
+        if k.get("role") == "listener"
+        and k["id"] not in test_ids
+        and not k.get("revoked_at")
+    ]
+    check(
+        bool(real),
+        "a real listener passkey is enrolled (besides the test one)",
+        ", ".join(k.get("label", "") for k in real)
+        or "none: enroll on the demo laptop and phone",
+    )
+
+    if e2e:
+        e2e_task = globals()["e2e"]
+        try:
+            e2e_task(c, presence=presence, devices="laptop", level="smoke", env=env)
+        except SystemExit:
+            problems.append("live visit (demo.e2e smoke)")
+    if problems:
+        error(f"Preflight: {len(problems)} problem(s): {'; '.join(problems)}")
+    success(c, "Preflight passed.")
+
+
 PRESENTER_CSS = """
 @page { size: A4; margin: 16mm 18mm; }
 body { font: 13.5pt/1.5 'IBM Plex Serif', Georgia, serif; color: #2f3a28; }
