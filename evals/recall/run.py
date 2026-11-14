@@ -193,6 +193,13 @@ async def run_condition(args: argparse.Namespace, condition: str) -> None:
     pack_dir = VOICE_PACK if args.voice else PACK
     pack_ref = f"evals/packs/{pack_dir.name}"
     pack = load_pack(pack_dir)
+    if args.trials:
+        # The runner takes the larger of the plan's repetitions and a case's
+        # own trials, so a smaller count has to be set on the cases. The pack
+        # files stored in the bundle keep the pack's own count; condition.json
+        # records the one used.
+        for case_id, case in list(pack.cases.items()):
+            pack.cases[case_id] = case.model_copy(update={"trials": args.trials})
     if args.voice:
         stt, tts = document["models"]["stt"], document["models"]["tts"]
         subject = KodamaVoiceSubjectPlugin(
@@ -279,6 +286,7 @@ async def run_condition(args: argparse.Namespace, condition: str) -> None:
         "finished_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "seconds": round(time.time() - started),
         "trials": len(summary.results),
+        "trials_per_case": args.trials or "pack",
         "passed": passed,
         "bundle": bundle.name,
         "seal_problems": problems,
@@ -305,6 +313,12 @@ def main() -> None:
         help="Ollama on the host, asked for the chat model's default sampling",
     )
     parser.add_argument("--timeout", type=float, default=180)
+    parser.add_argument(
+        "--trials",
+        type=int,
+        default=0,
+        help="trials per case instead of the pack's own count (0 keeps the pack's)",
+    )
     parser.add_argument("--backend-commit", default="")
     parser.add_argument("--voice", action="store_true", help="spoken trials (voice pack + listener bot)")
     parser.add_argument("--listener", default="http://127.0.0.1:18090", help="listener bot URL")

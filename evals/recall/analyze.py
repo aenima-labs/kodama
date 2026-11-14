@@ -205,7 +205,8 @@ def stem(path: str) -> str:
 def load(root: Path) -> tuple[list[dict], dict[str, dict]]:
     rows: list[dict] = []
     conditions: dict[str, dict] = {}
-    for cond_dir in sorted(p for p in root.iterdir() if p.is_dir()):
+    # run.py writes the span dumps to <root>/telemetry/, beside the conditions.
+    for cond_dir in sorted(p for p in root.iterdir() if p.is_dir() and p.name != "telemetry"):
         bundles = sorted(p for p in cond_dir.iterdir() if p.is_dir() and not p.name.startswith("."))
         if len(bundles) != 1:
             raise SystemExit(f"{cond_dir}: expected one bundle, found {len(bundles)}")
