@@ -27,7 +27,13 @@ FAKE_MIC = """
   osc.start();
   const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
   navigator.mediaDevices.getUserMedia = async (c) => {
-    if (c && c.audio) { await ctx.resume(); return dest.stream; }
+    // A fresh track per call, as a real microphone gives: the app may stop
+    // the stream it opened to check permission, and a shared track would
+    // then be ended in the stream it publishes.
+    if (c && c.audio) {
+      await ctx.resume();
+      return new MediaStream(dest.stream.getAudioTracks().map((t) => t.clone()));
+    }
     return real(c);
   };
   window.__kodamaSay = async (b64) => {
