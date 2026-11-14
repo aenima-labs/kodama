@@ -2,13 +2,14 @@
 
 > **Status:** Active
 > **Owner:** Anton Chernov
-> **Last updated:** 2026-11-03
-> **Version:** 1.17
+> **Last updated:** 2026-11-14
+> **Version:** 1.18
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 1.18    | 2026-11-14 | Anton  | Enrollment link: `/l/enroll/<code>`, which opens in the iOS app when it is installed; `?enroll=<code>` still works in the web apps. |
 | 1.17    | 2026-11-03 | Anton  | "Desk" is deprecated: the operator surface is always **the platform** ("on the platform", "a platform tab", "a platform enrollment link"). Its Next.js code is the platform frontend, its Go process the platform API. |
 | 1.16    | 2026-11-03 | Anton  | Admin passkey: an operator can mark any passkey admin; it opens every presence, and its app shows the presence picker after unlock. The listener app unlocks like the donor app: hold the tree. |
 | 1.15    | 2026-11-03 | Anton  | Hosted pack indexes and case definitions come from Cloud Run service `gears-catalog` (the `gears-run` image, command `job-server`). The Cloud Run Job still executes the run. |
@@ -150,7 +151,7 @@ A WebAuthn credential on the relying party `kodama.house`, kept by the person's 
 
 ### enrollment link
 
-A one-use invite that names who it is for (the donor, or a named listener), opened in a family web app as `?enroll=<code>`; it creates that person's passkey. Minted on the platform under Presence → Access → People and passkeys.
+A one-use invite that names who it is for (the donor, or a named listener), shared as `<app url>/l/enroll/<code>` (older links: `?enroll=<code>`); it creates that person's passkey. On an iPhone with the family app installed it opens in the app, elsewhere in the web app. Minted on the platform under Presence → Access → People and passkeys.
 
 - **Not:** the QR handoff that signs a browser in from a phone; not reusable.
 - **Identifiers:** `invites.listener_id`, `enroll_url`, `EnrollPasskeyScreen`, `platform.listener_app_url` / `donor_app_url`.

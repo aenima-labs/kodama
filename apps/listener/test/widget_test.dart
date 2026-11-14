@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:kodama_core/client.dart';
@@ -212,6 +213,34 @@ void main() {
       findsOneWidget,
     );
     expect(_container(tester).read(sessionTokenProvider), isNull);
+    await tester.pump(const Duration(seconds: 30));
+  });
+
+  testWidgets('an invite link opens the enroll screen for its code', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const ProviderScope(child: KodamaListenerApp()));
+    await tester.pump();
+    await tester.pump();
+    final router = GoRouter.of(tester.element(find.byType(LockScreen)));
+    for (final link in ['/l/enroll/0fe1a234', '/?enroll=0fe1a234']) {
+      router.go(link);
+      await tester.pump();
+      await tester.pump();
+      final screen = tester.widget<EnrollPasskeyScreen>(
+        find.byType(EnrollPasskeyScreen),
+      );
+      expect(screen.code, '0fe1a234', reason: link);
+      expect(
+        router.routerDelegate.currentConfiguration.uri.toString(),
+        '/enroll?code=0fe1a234',
+        reason: link,
+      );
+      // Let the enroll page finish leaving before the next link.
+      router.go('/');
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+    }
     await tester.pump(const Duration(seconds: 30));
   });
 }

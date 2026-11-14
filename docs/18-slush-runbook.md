@@ -3,12 +3,13 @@
 > **Status:** Draft
 > **Owner:** Anton Chernov
 > **Last updated:** 2026-11-14
-> **Version:** 0.3
+> **Version:** 0.4
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 0.4     | 2026-11-14 | Anton  | §3.1: invite links become `/l/enroll/<code>` and open in the iOS app when it is installed; what to do on a phone with an older TestFlight build. |
 | 0.3     | 2026-11-14 | Anton  | §2.1: the 800-byte fix deployed and working; §2.1a: the greeting/microphone race and LiveKit's dropped chunks, with their fixes (deployed at `4b98bdc`); the harness's fake-microphone fault. |
 | 0.2     | 2026-11-13 | Anton  | §2.1: the real cause of the silent guide (agent messages over one packet never arrive), the size sweep, and the 800-byte fix; the 12 KiB fix did not help. |
 | 0.1     | 2026-11-13 | Anton  | First version: `demo.e2e` and `demo.preflight` (passkeys answered by Chrome's virtual authenticator, no Touch ID), results of the first runs on hosted dev, and the station runbook for laptop, phone, and laptop-then-phone. |
@@ -153,6 +154,8 @@ kdctl --env dev invites mint --presence slush-aina --listener <kaisa-id>   # pri
 ```
 
 Open the link **on that device** (AirDrop it, or a QR from the laptop), tap **Create passkey**, confirm with Touch ID or Face ID. The page signs in and goes to the lock. A listener can have several passkeys; one per device is fine. The invite is valid 7 days and single-use.
+
+Once the change that mints `/l/enroll/<code>` links is deployed, an iPhone with the Kodama listener app installed opens the link **in the app**, not Safari. The passkey still lands in iCloud Keychain under `kodama.house`, so Safari can use it too. A TestFlight build from before that change does not know the link and shows nothing useful. On a demo iPhone with such a build, long-press the link and choose **Open in Safari** (a QR scanned with the Camera always offers the app), install the new build, or remove the app. Links minted earlier (`/?enroll=<code>`) still open in Safari.
 
 b. **Sync**: a passkey saved to iCloud Keychain on the Mac (Safari, or Chrome set to save passkeys in iCloud Keychain) appears in Safari on your iPhone under the same Apple ID. The automated "laptop then phone" check proves the server accepts a synced passkey on a second device.
 

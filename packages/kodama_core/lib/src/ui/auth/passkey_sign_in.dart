@@ -1,4 +1,5 @@
 import 'package:aenima_brand/aenima_brand.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -102,8 +103,9 @@ class _PasskeySignInButtonState extends ConsumerState<PasskeySignInButton> {
   }
 }
 
-/// Opened from a platform enrollment link (`?enroll=<code>`): creates the
-/// passkey for the person the invite names, and signs this browser in.
+/// Opened from a platform enrollment link (`/l/enroll/<code>`, or the older
+/// `?enroll=<code>`; see [parseEnrollCode]): creates the passkey for the
+/// person the invite names, and signs this browser or app in.
 class EnrollPasskeyScreen extends ConsumerStatefulWidget {
   const EnrollPasskeyScreen({
     super.key,
@@ -195,7 +197,9 @@ class _EnrollPasskeyScreenState extends ConsumerState<EnrollPasskeyScreen> {
                 const SizedBox(height: 12),
                 if (enrollment != null)
                   Text(
-                    'For ${enrollment.label}. Your browser or password manager keeps it; next time, sign in with it.',
+                    kIsWeb
+                        ? 'For ${enrollment.label}. Your browser or password manager keeps it; next time, sign in with it.'
+                        : 'For ${enrollment.label}. This device keeps it with your passwords; next time, sign in with it.',
                     style: context.aText.bodySmall?.copyWith(
                       color: colors.textTertiary,
                     ),
@@ -204,7 +208,9 @@ class _EnrollPasskeyScreenState extends ConsumerState<EnrollPasskeyScreen> {
                 const SizedBox(height: 24),
                 if (!PasskeyService.supported)
                   Text(
-                    'This browser cannot create passkeys. Open the link in a current Chrome or Safari.',
+                    kIsWeb
+                        ? 'This browser cannot create passkeys. Open the link in a current Chrome or Safari.'
+                        : 'This app cannot create passkeys here. Open the link in Chrome or Safari.',
                     style: TextStyle(color: colors.error),
                     textAlign: TextAlign.center,
                   )

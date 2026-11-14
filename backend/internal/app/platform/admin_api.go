@@ -524,5 +524,13 @@ func (s *Server) inviteView(inv catalog.Invite) inviteView {
 	if base == "" {
 		return inviteView{Invite: inv}
 	}
-	return inviteView{Invite: inv, EnrollURL: strings.TrimRight(base, "/") + "/?enroll=" + url.QueryEscape(inv.Code)}
+	return inviteView{Invite: inv, EnrollURL: enrollURL(base, inv.Code)}
+}
+
+// enrollURL is the family app's link that enrolls a passkey for an invite
+// code. The iOS apps claim /l/* on their hosts, so on an iPhone with the
+// app installed the link opens in the app; elsewhere it opens the web app.
+// The web app still accepts the older /?enroll=<code> form.
+func enrollURL(base, code string) string {
+	return strings.TrimRight(base, "/") + "/l/enroll/" + url.PathEscape(code)
 }

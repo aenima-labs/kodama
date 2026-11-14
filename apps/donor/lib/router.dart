@@ -28,14 +28,12 @@ GoRouter createDonorRouter({
     initialLocation: '/',
     refreshListenable: refreshListenable,
     redirect: (context, state) {
+      final loc = state.matchedLocation;
+      final enroll = parseEnrollCode(state.uri);
+      if (enroll != null && loc != '/enroll') return enrollLocation(enroll);
       if (!requiresWebLogin) return null;
       final token = container.read(sessionTokenProvider);
       final loggedIn = token != null && token.isNotEmpty;
-      final loc = state.matchedLocation;
-      final enroll = state.uri.queryParameters['enroll'];
-      if (enroll != null && enroll.isNotEmpty && loc != '/enroll') {
-        return Uri(path: '/enroll', queryParameters: {'code': enroll}).toString();
-      }
       if (loc == '/enroll') return null;
       final isLogin = loc == '/login';
       final isHandoff = loc.startsWith('/l/handoff');
@@ -57,6 +55,12 @@ GoRouter createDonorRouter({
           code: state.uri.queryParameters['code'] ?? '',
           onSignedIn: () => context.go('/'),
         ),
+      ),
+      // The platform's enrollment link, which the iOS app claims.
+      GoRoute(
+        path: '/l/enroll/:code',
+        redirect: (context, state) =>
+            enrollLocation(state.pathParameters['code'] ?? ''),
       ),
       GoRoute(
         path: '/scan',
@@ -110,11 +114,18 @@ GoRouter createDonorRouter({
   );
 }
 
-/// Listens for Universal Links / custom-scheme URIs and routes handoff codes.
+/// Listens for Universal Links / custom-scheme URIs: passkey invites and
+/// sign-in handoff codes. The stream also delivers the link that launched
+/// the app.
 void bindAppLinks(GoRouter router) {
   if (kIsWeb) return;
   final links = AppLinks();
   links.uriLinkStream.listen((uri) {
+    final enroll = parseEnrollCode(uri);
+    if (enroll != null) {
+      router.go(enrollLocation(enroll));
+      return;
+    }
     final code = parseHandoffCode(uri);
     if (code != null && code.isNotEmpty) {
       router.go('/l/handoff/$code');

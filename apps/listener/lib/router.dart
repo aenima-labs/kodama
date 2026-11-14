@@ -21,16 +21,12 @@ GoRouter createListenerRouter({
     initialLocation: '/',
     refreshListenable: refreshListenable,
     // The lock at / is the login: holding the tree asks for the passkey
-    // (see ListenerGateNotifier), as in the donor app. Only a desk
+    // (see ListenerGateNotifier), as in the donor app. Only an
     // enrollment link goes elsewhere first.
     redirect: (context, state) {
-      final loc = state.matchedLocation;
-      final enroll = state.uri.queryParameters['enroll'];
-      if (enroll != null && enroll.isNotEmpty && loc != '/enroll') {
-        return Uri(
-          path: '/enroll',
-          queryParameters: {'code': enroll},
-        ).toString();
+      final enroll = parseEnrollCode(state.uri);
+      if (enroll != null && state.matchedLocation != '/enroll') {
+        return enrollLocation(enroll);
       }
       return null;
     },
@@ -44,6 +40,12 @@ GoRouter createListenerRouter({
           code: state.uri.queryParameters['code'] ?? '',
           onSignedIn: () => context.go('/'),
         ),
+      ),
+      // The platform's enrollment link, which the iOS app claims.
+      GoRoute(
+        path: '/l/enroll/:code',
+        redirect: (context, state) =>
+            enrollLocation(state.pathParameters['code'] ?? ''),
       ),
       GoRoute(
         path: '/scan',
@@ -62,11 +64,18 @@ GoRouter createListenerRouter({
   );
 }
 
-/// Universal Links and the kodama-listener scheme, on a phone.
+/// Universal Links and the kodama-listener scheme, on a phone: passkey
+/// invites and sign-in handoff codes. The stream also delivers the link
+/// that launched the app.
 void bindAppLinks(GoRouter router) {
   if (kIsWeb) return;
   final links = AppLinks();
   links.uriLinkStream.listen((uri) {
+    final enroll = parseEnrollCode(uri);
+    if (enroll != null) {
+      router.go(enrollLocation(enroll));
+      return;
+    }
     final code = parseHandoffCode(uri);
     if (code != null && code.isNotEmpty) {
       router.go('/l/handoff/$code');

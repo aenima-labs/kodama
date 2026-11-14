@@ -1,6 +1,6 @@
 # Kodama — Architecture
 
-> **Last updated:** 2026-11-03
+> **Last updated:** 2026-11-14
 
 Cognition (fast path, backthoughts, memorizer, synchronization): see [`docs/12-cognition.md`](12-cognition.md).
 
@@ -66,7 +66,7 @@ Local compose runs three containers (`livekit`, `audio`, `kodama`). Ollama stays
 - **Config generated** at build time by `uv run inv donor.config-gen` / `listener.config-gen`. Donor and listener TestFlight builds default to hosted `dev.api.kodama.house` (the only hosted environment; `api.kodama.house` has no DNS).
 - Donor app discovers a local backend via **Bonjour/mDNS** (`_kodama._tcp`). The mDNS beacon runs inside the `kodama` binary.
 - Native and loopback builds use a static bearer token (`auth.donor_token` / `auth.listener_token`) baked into generated config. Hosted web (`donor.kodama.house`, `listener.kodama.house`, and a build served from a laptop at `local.kodama.house`) bakes none. It signs in one of two ways:
-  - **Passkey** (the stand-in for the NFC unlock). A WebAuthn passkey on `kodama.house`, kept by the browser or a password manager such as LastPass, opens one presence in one role, for the donor or a **named listener**. The app goes straight to that presence; with no passkey the presence chooser stays. A platform enrollment link (`?enroll=<code>`) creates the passkey. On iOS and macOS the apps use AuthenticationServices through `packages/kodama_passkeys`: they carry `webcredentials:kodama.house`, and `https://kodama.house/.well-known/apple-app-site-association` in the `aenima-labs/kodama-website` repository lists them. The native apps sign in with a passkey; enrolling still happens in the web app from the platform link, and the passkey then works in both. Android keeps the presence chooser.
+  - **Passkey** (the stand-in for the NFC unlock). A WebAuthn passkey on `kodama.house`, kept by the browser or a password manager such as LastPass, opens one presence in one role, for the donor or a **named listener**. The app goes straight to that presence; with no passkey the presence chooser stays. A platform enrollment link (`<app url>/l/enroll/<code>`; the web apps still accept the older `?enroll=<code>`) creates the passkey. On iOS and macOS the apps use AuthenticationServices through `packages/kodama_passkeys`: they carry `webcredentials:kodama.house`, and `https://kodama.house/.well-known/apple-app-site-association` in the `aenima-labs/kodama-website` repository lists them. The iOS apps also claim `/l/*` on their own hosts (`applinks:`), so on an iPhone with the app installed the enrollment link opens in the app, which enrolls there; elsewhere it opens the web app. Either way the passkey works in both. Android keeps the presence chooser and does not claim enrollment links.
   - **QR handoff.** The browser shows a QR, the matching phone app approves it, and `POST /v1/handoff` mints a device token of that role.
 
 ---
