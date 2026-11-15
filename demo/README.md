@@ -20,6 +20,7 @@ Start here for any Kodama demo. Both demos use the same synthetic presence, **Ai
 4. **Every morning and after lunch:** `uv run --group demo inv demo.preflight` and `kdctl login --env dev` (the bearer lasts 24 h).
 5. **Between visitors:** hold the tree to lock, tap the photo away, wipe the headset.
 6. **After Slush:** revoke the test passkey and delete the booth sessions ([runbook §3.7](../docs/18-slush-runbook.md#37-after-slush)).
+7. **Guests at home** (draft, nothing built): visitors who say yes at 2:00 get their own sign-in on a separate presence for 30 days ([`docs/20-slush-guests.md`](../docs/20-slush-guests.md)). On the day, Javier only asks and writes down name, email and company.
 
 First time on a laptop: `uv run --group demo playwright install chromium`.
 
