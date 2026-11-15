@@ -48,16 +48,28 @@ func EnsureStreams(ctx context.Context, nc *nats.Conn) (jetstream.JetStream, err
 	if err != nil {
 		return nil, fmt.Errorf("jetstream init: %w", err)
 	}
-
-	if err := ensureEmbeddingsStream(ctx, js); err != nil {
+	if err := Ensure(ctx, js); err != nil {
 		return nil, err
 	}
-	if err := ensureMaintainStream(ctx, js); err != nil {
-		return nil, err
-	}
-
 	slog.Info("jetstream streams and consumers ready")
 	return js, nil
+}
+
+// Ensure creates the streams and consumers on an existing JetStream context.
+// Consume calls it again when a consumer has gone missing.
+func Ensure(ctx context.Context, js jetstream.JetStream) error {
+	if err := ensureEmbeddingsStream(ctx, js); err != nil {
+		return err
+	}
+	if err := ensureMaintainStream(ctx, js); err != nil {
+		return err
+	}
+	for _, spec := range consumerSpecs() {
+		if err := ensureConsumer(ctx, js, spec); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func ensureEmbeddingsStream(ctx context.Context, js jetstream.JetStream) error {
@@ -72,31 +84,6 @@ func ensureEmbeddingsStream(ctx context.Context, js jetstream.JetStream) error {
 	})
 	if err != nil {
 		return fmt.Errorf("create embeddings stream: %w", err)
-	}
-
-	for _, cfg := range []jetstream.ConsumerConfig{
-		{
-			Name:          EmbedConvConsumer,
-			FilterSubject: EmbedConvSubject,
-			DeliverPolicy: jetstream.DeliverAllPolicy,
-			AckPolicy:     jetstream.AckExplicitPolicy,
-			AckWait:       30 * time.Second,
-			MaxDeliver:    5,
-			MaxAckPending: 16,
-		},
-		{
-			Name:          EmbedMemoromeConsumer,
-			FilterSubject: EmbedMemoromeSubject,
-			DeliverPolicy: jetstream.DeliverAllPolicy,
-			AckPolicy:     jetstream.AckExplicitPolicy,
-			AckWait:       30 * time.Second,
-			MaxDeliver:    5,
-			MaxAckPending: 16,
-		},
-	} {
-		if _, err := js.CreateOrUpdateConsumer(ctx, EmbeddingsStream, cfg); err != nil {
-			return fmt.Errorf("create consumer %s: %w", cfg.Name, err)
-		}
 	}
 	return nil
 }
@@ -114,31 +101,56 @@ func ensureMaintainStream(ctx context.Context, js jetstream.JetStream) error {
 	if err != nil {
 		return fmt.Errorf("create maintain stream: %w", err)
 	}
+	return nil
+}
 
-	_, err = js.CreateOrUpdateConsumer(ctx, MaintainStream, jetstream.ConsumerConfig{
-		Name:          MaintainConsumer,
-		FilterSubject: MaintainSubject,
-		DeliverPolicy: jetstream.DeliverAllPolicy,
-		AckPolicy:     jetstream.AckExplicitPolicy,
-		AckWait:       5 * time.Minute,
-		MaxDeliver:    3,
-		MaxAckPending: 1, // serial: one memorizer ingest job at a time globally
-	})
-	if err != nil {
-		return fmt.Errorf("create memorome.maintain consumer: %w", err)
+type consumerSpec struct {
+	stream string
+	cfg    jetstream.ConsumerConfig
+}
+
+// consumerSpecs lists every Kodama consumer. Each is durable (Durable equals
+// Name). A consumer with a Name but no Durable is ephemeral: the server
+// deletes it once no pull request has arrived for about 5 s, and a worker
+// holding it then receives nothing more.
+func consumerSpecs() []consumerSpec {
+	durable := func(name, subject string, ackWait time.Duration, maxDeliver, maxAckPending int) jetstream.ConsumerConfig {
+		return jetstream.ConsumerConfig{
+			Name:          name,
+			Durable:       name,
+			FilterSubject: subject,
+			DeliverPolicy: jetstream.DeliverAllPolicy,
+			AckPolicy:     jetstream.AckExplicitPolicy,
+			AckWait:       ackWait,
+			MaxDeliver:    maxDeliver,
+			MaxAckPending: maxAckPending,
+		}
 	}
+	return []consumerSpec{
+		{EmbeddingsStream, durable(EmbedConvConsumer, EmbedConvSubject, 30*time.Second, 5, 16)},
+		{EmbeddingsStream, durable(EmbedMemoromeConsumer, EmbedMemoromeSubject, 30*time.Second, 5, 16)},
+		// serial: one memorizer ingest job at a time globally
+		{MaintainStream, durable(MaintainConsumer, MaintainSubject, 5*time.Minute, 3, 1)},
+		{MaintainStream, durable(MediaConsumer, MediaSubject, 2*time.Minute, 3, 4)},
+	}
+}
 
-	_, err = js.CreateOrUpdateConsumer(ctx, MaintainStream, jetstream.ConsumerConfig{
-		Name:          MediaConsumer,
-		FilterSubject: MediaSubject,
-		DeliverPolicy: jetstream.DeliverAllPolicy,
-		AckPolicy:     jetstream.AckExplicitPolicy,
-		AckWait:       2 * time.Minute,
-		MaxDeliver:    3,
-		MaxAckPending: 4,
-	})
-	if err != nil {
-		return fmt.Errorf("create memorome.maintain.media consumer: %w", err)
+func findConsumerSpec(stream, name string) (consumerSpec, bool) {
+	for _, spec := range consumerSpecs() {
+		if spec.stream == stream && spec.cfg.Name == name {
+			return spec, true
+		}
+	}
+	return consumerSpec{}, false
+}
+
+// ensureConsumer creates or updates one consumer. Earlier Kodama versions
+// created the same names as ephemeral consumers; updating one with Durable
+// set turns it into a durable consumer and keeps its messages
+// (TestEnsure_MakesEphemeralConsumerDurable).
+func ensureConsumer(ctx context.Context, js jetstream.JetStream, spec consumerSpec) error {
+	if _, err := js.CreateOrUpdateConsumer(ctx, spec.stream, spec.cfg); err != nil {
+		return fmt.Errorf("create consumer %s: %w", spec.cfg.Name, err)
 	}
 	return nil
 }
