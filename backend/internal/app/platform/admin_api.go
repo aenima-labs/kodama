@@ -40,6 +40,7 @@ func isValidSlug(slug string) bool {
 //	DELETE /v1/admin/presences/{id}
 //	GET    /v1/admin/presences/{id}/invites
 //	POST   /v1/admin/presences/{id}/invites     — {role}
+//	POST   /v1/admin/invites/{id}/email         — {to, note?}; emails the link
 //	GET    /v1/admin/presences/{id}/keys
 //	POST   /v1/admin/presences/{id}/keys        — {uid, public_id, label}
 //	POST   /v1/admin/keys/{id}/revoke
@@ -302,6 +303,8 @@ func (s *Server) registerAdminRoutes(mux *http.ServeMux) {
 		writeJSON(w, http.StatusCreated, s.inviteView(inv))
 	}))
 
+	mux.HandleFunc("POST /v1/admin/invites/{id}/email", require(s.handleInviteEmail))
+
 	mux.HandleFunc("POST /v1/admin/invites/{id}/revoke", require(func(w http.ResponseWriter, r *http.Request) {
 		inv, err := s.cat.RevokeInvite(r.Context(), r.PathValue("id"))
 		if errors.Is(err, catalog.ErrNotFound) {
@@ -511,9 +514,11 @@ func (s *Server) registerAdminRoutes(mux *http.ServeMux) {
 }
 
 // inviteView is an invite with the link that enrolls a passkey for it.
+// CanEmail says this environment can email that link.
 type inviteView struct {
 	catalog.Invite
 	EnrollURL string `json:"enroll_url,omitempty"`
+	CanEmail  bool   `json:"can_email"`
 }
 
 func (s *Server) inviteView(inv catalog.Invite) inviteView {
@@ -524,7 +529,7 @@ func (s *Server) inviteView(inv catalog.Invite) inviteView {
 	if base == "" {
 		return inviteView{Invite: inv}
 	}
-	return inviteView{Invite: inv, EnrollURL: enrollURL(base, inv.Code)}
+	return inviteView{Invite: inv, EnrollURL: enrollURL(base, inv.Code), CanEmail: s.mailer != nil}
 }
 
 // enrollURL is the family app's link that enrolls a passkey for an invite

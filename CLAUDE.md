@@ -26,6 +26,7 @@ kdctl --env dev evals run --presence donor-aina --pack aenima-grounding --allow-
 kdctl --env dev traces show <session-id>
 kdctl --env dev models
 kdctl --env dev fixtures apply demo --presence donor-aina
+kdctl --env dev invites mint --presence donor-aina --listener <listener-id> --email <address> --note "<text>"
 ```
 
 `fixtures apply <name> --presence <slug>` resets a presence to the known-good state in `onboarding/fixtures/<name>.yaml`: display name, status, the donor's onboarding answers, the L1 self-portrait answers from `onboarding/fixtures/<responses>/l1_responses.yaml`, and onboarding marked complete, so neither the donor app nor the interviewer starts onboarding again. It overwrites whatever is there, so run it after a demo has changed the presence. The persona values are data in that YAML file; kodama-api reads it from its image, so an edit to it reaches hosted dev with the next kodama-api deploy.

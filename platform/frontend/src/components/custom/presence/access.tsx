@@ -5,6 +5,9 @@ import { QRCodeSVG } from "qrcode.react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { formatRelative, formatWhen } from "@/components/custom/presence/format";
 import { api, type Device, type Invite, type Listener, type Passkey } from "@/lib/api";
 
@@ -156,21 +159,26 @@ export function ConfirmButton({
 
 /**
  * One open invite: its QR and link to hand over, when it lapses, and the
- * controls to replace or cancel it. Without a configured app URL there is no
- * link, only the code, and the panel says so.
+ * controls to replace, email or cancel it. Without a configured app URL there
+ * is no link, only the code, and the panel says so. Email shows only where
+ * the environment can send it.
  */
 export function LinkPanel({
   invite,
   busy,
   onReplace,
   onCancel,
+  onEmail,
 }: {
   invite: Invite;
   busy: boolean;
   onReplace?: () => void;
   onCancel: () => void;
+  onEmail?: (to: string, note: string) => Promise<boolean>;
 }) {
   const link = invite.enroll_url;
+  const [emailing, setEmailing] = useState(false);
+  const canEmail = Boolean(link && invite.can_email && onEmail);
   return (
     <div className="bg-muted/40 flex flex-wrap items-start gap-4 rounded-lg border p-3">
       {link ? (
@@ -205,7 +213,33 @@ export function LinkPanel({
         <p className="text-muted-foreground text-xs">
           Works once · expires {formatRelative(invite.expires_at)} ({formatWhen(invite.expires_at)})
         </p>
+        {invite.email && invite.emailed_at ? (
+          <p className="text-muted-foreground text-xs">
+            Emailed to <span className="text-foreground">{invite.email}</span> · {formatRelative(invite.emailed_at)}
+          </p>
+        ) : null}
+        {canEmail && emailing && onEmail ? (
+          <EmailLinkForm
+            formId={invite.id}
+            initialTo={invite.email ?? ""}
+            busy={busy}
+            onSend={(to, note) =>
+              onEmail(to, note).then((ok) => {
+                if (ok) {
+                  setEmailing(false);
+                }
+                return ok;
+              })
+            }
+            onClose={() => setEmailing(false)}
+          />
+        ) : null}
         <div className="flex flex-wrap gap-1">
+          {canEmail && !emailing ? (
+            <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => setEmailing(true)}>
+              {invite.emailed_at ? "Email again" : "Email link"}
+            </Button>
+          ) : null}
           {onReplace ? (
             <Button type="button" size="sm" variant="outline" disabled={busy} onClick={onReplace}>
               Replace link
@@ -217,5 +251,87 @@ export function LinkPanel({
         </div>
       </div>
     </div>
+  );
+}
+
+// Keeps password managers from filling the operator's own address.
+const NO_AUTOFILL = {
+  autoComplete: "off",
+  "data-lpignore": "true",
+  "data-1p-ignore": "true",
+  "data-bwignore": "true",
+  "data-form-type": "other",
+} as const;
+
+/**
+ * Sends the branded invite email: the recipient's address and an optional
+ * personal note, which the email shows above the button.
+ */
+function EmailLinkForm({
+  formId,
+  initialTo,
+  busy,
+  onSend,
+  onClose,
+}: {
+  formId: string;
+  initialTo: string;
+  busy: boolean;
+  onSend: (to: string, note: string) => Promise<boolean>;
+  onClose: () => void;
+}) {
+  const [to, setTo] = useState(initialTo);
+  const [note, setNote] = useState("");
+  const valid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to.trim());
+
+  return (
+    <form
+      className="bg-background grid gap-2 rounded-md border p-3"
+      autoComplete="off"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (valid) {
+          void onSend(to.trim(), note.trim());
+        }
+      }}
+    >
+      <div className="grid gap-1.5">
+        <Label htmlFor={`invite-email-${formId}`}>Send to</Label>
+        <Input
+          id={`invite-email-${formId}`}
+          name="invite-recipient"
+          type="email"
+          placeholder="name@example.com"
+          value={to}
+          onChange={(e) => setTo(e.target.value)}
+          autoFocus
+          {...NO_AUTOFILL}
+        />
+      </div>
+      <div className="grid gap-1.5">
+        <Label htmlFor={`invite-note-${formId}`}>Personal note (optional)</Label>
+        <Textarea
+          id={`invite-note-${formId}`}
+          name="invite-note"
+          rows={3}
+          maxLength={2000}
+          placeholder="Shown in the email above the button"
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          {...NO_AUTOFILL}
+        />
+      </div>
+      <p className="text-muted-foreground text-xs">
+        A Kodama email with this link, its expiry, and how the passkey works.
+      </p>
+      <div className="flex gap-1">
+        <Button type="submit" size="sm" disabled={busy || !valid}>
+          Send email
+        </Button>
+        <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={onClose}>
+          Cancel
+        </Button>
+      </div>
+    </form>
   );
 }

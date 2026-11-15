@@ -45,6 +45,11 @@ export type Invite = {
   expires_at: string;
   consumed_at?: string;
   created_at: string;
+  /** Where the link was last emailed, and when. */
+  email?: string;
+  emailed_at?: string;
+  /** This environment can email the link (SMTP and an app URL are set). */
+  can_email?: boolean;
 };
 
 export type Listener = {
@@ -617,6 +622,8 @@ export const api = {
       ...(listenerId ? { listener_id: listenerId } : {}),
     }),
   revokeInvite: (id: string) => request<void>("POST", `/v1/admin/invites/${id}/revoke`),
+  emailInvite: (id: string, body: { to: string; note?: string }) =>
+    request<Invite>("POST", `/v1/admin/invites/${id}/email`, body),
   listeners: (presenceId: string) =>
     request<Listener[]>("GET", `/v1/admin/presences/${presenceId}/listeners`),
   addListener: (presenceId: string, body: { display_name: string; relationship: string }) =>

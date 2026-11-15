@@ -143,7 +143,7 @@ const usage = `kdctl [--env dev|prod] [--json] [--platform URL] [--api URL] <com
   presences list|get|set|rename
   settings list|show|clone|set|diff|deploy
   listeners add|list|revoke
-  invites mint
+  invites mint [--email <address> [--note <text>]]
   passkeys list|revoke|admin
   evals run|compare
   sessions list

@@ -29,6 +29,7 @@ kdctl --env dev settings deploy --presence donor-aina <draft-id>
 kdctl --env dev evals run --presence donor-aina --pack aenima-grounding --allow-sensitive-data
 kdctl --env dev traces show <session-id>
 kdctl --env dev models
+kdctl --env dev invites mint --presence donor-aina --listener <listener-id> --email <address> --note "<text>"
 ```
 
 `settings set` also pins a stored prompt version: `prompts.friend=3` (likewise `prompts.interviewer`, `prompts.schema_default`). A prompt edit reaches a presence only through that pin. `--env` is `dev` or `prod`. `--json` is for scripts. `settings clone` prints the new id. `llm.model` is the voice model (`models.realtime`). Embeddings are deployment config, not a presence setting. A missing login exits 3.

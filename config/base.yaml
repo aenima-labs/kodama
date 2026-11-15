@@ -42,6 +42,15 @@ platform:
   job_token: "dev-job-token"
   listener_app_url: ""              # enrollment links; hosted: KODAMA_PLATFORM__LISTENER_APP_URL
   donor_app_url: ""
+  # Invite emails over SMTP. Empty smtp_host = no email; operators share links
+  # by hand. Port 465 is implicit TLS, others STARTTLS. Password: secrets.yaml
+  # or KODAMA_PLATFORM__SMTP_PASSWORD.
+  smtp_host: ""
+  smtp_port: 587
+  smtp_username: ""
+  smtp_password: ""
+  mail_from: "Kodama <invites@kodama.house>"
+  mail_reply_to: ""
   api_token: ""                     # bearer for kodama-api calls; empty = auth.admin_token (hosted: KODAMA_PLATFORM__API_TOKEN)
   eval_runner: none                 # none | exec | http | cloudrun
   eval_exec_command: ""             # exec: a command that runs one Circumstances provider request

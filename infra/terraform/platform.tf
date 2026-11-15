@@ -105,12 +105,15 @@ resource "google_secret_manager_secret_version" "catalog_url" {
 # OAuth client id/secret are pasted once per project with
 #   uv run inv deploy.set-secret --name=kodama-platform-oauth-client-id --value=...
 #   uv run inv deploy.set-secret --name=kodama-platform-oauth-client-secret --value=...
+#   uv run inv deploy.set-secret --name=kodama-platform-smtp-password
 # Session secret, job token, and eval token are generated here.
 
 locals {
   platform_pasted_secrets = {
     "kodama-platform-oauth-client-id"     = "placeholder-set-via-deploy.set-secret"
     "kodama-platform-oauth-client-secret" = "placeholder-set-via-deploy.set-secret"
+    # App password for the Workspace SMTP relay (mail.tf).
+    "kodama-platform-smtp-password" = "placeholder-set-via-deploy.set-secret"
   }
 }
 
@@ -384,6 +387,33 @@ resource "google_cloud_run_v2_service" "platform" {
       env {
         name  = "KODAMA_PLATFORM__DONOR_APP_URL"
         value = local.donor_web_url
+      }
+      # Invite email through the Workspace SMTP relay (mail.tf). An empty
+      # host keeps it off.
+      env {
+        name  = "KODAMA_PLATFORM__SMTP_HOST"
+        value = var.invite_smtp_username == "" ? "" : "smtp-relay.gmail.com"
+      }
+      env {
+        name  = "KODAMA_PLATFORM__SMTP_PORT"
+        value = "587"
+      }
+      env {
+        name  = "KODAMA_PLATFORM__SMTP_USERNAME"
+        value = var.invite_smtp_username
+      }
+      env {
+        name = "KODAMA_PLATFORM__SMTP_PASSWORD"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.platform_pasted["kodama-platform-smtp-password"].secret_id
+            version = "latest"
+          }
+        }
+      }
+      env {
+        name  = "KODAMA_PLATFORM__MAIL_FROM"
+        value = "Kodama <invites@kodama.house>"
       }
       env {
         name  = "KODAMA_PLATFORM__PROMETHEUS_URL"

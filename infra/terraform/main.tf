@@ -720,7 +720,8 @@ resource "aws_route53_record" "api" {
   records = ["ghs.googlehosted.com"]
 }
 
-# Google site-verification TXT records at the domain apex.
+# Google site-verification TXT records at the domain apex, plus SPF
+# (mail.tf): Route53 holds one TXT record set per name.
 # Verifying ownership of the apex (kodama.house) — rather than the api.*
 # subdomain — is required because api.kodama.house already has a CNAME
 # (DNS forbids TXT + CNAME coexisting at the same name), and apex
@@ -731,7 +732,7 @@ resource "aws_route53_record" "site_verification" {
   name    = "kodama.house"
   type    = "TXT"
   ttl     = 300
-  records = var.site_verification_tokens
+  records = concat(var.site_verification_tokens, [local.kodama_spf])
 }
 
 # ---------------------------------------------------------------------------

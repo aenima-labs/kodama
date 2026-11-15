@@ -170,6 +170,23 @@ uv run inv deploy.run-platform --env=dev
 # The Circumstances job and catalogue are rolled by deploy.yml (build-circumstances).
 ```
 
+### Invite email
+
+The platform can email an enrollment link as `Kodama <invites@kodama.house>` (**Email link** on an open link, or `kdctl invites mint --email`). It sends through the **Google Workspace SMTP relay**, `smtp-relay.gmail.com:587` with STARTTLS, logging in as a Workspace user with an app password. GCP has no email service of its own and blocks outbound port 25, so the relay is the Google way to send. It costs nothing at invite volume (the relay allows 10,000 recipients a day per user). Cloud Run has no fixed outbound IP, so the relay authenticates by password, not by IP.
+
+Terraform (`infra/terraform/mail.tf`) owns the DNS: SPF in the apex TXT set, `_dmarc` at `p=none`, and the DKIM record once its key is known. It also gives the platform its SMTP settings, which stay off while `invite_smtp_username` is empty. To turn email on:
+
+1. **Add kodama.house to Workspace** (Admin console → Account → Domains → Manage domains), as a user alias domain if it is not listed yet. If Google asks for a new verification TXT token, add it to `site_verification_tokens` in `main.tf` and push.
+2. **DKIM.** Admin console → Apps → Google Workspace → Gmail → Authenticate email → kodama.house → Generate new record (2048-bit, selector `google`). Put the TXT value in the `google_dkim_txt` default in `mail.tf` and push. Once `dig TXT google._domainkey.kodama.house` returns it, press **Start authentication**.
+3. **Relay rule.** Admin console → Apps → Google Workspace → Gmail → Routing → SMTP relay service → Configure: allowed senders *Only addresses in my domains*, *Require SMTP Authentication*, *Require TLS encryption*. Add no IP addresses.
+4. **App password** for the sending account (it needs 2-Step Verification): myaccount.google.com → Security → App passwords. An app password opens that whole mailbox, so a dedicated account is safer than a personal one. Store it, letting the task prompt for it so it stays out of shell history:
+   ```bash
+   uv run inv deploy.set-secret --name=kodama-platform-smtp-password
+   ```
+5. **Switch on.** Set the `invite_smtp_username` default in `mail.tf` to that account's address and push. The platform then shows **Email link** on every open link.
+
+Locally, Compose runs Mailpit instead (`http://localhost:8025`).
+
 ---
 
 ## Day-to-day operations
