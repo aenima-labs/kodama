@@ -6,8 +6,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { GROUPS, providerOf } from "@/components/custom/settings/describe";
+import { FILLER_LEVELS, GROUPS, fillerAfterMs, providerOf } from "@/components/custom/settings/describe";
 import type {
+  FillerSettings,
   LlmSettings,
   ModelChoice,
   ModelOptions,
@@ -479,6 +480,42 @@ export function ModelEditor({
             disabled={disabled}
             hint="Higher ignores more background noise."
             onChange={(next) => setModels({ vad: { ...m.vad, speech_threshold: next ?? 0 } })}
+          />
+        </div>
+      </Slot>
+
+      <Slot title={GROUPS.fillers} description="What Kodama says while an answer is prepared.">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Choice
+            id="fillers-level"
+            label="Level"
+            value={m.fillers?.level ?? ""}
+            items={[
+              {
+                value: UNSET,
+                label: `Deployment default (${options?.fillers?.level_default ?? "normal"})`,
+              },
+              ...FILLER_LEVELS.map((l) => ({ value: l.value, label: l.label })),
+            ]}
+            disabled={disabled}
+            hint={
+              options?.fillers && !options.fillers.enabled
+                ? "Fillers are switched off for this whole deployment (voice.fillers)."
+                : "Short phrases such as “Hmm.” or “Let me look into that.”, never saved as a turn."
+            }
+            onChange={(next) => setModels({ fillers: { ...m.fillers, level: next as FillerSettings["level"] } })}
+          />
+          <NumberField
+            id="fillers-after"
+            label="First filler after (ms)"
+            value={m.fillers?.after_ms}
+            placeholder={`${fillerAfterMs(m.fillers?.level, options)} (level default)`}
+            min={0}
+            max={10000}
+            step={100}
+            disabled={disabled || m.fillers?.level === "off"}
+            hint="Counted from when the listener stops speaking."
+            onChange={(next) => setModels({ fillers: { ...m.fillers, after_ms: next ?? 0 } })}
           />
         </div>
       </Slot>

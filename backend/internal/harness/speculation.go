@@ -227,6 +227,17 @@ func (vs *VoiceSession) discardSpeculation(s *speculation, reason string) {
 	}()
 }
 
+// speculationFor returns the speculation running for exactly text, or nil.
+// It stays the session's: takeSpeculation still hands it over.
+func (vs *VoiceSession) speculationFor(text string) *speculation {
+	vs.specMu.Lock()
+	defer vs.specMu.Unlock()
+	if vs.spec != nil && vs.spec.text == text {
+		return vs.spec
+	}
+	return nil
+}
+
 // takeSpeculation hands over the speculation prepared for exactly text, or
 // returns nil and drops whatever was prepared for other text.
 func (vs *VoiceSession) takeSpeculation(text string) *speculation {

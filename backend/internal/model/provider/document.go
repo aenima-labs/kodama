@@ -179,7 +179,7 @@ func ValidateComplete(doc SettingsDocument, opts ModelOptions) error {
 	if doc.Models.VAD.EndSilenceFrames == 0 || doc.Models.VAD.SpeechThreshold == 0 {
 		return fmt.Errorf("vad: end_silence_frames and speech_threshold are required")
 	}
-	return nil
+	return doc.Models.Fillers.Validate()
 }
 
 func validateFilledStage(stage, providerID, modelID, voiceID string, stageOptions StageOptions) error {

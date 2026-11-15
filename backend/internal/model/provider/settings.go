@@ -2,7 +2,10 @@ package provider
 
 import (
 	"encoding/json"
+	"fmt"
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/aenimalabs/kodama/internal/config"
 )
@@ -39,6 +42,45 @@ type TTSSettings struct {
 type VADSettings struct {
 	EndSilenceFrames int     `json:"end_silence_frames,omitempty"`
 	SpeechThreshold  float64 `json:"speech_threshold,omitempty"`
+}
+
+// FillerSettings tunes the short phrases ("Hmm.", "Let me look into that.")
+// Kodama says while a voice reply is prepared (docs/09-latency.md "Filling
+// the silence"). Empty fields take the deployment default. The deployment
+// switch voice.fillers=false turns fillers off whatever a presence says.
+type FillerSettings struct {
+	// Level is how much Kodama fills a wait: FillerLevelOff, FillerLevelLight,
+	// FillerLevelNormal or FillerLevelHeavy. "" means FillerLevelNormal.
+	Level string `json:"level,omitempty"`
+	// AfterMs is how long after the listener stops speaking the first
+	// filler may come. 0 uses the level's own wait.
+	AfterMs int `json:"after_ms,omitempty"`
+}
+
+// Filler levels (FillerSettings.Level).
+const (
+	FillerLevelOff    = "off"
+	FillerLevelLight  = "light"
+	FillerLevelNormal = "normal"
+	FillerLevelHeavy  = "heavy"
+)
+
+// FillerLevels lists the accepted FillerSettings.Level values, quietest first.
+var FillerLevels = []string{FillerLevelOff, FillerLevelLight, FillerLevelNormal, FillerLevelHeavy}
+
+// MaxFillerAfterMs bounds FillerSettings.AfterMs: a filler later than this
+// no longer covers the wait it is meant for.
+const MaxFillerAfterMs = 10000
+
+// Validate rejects an unknown level or an out-of-range wait.
+func (f FillerSettings) Validate() error {
+	if f.Level != "" && !slices.Contains(FillerLevels, f.Level) {
+		return fmt.Errorf("fillers: level must be one of %s", strings.Join(FillerLevels, ", "))
+	}
+	if f.AfterMs < 0 || f.AfterMs > MaxFillerAfterMs {
+		return fmt.Errorf("fillers: after_ms must be between 0 and %d", MaxFillerAfterMs)
+	}
+	return nil
 }
 
 // LLMSettings carries optional overrides for one independently-selectable
@@ -111,6 +153,9 @@ type ProfileSettings struct {
 	TTS       TTSSettings `json:"tts"`
 	Memorizer LLMSettings `json:"memorizer"`
 	VAD       VADSettings `json:"vad"`
+	// Fillers tunes what Kodama says while a voice reply is prepared.
+	// Omitted when unset, so documents written before it keep their shape.
+	Fillers FillerSettings `json:"fillers,omitzero"`
 	// ListenerMemory is how far back a listener session remembers that
 	// listener: "" or ListenerMemoryRemember (every past session on this
 	// presence) or ListenerMemorySession (only the current session, so each
@@ -233,9 +278,20 @@ func (s ProfileSettings) Overlay(override ProfileSettings) ProfileSettings {
 		TTS:       overlayTTS(s.TTS, override.TTS),
 		Memorizer: overlayLLM(s.Memorizer, override.Memorizer),
 		VAD:       overlayVAD(s.VAD, override.VAD),
+		Fillers:   overlayFillers(s.Fillers, override.Fillers),
 
 		ListenerMemory: overlayString(s.ListenerMemory, override.ListenerMemory),
 	}
+}
+
+func overlayFillers(base, o FillerSettings) FillerSettings {
+	if o.Level != "" {
+		base.Level = o.Level
+	}
+	if o.AfterMs != 0 {
+		base.AfterMs = o.AfterMs
+	}
+	return base
 }
 
 func overlayString(base, o string) string {

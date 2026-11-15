@@ -212,6 +212,19 @@ type ModelOptions struct {
 		EndSilenceFramesDefault int     `json:"end_silence_frames_default"`
 		SpeechThresholdDefault  float64 `json:"speech_threshold_default"`
 	} `json:"vad"`
+	Fillers FillerOptions `json:"fillers"`
+}
+
+// FillerOptions describes ProfileSettings.Fillers for clients: the levels a
+// presence may pick, what an unset level means here, and whether the
+// deployment lets fillers play at all (voice.fillers).
+type FillerOptions struct {
+	Levels       []string `json:"levels"`
+	LevelDefault string   `json:"level_default"`
+	// AfterMsDefault is the wait before the first filler at the default
+	// level; each level has its own (see harness fillerStyleFor).
+	AfterMsDefault int  `json:"after_ms_default"`
+	Enabled        bool `json:"enabled"`
 }
 
 // anthropicModels returns the curated catalog of selectable Claude models,
@@ -447,5 +460,22 @@ func Options(ctx context.Context, cfg *config.Config) ModelOptions {
 			EndSilenceFramesDefault: cfg.VAD.EndSilenceFrames,
 			SpeechThresholdDefault:  cfg.VAD.SpeechThreshold,
 		},
+		Fillers: FillerOptions{
+			Levels:         FillerLevels,
+			LevelDefault:   FillerLevelNormal,
+			AfterMsDefault: fillerAfterMsDefault(cfg.Voice.FillerAfterMs),
+			Enabled:        cfg.Voice.Fillers,
+		},
 	}
+}
+
+// DefaultFillerAfterMs is the wait before the first filler at the normal
+// level when config voice.filler_after_ms is unset.
+const DefaultFillerAfterMs = 1500
+
+func fillerAfterMsDefault(configured int) int {
+	if configured > 0 {
+		return configured
+	}
+	return DefaultFillerAfterMs
 }

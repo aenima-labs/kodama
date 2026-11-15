@@ -1,4 +1,4 @@
-import type { ModelOptions, ProviderOption, SettingsDocument, StageOptions } from "@/lib/api";
+import type { FillerLevel, ModelOptions, ProviderOption, SettingsDocument, StageOptions } from "@/lib/api";
 
 /** One setting as an operator reads it: which part of the pipeline, what, and its value in words. */
 export type Field = { key: string; group: string; label: string; value: string };
@@ -11,8 +11,30 @@ export const GROUPS = {
   tts: "Speaking",
   memorizer: "Memorizer",
   vad: "Turn-taking",
+  fillers: "Fillers",
   prompts: "Prompts",
 } as const;
+
+/**
+ * The filler levels as the agent plays them (harness fillerStyleFor). The
+ * normal wait is the deployment's voice.filler_after_ms, so it comes from
+ * the options when they are loaded.
+ */
+export const FILLER_LEVELS: { value: FillerLevel; label: string; afterMs: number }[] = [
+  { value: "off", label: "Off — silence until the answer", afterMs: 0 },
+  { value: "light", label: "Light — one phrase, after 2.5 s", afterMs: 2500 },
+  { value: "normal", label: "Normal — up to two, the first after 1.5 s", afterMs: 1500 },
+  { value: "heavy", label: "Heavy — up to three, the first after 1 s", afterMs: 1000 },
+];
+
+/** The wait before the first filler at level ("" is the default level). */
+export function fillerAfterMs(level: string | undefined, options: ModelOptions | null): number {
+  const name = level || options?.fillers?.level_default || "normal";
+  if (name === "normal") {
+    return options?.fillers?.after_ms_default ?? 1500;
+  }
+  return FILLER_LEVELS.find((l) => l.value === name)?.afterMs ?? 0;
+}
 
 /** "Claude Sonnet 5 — default, balanced" → "Claude Sonnet 5". */
 export function shortLabel(label: string): string {
@@ -86,6 +108,13 @@ export function describe(doc: SettingsDocument, options: ModelOptions | null): F
       value: m.vad?.end_silence_frames ? `${m.vad.end_silence_frames * 20} ms` : "default",
     },
     { key: "vad.threshold", group: GROUPS.vad, label: "Speech threshold", value: num(m.vad?.speech_threshold) },
+    { key: "fillers.level", group: GROUPS.fillers, label: "Level", value: m.fillers?.level || "default" },
+    {
+      key: "fillers.after",
+      group: GROUPS.fillers,
+      label: "First filler after",
+      value: m.fillers?.after_ms ? `${m.fillers.after_ms} ms` : "level default",
+    },
     { key: "prompts.friend", group: GROUPS.prompts, label: "Friend", value: `v${doc.prompts.friend}` },
     { key: "prompts.interviewer", group: GROUPS.prompts, label: "Interviewer", value: `v${doc.prompts.interviewer}` },
     { key: "prompts.schema_default", group: GROUPS.prompts, label: "Schema", value: `v${doc.prompts.schema_default}` },

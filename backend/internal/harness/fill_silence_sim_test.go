@@ -131,16 +131,36 @@ const simReply = "Yes, Aino would tell Kaisa to sign, with one change first. " +
 // complete. The realtime model takes llmHostedMs.
 func simTurn(t *testing.T, voice config.VoiceConfig, queue bool, llmHostedMs int) simResult {
 	t.Helper()
-	llm := &replyLLM{reply: simReply, delay: simMs(llmHostedMs)}
+	return simTurnWith(t, simOpts{voice: voice, queue: queue, llmHostedMs: llmHostedMs})
+}
+
+type simOpts struct {
+	voice        config.VoiceConfig
+	queue        bool
+	llmHostedMs  int
+	gateHostedMs int    // each classifier; 0 means 500
+	heard        string // what STT returns; "" means a question
+}
+
+func simTurnWith(t *testing.T, o simOpts) simResult {
+	t.Helper()
+	voice, queue := o.voice, o.queue
+	if o.gateHostedMs == 0 {
+		o.gateHostedMs = 500
+	}
+	if o.heard == "" {
+		o.heard = "Should Kaisa sign, yes or no?"
+	}
+	llm := &replyLLM{reply: simReply, delay: simMs(o.llmHostedMs)}
 	h, set := simHandler(t, llm)
 	client := &fakeClient{}
 	tts := &pacedTTS{perChar: simMs(3)} // ElevenLabs: ~0.5 s for a 170-char reply
 	vs := NewVoiceSession("sess-sim-00000001", "p1", "", "listener", VoiceSessionDeps{
-		STT:          delayedSTT{text: "Should Kaisa sign, yes or no?", delay: simMs(1300)},
+		STT:          delayedSTT{text: o.heard, delay: simMs(1300)},
 		TTS:          tts,
 		Handler:      h,
 		FriendRunner: set.friend,
-		Classifier:   &slowClassifier{delay: simMs(500)},
+		Classifier:   &slowClassifier{delay: simMs(o.gateHostedMs)},
 		Voice:        voice,
 	})
 	vs.packetSink = client.sink
@@ -291,5 +311,34 @@ func TestSpeculation_DonorNeverSpeculates(t *testing.T) {
 	vs.speculate(context.Background(), "I grew up on a farm")
 	if vs.spec != nil {
 		t.Fatal("donor onboarding tools write state; donor turns must not speculate")
+	}
+}
+
+// A slow gate used to leave the whole wait silent: fillers were armed only
+// at dispatch. A question gets its filler while the gates still decide.
+func TestSimTurn_FillerCoversSlowGates(t *testing.T) {
+	if testing.Short() {
+		t.Skip("timing simulation")
+	}
+	question := simTurnWith(t, simOpts{voice: simAllOn, queue: true, llmHostedMs: 3000, gateHostedMs: 4000})
+	statement := simTurnWith(t, simOpts{voice: simAllOn, queue: true, llmHostedMs: 3000, gateHostedMs: 4000,
+		heard: "Kaisa is thinking about signing the contract."})
+	t.Logf("question, 4 s gates:  %v", question)
+	t.Logf("statement, 4 s gates: %v", statement)
+
+	if len(question.clips) == 0 || !isFiller(question.clips[0]) {
+		t.Fatalf("want a filler first; heard %q", question.clips)
+	}
+	// STT 1.3 s, filler due 1.5 s after speech end, gates until 5.3 s.
+	if got := question.firstAudio * simScale; got > 2500*time.Millisecond {
+		t.Fatalf("question: first audio at %v hosted-scale, want the filler during the gates", got)
+	}
+	// A statement may be a paused thought: no filler until the gates
+	// say the turn is complete.
+	if got := statement.firstAudio * simScale; got < 5*time.Second {
+		t.Fatalf("statement: first audio at %v hosted-scale, before the gates decided", got)
+	}
+	if spokenReply(question) != simReply || spokenReply(statement) != simReply {
+		t.Fatalf("reply text changed: %q / %q", spokenReply(question), spokenReply(statement))
 	}
 }
