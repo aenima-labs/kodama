@@ -1,6 +1,6 @@
 # Kodama — iOS apps on the Chernov Consulting Apple team
 
-> **Status:** Done: both apps on TestFlight under `QSV234QAPF`, match seeded. Open: Apple's CDN to pick up the dev invite-link files, revoke `L7NBJU4KLK`
+> **Status:** Done: both apps on TestFlight under `QSV234QAPF`, match seeded. Open: Apple's CDN to pick up the dev invite-link files
 > **Owner:** Anton Chernov
 > **Last updated:** 2026-11-15
 > **Version:** 0.4
@@ -68,6 +68,6 @@ A free Personal Team is no shortcut: it cannot sign the Associated Domains entit
    MATCH_GIT_URL=git@github.com:chernov-consulting/kodama-ios-certs.git fastlane match appstore --app_identifier house.kodama.listener,house.kodama.donor --api_key_path <key.json>
    ```
    `<key.json>` holds `key_id`, `issuer_id` and `key` (the `.p8` contents, inline; a path is not accepted). The passphrase is the `MATCH_PASSWORD` secret. Then Actions → Release iOS (TestFlight) → `app=both`, `force_match=false`.
-   What happened on 15 Nov: the first two CI runs, with `force_match=true`, uploaded builds 26 and 27, but match could not push, so each made a certificate whose private key was lost with the runner (`L7NBJU4KLK`, `368TW8M6B7`). Those two filled the team's limit of two Apple Distribution certificates. `368TW8M6B7` was revoked, match was run locally (certificate and both profiles now on branch `chernov-consulting`), and CI released both apps read-only. `L7NBJU4KLK` (listener build 26) can be revoked once a newer listener build is installed.
+   What happened on 15 Nov: the first two CI runs, with `force_match=true`, uploaded builds 26 and 27, but match could not push, so each made a certificate whose private key was lost with the runner (`L7NBJU4KLK`, `368TW8M6B7`). Those two filled the team's limit of two Apple Distribution certificates. `368TW8M6B7` was revoked, match was run locally (certificate and both profiles now on branch `chernov-consulting`), and CI released both apps read-only. CI then released both apps read-only as build 31, signed by `8YUFA2UTGH`, and `L7NBJU4KLK` was revoked too. `8YUFA2UTGH` is now the team's only distribution certificate.
 9. **TestFlight**: add internal testers to both new apps. Install from TestFlight.
 10. **On the phone**: an invite link `https://dev.listener.kodama.house/l/enroll/<code>` opens the app (not Safari), **Create passkey** works with Face ID, and a passkey made earlier in Safari signs in.
