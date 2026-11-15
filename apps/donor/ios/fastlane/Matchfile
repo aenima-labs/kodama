@@ -1,4 +1,8 @@
 git_url(ENV["MATCH_GIT_URL"])
 storage_mode("git")
+# Certificates and profiles of the Chernov Consulting team. master still holds
+# the lapsed individual team (H5GUXF2ES5); keeping teams on separate branches
+# stops match from finding a certificate the current team does not own.
+git_branch("chernov-consulting")
 type("appstore")
-app_identifier(["app.kodama.donor"])
+app_identifier(["house.kodama.donor"])

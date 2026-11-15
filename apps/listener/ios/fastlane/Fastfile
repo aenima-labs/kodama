@@ -1,3 +1,6 @@
+require "fileutils"
+require "tmpdir"
+
 default_platform(:ios)
 
 # CI-driven TestFlight release for the listener app.
@@ -25,6 +28,19 @@ platform :ios do
       in_house: false
     )
 
+    # Runner.entitlements declares applinks and webcredentials (and, for the
+    # listener, NFC tag reading). See ensure_bundle_id below.
+    team_id = apple_team_id
+    require "spaceship"
+    ensure_bundle_id(
+      "house.kodama.listener",
+      "Kodama Listener",
+      [
+        Spaceship::ConnectAPI::BundleIdCapability::Type::ASSOCIATED_DOMAINS,
+        Spaceship::ConnectAPI::BundleIdCapability::Type::NFC_TAG_READING
+      ]
+    )
+
     # MATCH_FORCE=1 regenerates the profile. Delete the env var before
     # match: fastlane maps MATCH_FORCE onto the boolean `force` option,
     # and an empty string fails that type check.
@@ -32,6 +48,7 @@ platform :ios do
     match(
       type: "appstore",
       api_key: api_key,
+      team_id: team_id,
       readonly: is_ci && !force_match,
       force: force_match,
       # setup_ci creates a keychain named "fastlane_tmp_keychain" with an
@@ -44,9 +61,9 @@ platform :ios do
     update_code_signing_settings(
       use_automatic_signing: false,
       path: "Runner.xcodeproj",
-      team_id: "H5GUXF2ES5",
+      team_id: team_id,
       code_sign_identity: "Apple Distribution",
-      profile_name: "match AppStore app.kodama.listener",
+      profile_name: "match AppStore house.kodama.listener",
       targets: ["Runner"]
     )
 
@@ -59,7 +76,11 @@ platform :ios do
     fastlane_dir = Dir.pwd
     ios_dir = File.expand_path("..", fastlane_dir)
     app_dir = File.expand_path("../..", fastlane_dir)
-    export_options_path = File.join(ios_dir, "ExportOptions.plist")
+    # ExportOptions.plist carries no team: copy it and add the team from
+    # apps/apple-team.xcconfig, so the checked-in file never goes stale.
+    export_options_path = File.join(Dir.mktmpdir, "ExportOptions.plist")
+    FileUtils.cp(File.join(ios_dir, "ExportOptions.plist"), export_options_path)
+    sh("/usr/libexec/PlistBuddy", "-c", "Add :teamID string #{team_id}", export_options_path)
 
     Dir.chdir(app_dir) do
       sh("flutter build ipa --release --build-number=#{build_number} --export-options-plist=#{export_options_path}")
@@ -70,5 +91,41 @@ platform :ios do
       ipa: Dir.glob(File.join(app_dir, "build/ios/ipa/*.ipa")).first,
       skip_waiting_for_build_processing: true
     )
+  end
+end
+
+# The signing team is written once, in apps/apple-team.xcconfig, which the
+# Xcode project also includes. Lane code runs with cwd == this fastlane/
+# directory, so the file is three levels up (fastlane -> ios -> <app> -> apps).
+def apple_team_id
+  path = File.expand_path("../../../apple-team.xcconfig", Dir.pwd)
+  team = File.read(path)[/^DEVELOPMENT_TEAM\s*=\s*(\S+)/, 1]
+  if team.nil? || team !~ /\A[A-Z0-9]{10}\z/ || team == "XXXXXXXXXX"
+    UI.user_error!("No Apple team ID in #{path}. Set it with `uv run inv ios.team --id=<ID>`.")
+  end
+  team
+end
+
+# Registers the App ID under the current team (the App Store Connect API key
+# decides which team) if it is missing, and enables the capabilities the
+# entitlements need. Without them the App Store profile that match installs
+# lacks the entitlement and `flutter build ipa` fails at codesign. The App
+# Store Connect app record itself cannot be created through the API: create
+# it once by hand (docs/19-ios-apple-team.md).
+def ensure_bundle_id(identifier, name, capabilities)
+  require "spaceship"
+  bundle = Spaceship::ConnectAPI::BundleId.find(identifier)
+  if bundle.nil?
+    UI.message("Registering App ID #{identifier}")
+    bundle = Spaceship::ConnectAPI::BundleId.create(name: name, platform: "IOS", identifier: identifier)
+  end
+  have = bundle.get_capabilities.map { |cap| cap.capability_type.to_s }
+  capabilities.each do |type|
+    if have.include?(type)
+      UI.success("#{type} already enabled on #{identifier}")
+    else
+      bundle.create_capability(type)
+      UI.success("Enabled #{type} on #{identifier}")
+    end
   end
 end

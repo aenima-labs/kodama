@@ -13,7 +13,7 @@ on:
         type: choice
         options: [donor, listener, both]
       force_match:
-        description: "Regenerate match profiles (needed after entitlement/capability changes)"
+        description: "Regenerate match profiles (needed after entitlement/capability changes, and on the first release under a new team)"
         type: boolean
         default: false
 

@@ -41,7 +41,7 @@
 			<key>CFBundleTypeRole</key>
 			<string>Editor</string>
 			<key>CFBundleURLName</key>
-			<string>app.kodama.listener</string>
+			<string>house.kodama.listener</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>kodama-listener</string>

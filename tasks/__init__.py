@@ -46,15 +46,16 @@ from tasks import docs as docs_mod
 from tasks import donor as donor_mod
 from tasks import explainer as explainer_mod
 from tasks import infra as infra_mod
+from tasks import ios as ios_mod
 from tasks import kdctl as kdctl_mod
 from tasks import listener as listener_mod
 from tasks import llm as llm_mod
+from tasks import memorome as memorome_mod
 from tasks import onboarding as onboarding_mod
 from tasks import platform_desk as platform_mod
 from tasks import queue as queue_mod
 from tasks import research as research_mod
 from tasks import test as test_mod
-from tasks import memorome as memorome_mod
 from tasks import worktree as worktree_mod
 
 ns = Collection()
@@ -71,6 +72,7 @@ ns.add_collection(Collection.from_module(listener_mod), name="listener")
 ns.add_collection(Collection.from_module(donor_mod), name="donor")
 ns.add_collection(Collection.from_module(explainer_mod), name="explainer")
 ns.add_collection(Collection.from_module(infra_mod), name="infra")
+ns.add_collection(Collection.from_module(ios_mod), name="ios")
 ns.add_collection(Collection.from_module(corpus_mod), name="corpus")
 ns.add_collection(Collection.from_module(llm_mod), name="llm")
 ns.add_collection(Collection.from_module(memorome_mod), name="memorome")

@@ -56,7 +56,7 @@
 				<key>CFBundleTypeRole</key>
 				<string>Editor</string>
 				<key>CFBundleURLName</key>
-				<string>app.kodama.donor</string>
+				<string>house.kodama.donor</string>
 				<key>CFBundleURLSchemes</key>
 				<array>
 					<string>kodama-donor</string>

@@ -1,0 +1,66 @@
+# Kodama — iOS apps on the Chernov Consulting Apple team
+
+> **Status:** Team approved (`QSV234QAPF`); App Store Connect setup and first release open
+> **Owner:** Anton Chernov
+> **Last updated:** 2026-11-15
+> **Version:** 0.2
+
+## Changelog
+
+| Version | Date       | Author | Summary of changes |
+|---------|------------|--------|--------------------|
+| 0.2     | 2026-11-15 | Anton  | Apple approved the team the same day: Chernov Consulting OU, `QSV234QAPF`, set with `inv ios.team`. |
+| 0.1     | 2026-11-15 | Anton  | Why the apps move, what changed in the repo (new bundle IDs, one team file, `ios.team` / `ios.check`), the switch-over steps, and the Safari workaround until then. |
+
+---
+
+## 1. Why
+
+Anton's individual Apple Developer membership (team `H5GUXF2ES5`) was not renewed. Since then every TestFlight release fails on App Store Connect's first call ("A required agreement is missing or has expired"). The last build that shipped is from 5 Oct, before native passkey sign-in. The apps move to the **Chernov Consulting OU** organization team, team ID **`QSV234QAPF`** (approved 15 Nov 2026).
+
+The apps cannot be *transferred*: Apple only transfers an app that has had at least one App Store release, and both accounts must have accepted the current agreements. Kodama's apps were TestFlight-only. So they get new App IDs under the new team, and the old records stay behind with the lapsed account.
+
+| | Before | After |
+|---|---|---|
+| Team | `H5GUXF2ES5` (individual, lapsed) | `QSV234QAPF`, Chernov Consulting OU |
+| Listener bundle ID | `app.kodama.listener` | `house.kodama.listener` |
+| Donor bundle ID | `app.kodama.donor` | `house.kodama.donor` |
+| Match branch (`kodama-ios-certs`) | `master` | `chernov-consulting` |
+
+`house.kodama.*` is the reverse of `kodama.house`, which we own, and does not name the company that signs it. Android keeps `app.kodama.*`, and the macOS listener (not distributed) keeps `app.kodama.listener`.
+
+## 2. What changed in the repo
+
+- **One team file**: `apps/apple-team.xcconfig`. Both Xcode projects include it from `ios/Flutter/{Debug,Release}.xcconfig`, and `project.pbxproj` no longer sets `DEVELOPMENT_TEAM`. Both Fastfiles read it and pass the team to match, to `update_code_signing_settings`, and into a copy of `ExportOptions.plist`. Until it is set (`XXXXXXXXXX`), simulator builds work, and device builds and releases stop with a message pointing at the file.
+- **The lanes register their App ID** under the API key's team if it is missing, and enable Associated Domains (both apps) and NFC Tag Reading (listener). The listener lane did not do this before.
+- **`uv run inv ios.team --id=<ID>`** writes the team file and rewrites the App IDs in the two web apps' `apple-app-site-association` (applinks: invite links `/l/*`) and in the `kodama-website` checkout's file (webcredentials: passkeys on `kodama.house`).
+- **`uv run inv ios.check`** verifies the bundle IDs, the team file, the xcconfig includes, the fastlane files, the entitlements and the three association files agree. `--live` also fetches what `kodama.house`, `dev.listener.kodama.house` and `dev.donor.kodama.house` serve and what Apple's CDN has cached (`--prod` adds the prod hosts, not deployed yet).
+
+## 3. Until the first build under the new team is installed: Safari
+
+No native build signed by the new team exists yet, so the iPhone path is the listener **web** app in Safari:
+
+1. Delete any Kodama TestFlight app from the phone. Its entitlements still claim `/l/*` on the dev host, so it opens invite links and ignores them.
+2. Mint an invite (`kdctl --env dev invites mint --presence <slug> --listener <id>`) and open the link on the phone in Safari. **Create passkey** with Face ID, then sign in by holding the tree.
+3. The passkey is saved in iCloud Keychain for `kodama.house`, the relying party for web and app alike. Once the native app ships with `webcredentials:kodama.house` under the new team, it uses the same passkey, so nobody enrols twice.
+
+A free Personal Team is no shortcut: it cannot sign the Associated Domains entitlement, and without it the native passkey call fails.
+
+## 4. Switch-over
+
+1. **Team ID**: `QSV234QAPF` (developer.apple.com → Account → Membership details). Done.
+2. **Agreements**: in App Store Connect → Business, accept the Free Apps (and, if offered, Paid Apps) agreement. A missing agreement was the error that stopped the last runs.
+3. **App IDs**: Certificates, Identifiers & Profiles → Identifiers → +, App IDs `house.kodama.listener` (Associated Domains, NFC Tag Reading) and `house.kodama.donor` (Associated Domains). The lanes would also create them, but App Store Connect needs them before step 4.
+4. **App records**: App Store Connect → Apps → + → New App, one per bundle ID (platform iOS, any SKU). App names are unique across the store. If the old team's records still hold the names, add a qualifier ("Kodama Listener", "Kodama Donor").
+5. **API key**: App Store Connect → Users and Access → Integrations → App Store Connect API, role Admin (match creates the distribution certificate). Then set the three secrets on `chernov-consulting/kodama`:
+   ```bash
+   gh secret set APP_STORE_CONNECT_KEY_ID --repo chernov-consulting/kodama
+   gh secret set APP_STORE_CONNECT_ISSUER_ID --repo chernov-consulting/kodama
+   base64 -i AuthKey_<KEYID>.p8 | gh secret set APP_STORE_CONNECT_API_KEY_P8 --repo chernov-consulting/kodama
+   ```
+   `MATCH_PASSWORD`, `MATCH_GIT_URL` and `MATCH_GIT_BASIC_AUTHORIZATION` stay as they are.
+6. **Team in the repo**: done on this branch (`uv run inv ios.team --id=QSV234QAPF`). Commit and merge to `main` (the deploy publishes the web apps' association files). Commit and push the `kodama-website` change as well (GitHub Pages publishes `kodama.house`'s file).
+7. **Wait for Apple's CDN**: `uv run inv ios.check --live` until every line passes. Devices read the association files from Apple's CDN, not from our hosts, and the CDN can lag by hours.
+8. **First release, one app at a time**: Actions → Release iOS (TestFlight) → `app=listener`, `force_match=true`. That run creates the team's distribution certificate and the profile on match branch `chernov-consulting`. When it passes, run `app=donor`, `force_match=true`. Do not start with `app=both`: two parallel jobs would race to create the certificate. Later releases use `app=both`, `force_match=false`.
+9. **TestFlight**: add internal testers to both new apps. Install from TestFlight.
+10. **On the phone**: an invite link `https://dev.listener.kodama.house/l/enroll/<code>` opens the app (not Safari), **Create passkey** works with Face ID, and a passkey made earlier in Safari signs in.
