@@ -362,3 +362,23 @@ func TestRepoBase_PlatformEnvKeys(t *testing.T) {
 		t.Fatalf("api token not read from env")
 	}
 }
+
+func TestVoiceSwitchesDefaultOnAndTurnOffByEnv(t *testing.T) {
+	cfg, err := config.Load("../../../config")
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	v := cfg.Voice
+	if !v.Speculate || !v.ParallelGates || !v.Fillers || !v.ChunkedTTS {
+		t.Fatalf("base.yaml should switch every voice part on: %+v", v)
+	}
+	t.Setenv("KODAMA_VOICE__FILLERS", "false")
+	t.Setenv("KODAMA_VOICE__CHUNKED_TTS", "false")
+	cfg, err = config.Load("../../../config")
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if cfg.Voice.Fillers || cfg.Voice.ChunkedTTS || !cfg.Voice.Speculate {
+		t.Fatalf("env should switch fillers and chunked TTS off only: %+v", cfg.Voice)
+	}
+}

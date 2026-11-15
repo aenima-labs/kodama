@@ -322,6 +322,8 @@ type VoiceSession struct {
 
 	// fillers holds the session's pre-synthesized filler phrases (filler.go).
 	fillers *fillerBank
+	// ttsPace paces every tts.audio chunk the session sends.
+	ttsPace ttsPacer
 
 	// packetSink, when set, receives every data packet instead of the room.
 	// Tests use it to see what the client would hear.
@@ -1976,22 +1978,23 @@ func (vs *VoiceSession) unmuteAfterPlayback(audioOut []byte) {
 func (vs *VoiceSession) sendTtsAudio(ctx context.Context, audioOut []byte) bool {
 	total := len(audioOut)
 	chunks := (total + ttsChunkSize - 1) / ttsChunkSize
-	began := time.Now()
 	for i, start := 0, 0; start < total; i, start = i+1, start+ttsChunkSize {
-		if wait := ttsPaceDelay(start, time.Since(began)); wait > 0 {
-			select {
-			case <-ctx.Done():
-			case <-time.After(wait):
+		end := start + ttsChunkSize
+		if end > total {
+			end = total
+		}
+		if ctx.Err() == nil {
+			if wait := vs.ttsPace.reserve(end-start, time.Now()); wait > 0 {
+				select {
+				case <-ctx.Done():
+				case <-time.After(wait):
+				}
 			}
 		}
 		if ctx.Err() != nil {
 			slog.Info("tts send interrupted — aborting remaining chunks",
 				"session", vs.sessionID, "chunk", i, "total", total)
 			return true
-		}
-		end := start + ttsChunkSize
-		if end > total {
-			end = total
 		}
 		payload := make([]byte, 8+end-start)
 		binary.BigEndian.PutUint32(payload[0:4], uint32(start))
@@ -2026,14 +2029,57 @@ const (
 	ttsSendBurst = 32 * 1024
 )
 
-// ttsPaceDelay is how long to wait before sending the byte at offset sent,
-// elapsed after the first chunk, to keep to ttsSendRate.
-func ttsPaceDelay(sent int, elapsed time.Duration) time.Duration {
-	if sent <= ttsSendBurst {
+// ttsPacer keeps tts.audio to ttsSendRate for the whole session: a token
+// bucket of ttsSendBurst bytes refilled at ttsSendRate. A turn sends several
+// clips back to back (a filler, then the reply sentence by sentence); paced
+// one clip at a time, each clip would start with a fresh burst and the turn
+// could go out faster than LiveKit delivers without dropping a chunk. The
+// zero value starts with a full bucket.
+type ttsPacer struct {
+	mu     sync.Mutex
+	tokens float64
+	last   time.Time
+}
+
+// refillLocked brings the bucket up to now.
+func (p *ttsPacer) refillLocked(now time.Time) {
+	if p.last.IsZero() {
+		p.tokens = ttsSendBurst
+	} else if now.After(p.last) {
+		p.tokens += now.Sub(p.last).Seconds() * ttsSendRate
+		if p.tokens > ttsSendBurst {
+			p.tokens = ttsSendBurst
+		}
+	}
+	if now.After(p.last) {
+		p.last = now
+	}
+}
+
+// reserve takes n bytes from the bucket and returns how long to wait before
+// sending them.
+func (p *ttsPacer) reserve(n int, now time.Time) time.Duration {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.refillLocked(now)
+	p.tokens -= float64(n)
+	return p.waitFor(p.tokens)
+}
+
+// estimate is how long sending n more bytes from now would take, without
+// taking them.
+func (p *ttsPacer) estimate(n int, now time.Time) time.Duration {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.refillLocked(now)
+	return p.waitFor(p.tokens - float64(n))
+}
+
+func (p *ttsPacer) waitFor(tokens float64) time.Duration {
+	if tokens >= 0 {
 		return 0
 	}
-	due := time.Duration(float64(sent-ttsSendBurst) / ttsSendRate * float64(time.Second))
-	return due - elapsed
+	return time.Duration(-tokens / ttsSendRate * float64(time.Second))
 }
 
 // publishDataPacket wraps Room.LocalParticipant.PublishDataPacket with

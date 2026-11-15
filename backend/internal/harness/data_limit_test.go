@@ -91,15 +91,25 @@ func TestFitDataMessageSkipsWhatCannotBeShortened(t *testing.T) {
 	}
 }
 
-func TestTTSPaceDelay(t *testing.T) {
-	if d := ttsPaceDelay(ttsSendBurst, 0); d != 0 {
+func TestTTSPacer(t *testing.T) {
+	var p ttsPacer
+	t0 := time.Now()
+	if d := p.reserve(ttsSendBurst, t0); d != 0 {
 		t.Fatalf("within the burst: wait %s", d)
 	}
-	// 400 KB past the burst is due one second after the first chunk.
-	if d := ttsPaceDelay(ttsSendBurst+ttsSendRate, 250*time.Millisecond); d < 740*time.Millisecond || d > 760*time.Millisecond {
-		t.Fatalf("400 KB past the burst at 250 ms: wait %s, want 750ms", d)
+	// 400 KB past the burst is due one second after it.
+	if d := p.reserve(ttsSendRate, t0); d < 990*time.Millisecond || d > 1010*time.Millisecond {
+		t.Fatalf("400 KB past the burst: wait %s, want 1s", d)
 	}
-	if d := ttsPaceDelay(ttsSendBurst+ttsSendRate, 2*time.Second); d > 0 {
-		t.Fatalf("already late: wait %s", d)
+	// A second clip right after the first does not get a fresh burst.
+	if d := p.estimate(ttsChunkSize, t0.Add(time.Second)); d <= 0 {
+		t.Fatalf("clip right after a full burst: wait %s, want > 0", d)
+	}
+	// After an idle stretch the burst is back, and no bigger.
+	if d := p.reserve(ttsSendBurst, t0.Add(10*time.Second)); d != 0 {
+		t.Fatalf("after idling: wait %s", d)
+	}
+	if d := p.estimate(1, t0.Add(10*time.Second)); d <= 0 {
+		t.Fatalf("bucket refilled past the burst: wait %s", d)
 	}
 }
