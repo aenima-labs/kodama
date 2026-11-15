@@ -233,7 +233,7 @@ func TestOutput_KeywordTopicMatchesOutputTopic(t *testing.T) {
 }
 
 // The model sees the previous turn's signpost in its history and says it
-// again; the gate speaks it once (S3c in kodama/demo/script.yaml).
+// again; the gate speaks it once (S3c in kodama/demo/insead/script.yaml).
 func TestOutputTopic_SpeaksTheSignpostOnce(t *testing.T) {
 	t.Parallel()
 	reply := "I cannot tell Kaisa whether to sign. " + signpostLegal

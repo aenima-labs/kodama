@@ -2,13 +2,14 @@
 
 > **Status:** Draft
 > **Owner:** Anton Chernov
-> **Last updated:** 2026-11-13
-> **Version:** 0.6
+> **Last updated:** 2026-11-15
+> **Version:** 0.7
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 0.7     | 2026-11-15 | Anton  | §7 weekdays corrected: 17 Nov is a **Tuesday** (every day in the table was one off). Showcase cases are Circumstances packs in `evals/packs/kodama-demo-*`, not gears. Index of all demo material: `demo/README.md`. |
 | 0.6     | 2026-11-13 | Anton  | **Family photos on screen.** When the delivered answer cites a page that has a photo in `photos.md`, the listener app shows it as a print with Aina's caption (§2.4): starter 1 brings the 1986 Sunday table, starter 2 the 2009 weaving hall. Aina's presence slug is now `donor-aina` (was `donor-aino`). |
 | 0.5     | 2026-11-11 | Anton  | Eval packs run again from the platform (the catalogue was internal-only; now all ingress, invoker still only the platform SA). Results on `donor-aino` in §5.1: two guards replace good replies, including the final demo's D1 opener and "Mum, it's me". Not fixed yet. |
 | 0.4     | 2026-11-10 | Anton  | Deployed to dev and checked. `slush-aina` exists on dev: Aina's memorome, her demo fixture, her settings copied with `kdctl settings clone --from donor-aino` plus `listener.memory=session`, listener Kaisa. The two-session check passes (§3.1). Kaisa's passkey waits for Javier's slug confirmation. |
@@ -147,7 +148,7 @@ A fixture-created presence starts with no settings, and the platform clones only
 
 - The memorome's "synthetic demo presence" headers come with the copy.
 - Listener "Kaisa" (relationship "daughter") on `slush-aina`, its passkey enrolled in a **"Booth" Chrome profile** on the booth laptop only.
-- The gears showcase cases are written against `donor-aina`; running them on `slush-aina` needs either a `--presence` override in `demo.evals` or copies of the cases (§5 item 4).
+- The showcase eval cases (`evals/packs/kodama-demo-*`) are written against `donor-aina`; running them on `slush-aina` needs either a `--presence` override in `demo.evals` or copies of the cases (§5 item 4).
 
 ---
 
@@ -238,17 +239,17 @@ Both get the back of the card. Log every conversation the same evening (who, whi
 
 | Day | Item | Who |
 |---|---|---|
-| Mon 10 | Agree this plan, the booth presence and the card text | Anton, Javier |
-| Tue 11 | ~~Create `slush-aina`, seed, Sonnet settings, Kaisa listener~~ Done 10 Nov. Kaisa's passkey once Javier confirms the slug | Anton |
-| Tue 11 | ~~Decide §3.1 (A or B); build it; deploy and the two-session check~~ Done 10 Nov | Anton |
-| Wed 12 | Write the Slush question set; run it; fix what fails (memorome wording, not prompt hacks); packs on `slush-aina` | Anton |
-| Wed 12 | Confirm the private space (§8); order headsets (2), Bluetooth earbud, portable second screen if the space has none, second hotspot SIM; print cards | Javier |
-| Thu 13 | Trace: live or booth view | Anton |
-| Thu 13 | Record the fallback recording | Anton |
-| Fri 14 | Rehearsal in the space's conditions (§5 item 5); fixes | Anton, Javier |
-| Sat 15 | Timed run-throughs: 10 visitors in a row, each of us as presenter and as visitor; both can run the station alone | Both |
-| Sun 16 | Day-before checks: hotspot latency at the venue if possible, `kdctl login`, health, one session through the headset, everything charged | Anton |
-| Mon 17 | Slush | Both |
+| Tue 10 | Agree this plan, the booth presence and the card text | Anton, Javier |
+| Wed 11 | ~~Create `slush-aina`, seed, Sonnet settings, Kaisa listener~~ Done 10 Nov. Kaisa's passkey once Javier confirms the slug | Anton |
+| Wed 11 | ~~Decide §3.1 (A or B); build it; deploy and the two-session check~~ Done 10 Nov | Anton |
+| Thu 12 | Write the Slush question set; run it; fix what fails (memorome wording, not prompt hacks); packs on `slush-aina` | Anton |
+| Thu 12 | Confirm the private space (§8); order headsets (2), Bluetooth earbud, portable second screen if the space has none, second hotspot SIM; print cards | Javier |
+| Fri 13 | Trace: live or booth view | Anton |
+| Fri 13 | Record the fallback recording | Anton |
+| Sat 14 | Rehearsal in the space's conditions (§5 item 5); fixes | Anton, Javier |
+| Sun 15 | Timed run-throughs: 10 visitors in a row, each of us as presenter and as visitor; both can run the station alone | Both |
+| Mon 16 | Day-before checks: hotspot latency at the venue if possible, `kdctl login`, health, one session through the headset, everything charged | Anton |
+| Tue 17 | Slush | Both |
 | After | Delete booth sessions; keep the anonymised question list; note what people asked | Anton |
 
 ### Day of

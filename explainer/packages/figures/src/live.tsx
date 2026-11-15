@@ -1,7 +1,7 @@
 import { Block, C, GRID, Stage, TYPE, defineFigure, rise, stagger, type FigureProps, type GlyphName } from "@explainer/kit";
 import { Icon } from "./schematic";
 
-/** The live demo's five moments, in the order of the run of show (kodama/demo/script.yaml). */
+/** The live demo's five moments, in the order of the run of show (kodama/demo/insead/script.yaml). */
 const MOMENTS: { kicker: string; title: string; line: string; icon: GlyphName; accent?: boolean }[] = [
   { kicker: "1 · Her story", title: "The family", line: "Who they are, and why she chose Kodama, told by the guide.", icon: "book" },
   { kicker: "2 · Her judgement", title: "A buyer, next year", line: "How would Aina weigh an offer Kaisa may get?", icon: "scales" },

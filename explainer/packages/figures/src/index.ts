@@ -23,7 +23,7 @@ const addendum = (fig: FigureDef, topic: string): FigureDef => ({ ...fig, eyebro
 /**
  * Drop-in slides for the final presentation, with the final deck's chrome.
  * HOW is Anton's part, "Technology and the product" (pages 14 to 22, 15 minutes with the live demo);
- * ADDENDUM follows the deck's own A1 to A15. The script is kodama/demo/presenter-script.md.
+ * ADDENDUM follows the deck's own A1 to A15. The script is kodama/demo/insead/presenter-script.md.
  */
 export const HOW: FigureDef[] = [technology, aina, platform, lifeToMemorome, cite, live, evalsLive, progress, questions];
 export const ADDENDUM: FigureDef[] = [

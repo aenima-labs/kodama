@@ -1,5 +1,5 @@
 # The final demo's run of show as data (docs/16-demo.md §3–§4; asked on
-# Kaisa's behalf in demo/presenter-script.md D1 to D5, and as a declared
+# Kaisa's behalf in demo/insead/presenter-script.md D1 to D5, and as a declared
 # role-play of Kaisa for the audience's questions on slide 22).
 #
 # `uv run inv demo.api` plays the listener scenes as typed turns on the real
