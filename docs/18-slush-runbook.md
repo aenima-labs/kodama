@@ -3,12 +3,14 @@
 > **Status:** Draft
 > **Owner:** Anton Chernov
 > **Last updated:** 2026-11-15
-> **Version:** 0.5
+> **Version:** 0.7
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 0.7     | 2026-11-15 | Anton  | Safari audio fixed (`73adcd6`, deployed): on WebKit the guide's voice plays through Web Audio, unlocked by one tap. **On a phone, tap the tree once after the page loads** (§3.3). Checked in the iOS 27.2 simulator on dev; a real iPhone is still to check. |
+| 0.6     | 2026-11-15 | Anton  | §2.3: real Mobile Safari checked in the iOS Simulator after the 15 Nov deploy. Invite, Create passkey, Face ID, hold to sign in and the microphone prompt all work; **the guide's voice does not play**: WebKit blocks the `<audio>` element that starts after the gesture. Phone-in-Safari is not usable for the demo until that is fixed (§3.3). |
 | 0.5     | 2026-11-15 | Anton  | §3.1: the Apple membership lapsed; the apps move to the Chernov Consulting OU team (`QSV234QAPF`) under new bundle IDs (`docs/19-ios-apple-team.md` on branch `ios-chernov-consulting`). Until a new TestFlight build is installed, iPhones use Safari: remove the old TestFlight app first. A passkey made in Safari carries over to the native app. |
 | 0.4     | 2026-11-14 | Anton  | §3.1: invite links become `/l/enroll/<code>` and open in the iOS app when it is installed; what to do on a phone with an older TestFlight build. |
 | 0.3     | 2026-11-14 | Anton  | §2.1: the 800-byte fix deployed and working; §2.1a: the greeting/microphone race and LiveKit's dropped chunks, with their fixes (deployed at `4b98bdc`); the harness's fake-microphone fault. |
@@ -123,7 +125,16 @@ Also seen:
 
 - `dev.listener.kodama.house` renders the lock screen in Safari on iOS 27.2 (iPhone 18 Pro). **The first, cold load took 15–35 s**; later loads are quick.
 - The enrollment page offers "Create passkey" for *Kaisa · Aina Kaarnisto* on iOS 27.2 and on iOS 18.5, so Safari has the WebAuthn JSON API the app needs.
-- **Not yet checked:** the hold → Face ID → unlock path and audio playback in Safari. Two specific risks: on a touch screen the browser counts the gesture only when the finger lifts, while the passkey request fires at 1.6 s with the finger still down; and iOS Safari may block the guide's `<audio>` playback that starts a few seconds after the gesture. Both need the simulator panel permission (or a real iPhone); the voice fix is now deployed.
+- **Checked 15 Nov (iOS 27.2, after deploy `deb99a3`), with simulated Face ID:**
+  - The invite link `/l/enroll/<code>` opens in Safari; **Create passkey** brings up iOS's "Save a passkey?" sheet for `kodama.house`; Face ID saves it and the page goes to the lock. The server lists the new passkey.
+  - **Hold the tree** works with a finger: the ring closes, iOS offers **Use Passkey**, Face ID signs in, and the session starts. Cancelling the sheet shows "No passkey was used. Hold the tree to try again."
+  - Safari then asks **"dev.listener.kodama.house Would Like to Access the Microphone"**. Allow it before visitors arrive, and set Safari's microphone permission for the site to *Allow* (aA → Website Settings), or every reload asks again.
+  - **Before `73adcd6` the guide's voice did not play.** WebKit logged `Autoplay blocked with reason: PageConsentRequired`: the app played each reply through a new `<audio>` element (`audioplayers`) seconds after the hold, and WebKit lets an element sound only when `play()` runs inside a tap. A long press never counts as a tap, and the passkey sheet appears while the finger is down. Chromium (the automated "phone") does not enforce this, so `demo.e2e` passed.
+  - **Fixed in `73adcd6` (deployed 15 Nov):** on WebKit (Safari, every iOS browser) speech plays through one shared Web Audio context. The first short tap anywhere on the page unlocks it, and it then plays later replies without another tap. Chrome keeps the old path, so the laptop and `demo.e2e` are unchanged (19/19 after the deploy).
+  - **Checked on dev after the deploy:** tap the tree once, hold, Face ID, Allow microphone: the greeting plays (WebKit: context *Playing*, audio output started, Safari's speaker icon in the address bar). Without the tap the greeting waits; the first tap anywhere plays it.
+  - **Not checked:** a real iPhone. The simulator's microphone track ends at once, so speaking to the guide, and the voice while the microphone is live, are still to check on a phone (§3.3).
+  - The app's microphone-level animation uses a second audio context that Safari also refuses without a tap; it affects only the animation.
+  - Holding to lock does not end the session on the server (`ended_at` stays empty), the same soft warning `demo.e2e` reports since 14 Nov.
 
 ### 2.4 The guide's answers to the table-card starters (typed, `--level=text`)
 
@@ -172,9 +183,10 @@ Then `uv run --group demo inv demo.preflight`: it fails until a passkey other th
 ### 3.3 Phone only
 
 1. iPhone, Safari, `dev.listener.kodama.house` **already loaded** (the cold load can take 30 s; do it before the visitor arrives). Settings: Auto-Lock *Never*, Low Power off, Silent mode off (or a headset), volume up.
-2. You hold the tree → Face ID → greeting. Hand over the phone (or the headset plugged into it).
-3. Keep Safari in front: the app pauses when the page is hidden, so no app switching and no screen lock while a visitor talks.
-4. Hold the tree to lock; tap the photo away if one is up.
+2. **Tap the tree once** (a short tap, not a hold) after every page load: Safari plays sound only after a tap. If you forget, the greeting waits silently; tap the screen and it plays.
+3. You hold the tree → Face ID → greeting. Hand over the phone (or the headset plugged into it).
+4. Keep Safari in front: the app pauses when the page is hidden, so no app switching and no screen lock while a visitor talks.
+5. Hold the tree to lock; tap the photo away if one is up. No new tap is needed until the page reloads.
 
 ### 3.4 Laptop, then the phone
 
