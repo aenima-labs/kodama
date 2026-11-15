@@ -42,6 +42,8 @@ fast path (VoiceSession.processTurn)
 
 The fast path **reads**. It never waits on a background LLM and never writes compiled pages.
 
+A listener turn's reply may start before the turn is dispatched: a **speculation** runs the same fast path on a fork of the ADK session while the addressing and end-of-turn gates decide, and is adopted only if exactly that text is dispatched ([`09-latency.md`](09-latency.md) "Filling the silence"). It is still the fast path, not a backthought: same tools, same working memory, one reply, history written only on adoption.
+
 ---
 
 ## 2. Working memory (shipped shape)

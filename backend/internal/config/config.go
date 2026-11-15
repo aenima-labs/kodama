@@ -45,6 +45,7 @@ type Config struct {
 	Discovery     DiscoveryConfig `mapstructure:"discovery"`
 	DevListenerID string          `mapstructure:"dev_listener_id"`
 	VAD           VADConfig       `mapstructure:"vad"`
+	Voice         VoiceConfig     `mapstructure:"voice"`
 	OTEL          OTELConfig      `mapstructure:"otel"`
 	Platform      PlatformConfig  `mapstructure:"platform"`
 	Memorome      MemoromeConfig  `mapstructure:"memorome"`
@@ -484,6 +485,34 @@ func (p PipelineConfig) MaintainSettle() time.Duration {
 }
 
 // VADConfig controls energy-based voice activity detection in the agent-worker.
+// VoiceConfig switches the parts of a voice turn that keep the conversation
+// moving while a reply is prepared (docs/09-latency.md "Filling the
+// silence"). The zero value is the old strictly sequential turn: gates one
+// after another, no speculation, no fillers, one whole-reply TTS clip.
+type VoiceConfig struct {
+	// Speculate starts the listener reply on a forked ADK session as soon as
+	// a speech chunk is transcribed, while the addressing and end-of-turn
+	// gates run. The fork is adopted when the dispatched turn text matches
+	// and dropped otherwise. Donor sessions never speculate: their
+	// onboarding tools write state.
+	Speculate bool `mapstructure:"speculate"`
+	// ParallelGates runs the addressing and end-of-turn classifiers
+	// together instead of one after the other.
+	ParallelGates bool `mapstructure:"parallel_gates"`
+	// Fillers plays a short pre-synthesized phrase ("Hmm.", "Let me look
+	// into that.") when no reply audio has started FillerAfterMs after the
+	// user stopped speaking, and another when the reply starts a memorome
+	// lookup. Needs a client that queues tts.audio clips.
+	Fillers bool `mapstructure:"fillers"`
+	// FillerAfterMs is measured from the end of the user's speech (the VAD
+	// flush), not from dispatch. 0 means 1500.
+	FillerAfterMs int `mapstructure:"filler_after_ms"`
+	// ChunkedTTS speaks a reply sentence by sentence, synthesizing the next
+	// chunk while the client plays the current one. Needs a client that
+	// queues tts.audio clips; older clients get one whole clip.
+	ChunkedTTS bool `mapstructure:"chunked_tts"`
+}
+
 type VADConfig struct {
 	// SpeechThreshold is the RMS amplitude (0–32767 scale) above which a 20ms
 	// frame is considered voiced. Increase to reduce false positives in noisy

@@ -18,6 +18,7 @@ import '../listen_mode_service.dart';
 import '../presence_service.dart';
 import '../tts/tts_chunk_assembler.dart';
 import '../tts/tts_player.dart';
+import '../tts/tts_queue.dart';
 import '../voice_room.dart';
 import '../voice_session_controller.dart';
 import '../../config/kodama_config.dart';
@@ -88,6 +89,7 @@ class SessionNotifier extends Notifier<SessionState> {
   int _connectGen = 0;
 
   late TtsPlayer _tts;
+  late TtsQueue _ttsQueue;
   final _ttsChunks = TtsChunkAssembler();
 
   /// Endpoints discovered earlier in this app run. Re-used on reconnect so we
@@ -120,6 +122,7 @@ class SessionNotifier extends Notifier<SessionState> {
     // Guarded: stop() in onDispose still reports back synchronously.
     var disposed = false;
     _tts = ref.read(ttsPlayerFactoryProvider)(_log);
+    _ttsQueue = TtsQueue(_tts.playToEnd, onLog: _log);
     _voice = VoiceSessionController(
       roomFactory: ref.read(voiceRoomFactoryProvider),
       foreground: ref.read(appForegroundProvider),
@@ -710,12 +713,15 @@ class SessionNotifier extends Notifier<SessionState> {
   /// barged in) doesn't keep playing over them. Safe to call even if nothing
   /// is currently playing/reassembling.
   Future<void> _stopTtsPlayback() async {
+    _ttsQueue.clear();
     _ttsChunks.reset();
     await _tts.stop();
   }
 
-  /// Plays a reply that lost a chunk, with that gap silent, when most of it
-  /// arrived; see [TtsChunkAssembler.takePartial].
+  /// Queues a clip that lost a chunk, with that gap silent, when most of it
+  /// arrived; see [TtsChunkAssembler.takePartial]. Called when the agent
+  /// goes back to listening, and when the next clip of the turn starts
+  /// while this one is still incomplete.
   void _playPartialTts() {
     final audio = _ttsChunks.takePartial();
     if (audio == null) {
@@ -724,13 +730,15 @@ class SessionNotifier extends Notifier<SessionState> {
     }
     _log('TTS audio incomplete (${audio.length} bytes) — playing with gaps.');
     if (_voice.phase == VoicePhase.live) {
-      unawaited(_tts.play(audio));
+      _ttsQueue.add(audio);
     }
   }
 
-  /// Accumulates a chunked "tts.audio" data-channel message and plays the
-  /// audio once all chunks have been received.
+  /// Accumulates a chunked "tts.audio" data-channel message and queues the
+  /// clip once all chunks have been received. Clips play in arrival order:
+  /// a filler, then the reply sentence by sentence (see [TtsQueue]).
   void _handleTtsChunk(List<int> raw) {
+    if (_ttsChunks.startsNewClip(raw)) _playPartialTts();
     final result = _ttsChunks.add(raw);
     switch (result.outcome) {
       case TtsChunkOutcome.tooShort:
@@ -748,7 +756,7 @@ class SessionNotifier extends Notifier<SessionState> {
           errorMessage: state.errorMessage,
         );
         if (_voice.phase == VoicePhase.live) {
-          unawaited(_tts.play(result.audio!));
+          _ttsQueue.add(result.audio!);
         }
     }
   }

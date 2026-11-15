@@ -153,6 +153,12 @@ void main() {
       expect(tts.played, [3]);
       expect(c.read(sessionProvider).audioPacketsReceived, 1);
 
+      // A filler and then the reply arrive as separate clips; both play.
+      room.emit(VoiceDataReceived(ttsPacket(0, 2, [4, 5]), 'tts.audio'));
+      await settleAsync();
+      expect(tts.played, [3, 2]);
+      expect(c.read(sessionProvider).audioPacketsReceived, 2);
+
       room.emitJson({'type': 'tts.stop'});
       await settleAsync();
       expect(tts.stops, greaterThan(0));

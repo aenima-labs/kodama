@@ -51,14 +51,40 @@ func ParseListenDevice(topic string, payload []byte) (string, bool) {
 	return "", false
 }
 
-func sendListenDevice(ch chan<- string, device string) {
-	if ch == nil || device == "" {
+// ListenDevice is what one listen.mode packet says about the client device.
+// Mode is "auto", "hold", "tap", or "" when the packet did not name one.
+// TTSQueue is true when the client queues tts.audio clips and plays them one
+// after another (tts:"queue"). An older client replaces the playing clip with
+// each new one, so the agent sends it one whole reply and no fillers.
+type ListenDevice struct {
+	Mode     string
+	TTSQueue bool
+}
+
+// ParseTTSQueue reports whether a listen.mode packet advertises a queued
+// tts.audio player.
+func ParseTTSQueue(topic string, payload []byte) bool {
+	if topic != listenTopic && topic != pttTopic {
+		return false
+	}
+	var msg struct {
+		Type string `json:"type"`
+		TTS  string `json:"tts"`
+	}
+	if err := json.Unmarshal(payload, &msg); err != nil {
+		return false
+	}
+	return msg.Type == "listen.mode" && msg.TTS == "queue"
+}
+
+func sendListenDevice(ch chan<- ListenDevice, device ListenDevice) {
+	if ch == nil || (device.Mode == "" && !device.TTSQueue) {
 		return
 	}
 	select {
 	case ch <- device:
 	default:
-		slog.Warn("listen device channel full — dropping", "device", device)
+		slog.Warn("listen device channel full — dropping", "device", device.Mode)
 	}
 }
 

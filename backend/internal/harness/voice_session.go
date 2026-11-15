@@ -152,9 +152,13 @@ type VoiceSessionDeps struct {
 	FocusCh <-chan kodamalivekit.ClientFocus
 
 	// DeviceCh, if set, receives the client's device listen mode
-	// ("auto", "hold", or "tap") from listen.mode packets. A nil channel
-	// is ignored by the Run select.
-	DeviceCh <-chan string
+	// ("auto", "hold", or "tap") and whether it queues tts.audio clips,
+	// from listen.mode packets. A nil channel is ignored by the Run select.
+	DeviceCh <-chan kodamalivekit.ListenDevice
+
+	// Voice switches speculation, parallel gates, fillers, and chunked TTS
+	// (config.VoiceConfig). The zero value is the sequential turn.
+	Voice config.VoiceConfig
 
 	// ListenerMic, if set, closes once the listener's microphone track is
 	// subscribed. The opening greeting waits for it (see awaitListenerMic).
@@ -307,6 +311,21 @@ type VoiceSession struct {
 	// "hold", or "tap". Default "auto" until a listen.mode packet arrives.
 	// Only touched from Run's select loop (including processTurn).
 	listenDevice string
+
+	// ttsQueue is true once the client said it queues tts.audio clips
+	// (listen.mode tts:"queue"). Fillers and chunked replies need it.
+	ttsQueue atomic.Bool
+
+	// spec is the reply being prepared ahead of dispatch (speculation.go).
+	specMu sync.Mutex
+	spec   *speculation
+
+	// fillers holds the session's pre-synthesized filler phrases (filler.go).
+	fillers *fillerBank
+
+	// packetSink, when set, receives every data packet instead of the room.
+	// Tests use it to see what the client would hear.
+	packetSink func(lksdk.DataPacket) error
 }
 
 // runnerForRole returns a snapshot of the runner resolved for this session's
@@ -380,7 +399,12 @@ func (vs *VoiceSession) ApplySettings(cfg *config.Config, settings provider.Prof
 		ttsModel = settings.TTS.Voice
 	}
 	vs.deps.TTSModel = ttsModel
+	sessionCtx := vs.sessionCtx
 	vs.mu.Unlock()
+	if sessionCtx != nil {
+		// The voice may have changed; fillers must not speak in the old one.
+		vs.warmFillers(sessionCtx)
+	}
 	return nil
 }
 
@@ -409,7 +433,20 @@ func NewVoiceSession(sessionID, presenceID, listenerID, role string, deps VoiceS
 		role:         role,
 		startedAt:    time.Now(),
 		listenDevice: "auto",
+		fillers:      newFillerBank(),
 	}
+}
+
+// clientQueuesTTS reports whether the client plays tts.audio clips one after
+// another instead of replacing the playing clip.
+func (vs *VoiceSession) clientQueuesTTS() bool { return vs.ttsQueue.Load() }
+
+// warmFillers synthesizes the filler phrases with the session's current TTS.
+func (vs *VoiceSession) warmFillers(ctx context.Context) {
+	if !vs.deps.Voice.Fillers || vs.textMode || vs.fillers == nil {
+		return
+	}
+	go vs.fillers.warm(ctx, vs.synthesizeIn)
 }
 
 func (vs *VoiceSession) sttModelName() string {
@@ -572,11 +609,18 @@ func (vs *VoiceSession) transcribe(ctx context.Context, wav []byte) (string, err
 }
 
 func (vs *VoiceSession) synthesize(ctx context.Context, text string) ([]byte, error) {
-	ttsStart := time.Now()
 	parent := ctx
 	if vs.turnCtx != nil {
 		parent = vs.turnCtx
 	}
+	return vs.synthesizeIn(parent, text)
+}
+
+// synthesizeIn is synthesize under an explicit parent context. It does not
+// read the Run goroutine's turn state, so it is safe from other goroutines
+// (filler warm-up, the chunked-reply producer).
+func (vs *VoiceSession) synthesizeIn(parent context.Context, text string) ([]byte, error) {
+	ttsStart := time.Now()
 	ttsCtx, ttsSpan := telemetry.Tracer().Start(parent, "kodama.tts", trace.WithAttributes(
 		attribute.String("kodama.operation", "tts"),
 		attribute.String("kodama.tts.model", vs.ttsModelName()),
@@ -748,15 +792,19 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 		attribute.String("presence", vs.presenceID),
 	))
 	vs.sessionSpanID = sessionSpan.SpanContext().SpanID().String()
+	vs.mu.Lock()
 	vs.sessionCtx = ctx
+	vs.mu.Unlock()
 	defer func() {
 		sessionSpan.End()
 		telemetry.Drop(sessionSpan.SpanContext().TraceID().String())
 	}()
 	defer vs.closeSession()
+	defer vs.dropSpeculation("session ended")
 	if err := vs.loadSystemPrompt(); err != nil {
 		return err
 	}
+	vs.warmFillers(ctx)
 	if vs.deps.Sessions != nil {
 		if sess, err := vs.deps.Sessions.Get(ctx, vs.sessionID); err == nil && sess.Guardrails != "" {
 			var st guardrails.State
@@ -886,10 +934,13 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 			if !ok {
 				continue
 			}
-			switch device {
+			switch device.Mode {
 			case "auto", "hold", "tap":
-				vs.listenDevice = device
-				slog.Info("device listen mode", "session", vs.sessionID, "device", device)
+				vs.listenDevice = device.Mode
+				slog.Info("device listen mode", "session", vs.sessionID, "device", device.Mode)
+			}
+			if vs.ttsQueue.Swap(device.TTSQueue) != device.TTSQueue {
+				slog.Info("client tts queue", "session", vs.sessionID, "queue", device.TTSQueue)
 			}
 
 		case focus, ok := <-vs.deps.FocusCh:
@@ -999,7 +1050,13 @@ func (vs *VoiceSession) collectTurn(ctx context.Context, kind promptctx.Kind, us
 			vs.donorName = name
 		}
 	}
-	collected, err := collectTurnViews(ctx, vs.sessionContext(), promptctx.Request{
+	return collectTurnFrom(ctx, vs.sessionContext(), vs.turnRequest(userText), kind, vs.systemSource)
+}
+
+// turnRequest snapshots the Run goroutine's turn state for an assembly that
+// may run elsewhere (a speculation).
+func (vs *VoiceSession) turnRequest(userText string) promptctx.Request {
+	return promptctx.Request{
 		Role:                vs.role,
 		TurnText:            userText,
 		ConversationID:      vs.sessionID,
@@ -1012,13 +1069,20 @@ func (vs *VoiceSession) collectTurn(ctx context.Context, kind promptctx.Kind, us
 		ClientFocusKind:     vs.clientFocus.Kind,
 		ClientFocusText:     vs.clientFocus.Text,
 		ClientFocusAnalysis: vs.clientFocus.Analysis,
-	})
+	}
+}
+
+// collectTurnFrom assembles one turn's views from an explicit request. It
+// touches no VoiceSession state, so a speculation can run it off the Run
+// goroutine.
+func collectTurnFrom(ctx context.Context, sc tools.SessionContext, req promptctx.Request, kind promptctx.Kind, system promptctx.SystemSource) (*promptctx.Materialize, error) {
+	collected, err := collectTurnViews(ctx, sc, req)
 	if err != nil {
 		return nil, err
 	}
 	collected.Kind = kind
-	collected.UserText = userText
-	collected.System = vs.systemSource
+	collected.UserText = req.TurnText
+	collected.System = system
 	return promptctx.NewMaterialize(collected), nil
 }
 
@@ -1204,31 +1268,17 @@ func (vs *VoiceSession) runSyntheticTurn(ctx context.Context, prov *provenance.S
 		}
 	}
 
-	vs.publishAgentState("speaking")
-	if vs.deps.AudioMute != nil {
-		vs.deps.AudioMute(true)
-	}
-
-	audioOut, err := vs.synthesize(ctx, speechText)
-	if err != nil {
+	sp := vs.newTurnSpeaker(ctx)
+	if _, err := vs.speakReply(ctx, sp, speechText); err != nil {
+		sp.close()
 		slog.Warn("synthetic turn TTS failed", "label", label, "err", err)
 		vs.publishAgentNotice(shortAgentError("TTS synthesis failed", err))
-		if vs.deps.AudioMute != nil {
-			vs.deps.AudioMute(false)
-		}
 		return err
 	}
-
-	bargeCtx, checkBargedIn := vs.withBargeInCancel(ctx)
-	interrupted := vs.sendTtsAudio(bargeCtx, audioOut)
-	if interrupted || checkBargedIn() {
+	if sp.close() {
 		slog.Info("synthetic turn interrupted by barge-in", "session", vs.sessionID, "label", label)
-		vs.publishTtsStop()
-		// AudioSession already unmuted itself as part of detecting the
-		// barge-in — nothing further to do here.
 		return nil
 	}
-	vs.unmuteAfterPlayback(audioOut)
 	slog.Info("synthetic turn complete", "session", vs.sessionID, "label", label)
 	return nil
 }
@@ -1328,27 +1378,54 @@ func (vs *VoiceSession) processTurn(ctx context.Context, utt audio.Utterance, pr
 		return nil
 	}
 
-	// 1b. Addressed-vs-ambient gate.
+	// The text this turn would carry if it were dispatched now.
+	turnText := text
+	if vs.pendingText != "" {
+		turnText = strings.TrimSpace(vs.pendingText + " " + text)
+	}
+	vs.ensureTurnSpan(ctx, turnID, len(turnText))
+
+	// Start the reply now, while the gates below decide whether there is
+	// one to give (speculation.go). Adopted only if exactly this text is
+	// dispatched; a later chunk restarts it, a "not addressed" drops it.
+	vs.speculate(ctx, turnText)
+
+	// 1b/1c. Addressed-vs-ambient and end-of-turn gates (turn_gates.go).
 	// Listeners ignore room chatter. Donors are normally always addressed,
 	// except while a self-portrait form is in front of them: thinking aloud
 	// or reacting to an item must not make Kodama offer help.
-	if vs.role == "donor" && vs.shouldHoldQuestionnaireSilence(ctx) {
+	//
+	// VAD flushed this chunk merely because of a pause, which may be
+	// mid-sentence rather than end-of-turn, so a fast semantic classifier
+	// judges whether the accumulated turn is complete. A PTT/tap close is
+	// an explicit end of turn, and a turn pending longer than
+	// maxPendingTurnWait is forced through: neither asks the classifier.
+	addr := vs.addressGateFor(ctx)
+	pendingSince := vs.pendingSince
+	if pendingSince.IsZero() {
+		pendingSince = turnStart
+	}
+	needEOT := !utt.ExplicitEnd() && time.Since(pendingSince) <= maxPendingTurnWait
+	if addr != addressGateNone || needEOT {
 		vs.publishAgentState("deciding")
-		addrCtx, checkSuperseded := vs.withSpeechCancel(ctx)
-		wantsReply, classErr := vs.questionnaireSpeechWantsReply(addrCtx, text)
-		if checkSuperseded() {
+	}
+	gates := vs.runTurnGates(ctx, text, turnText, addr, needEOT)
+
+	switch addr {
+	case addressGateQuestionnaire:
+		if gates.addrSuperseded {
 			slog.Info("questionnaire check superseded by new speech — staying quiet",
 				"session", vs.sessionID)
 			return nil
 		}
-		if classErr != nil {
-			vs.publishAgentError(shortAgentError("Could not tell if this needs a reply", classErr))
-			return fmt.Errorf("questionnaire classifier: %w", classErr)
+		if gates.addrErr != nil {
+			vs.publishAgentError(shortAgentError("Could not tell if this needs a reply", gates.addrErr))
+			return fmt.Errorf("questionnaire classifier: %w", gates.addrErr)
 		}
 		// A short question ("should we continue?") is addressed to Kodama
 		// even when the silence classifier, biased toward staying quiet,
 		// says otherwise.
-		if !wantsReply && !directQuestion(text) {
+		if !gates.wantsReply && !directQuestion(text) {
 			slog.Info("questionnaire aside — staying silent",
 				"session", vs.sessionID, "text", text[:min(len(text), 60)])
 			vs.publishAgentNotice("Heard you, staying quiet — self-portrait form.")
@@ -1356,15 +1433,13 @@ func (vs *VoiceSession) processTurn(ctx context.Context, utt audio.Utterance, pr
 			vs.abandonOpenTurn()
 			return nil
 		}
-		if !wantsReply {
+		if !gates.wantsReply {
 			slog.Info("questionnaire question — answering",
 				"session", vs.sessionID, "text", text[:min(len(text), 60)])
 		}
-	} else if vs.role != "donor" {
-		vs.publishAgentState("deciding")
-		addrCtx, checkSuperseded := vs.withSpeechCancel(ctx)
-		addressed, classErr := vs.isAddressed(addrCtx, text)
-		if checkSuperseded() {
+	case addressGateListener:
+		addressed, classErr := gates.addressed, gates.addrErr
+		if gates.addrSuperseded {
 			// The user is already talking again — don't trust a
 			// cancelled/blank classification either way, just keep going
 			// (isAddressed's own default already leans "respond" on a blank
@@ -1379,6 +1454,7 @@ func (vs *VoiceSession) processTurn(ctx context.Context, utt audio.Utterance, pr
 				"session", vs.sessionID, "err", classErr)
 			vs.publishAgentNotice(shortAgentError("Could not tell if this was addressed to Kodama, answering", classErr))
 		} else if !addressed {
+			vs.dropSpeculation("not addressed")
 			slog.Info("ambient speech detected — staying silent",
 				"session", vs.sessionID, "text", text[:min(len(text), 60)])
 			vs.holdUnaddressed(ctx, turnID, text)
@@ -1386,28 +1462,18 @@ func (vs *VoiceSession) processTurn(ctx context.Context, utt audio.Utterance, pr
 		}
 	}
 
-	// 1c. Accumulate this chunk into the current pending turn, then ask a
-	// fast semantic classifier whether the speaker's turn is actually
-	// complete. VAD flushed this chunk merely because of a pause, which may
-	// be mid-sentence rather than end-of-turn. If incomplete — and we haven't
-	// been waiting too long — keep listening instead of responding: the next
-	// chunk will be appended to the same pending turn on the next call.
+	// Accumulate this chunk into the current pending turn. If the turn is
+	// incomplete, keep listening: the next chunk is appended to it. The
+	// speculation keeps running meanwhile — if no more speech comes, the
+	// pending ticker dispatches exactly this text and adopts it.
 	if vs.pendingSince.IsZero() {
 		vs.pendingSince = turnStart
-		vs.pendingText = text
-	} else {
-		vs.pendingText = strings.TrimSpace(vs.pendingText + " " + text)
 	}
-	turnText := vs.pendingText
-	vs.ensureTurnSpan(ctx, turnID, len(turnText))
+	vs.pendingText = turnText
 
-	vs.publishAgentState("deciding")
-	waitedTooLong := time.Since(vs.pendingSince) > maxPendingTurnWait
-	// A PTT/tap close is an explicit end of turn — skip the pause classifier.
-	if !utt.ExplicitEnd() && !waitedTooLong {
-		eotCtx, checkSuperseded := vs.withSpeechCancel(ctx)
-		complete, classErr := vs.isTurnComplete(eotCtx, turnText)
-		if checkSuperseded() {
+	if needEOT {
+		complete, classErr := gates.complete, gates.eotErr
+		if gates.eotSuperseded {
 			// Unlike isAddressed's default, isTurnComplete defaults to
 			// "complete" on a blank/cancelled reply — exactly the wrong bias
 			// here: new speech starting is direct evidence the prior pause
@@ -1419,6 +1485,7 @@ func (vs *VoiceSession) processTurn(ctx context.Context, utt audio.Utterance, pr
 			return nil
 		}
 		if classErr != nil {
+			vs.dropSpeculation("end-of-turn classifier failed")
 			vs.publishAgentError(shortAgentError("Could not tell if the turn is finished", classErr))
 			return fmt.Errorf("end-of-turn classifier: %w", classErr)
 		}
@@ -1662,10 +1729,7 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 	}
 
 	sc := vs.sessionContext()
-	mat, err := vs.collectTurn(turnCtx, promptctx.KindLive, turnText)
-	if err != nil {
-		return vs.failOpenTurn(ctx, turnSpan, turnID, turnText, kind, addressed, err)
-	}
+	spec := vs.takeSpeculation(turnText)
 
 	runCtx, cancelRun := context.WithTimeout(turnCtx, llmRunTimeout(vs.textMode))
 	defer cancelRun()
@@ -1676,26 +1740,57 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 		checkInterrupted = func() bool { return false }
 	}
 
+	// Audio for this turn — fillers while the reply is prepared, then the
+	// reply — goes through one speaker (speaker.go). It closes on return.
+	var sp *turnSpeaker
+	var fillers *fillerPlan
+	if !vs.textMode {
+		sp = vs.newTurnSpeaker(ctx)
+		defer sp.close()
+		fillers = vs.startFillers(sp, turnStart, spec != nil && spec.isDone() && spec.err == nil)
+		defer fillers.stop()
+	}
+	onTool := func(name string, args map[string]any) {
+		fillers.onTool(name)
+		vs.publishToolCalled(name, args)
+	}
+
 	adviceCtx, cancelAdvice := context.WithCancel(turnCtx)
 	defer cancelAdvice()
 	advice := vs.startAdvice(adviceCtx, turnText)
 
 	enforceProvenance := vs.role != "donor"
-	out, err := RunTextTurn(runCtx, TextTurnParams{
-		Runner:            vs.runnerForRole(vs.role),
-		SessionContext:    sc,
-		UserText:          turnText,
-		ADKUserKey:        "recipient",
-		ADKSessionKey:     vs.sessionID,
-		EnforceProvenance: enforceProvenance,
-		OnReveal:          vs.sendRevealCard,
-		OnTool:            vs.publishToolCalled,
-		Mat:               mat,
-		PromptRef:         vs.promptRef(),
-	})
-	if err != nil {
-		return vs.failOpenTurn(ctx, turnSpan, turnID, turnText, kind, addressed, err)
+	var out TurnOutcome
+	adopted := false
+	if spec != nil {
+		var err error
+		out, adopted, err = vs.adoptSpeculation(runCtx, spec, fillers, vs.publishToolCalled, vs.sendRevealCard)
+		if err != nil && !checkInterrupted() {
+			return vs.failOpenTurn(ctx, turnSpan, turnID, turnText, kind, addressed, err)
+		}
 	}
+	if !adopted && runCtx.Err() == nil {
+		mat, err := vs.collectTurn(turnCtx, promptctx.KindLive, turnText)
+		if err != nil {
+			return vs.failOpenTurn(ctx, turnSpan, turnID, turnText, kind, addressed, err)
+		}
+		out, err = RunTextTurn(runCtx, TextTurnParams{
+			Runner:            vs.runnerForRole(vs.role),
+			SessionContext:    sc,
+			UserText:          turnText,
+			ADKUserKey:        "recipient",
+			ADKSessionKey:     vs.sessionID,
+			EnforceProvenance: enforceProvenance,
+			OnReveal:          vs.sendRevealCard,
+			OnTool:            onTool,
+			Mat:               mat,
+			PromptRef:         vs.promptRef(),
+		})
+		if err != nil && !checkInterrupted() {
+			return vs.failOpenTurn(ctx, turnSpan, turnID, turnText, kind, addressed, err)
+		}
+	}
+	turnSpan.SetAttributes(attribute.Bool("kodama.speculation.adopted", adopted))
 	if vs.role == "donor" {
 		// Runs on return, after noteOnboardingSpeech below, so a frontier
 		// that just moved into the questionnaire still reaches the app
@@ -1793,12 +1888,18 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 		return nil
 	}
 
-	if vs.deps.AudioMute != nil {
-		vs.deps.AudioMute(true)
+	// The reply is ready: no filler may start after this point. One already
+	// being sent finishes first, so the client hears it before the reply.
+	fillersPlayed := fillers.stop()
+	_, fillerAt := sp.spoke()
+	if sp.wasInterrupted() {
+		vs.finishTurnTrace(turnSpan, &out, turnID)
+		slog.Info("reply dropped — barge-in during a filler", "session", vs.sessionID)
+		return nil
 	}
-	vs.publishAgentState("speaking")
 
-	audioOut, err := vs.synthesize(turnCtx, speechText)
+	speakStart := time.Now()
+	firstAudio, err := vs.speakReply(turnCtx, sp, speechText)
 	if err != nil {
 		vs.finishTurnTrace(turnSpan, &out, turnID)
 		slog.Error("tts synthesis failed", "err", err)
@@ -1806,37 +1907,41 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 		// transcript, and the installed app copies agent.error into that
 		// transcript as if Kodama had said it.
 		vs.publishAgentNotice(shortAgentError("TTS synthesis failed", err))
-		if vs.deps.AudioMute != nil {
-			vs.deps.AudioMute(false)
-		}
 		return nil
 	}
+	speakMs := time.Since(speakStart).Milliseconds()
 
-	bargeCtx, checkBargedIn := vs.withBargeInCancel(ctx)
-	sendStart := time.Now()
-	interrupted := vs.sendTtsAudio(bargeCtx, audioOut)
-	sendMs := time.Since(sendStart).Milliseconds()
-
-	if interrupted || checkBargedIn() {
+	if sp.close() {
 		vs.finishTurnTrace(turnSpan, &out, turnID)
-		slog.Info("reply interrupted by barge-in mid-send — stopping",
-			"session", vs.sessionID, "send_ms", sendMs)
-		vs.publishTtsStop()
+		slog.Info("reply interrupted by barge-in — stopping",
+			"session", vs.sessionID, "speak_ms", speakMs)
 		return nil
 	}
-
-	vs.unmuteAfterPlayback(audioOut)
 	vs.finishTurnTrace(turnSpan, &out, turnID)
 
+	// first_audio_ms is what the listener waits through in silence: from
+	// the end of their speech to the first clip, a filler included.
 	totalMs := time.Since(turnStart).Milliseconds()
+	var replyAudioMs, firstAudioMs int64
+	if !firstAudio.IsZero() {
+		replyAudioMs = firstAudio.Sub(turnStart).Milliseconds()
+		firstAudioMs = replyAudioMs
+	}
+	if !fillerAt.IsZero() && fillersPlayed > 0 {
+		firstAudioMs = fillerAt.Sub(turnStart).Milliseconds()
+	}
 	slog.Info("turn.latency",
 		"session", vs.sessionID,
 		"llm_ttft_ms", out.LLTTTFTMs,
 		"llm_total_ms", out.LLMTotalMs,
-		"send_ms", sendMs,
+		"send_ms", speakMs,
 		"total_ms", totalMs,
+		"first_audio_ms", firstAudioMs,
+		"reply_audio_ms", replyAudioMs,
+		"fillers", fillersPlayed,
+		"speculation_adopted", adopted,
 	)
-	vs.publishMetrics(out.LLTTTFTMs, out.LLMTotalMs, sendMs, totalMs)
+	vs.publishMetrics(out.LLTTTFTMs, out.LLMTotalMs, speakMs, totalMs)
 	return nil
 }
 
@@ -1939,6 +2044,9 @@ func ttsPaceDelay(sent int, elapsed time.Duration) time.Duration {
 // an acceptable trade-off since the alternative is wedging the whole turn
 // (and the client's UI state) forever.
 func (vs *VoiceSession) publishDataPacket(pck lksdk.DataPacket) error {
+	if vs.packetSink != nil {
+		return vs.packetSink(pck)
+	}
 	if vs.deps.Room == nil {
 		return nil
 	}

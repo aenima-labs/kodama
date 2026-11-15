@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"time"
 
 	lksdk "github.com/livekit/server-sdk-go/v2"
 	"golang.org/x/sync/errgroup"
@@ -263,9 +264,16 @@ func startVoiceSession(
 		textCh    <-chan string
 		controlCh <-chan bool
 		focusCh   <-chan kodamalivekit.ClientFocus
-		deviceCh  <-chan string
+		deviceCh  <-chan kodamalivekit.ListenDevice
 		micCh     <-chan struct{}
 		audioMute func(bool)
+		// audioMuteFor holds capture muted for the client's playback, not
+		// just until the bytes are sent; speechStartCh and bargeInCh let a
+		// turn drop work the user has already talked over. All three come
+		// from the AudioSession, as in cmd/agent-worker.
+		audioMuteFor  func(time.Duration)
+		speechStartCh <-chan struct{}
+		bargeInCh     <-chan struct{}
 	)
 
 	if payload.TextMode {
@@ -275,9 +283,27 @@ func startVoiceSession(
 		tCh := make(chan string, 8)
 		cCh := make(chan bool, 4)
 		fCh := make(chan kodamalivekit.ClientFocus, 4)
-		dCh := make(chan string, 4)
+		dCh := make(chan kodamalivekit.ListenDevice, 4)
 		cb, as = kodamalivekit.NewAgentCallback(aCh, tCh, sessionVadCfg, cCh, fCh, dCh)
 		micCh = kodamalivekit.SignalFirstAudioTrack(cb)
+		startCh := make(chan struct{}, 1)
+		bargeCh := make(chan struct{}, 1)
+		if as != nil {
+			as.OnSpeechStart = func() {
+				select {
+				case startCh <- struct{}{}:
+				default:
+				}
+			}
+			as.OnBargeIn = func() {
+				select {
+				case bargeCh <- struct{}{}:
+				default:
+				}
+			}
+			speechStartCh = startCh
+			bargeInCh = bargeCh
+		}
 		origOnDisconnected := cb.OnDisconnected
 		cb.OnDisconnected = func() {
 			if origOnDisconnected != nil {
@@ -327,6 +353,7 @@ func startVoiceSession(
 		deviceCh = dCh
 		if as != nil {
 			audioMute = as.SetMuted
+			audioMuteFor = as.MuteFor
 		}
 	}
 
@@ -346,6 +373,10 @@ func startVoiceSession(
 			FriendRunner:         friendRunner,
 			JS:                   js,
 			AudioMute:            audioMute,
+			AudioMuteFor:         audioMuteFor,
+			SpeechStartCh:        speechStartCh,
+			BargeInCh:            bargeInCh,
+			Voice:                cfg.Voice,
 			PresenceSlug:         payload.PresenceSlug,
 			ListenerName:         payload.ListenerName,
 			ListenerRelationship: payload.ListenerRelationship,

@@ -77,16 +77,19 @@ void main() {
       'type': 'listen.mode',
       'mode': 'auto',
       'device': 'auto',
+      'tts': 'queue',
     });
     expect(listenModeWireMessage(ListenMode.hold), {
       'type': 'listen.mode',
       'mode': 'manual',
       'device': 'hold',
+      'tts': 'queue',
     });
     expect(listenModeWireMessage(ListenMode.toggle), {
       'type': 'listen.mode',
       'mode': 'manual',
       'device': 'tap',
+      'tts': 'queue',
     });
   });
 

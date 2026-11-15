@@ -52,6 +52,18 @@ class TtsChunkAssembler {
   /// True while a reply is partly assembled.
   bool get inFlight => _buf != null;
 
+  /// True when [raw] would start a new clip while another is still partly
+  /// assembled. A turn sends several clips in a row (a filler, then the
+  /// reply sentence by sentence), so a clip that lost a chunk is otherwise
+  /// discarded unheard when the next one starts; the caller takes it with
+  /// [takePartial] first.
+  bool startsNewClip(List<int> raw) {
+    if (_buf == null || raw.length < 8) return false;
+    final bd = ByteData.sublistView(Uint8List.fromList(raw.sublist(0, 8)));
+    return bd.getUint32(0, Endian.big) == 0 ||
+        bd.getUint32(4, Endian.big) != _expectedTotal;
+  }
+
   TtsChunkResult add(List<int> raw) {
     if (raw.length < 8) return const TtsChunkResult(TtsChunkOutcome.tooShort);
     final bytes = Uint8List.fromList(raw);

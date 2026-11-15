@@ -63,7 +63,7 @@ func TestParseListenDevice(t *testing.T) {
 }
 
 func TestNewAgentCallback_ForwardsListenDevice(t *testing.T) {
-	deviceCh := make(chan string, 1)
+	deviceCh := make(chan ListenDevice, 1)
 	cb, _ := NewAgentCallback(make(chan audio.Utterance, 1), nil, DefaultVADConfig(), nil, nil, deviceCh)
 	cb.OnDataPacket(&lksdk.UserDataPacket{
 		Topic:   "listen",
@@ -71,11 +71,50 @@ func TestNewAgentCallback_ForwardsListenDevice(t *testing.T) {
 	}, lksdk.DataReceiveParams{})
 	select {
 	case got := <-deviceCh:
-		if got != "tap" {
-			t.Fatalf("device = %q, want tap", got)
+		if got != (ListenDevice{Mode: "tap"}) {
+			t.Fatalf("device = %+v, want tap without queue", got)
 		}
 	default:
 		t.Fatal("expected device on channel")
+	}
+}
+
+func TestNewAgentCallback_ForwardsTTSQueue(t *testing.T) {
+	deviceCh := make(chan ListenDevice, 1)
+	cb, _ := NewAgentCallback(make(chan audio.Utterance, 1), nil, DefaultVADConfig(), nil, nil, deviceCh)
+	cb.OnDataPacket(&lksdk.UserDataPacket{
+		Topic:   "listen",
+		Payload: []byte(`{"type":"listen.mode","mode":"auto","device":"auto","tts":"queue"}`),
+	}, lksdk.DataReceiveParams{})
+	select {
+	case got := <-deviceCh:
+		if got != (ListenDevice{Mode: "auto", TTSQueue: true}) {
+			t.Fatalf("device = %+v, want auto with queue", got)
+		}
+	default:
+		t.Fatal("expected device on channel")
+	}
+}
+
+func TestParseTTSQueue(t *testing.T) {
+	cases := []struct {
+		name    string
+		topic   string
+		payload string
+		want    bool
+	}{
+		{"queue", "listen", `{"type":"listen.mode","mode":"auto","tts":"queue"}`, true},
+		{"older client", "listen", `{"type":"listen.mode","mode":"auto"}`, false},
+		{"other value", "listen", `{"type":"listen.mode","mode":"auto","tts":"replace"}`, false},
+		{"not listen.mode", "listen", `{"type":"listen","state":"start","tts":"queue"}`, false},
+		{"wrong topic", "session", `{"type":"listen.mode","tts":"queue"}`, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := ParseTTSQueue(tc.topic, []byte(tc.payload)); got != tc.want {
+				t.Fatalf("ParseTTSQueue(%q, %s) = %v, want %v", tc.topic, tc.payload, got, tc.want)
+			}
+		})
 	}
 }
 
