@@ -675,6 +675,19 @@ def ask(
             f"turn.photo={turn.get('photo')!r}",
         )
     page_wait_for_quiet(dev)
+    # A turn can be several clips (a filler, then the reply sentence by
+    # sentence), so the first clip playing no longer shows the reply did:
+    # every clip that started arriving should have played to its end.
+    clips = sum(
+        1 for e in events(dev, n0) if e.get("type") == "tts.chunk" and e.get("off") == 0
+    )
+    done = [x for x in plays(dev)[p0:] if x.get("ok") and x.get("ended")]
+    rep.add(
+        f"{dev.name}: {name}: every clip played",
+        clips > 0 and len(done) >= clips,
+        f"{len(done)} of {clips} clips played to the end",
+        soft=True,
+    )
     shot(dev, out, name)
     return turn
 
