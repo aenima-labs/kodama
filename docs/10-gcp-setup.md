@@ -174,16 +174,16 @@ uv run inv deploy.run-platform --env=dev
 
 The platform can email an enrollment link as `Kodama <invites@kodama.house>` (**Email link** on an open link, or `kdctl invites mint --email`). It sends through the **Google Workspace SMTP relay**, `smtp-relay.gmail.com:587` with STARTTLS, logging in as a Workspace user with an app password. GCP has no email service of its own and blocks outbound port 25, so the relay is the Google way to send. It costs nothing at invite volume (the relay allows 10,000 recipients a day per user). Cloud Run has no fixed outbound IP, so the relay authenticates by password, not by IP.
 
-Terraform (`infra/terraform/mail.tf`) owns the DNS: SPF in the apex TXT set, `_dmarc` at `p=none`, and the DKIM record once its key is known. It also gives the platform its SMTP settings, which stay off while `invite_smtp_username` is empty. To turn email on:
+**How it is set up (since 15 Nov 2026).** In the Workspace (`chernov.io`), `kodama.house` is a secondary domain. Gmail signs its mail with DKIM (selector `google`, 2048-bit). An SMTP relay rule, *Kodama platform invite email*, allows only addresses in our domains and requires SMTP authentication and TLS, with no IP allowlist. The platform logs in to the relay as `anton@chernov.io` with an app password and sends as `invites@kodama.house`. That address is the Google Group *Kodama invites*: anyone outside can post to it, so replies and bounces reach its owner, while only members read it. Terraform (`infra/terraform/mail.tf`) publishes SPF (in the apex TXT set), DMARC at `p=none`, Google's MX and the DKIM key. It also sets the platform's SMTP settings: `invite_smtp_username` holds the login, and an empty value turns email off.
 
-1. **Add kodama.house to Workspace** (Admin console → Account → Domains → Manage domains), as a user alias domain if it is not listed yet. If Google asks for a new verification TXT token, add it to `site_verification_tokens` in `main.tf` and push.
-2. **DKIM.** Admin console → Apps → Google Workspace → Gmail → Authenticate email → kodama.house → Generate new record (2048-bit, selector `google`). Put the TXT value in the `google_dkim_txt` default in `mail.tf` and push. Once `dig TXT google._domainkey.kodama.house` returns it, press **Start authentication**.
-3. **Relay rule.** Admin console → Apps → Google Workspace → Gmail → Routing → SMTP relay service → Configure: allowed senders *Only addresses in my domains*, *Require SMTP Authentication*, *Require TLS encryption*. Add no IP addresses.
-4. **App password** for the sending account (it needs 2-Step Verification): myaccount.google.com → Security → App passwords. An app password opens that whole mailbox, so a dedicated account is safer than a personal one. Store it, letting the task prompt for it so it stays out of shell history:
-   ```bash
-   uv run inv deploy.set-secret --name=kodama-platform-smtp-password
-   ```
-5. **Switch on.** Set the `invite_smtp_username` default in `mail.tf` to that account's address and push. The platform then shows **Email link** on every open link.
+**Rotating the app password.** Create a new one at myaccount.google.com/apppasswords while signed in as `anton@chernov.io`. Google shows it as four groups of four lowercase letters; store the 16 letters **without the spaces**, letting the task prompt for the value so it stays out of shell history. Cloud Run reads the secret when an instance starts, so roll a new revision afterwards. Terraform ignores labels, so a label change does it without drift:
+
+```bash
+uv run inv deploy.set-secret --name=kodama-platform-smtp-password
+gcloud run services update kodama-platform-dev --region europe-west1 --project kodama-500509 --update-labels smtp-secret-reload=$(date +%s)
+```
+
+A `535 5.7.8 Username and Password not accepted` from the relay means the stored value is not that account's app password. Check it is 16 lowercase letters, made on `anton@chernov.io`.
 
 Locally, Compose runs Mailpit instead (`http://localhost:8025`).
 
