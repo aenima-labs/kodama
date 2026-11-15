@@ -1,14 +1,15 @@
 # Kodama — iOS apps on the Chernov Consulting Apple team
 
-> **Status:** Team approved (`QSV234QAPF`); App Store Connect setup and first release open
+> **Status:** Portal setup done (App IDs, app records, API key); GitHub secrets, merge to `main` and first release open
 > **Owner:** Anton Chernov
 > **Last updated:** 2026-11-15
-> **Version:** 0.2
+> **Version:** 0.3
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 0.3     | 2026-11-15 | Anton  | Steps 2–5 done in the portals: Free Apps agreement active, App IDs and App Store Connect records for both apps, company name "Chernov Consulting OÜ", API access and the Admin key "Kodama CI". |
 | 0.2     | 2026-11-15 | Anton  | Apple approved the team the same day: Chernov Consulting OU, `QSV234QAPF`, set with `inv ios.team`. |
 | 0.1     | 2026-11-15 | Anton  | Why the apps move, what changed in the repo (new bundle IDs, one team file, `ios.team` / `ios.check`), the switch-over steps, and the Safari workaround until then. |
 
@@ -49,17 +50,17 @@ A free Personal Team is no shortcut: it cannot sign the Associated Domains entit
 ## 4. Switch-over
 
 1. **Team ID**: `QSV234QAPF` (developer.apple.com → Account → Membership details). Done.
-2. **Agreements**: in App Store Connect → Business, accept the Free Apps (and, if offered, Paid Apps) agreement. A missing agreement was the error that stopped the last runs.
-3. **App IDs**: Certificates, Identifiers & Profiles → Identifiers → +, App IDs `house.kodama.listener` (Associated Domains, NFC Tag Reading) and `house.kodama.donor` (Associated Domains). The lanes would also create them, but App Store Connect needs them before step 4.
-4. **App records**: App Store Connect → Apps → + → New App, one per bundle ID (platform iOS, any SKU). App names are unique across the store. If the old team's records still hold the names, add a qualifier ("Kodama Listener", "Kodama Donor").
-5. **API key**: App Store Connect → Users and Access → Integrations → App Store Connect API, role Admin (match creates the distribution certificate). Then set the three secrets on `chernov-consulting/kodama`:
+2. **Agreements**: in App Store Connect → Business, accept the Free Apps agreement. A missing agreement was the error that stopped the last runs. Done: Free Apps is active. Paid Apps is not signed; TestFlight does not need it.
+3. **App IDs**: Certificates, Identifiers & Profiles → Identifiers → +, App IDs `house.kodama.listener` (Associated Domains, NFC Tag Reading) and `house.kodama.donor` (Associated Domains). The lanes would also create them, but App Store Connect needs them before step 4. Done.
+4. **App records**: App Store Connect → Apps → + → New App, one per bundle ID (platform iOS, English (U.S.), SKU = bundle ID, full access). Done: "Kodama Listener" and "Kodama Donor". The first record also set the team's public company name, **Chernov Consulting OÜ**, which only Apple support can change. The home-screen name stays "Kodama" (`CFBundleDisplayName`).
+5. **API key**: App Store Connect → Users and Access → Integrations → App Store Connect API. The organization first has to request API access (accepts Apple's API terms; approved at once). Done: Admin team key **Kodama CI**, key ID `8K289867VW` (Admin, because match creates the distribution certificate). Apple lets the `.p8` be downloaded once, and the Issuer ID is on the same page. The three secrets on `chernov-consulting/kodama` were replaced with this key on 15 Nov. To rotate it later:
    ```bash
    gh secret set APP_STORE_CONNECT_KEY_ID --repo chernov-consulting/kodama
    gh secret set APP_STORE_CONNECT_ISSUER_ID --repo chernov-consulting/kodama
    base64 -i AuthKey_<KEYID>.p8 | gh secret set APP_STORE_CONNECT_API_KEY_P8 --repo chernov-consulting/kodama
    ```
-   `MATCH_PASSWORD`, `MATCH_GIT_URL` and `MATCH_GIT_BASIC_AUTHORIZATION` stay as they are.
-6. **Team in the repo**: done on this branch (`uv run inv ios.team --id=QSV234QAPF`). Commit and merge to `main` (the deploy publishes the web apps' association files). Commit and push the `kodama-website` change as well (GitHub Pages publishes `kodama.house`'s file).
+   `MATCH_PASSWORD`, `MATCH_GIT_URL` and `MATCH_GIT_BASIC_AUTHORIZATION` stay as they are. Then move the `.p8` somewhere safe (a password manager) and delete it from Downloads.
+6. **Team in the repo**: done on this branch (`uv run inv ios.team --id=QSV234QAPF`). Merge to `main`: the deploy publishes the web apps' association files, so invite links on `dev.listener.kodama.house` and `dev.donor.kodama.house` open the new apps. Until then those hosts still name the old team. The `kodama-website` change is pushed, and `kodama.house` and Apple's CDN already list both new apps for passkeys.
 7. **Wait for Apple's CDN**: `uv run inv ios.check --live` until every line passes. Devices read the association files from Apple's CDN, not from our hosts, and the CDN can lag by hours.
 8. **First release, one app at a time**: Actions → Release iOS (TestFlight) → `app=listener`, `force_match=true`. That run creates the team's distribution certificate and the profile on match branch `chernov-consulting`. When it passes, run `app=donor`, `force_match=true`. Do not start with `app=both`: two parallel jobs would race to create the certificate. Later releases use `app=both`, `force_match=false`.
 9. **TestFlight**: add internal testers to both new apps. Install from TestFlight.
