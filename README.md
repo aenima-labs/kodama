@@ -133,6 +133,7 @@ Run `uv run inv --list` for every task.
 | [16-demo](docs/16-demo.md) | Final demo plan: the Aina Kaarnisto presence (INSEAD, 3 Nov) |
 | [17-slush-booth](docs/17-slush-booth.md) | Slush quick demo plan (17 Nov) |
 | [18-slush-runbook](docs/18-slush-runbook.md) | Slush automated checks and how to run the station |
+| [20-slush-guests](docs/20-slush-guests.md) | After Slush: guests talk to Aina's guide at home, and the guests page (draft) |
 | [api/](docs/api/), [reference/](docs/reference/), [archive/](docs/archive/) | OpenAPI and data channel, guardrail and instrument specs, v1 cloud design (historical) |
 
 ## Related repositories
