@@ -62,6 +62,10 @@ class TtsPlayer {
       _webAudioOwner = this;
       if (await playWebAudioSpeech(audio)) return;
     }
+    await _playNative(audio);
+  }
+
+  Future<void> _playNative(Uint8List audio) async {
     try {
       await playWav(_active, audio);
     } catch (e) {
@@ -79,13 +83,40 @@ class TtsPlayer {
   /// Plays [audio] and completes when it has finished, so [TtsQueue] can
   /// start the next clip. A completion event that never comes (a stopped or
   /// wedged player) is cut off a little after the clip's estimated length.
+  ///
+  /// Through Web Audio (WebKit) the clip reports its own end. One that waits
+  /// for a tap holds the queue until the tap, so the clips behind it play in
+  /// order afterwards; the cut-off counts from when it starts to sound.
   Future<void> playToEnd(Uint8List audio) async {
     final estimate = estimatedSpeechDuration(audio);
     final limit = estimate == null
         ? const Duration(seconds: 60)
         : estimate + const Duration(seconds: 3);
+    if (webAudioSpeechPreferred) {
+      _webAudioOwner = this;
+      final started = Completer<void>();
+      final ended = Completer<void>();
+      final viaWebAudio = await playWebAudioSpeech(
+        audio,
+        onStarted: () {
+          if (!started.isCompleted) started.complete();
+        },
+        onEnded: () {
+          if (!ended.isCompleted) ended.complete();
+        },
+      );
+      if (viaWebAudio) {
+        await Future.any([started.future, ended.future]);
+        try {
+          await ended.future.timeout(limit);
+        } on TimeoutException {
+          _onLog?.call('TTS clip did not report completion — continuing.');
+        }
+        return;
+      }
+    }
     final completed = _active.onPlayerComplete.first;
-    await play(audio);
+    await _playNative(audio);
     try {
       await completed.timeout(limit);
     } on TimeoutException {
