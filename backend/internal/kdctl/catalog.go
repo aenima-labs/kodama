@@ -168,11 +168,16 @@ func (a *app) invites(args []string) error {
 	fs := a.flags("invites mint")
 	presence := fs.String("presence", "", "presence slug")
 	listenerID := fs.String("listener", "", "listener id")
+	email := fs.String("email", "", "also email the link to this address")
+	note := fs.String("note", "", "personal note shown in the email (with --email)")
 	if err := fs.Parse(args[1:]); err != nil {
 		return &ExitError{Code: ExitUsage}
 	}
 	if *listenerID == "" {
 		return fail(ExitUsage, "invites mint requires --listener")
+	}
+	if *note != "" && *email == "" {
+		return fail(ExitUsage, "--note needs --email")
 	}
 	p, err := a.requirePresence(*presence)
 	if err != nil {
@@ -186,6 +191,16 @@ func (a *app) invites(args []string) error {
 	text := view.EnrollURL
 	if text == "" {
 		text = view.Code
+	}
+	if *email != "" {
+		// The link exists even if the email fails; print it so it can be
+		// handed over another way.
+		emailBody := map[string]string{"to": *email, "note": *note}
+		if err := a.client.JSON(a.ctx, http.MethodPost, a.client.Platform, "/v1/admin/invites/"+url.PathEscape(view.ID)+"/email", emailBody, &view); err != nil {
+			fmt.Fprintln(a.io.Err, "link created but not emailed:", text)
+			return err
+		}
+		text += "\nemailed to " + view.Email
 	}
 	return a.emit(view, text)
 }
@@ -327,9 +342,12 @@ type listener struct {
 }
 
 type inviteView struct {
-	Code      string `json:"code"`
-	EnrollURL string `json:"enroll_url"`
-	Role      string `json:"role"`
+	ID        string  `json:"id"`
+	Code      string  `json:"code"`
+	EnrollURL string  `json:"enroll_url"`
+	Role      string  `json:"role"`
+	Email     string  `json:"email,omitempty"`
+	EmailedAt *string `json:"emailed_at,omitempty"`
 }
 
 type passkey struct {

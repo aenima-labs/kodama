@@ -42,7 +42,13 @@ export function AnonymousLinks({
       {open.length > 0 ? (
         <div className="grid gap-3 xl:grid-cols-2">
           {open.map((inv) => (
-            <LinkPanel key={inv.id} invite={inv} busy={busy} onCancel={() => run(() => api.revokeInvite(inv.id))} />
+            <LinkPanel
+              key={inv.id}
+              invite={inv}
+              busy={busy}
+              onCancel={() => run(() => api.revokeInvite(inv.id))}
+              onEmail={(to, note) => run(() => api.emailInvite(inv.id, { to, ...(note ? { note } : {}) }))}
+            />
           ))}
         </div>
       ) : null}

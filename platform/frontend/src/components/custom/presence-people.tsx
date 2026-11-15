@@ -70,6 +70,9 @@ export function PresencePeople({
       }
     });
 
+  const emailLink = (inviteId: string, to: string, note: string) =>
+    run(() => api.emailInvite(inviteId, { to, ...(note ? { note } : {}) }));
+
   const active = listeners.filter((l) => l.revoked_at == null);
   const removed = listeners.filter((l) => l.revoked_at != null);
 
@@ -86,6 +89,7 @@ export function PresencePeople({
           busy={busy}
           onMint={() => mint("donor")}
           onCancel={() => cancel("donor")}
+          onEmail={emailLink}
           onRevokeKey={(id) => run(() => api.revokePasskey(id))}
           onAdminKey={(id, admin) => run(() => api.setPasskeyAdmin(id, admin))}
         />
@@ -101,6 +105,7 @@ export function PresencePeople({
             busy={busy}
             onMint={() => mint("listener", l.id)}
             onCancel={() => cancel("listener", l.id)}
+            onEmail={emailLink}
             onRevokeKey={(id) => run(() => api.revokePasskey(id))}
             onAdminKey={(id, admin) => run(() => api.setPasskeyAdmin(id, admin))}
             onRemove={() => run(() => api.revokeListener(l.id))}
@@ -146,6 +151,7 @@ function PersonCard({
   busy,
   onMint,
   onCancel,
+  onEmail,
   onRevokeKey,
   onAdminKey,
   onRemove,
@@ -159,6 +165,7 @@ function PersonCard({
   busy: boolean;
   onMint: () => void;
   onCancel: () => void;
+  onEmail: (inviteId: string, to: string, note: string) => Promise<boolean>;
   onRevokeKey: (id: string) => void;
   onAdminKey: (id: string, admin: boolean) => void;
   onRemove?: () => void;
@@ -193,6 +200,7 @@ function PersonCard({
             busy={busy}
             onReplace={onMint}
             onCancel={onCancel}
+            onEmail={(to, note) => onEmail(link.id, to, note)}
           />
         ) : null}
 

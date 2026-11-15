@@ -1,7 +1,7 @@
 # Kodama local development stack
 # Usage: uv run inv dev.up
 #
-# 5 services:
+# Services:
 #   livekit    — WebRTC SFU
 #   audio      — merged STT (Whisper) + TTS (Piper or Higgs) sidecar
 #   postgres   — platform catalog (presences, operators, invites, NFC keys, eval runs)
@@ -11,6 +11,9 @@
 #                `catalog` image target). In the cloud the Next frontend ships in the
 #                same container; locally the platform is host Next on :3000
 #                (`uv run inv platform.run`), proxying to :8090 the same way.
+#   mailpit    — catches the platform's invite emails; read them at http://localhost:8025.
+#                The platform offers email only for invites with a link, so set
+#                KODAMA_PLATFORM__LISTENER_APP_URL / _DONOR_APP_URL to try it.
 #
 # SQLite DB is stored in the kodama_data volume (auto-initialised on first start).
 # Ollama runs on the Mac host for GPU access; containers reach it via host.docker.internal:11434.
@@ -154,6 +157,8 @@ services:
       KODAMA_PLATFORM__PUBLIC_URL: http://localhost:3000
       KODAMA_PLATFORM__API_BASE_URL: http://kodama:8080
       KODAMA_PLATFORM__PROMETHEUS_URL: http://prometheus:9090
+      KODAMA_PLATFORM__SMTP_HOST: mailpit
+      KODAMA_PLATFORM__SMTP_PORT: "1025"
       # Same sidecars as the kodama service, so the platform's model catalog
       # marks local Whisper / Ollama / Piper available exactly when kodama can use them.
       KODAMA_OLLAMA__BASE_URL: http://host.docker.internal:11434
@@ -171,6 +176,14 @@ services:
         condition: service_healthy
       prometheus:
         condition: service_started
+    restart: unless-stopped
+
+  # ---- Mailpit (catches invite emails) -------------------------------
+  mailpit:
+    image: axllent/mailpit:v1.27.10
+    ports:
+      - "8025:8025"   # web UI
+      - "1025:1025"   # SMTP
     restart: unless-stopped
 
   # ---- Prometheus (usage charts for the platform) -------------------

@@ -92,6 +92,14 @@ var memoromeRoot string
 
 func newTestServer(t *testing.T) (*httptest.Server, *catalog.Store) {
 	t.Helper()
+	_, srv, cat := newTestPlatform(t)
+	return srv, cat
+}
+
+// newTestPlatform is newTestServer that also returns the Server, so a test
+// can swap a dependency such as the mailer.
+func newTestPlatform(t *testing.T) (*Server, *httptest.Server, *catalog.Store) {
+	t.Helper()
 	url := os.Getenv("KODAMA_TEST_POSTGRES_URL")
 	if url == "" {
 		t.Skip("KODAMA_TEST_POSTGRES_URL not set")
@@ -117,7 +125,7 @@ func newTestServer(t *testing.T) (*httptest.Server, *catalog.Store) {
 	s.memoromeRoot = memoromeRoot
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
-	return srv, cat
+	return s, srv, cat
 }
 
 func do(t *testing.T, method, url, token string, body any) (*http.Response, map[string]any) {

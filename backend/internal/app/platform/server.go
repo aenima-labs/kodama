@@ -21,6 +21,7 @@ import (
 	"github.com/aenimalabs/kodama/internal/buildinfo"
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data/catalog"
+	"github.com/aenimalabs/kodama/internal/mail"
 )
 
 // Server holds the platform's dependencies.
@@ -36,6 +37,8 @@ type Server struct {
 	// circumstances-catalog service.
 	jobServer    *httpRunner
 	memoromeRoot string
+	// mailer sends invite emails; nil when no SMTP host is configured.
+	mailer mail.Sender
 }
 
 // Run starts kodama-platform and blocks until ctx is cancelled.
@@ -101,6 +104,9 @@ func NewServer(cfg *config.Config, cat *catalog.Store) (*Server, error) {
 	s.oauth = newGoogleOAuth(cfg.Platform)
 	s.runner = newEvalRunner(cfg)
 	s.jobServer = newJobServer(cfg)
+	if s.mailer, err = newMailer(cfg.Platform); err != nil {
+		return nil, fmt.Errorf("platform: invite email: %w", err)
+	}
 	return s, nil
 }
 

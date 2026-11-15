@@ -92,6 +92,8 @@ var addedColumns = []struct{ table, column, ddl string }{
 	{"device_tokens", "listener_id", `ALTER TABLE device_tokens ADD COLUMN listener_id UUID REFERENCES listeners(id) ON DELETE SET NULL`},
 	{"device_tokens", "passkey_id", `ALTER TABLE device_tokens ADD COLUMN passkey_id UUID REFERENCES passkeys(id) ON DELETE CASCADE`},
 	{"passkeys", "admin", `ALTER TABLE passkeys ADD COLUMN admin BOOLEAN NOT NULL DEFAULT false`},
+	{"invites", "email", `ALTER TABLE invites ADD COLUMN email TEXT NOT NULL DEFAULT ''`},
+	{"invites", "emailed_at", `ALTER TABLE invites ADD COLUMN emailed_at TIMESTAMPTZ`},
 }
 
 func applySchema(ctx context.Context, db *sql.DB) error {

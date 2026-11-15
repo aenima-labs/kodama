@@ -33,6 +33,9 @@ type Invite struct {
 	ExpiresAt  time.Time  `json:"expires_at"`
 	ConsumedAt *time.Time `json:"consumed_at,omitempty"`
 	CreatedAt  time.Time  `json:"created_at"`
+	// Email is where the link was last emailed, and EmailedAt when.
+	Email     string     `json:"email,omitempty"`
+	EmailedAt *time.Time `json:"emailed_at,omitempty"`
 }
 
 // NFCKey binds a physical NTAG pad (factory UID + URL public id) to a presence.
@@ -133,13 +136,13 @@ func (s *Store) ListInvites(ctx context.Context, presenceID string) ([]Invite, e
 	return out, rows.Err()
 }
 
-const inviteCols = `id, presence_id, role, COALESCE(listener_id::text,''), code, status, created_by, expires_at, consumed_at, created_at`
+const inviteCols = `id, presence_id, role, COALESCE(listener_id::text,''), code, status, created_by, expires_at, consumed_at, created_at, email, emailed_at`
 
 func scanInvite(row interface{ Scan(...any) error }) (Invite, error) {
 	var inv Invite
-	var consumed sql.NullTime
+	var consumed, emailed sql.NullTime
 	err := row.Scan(&inv.ID, &inv.PresenceID, &inv.Role, &inv.ListenerID, &inv.Code, &inv.Status, &inv.CreatedBy,
-		&inv.ExpiresAt, &consumed, &inv.CreatedAt)
+		&inv.ExpiresAt, &consumed, &inv.CreatedAt, &inv.Email, &emailed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Invite{}, ErrNotFound
 	}
@@ -147,7 +150,19 @@ func scanInvite(row interface{ Scan(...any) error }) (Invite, error) {
 		return Invite{}, err
 	}
 	inv.ConsumedAt = nullTime(consumed)
+	inv.EmailedAt = nullTime(emailed)
 	return inv, nil
+}
+
+// MarkInviteEmailed records that a pending invite's link was emailed to
+// email. A consumed, revoked or unknown invite is ErrNotFound.
+func (s *Store) MarkInviteEmailed(ctx context.Context, id, email string) (Invite, error) {
+	if _, err := uuid.Parse(id); err != nil {
+		return Invite{}, ErrNotFound
+	}
+	return scanInvite(s.db.QueryRowContext(ctx, `
+		UPDATE invites SET email = $1, emailed_at = now() WHERE id = $2 AND status = $3
+		RETURNING `+inviteCols, email, id, InvitePending))
 }
 
 // GetInvite returns one invite by id, whatever its status.

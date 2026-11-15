@@ -140,6 +140,17 @@ type PlatformConfig struct {
 	// enrollment link is <url>/l/enroll/<code>. Empty omits the link.
 	ListenerAppURL string `mapstructure:"listener_app_url"`
 	DonorAppURL    string `mapstructure:"donor_app_url"`
+	// SMTP sends invite emails. An empty SMTPHost turns email off: links are
+	// still minted, and operators hand them over themselves. Port 465 is
+	// implicit TLS; other ports use STARTTLS.
+	SMTPHost     string `mapstructure:"smtp_host"`
+	SMTPPort     int    `mapstructure:"smtp_port"`
+	SMTPUsername string `mapstructure:"smtp_username"`
+	SMTPPassword string `mapstructure:"smtp_password"`
+	// MailFrom is the From of invite emails, e.g. "Kodama <invites@kodama.house>".
+	// MailReplyTo, when set, is where a recipient's reply goes.
+	MailFrom    string `mapstructure:"mail_from"`
+	MailReplyTo string `mapstructure:"mail_reply_to"`
 }
 
 // AllowedDomainList splits AllowedDomains into lowercase domains.
