@@ -65,11 +65,14 @@ func (s *turnSpeaker) play(clip []byte, label string, reply bool) bool {
 		s.interruptLocked(label)
 		return false
 	}
+	// The client plays a clip once all of it has arrived (the paced send)
+	// and the clip before it has finished.
 	now := time.Now()
-	if s.playingUntil.Before(now) {
-		s.playingUntil = now
+	starts := now.Add(s.vs.ttsPace.estimate(len(clip), now))
+	if s.playingUntil.After(starts) {
+		starts = s.playingUntil
 	}
-	s.playingUntil = s.playingUntil.Add(audio.PlaybackDuration(clip))
+	s.playingUntil = starts.Add(audio.PlaybackDuration(clip))
 	s.muteLocked(now)
 	if s.clips == 0 {
 		s.firstAt = now

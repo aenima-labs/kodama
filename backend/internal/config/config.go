@@ -484,7 +484,6 @@ func (p PipelineConfig) MaintainSettle() time.Duration {
 	return time.Duration(p.MaintainSettleMS) * time.Millisecond
 }
 
-// VADConfig controls energy-based voice activity detection in the agent-worker.
 // VoiceConfig switches the parts of a voice turn that keep the conversation
 // moving while a reply is prepared (docs/09-latency.md "Filling the
 // silence"). The zero value is the old strictly sequential turn: gates one
@@ -513,6 +512,7 @@ type VoiceConfig struct {
 	ChunkedTTS bool `mapstructure:"chunked_tts"`
 }
 
+// VADConfig controls energy-based voice activity detection in the agent-worker.
 type VADConfig struct {
 	// SpeechThreshold is the RMS amplitude (0–32767 scale) above which a 20ms
 	// frame is considered voiced. Increase to reduce false positives in noisy

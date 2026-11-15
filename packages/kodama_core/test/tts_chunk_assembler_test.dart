@@ -60,6 +60,38 @@ void main() {
       expect(half.takePartial(), isNull);
     });
 
+    test('the next clip of a turn reveals one that lost a chunk', () {
+      final first = Uint8List.fromList(
+        List<int>.generate(792 * 20, (i) => 1 + i % 250),
+      );
+      final second = Uint8List.fromList(
+        List<int>.generate(792 * 5, (i) => 1 + i % 240),
+      );
+      final a = TtsChunkAssembler();
+      final firstPackets = split(first, 792);
+      for (final (i, p) in firstPackets.indexed) {
+        if (i == 7) continue;
+        expect(a.startsNewClip(p), isFalse);
+        a.add(p);
+      }
+      final secondPackets = split(second, 792);
+      expect(a.startsNewClip(secondPackets.first), isTrue);
+      final played = a.takePartial()!;
+      expect(played.length, first.length);
+      expect(played.sublist(792 * 7, 792 * 8), everyElement(0));
+      final results = [for (final p in secondPackets) a.add(p)];
+      expect(results.last.outcome, TtsChunkOutcome.complete);
+      expect(results.last.audio, second);
+    });
+
+    test('nothing in flight starts no partial clip', () {
+      final a = TtsChunkAssembler();
+      expect(a.startsNewClip(packet(0, 10, List.filled(10, 1))), isFalse);
+      a.add(packet(0, 10, List.filled(10, 1)));
+      expect(a.inFlight, isFalse);
+      expect(a.startsNewClip(packet(0, 10, List.filled(10, 1))), isFalse);
+    });
+
     test('a single-chunk reply completes immediately', () {
       final audio = List<int>.generate(100, (i) => i % 256);
       final r = TtsChunkAssembler().add(packet(0, audio.length, audio));
