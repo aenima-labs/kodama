@@ -3,8 +3,10 @@
     "apps": [],
     "details": [
       {
-        "appID": "H5GUXF2ES5.app.kodama.listener",
-        "paths": ["/l/*"]
+        "appID": "QSV234QAPF.house.kodama.listener",
+        "paths": [
+          "/l/*"
+        ]
       }
     ]
   }

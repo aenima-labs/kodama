@@ -1,0 +1,11 @@
+// The Apple Developer team that signs both iOS apps (Chernov Consulting).
+//
+// This is the only place the team ID is written. Both Xcode projects include
+// this file (ios/Flutter/Debug.xcconfig and Release.xcconfig), and both
+// fastlane lanes read it. Change it with `uv run inv ios.team --id=<ID>`,
+// which also updates the apple-app-site-association files, then run
+// `uv run inv ios.check`.
+//
+// XXXXXXXXXX means "not set yet": simulator builds work, device builds and
+// TestFlight releases stop with a message pointing here.
+DEVELOPMENT_TEAM = QSV234QAPF

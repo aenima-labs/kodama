@@ -4,14 +4,12 @@
 <dict>
 	<key>method</key>
 	<string>app-store</string>
-	<key>teamID</key>
-	<string>H5GUXF2ES5</string>
 	<key>signingStyle</key>
 	<string>manual</string>
 	<key>provisioningProfiles</key>
 	<dict>
-		<key>app.kodama.donor</key>
-		<string>match AppStore app.kodama.donor</string>
+		<key>house.kodama.donor</key>
+		<string>match AppStore house.kodama.donor</string>
 	</dict>
 	<key>uploadBitcode</key>
 	<false/>

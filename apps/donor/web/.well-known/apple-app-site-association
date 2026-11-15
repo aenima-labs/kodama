@@ -3,8 +3,10 @@
     "apps": [],
     "details": [
       {
-        "appID": "H5GUXF2ES5.app.kodama.donor",
-        "paths": ["/l/*"]
+        "appID": "QSV234QAPF.house.kodama.donor",
+        "paths": [
+          "/l/*"
+        ]
       }
     ]
   }
