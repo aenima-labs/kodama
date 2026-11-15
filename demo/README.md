@@ -15,7 +15,7 @@ Start here for any Kodama demo. Both demos use the same synthetic presence, **Ai
 ## Slush: what to do, in order
 
 1. **Passkeys, the day before.** Enroll Kaisa's passkey on each demo device ([runbook §3.1](../docs/18-slush-runbook.md#31-passkeys-one-per-device-set-up-the-day-before)). Mint the invite with `kdctl --env dev invites mint --presence slush-aina --listener <kaisa-id>`.
-2. **iPhone: Safari, until a new TestFlight build is installed.** The apps are moving to a new Apple team and bundle IDs (see [Apple account](#ios-apps-and-the-apple-account) below). Delete any old Kodama TestFlight app from the phone first: it still claims invite links and ignores them. Then the invite opens in Safari and the passkey is saved for `kodama.house` in iCloud Keychain. The new native app uses that same passkey, so nobody enrolls twice.
+2. **iPhone: Safari, until a new TestFlight build is installed.** The apps are moving to a new Apple team and bundle IDs (see [Apple account](#ios-apps-and-the-apple-account) below). Delete any old Kodama TestFlight app from the phone first: it still claims invite links and ignores them. Then the invite opens in Safari and the passkey is saved for `kodama.house` in iCloud Keychain. The new native app uses that same passkey, so nobody enrolls twice. After the page loads, **tap the tree once** before holding it: Safari plays the guide's voice only after a tap.
 3. **The evening before:** `uv run --group demo inv demo.e2e --level=full` (about 15 min; costs real tokens, so once).
 4. **Every morning and after lunch:** `uv run --group demo inv demo.preflight` and `kdctl login --env dev` (the bearer lasts 24 h).
 5. **Between visitors:** hold the tree to lock, tap the photo away, wipe the headset.
