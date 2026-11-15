@@ -17,6 +17,16 @@ not known here, so ``cost_usd`` counts calls with usage only and
 largest input of any completed check in the run, uncached, plus its
 ``max_output_tokens``.
 
+Kodama has no HTTP span for Anthropic. A reply call to a Claude model is the
+ADK ``generate_content <model>`` span, whose usage comes from the Messages
+response: ``gen_ai.usage.input_tokens`` is Anthropic's uncached input and
+``gen_ai.usage.cache_read.input_tokens`` the cache reads, so input here is
+their sum, as for OpenAI. Kodama sets no cache breakpoints, so there are no
+cache writes to price. A Claude span without usage is counted as stopped, with
+the largest completed Claude reply input of the run plus its max_tokens as the
+upper bound. The ``generate_content`` spans of OpenAI models are skipped: their
+``openai.responses`` child is the same call.
+
 Embeddings are not in the turn spans. ``cost.json`` estimates them from the
 characters of the fixture memorome (embedded once per trial, when the trial's
 presence is cloned) plus twice the characters of the case's user lines (a
@@ -41,15 +51,20 @@ REPO = EVALS.parent
 MEMOROME = REPO / "data" / "memorome-starter" / "donor-tessaly"
 PACK = EVALS / "packs" / "kodama-async-recall"
 
-# USD per million tokens. Source: https://developers.openai.com/api/docs/pricing
-# (standard tier, short context), read on 2026-11-13.
+# USD per million tokens, as in pricing/prices.yaml of the paper repository.
+# OpenAI: https://developers.openai.com/api/docs/pricing (standard tier, short
+# context); Anthropic: https://platform.claude.com/docs/en/about-claude/pricing.
+# Both read on 2026-11-13.
 PRICES = {
     "gpt-5.6-luna": {"input": 0.20, "cached_input": 0.02, "output": 1.20},
     "text-embedding-3-small": {"input": 0.02, "cached_input": 0.02, "output": 0.0},
+    "claude-sonnet-5": {"input": 2.00, "cached_input": 0.20, "output": 10.00},
 }
-PRICE_SOURCE = (
-    "https://developers.openai.com/api/docs/pricing (standard tier), read 2026-11-13"
-)
+PRICE_SOURCE = {
+    "openai": "https://developers.openai.com/api/docs/pricing (standard tier), read 2026-11-13",
+    "anthropic": "https://platform.claude.com/docs/en/about-claude/pricing, read 2026-11-13",
+}
+PROVIDERS = ("openai", "anthropic")
 CHARS_PER_TOKEN = 4
 
 
@@ -67,34 +82,68 @@ def usd(model: str, uncached: int, cached: int, output: int) -> float:
     ) / 1e6
 
 
+# What the Anthropic adapter of Kodama 70dcabb sends for a realtime slot that
+# names only provider and model (internal/model/adapt/anthropic.go): it is not
+# on any span, so the run records it from the code.
+ANTHROPIC_MAX_TOKENS = 4096
+
+
+def is_claude(span: dict) -> bool:
+    a = span["attributes"]
+    model = a.get("gen_ai.request.model", "")
+    return span["name"].startswith("generate_content") and (
+        a.get("gen_ai.provider.name") == "anthropic" or model.startswith("claude")
+    )
+
+
 def calls(record: dict) -> list[dict]:
     out = []
     for trace in record["traces"]:
         for span in trace["spans"]:
-            if span["name"] != "openai.responses":
-                continue
             a = span["attributes"]
-            used = "gen_ai.usage.input_tokens" in a
-            inp = int(a.get("gen_ai.usage.input_tokens", 0))
-            cached = int(a.get("kodama.openai.usage.cached_tokens", 0))
-            out.append(
-                {
-                    "role": "check"
-                    if "kodama.openai.reasoning_effort" in a
-                    else "reply",
-                    "model": a.get("gen_ai.response.model")
-                    or a.get("gen_ai.request.model", ""),
-                    "used": used,
-                    "input": inp,
-                    "cached": cached,
-                    "output": int(a.get("gen_ai.usage.output_tokens", 0)),
-                    "reasoning": int(a.get("kodama.openai.usage.reasoning_tokens", 0)),
-                    "max_output": int(a.get("kodama.openai.max_output_tokens", 0)),
-                    "effort": a.get("kodama.openai.reasoning_effort"),
-                    "temperature": a.get("gen_ai.request.temperature"),
-                    "ms": (span["end_unix_nano"] - span["start_unix_nano"]) / 1e6,
-                }
-            )
+            ms = (span["end_unix_nano"] - span["start_unix_nano"]) / 1e6
+            if span["name"] == "openai.responses":
+                out.append(
+                    {
+                        "provider": "openai",
+                        "role": "check"
+                        if "kodama.openai.reasoning_effort" in a
+                        else "reply",
+                        "model": a.get("gen_ai.response.model")
+                        or a.get("gen_ai.request.model", ""),
+                        "used": "gen_ai.usage.input_tokens" in a,
+                        "input": int(a.get("gen_ai.usage.input_tokens", 0)),
+                        "cached": int(a.get("kodama.openai.usage.cached_tokens", 0)),
+                        "output": int(a.get("gen_ai.usage.output_tokens", 0)),
+                        "reasoning": int(
+                            a.get("kodama.openai.usage.reasoning_tokens", 0)
+                        ),
+                        "max_output": int(a.get("kodama.openai.max_output_tokens", 0)),
+                        "effort": a.get("kodama.openai.reasoning_effort"),
+                        "temperature": a.get("gen_ai.request.temperature"),
+                        "ms": ms,
+                    }
+                )
+            elif is_claude(span):
+                cached = int(a.get("gen_ai.usage.cache_read.input_tokens", 0))
+                out.append(
+                    {
+                        "provider": "anthropic",
+                        "role": "reply",
+                        "model": a.get("gen_ai.request.model", ""),
+                        "used": "gen_ai.usage.input_tokens" in a,
+                        "input": int(a.get("gen_ai.usage.input_tokens", 0)) + cached,
+                        "cached": cached,
+                        "output": int(a.get("gen_ai.usage.output_tokens", 0)),
+                        "reasoning": int(
+                            a.get("gen_ai.usage.reasoning.output_tokens", 0)
+                        ),
+                        "max_output": ANTHROPIC_MAX_TOKENS,
+                        "effort": None,
+                        "temperature": a.get("gen_ai.request.temperature"),
+                        "ms": ms,
+                    }
+                )
     return out
 
 
@@ -119,10 +168,17 @@ def main() -> None:
             record = json.loads(line)
             records.append((condition, record, calls(record)))
 
-    completed_checks = [
-        c for _, _, cs in records for c in cs if c["role"] == "check" and c["used"]
-    ]
-    stopped_input = max((c["input"] for c in completed_checks), default=0)
+    # Upper bound for a stopped call: the largest completed input of a call of
+    # the same provider and role in the run, uncached.
+    stopped_input: dict[tuple[str, str], int] = defaultdict(int)
+    for _, _, cs in records:
+        for c in cs:
+            if c["used"]:
+                key = (c["provider"], c["role"])
+                stopped_input[key] = max(stopped_input[key], c["input"])
+
+    def cost_of(c: dict) -> float:
+        return usd(c["model"], c["input"] - c["cached"], c["cached"], c["output"])
 
     rows = []
     sent: dict[str, set] = defaultdict(set)
@@ -133,42 +189,48 @@ def main() -> None:
             raise SystemExit(f"{condition}/{case}: no row in trials.csv")
         cost = upper = 0.0
         for c in cs:
-            sent[c["role"]].add(
+            sent[f"{c['provider']} {c['role']}"].add(
                 json.dumps(
                     {"effort": c["effort"], "temperature": c["temperature"]},
                     sort_keys=True,
                 )
             )
             if c["used"]:
-                part = usd(
-                    c["model"], c["input"] - c["cached"], c["cached"], c["output"]
-                )
+                part = cost_of(c)
                 cost += part
                 upper += part
             else:
-                upper += usd(c["model"], stopped_input, 0, c["max_output"])
+                bound = stopped_input[(c["provider"], c["role"])]
+                upper += usd(c["model"], bound, 0, c["max_output"])
         used = [c for c in cs if c["used"]]
-        rows.append(
-            {
-                "condition": condition,
-                "case": case,
-                "attempt": record["attempt"],
-                "passed": trial["passed"],
-                "path_ms": trial["path_ms"],
-                "blocking_ms": trial["blocking_ms"],
-                "llm_total_ms": trial["llm_total_ms"],
-                "model_calls": len(cs),
-                "reply_calls": sum(c["role"] == "reply" for c in cs),
-                "check_calls": sum(c["role"] == "check" for c in cs),
-                "stopped_calls": sum(not c["used"] for c in cs),
-                "input_tokens": sum(c["input"] for c in used),
-                "cached_input_tokens": sum(c["cached"] for c in used),
-                "output_tokens": sum(c["output"] for c in used),
-                "reasoning_tokens": sum(c["reasoning"] for c in used),
-                "cost_usd": round(cost, 6),
-                "cost_usd_upper": round(upper, 6),
-            }
-        )
+        row = {
+            "condition": condition,
+            "case": case,
+            "attempt": record["attempt"],
+            "passed": trial["passed"],
+            "path_ms": trial["path_ms"],
+            "blocking_ms": trial["blocking_ms"],
+            "llm_total_ms": trial["llm_total_ms"],
+            "model_calls": len(cs),
+            "reply_calls": sum(c["role"] == "reply" for c in cs),
+            "check_calls": sum(c["role"] == "check" for c in cs),
+            "stopped_calls": sum(not c["used"] for c in cs),
+            "input_tokens": sum(c["input"] for c in used),
+            "cached_input_tokens": sum(c["cached"] for c in used),
+            "output_tokens": sum(c["output"] for c in used),
+            "reasoning_tokens": sum(c["reasoning"] for c in used),
+        }
+        for p in PROVIDERS:
+            mine = [c for c in cs if c["provider"] == p]
+            done = [c for c in mine if c["used"]]
+            row[f"{p}_calls"] = len(mine)
+            row[f"{p}_input_tokens"] = sum(c["input"] for c in done)
+            row[f"{p}_cached_input_tokens"] = sum(c["cached"] for c in done)
+            row[f"{p}_output_tokens"] = sum(c["output"] for c in done)
+            row[f"{p}_cost_usd"] = round(sum(cost_of(c) for c in done), 6)
+        row["cost_usd"] = round(cost, 6)
+        row["cost_usd_upper"] = round(upper, 6)
+        rows.append(row)
     if len(rows) != len(trials):
         raise SystemExit(f"{len(rows)} trials with spans, {len(trials)} in trials.csv")
 
@@ -208,6 +270,19 @@ def main() -> None:
         )
         out = {k: sum(int(r[k]) for r in subset) for k in keys}
         out["trials"] = len(subset)
+        out["by_provider"] = {
+            p: {
+                "calls": sum(r[f"{p}_calls"] for r in subset),
+                "input_tokens": sum(r[f"{p}_input_tokens"] for r in subset),
+                "cached_input_tokens": sum(
+                    r[f"{p}_cached_input_tokens"] for r in subset
+                ),
+                "output_tokens": sum(r[f"{p}_output_tokens"] for r in subset),
+                "cost_usd": round(sum(r[f"{p}_cost_usd"] for r in subset), 4),
+            }
+            for p in PROVIDERS
+            if any(r[f"{p}_calls"] for r in subset)
+        }
         out["cost_usd"] = round(sum(r["cost_usd"] for r in subset), 4)
         out["cost_usd_upper"] = round(sum(r["cost_usd_upper"] for r in subset), 4)
         out["cost_usd_per_trial"] = round(out["cost_usd"] / len(subset), 6)
@@ -221,12 +296,29 @@ def main() -> None:
         "prices_usd_per_mtok": PRICES,
         "price_source": PRICE_SOURCE,
         "stopped_call_upper_bound": {
-            "input_tokens": stopped_input,
-            "output_tokens": "max_output_tokens of the call",
+            "input_tokens": {
+                f"{p} {r}": n for (p, r), n in sorted(stopped_input.items())
+            },
+            "output_tokens": "max_output_tokens (OpenAI) or max_tokens (Anthropic) of the call",
         },
         "request_fields_sent": {
-            role: sorted(json.loads(s) for s in v) for role, v in sent.items()
+            role: sorted(json.loads(s) for s in v) for role, v in sorted(sent.items())
         },
+        **(
+            {
+                "anthropic_request_from_code": {
+                    "max_tokens": ANTHROPIC_MAX_TOKENS,
+                    "temperature": "not sent",
+                    "top_p": "not sent",
+                    "thinking": "not sent (the model's own default applies)",
+                    "cache_control": "not sent",
+                    "source": "Kodama 70dcabb internal/model/adapt/anthropic.go; "
+                    "no span records the Anthropic request body",
+                }
+            }
+            if any(k.startswith("anthropic") for k in sent)
+            else {}
+        ),
         "conditions": {c: totals(rs) for c, rs in sorted(by_condition.items())},
         "run": run,
         "embeddings_estimate": {
