@@ -13,7 +13,7 @@ on:
         type: choice
         options: [donor, listener, both]
       force_match:
-        description: "Regenerate match profiles (needed after entitlement/capability changes, and on the first release under a new team)"
+        description: "Let match create and store certificates and profiles. Needs a token that can push to the certs repo; the job checks first"
         type: boolean
         default: false
 
@@ -137,6 +137,25 @@ jobs:
 
       - name: Install fastlane
         run: gem install fastlane --no-document
+
+      # With force_match, match creates certificates and profiles and commits
+      # them to the certs repo. If it cannot push, the build still passes but
+      # the new certificate's private key is lost with the runner, and the
+      # next read-only release finds nothing (15 Nov: two certificates lost
+      # that way). Ask for push access before match creates anything:
+      # `git push --dry-run` over HTTPS needs write permission on the repo.
+      - name: Check the certs repo accepts pushes
+        if: github.event.inputs.force_match == 'true'
+        run: |
+          probe=$(mktemp -d)
+          git -C "$probe" init -q
+          git -C "$probe" -c user.name="Kodama CI" -c user.email=ci@kodama.house \
+            commit -q --allow-empty -m "push check"
+          if ! git -C "$probe" -c http.extraheader="AUTHORIZATION: basic $MATCH_GIT_BASIC_AUTHORIZATION" \
+            push --dry-run "$MATCH_GIT_URL" HEAD:refs/heads/push-check; then
+            echo "::error::MATCH_GIT_BASIC_AUTHORIZATION cannot push to the certs repo. force_match would create a certificate it cannot store. Give the token write access, or run match locally."
+            exit 1
+          fi
 
       # Pods only. Do not cache DerivedData: permission_handler_apple resolves
       # PERMISSION_* once, when its Swift package manifest is first evaluated,
