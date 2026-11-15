@@ -9,22 +9,24 @@ and for the run).
 
 Every request to OpenAI is one ``openai.responses`` span. A span that carries
 request fields (``kodama.openai.reasoning_effort``) is an output check
-(classifier); the reply's own calls send none. A span with no usage is a call
-Kodama stopped before the response arrived (the greeting and advice checks
-stop once their verdict is decided). What OpenAI bills for a stopped call is
-not known here, so ``cost_usd`` counts calls with usage only and
-``cost_usd_upper`` adds each stopped call as if it had been billed in full: the
-largest input of any completed check in the run, uncached, plus its
-``max_output_tokens``.
+(classifier); the reply's own calls send none. A span with no usage is an
+unmetered call: the greeting and advice checks stream their response
+(``kodama.openai.stream``), the HTTP capture records no usage for a streamed
+response, and since Kodama 53f6e2f these checks may stop reading the stream
+once their verdict is decided. What OpenAI bills for an unmetered call is not
+known here, so ``cost_usd`` counts calls with usage only and
+``cost_usd_upper`` adds each unmetered call as if it had been billed in full:
+the largest input of any metered call of the same provider and role in the
+run, uncached, plus its ``max_output_tokens``.
 
 Kodama has no HTTP span for Anthropic. A reply call to a Claude model is the
 ADK ``generate_content <model>`` span, whose usage comes from the Messages
 response: ``gen_ai.usage.input_tokens`` is Anthropic's uncached input and
 ``gen_ai.usage.cache_read.input_tokens`` the cache reads, so input here is
 their sum, as for OpenAI. Kodama sets no cache breakpoints, so there are no
-cache writes to price. A Claude span without usage is counted as stopped, with
-the largest completed Claude reply input of the run plus its max_tokens as the
-upper bound. The ``generate_content`` spans of OpenAI models are skipped: their
+cache writes to price. A Claude span without usage is counted as unmetered,
+with the largest metered Claude reply input of the run plus its max_tokens as
+the upper bound. The ``generate_content`` spans of OpenAI models are skipped: their
 ``openai.responses`` child is the same call.
 
 Embeddings are not in the turn spans. ``cost.json`` estimates them from the
@@ -168,14 +170,14 @@ def main() -> None:
             record = json.loads(line)
             records.append((condition, record, calls(record)))
 
-    # Upper bound for a stopped call: the largest completed input of a call of
+    # Upper bound for an unmetered call: the largest metered input of a call of
     # the same provider and role in the run, uncached.
-    stopped_input: dict[tuple[str, str], int] = defaultdict(int)
+    unmetered_input: dict[tuple[str, str], int] = defaultdict(int)
     for _, _, cs in records:
         for c in cs:
             if c["used"]:
                 key = (c["provider"], c["role"])
-                stopped_input[key] = max(stopped_input[key], c["input"])
+                unmetered_input[key] = max(unmetered_input[key], c["input"])
 
     def cost_of(c: dict) -> float:
         return usd(c["model"], c["input"] - c["cached"], c["cached"], c["output"])
@@ -200,7 +202,7 @@ def main() -> None:
                 cost += part
                 upper += part
             else:
-                bound = stopped_input[(c["provider"], c["role"])]
+                bound = unmetered_input[(c["provider"], c["role"])]
                 upper += usd(c["model"], bound, 0, c["max_output"])
         used = [c for c in cs if c["used"]]
         row = {
@@ -214,7 +216,7 @@ def main() -> None:
             "model_calls": len(cs),
             "reply_calls": sum(c["role"] == "reply" for c in cs),
             "check_calls": sum(c["role"] == "check" for c in cs),
-            "stopped_calls": sum(not c["used"] for c in cs),
+            "unmetered_calls": sum(not c["used"] for c in cs),
             "input_tokens": sum(c["input"] for c in used),
             "cached_input_tokens": sum(c["cached"] for c in used),
             "output_tokens": sum(c["output"] for c in used),
@@ -262,7 +264,7 @@ def main() -> None:
     def totals(subset: list[dict]) -> dict:
         keys = (
             "model_calls",
-            "stopped_calls",
+            "unmetered_calls",
             "input_tokens",
             "cached_input_tokens",
             "output_tokens",
@@ -295,9 +297,9 @@ def main() -> None:
     summary = {
         "prices_usd_per_mtok": PRICES,
         "price_source": PRICE_SOURCE,
-        "stopped_call_upper_bound": {
+        "unmetered_call_upper_bound": {
             "input_tokens": {
-                f"{p} {r}": n for (p, r), n in sorted(stopped_input.items())
+                f"{p} {r}": n for (p, r), n in sorted(unmetered_input.items())
             },
             "output_tokens": "max_output_tokens (OpenAI) or max_tokens (Anthropic) of the call",
         },

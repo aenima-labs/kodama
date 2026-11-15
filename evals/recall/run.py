@@ -43,13 +43,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
-
 from circumstances.artifacts import FileArtifactStore, verify_bundle
 from circumstances.cli import _evaluator_registry
 from circumstances.models import PluginDescriptor, RunPlan
 from circumstances.pack import lint_pack, load_pack
 from circumstances.runner import run_loaded_pack
 from circumstances.selftest import run_pack_selftests
+from stop_rule import GuardedSubject, StopRun
+
 from circumstances_kodama.plugin import KodamaSubjectPlugin
 from circumstances_kodama.voice import KodamaVoiceSubjectPlugin
 
@@ -258,7 +259,7 @@ async def run_condition(args: argparse.Namespace, condition: str) -> None:
             timeout_s=args.timeout,
             retention="artifacts",
         ),
-        subject=subject,
+        subject=GuardedSubject(subject, args.stop_after),
         evaluators=registry,
     )
     target = Path(args.out) / condition
@@ -287,6 +288,7 @@ async def run_condition(args: argparse.Namespace, condition: str) -> None:
         "seconds": round(time.time() - started),
         "trials": len(summary.results),
         "trials_per_case": args.trials or "pack",
+        "stop_after": args.stop_after,
         "passed": passed,
         "bundle": bundle.name,
         "seal_problems": problems,
@@ -319,6 +321,12 @@ def main() -> None:
         default=0,
         help="trials per case instead of the pack's own count (0 keeps the pack's)",
     )
+    parser.add_argument(
+        "--stop-after",
+        type=int,
+        default=3,
+        help="end the run after this many trials in a row fail or time out (0: never)",
+    )
     parser.add_argument("--backend-commit", default="")
     parser.add_argument("--voice", action="store_true", help="spoken trials (voice pack + listener bot)")
     parser.add_argument("--listener", default="http://127.0.0.1:18090", help="listener bot URL")
@@ -336,7 +344,21 @@ def main() -> None:
     if args.clauses and not args.voice:
         parser.error("--clauses needs --voice: text mode has no speech")
     for condition in args.conditions:
-        asyncio.run(run_condition(args, condition))
+        try:
+            asyncio.run(run_condition(args, condition))
+        except StopRun as stop:
+            # No bundle for this condition, and no later condition starts.
+            print(
+                json.dumps(
+                    {
+                        "condition": condition,
+                        "stopped": str(stop),
+                        "at": datetime.now(UTC).isoformat(timespec="seconds"),
+                    }
+                ),
+                flush=True,
+            )
+            raise SystemExit(3) from None
 
 
 if __name__ == "__main__":
