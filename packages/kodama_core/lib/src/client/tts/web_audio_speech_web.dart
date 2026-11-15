@@ -6,6 +6,10 @@ import 'dart:typed_data';
 JSObject? _context;
 JSObject? _source;
 Uint8List? _waiting;
+
+/// Callbacks of the clip waiting or playing; [_finish] runs onEnded once.
+void Function()? _started;
+void Function()? _ended;
 int _generation = 0;
 bool _installed = false;
 bool? _preferred;
@@ -103,15 +107,34 @@ void _playSilence(JSObject context) {
 
 void _playWaiting() {
   final audio = _waiting;
+  if (audio == null) return;
   _waiting = null;
-  if (audio != null) unawaited(playWebAudioSpeech(audio));
+  // Hand the waiting clip's callbacks to its replay instead of finishing it.
+  final started = _started;
+  final ended = _ended;
+  _started = null;
+  _ended = null;
+  unawaited(playWebAudioSpeech(audio, onStarted: started, onEnded: ended));
 }
 
-Future<bool> playWebAudioSpeech(Uint8List audio) async {
+void _finish() {
+  final ended = _ended;
+  _started = null;
+  _ended = null;
+  ended?.call();
+}
+
+Future<bool> playWebAudioSpeech(
+  Uint8List audio, {
+  void Function()? onStarted,
+  void Function()? onEnded,
+}) async {
   if (!webAudioSpeechPreferred) return false;
   final context = _ensureContext();
   if (context == null) return false;
   stopWebAudioSpeech();
+  _started = onStarted;
+  _ended = onEnded;
   final generation = _generation;
   if (_state(context) != 'running') {
     // A context a tap has started once resumes without another tap.
@@ -125,7 +148,9 @@ Future<bool> playWebAudioSpeech(Uint8List audio) async {
   if (generation != _generation) return true;
   if (_state(context) != 'running') {
     _waiting = audio;
-    _log?.call('Speech is waiting for a tap: Safari plays sound only after one.');
+    _log?.call(
+      'Speech is waiting for a tap: Safari plays sound only after one.',
+    );
     return true;
   }
   final JSObject buffer;
@@ -138,6 +163,7 @@ Future<bool> playWebAudioSpeech(Uint8List audio) async {
         .toDart;
   } catch (e) {
     _log?.call('Could not decode speech audio: $e');
+    if (generation == _generation) _finish();
     return true;
   }
   if (generation != _generation) return true;
@@ -145,16 +171,23 @@ Future<bool> playWebAudioSpeech(Uint8List audio) async {
   source['buffer'] = buffer;
   source.callMethod<JSAny?>('connect'.toJS, context['destination']);
   source['onended'] = ((JSAny? _) {
-    if (identical(_source, source)) _source = null;
+    if (identical(_source, source)) {
+      _source = null;
+      _finish();
+    }
   }).toJS;
   source.callMethod<JSAny?>('start'.toJS, 0.toJS);
   _source = source;
+  final started = _started;
+  _started = null;
+  started?.call();
   return true;
 }
 
 void stopWebAudioSpeech() {
   _generation++;
   _waiting = null;
+  _finish();
   final source = _source;
   _source = null;
   if (source == null) return;

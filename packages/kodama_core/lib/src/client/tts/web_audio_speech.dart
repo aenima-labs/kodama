@@ -27,9 +27,15 @@ void installWebAudioUnlock({void Function(String message)? onLog}) =>
     impl.installWebAudioUnlock(onLog: onLog);
 
 /// Plays one clip (MP3 or WAV), replacing the one playing. Returns false
-/// when the caller should play it another way.
-Future<bool> playWebAudioSpeech(Uint8List audio) =>
-    impl.playWebAudioSpeech(audio);
+/// when the caller should play it another way. When it returns true,
+/// [onStarted] runs once the clip starts to sound (after a tap, if it had to
+/// wait for one) and [onEnded] exactly once when it finishes, is stopped or
+/// replaced, or cannot be decoded.
+Future<bool> playWebAudioSpeech(
+  Uint8List audio, {
+  void Function()? onStarted,
+  void Function()? onEnded,
+}) => impl.playWebAudioSpeech(audio, onStarted: onStarted, onEnded: onEnded);
 
 /// Stops the clip playing and drops one waiting for a tap.
 void stopWebAudioSpeech() => impl.stopWebAudioSpeech();
