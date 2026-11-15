@@ -23,6 +23,7 @@ backend/kodama
 mobile/.flutter-plugins
 mobile/.flutter-plugins-dependencies
 mobile/build/
+packages/*/build/
 mobile/.packages
 mobile/.pub/
 mobile/pubspec.lock
