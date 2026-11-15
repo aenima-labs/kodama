@@ -23,7 +23,7 @@ const (
 	RunCanceled = "canceled"
 )
 
-// EvalRun is one gears pack execution against a presence.
+// EvalRun is one eval pack execution against a presence.
 type EvalRun struct {
 	ID             string          `json:"id"`
 	PresenceID     string          `json:"presence_id"`
@@ -58,7 +58,7 @@ type EvalRun struct {
 }
 
 // EvalRunCase is one graded case inside a run. Transcript and Grades are the
-// raw JSON documents gears wrote for that case.
+// raw JSON documents the eval runner wrote for that case.
 type EvalRunCase struct {
 	RunID        string          `json:"run_id"`
 	CaseID       string          `json:"case_id"`
@@ -72,7 +72,7 @@ type EvalRunCase struct {
 }
 
 // EvalCaseLink is a graded case joined to the Kodama session it ran in.
-// Grades is the gears grade list for that case, when the run stored one.
+// Grades is the runner's grade list for that case, when the run stored one.
 type EvalCaseLink struct {
 	RunID          string          `json:"run_id"`
 	PresenceID     string          `json:"presence_id"`
@@ -208,7 +208,7 @@ func (s *Store) MarkEvalRunStarted(ctx context.Context, id, jobExecution string)
 	return nil
 }
 
-// EvalProvenance is the gears identity posted with the started callback.
+// EvalProvenance is the runner identity posted when a run starts.
 type EvalProvenance struct {
 	RunnerVersion  string
 	PackDigest     string
@@ -376,7 +376,7 @@ func (s *Store) MarkEvalRunCanceled(ctx context.Context, id string) error {
 }
 
 // FinishEvalRun stores graded cases and closes the run. packVersion comes from
-// the gears run manifest. Status is passed when every case passed.
+// the runner's report of the pack it ran. Status is passed when every case passed.
 func (s *Store) FinishEvalRun(ctx context.Context, id, packVersion string, cases []EvalRunCase) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {

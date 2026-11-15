@@ -44,15 +44,12 @@ platform:
   donor_app_url: ""
   api_token: ""                     # bearer for kodama-api calls; empty = auth.admin_token (hosted: KODAMA_PLATFORM__API_TOKEN)
   eval_runner: none                 # none | exec | http | cloudrun
-  eval_exec_command: ""             # exec: e.g. "cd ../gears && uv run gears platform-run"
-  eval_job_url: ""                  # gears job-server origin: run POSTs when eval_runner=http, and pack/case reads for every runner
+  eval_exec_command: ""             # exec: a command that runs one Circumstances provider request
+  eval_job_url: ""                  # eval server origin (kodama-circumstances-catalog): run POSTs when eval_runner=http, and pack/case reads for every runner
   eval_job_project: ""
   eval_job_region: europe-west1
-  eval_job_name: gears-run
+  eval_job_name: circumstances-run # hosted: Terraform sets KODAMA_PLATFORM__EVAL_JOB_NAME=circumstances-run-<env>
   packs: "grounding,safety,aenima-grounding,aenima-safety"
-  # Abort an eval run after this many cases crash in a row. A grader failure
-  # does not count and resets the streak. 0 never aborts for this reason.
-  max_sequential_case_errors: 3
   prometheus_url: ""                # local compose sets http://prometheus:9090
 
 nats:

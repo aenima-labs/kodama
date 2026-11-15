@@ -24,50 +24,34 @@ import (
 	"google.golang.org/api/idtoken"
 )
 
-// runRequest is what the platform hands a gears job. Connectivity
-// (KODAMA_API_URL, GEARS_PLATFORM_URL, tokens) lives on the job template
-// (Cloud Run or gears docker-compose.job.yml). Per-execution overrides are
-// GEARS_RUN_ID, GEARS_PACK, GEARS_CASE_IDS, GEARS_MEMOROME, GEARS_SETTINGS_ID,
-// GEARS_MAX_SEQUENTIAL_CASE_ERRORS, and, when the operator set them,
-// GEARS_JUDGE_MODEL and GEARS_SIMULATOR_MODEL.
+// runRequest is what the platform hands a Circumstances job. The run itself
+// (run id, pack, cases, presence, settings, callback capability) travels in
+// CIRCUMSTANCES_PROVIDER_REQUEST. Connectivity (KODAMA_API_URL, tokens) lives
+// on the job template (Cloud Run, or the local catalogue's environment). The
+// other per-execution overrides are CIRCUMSTANCES_JUDGE_MODEL and
+// CIRCUMSTANCES_SIMULATOR_MODEL, when the operator or the platform's own
+// environment set them. They replace the template's defaults.
 // exec is the exception: it has no template, so jobEnv includes connectivity too.
 type runRequest struct {
-	RunID           string
-	PackID          string
-	CaseIDs         []string
-	PresenceSlug    string
-	SettingsID      string
 	JudgeModel      string
 	SimulatorModel  string
 	ProviderRequest string
 }
 
 func (s *Server) runOverrides(req runRequest) []string {
-	env := []string{
-		"GEARS_RUN_ID=" + req.RunID,
-		"GEARS_PACK=" + req.PackID,
-		"GEARS_CASE_IDS=" + strings.Join(req.CaseIDs, ","),
-		"GEARS_MEMOROME=" + req.PresenceSlug,
-	}
-	if req.SettingsID != "" {
-		env = append(env, "GEARS_SETTINGS_ID="+req.SettingsID)
-	}
-	env = append(env, fmt.Sprintf(
-		"GEARS_MAX_SEQUENTIAL_CASE_ERRORS=%d",
-		s.cfg.Platform.SequentialCaseErrorLimit(),
-	))
+	var env []string
 	judge, simulator := req.JudgeModel, req.SimulatorModel
 	if judge == "" {
-		judge = os.Getenv("GEARS_JUDGE_MODEL")
+		judge = os.Getenv("CIRCUMSTANCES_JUDGE_MODEL")
 	}
 	if simulator == "" {
-		simulator = os.Getenv("GEARS_SIMULATOR_MODEL")
+		simulator = os.Getenv("CIRCUMSTANCES_SIMULATOR_MODEL")
 	}
 	if judge != "" {
-		env = append(env, "GEARS_JUDGE_MODEL="+judge)
+		env = append(env, "CIRCUMSTANCES_JUDGE_MODEL="+judge)
 	}
 	if simulator != "" {
-		env = append(env, "GEARS_SIMULATOR_MODEL="+simulator)
+		env = append(env, "CIRCUMSTANCES_SIMULATOR_MODEL="+simulator)
 	}
 	if req.ProviderRequest != "" {
 		env = append(env, "CIRCUMSTANCES_PROVIDER_REQUEST="+req.ProviderRequest)
@@ -77,8 +61,6 @@ func (s *Server) runOverrides(req runRequest) []string {
 
 func (s *Server) jobEnv(req runRequest) []string {
 	return append(s.runOverrides(req),
-		"GEARS_PLATFORM_URL="+strings.TrimRight(s.cfg.Platform.PublicURL, "/"),
-		"GEARS_PLATFORM_JOB_TOKEN="+s.cfg.Platform.JobToken,
 		"KODAMA_API_URL="+s.cfg.Platform.APIBaseURL,
 		"KODAMA_EVAL_TOKEN="+s.cfg.Auth.EvalToken,
 	)
@@ -91,7 +73,7 @@ func (s *Server) runnerEnv(req runRequest) []string {
 	return s.runOverrides(req)
 }
 
-// evalRunner starts a gears run somewhere and returns an execution handle.
+// evalRunner starts a Circumstances run somewhere and returns an execution handle.
 type evalRunner interface {
 	Name() string
 	Start(ctx context.Context, env []string) (execution string, err error)
@@ -115,7 +97,7 @@ func newEvalRunner(cfg *config.Config) evalRunner {
 	}
 }
 
-// newJobServer is the gears process that serves pack indexes and case
+// newJobServer is the Circumstances catalogue that serves pack indexes and case
 // definitions. Empty EvalJobURL means the platform cannot show a pack or a case.
 // A Cloud Run runner still needs this: the job executes a run and then exits,
 // so it has no pack HTTP API.
@@ -147,8 +129,9 @@ func (noRunner) Cancel(context.Context, string, string) error {
 	return errors.New("no eval runner configured (platform.eval_runner)")
 }
 
-// execRunner shells out on the platform host — local development against a
-// sibling gears checkout. Output goes to the platform log.
+// execRunner shells out on the platform host for local development: the
+// command runs one Circumstances provider request. Output goes to the
+// platform log.
 type execRunner struct{ command string }
 
 func (r *execRunner) Name() string { return "exec" }
@@ -165,7 +148,7 @@ func (r *execRunner) Start(ctx context.Context, env []string) (string, error) {
 	}
 	go func() {
 		if err := cmd.Wait(); err != nil {
-			slog.Warn("gears exec runner exited", "err", err)
+			slog.Warn("eval exec runner exited", "err", err)
 		}
 	}()
 	return fmt.Sprintf("pid:%d", cmd.Process.Pid), nil
@@ -187,7 +170,8 @@ func (r *execRunner) Cancel(_ context.Context, _, execution string) error {
 	return proc.Signal(syscall.SIGTERM)
 }
 
-// httpRunner POSTs per-run overrides to a gears job-server (dev Compose).
+// httpRunner POSTs per-run overrides to a Circumstances catalogue
+// (kodama-circumstances-catalog), which runs the request in-process.
 type httpRunner struct {
 	url, token, audience string
 	client               *http.Client
@@ -458,7 +442,7 @@ func (r *cloudRunJobRunner) Cancel(ctx context.Context, _, execution string) err
 //	GET  /v1/admin/pack-case?pack_id=&case_id=      — case definition from the job server
 //
 // Pack reads use platform.eval_job_url for every runner. On Cloud Run that
-// URL is the gears-catalog service; the Cloud Run Job only executes runs.
+// URL is the circumstances-catalog service; the Cloud Run Job only executes runs.
 //
 //	GET  /v1/admin/eval-runs/compare?a=&b=
 //	POST /v1/admin/eval-runs/{id}/cancel            — operator
@@ -623,7 +607,6 @@ func (s *Server) registerEvalRoutes(mux *http.ServeMux) {
 			return
 		}
 		execution, err := s.runner.Start(r.Context(), s.runnerEnv(runRequest{
-			RunID: run.ID, PackID: req.PackID, CaseIDs: req.CaseIDs, PresenceSlug: p.Slug, SettingsID: settings.ID,
 			JudgeModel: req.JudgeModel, SimulatorModel: req.SimulatorModel,
 			ProviderRequest: providerRequest,
 		}))

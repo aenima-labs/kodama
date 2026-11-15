@@ -88,7 +88,7 @@ Operator-only. Not a family product; donors and listeners never see it. Hosted a
 | Presence catalog (register, status, notes, activate) | Working (Postgres catalog; `kodama-api` reads the same rows) |
 | Donor / listener invite codes as QR | Working (`POST /v1/admin/presences/{id}/invites`, `POST /v1/invites/{code}/consume`) |
 | NFC pad binding (`https://kodama.house/t/{public_id}`) | API working; no platform writer (family apps later) |
-| Gears eval runs per presence: configure pack, run, log, results | Working (Cloud Run Job `gears-run`; results in `eval_runs` / `eval_run_cases`) |
+| Circumstances eval runs per presence: configure pack, run, log, results | Working (Cloud Run Job `circumstances-run`; results in `eval_runs` / `eval_run_cases`) |
 | Two-run comparison by `case_id` | Working |
 | Session traces (`/traces`), prompt registry (`/prompts`), versioned presence settings | Working (W-015–W-017) |
 | Readable eval case view and run results summary | Not yet (Slush items EVF2, EVF3; case detail is raw JSON today) |
@@ -99,5 +99,5 @@ Operator-only. Not a family product; donors and listeners never see it. Hosted a
 |---------|-----|
 | Donor / listener apps redeeming invites | Hosted web uses QR handoff device tokens; invite-code redeem is still a follow-up |
 | NFC tap-to-wake in family apps | `NfcWakeBinder` exists in `kodama_core`, not wired |
-| Hosting the gears Python report UI | The platform is the UI; gears stays the runner |
+| Hosting a separate eval report UI | The platform is the UI; Circumstances stays the runner |
 | Memorome search on Postgres | FTS/embeddings stay in SQLite |

@@ -2,7 +2,7 @@
 
 > GCP project: **`kodama-500509`**
 > Region: `europe-west1`
-> Last updated: 2026-11-02
+> Last updated: 2026-11-15
 
 There is no ParadeDB VM. The hosted backend is Cloud Run running the same `kodama` binary as local, with SQLite on the container disk replicated by Litestream to GCS, and memorome markdown on a GCS FUSE volume.
 
@@ -30,8 +30,8 @@ Cloud Run (kodama-platform-dev / kodama-platform-prod)   platform.kodama.house
   └─ platform API + Google OAuth + eval launcher (cmd/platform) on :8090 inside the container
   └─ Cloud SQL socket: /cloudsql  (owns the catalog)
   └─ GCS FUSE: /memoromes          (scaffolds new presences)
-  └─ starts Cloud Run Job gears-run-{env} per eval run
-  └─ reads pack indexes and case definitions from Cloud Run service gears-catalog-{env}
+  └─ starts Cloud Run Job circumstances-run-{env} per eval run
+  └─ reads pack indexes and case definitions from Cloud Run service circumstances-catalog-{env}
 
 Cloud SQL Postgres (kodama-catalog-{env})
   └─ presences, operators, invites, nfc_keys, device_tokens, eval_runs
@@ -162,12 +162,12 @@ uv run inv deploy.set-secret --name=kodama-platform-oauth-client-secret --value=
 
 Until they are set, `/auth/google` answers 501 and the platform shows the sign-in card without a working button; `/ready` (catalog ping) still passes. Operators auto-register on first sign-in from `@kodama.house` or `@aenimalabs.com` (`platform.allowed_domains`), or from an explicit Google primary on `platform.allowed_emails` (currently `anton@chernov.io`). Sign in with the Google primary, not a Gmail send-as alias. The static `auth.admin_token` is empty on GCP (`config/gcp.yaml`).
 
-Evals: the platform starts Cloud Run Job `gears-run-{env}` (image built from the sibling `gears` repo by `deploy.yml` / `inv deploy.build-gears-run`) with `GEARS_*` overrides; the job runs `gears platform-run` against `dev.api.kodama.house` (the live Cloud Run domain) and posts results back to `/v1/eval-runs/{id}/results`. Pack indexes and case definitions come from Cloud Run service `gears-catalog-{env}`, the same image with command `job-server` (it listens on 8091). Terraform sets `KODAMA_PLATFORM__EVAL_JOB_URL` to that service. The job itself exits when the run finishes, so it cannot answer those GETs.
+Evals: the platform starts Cloud Run Job `circumstances-run-{env}` and hands it the run in `CIRCUMSTANCES_PROVIDER_REQUEST`. The image is `circumstances-kodama`, built from `evals/` by `deploy.yml`: the open-source [Circumstances](https://github.com/aenima-labs/circumstances) runner (pinned release) plus Kodama's private subject plugin (`evals/src/circumstances_kodama`) and packs (`evals/packs`). The job runs the pack against `dev.api.kodama.house` (the live Cloud Run domain) and posts its events back to `/v1/eval-provider/runs/{id}/events` with the per-run callback capability from the request. Pack indexes and case definitions come from Cloud Run service `circumstances-catalog-{env}`, the same image (`kodama-circumstances-catalog`). Terraform sets `KODAMA_PLATFORM__EVAL_JOB_URL` to that service and `KODAMA_PLATFORM__EVAL_JOB_NAME` to the job. The job template sets the default judge and simulator models (`CIRCUMSTANCES_JUDGE_MODEL`, `CIRCUMSTANCES_SIMULATOR_MODEL`); a run that names its own models overrides them per execution. The job itself exits when the run finishes, so it cannot answer those GETs.
 
 ```bash
-uv run inv deploy.build-platform && uv run inv deploy.build-gears-run   # platform = frontend + catalog API
+uv run inv deploy.build-platform   # platform = frontend + catalog API
 uv run inv deploy.run-platform --env=dev
-gcloud secrets versions access latest --secret=kodama-eval-token-dev   # for a local `gears run` against dev
+# The Circumstances job and catalogue are rolled by deploy.yml (build-circumstances).
 ```
 
 ---

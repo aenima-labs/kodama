@@ -10,7 +10,7 @@ split is Next HMR on the host (:3000) and the `platform` compose service
 (Go only, :8090), so BACKEND_URL is the same address in both places.
 
 uv run inv platform.run          # pnpm dev on :3000, proxies to the Go catalog API :8090
-# Platform evals: gears docker-compose.job.yml + platform.eval_runner=http in local.yaml
+# Platform evals: platform.eval_runner=http in local.yaml, served by kodama-circumstances-catalog (evals/) on :8091
 uv run inv platform.analyze      # pnpm lint
 uv run inv platform.test         # pnpm lint + typecheck
 uv run inv platform.build-web    # pnpm build (standalone output the image copies)

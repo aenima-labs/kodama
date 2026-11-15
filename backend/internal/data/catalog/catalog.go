@@ -1,5 +1,5 @@
 // Package catalog is the Postgres-backed Kodama platform catalog: presences,
-// operators, invites, NFC keys, invite-minted device tokens, gears eval
+// operators, invites, NFC keys, invite-minted device tokens, eval
 // runs, and versioned system prompts. kodama-platform owns it; kodama-api
 // reads presences and device tokens from it and mirrors presence rows into
 // SQLite so its foreign keys keep working (see data.CatalogPresenceStore).

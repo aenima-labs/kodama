@@ -76,8 +76,8 @@ type OTELConfig struct {
 }
 
 // PlatformConfig configures kodama-platform (cmd/platform): the platform
-// web build, Google OAuth sign-in, and the gears eval runner. The catalog
-// connection is database.url.
+// web build, Google OAuth sign-in, and the Circumstances eval runner. The
+// catalog connection is database.url.
 type PlatformConfig struct {
 	// Port the platform listens on. Default 8090.
 	Port int `mapstructure:"port"`
@@ -104,7 +104,9 @@ type PlatformConfig struct {
 	SessionSecret string `mapstructure:"session_secret"`
 	// DevAllowAny skips the domain allowlist. Never set outside local dev.
 	DevAllowAny bool `mapstructure:"dev_allow_any"`
-	// JobToken authenticates the gears job posting run results back.
+	// JobToken authenticates the eval job's result callbacks
+	// (requireJobToken). Circumstances runs post with a per-run capability
+	// from the provider request instead.
 	JobToken string `mapstructure:"job_token"`
 	// APIToken is the bearer the platform presents to kodama-api (settings
 	// deploy, trace and eval proxies); kodama-api holds it as auth.admin_token.
@@ -116,24 +118,21 @@ type PlatformConfig struct {
 	// "cloudrun" (Cloud Run Job).
 	EvalRunner string `mapstructure:"eval_runner"`
 	// EvalExecCommand is the shell command for eval_runner=exec; it receives
-	// the GEARS_* / KODAMA_* env vars documented in internal/app/platform/evals.go.
+	// the CIRCUMSTANCES_* / KODAMA_* env vars documented in
+	// internal/app/platform/evals.go.
 	EvalExecCommand string `mapstructure:"eval_exec_command"`
-	// EvalJobURL is the gears job-server origin. eval_runner=http POSTs runs
-	// there. Every runner reads pack indexes and case definitions from it
-	// when it is set. On Cloud Run, Terraform points this at gears-catalog
-	// (the gears-run image, command job-server) while runs still execute as
-	// the Cloud Run Job.
+	// EvalJobURL is the Circumstances catalogue origin
+	// (kodama-circumstances-catalog). eval_runner=http POSTs runs there.
+	// Every runner reads pack indexes and case definitions from it when it is
+	// set. On Cloud Run, Terraform points this at circumstances-catalog-<env>
+	// while runs execute as the Cloud Run Job circumstances-run-<env>.
 	EvalJobURL string `mapstructure:"eval_job_url"`
 	// Cloud Run Job coordinates for eval_runner=cloudrun.
 	EvalJobProject string `mapstructure:"eval_job_project"`
 	EvalJobRegion  string `mapstructure:"eval_job_region"`
 	EvalJobName    string `mapstructure:"eval_job_name"`
-	// Packs lists the gears packs the platform offers, comma-separated ids.
+	// Packs lists the eval packs the platform offers, comma-separated ids.
 	Packs string `mapstructure:"packs"`
-	// MaxSequentialCaseErrors is how many cases may crash in a row before the
-	// eval run aborts and is marked error. Nil means 3. 0 disables the abort.
-	// A grader failure does not count.
-	MaxSequentialCaseErrors *int `mapstructure:"max_sequential_case_errors"`
 	// PrometheusURL is the Prometheus HTTP API (local container or the
 	// Managed Prometheus query endpoint). Empty disables usage charts.
 	PrometheusURL string `mapstructure:"prometheus_url"`
@@ -151,15 +150,6 @@ func (p PlatformConfig) AllowedDomainList() []string {
 // AllowedEmailList splits AllowedEmails into lowercase addresses.
 func (p PlatformConfig) AllowedEmailList() []string {
 	return splitCommaLower(p.AllowedEmails)
-}
-
-// SequentialCaseErrorLimit is the crash streak that aborts an eval run.
-// Nil config means 3. 0 means the run keeps going after case crashes.
-func (p PlatformConfig) SequentialCaseErrorLimit() int {
-	if p.MaxSequentialCaseErrors == nil {
-		return 3
-	}
-	return *p.MaxSequentialCaseErrors
 }
 
 func splitCommaLower(s string) []string {
@@ -603,9 +593,6 @@ func Load(configDir string) (*Config, error) {
 		if err := cfg.Models.ValidateClassifiers(); err != nil {
 			return nil, err
 		}
-	}
-	if cfg.Platform.MaxSequentialCaseErrors != nil && *cfg.Platform.MaxSequentialCaseErrors < 0 {
-		return nil, fmt.Errorf("platform.max_sequential_case_errors must be >= 0")
 	}
 	return &cfg, nil
 }

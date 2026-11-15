@@ -1,6 +1,6 @@
 // Package platform runs kodama-platform: the operator API over the Postgres
 // catalog, Google OAuth sign-in with auto-registration for allowed email
-// domains, and the gears eval orchestrator. The platform UI is platform/frontend;
+// domains, and the Circumstances eval orchestrator. The platform UI is platform/frontend;
 // both ship in one kodama-platform container, where the platform proxies here.
 // kdctl (cmd/kdctl) calls this API with a bearer signed by the session
 // secret for the same operator the browser session would be. It never
@@ -31,8 +31,9 @@ type Server struct {
 	oauth    *googleOAuth
 	runner   evalRunner
 	// jobServer reads pack indexes and case definitions. Locally it is the
-	// same gears job-server that executes runs. On Cloud Run the runner is
-	// the gears-run job, and this client calls the gears-catalog service.
+	// same Circumstances catalogue that executes runs. On Cloud Run the
+	// runner is the circumstances-run job, and this client calls the
+	// circumstances-catalog service.
 	jobServer    *httpRunner
 	memoromeRoot string
 }

@@ -142,7 +142,7 @@ resource "random_password" "platform_job_token" {
   special = false
 }
 
-# Eval token shared by kodama-api (accepts it) and the gears job (presents it).
+# Eval token shared by kodama-api (accepts it) and the Circumstances job (presents it).
 # Previously kodama-api on GCP fell back to base.yaml's dev-eval-token.
 resource "random_password" "eval_token" {
   length  = 48

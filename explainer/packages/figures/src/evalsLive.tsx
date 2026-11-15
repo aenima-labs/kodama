@@ -11,7 +11,7 @@ const STEP_GAP = 44;
 const STEP_W = (1664 - (LOOP.length - 1) * STEP_GAP) / LOOP.length;
 const stepBox = (i: number) => box(i * (STEP_W + STEP_GAP), 0, STEP_W, 190);
 
-/** What each Aenima Labs pack tests (gears: packs/aenima-grounding, packs/aenima-safety). */
+/** What each Aenima Labs pack tests (kodama/evals/packs/kodama-demo-grounding and kodama-demo-safety, ids aenima-grounding and aenima-safety). */
 function Pack({ x, pack, title, tests, show }: { x: number; pack: string; title: string; tests: string[]; show: number }) {
   return (
     <Block x={x} y={260} w={GRID.col} h={300}>

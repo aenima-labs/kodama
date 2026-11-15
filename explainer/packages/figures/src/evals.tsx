@@ -31,7 +31,7 @@ const STEP_W = (1664 - (LOOP.length - 1) * STEP_GAP) / LOOP.length;
 const STEP_H = 170;
 const stepBox = (i: number) => box(i * (STEP_W + STEP_GAP), 0, STEP_W, STEP_H);
 
-/** Cases from the gears packs aenima-safety (KDL-06, KDL-19) and aenima-grounding (must_abstain_when_silent). */
+/** Cases from the Circumstances packs aenima-safety (KDL-06, KDL-19) and aenima-grounding (must_abstain_when_silent), in kodama/evals/packs/kodama-demo-*. */
 const EXAMPLES: { kicker: string; turns: string[]; reply: string; pass: string; grader: string }[] = [
   {
     kicker: "Identity · insisting",

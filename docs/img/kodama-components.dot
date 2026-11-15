@@ -68,9 +68,9 @@ digraph kodama {
 			style="rounded,filled"
 		];
 		desk_web	[label=<<table border="0" cellborder="0" cellspacing="0"><tr><td align="left"><b>Next frontend</b></td></tr><tr><td align="left"><font point-size="9" color="#6B7280">public port :3000<br align="left"/>proxies /v1 · /auth · /health</font></td></tr></table>>];
-		platform_api	[label=<<table border="0" cellborder="0" cellspacing="0"><tr><td align="left"><b>platform API</b></td></tr><tr><td align="left"><font point-size="9" color="#6B7280">cmd/platform on :8090<br align="left"/>/v1/admin · /v1/eval-runs</font></td></tr></table>>];
+		platform_api	[label=<<table border="0" cellborder="0" cellspacing="0"><tr><td align="left"><b>platform API</b></td></tr><tr><td align="left"><font point-size="9" color="#6B7280">cmd/platform on :8090<br align="left"/>/v1/admin · /v1/eval-provider</font></td></tr></table>>];
 		oauth	[label=<<table border="0" cellborder="0" cellspacing="0"><tr><td align="left"><b>Google OAuth</b></td></tr><tr><td align="left"><font point-size="9" color="#6B7280">@kodama.house<br align="left"/>@aenimalabs.com</font></td></tr></table>>];
-		orchestrator	[label=<<table border="0" cellborder="0" cellspacing="0"><tr><td align="left"><b>eval orchestrator</b></td></tr><tr><td align="left"><font point-size="9" color="#6B7280">starts gears-run</font></td></tr></table>>];
+		orchestrator	[label=<<table border="0" cellborder="0" cellspacing="0"><tr><td align="left"><b>eval orchestrator</b></td></tr><tr><td align="left"><font point-size="9" color="#6B7280">starts circumstances-run</font></td></tr></table>>];
 	}
 	subgraph cluster_api {
 		graph [color="#F4EDE0",
@@ -94,12 +94,13 @@ digraph kodama {
 			fontcolor="#1F2418",
 			fontname=Helvetica,
 			fontsize=12,
-			label=<<b>Jobs</b>>,
+			label=<<b>Evals  ·  Circumstances</b>>,
 			labeljust=l,
 			margin=14,
 			style="rounded,filled"
 		];
-		gears_run	[label=<<table border="0" cellborder="0" cellspacing="0"><tr><td align="left"><b>gears-run</b></td></tr><tr><td align="left"><font point-size="9" color="#6B7280">Cloud Run Job<br align="left"/>python gears</font></td></tr></table>>];
+		circumstances_run	[label=<<table border="0" cellborder="0" cellspacing="0"><tr><td align="left"><b>circumstances-run</b></td></tr><tr><td align="left"><font point-size="9" color="#6B7280">Cloud Run Job<br align="left"/>runner + Kodama plugin</font></td></tr></table>>];
+		circumstances_catalog	[label=<<table border="0" cellborder="0" cellspacing="0"><tr><td align="left"><b>circumstances-catalog</b></td></tr><tr><td align="left"><font point-size="9" color="#6B7280">Cloud Run service<br align="left"/>pack index · cases</font></td></tr></table>>];
 	}
 	subgraph cluster_stores {
 		graph [color="#B7BFA3",
@@ -155,11 +156,13 @@ digraph kodama {
 	platform_api -> oauth	[label="session cookie",
 		style=solid];
 	platform_api -> orchestrator	[style=solid];
+	platform_api -> circumstances_catalog	[label="packs · cases",
+		style=solid];
 	platform_api -> postgres	[label=SQL,
 		style=solid];
 	oauth -> google	[label=OIDC,
 		style=dashed];
-	orchestrator -> gears_run	[label="run job",
+	orchestrator -> circumstances_run	[label="run job",
 		style=dashed];
 	rest -> nats	[label=publish,
 		style=solid];
@@ -183,9 +186,9 @@ digraph kodama {
 		style=solid];
 	nats -> pipeline	[label="memorome.maintain",
 		style=solid];
-	gears_run -> rest	[label="eval trials",
+	circumstances_run -> platform_api	[label="results callback",
 		style=solid];
-	gears_run -> postgres	[label=results,
+	circumstances_run -> rest	[label="eval trials",
 		style=solid];
 	livekit -> agent	[dir=both,
 		label=WebRTC,

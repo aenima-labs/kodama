@@ -199,8 +199,7 @@ class KodamaSubjectPlugin:
         self.api_url = api_url or os.environ.get("KODAMA_API_URL", "http://127.0.0.1:8080")
         self.token = token if token is not None else os.environ.get("KODAMA_EVAL_TOKEN", "")
         self.simulator_model = os.environ.get(
-            "CIRCUMSTANCES_SIMULATOR_MODEL",
-            os.environ.get("GEARS_SIMULATOR_MODEL", "gpt-4.1-mini"),
+            "CIRCUMSTANCES_SIMULATOR_MODEL", "gpt-4.1-mini"
         ).removeprefix("openai:")
         self.openai_key = os.environ.get("OPENAI_API_KEY", "")
 

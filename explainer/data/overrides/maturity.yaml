@@ -31,7 +31,7 @@ nodes:
   orchestrator:
     maturity: prototype
     glyph: flask
-    why: Starts gears-run; cancel is not implemented for cloudrun.
+    why: Starts circumstances-run per eval run; cancel stops the Cloud Run execution.
   rest:
     maturity: running
     glyph: server
@@ -48,10 +48,14 @@ nodes:
     maturity: running
     glyph: bolt
     why: Embedded JetStream.
-  gears_run:
+  circumstances_run:
     maturity: prototype
     glyph: flask
-    why: Cloud Run job exists; one grounding case has ever passed on hosted.
+    why: Cloud Run job running the Circumstances runner with Kodama's plugin and packs.
+  circumstances_catalog:
+    maturity: running
+    glyph: server
+    why: Serves pack indexes and case definitions to the platform.
   postgres:
     maturity: running
     glyph: db

@@ -25,7 +25,7 @@ type evalFixture struct {
 }
 
 // Git-shipped starters Kodama will overlay onto a kind=real presence.
-// Packs in gears clone these via isolation.memorome; do not add live Patient-0 slugs.
+// Eval cases clone these through their kodama.memorome fixture; do not add live Patient-0 slugs.
 // donor-aina is the synthetic demo presence (docs/16-demo.md).
 var evalFixtures = map[string]evalFixture{
 	"donor-elias": {DisplayName: "Elias Karvonen", ProbePath: "compiled/events/railway-career.md"},

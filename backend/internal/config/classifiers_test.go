@@ -194,8 +194,6 @@ models:
       model: gpt-5.6-luna
       max_tokens: 128
       max_retries: 0
-platform:
-  max_sequential_case_errors: 0
 `)
 	t.Setenv("KODAMA_ENV", "test")
 	cfg, err := config.Load(dir)
@@ -212,8 +210,5 @@ platform:
 	}
 	if def.RetryLimit() != 1 || greeting.RetryLimit() != 0 {
 		t.Fatalf("retries default=%d greeting=%d", def.RetryLimit(), greeting.RetryLimit())
-	}
-	if cfg.Platform.SequentialCaseErrorLimit() != 0 {
-		t.Fatalf("sequential limit = %d", cfg.Platform.SequentialCaseErrorLimit())
 	}
 }
