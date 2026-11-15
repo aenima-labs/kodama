@@ -62,6 +62,9 @@ class FakeTtsPlayer extends TtsPlayer {
   Future<void> play(Uint8List audio) async => played.add(audio.length);
 
   @override
+  Future<void> playToEnd(Uint8List audio) => play(audio);
+
+  @override
   Future<void> stop() async => stops++;
 }
 

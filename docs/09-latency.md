@@ -1,7 +1,7 @@
 # Kodama — Latency Analysis
 
-> **Status:** Hosted baseline filled from Cloud Run `turn.latency` (A7). Sentence-chunk TTS is a no-go.
-> **Last updated:** 2026-09-15
+> **Status:** Hosted baseline filled from Cloud Run `turn.latency` (A7). Filling the silence (speculation, parallel gates, fillers, chunked TTS) built 2026-11-03; hosted numbers not measured yet.
+> **Last updated:** 2026-11-03
 
 ---
 
@@ -53,9 +53,39 @@ These replace the 2026-06 local-stack numbers (Whisper `base.en` / Ollama `gemma
 
 ---
 
+## Filling the silence (2026-11-03)
+
+In the demo the guide was silent for several seconds after each question: VAD tail, STT, two classifier round trips, the whole LLM reply, the whole TTS clip, in that order. The voice turn now keeps the conversation moving while the reply is prepared. Each part is a `voice:` switch in `config/base.yaml` (`config.VoiceConfig`); all are on by default, and all off is the old sequential turn.
+
+| Part | What it does | Code |
+|---|---|---|
+| `speculate` | As soon as a speech chunk is transcribed, the listener reply starts on a **fork** of the ADK session, with the text the turn would carry if dispatched now. It runs while the gates decide and while Kodama waits for the rest of a paused thought. Dispatching exactly that text adopts the fork (its events are appended to the live session, its tool callbacks replayed). A new chunk restarts it; "not addressed" or a gate error drops it. Donor sessions never speculate: onboarding tools write state. | `speculation.go`, `adk_fork.go` |
+| `parallel_gates` | Addressing and end-of-turn classifiers run at once under one speech-cancel watch (two watchers would race for the one coalesced `SpeechStartCh` signal). | `turn_gates.go` |
+| `fillers` | Short phrases ("Hmm.", "Let me look into that.", "I'd need to dig into this. Hold on.") are synthesized once per session in the session's voice. One plays when no reply audio has started `filler_after_ms` after the end of speech; a lookup phrase plays when the reply calls a memorome tool. At most two per turn; a reply already written at dispatch gets 1 s of grace. Never saved as a turn, never in the transcript. | `filler.go` |
+| `chunked_tts` | The reply is spoken sentence by sentence (first chunk 40–160 chars, later ≤320). Chunk n+1 is synthesized while the client plays chunk n. | `speech_chunks.go` |
+
+All turn audio — fillers and reply chunks — goes through one `turnSpeaker` (`speaker.go`). It serializes sends, keeps VAD capture muted until everything queued has played (`MuteFor` from a running playback cursor, not per clip), and owns the barge-in watch for the whole turn, so a barge-in during a filler also drops the reply.
+
+**Client contract.** Fillers and chunks need a client that plays `tts.audio` clips in order instead of replacing the playing one. `kodama_core` `TtsQueue` does, and says so with `"tts": "queue"` on `listen.mode` (sent when the agent joins). An older client gets one whole clip and no fillers. `tts.stop` clears the queue.
+
+**Also fixed.** `cmd/kodama` (`internal/app/agent`) never wired `OnSpeechStart`, `OnBargeIn`, or `MuteFor`; only the legacy `cmd/agent-worker` did. Hosted sessions had no barge-in, no speech-supersede cancellation, and unmuted the mic the moment the reply was sent rather than after it played.
+
+**`turn.latency` fields.** `first_audio_ms` (end of speech → first clip, a filler included) is the silence the listener sits through. `reply_audio_ms` is end of speech → first reply clip. `send_ms` is now the whole speak loop (synthesis of every chunk plus sends), since synthesis overlaps playback. `fillers` and `speculation_adopted` say what happened.
+
+**Simulated effect** (`TestSimTurn_ShortensTheSilence`, hosted delays ÷4: STT 1.3 s, each classifier 0.5 s, a 3 s reply with a lookup, ElevenLabs ~3 ms/char, a 420-char reply):
+
+| | First audio | First reply audio |
+|---|---|---|
+| Sequential (all off) | 7.4 s | 7.4 s |
+| All on | 1.8 s (filler) | 5.5 s |
+
+What is left between "reply written" and "reply audio" is the output gate (the uncited-claim classifier runs after the reply) and the first chunk's TTS. Streaming STT would let speculation start mid-utterance through the same `speculate` call.
+
 ## Sentence-chunk TTS — go / no-go (A7)
 
-Outbound audio is still one complete WAV on `tts.audio`, played when `received == total` (`voice_session.go` `sendTtsAudio`; donor `_handleTtsChunk`). RTP (`tts_track.go`) is test-only and stays Horizon B.
+> Superseded 2026-11-03 by "Filling the silence" above: chunking is now worth it because it also carries fillers, and the client queue it needed exists.
+
+Outbound audio was one complete WAV on `tts.audio`, played when `received == total` (`voice_session.go` `sendTtsAudio`; donor `_handleTtsChunk`). RTP (`tts_track.go`) is test-only and stays Horizon B.
 
 **Decision (2026-09-15): no-go.**
 
@@ -77,7 +107,7 @@ See also OD-002 (inbound RTP closed; outbound remains data-channel).
 
 1. **VAD end-of-silence window (600 ms)** — inherent to the energy-based VAD (`EndSilenceFrames = 30`, each 20 ms). Barge-in or streaming STT would remove it; both are deferred.
 
-2. **Full-reply TTS before first audio** — ElevenLabs synthesises the whole turn, then the client waits for every `tts.audio` packet. This is the sentence-chunk candidate above.
+2. **Full-reply TTS before first audio** — addressed by `chunked_tts` (see "Filling the silence"); older clients still get the whole clip.
 
 3. **LLM total with tools** — listener turns that `memorome_search` will sit well above the no-tool target. That is quality, not a bug.
 
@@ -122,6 +152,6 @@ STT P50 is above the 400–900 ms target; TTS is *faster* than the hosted target
 ## Optimisation roadmap
 
 1. **Done (hosted models)** — OpenAI Whisper + `gpt-5.6-luna` + ElevenLabs on GCP. Local Piper/Ollama remains the compose default.
-2. **No-go (A7)** — sentence-chunked TTS on the existing data channel. Hosted P50 is STT+LLM bound, not TTS. RTP stays Horizon B.
+2. **Done (2026-11-03)** — speculation, parallel gates, fillers, and sentence-chunked TTS on the existing data channel ("Filling the silence"). Supersedes the A7 no-go. RTP stays Horizon B.
 3. **M1c** — strip markdown before TTS to reduce token count and avoid synthesis artifacts.
 4. **Horizon B** — outbound RTP track (`tts_track.go`); streaming STT to cut the 600 ms VAD window and the ~1.3 s Whisper P50.

@@ -38,11 +38,14 @@ enum ListenMode {
   };
 }
 
-/// JSON body for a `listen.mode` data-channel packet.
+/// JSON body for a `listen.mode` data-channel packet. `tts: queue` tells the
+/// agent this client plays `tts.audio` clips one after another (`TtsQueue`),
+/// so it may send fillers and speak a reply sentence by sentence.
 Map<String, String> listenModeWireMessage(ListenMode mode) => {
   'type': 'listen.mode',
   'mode': mode.wireMode,
   'device': mode.deviceMode,
+  'tts': 'queue',
 };
 
 /// Maps a `settings.apply` pair onto [ListenMode]. Unknown settings and

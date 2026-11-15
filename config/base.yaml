@@ -257,6 +257,16 @@ otel:
     exception:
       stack: false
 
+# voice: keep the conversation moving while a reply is prepared
+# (docs/09-latency.md "Filling the silence"). fillers and chunked_tts take
+# effect only with a client that advertises tts:"queue" on listen.mode.
+voice:
+  speculate: true
+  parallel_gates: true
+  fillers: true
+  filler_after_ms: 1500
+  chunked_tts: true
+
 vad:
   speech_threshold: 500
   start_frames: 3

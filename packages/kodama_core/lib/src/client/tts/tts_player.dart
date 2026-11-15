@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:audioplayers/audioplayers.dart';
 
+import 'speech_format.dart';
 import 'tts_playback.dart';
 import 'web_audio_speech.dart';
 
@@ -71,6 +73,23 @@ class TtsPlayer {
       } catch (e2) {
         _onLog?.call('TTS playback error after recreate: $e2');
       }
+    }
+  }
+
+  /// Plays [audio] and completes when it has finished, so [TtsQueue] can
+  /// start the next clip. A completion event that never comes (a stopped or
+  /// wedged player) is cut off a little after the clip's estimated length.
+  Future<void> playToEnd(Uint8List audio) async {
+    final estimate = estimatedSpeechDuration(audio);
+    final limit = estimate == null
+        ? const Duration(seconds: 60)
+        : estimate + const Duration(seconds: 3);
+    final completed = _active.onPlayerComplete.first;
+    await play(audio);
+    try {
+      await completed.timeout(limit);
+    } on TimeoutException {
+      _onLog?.call('TTS clip did not report completion — continuing.');
     }
   }
 

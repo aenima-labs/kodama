@@ -238,7 +238,7 @@ func startVoiceSession(
 		audioMuteFor  func(time.Duration)
 		speechStartCh <-chan struct{}
 		bargeInCh     <-chan struct{}
-		deviceCh      <-chan string
+		deviceCh      <-chan kodamalivekit.ListenDevice
 	)
 
 	if payload.TextMode {
@@ -246,7 +246,7 @@ func startVoiceSession(
 	} else {
 		aCh := make(chan audio.Utterance, 8)
 		tCh := make(chan string, 8)
-		dCh := make(chan string, 4)
+		dCh := make(chan kodamalivekit.ListenDevice, 4)
 		cb, as = kodamalivekit.NewAgentCallback(aCh, tCh, vadCfg, nil, nil, dCh)
 
 		startCh := make(chan struct{}, 1)

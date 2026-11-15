@@ -611,8 +611,9 @@ func rmsInt16(samples []int16) float64 {
 // item (if any) is currently on screen.
 //
 // deviceCh, if non-nil, receives the device listen mode ("auto", "hold",
-// or "tap") parsed from listen.mode packets.
-func NewAgentCallback(audioCh chan<- audio.Utterance, textCh chan<- string, cfg VADConfig, controlCh chan<- bool, focusCh chan<- ClientFocus, deviceCh chan<- string) (*lksdk.RoomCallback, *AudioSession) {
+// or "tap") and the tts.audio queue capability parsed from listen.mode
+// packets.
+func NewAgentCallback(audioCh chan<- audio.Utterance, textCh chan<- string, cfg VADConfig, controlCh chan<- bool, focusCh chan<- ClientFocus, deviceCh chan<- ListenDevice) (*lksdk.RoomCallback, *AudioSession) {
 	cb := lksdk.NewRoomCallback()
 	as := newAudioSession(audioCh, cfg)
 
@@ -657,9 +658,11 @@ func NewAgentCallback(audioCh chan<- audio.Utterance, textCh chan<- string, cfg 
 		}
 		if ctrl := ParseListenControl(udp.Topic, udp.Payload); ctrl != ListenControlNone {
 			applyListenControl(as, ctrl)
-			if device, ok := ParseListenDevice(udp.Topic, udp.Payload); ok {
-				sendListenDevice(deviceCh, device)
-			}
+			device, _ := ParseListenDevice(udp.Topic, udp.Payload)
+			sendListenDevice(deviceCh, ListenDevice{
+				Mode:     device,
+				TTSQueue: ParseTTSQueue(udp.Topic, udp.Payload),
+			})
 			return
 		}
 		if focus, ok := ParseClientFocus(udp.Topic, udp.Payload); ok {
