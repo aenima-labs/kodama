@@ -30,7 +30,7 @@ from tasks._utils import error, header, info, success
 
 REPO = Path(__file__).parent.parent
 DEMO = REPO / "demo"
-SCRIPT = DEMO / "script.yaml"
+SCRIPT = DEMO / "insead" / "script.yaml"
 SECRETS = DEMO / ".secrets"
 LISTENER_TOKEN = SECRETS / "listener-token"
 DEV_API = "https://dev.api.kodama.house"
@@ -267,35 +267,24 @@ def api(c, url=DEV_API, scenes=""):
 
 @task(
     help={
-        "url": "kodama-api origin (default hosted dev). Used by --local.",
-        "gears": "Path to a gears checkout at origin/main. Used by --local.",
         "model": "Judge model override, provider:model",
         "packs": "Comma list of packs (default: aenima-grounding,aenima-safety)",
-        "local": "Run gears on this laptop instead of the platform",
         "env": "kdctl environment (default dev)",
     }
 )
 def evals(
     c,
-    url=DEV_API,
-    gears="",
     model="",
     packs="aenima-grounding,aenima-safety",
-    local=False,
     env="dev",
 ):
-    """Run the Aina showcase packs.
+    """Run the Aina showcase packs on the platform.
 
-    The default asks the platform, through kdctl, to run each pack and waits for
-    the pass rates. Install once with `uv run inv kdctl.install`, then
-    `kdctl login --env dev`. `--local` keeps the previous laptop gears run,
-    which needs a provider key in the environment (OPENAI_API_KEY for the
-    packs' default judge).
+    Asks the platform, through kdctl, to run each pack (Circumstances, packs in
+    evals/packs/kodama-demo-*) and waits for the pass rates. Install once with
+    `uv run inv kdctl.install`, then `kdctl login --env dev`.
     """
     names = [p.strip() for p in packs.split(",") if p.strip()]
-    if local:
-        _evals_local(c, url, gears, model, names)
-        return
     script = _script()
     presence = script.get("presence") or "donor-aina"
     for pack in names:
@@ -317,28 +306,6 @@ def _kdctl(env: str, *args: str) -> list[str]:
     if exe:
         return [exe, "--env", env, *args]
     return ["go", "run", "./cmd/kdctl", "--env", env, *args]
-
-
-def _evals_local(c, url, gears, model, names):
-    root = Path(gears) if gears else REPO.parent / "gears"
-    if not (root / "packs" / "aenima-grounding").exists():
-        error(
-            f"{root} has no aenima-grounding pack; point --gears at a checkout of gears origin/main"
-        )
-    env = dict(os.environ)
-    env["KODAMA_API_URL"] = url
-    env["KODAMA_EVAL_TOKEN"] = _secret(
-        "KODAMA_EVAL_TOKEN", gcp_secret="kodama-eval-token-dev"
-    )
-    os.environ["KODAMA_EVAL_TOKEN"] = env["KODAMA_EVAL_TOKEN"]
-    memorome_mod.bootstrap(c, donor="donor-aina", url=url)
-    for pack in names:
-        header(c, f"gears run {pack} against {url}...")
-        cmd = ["uv", "run", "gears", "run", "--pack", f"packs/{pack}", "--purge"]
-        if model:
-            cmd += ["--judge-model", model]
-        subprocess.run(cmd, cwd=root, env=env, check=False)
-        subprocess.run(["uv", "run", "gears", "report"], cwd=root, env=env, check=False)
 
 
 @task(
@@ -688,8 +655,8 @@ def _chrome_pdf(html: Path, pdf: Path) -> None:
 
 @task(help={"out": "Output folder (default demo/out)"})
 def script(c, out=""):
-    """Render demo/presenter-script.md to a printable PDF."""
-    src = DEMO / "presenter-script.md"
+    """Render demo/insead/presenter-script.md to a printable PDF."""
+    src = DEMO / "insead" / "presenter-script.md"
     dest = Path(out) if out else DEMO / "out"
     dest.mkdir(parents=True, exist_ok=True)
     text = src.read_text()
