@@ -11,6 +11,8 @@ export 'router.dart' show KodamaDonorApp;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Safari plays speech only after a tap; listen for it from the start.
+  installWebAudioUnlock();
   KodamaClient.app = 'donor';
   KodamaClient.version = '1.3.0+4';
   KodamaClient.platform = kIsWeb ? 'web' : defaultTargetPlatform.name.toLowerCase();
