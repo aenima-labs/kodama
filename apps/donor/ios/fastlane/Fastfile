@@ -57,12 +57,20 @@ platform :ios do
       keychain_password: is_ci ? "" : nil
     )
 
+    # The profile match installed. It is "match AppStore house.kodama.donor" unless
+    # that name was taken on the portal when match created it; then match adds
+    # a timestamp (15 Nov: the CI-made profiles kept the plain names). Use
+    # match's own mapping, here and in ExportOptions.plist below.
+    profile_name = lane_context[SharedValues::MATCH_PROVISIONING_PROFILE_MAPPING]["house.kodama.donor"]
+    UI.user_error!("match installed no App Store profile for house.kodama.donor") if profile_name.to_s.empty?
+    UI.message("Signing with profile '#{profile_name}'")
+
     update_code_signing_settings(
       use_automatic_signing: false,
       path: "Runner.xcodeproj",
       team_id: team_id,
       code_sign_identity: "Apple Distribution",
-      profile_name: "match AppStore house.kodama.donor",
+      profile_name: profile_name,
       targets: ["Runner"]
     )
 
@@ -75,11 +83,13 @@ platform :ios do
     fastlane_dir = Dir.pwd
     ios_dir = File.expand_path("..", fastlane_dir)
     app_dir = File.expand_path("../..", fastlane_dir)
-    # ExportOptions.plist carries no team: copy it and add the team from
-    # apps/apple-team.xcconfig, so the checked-in file never goes stale.
+    # ExportOptions.plist carries no team: copy it, add the team from
+    # apps/apple-team.xcconfig and set the profile match installed, so the
+    # checked-in file never goes stale.
     export_options_path = File.join(Dir.mktmpdir, "ExportOptions.plist")
     FileUtils.cp(File.join(ios_dir, "ExportOptions.plist"), export_options_path)
     sh("/usr/libexec/PlistBuddy", "-c", "Add :teamID string #{team_id}", export_options_path)
+    sh("/usr/libexec/PlistBuddy", "-c", "Set :provisioningProfiles:house.kodama.donor #{profile_name}", export_options_path)
 
     Dir.chdir(app_dir) do
       sh("flutter build ipa --release --build-number=#{build_number} --export-options-plist=#{export_options_path}")
