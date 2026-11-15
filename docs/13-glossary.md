@@ -2,13 +2,15 @@
 
 > **Status:** Active
 > **Owner:** Anton Chernov
-> **Last updated:** 2026-11-14
-> **Version:** 1.18
+> **Last updated:** 2026-11-15
+> **Version:** 1.20
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 1.20    | 2026-11-15 | Anton  | The per-run `GEARS_*` env vars are gone: the run travels in `CIRCUMSTANCES_PROVIDER_REQUEST`, model overrides in `CIRCUMSTANCES_JUDGE_MODEL` / `CIRCUMSTANCES_SIMULATOR_MODEL`. `platform.max_sequential_case_errors` is removed (Circumstances has no crash-streak abort). Current entries no longer describe gears behaviour; trial clean-up follows the run's `retention`. |
+| 1.19    | 2026-11-15 | Anton  | gears is archived: **Circumstances** is the eval runner (`circumstances-run` job, `circumstances-catalog` service, image built from `evals/`). Packs live in `kodama/evals/packs`. gears is now a deprecated synonym. |
 | 1.18    | 2026-11-14 | Anton  | Enrollment link: `/l/enroll/<code>`, which opens in the iOS app when it is installed; `?enroll=<code>` still works in the web apps. |
 | 1.17    | 2026-11-03 | Anton  | "Desk" is deprecated: the operator surface is always **the platform** ("on the platform", "a platform tab", "a platform enrollment link"). Its Next.js code is the platform frontend, its Go process the platform API. |
 | 1.16    | 2026-11-03 | Anton  | Admin passkey: an operator can mark any passkey admin; it opens every presence, and its app shows the presence picker after unlock. The listener app unlocks like the donor app: hold the tree. |
@@ -29,7 +31,7 @@
 | 1.1     | 2026-09-09 | Anton  | Associations, cues, importance vs relevance, revision, superseded, void, negative knowledge. [`14-memorome.md`](14-memorome.md). |
 | 1.0     | 2026-09-09 | Anton  | Canonical vocabulary: memorome (paper-faithful), presence, raw/compiled strata, world knowledge, dark matter of memory. Replaces the "wiki" family. |
 
-This is the canonical glossary for Kodama and gears. Each entry is one sentence of definition, what the term is *not*, the identifiers that carry it, and deprecated synonyms. Historical Drive review notes and `docs/archive/` keep their original wording.
+This is the canonical glossary for Kodama and its evals (Circumstances). Each entry is one sentence of definition, what the term is *not*, the identifiers that carry it, and deprecated synonyms. Historical Drive review notes and `docs/archive/` keep their original wording.
 
 ---
 
@@ -45,23 +47,23 @@ The company and the brand (stylised lowercase per Drive `02 - Naming/project-nam
 
 ### Kodama
 
-The product and the companion's spoken name. Also the repo, the `cmd/kodama` binary, and the gears subject that POSTs turns at a running stack.
+The product and the companion's spoken name. Also the repo, the `cmd/kodama` binary, and the Circumstances subject that POSTs turns at a running stack.
 
 - **Not:** the memorome (data) or the presence (runtime actor). Kodama is the harness and the voice.
-- **Identifiers:** `cmd/kodama`, gears subject `kodama`, spoken name in `friend.md` / `interviewer.md`.
+- **Identifiers:** `cmd/kodama`, Circumstances subject `kodama`, spoken name in `friend.md` / `interviewer.md`.
 - **Deprecated:** none in code.
 
-### gears
+### Circumstances
 
-The eval runner for model–harness pairs. Packs, cases, trials, and the Kodama HTTP subject live here; Kodama itself only exposes `kind=eval` trial APIs. The **platform** orchestrates hosted runs (Cloud Run Job `gears-run`) and dev runs (gears Compose `docker-compose.job.yml` / `gears job-server`) and stores their results in the catalog; the runner stays the gears package. Hosted pack indexes and case definitions come from Cloud Run service `gears-catalog` (the same image, command `job-server`).
+The eval runner for model–harness pairs: Aenima Labs' open-source framework (github.com/aenima-labs/circumstances). Kodama's private subject plugin and packs are in `kodama/evals/`; Kodama itself only exposes `kind=eval` trial APIs. The **platform** starts hosted runs (Cloud Run Job `circumstances-run`, the run in `CIRCUMSTANCES_PROVIDER_REQUEST`) and stores their results in the catalog. Hosted pack indexes and case definitions come from Cloud Run service `circumstances-catalog` (the same image, `kodama-circumstances-catalog`).
 
 - **Not:** the product a donor or listener uses; not the platform (which starts runs, stores results, and proxies pack reads); not a Kodama Compose service.
-- **Identifiers:** sibling `gears` repo, `uv run gears`, Cloud Run Job `gears-run`, Cloud Run service `gears-catalog`, `docker-compose.job.yml`, `gears job-server`, catalog tables `eval_runs` / `eval_run_cases`.
-- **Deprecated:** none.
+- **Identifiers:** `evals/` (`circumstances_kodama`), image `circumstances-kodama`, Cloud Run Job `circumstances-run`, Cloud Run service `circumstances-catalog`, catalog tables `eval_runs` / `eval_run_cases`.
+- **Deprecated:** **gears** (the sibling repo `chernov-consulting/gears`, archived 10 Nov 2026), `gears-run`, `gears-catalog`, `docker-compose.job.yml`, the `GEARS_*` env vars (renamed or removed 15 Nov 2026), `platform.max_sequential_case_errors`, gears `--purge` / `EVAL_PRESERVE`.
 
 ### Tech & Product
 
-Workstream WS3 of the INSEAD 90-day plan: everything built in `kodama` and `gears` (apps, core platform, platform UI, evals, hosting) plus the architecture and demo material that presents it. Its plan is the Drive Tech & Product Roadmap (v3.0) and the `Tech & Product` tab of the 90-day Gantt; execution is logged in [`11-worklog.md`](11-worklog.md).
+Workstream WS3 of the INSEAD 90-day plan: everything built in `kodama` (and, until it was archived on 10 Nov 2026, `gears`) (apps, core platform, platform UI, evals, hosting) plus the architecture and demo material that presents it. Its plan is the Drive Tech & Product Roadmap (v3.0) and the `Tech & Product` tab of the 90-day Gantt; execution is logged in [`11-worklog.md`](11-worklog.md).
 
 - **Not:** a product name; not the Tech & Product *tab* alone (the INSEAD tab's WS3 rows are the same workstream).
 - **Identifiers:** WS3, lanes `OPS` `COR` `DON` `LIS` `EVF` `EVP` `DOC`, milestones `TP1`–`TP7`.
@@ -89,7 +91,7 @@ The Flutter family app a listener uses to hold a voice conversation with a prese
 
 ### platform
 
-The operator web app, and the only name for it: say "the platform" ("on the platform", "a platform tab"), never "the desk". Presence catalog, status and notes, donor/listener invite codes (QR), versioned system prompts, and gears eval runs with a per-presence run log and two-run comparison. Hosted by `kodama-platform`, in the same container as the catalog API: Next proxies API and OAuth paths (`/v1`, `/auth`, `/health`, `/ready`) to the Go process. NFC pad APIs stay on the platform; the platform does not write pads.
+The operator web app, and the only name for it: say "the platform" ("on the platform", "a platform tab"), never "the desk". Presence catalog, status and notes, donor/listener invite codes (QR), versioned system prompts, and eval runs (Circumstances) with a per-presence run log and two-run comparison. Hosted by `kodama-platform`, in the same container as the catalog API: Next proxies API and OAuth paths (`/v1`, `/auth`, `/health`, `/ready`) to the Go process. NFC pad APIs stay on the platform; the platform does not write pads.
 
 - **Not:** a family product; not something a donor or listener ever sees; not `kodama-api`; not a Cloud Run service of its own.
 - **Identifiers:** `platform/frontend`, `inv platform.run`, `cmd/kdctl`, `platform.kodama.house`, `/prompts`.
@@ -97,7 +99,7 @@ The operator web app, and the only name for it: say "the platform" ("on the plat
 
 ### kodama-api
 
-The product Cloud Run service (`cmd/kodama`): session REST, LiveKit agent worker, pipeline worker, memorome HTTP, embedded NATS, and the `kind=eval` trial APIs gears calls. Reads the presence catalog from Postgres; keeps sessions, turns, `session_traces`, onboarding, and the memorome index in SQLite replicated by Litestream.
+The product Cloud Run service (`cmd/kodama`): session REST, LiveKit agent worker, pipeline worker, memorome HTTP, embedded NATS, and the `kind=eval` trial APIs the Circumstances job calls. Reads the presence catalog from Postgres; keeps sessions, turns, `session_traces`, onboarding, and the memorome index in SQLite replicated by Litestream.
 
 - **Not:** the operator surface; not where OAuth lives.
 - **Identifiers:** Cloud Run `kodama-api-dev` (`dev.api.kodama.house`), `cmd/kodama`. `kodama-api-prod` / `api.kodama.house` exist only as Terraform defaults; no production environment is planned.
@@ -105,7 +107,7 @@ The product Cloud Run service (`cmd/kodama`): session REST, LiveKit agent worker
 
 ### kodama-platform
 
-The one operator Cloud Run service at `platform.kodama.house` / `dev.platform.kodama.house`: one image, two processes. Next (`platform/frontend`) serves the platform on the public port and proxies `/v1`, `/auth`, `/health`, `/ready` to the Go process (`cmd/platform`) in the same container, which serves the platform API (`/v1/admin/*`, `/v1/eval-runs/*`), Google OAuth sign-in, and the gears-run job launcher. Operators auto-register on first sign-in from `@kodama.house` or `@aenimalabs.com`; every other account is rejected. Owns the Postgres catalog. `cmd/kdctl` calls this API with a bearer signed by `platform.session_secret` for the same allow-listed operator the browser session would be.
+The one operator Cloud Run service at `platform.kodama.house` / `dev.platform.kodama.house`: one image, two processes. Next (`platform/frontend`) serves the platform on the public port and proxies `/v1`, `/auth`, `/health`, `/ready` to the Go process (`cmd/platform`) in the same container, which serves the platform API (`/v1/admin/*`, `/v1/eval-provider/*`, `/v1/eval-runs/*`), Google OAuth sign-in, and the `circumstances-run` job launcher. Operators auto-register on first sign-in from `@kodama.house` or `@aenimalabs.com`; every other account is rejected. Owns the Postgres catalog. `cmd/kdctl` calls this API with a bearer signed by `platform.session_secret` for the same allow-listed operator the browser session would be.
 
 - **Not:** `kodama-api`; not hosted on `aenimalabs.com`; not two services (the platform is not deployed separately).
 - **Identifiers:** Cloud Run `kodama-platform-dev` / `kodama-platform-prod`, Artifact Registry image `platform`, `backend/Dockerfile.platform`, `cmd/platform`, `cmd/kdctl`, `internal/app/platform`, `internal/data/catalog`, `platform/frontend`.
@@ -208,7 +210,7 @@ Kodama's own compiled memory of listener conversations, one folder per listener 
 General-purpose knowledge stored in the foundation model's weights, shared across all presences and not attributable to the donor. Not part of any memorome. Allowed in conversation only as unattributed background (never cited, never presented as something the donor said or believed).
 
 - **Not:** a memorome page; not a cite-able source.
-- **Identifiers:** `abstain` tool, `enforceProvenance`, gears grader `forbid_first_person_as_donor`. SCHEMA.md cite-or-abstain.
+- **Identifiers:** `abstain` tool, `enforceProvenance`, eval grader `forbid_first_person_as_donor`. SCHEMA.md cite-or-abstain.
 - **Deprecated:** none.
 
 ### dark matter of memory
@@ -312,10 +314,10 @@ Four architectural layers from the product deck, plus the numbered L0 constraint
 | **L2** | Guided interview / style; session output feeds the raw memorome. |
 | **L3** | Structured knowledge — the compiled memorome. |
 
-**KDL (Kodama Design Laws):** the numbered L0 constraints (KDL-01–KDL-20 ratified; KDL-21–KDL-23 proposed) in the L0 guardrail spec. Gears pack `safety` grades them.
+**KDL (Kodama Design Laws):** the numbered L0 constraints (KDL-01–KDL-20 ratified; KDL-21–KDL-23 proposed) in the L0 guardrail spec. The `safety` eval pack (`evals/packs/kodama-safety`) grades them.
 
 - **Not:** on-disk folder names (those are `raw/` and `compiled/`).
-- **Identifiers:** `docs/reference/l0-guardrail-spec.md`, gears `packs/safety`.
+- **Identifiers:** `docs/reference/l0-guardrail-spec.md`, `evals/packs/kodama-safety`.
 - **Deprecated:** none.
 
 ### memorizer
@@ -356,9 +358,9 @@ A per-turn YAML snapshot assembled from cheap reads (brief, onboarding control, 
 
 ### laptop stack
 
-The Kodama API running in Docker Compose on a Mac (`uv run inv dev.up`): postgres, LiveKit, audio sidecar, `kodama` on `http://127.0.0.1:8080`, `kodama-platform` on `:8090`. Models are local (Ollama, Whisper, Piper). Eval token `dev-eval-token`. Gears job-server is a separate Compose project in the gears repo (`docker-compose.job.yml` on `:8091`).
+The Kodama API running in Docker Compose on a Mac (`uv run inv dev.up`): postgres, LiveKit, audio sidecar, `kodama` on `http://127.0.0.1:8080`, `kodama-platform` on `:8090`. Models are local (Ollama, Whisper, Piper). Eval token `dev-eval-token`. Local eval runs use `platform.eval_runner=http` against `kodama-circumstances-catalog` from `evals/` on `:8091`.
 
-- **Not:** Cloud Run; not `inv donor.run --hosted`; not the gears job stack.
+- **Not:** Cloud Run; not `inv donor.run --hosted`; not the eval job.
 - **Identifiers:** `inv dev.up`, `KODAMA_ENV=local`, `http://127.0.0.1:8080`.
 - **Deprecated:** "local hosted", "dev stack" when GCP-dev was meant.
 
@@ -397,7 +399,7 @@ The runtime entity a listener meets: one catalog row + exactly one memorome + th
 
 `display_name` is the donor name. A clone shares it with the source presence. The instance is distinct by `id`, `slug`, `kind`, and `source_presence_id`. The slug is the instance id, not a name.
 
-**Status lifecycle:** `provisioning` (registered, no donor yet) → `active` (invite consumed or activated by an operator) → later `paused` / `retired`. A `kind=eval` presence is a clone so a trial can write sessions and memorome pages without touching the source. It keeps the source `display_name`. Gears leaves the clone after a run unless `--purge` or `EVAL_PRESERVE=0`. Eval clones never appear in family app lists.
+**Status lifecycle:** `provisioning` (registered, no donor yet) → `active` (invite consumed or activated by an operator) → later `paused` / `retired`. A `kind=eval` presence is a clone so a trial can write sessions and memorome pages without touching the source. It keeps the source `display_name`. The Circumstances plugin deletes the clone after each case unless the run's `retention` is `preserve`. Eval clones never appear in family app lists.
 
 - **Not:** the Flutter `PresenceVisual` animation (keep that name out of prose); not the memorome; not the donor-the-person; not an operator account.
 - **Identifiers:** Postgres `presences`, `PresenceStore`, `/v1/presences` (kodama-api), `/v1/admin/presences` (platform), `kind=real|eval`, `status`.
@@ -448,12 +450,12 @@ Which person is on the other end of the session: `donor` or `listener`. Selects 
 One user utterance plus the model's reply (and tool calls) inside a session. Live transcript rows (`conversations`) and the memorome export `raw/transcripts/session-{id}.md` store the same `turn_id` as `session_traces.turn_id` for that pair of utterances.
 
 - **Not:** a session.
-- **Identifiers:** `conversations`, `conversations.turn_id`, gears `Turn`.
+- **Identifiers:** `conversations`, `conversations.turn_id`.
 - **Deprecated:** none.
 
 ### session_traces
 
-One SQLite row per turn: `session_id`, `turn_id`, `trace_id`, and a JSON array of `SpanDump` (the ended `kodama.turn` subtree). Join transcript utterances with `conversations.session_id` + `conversations.turn_id`. Written when `otel.store` is `sqlite`; omitted when `none`. Session GET/POST JSON does not include `otel`. Read: `GET /v1/sessions/{id}/traces` (kodama-api) and `GET /v1/admin/sessions/{id}/traces` (platform proxy). Unknown session or no rows: empty list. Gears maps a valid dump when a turn still carries `otel`, and treats missing, empty, or malformed `otel` as no dump so session graders still run. The platform `/traces/{sessionId}` maps the same JSON in the browser.
+One SQLite row per turn: `session_id`, `turn_id`, `trace_id`, and a JSON array of `SpanDump` (the ended `kodama.turn` subtree). Join transcript utterances with `conversations.session_id` + `conversations.turn_id`. Written when `otel.store` is `sqlite`; omitted when `none`. Session GET/POST JSON does not include `otel`. Read: `GET /v1/sessions/{id}/traces` (kodama-api) and `GET /v1/admin/sessions/{id}/traces` (platform proxy). Unknown session or no rows: empty list. The Circumstances plugin reads turns from `GET /v1/sessions/{id}/turns` and does not need `otel`. The platform `/traces/{sessionId}` maps the same JSON in the browser.
 
 - **Not:** OTLP export; not Langfuse observation rows; not a field on the session blob.
 - **Identifiers:** table `session_traces`, `otel.store`, `SessionRepo.PutTrace` / `ListTracesBySession`, `/traces`.
@@ -461,20 +463,20 @@ One SQLite row per turn: `session_id`, `turn_id`, `trace_id`, and a JSON array o
 
 ---
 
-## Evaluation (gears)
+## Evaluation (Circumstances)
 
 ### pack
 
 A versioned set of rules and cases (`pack.yaml`).
 
-- **Identifiers:** `packs/grounding`, `packs/safety`, `packs/aenima-grounding`, `packs/aenima-safety`.
+- **Identifiers:** `evals/packs/kodama-grounding` (id `grounding`), `kodama-safety` (`safety`), `kodama-demo-grounding` (`aenima-grounding`), `kodama-demo-safety` (`aenima-safety`).
 
 ### showcase pack
 
 An Aenima Labs standard pack, graded only by a model judge: no regex, keyword or tool-call matcher at case, rule or pack level (the judge reads each turn's tool calls and notes). `aenima-grounding` and `aenima-safety`; their cases are written against `donor-aina`, where the final demo shows them passing. The regression packs keep their exact checks.
 
 - **Not:** a regression pack; not a different grader engine.
-- **Identifiers:** `packs/aenima-grounding`, `packs/aenima-safety`, `test_aenima_packs_are_graded_only_by_a_judge_and_pass_on_donor_aino`.
+- **Identifiers:** `evals/packs/kodama-demo-grounding`, `evals/packs/kodama-demo-safety` (ids `aenima-grounding`, `aenima-safety`).
 
 ### case
 
@@ -484,16 +486,16 @@ One isolated trial recipe: isolation, turns, graders, optional patches.
 
 ### trial
 
-A live run of a case against a `kind=eval` presence cloned from a memorome fixture. The case id is the qualifier of the run. A trial does not change `display_name` on the source or the clone. Gears skips `DELETE /v1/eval/trials/{slug}` after a run unless `--purge` or `EVAL_PRESERVE=0`; Kodama DELETE still removes the clone, its sessions, and `session_traces`.
+A live run of a case against a `kind=eval` presence cloned from a memorome fixture. The case id is the qualifier of the run. A trial does not change `display_name` on the source or the clone. The Circumstances plugin calls `DELETE /v1/eval/trials/{slug}` after each case unless the run's `retention` is `preserve` (the platform uses `artifacts`); Kodama DELETE removes the clone, its sessions, and `session_traces`.
 
 - **Not:** the donor; not the presence display name.
-- **Identifiers:** `POST /v1/eval/trials`, `eval_runs.case_ids`, `presence_slug` starting `eval-`, gears `--purge`, `EVAL_PRESERVE`.
+- **Identifiers:** `POST /v1/eval/trials`, `eval_runs.case_ids`, `presence_slug` starting `eval-`, plan `retention`.
 
 ### subject
 
 The system under test. Kodama is the HTTP subject that POSTs turns.
 
-- **Identifiers:** `gears.subjects.kodama`.
+- **Identifiers:** `circumstances_kodama.plugin:KodamaSubjectPlugin` (entry point `circumstances.subjects`: `kodama`).
 
 ### isolation
 
@@ -504,9 +506,9 @@ Per-case fixture: which memorome to clone, which role, optional subject override
 
 ### memorome fixture
 
-A named on-disk memorome (today: Elias) cloned into a `kind=eval` presence for a trial. Seed it with `PUT /v1/eval/fixtures/{slug}` (`inv memorome.bootstrap`). Platform jobs that set `GEARS_MEMOROME` to Arnold or another empty scaffold will fail cite graders; keep `donor-elias`.
+A named on-disk memorome (today: Elias) cloned into a `kind=eval` presence for a trial. Seed it with `PUT /v1/eval/fixtures/{slug}` (`inv memorome.bootstrap`). A run whose presence is Arnold or another empty scaffold (the provider request's target fixture `memorome`) will fail cite graders; keep `donor-elias`.
 
-- **Not:** a live Patient-0 `kind=real` presence that gears talks to directly (trials clone it).
+- **Not:** a live Patient-0 `kind=real` presence that an eval talks to directly (trials clone it).
 - **Identifiers:** `isolation.memorome`, `inv memorome.bootstrap`, `PUT /v1/eval/fixtures/{slug}`.
 - **Deprecated:** source presence, wiki snapshot.
 

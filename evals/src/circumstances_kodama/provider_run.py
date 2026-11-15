@@ -188,10 +188,7 @@ class OpenAIJudge:
     @classmethod
     def from_env(cls) -> OpenAIJudge | None:
         key = os.environ.get("OPENAI_API_KEY", "")
-        model = os.environ.get(
-            "CIRCUMSTANCES_JUDGE_MODEL",
-            os.environ.get("GEARS_JUDGE_MODEL", "gpt-4.1-mini"),
-        )
+        model = os.environ.get("CIRCUMSTANCES_JUDGE_MODEL", "gpt-4.1-mini")
         return cls(api_key=key, model=model) if key else None
 
     async def evaluate(

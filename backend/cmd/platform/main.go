@@ -1,6 +1,6 @@
 // platform is the kodama-platform binary: operator API over the Postgres
-// catalog, Google OAuth sign-in, and the gears eval orchestrator. The platform UI
-// is platform/frontend. Both ship in the one kodama-platform Cloud Run
+// catalog, Google OAuth sign-in, and the Circumstances eval orchestrator. The
+// platform UI is platform/frontend. Both ship in the one kodama-platform Cloud Run
 // service: Next on the public port, this binary on 127.0.0.1:8090. It never
 // opens kodama-api's SQLite.
 package main

@@ -283,7 +283,7 @@ facts:
     source: docs/reference/l0-guardrail-spec.md
     needle: KDL-23
     status: doc
-    note: Each rule has its own cases in the gears safety pack (packs/safety/rules). Only KDL-01 and KDL-04 are enforced live (ring_redlines).
+    note: Each rule has its own cases in the safety eval pack (evals/packs/kodama-safety/rules). Only KDL-01 and KDL-04 are enforced live (ring_redlines).
   design_doc_count:
     value: 16
     unit: documents

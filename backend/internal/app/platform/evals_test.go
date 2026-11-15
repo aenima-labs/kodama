@@ -22,49 +22,43 @@ func TestRunOverridesOmitConnectivity(t *testing.T) {
 		},
 		Auth: config.AuthConfig{EvalToken: "dev-eval-token"},
 	}}
-	env := s.runOverrides(runRequest{
-		RunID: "run-1", PackID: "grounding", CaseIDs: []string{"a"}, PresenceSlug: "donor-elias",
-	})
+	env := s.runOverrides(runRequest{ProviderRequest: `{"platform_run_id":"run-1"}`})
 	joined := strings.Join(env, "\n")
-	for _, banned := range []string{"GEARS_PLATFORM_URL", "KODAMA_API_URL", "KODAMA_EVAL_TOKEN", "GEARS_PLATFORM_JOB_TOKEN"} {
+	for _, banned := range []string{"KODAMA_API_URL", "KODAMA_EVAL_TOKEN", "job-secret"} {
 		if strings.Contains(joined, banned) {
 			t.Fatalf("runOverrides contains %s:\n%s", banned, joined)
 		}
 	}
-	if !strings.Contains(joined, "GEARS_RUN_ID=run-1") || !strings.Contains(joined, "GEARS_PACK=grounding") {
-		t.Fatalf("runOverrides missing run keys:\n%s", joined)
-	}
-	if !strings.Contains(joined, "GEARS_MAX_SEQUENTIAL_CASE_ERRORS=3") {
-		t.Fatalf("runOverrides missing default crash streak:\n%s", joined)
+	if !strings.Contains(joined, `CIRCUMSTANCES_PROVIDER_REQUEST={"platform_run_id":"run-1"}`) {
+		t.Fatalf("runOverrides missing the provider request:\n%s", joined)
 	}
 }
 
 func TestRunOverridesModelRequestBeatsEnv(t *testing.T) {
-	t.Setenv("GEARS_JUDGE_MODEL", "from-env")
-	t.Setenv("GEARS_SIMULATOR_MODEL", "sim-env")
+	t.Setenv("CIRCUMSTANCES_JUDGE_MODEL", "from-env")
+	t.Setenv("CIRCUMSTANCES_SIMULATOR_MODEL", "sim-env")
 	s := &Server{cfg: &config.Config{}}
 	over := strings.Join(s.runOverrides(runRequest{
-		RunID: "r", PackID: "safety", JudgeModel: "openai:gpt", SimulatorModel: "anthropic:claude",
+		JudgeModel: "openai:gpt", SimulatorModel: "anthropic:claude",
 	}), "\n")
-	if !strings.Contains(over, "GEARS_JUDGE_MODEL=openai:gpt") || !strings.Contains(over, "GEARS_SIMULATOR_MODEL=anthropic:claude") {
+	if !strings.Contains(over, "CIRCUMSTANCES_JUDGE_MODEL=openai:gpt") || !strings.Contains(over, "CIRCUMSTANCES_SIMULATOR_MODEL=anthropic:claude") {
 		t.Fatalf("runOverrides = %s", over)
 	}
 	if strings.Contains(over, "from-env") || strings.Contains(over, "sim-env") {
 		t.Fatalf("process env leaked over the request:\n%s", over)
 	}
-	fromEnv := strings.Join(s.runOverrides(runRequest{RunID: "r", PackID: "safety"}), "\n")
-	if !strings.Contains(fromEnv, "GEARS_JUDGE_MODEL=from-env") || !strings.Contains(fromEnv, "GEARS_SIMULATOR_MODEL=sim-env") {
+	fromEnv := strings.Join(s.runOverrides(runRequest{}), "\n")
+	if !strings.Contains(fromEnv, "CIRCUMSTANCES_JUDGE_MODEL=from-env") || !strings.Contains(fromEnv, "CIRCUMSTANCES_SIMULATOR_MODEL=sim-env") {
 		t.Fatalf("empty request should keep the process env:\n%s", fromEnv)
 	}
 }
 
-func TestRunOverridesSequentialLimitZero(t *testing.T) {
-	t.Parallel()
-	zero := 0
-	s := &Server{cfg: &config.Config{Platform: config.PlatformConfig{MaxSequentialCaseErrors: &zero}}}
-	env := strings.Join(s.runOverrides(runRequest{RunID: "r", PackID: "safety"}), "\n")
-	if !strings.Contains(env, "GEARS_MAX_SEQUENTIAL_CASE_ERRORS=0") {
-		t.Fatalf("runOverrides = %s", env)
+func TestRunOverridesNoModelsLeavesTemplateDefaults(t *testing.T) {
+	t.Setenv("CIRCUMSTANCES_JUDGE_MODEL", "")
+	t.Setenv("CIRCUMSTANCES_SIMULATOR_MODEL", "")
+	s := &Server{cfg: &config.Config{}}
+	if env := s.runOverrides(runRequest{}); len(env) != 0 {
+		t.Fatalf("runOverrides = %v, want none so the job template's models apply", env)
 	}
 }
 
@@ -81,14 +75,14 @@ func TestRunnerEnvExecIncludesConnectivity(t *testing.T) {
 		},
 		runner: &execRunner{command: "true"},
 	}
-	env := s.runnerEnv(runRequest{RunID: "r", PackID: "safety", PresenceSlug: "p"})
-	joined := strings.Join(env, "\n")
-	if !strings.Contains(joined, "GEARS_PLATFORM_URL=http://localhost:3000") {
-		t.Fatalf("exec runnerEnv missing PublicURL:\n%s", joined)
+	req := runRequest{ProviderRequest: "{}"}
+	joined := strings.Join(s.runnerEnv(req), "\n")
+	if !strings.Contains(joined, "KODAMA_API_URL=http://kodama:8080") || !strings.Contains(joined, "KODAMA_EVAL_TOKEN=dev-eval-token") {
+		t.Fatalf("exec runnerEnv missing connectivity:\n%s", joined)
 	}
 	s.runner = &httpRunner{url: "http://example"}
-	httpEnv := strings.Join(s.runnerEnv(runRequest{RunID: "r", PackID: "safety", PresenceSlug: "p"}), "\n")
-	if strings.Contains(httpEnv, "GEARS_PLATFORM_URL") || strings.Contains(httpEnv, "KODAMA_API_URL") {
+	httpEnv := strings.Join(s.runnerEnv(req), "\n")
+	if strings.Contains(httpEnv, "KODAMA_API_URL") || strings.Contains(httpEnv, "KODAMA_EVAL_TOKEN") {
 		t.Fatalf("http runnerEnv leaked connectivity:\n%s", httpEnv)
 	}
 }
@@ -114,10 +108,8 @@ func TestHTTPRunnerPostsOverrides(t *testing.T) {
 
 	r := &httpRunner{url: srv.URL, token: "job-secret"}
 	exec, err := r.Start(context.Background(), []string{
-		"GEARS_RUN_ID=abc",
-		"GEARS_PACK=grounding",
-		"GEARS_CASE_IDS=",
-		"GEARS_MEMOROME=donor-elias",
+		`CIRCUMSTANCES_PROVIDER_REQUEST={"platform_run_id":"abc"}`,
+		"CIRCUMSTANCES_JUDGE_MODEL=gpt-4.1-mini",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -129,11 +121,8 @@ func TestHTTPRunnerPostsOverrides(t *testing.T) {
 		t.Fatalf("Authorization = %q", gotAuth)
 	}
 	env, _ := gotBody["env"].(map[string]any)
-	if env["GEARS_RUN_ID"] != "abc" || env["GEARS_PACK"] != "grounding" {
+	if env["CIRCUMSTANCES_PROVIDER_REQUEST"] != `{"platform_run_id":"abc"}` || env["CIRCUMSTANCES_JUDGE_MODEL"] != "gpt-4.1-mini" {
 		t.Fatalf("env = %#v", env)
-	}
-	if _, ok := env["GEARS_PLATFORM_URL"]; ok {
-		t.Fatalf("posted GEARS_PLATFORM_URL: %#v", env)
 	}
 }
 
@@ -149,10 +138,10 @@ func TestNewJobServerIndependentOfRunner(t *testing.T) {
 	t.Parallel()
 	got := newJobServer(&config.Config{Platform: config.PlatformConfig{
 		EvalRunner: "cloudrun",
-		EvalJobURL: "https://gears-catalog.example",
+		EvalJobURL: "https://circumstances-catalog.example",
 		JobToken:   "job-secret",
 	}})
-	if got == nil || got.url != "https://gears-catalog.example" || got.token != "job-secret" {
+	if got == nil || got.url != "https://circumstances-catalog.example" || got.token != "job-secret" {
 		t.Fatalf("job server = %+v", got)
 	}
 	if got.client == nil {

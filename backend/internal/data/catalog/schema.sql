@@ -1,5 +1,5 @@
 -- Kodama platform catalog (Postgres). Source of truth for presences,
--- operators, invites, NFC keys, device tokens minted by invites, and gears
+-- operators, invites, NFC keys, device tokens minted by invites, and
 -- eval runs. Sessions, turns, onboarding, and the memorome index stay in
 -- kodama-api's SQLite (see internal/data/schema.sql).
 --

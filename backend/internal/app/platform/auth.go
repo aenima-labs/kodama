@@ -527,7 +527,9 @@ func bearerToken(r *http.Request) string {
 
 var errNoJobToken = errors.New("platform.job_token is empty")
 
-// requireJobToken gates the gears job callbacks.
+// requireJobToken gates the job-token callbacks under /v1/eval-runs/{id}.
+// Circumstances runs post to /v1/eval-provider/runs/{id}/events with a
+// per-run capability instead.
 func (s *Server) requireJobToken(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if s.cfg.Platform.JobToken == "" {

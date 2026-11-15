@@ -1,7 +1,7 @@
 {
   "provenance": {
-    "generated": "2026-11-10T11:00:01+00:00",
-    "git_sha": "548361d",
+    "generated": "2026-11-15T12:28:06+00:00",
+    "git_sha": "9cea369",
     "sources": [
       "tasks/_architecture.py",
       "explainer/data/overrides/maturity.yaml"
@@ -63,7 +63,7 @@
         {
           "id": "platform_api",
           "label": "platform API",
-          "note": "cmd/platform on :8090\n/v1/admin · /v1/eval-runs",
+          "note": "cmd/platform on :8090\n/v1/admin · /v1/eval-provider",
           "maturity": "running",
           "glyph": "server",
           "why": "cmd/platform on Cloud Run, in the same container as the Next frontend."
@@ -79,10 +79,10 @@
         {
           "id": "orchestrator",
           "label": "eval orchestrator",
-          "note": "starts gears-run",
+          "note": "starts circumstances-run",
           "maturity": "prototype",
           "glyph": "flask",
-          "why": "Starts gears-run; cancel is not implemented for cloudrun."
+          "why": "Starts circumstances-run per eval run; cancel stops the Cloud Run execution."
         }
       ]
     },
@@ -127,16 +127,24 @@
     },
     {
       "id": "jobs",
-      "label": "Jobs",
+      "label": "Evals  ·  Circumstances",
       "note": "",
       "nodes": [
         {
-          "id": "gears_run",
-          "label": "gears-run",
-          "note": "Cloud Run Job\npython gears",
+          "id": "circumstances_run",
+          "label": "circumstances-run",
+          "note": "Cloud Run Job\nrunner + Kodama plugin",
           "maturity": "prototype",
           "glyph": "flask",
-          "why": "Cloud Run job exists; one grounding case has ever passed on hosted."
+          "why": "Cloud Run job running the Circumstances runner with Kodama's plugin and packs."
+        },
+        {
+          "id": "circumstances_catalog",
+          "label": "circumstances-catalog",
+          "note": "Cloud Run service\npack index · cases",
+          "maturity": "running",
+          "glyph": "server",
+          "why": "Serves pack indexes and case definitions to the platform."
         }
       ]
     },
@@ -283,9 +291,16 @@
     },
     {
       "src": "orchestrator",
-      "dst": "gears_run",
+      "dst": "circumstances_run",
       "label": "run job",
       "style": "dashed",
+      "both": false
+    },
+    {
+      "src": "platform_api",
+      "dst": "circumstances_catalog",
+      "label": "packs · cases",
+      "style": "solid",
       "both": false
     },
     {
@@ -366,16 +381,16 @@
       "both": false
     },
     {
-      "src": "gears_run",
+      "src": "circumstances_run",
       "dst": "rest",
       "label": "eval trials",
       "style": "solid",
       "both": false
     },
     {
-      "src": "gears_run",
-      "dst": "postgres",
-      "label": "results",
+      "src": "circumstances_run",
+      "dst": "platform_api",
+      "label": "results callback",
       "style": "solid",
       "both": false
     }

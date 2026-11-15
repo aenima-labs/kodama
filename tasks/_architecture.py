@@ -78,9 +78,9 @@ KODAMA = Diagram(
             note="platform.kodama.house · one image",
             nodes=(
                 Node("desk_web", "Next frontend", "public port :3000\nproxies /v1 · /auth · /health"),
-                Node("platform_api", "platform API", "cmd/platform on :8090\n/v1/admin · /v1/eval-runs"),
+                Node("platform_api", "platform API", "cmd/platform on :8090\n/v1/admin · /v1/eval-provider"),
                 Node("oauth", "Google OAuth", "@kodama.house\n@aenimalabs.com"),
-                Node("orchestrator", "eval orchestrator", "starts gears-run"),
+                Node("orchestrator", "eval orchestrator", "starts circumstances-run"),
             ),
         ),
         Cluster(
@@ -97,10 +97,11 @@ KODAMA = Diagram(
         ),
         Cluster(
             id="jobs",
-            label="Jobs",
+            label="Evals  ·  Circumstances",
             fill=MIST,
             nodes=(
-                Node("gears_run", "gears-run", "Cloud Run Job\npython gears"),
+                Node("circumstances_run", "circumstances-run", "Cloud Run Job\nrunner + Kodama plugin"),
+                Node("circumstances_catalog", "circumstances-catalog", "Cloud Run service\npack index · cases"),
             ),
         ),
         Cluster(
@@ -138,7 +139,8 @@ KODAMA = Diagram(
         Edge("oauth", "google", "OIDC", style="dashed"),
         Edge("platform_api", "postgres", "SQL"),
         Edge("platform_api", "orchestrator", ""),
-        Edge("orchestrator", "gears_run", "run job", style="dashed"),
+        Edge("orchestrator", "circumstances_run", "run job", style="dashed"),
+        Edge("platform_api", "circumstances_catalog", "packs · cases"),
         # Product
         Edge("rest", "postgres", "SQL"),
         Edge("rest", "sqlite", "SQL"),
@@ -152,8 +154,8 @@ KODAMA = Diagram(
         Edge("pipeline", "memorome_fs", "files"),
         Edge("pipeline", "providers", "HTTPS"),
         # Evals
-        Edge("gears_run", "rest", "eval trials"),
-        Edge("gears_run", "postgres", "results"),
+        Edge("circumstances_run", "rest", "eval trials"),
+        Edge("circumstances_run", "platform_api", "results callback"),
     ),
     legend=(
         ("solid", "request / data path"),

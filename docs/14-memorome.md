@@ -47,7 +47,7 @@ One presence, two compiled subjects, one SCHEMA, one indexer, one `memorome_*` t
   raw/media/           # donor uploads only
 ```
 
-Donor pages stay at `compiled/events/…` (not `compiled/donor/`) so gears `cite_paths` do not break.
+Donor pages stay at `compiled/events/…` (not `compiled/donor/`) so eval cases' `cite_paths` do not break.
 
 | Isolation | Rule |
 |----------|------|
@@ -240,7 +240,7 @@ Backthoughts (`recall.semantic`, `recall.episodic`, `topics`) feed this pipeline
 | Void scaffold, `voids` contribution, `on_request` growth | Roadmap | W-009 / Phase 6 |
 | `listener_miss` from `abstain` | Rule written; files under the listener's `voids/` | Phase 6; OD-015 |
 | Graph-aware `recall.*` / `topics` | Roadmap | W-003 + Phase 7 |
-| gears `kodama-recall` pack | Roadmap | gears ROADMAP |
+| `kodama-recall` eval pack (Circumstances) | Roadmap | not written yet |
 
 Open decisions: OD-012 (kind taxonomy), OD-013 (importance assignment/decay), OD-014 (revision compaction), OD-015 (`listener_miss` privacy). OD-016 (per-listener Kodama compiled) is **closed**: one shared corpus.
 | `links:` / `revisions:` / importance / bi-temporal / `superseded` in SCHEMA.md | **Schema-only** | this pass |
@@ -254,7 +254,7 @@ Open decisions: OD-012 (kind taxonomy), OD-013 (importance assignment/decay), OD
 | Void scaffold, `voids` contribution, `on_request` growth | Roadmap | W-009 / Phase 6 |
 | `listener_miss` from `abstain` | Rule written; not enforced | Phase 6; OD-015 |
 | Graph-aware `recall.*` / `topics` | Roadmap | W-003 + Phase 7 |
-| gears `kodama-recall` pack | Roadmap | gears ROADMAP |
+| `kodama-recall` eval pack (Circumstances) | Roadmap | not written yet |
 
 Open decisions: OD-012 (kind taxonomy), OD-013 (importance assignment/decay), OD-014 (revision compaction), OD-015 (`listener_miss` privacy).
 

@@ -291,35 +291,12 @@ def build_platform(c, tag="latest"):
     success(c, f"Image pushed: {image}")
 
 
-@task(help={"tag": "Image tag (default: latest)", "gears": "Path to the gears checkout"})
-def build_gears_run(c, tag="latest", gears=""):
-    """Build the gears-run Cloud Run Job image from the sibling gears repo.
-
-    Usage:
-        uv run inv deploy.build-gears-run
-        uv run inv deploy.build-gears-run --gears=/path/to/gears
-    """
-    check_prerequisites(["docker", "gcloud"])
-    gears_dir = gears or str(REPO.parent / "gears")
-    if not os.path.isfile(os.path.join(gears_dir, "Dockerfile")):
-        error(f"gears checkout not found at {gears_dir} (pass --gears=...)")
-    token = c.run("gcloud auth application-default print-access-token", hide=True).stdout.strip()
-    c.run(
-        f"docker login -u oauth2accesstoken -p {token} https://{REGION}-docker.pkg.dev",
-        hide=True,
-    )
-    header(c, "Building and pushing gears-run image...")
-    image = f"{REGISTRY}/gears-run:{tag}"
-    c.run(
-        f"docker buildx build --platform linux/amd64 --tag {image} --push {gears_dir}",
-        pty=True,
-    )
-    success(c, f"Image pushed: {image}")
-
-
 @task(help={"env": "Target environment (default: dev)", "image": "Full image URI (optional)"})
 def run_platform(c, env="dev", image=""):
-    """Deploy a new kodama-platform revision (frontend + catalog API) and update the gears-run job image.
+    """Deploy a new kodama-platform revision (frontend + catalog API).
+
+    The Circumstances eval job and catalogue (circumstances-run-<env>,
+    circumstances-catalog-<env>) are rolled by deploy.yml, not here.
 
     The /health smoke test goes through Next to the Go process, so it passes
     only when both are up.
@@ -336,13 +313,6 @@ def run_platform(c, env="dev", image=""):
         f"gcloud run deploy {service} --image={image} --region={REGION} "
         f"--project={PROJECT_ID} --platform=managed",
         pty=True,
-    )
-    header(c, f"Updating gears-run-{env} job image...")
-    c.run(
-        f"gcloud run jobs update gears-run-{env} --image={REGISTRY}/gears-run:latest "
-        f"--region={REGION} --project={PROJECT_ID}",
-        pty=True,
-        warn=True,
     )
     _smoke_test(c, service)
     success(c, f"Deployed to {service}.")
