@@ -17,6 +17,7 @@ import (
 	"google.golang.org/genai"
 
 	"github.com/aenimalabs/kodama/internal/config"
+	"github.com/aenimalabs/kodama/internal/model/provider"
 )
 
 // ---- test client: what the listener's app would receive ----------------------
@@ -395,6 +396,16 @@ func warmedSession(t *testing.T, after time.Duration) (*VoiceSession, *fakeClien
 	return vs, client
 }
 
+// warmedSessionClips is warmedSession with filler clips that play for clip.
+func warmedSessionClips(t *testing.T, clip time.Duration) (*VoiceSession, *fakeClient) {
+	t.Helper()
+	vs, client := newQueueSession(t, "listener", config.VoiceConfig{Fillers: true}, &pacedTTS{})
+	vs.fillers.warm(context.Background(), func(ctx context.Context, s string) ([]byte, error) {
+		return fakeWav(s, clip), nil
+	})
+	return vs, client
+}
+
 func TestFillers_PlayWhenTheReplyIsLate(t *testing.T) {
 	vs, client := warmedSession(t, 40*time.Millisecond)
 	sp := vs.newTurnSpeaker(context.Background())
@@ -454,23 +465,129 @@ func TestFillers_PreparedReplyGetsAGrace(t *testing.T) {
 	}
 }
 
-func TestFillers_LookupAnnouncedOnceAndCapped(t *testing.T) {
-	vs, client := warmedSession(t, time.Hour)
+func TestFillers_LookupTakesTheFirstFillersPlace(t *testing.T) {
+	vs, client := warmedSession(t, 80*time.Millisecond)
 	sp := vs.newTurnSpeaker(context.Background())
 	defer sp.close()
 	plan := vs.startFillers(sp, time.Now(), false)
 	plan.onTool("cite") // not a lookup
 	plan.onTool("memorome_search")
-	plan.onTool("memorome_read")
+	time.Sleep(30 * time.Millisecond)
+	if got := client.texts(); len(got) != 0 {
+		t.Fatalf("a lookup must not come before the first filler is due; heard %q", got)
+	}
+	time.Sleep(100 * time.Millisecond)
+	plan.onTool("memorome_read") // announced once
 	time.Sleep(50 * time.Millisecond)
 	heard := client.texts()
 	if len(heard) != 1 || !contains(fillerPhrases[fillerLookup], heard[0]) {
 		t.Fatalf("client heard %q", heard)
 	}
-	plan.fire(fillerThinking)
-	plan.fire(fillerThinking)
-	if n := plan.stop(); n != maxFillersPerTurn {
-		t.Fatalf("played %d, cap is %d", n, maxFillersPerTurn)
+	plan.stop()
+}
+
+// On dev (15 Nov) "Hmm." and "Let me look into that." came back to back
+// when the reply searched the memorome right after the first filler, and
+// the rest of the wait was silent.
+func TestFillers_LookupWaitsAGapAfterAHum(t *testing.T) {
+	vs, client := warmedSessionClips(t, 200*time.Millisecond)
+	sp := vs.newTurnSpeaker(context.Background())
+	defer sp.close()
+	style := fillerStyle{followUp: time.Hour, minGap: 150 * time.Millisecond, max: 2}
+	plan := vs.startFillersStyled(sp, time.Now(), false, style)
+	time.Sleep(30 * time.Millisecond) // the hum is out, playing for 200 ms
+	plan.onTool("memorome_search")
+	time.Sleep(200 * time.Millisecond)
+	if got := client.texts(); len(got) != 1 {
+		t.Fatalf("the lookup phrase must wait for the hum to end plus the gap; heard %q", got)
+	}
+	time.Sleep(250 * time.Millisecond)
+	heard := client.texts()
+	if len(heard) != 2 || !contains(fillerPhrases[fillerThinking], heard[0]) || !contains(fillerPhrases[fillerLookup], heard[1]) {
+		t.Fatalf("client heard %q", heard)
+	}
+	if n := plan.stop(); n != 2 {
+		t.Fatalf("played %d", n)
+	}
+}
+
+func TestFillers_LevelsCapTheTurn(t *testing.T) {
+	for _, tc := range []struct {
+		level string
+		want  int
+	}{{provider.FillerLevelLight, 1}, {provider.FillerLevelNormal, 2}, {provider.FillerLevelHeavy, 3}} {
+		t.Run(tc.level, func(t *testing.T) {
+			style, on := fillerStyleFor(provider.FillerSettings{Level: tc.level}, 0)
+			if !on {
+				t.Fatal("level should be on")
+			}
+			// Same cap, fast enough for a test.
+			style.after, style.minGap = 0, 5*time.Millisecond
+			if style.followUp > 0 {
+				style.followUp = 5 * time.Millisecond
+			}
+			vs, client := warmedSessionClips(t, 10*time.Millisecond)
+			sp := vs.newTurnSpeaker(context.Background())
+			defer sp.close()
+			plan := vs.startFillersStyled(sp, time.Now(), false, style)
+			time.Sleep(50 * time.Millisecond)
+			plan.onTool("memorome_search")
+			time.Sleep(200 * time.Millisecond)
+			if n := plan.stop(); n != tc.want || len(client.texts()) != tc.want {
+				t.Fatalf("played %d, heard %q; want %d", n, client.texts(), tc.want)
+			}
+		})
+	}
+}
+
+func TestFillerStyleFor(t *testing.T) {
+	if _, on := fillerStyleFor(provider.FillerSettings{Level: provider.FillerLevelOff}, 0); on {
+		t.Fatal("off must be off")
+	}
+	normal, _ := fillerStyleFor(provider.FillerSettings{}, 0)
+	if normal.after != 1500*time.Millisecond || normal.max != 2 {
+		t.Fatalf("unset level = %+v, want normal", normal)
+	}
+	if s, _ := fillerStyleFor(provider.FillerSettings{}, 900); s.after != 900*time.Millisecond {
+		t.Fatalf("config voice.filler_after_ms sets the normal wait: %+v", s)
+	}
+	light, _ := fillerStyleFor(provider.FillerSettings{Level: provider.FillerLevelLight}, 900)
+	heavy, _ := fillerStyleFor(provider.FillerSettings{Level: provider.FillerLevelHeavy}, 900)
+	if light.max != 1 || light.after <= normal.after || heavy.max != 3 || heavy.after >= normal.after {
+		t.Fatalf("light %+v, heavy %+v", light, heavy)
+	}
+	if s, _ := fillerStyleFor(provider.FillerSettings{Level: provider.FillerLevelLight, AfterMs: 4000}, 900); s.after != 4*time.Second {
+		t.Fatalf("after_ms overrides the level's wait: %+v", s)
+	}
+}
+
+func TestFillers_PresenceCanTurnThemOff(t *testing.T) {
+	vs, _ := warmedSession(t, 10*time.Millisecond)
+	vs.deps.Fillers = provider.FillerSettings{Level: provider.FillerLevelOff}
+	sp := vs.newTurnSpeaker(context.Background())
+	defer sp.close()
+	if vs.startFillers(sp, time.Now(), false) != nil {
+		t.Fatal("fillers=off must arm no plan")
+	}
+}
+
+func TestFillers_EarlyPlanGoesToTheTurnThatDispatchesItsText(t *testing.T) {
+	vs, client := warmedSession(t, time.Hour)
+	vs.armEarlyFillers(context.Background(), "Is the clause fine?", time.Now())
+	if sp, plan := vs.takeEarlyFillers("Is the clause fine? And the price?"); sp != nil || plan != nil {
+		t.Fatal("an early plan for other text must not be handed over")
+	}
+	vs.armEarlyFillers(context.Background(), "Is the clause fine?", time.Now())
+	sp, plan := vs.takeEarlyFillers("Is the clause fine?")
+	if sp == nil || plan == nil {
+		t.Fatal("the early plan should go to the turn for its text")
+	}
+	plan.stop()
+	sp.close()
+	vs.armEarlyFillers(context.Background(), "Is it?", time.Now())
+	vs.dropEarlyFillers()
+	if vs.early != nil || len(client.texts()) != 0 {
+		t.Fatalf("drop must end the plan; heard %q", client.texts())
 	}
 }
 

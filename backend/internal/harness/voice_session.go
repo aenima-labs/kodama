@@ -105,6 +105,9 @@ type VoiceSessionDeps struct {
 	// signed in; empty when the listener is anonymous.
 	ListenerName         string
 	ListenerRelationship string
+	// Fillers is the presence's filler level (models.fillers). The
+	// deployment switch Voice.Fillers still turns fillers off for all.
+	Fillers provider.FillerSettings
 	// SessionOnlyMemory is the presence setting listener_memory=session:
 	// the listener is remembered only within this session.
 	SessionOnlyMemory bool
@@ -322,6 +325,8 @@ type VoiceSession struct {
 
 	// fillers holds the session's pre-synthesized filler phrases (filler.go).
 	fillers *fillerBank
+	// early is a filler plan armed before the gates decide (filler.go).
+	early *earlyFillers
 	// ttsPace paces every tts.audio chunk the session sends.
 	ttsPace ttsPacer
 
@@ -401,10 +406,12 @@ func (vs *VoiceSession) ApplySettings(cfg *config.Config, settings provider.Prof
 		ttsModel = settings.TTS.Voice
 	}
 	vs.deps.TTSModel = ttsModel
+	vs.deps.Fillers = settings.Fillers
 	sessionCtx := vs.sessionCtx
 	vs.mu.Unlock()
 	if sessionCtx != nil {
-		// The voice may have changed; fillers must not speak in the old one.
+		// The voice may have changed; fillers must not speak in the old
+		// one. A presence that just turned fillers on needs them too.
 		vs.warmFillers(sessionCtx)
 	}
 	return nil
@@ -446,6 +453,9 @@ func (vs *VoiceSession) clientQueuesTTS() bool { return vs.ttsQueue.Load() }
 // warmFillers synthesizes the filler phrases with the session's current TTS.
 func (vs *VoiceSession) warmFillers(ctx context.Context) {
 	if !vs.deps.Voice.Fillers || vs.textMode || vs.fillers == nil {
+		return
+	}
+	if _, on := vs.fillerStyle(); !on {
 		return
 	}
 	go vs.fillers.warm(ctx, vs.synthesizeIn)
@@ -1411,6 +1421,15 @@ func (vs *VoiceSession) processTurn(ctx context.Context, utt audio.Utterance, pr
 	if addr != addressGateNone || needEOT {
 		vs.publishAgentState("deciding")
 	}
+	// A question, or a turn the user closed by hand, almost always gets a
+	// reply, so its fillers start now rather than at dispatch: a slow
+	// classifier otherwise leaves the whole wait silent. Any other chunk
+	// waits for the gates, since a filler in a paused thought would talk
+	// over it, and a self-portrait form must stay quiet.
+	if addr != addressGateQuestionnaire && (utt.ExplicitEnd() || directQuestion(turnText)) {
+		vs.armEarlyFillers(ctx, turnText, turnStart)
+	}
+	defer vs.dropEarlyFillers()
 	gates := vs.runTurnGates(ctx, text, turnText, addr, needEOT)
 
 	switch addr {
@@ -1747,9 +1766,15 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 	var sp *turnSpeaker
 	var fillers *fillerPlan
 	if !vs.textMode {
-		sp = vs.newTurnSpeaker(ctx)
+		replyReady := spec != nil && spec.isDone() && spec.err == nil
+		sp, fillers = vs.takeEarlyFillers(turnText)
+		if sp == nil {
+			sp = vs.newTurnSpeaker(ctx)
+			fillers = vs.startFillers(sp, turnStart, replyReady)
+		} else if replyReady {
+			fillers.replyReady()
+		}
 		defer sp.close()
-		fillers = vs.startFillers(sp, turnStart, spec != nil && spec.isDone() && spec.err == nil)
 		defer fillers.stop()
 	}
 	onTool := func(name string, args map[string]any) {

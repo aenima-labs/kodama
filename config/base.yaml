@@ -260,6 +260,9 @@ otel:
 # voice: keep the conversation moving while a reply is prepared
 # (docs/09-latency.md "Filling the silence"). fillers and chunked_tts take
 # effect only with a client that advertises tts:"queue" on listen.mode.
+# fillers is the deployment switch; each presence picks its filler level
+# (models.fillers: off/light/normal/heavy). filler_after_ms is the normal
+# level's wait before the first filler.
 voice:
   speculate: true
   parallel_gates: true

@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/aenimalabs/kodama/internal/model/provider"
 )
 
 // settingKeys are the friendly names an operator types. The stored document
@@ -25,6 +27,10 @@ var settingKeys = map[string][]string{
 	// listener.memory=session makes every listener session a first meeting
 	// (a shared demo sign-in); remember is the default.
 	"listener.memory": {"models", "listener_memory"},
+	// fillers=off|light|normal|heavy is how much Kodama says while a reply
+	// is prepared; fillers.after_ms=N is the wait before the first one.
+	"fillers":          {"models", "fillers", "level"},
+	"fillers.after_ms": {"models", "fillers", "after_ms"},
 	// prompts.<name>=N pins a stored prompt version (GET /v1/admin/prompts).
 	"prompts.friend":         {"prompts", "friend"},
 	"prompts.interviewer":    {"prompts", "interviewer"},
@@ -33,6 +39,7 @@ var settingKeys = map[string][]string{
 
 // settingInts are keys whose value is a positive integer in the document.
 var settingInts = map[string]bool{
+	"fillers.after_ms":       true,
 	"prompts.friend":         true,
 	"prompts.interviewer":    true,
 	"prompts.schema_default": true,
@@ -41,6 +48,7 @@ var settingInts = map[string]bool{
 // settingValues limits keys that take one of a few values.
 var settingValues = map[string][]string{
 	"listener.memory": {"remember", "session"},
+	"fillers":         provider.FillerLevels,
 }
 
 func applyKeys(doc map[string]any, pairs []string) error {
@@ -66,6 +74,9 @@ func applyKeys(doc map[string]any, pairs []string) error {
 			n, err := strconv.Atoi(val)
 			if err != nil || n < 1 {
 				return fail(ExitUsage, "%s must be a positive integer", key)
+			}
+			if key == "fillers.after_ms" && n > provider.MaxFillerAfterMs {
+				return fail(ExitUsage, "%s must be at most %d", key, provider.MaxFillerAfterMs)
 			}
 			setPath(doc, path, n)
 			continue

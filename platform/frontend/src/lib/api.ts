@@ -479,6 +479,10 @@ export type TtsSettings = { provider?: string; model?: string; voice?: string; f
 
 export type VadSettings = { end_silence_frames?: number; speech_threshold?: number };
 
+/** provider.FillerSettings: what Kodama says while a voice reply is prepared. */
+export type FillerLevel = "off" | "light" | "normal" | "heavy";
+export type FillerSettings = { level?: FillerLevel | ""; after_ms?: number };
+
 /** provider.ProfileSettings: the four model slots plus turn-taking. */
 export type ModelSettings = {
   stt: SttSettings;
@@ -486,6 +490,8 @@ export type ModelSettings = {
   tts: TtsSettings;
   memorizer: LlmSettings;
   vad: VadSettings;
+  /** Omitted when the presence uses the deployment default. */
+  fillers?: FillerSettings;
 };
 
 export type ModelChoice = {
@@ -520,6 +526,8 @@ export type ModelOptions = {
   memorizer: StageOptions;
   tts_fallback_default?: string;
   vad: { end_silence_frames_default: number; speech_threshold_default: number };
+  /** Absent from an older kodama-api. `enabled` is the deployment switch voice.fillers. */
+  fillers?: { levels: FillerLevel[]; level_default: FillerLevel; after_ms_default: number; enabled: boolean };
 };
 
 export type SettingsDocument = {

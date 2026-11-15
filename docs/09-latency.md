@@ -1,7 +1,7 @@
 # Kodama — Latency Analysis
 
 > **Status:** Hosted baseline filled from Cloud Run `turn.latency` (A7). Filling the silence (speculation, parallel gates, fillers, chunked TTS) built 2026-11-03, ported onto main 2026-11-15; hosted numbers not measured yet.
-> **Last updated:** 2026-11-15
+> **Last updated:** 2026-11-15 (filler levels)
 
 ---
 
@@ -61,7 +61,7 @@ In the demo the guide was silent for several seconds after each question: VAD ta
 |---|---|---|
 | `speculate` | As soon as a speech chunk is transcribed, the listener reply starts on a **fork** of the ADK session, with the text the turn would carry if dispatched now. It runs while the gates decide and while Kodama waits for the rest of a paused thought. Dispatching exactly that text adopts the fork (its events are appended to the live session, its tool callbacks replayed). A new chunk restarts it; "not addressed" or an end-of-turn gate error drops it (an addressing gate error answers anyway, so the fork stays). Donor sessions never speculate: onboarding tools write state. | `speculation.go`, `adk_fork.go` |
 | `parallel_gates` | Addressing and end-of-turn classifiers run at once under one speech-cancel watch (two watchers would race for the one coalesced `SpeechStartCh` signal). | `turn_gates.go` |
-| `fillers` | Short phrases ("Hmm.", "Let me look into that.", "I'd need to dig into this. Hold on.") are synthesized once per session in the session's voice. One plays when no reply audio has started `filler_after_ms` after the end of speech; a lookup phrase plays when the reply calls a memorome tool. At most two per turn; a reply already written at dispatch gets 1 s of grace. Never saved as a turn, never in the transcript. | `filler.go` |
+| `fillers` | Short phrases ("Hmm.", "Let me look into that.", "I'd need to dig into this. Hold on.") are synthesized once per session in the session's voice. How many, and when, is the presence's filler level (below). A memorome lookup turns the next filler into a lookup phrase: the first one at its usual time, or, after "Hmm.", a short gap after it ends rather than right behind it. A reply already written gets 1 s of grace. A question, or a turn the listener closed by hand, starts its fillers while the gates still decide; any other chunk waits for the gates, so a paused thought is not talked over. Never saved as a turn, never in the transcript. | `filler.go` |
 | `chunked_tts` | The reply is spoken sentence by sentence (first chunk 40–160 chars, later ≤320). Chunk n+1 is synthesized while the client plays chunk n. | `speech_chunks.go` |
 
 All turn audio — fillers and reply chunks — goes through one `turnSpeaker` (`speaker.go`). It serializes sends, keeps VAD capture muted until everything queued has played (`MuteFor` from a running playback cursor, not per clip), and owns the barge-in watch for the whole turn, so a barge-in during a filler also drops the reply. The playback cursor starts a clip once its paced send is done, since the client plays a clip only when all of it has arrived.
@@ -69,6 +69,10 @@ All turn audio — fillers and reply chunks — goes through one `turnSpeaker` (
 **Client contract.** Fillers and chunks need a client that plays `tts.audio` clips in order instead of replacing the playing one. `kodama_core` `TtsQueue` does, and says so with `"tts": "queue"` on `listen.mode` (sent when the agent joins). An older client gets one whole clip and no fillers. `tts.stop` clears the queue.
 
 **Transport.** Every clip goes out as 792-byte `tts.audio` messages (`maxDataMessage`, `data_limit.go`), paced by one session-wide token bucket (`ttsPacer`: 32 KB burst, then 400 KB/s), so a filler and the reply's sentences sent back to back do not each get a fresh burst. A clip that lost a chunk on the way plays with the gap silent when the next clip of the turn starts or when the agent goes back to listening (`TtsChunkAssembler.startsNewClip` / `takePartial`).
+
+**Filler level per presence.** `models.fillers` in the presence's settings document: `level` is `off`, `light` (one phrase, after 2.5 s), `normal` (the default: up to two, the first after `voice.filler_after_ms`, 1.5 s, the next 4 s after it ends) or `heavy` (up to three, the first after 1 s, then every 3 s); `after_ms` overrides the level's first wait. Set it with `kdctl settings set --presence <slug> fillers=light fillers.after_ms=2000`, or under Fillers in the platform's settings editor. A deployed change reaches live sessions without a restart. The deployment switch below still turns fillers off for every presence.
+
+On hosted dev (15 Nov, before the level, the gap and the early start) two of five spoken turns said "Hmm." and the lookup phrase back to back and were then silent for 8–10 s, and one turn whose gates took 5 s heard nothing until 6.7 s.
 
 **Switching it off.** Each switch is also an env var on the agent, e.g. `KODAMA_VOICE__FILLERS=false`, `KODAMA_VOICE__CHUNKED_TTS=false`, `KODAMA_VOICE__SPECULATE=false`, `KODAMA_VOICE__PARALLEL_GATES=false`.
 

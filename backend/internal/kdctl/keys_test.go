@@ -31,3 +31,19 @@ func TestApplyKeysPinsPromptVersions(t *testing.T) {
 		}
 	}
 }
+
+func TestApplyKeysFillers(t *testing.T) {
+	doc := map[string]any{}
+	if err := applyKeys(doc, []string{"fillers=light", "fillers.after_ms=2200"}); err != nil {
+		t.Fatal(err)
+	}
+	fillers, _ := doc["models"].(map[string]any)["fillers"].(map[string]any)
+	if fillers["level"] != "light" || fillers["after_ms"] != 2200 {
+		t.Fatalf("doc = %v, want models.fillers level=light after_ms=2200", doc)
+	}
+	for _, bad := range []string{"fillers=loud", "fillers.after_ms=0", "fillers.after_ms=60000"} {
+		if err := applyKeys(doc, []string{bad}); err == nil {
+			t.Fatalf("%s accepted", bad)
+		}
+	}
+}

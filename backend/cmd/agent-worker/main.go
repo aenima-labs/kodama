@@ -297,6 +297,7 @@ func startVoiceSession(
 			TextCh:            textCh,
 			STT:               whisperClient,
 			TTS:               piperClient,
+			Fillers:           payload.ModelSettings.Fillers,
 			STTModel:          payload.ModelSettings.STT.Model,
 			STTProvider:       payload.ModelSettings.STT.Provider,
 			TTSModel:          ttsModelName(payload.ModelSettings),

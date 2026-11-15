@@ -111,6 +111,13 @@ func (s *turnSpeaker) interruptLocked(label string) {
 	s.vs.publishTtsStop()
 }
 
+// playbackEnd is when everything sent so far finishes playing on the client.
+func (s *turnSpeaker) playbackEnd() time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.playingUntil
+}
+
 // spoke reports whether any clip reached the client, and when the first did.
 func (s *turnSpeaker) spoke() (bool, time.Time) {
 	s.mu.Lock()
