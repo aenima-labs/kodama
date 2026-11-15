@@ -24,7 +24,9 @@ variable "google_dkim_txt" {
 variable "invite_smtp_username" {
   description = "Workspace account the platform authenticates to smtp-relay.gmail.com as. Empty = invite email off."
   type        = string
-  default     = ""
+  # Its app password is kodama-platform-smtp-password. Replies to
+  # invites@kodama.house reach the Kodama invites group, which it owns.
+  default = "anton@chernov.io"
 }
 
 locals {
