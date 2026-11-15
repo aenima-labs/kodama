@@ -1,14 +1,15 @@
 # Kodama — iOS apps on the Chernov Consulting Apple team
 
-> **Status:** Portal setup done (App IDs, app records, API key); GitHub secrets, merge to `main` and first release open
+> **Status:** Done: both apps on TestFlight under `QSV234QAPF`, match seeded. Open: Apple's CDN to pick up the dev invite-link files, revoke `L7NBJU4KLK`
 > **Owner:** Anton Chernov
 > **Last updated:** 2026-11-15
-> **Version:** 0.3
+> **Version:** 0.4
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 0.4     | 2026-11-15 | Anton  | First releases (builds 26, 27) lost their certificates: the CI certs token is read-only. Match seeded locally, one orphan certificate revoked, read-only releases; the workflow checks push access before `force_match`. |
 | 0.3     | 2026-11-15 | Anton  | Steps 2–5 done in the portals: Free Apps agreement active, App IDs and App Store Connect records for both apps, company name "Chernov Consulting OÜ", API access and the Admin key "Kodama CI". |
 | 0.2     | 2026-11-15 | Anton  | Apple approved the team the same day: Chernov Consulting OU, `QSV234QAPF`, set with `inv ios.team`. |
 | 0.1     | 2026-11-15 | Anton  | Why the apps move, what changed in the repo (new bundle IDs, one team file, `ios.team` / `ios.check`), the switch-over steps, and the Safari workaround until then. |
@@ -62,6 +63,11 @@ A free Personal Team is no shortcut: it cannot sign the Associated Domains entit
    `MATCH_PASSWORD`, `MATCH_GIT_URL` and `MATCH_GIT_BASIC_AUTHORIZATION` stay as they are. Then move the `.p8` somewhere safe (a password manager) and delete it from Downloads.
 6. **Team in the repo**: done on this branch (`uv run inv ios.team --id=QSV234QAPF`). Merge to `main`: the deploy publishes the web apps' association files, so invite links on `dev.listener.kodama.house` and `dev.donor.kodama.house` open the new apps. Until then those hosts still name the old team. The `kodama-website` change is pushed, and `kodama.house` and Apple's CDN already list both new apps for passkeys.
 7. **Wait for Apple's CDN**: `uv run inv ios.check --live` until every line passes. Devices read the association files from Apple's CDN, not from our hosts, and the CDN can lag by hours.
-8. **First release, one app at a time**: Actions → Release iOS (TestFlight) → `app=listener`, `force_match=true`. That run creates the team's distribution certificate and the profile on match branch `chernov-consulting`. When it passes, run `app=donor`, `force_match=true`. Do not start with `app=both`: two parallel jobs would race to create the certificate. Later releases use `app=both`, `force_match=false`.
+8. **Certificates, then the first release**: CI cannot create certificates. `MATCH_GIT_BASIC_AUTHORIZATION` is read-only by design (CI reads certificates; a person makes them), and with `force_match` the workflow now stops if the token cannot push. So run match once on a Mac with push access to `kodama-ios-certs`, from `apps/listener/ios`:
+   ```bash
+   MATCH_GIT_URL=git@github.com:chernov-consulting/kodama-ios-certs.git fastlane match appstore --app_identifier house.kodama.listener,house.kodama.donor --api_key_path <key.json>
+   ```
+   `<key.json>` holds `key_id`, `issuer_id` and `key` (the `.p8` contents, inline; a path is not accepted). The passphrase is the `MATCH_PASSWORD` secret. Then Actions → Release iOS (TestFlight) → `app=both`, `force_match=false`.
+   What happened on 15 Nov: the first two CI runs, with `force_match=true`, uploaded builds 26 and 27, but match could not push, so each made a certificate whose private key was lost with the runner (`L7NBJU4KLK`, `368TW8M6B7`). Those two filled the team's limit of two Apple Distribution certificates. `368TW8M6B7` was revoked, match was run locally (certificate and both profiles now on branch `chernov-consulting`), and CI released both apps read-only. `L7NBJU4KLK` (listener build 26) can be revoked once a newer listener build is installed.
 9. **TestFlight**: add internal testers to both new apps. Install from TestFlight.
 10. **On the phone**: an invite link `https://dev.listener.kodama.house/l/enroll/<code>` opens the app (not Safari), **Create passkey** works with Face ID, and a passkey made earlier in Safari signs in.
