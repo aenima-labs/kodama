@@ -149,11 +149,14 @@ def check(c, live=False, prod=False):
             problems.append(
                 f"{app}: {wired} of 3 Runner configurations set CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements"
             )
-        # App Store upload rejects an NFC entitlement without a purpose string.
-        if "nfc.readersession" in (ios / "Runner" / "Runner.entitlements").read_text() and (
-            "NFCReaderUsageDescription" not in (ios / "Runner" / "Info.plist").read_text()
-        ):
-            problems.append(f"{app}: NFC entitlement without NFCReaderUsageDescription in Info.plist")
+        # App Store upload rejects an NFC entitlement without a purpose string,
+        # and the NDEF format (TAG covers NDEF reading) since the iOS 26 SDK.
+        ents = (ios / "Runner" / "Runner.entitlements").read_text()
+        if "nfc.readersession" in ents:
+            if "NFCReaderUsageDescription" not in (ios / "Runner" / "Info.plist").read_text():
+                problems.append(f"{app}: NFC entitlement without NFCReaderUsageDescription in Info.plist")
+            if "<string>NDEF</string>" in ents:
+                problems.append(f"{app}: NFC entitlement lists NDEF; App Store accepts only TAG")
         for cfg in ("Debug", "Release"):
             if (
                 "apple-team.xcconfig"
