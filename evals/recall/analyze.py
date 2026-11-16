@@ -37,7 +37,10 @@ import yaml
 
 from circumstances.artifacts import verify_bundle
 
-CLASSES = ("asked-continuing", "asked-shift", "unprompted", "abstain")
+# asked-carry (pack 1.1.0): the listener asks for a detail of the note the
+# lead-in already quotes. It is summarised only when a run has such trials,
+# so the output for a run of the 40 original cases is unchanged.
+CLASSES = ("asked-continuing", "asked-shift", "unprompted", "abstain", "asked-carry")
 BOOT = 10000
 SEED = 20261110
 LIMIT_SENTENCE = "That was never a subject they spoke about"
@@ -404,6 +407,7 @@ def main() -> None:
     dest = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else root
     dest.mkdir(parents=True, exist_ok=True)
     rows, conditions = load(root)
+    carry = any(r["class"] == "asked-carry" for r in rows)
     rng = random.Random(SEED)
     # Its own generator, so that the intervals above it in the summary are
     # the ones the summary had before on-time correctness was added.
@@ -467,6 +471,8 @@ def main() -> None:
             "by_class": {},
         }
         for cls in CLASSES:
+            if cls == "asked-carry" and not carry:
+                continue
             part = [r for r in sub if r["class"] == cls]
             entry["by_class"][cls] = {
                 "trials": len(part),
@@ -481,10 +487,12 @@ def main() -> None:
     (dest / "summary.json").write_text(json.dumps(out, indent=2) + "\n")
 
     header = (
-        "| condition | errors | recall pass | asked-continuing | asked-shift | unprompted | abstain (tool) | "
+        "| condition | errors | recall pass | asked-continuing | asked-shift | unprompted | "
+        + ("asked-carry | " if carry else "")
+        + "abstain (tool) | "
         "abstain (tool or template) | abstain (in words) | gold in WM | searched | path ms median / p90 |"
     )
-    lines = [header, "|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    lines = [header, "|---|---|---|---|---|---|---|---|---|---|---|---|" + ("---|" if carry else "")]
     for condition, e in out["by_condition"].items():
         c = e["by_class"]
         path = e["path_ms"]
@@ -498,6 +506,9 @@ def main() -> None:
                     pct(c["asked-continuing"]["pass"]),
                     pct(c["asked-shift"]["pass"]),
                     pct(c["unprompted"]["pass"]),
+                ]
+                + ([pct(c["asked-carry"]["pass"])] if carry else [])
+                + [
                     pct(c["abstain"]["pass"]),
                     pct(c["abstain"]["abstain_recorded"]),
                     pct(c["abstain"]["abstain_text"]),
