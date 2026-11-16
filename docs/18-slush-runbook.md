@@ -54,7 +54,7 @@ First time on a laptop: `uv run --group demo playwright install chromium`, `kdct
 
 | Area | Check |
 |---|---|
-| Enrollment | Invite link opens "Create your Kodama passkey" naming *Kaisa · Aina Kaarnisto*; the passkey is created and accepted (`register/finish` 200) |
+| Enrollment | Invite link opens "Create your Kodama passkey" naming *Aina Kaarnisto → Kaisa · slush-aina · <day>*; the passkey is created and accepted (`register/finish` 200) |
 | Sign-in | Hold the tree → `login/finish` 200 as Kaisa on `slush-aina` → `POST /v1/sessions` 200 |
 | Greeting | First-meeting greeting arrives, says it is an AI and not her; its audio plays in the page |
 | Questions | Spoken starter transcribed, answered, cites the expected page, answer audio plays, photo appears (or not, for the refusal) |

@@ -84,7 +84,7 @@ func registerPasskeyRoutes(mux *http.ServeMux, cfg *config.Config, store passkey
 		return
 	}
 	limit := newIPLimiter(rate.Every(6*time.Second), 10)
-	h := passkeyHandlers{wa: wa, store: store}
+	h := passkeyHandlers{wa: wa, store: store, now: time.Now}
 	mux.Handle("POST /v1/passkeys/register/begin", limit.wrap(h.registerBegin))
 	mux.Handle("POST /v1/passkeys/register/finish", limit.wrap(h.registerFinish))
 	mux.Handle("POST /v1/passkeys/login/begin", limit.wrap(h.loginBegin))
@@ -94,6 +94,15 @@ func registerPasskeyRoutes(mux *http.ServeMux, cfg *config.Config, store passkey
 type passkeyHandlers struct {
 	wa    *webauthn.WebAuthn
 	store passkeyStore
+	now   func() time.Time
+}
+
+// ceremonySession is what a ceremony row keeps: the WebAuthn session and,
+// for a registration, the name the passkey was created under, so the stored
+// label matches what the password manager shows.
+type ceremonySession struct {
+	webauthn.SessionData
+	Label string `json:"kodama_label,omitempty"`
 }
 
 type finishRequest struct {
@@ -118,7 +127,7 @@ func (h passkeyHandlers) registerBegin(w http.ResponseWriter, r *http.Request) {
 		passkeyError(w, "pending invite", err)
 		return
 	}
-	label, err := h.label(r.Context(), inv)
+	label, err := h.label(r.Context(), inv, h.now())
 	if err != nil {
 		passkeyError(w, "invite label", err)
 		return
@@ -139,7 +148,7 @@ func (h passkeyHandlers) registerBegin(w http.ResponseWriter, r *http.Request) {
 		passkeyError(w, "begin registration", err)
 		return
 	}
-	id, err := h.saveSession(r.Context(), catalog.CeremonyRegister, session, inv.ID, handle)
+	id, err := h.saveSession(r.Context(), catalog.CeremonyRegister, ceremonySession{SessionData: *session, Label: label}, inv.ID, handle)
 	if err != nil {
 		passkeyError(w, "save ceremony", err)
 		return
@@ -157,21 +166,24 @@ func (h passkeyHandlers) registerFinish(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "invalid credential", http.StatusBadRequest)
 		return
 	}
-	cred, err := h.wa.CreateCredential(passkeyUser{handle: c.UserHandle}, session, parsed)
+	cred, err := h.wa.CreateCredential(passkeyUser{handle: c.UserHandle}, session.SessionData, parsed)
 	if err != nil {
 		slog.Warn("passkey registration rejected", "err", err)
 		http.Error(w, "passkey not accepted", http.StatusUnauthorized)
 		return
 	}
-	inv, err := h.store.GetInvite(r.Context(), c.InviteID)
-	if err != nil {
-		passkeyError(w, "invite", err)
-		return
-	}
-	label, err := h.label(r.Context(), inv)
-	if err != nil {
-		passkeyError(w, "invite label", err)
-		return
+	label := session.Label
+	if label == "" {
+		// A ceremony begun before labels were kept with it.
+		inv, err := h.store.GetInvite(r.Context(), c.InviteID)
+		if err != nil {
+			passkeyError(w, "invite", err)
+			return
+		}
+		if label, err = h.label(r.Context(), inv, h.now()); err != nil {
+			passkeyError(w, "invite label", err)
+			return
+		}
 	}
 	raw, err := json.Marshal(cred)
 	if err != nil {
@@ -196,7 +208,7 @@ func (h passkeyHandlers) loginBegin(w http.ResponseWriter, r *http.Request) {
 		passkeyError(w, "begin login", err)
 		return
 	}
-	id, err := h.saveSession(r.Context(), catalog.CeremonyLogin, session, "", nil)
+	id, err := h.saveSession(r.Context(), catalog.CeremonyLogin, ceremonySession{SessionData: *session}, "", nil)
 	if err != nil {
 		passkeyError(w, "save ceremony", err)
 		return
@@ -230,7 +242,7 @@ func (h passkeyHandlers) loginFinish(w http.ResponseWriter, r *http.Request) {
 		found = sp
 		return passkeyUser{handle: sp.UserHandle, name: sp.Label, creds: []webauthn.Credential{cred}}, nil
 	}
-	_, cred, err := h.wa.ValidatePasskeyLogin(lookup, session, parsed)
+	_, cred, err := h.wa.ValidatePasskeyLogin(lookup, session.SessionData, parsed)
 	if err != nil {
 		slog.Warn("passkey sign-in rejected", "err", err)
 		http.Error(w, "passkey not accepted", http.StatusUnauthorized)
@@ -249,27 +261,70 @@ func (h passkeyHandlers) loginFinish(w http.ResponseWriter, r *http.Request) {
 	h.respond(w, r.Context(), token, found.Passkey)
 }
 
-// label names the account in the password manager: the listener and the
-// presence, or the presence alone for its donor.
-func (h passkeyHandlers) label(ctx context.Context, inv catalog.Invite) (string, error) {
+// maxPasskeyName is the longest passkey name we send, in bytes. Authenticators
+// may cut user.name at 64 bytes (WebAuthn §5.4.3).
+const maxPasskeyName = 64
+
+// label names the passkey in the password manager. One phone can hold
+// passkeys for several presences that share a donor name (slush-aina and
+// donor-aina are both "Aina Kaarnisto") and a listener name (every Slush
+// guest is "Kaisa"), and several for one listener once some are revoked. So
+// the name says from whom to whom, on which presence, and the day it was made:
+//
+//	Aina Kaarnisto → Kaisa · slush-aina · 16 Nov
+//	Aina Kaarnisto → listener · slush-aina · 16 Nov   (a link for anyone)
+//	Aina Kaarnisto (donor) · donor-aina · 16 Nov
+func (h passkeyHandlers) label(ctx context.Context, inv catalog.Invite, made time.Time) (string, error) {
 	p, err := h.store.GetPresence(ctx, inv.PresenceID)
 	if err != nil {
 		return "", err
 	}
-	if inv.ListenerID == "" {
-		if inv.Role == "donor" {
-			return p.DisplayName, nil
+	from := strings.TrimSpace(p.DisplayName)
+	if from == "" {
+		from = p.Slug
+	}
+	var who string
+	switch {
+	case inv.Role == "donor":
+		who = from + " (donor)"
+	case inv.ListenerID == "":
+		who = from + " → listener"
+	default:
+		l, err := h.store.GetListener(ctx, inv.ListenerID)
+		if err != nil {
+			return "", err
 		}
-		return "Listener · " + p.DisplayName, nil
+		who = from + " → " + strings.TrimSpace(l.DisplayName)
 	}
-	l, err := h.store.GetListener(ctx, inv.ListenerID)
-	if err != nil {
-		return "", err
+	tail := " · " + made.UTC().Format("2 Jan")
+	if p.Slug != "" && p.Slug != from {
+		tail = " · " + p.Slug + tail
 	}
-	return l.DisplayName + " · " + p.DisplayName, nil
+	return fitPasskeyName(who, tail), nil
 }
 
-func (h passkeyHandlers) saveSession(ctx context.Context, kind string, session *webauthn.SessionData, inviteID string, handle []byte) (string, error) {
+// fitPasskeyName joins who and tail within maxPasskeyName bytes, shortening
+// who (never the presence and date that tell passkeys apart) with an ellipsis.
+func fitPasskeyName(who, tail string) string {
+	if len(who)+len(tail) <= maxPasskeyName {
+		return who + tail
+	}
+	const ellipsis = "…"
+	room := maxPasskeyName - len(tail) - len(ellipsis)
+	if room <= 0 {
+		return strings.TrimPrefix(tail, " · ")
+	}
+	cut := 0
+	for i := range who {
+		if i > room {
+			break
+		}
+		cut = i
+	}
+	return strings.TrimSpace(who[:cut]) + ellipsis + tail
+}
+
+func (h passkeyHandlers) saveSession(ctx context.Context, kind string, session ceremonySession, inviteID string, handle []byte) (string, error) {
 	raw, err := json.Marshal(session)
 	if err != nil {
 		return "", err
@@ -277,22 +332,22 @@ func (h passkeyHandlers) saveSession(ctx context.Context, kind string, session *
 	return h.store.SaveCeremony(ctx, catalog.Ceremony{Kind: kind, Session: raw, InviteID: inviteID, UserHandle: handle}, ceremonyTTL)
 }
 
-func (h passkeyHandlers) takeSession(w http.ResponseWriter, r *http.Request, kind string) (finishRequest, catalog.Ceremony, webauthn.SessionData, bool) {
+func (h passkeyHandlers) takeSession(w http.ResponseWriter, r *http.Request, kind string) (finishRequest, catalog.Ceremony, ceremonySession, bool) {
 	var req finishRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil || req.CeremonyID == "" || len(req.Credential) == 0 {
 		http.Error(w, "ceremony_id and credential required", http.StatusBadRequest)
-		return req, catalog.Ceremony{}, webauthn.SessionData{}, false
+		return req, catalog.Ceremony{}, ceremonySession{}, false
 	}
 	c, err := h.store.TakeCeremony(r.Context(), req.CeremonyID, kind)
 	if errors.Is(err, catalog.ErrNotFound) {
 		http.Error(w, "ceremony expired; start again", http.StatusGone)
-		return req, c, webauthn.SessionData{}, false
+		return req, c, ceremonySession{}, false
 	}
 	if err != nil {
 		passkeyError(w, "take ceremony", err)
-		return req, c, webauthn.SessionData{}, false
+		return req, c, ceremonySession{}, false
 	}
-	var session webauthn.SessionData
+	var session ceremonySession
 	if err := json.Unmarshal(c.Session, &session); err != nil {
 		passkeyError(w, "decode ceremony", err)
 		return req, c, session, false

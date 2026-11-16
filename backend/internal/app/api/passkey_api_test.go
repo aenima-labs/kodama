@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -244,8 +245,13 @@ func TestPasskeyEnrollThenSignInCarriesTheListener(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("register begin: %d %v", code, begin)
 	}
-	if begin["label"] != "Anton Chernov · Aina Kaarnisto" {
+	label, _ := begin["label"].(string)
+	if !strings.HasPrefix(label, "Aina Kaarnisto → Anton Chernov · donor-aina · ") {
 		t.Fatalf("label = %v", begin["label"])
+	}
+	user := begin["options"].(map[string]any)["user"].(map[string]any)
+	if user["name"] != label || user["displayName"] != label {
+		t.Fatalf("passkey user = %v, want name and displayName %q", user, label)
 	}
 	cred := key.create(t, begin["options"].(map[string]any))
 	code, enrolled := postJSON(t, mux, "/v1/passkeys/register/finish", map[string]any{"ceremony_id": begin["ceremony_id"], "credential": json.RawMessage(cred)})
@@ -257,6 +263,11 @@ func TestPasskeyEnrollThenSignInCarriesTheListener(t *testing.T) {
 	}
 	if store.invites[inv.ID].Status != catalog.InviteConsumed {
 		t.Fatal("invite not consumed")
+	}
+	for _, sp := range store.passkeys {
+		if sp.Label != label {
+			t.Fatalf("stored label %q, the authenticator was given %q", sp.Label, label)
+		}
 	}
 
 	code, again := postJSON(t, mux, "/v1/passkeys/register/begin", map[string]string{"code": inv.Code})
@@ -319,7 +330,7 @@ func TestPasskeySignInRejectsAnotherOrigin(t *testing.T) {
 	priv, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	key := &softKey{priv: priv, credID: []byte(uuid.NewString())}
 	_, begin := postJSON(t, mux, "/v1/passkeys/register/begin", map[string]string{"code": inv.Code})
-	if begin["label"] != "Aina Kaarnisto" {
+	if l, _ := begin["label"].(string); !strings.HasPrefix(l, "Aina Kaarnisto (donor) · donor-aina · ") {
 		t.Fatalf("donor label = %v", begin["label"])
 	}
 	cred := key.create(t, begin["options"].(map[string]any))
@@ -329,5 +340,41 @@ func TestPasskeySignInRejectsAnotherOrigin(t *testing.T) {
 	}
 	if store.invites[inv.ID].Status != catalog.InvitePending {
 		t.Fatal("rejected enrollment consumed the invite")
+	}
+}
+
+func TestPasskeyLabelSaysFromWhomToWhomWhereAndWhen(t *testing.T) {
+	store := newMemPasskeys()
+	slush := catalog.Presence{ID: uuid.NewString(), Slug: "slush-aina", DisplayName: "Aina Kaarnisto"}
+	unnamed := catalog.Presence{ID: uuid.NewString(), Slug: "guest-aina"}
+	long := catalog.Presence{ID: uuid.NewString(), Slug: "donor-long", DisplayName: "Aina Kaarnisto of the Kaarnisto farm on the lake shore"}
+	for _, p := range []catalog.Presence{slush, unnamed, long} {
+		store.presences[p.ID] = p
+	}
+	kaisa := catalog.Listener{ID: uuid.NewString(), PresenceID: slush.ID, DisplayName: "Kaisa"}
+	store.listeners[kaisa.ID] = kaisa
+	h := passkeyHandlers{store: store}
+	made := time.Date(2026, 11, 16, 23, 30, 0, 0, time.FixedZone("EET", 2*3600)) // 21:30 UTC
+
+	for _, tc := range []struct {
+		inv  catalog.Invite
+		want string
+	}{
+		{catalog.Invite{PresenceID: slush.ID, Role: "listener", ListenerID: kaisa.ID}, "Aina Kaarnisto → Kaisa · slush-aina · 16 Nov"},
+		{catalog.Invite{PresenceID: slush.ID, Role: "listener"}, "Aina Kaarnisto → listener · slush-aina · 16 Nov"},
+		{catalog.Invite{PresenceID: slush.ID, Role: "donor"}, "Aina Kaarnisto (donor) · slush-aina · 16 Nov"},
+		{catalog.Invite{PresenceID: unnamed.ID, Role: "donor"}, "guest-aina (donor) · 16 Nov"},
+		{catalog.Invite{PresenceID: long.ID, Role: "donor"}, "Aina Kaarnisto of the Kaarnisto farm… · donor-long · 16 Nov"},
+	} {
+		got, err := h.label(context.Background(), tc.inv, made)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != tc.want {
+			t.Errorf("label = %q, want %q", got, tc.want)
+		}
+		if len(got) > maxPasskeyName {
+			t.Errorf("label %q is %d bytes, over %d", got, len(got), maxPasskeyName)
+		}
 	}
 }
