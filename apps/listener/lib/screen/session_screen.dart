@@ -10,6 +10,7 @@ import '../service/listener_live.dart';
 import '../ui/heard_quiet_cue.dart';
 import '../ui/listener_pane_shell.dart';
 import '../ui/photo_print.dart';
+import '../ui/tap_to_hear_cue.dart';
 
 /// The listener's one screen, as in the donor app: the lock (hold the tree
 /// to unlock), the presence picker for an admin passkey, and the live
@@ -157,6 +158,12 @@ class _LivePresence extends ConsumerWidget {
               left: 24,
               right: PageRail.collapsedHitWidth + 24,
               child: const Center(child: HeardQuietCue()),
+            ),
+            Positioned(
+              top: 72,
+              left: 24,
+              right: PageRail.collapsedHitWidth + 24,
+              child: const Center(child: TapToHearCue()),
             ),
             Positioned(
               left: 24,

@@ -11,6 +11,7 @@
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 0.9     | 2026-11-16 | Anton  | §3.3: when Safari holds the guide's voice for a tap, the listener now shows **Tap to hear Kodama** (rehearsal 16 Nov: an iPhone in Safari, signed in by a hold and listening hands-free, never got a tap and stayed silent). Still to check on a real iPhone with the microphone live. |
 | 0.8     | 2026-11-16 | Anton  | §3.1, §3.6: a device that has signed in with more than one passkey asks **Choose a passkey** after the hold (web and the iOS/macOS listener app); pick Kaisa's. |
 | 0.7     | 2026-11-15 | Anton  | Safari audio fixed (`73adcd6`, deployed): on WebKit the guide's voice plays through Web Audio, unlocked by one tap. **On a phone, tap the tree once after the page loads** (§3.3). Checked in the iOS 27.2 simulator on dev; a real iPhone is still to check. |
 | 0.6     | 2026-11-15 | Anton  | §2.3: real Mobile Safari checked in the iOS Simulator after the 15 Nov deploy. Invite, Create passkey, Face ID, hold to sign in and the microphone prompt all work; **the guide's voice does not play**: WebKit blocks the `<audio>` element that starts after the gesture. Phone-in-Safari is not usable for the demo until that is fixed (§3.3). |
@@ -188,7 +189,7 @@ Then `uv run --group demo inv demo.preflight`: it fails until a passkey other th
 ### 3.3 Phone only
 
 1. iPhone, Safari, `dev.listener.kodama.house` **already loaded** (the cold load can take 30 s; do it before the visitor arrives). Settings: Auto-Lock *Never*, Low Power off, Silent mode off (or a headset), volume up.
-2. **Tap the tree once** (a short tap, not a hold) after every page load: Safari plays sound only after a tap. If you forget, the greeting waits silently; tap the screen and it plays.
+2. **Tap the tree once** (a short tap, not a hold) after every page load: Safari plays sound only after a tap. If you forget, the greeting waits and a **Tap to hear Kodama** button shows at the top; tap it (or anywhere) and it plays. At the 16 Nov rehearsal there was no tap and no button, and an iPhone in Safari stayed silent for the whole session.
 3. You hold the tree → Face ID → greeting. Hand over the phone (or the headset plugged into it).
 4. Keep Safari in front: the app pauses when the page is hidden, so no app switching and no screen lock while a visitor talks.
 5. Hold the tree to lock; tap the photo away if one is up. No new tap is needed until the page reloads.

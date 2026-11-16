@@ -57,7 +57,7 @@ Between visitors: lock, tap the photo away, wipe the headset.
 | "I'm Kodama, not Emma" | It misheard "Aina". Say "Mum" |
 | It answers you, not the visitor | Lock it. Talk only while it's locked |
 | Everything slow | `slush ready` shows the ms. Use the hotspot |
-| Laptop down | iPhone in Safari: **tap the tree once**, then hold |
+| Laptop down | iPhone in Safari: **tap the tree once**, then hold. If **Tap to hear Kodama** shows, tap it |
 
 ## After Slush
 
