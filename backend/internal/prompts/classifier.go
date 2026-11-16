@@ -15,6 +15,9 @@ const (
 	ClassifierSettings      = "settings"
 	ClassifierGreeting      = "greeting"
 	ClassifierAdvice        = "advice"
+	// ClassifierTour asks whether a listener wants the "how it works" tour
+	// (harness/tour.go). Only presences with a tour script run it.
+	ClassifierTour = "tour"
 )
 
 // classifierNames is the closed set of gate prompts. They are not in Names:
@@ -27,6 +30,7 @@ var classifierNames = []string{
 	ClassifierSettings,
 	ClassifierGreeting,
 	ClassifierAdvice,
+	ClassifierTour,
 }
 
 //go:embed classifier/*

@@ -85,10 +85,14 @@ func (vs *VoiceSession) photoCatalogue() []familyPhoto {
 
 // choosePhoto picks the family photo of a page the delivered reply cites and
 // records it on the turn (out.Photo) before the turn is stored, so the stored
-// turn and evals name it. revealPhoto sends it once the reply is out.
+// turn and evals name it. revealPhoto sends it once the reply is out. A tour
+// beat gets its layer card instead (tour.go).
 func (vs *VoiceSession) choosePhoto(out *TurnOutcome) map[string]string {
 	if vs.role != "listener" {
 		return nil
+	}
+	if card, beat := vs.tourCard(out); beat {
+		return card
 	}
 	if vs.shownPhotos == nil {
 		vs.shownPhotos = map[string]bool{}

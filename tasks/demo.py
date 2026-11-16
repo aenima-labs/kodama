@@ -422,6 +422,7 @@ def e2e(
 
         uv run --group demo inv demo.e2e                       # smoke, laptop then phone
         uv run --group demo inv demo.e2e --level=full --enroll # everything
+        uv run --group demo inv demo.e2e --devices=laptop --level=tour  # "show me how it works"
     """
     from tasks import _demo_e2e
 
