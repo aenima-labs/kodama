@@ -2,13 +2,14 @@
 
 > **Status:** Draft
 > **Owner:** Anton Chernov
-> **Last updated:** 2026-11-15
-> **Version:** 0.7
+> **Last updated:** 2026-11-16
+> **Version:** 0.8
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 0.8     | 2026-11-16 | Anton  | §3.1, §3.6: a device that has signed in with more than one passkey asks **Choose a passkey** after the hold (web and the iOS/macOS listener app); pick Kaisa's. |
 | 0.7     | 2026-11-15 | Anton  | Safari audio fixed (`73adcd6`, deployed): on WebKit the guide's voice plays through Web Audio, unlocked by one tap. **On a phone, tap the tree once after the page loads** (§3.3). Checked in the iOS 27.2 simulator on dev; a real iPhone is still to check. |
 | 0.6     | 2026-11-15 | Anton  | §2.3: real Mobile Safari checked in the iOS Simulator after the 15 Nov deploy. Invite, Create passkey, Face ID, hold to sign in and the microphone prompt all work; **the guide's voice does not play**: WebKit blocks the `<audio>` element that starts after the gesture. Phone-in-Safari is not usable for the demo until that is fixed (§3.3). |
 | 0.5     | 2026-11-15 | Anton  | §3.1: the Apple membership lapsed; the apps move to the Chernov Consulting OU team (`QSV234QAPF`) under new bundle IDs (`docs/19-ios-apple-team.md` on branch `ios-chernov-consulting`). Until a new TestFlight build is installed, iPhones use Safari: remove the old TestFlight app first. A passkey made in Safari carries over to the native app. |
@@ -156,6 +157,8 @@ These are §5.1 items 1–2 of `17-slush-booth.md`, still open. Decisions for An
 
 The app asks for the passkey on **every** unlock: each start and each reload signs out, and holding the tree signs in again. So every visitor's unlock is a Touch ID (laptop) or Face ID (phone) prompt for whoever holds the device. That is you, never the visitor.
 
+**More than one passkey on a device.** The browser and iOS never tell the app which passkeys a device holds, so the app remembers each one it has created or signed in with on that device. Once it knows two or more, the hold first shows **Choose a passkey**: one row per passkey, named as the password manager names it (*Aina Kaarnisto → Kaisa · slush-aina · 16 Nov*), most recently used first. Tap Kaisa's, then Touch ID or Face ID asks for that passkey only. **Another passkey** opens the system's own list, which also holds synced passkeys this device has not used yet. The × takes a passkey off the device's list (it stays in the password manager). Closing the sheet leaves the lock. A passkey the server no longer accepts drops off the list by itself. With one known passkey, nothing changes: the hold goes straight to Touch ID or Face ID.
+
 Two ways to get Kaisa's passkey onto a device. Do (a) on each demo device; keep (b) as the spare.
 
 a. **Enroll on the device itself** (works on any phone, no sync needed):
@@ -205,6 +208,8 @@ Then `uv run --group demo inv demo.preflight`: it fails until a passkey other th
 | Symptom | Do |
 |---|---|
 | Hold does nothing, or "No passkey was used" under the tree | Hold again; check Touch ID/Face ID prompt wasn't cancelled. Wrong profile or wrong phone = no passkey for this site |
+| "Choose a passkey" after the hold | The device has used more than one passkey: tap Kaisa's (slush-aina). Remove test passkeys from the list with × before the visitors come |
+| "This passkey is no longer accepted" | It was revoked; it is off the list now. Hold again and pick another |
 | Greeting text in the log but no voice | Transport problem (§2.1). Reload, hold again; if it persists, switch to the typed fallback |
 | Stuck on the tree after the hold | Reload the tab; hold again |
 | Guide answers the room | Lock it. Only one device unlocked at a time |

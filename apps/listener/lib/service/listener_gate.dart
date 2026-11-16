@@ -48,7 +48,8 @@ class ListenerGateNotifier extends Notifier<ListenerGateState> {
   void _log(String line) => ref.read(sessionProvider.notifier).log(line);
 
   /// The hold has completed. Returns whether the lock screen may unlock.
-  Future<bool> authorize() async {
+  /// [choose] shows this device's passkeys when it knows more than one.
+  Future<bool> authorize({PasskeyChooser? choose}) async {
     _log('Unlocking with ${method.name}.');
     switch (method) {
       case UnlockMethod.houseKey:
@@ -56,7 +57,7 @@ class ListenerGateNotifier extends Notifier<ListenerGateState> {
         return true;
       case UnlockMethod.passkey:
         try {
-          final grant = await _passkeys.unlock();
+          final grant = await _passkeys.unlock(choose: choose);
           await storePasskeySignIn(
             ref.read(sessionTokenProvider.notifier),
             grant.signIn!,

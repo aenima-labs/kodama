@@ -60,6 +60,9 @@ type signInResponse struct {
 	Listener     *catalog.Listener `json:"listener,omitempty"`
 	// Admin passkeys open every presence; the app shows its picker.
 	Admin bool `json:"admin"`
+	// Label is the name the passkey was saved under, so the app's own
+	// passkey chooser names it as the password manager does.
+	Label string `json:"label,omitempty"`
 }
 
 // registerPasskeyRoutes wires passkey enrollment and sign-in for the family
@@ -356,7 +359,7 @@ func (h passkeyHandlers) takeSession(w http.ResponseWriter, r *http.Request, kin
 }
 
 func (h passkeyHandlers) respond(w http.ResponseWriter, ctx context.Context, token string, pk catalog.Passkey) {
-	out := signInResponse{Token: token, Role: pk.Role, PresenceID: pk.PresenceID, Admin: pk.Admin}
+	out := signInResponse{Token: token, Role: pk.Role, PresenceID: pk.PresenceID, Admin: pk.Admin, Label: pk.Label}
 	if p, err := h.store.GetPresence(ctx, pk.PresenceID); err == nil {
 		out.PresenceSlug, out.PresenceName = p.Slug, p.DisplayName
 	}

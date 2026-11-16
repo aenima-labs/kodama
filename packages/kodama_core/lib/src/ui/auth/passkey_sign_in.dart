@@ -5,9 +5,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../client/auth/passkey_service.dart';
 import '../../client/auth/session_token_store.dart';
+import '../../client/auth/unlock.dart';
 import '../../client/backend/backend_profile.dart';
 import '../../config/kodama_config.dart';
 import '../mark/kodama_loading_view.dart';
+import 'passkey_chooser.dart';
 
 /// The kodama-api that holds this app's passkeys: the selected fixed house,
 /// or hosted dev.
@@ -46,7 +48,8 @@ Future<void> storePasskeySignIn(
 }
 
 /// "Sign in with a passkey": the browser or password manager offers the
-/// passkeys this person holds for kodama.house.
+/// passkeys this person holds for kodama.house. When this device has signed
+/// in with more than one, the app's own chooser comes first.
 class PasskeySignInButton extends ConsumerStatefulWidget {
   const PasskeySignInButton({super.key, required this.onSignedIn});
 
@@ -67,9 +70,27 @@ class _PasskeySignInButtonState extends ConsumerState<PasskeySignInButton> {
       _error = null;
     });
     try {
-      final signIn = await PasskeyService(
-        baseUrl: await passkeyApiBase(),
-      ).signIn();
+      final service = PasskeyService(baseUrl: await passkeyApiBase());
+      // Opened while the chooser is up, so the passkey can be asked for as
+      // soon as one is picked: browsers want that close to the tap.
+      final opening = service.beginSignIn()..ignore();
+      final credentialId = await pickPasskey(
+        service,
+        role: KodamaConfig.current.role.wire,
+        choose: (known, forget) async {
+          if (!mounted) return null;
+          return showPasskeyChooser(context, known, forget);
+        },
+      );
+      var login = await opening;
+      if (DateTime.now().difference(login.openedAt) >
+          PasskeyUnlocker.ceremonyFresh) {
+        login = await service.beginSignIn();
+      }
+      final signIn = await service.finishSignIn(
+        login,
+        credentialId: credentialId,
+      );
       await applyPasskeySignIn(ref, signIn);
       if (mounted) widget.onSignedIn();
     } catch (e) {

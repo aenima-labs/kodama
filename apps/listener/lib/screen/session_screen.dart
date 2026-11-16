@@ -51,7 +51,12 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
           presenceName: name,
           message: gate.message,
           onHoldStart: gates.prepare,
-          authorize: gates.authorize,
+          authorize: () => gates.authorize(
+            choose: (known, forget) async {
+              if (!mounted) return null;
+              return showPasskeyChooser(context, known, forget);
+            },
+          ),
           onUnlock: gates.open,
         ),
       ),

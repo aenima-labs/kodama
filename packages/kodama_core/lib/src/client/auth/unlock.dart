@@ -1,3 +1,5 @@
+import '../../config/kodama_config.dart';
+import 'known_passkeys.dart';
 import 'passkey_service.dart';
 
 /// How the lock screen's hold proves who is unlocking.
@@ -62,39 +64,103 @@ class UnlockGrant {
   bool get opensOnePresence => !admin && presenceSlug.isNotEmpty;
 }
 
+/// What the person picked in the passkey chooser: one of this device's
+/// known passkeys, or [PasskeyChoice.any] for the system's own list.
+class PasskeyChoice {
+  const PasskeyChoice(KnownPasskey this.passkey);
+  const PasskeyChoice.any() : passkey = null;
+
+  final KnownPasskey? passkey;
+}
+
+/// Takes a passkey off this device's list.
+typedef PasskeyForget = Future<void> Function(KnownPasskey passkey);
+
+/// Shows [known] (two or more) and returns the pick, or null when the
+/// person closed the chooser.
+typedef PasskeyChooser =
+    Future<PasskeyChoice?> Function(
+      List<KnownPasskey> known,
+      PasskeyForget forget,
+    );
+
+/// Which passkey to ask the browser or OS for. When this device knows two
+/// or more for [role], [choose] lets the person pick one; returns its
+/// credential id, or null to offer every passkey (the system's list, which
+/// also holds synced passkeys this device has not used yet).
+///
+/// Throws [PasskeyException] when the chooser is closed without a pick.
+Future<String?> pickPasskey(
+  PasskeyService service, {
+  required String role,
+  PasskeyChooser? choose,
+}) async {
+  if (choose == null) return null;
+  final known = await service.knownPasskeys(role: role);
+  if (known.length < 2) return null;
+  final choice = await choose(
+    known,
+    (passkey) => service.forgetPasskey(passkey.credentialId),
+  );
+  if (choice == null) throw PasskeyException('No passkey was chosen.');
+  return choice.passkey?.credentialId;
+}
+
 /// Signs in with a passkey as the lock screen's hold completes.
 ///
 /// [prepare] opens the server's ceremony while the hold is still running,
 /// so [unlock] can ask for the passkey at once: browsers only allow the
-/// request shortly after the press.
+/// request shortly after the press. When this device knows more than one
+/// passkey, [unlock] first lets the person pick (see [pickPasskey]).
 class PasskeyUnlocker {
   PasskeyUnlocker({
     required Future<String> Function() apiBase,
     PasskeyService Function(String baseUrl)? service,
+    String Function()? role,
   }) : _apiBase = apiBase,
-       _service = service ?? ((url) => PasskeyService(baseUrl: url));
+       _service = service ?? ((url) => PasskeyService(baseUrl: url)),
+       _role = role ?? (() => KodamaConfig.current.role.wire);
 
   /// The server keeps a ceremony for five minutes; leave a margin.
   static const ceremonyFresh = Duration(minutes: 4);
 
   final Future<String> Function() _apiBase;
   final PasskeyService Function(String baseUrl) _service;
+  final String Function() _role;
 
-  PasskeyService? _open;
+  Future<PasskeyService>? _open;
   Future<PasskeyLogin>? _pending;
 
   /// Opens a ceremony unless a fresh one is already waiting. Errors surface
   /// from [unlock], which tries again.
   void prepare() {
-    _pending ??= _begin();
+    _pending ??= _begin()..ignore();
   }
 
-  Future<PasskeyLogin> _begin() async {
-    final service = _open ??= _service(await _apiBase());
-    return service.beginSignIn();
+  Future<PasskeyService> _opened() async {
+    final open = _open ??= _apiBase().then(_service);
+    try {
+      return await open;
+    } catch (_) {
+      _open = null;
+      rethrow;
+    }
   }
 
-  Future<UnlockGrant> unlock() async {
+  Future<PasskeyLogin> _begin() async => (await _opened()).beginSignIn();
+
+  /// Asks for the passkey ([choose] picks one when this device knows
+  /// several) and signs in with it.
+  Future<UnlockGrant> unlock({PasskeyChooser? choose}) async {
+    // The ceremony opens while the chooser is up; a closed chooser leaves
+    // it waiting for the next hold.
+    prepare();
+    final service = await _opened();
+    final credentialId = await pickPasskey(
+      service,
+      role: _role(),
+      choose: choose,
+    );
     PasskeyLogin login;
     try {
       login = await (_pending ?? _begin());
@@ -107,7 +173,10 @@ class PasskeyUnlocker {
     }
     // A ceremony can be finished once, whatever the outcome.
     _pending = null;
-    final signIn = await _open!.finishSignIn(login);
+    final signIn = await service.finishSignIn(
+      login,
+      credentialId: credentialId,
+    );
     return UnlockGrant.fromPasskey(signIn);
   }
 }

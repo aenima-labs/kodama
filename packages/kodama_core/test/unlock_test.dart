@@ -6,8 +6,11 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:kodama_core/client.dart';
 import 'package:kodama_core/ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
   group('unlockMethodFor', () {
     test('hosted web always asks for a passkey', () {
       expect(
@@ -104,6 +107,139 @@ void main() {
       final all = await unlocker().unlock();
       expect(all.admin, isTrue);
       expect(all.opensOnePresence, isFalse);
+    });
+
+    group('with several passkeys on this device', () {
+      const api = 'https://api.test';
+      late List<Map<String, dynamic>> asked;
+      late List<List<String>> shown;
+
+      Future<void> knows(List<String> ids, {String role = 'listener'}) async {
+        for (final (i, id) in ids.indexed) {
+          await const KnownPasskeyStore().remember(
+            api,
+            KnownPasskey(
+              credentialId: id,
+              role: role,
+              label: '$id · slush-aina · 16 Nov',
+              lastUsed: DateTime.utc(2026, 11, 16, i),
+            ),
+          );
+        }
+      }
+
+      PasskeyUnlocker chooserUnlocker() {
+        final client = MockClient((request) async {
+          calls.add(request.url.path);
+          if (request.url.path.endsWith('/login/begin')) {
+            return http.Response(
+              jsonEncode({
+                'ceremony_id': 'c${calls.length}',
+                'options': {'challenge': 'xyz'},
+              }),
+              200,
+            );
+          }
+          return http.Response(
+            jsonEncode({'token': 't', 'role': 'listener'}),
+            200,
+          );
+        });
+        return PasskeyUnlocker(
+          apiBase: () async => api,
+          role: () => 'listener',
+          service: (url) => PasskeyService(
+            baseUrl: url,
+            client: client,
+            get: (options) async {
+              asked.add(options);
+              final allow = options['allowCredentials'] as List?;
+              return {'id': allow == null ? 'synced' : allow.single['id']};
+            },
+          ),
+        );
+      }
+
+      PasskeyChooser picks(PasskeyChoice? Function(List<KnownPasskey>) pick) =>
+          (known, forget) async {
+            shown.add([for (final p in known) p.credentialId]);
+            return pick(known);
+          };
+
+      setUp(() {
+        asked = [];
+        shown = [];
+      });
+
+      test('the chooser comes first, and only the pick is asked for', () async {
+        await knows(['a', 'b']);
+        final u = chooserUnlocker()..prepare();
+        await u.unlock(choose: picks((known) => PasskeyChoice(known.last)));
+        expect(shown, [
+          ['b', 'a'],
+        ]);
+        expect(asked.single['allowCredentials'], [
+          {'type': 'public-key', 'id': 'a'},
+        ]);
+        expect(calls.where((c) => c.endsWith('/begin')), hasLength(1));
+      });
+
+      test('"Another passkey" leaves the choice to the system', () async {
+        await knows(['a', 'b']);
+        await chooserUnlocker().unlock(
+          choose: picks((_) => const PasskeyChoice.any()),
+        );
+        expect(asked.single.containsKey('allowCredentials'), isFalse);
+        // The passkey the system offered joins the list.
+        final known = await const KnownPasskeyStore().list(api);
+        expect(known.first.credentialId, 'synced');
+      });
+
+      test('one known passkey, or one per role, skips the chooser', () async {
+        await knows(['a']);
+        await knows(['d'], role: 'donor');
+        await chooserUnlocker().unlock(
+          choose: picks((_) => fail('no chooser with one passkey')),
+        );
+        expect(shown, isEmpty);
+        expect(asked.single.containsKey('allowCredentials'), isFalse);
+      });
+
+      test(
+        'closing the chooser refuses, and the ceremony waits for the next hold',
+        () async {
+          await knows(['a', 'b']);
+          final u = chooserUnlocker()..prepare();
+          await expectLater(
+            u.unlock(choose: picks((_) => null)),
+            throwsA(
+              isA<PasskeyException>().having(
+                (e) => e.message,
+                'message',
+                'No passkey was chosen.',
+              ),
+            ),
+          );
+          expect(asked, isEmpty);
+          await u.unlock(choose: picks((known) => PasskeyChoice(known.first)));
+          expect(calls.where((c) => c.endsWith('/begin')), hasLength(1));
+          expect(asked.single['allowCredentials'], [
+            {'type': 'public-key', 'id': 'b'},
+          ]);
+        },
+      );
+
+      test('a passkey taken off the list in the chooser is gone', () async {
+        await knows(['a', 'b', 'c']);
+        await chooserUnlocker().unlock(
+          choose: (known, forget) async {
+            await forget(known.last);
+            return PasskeyChoice(known.first);
+          },
+        );
+        final left = await const KnownPasskeyStore().list(api);
+        expect(left.map((p) => p.credentialId), ['c', 'b']);
+      });
     });
 
     test('a house key opens every presence', () {

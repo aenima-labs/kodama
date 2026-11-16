@@ -13,9 +13,13 @@ import 'package:kodama_listener/screen/session_screen.dart';
 import 'package:kodama_listener/service/listener_gate.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// A passkey service whose browser always hands back a credential, and whose
-/// server signs in as [admin] or not.
-PasskeyUnlocker _fakePasskeys({required bool admin}) {
+/// A passkey service whose browser always hands back a credential (the one
+/// asked for, if one was), and whose server signs in as [admin] or not.
+/// [asked] collects the options the browser was given.
+PasskeyUnlocker _fakePasskeys({
+  required bool admin,
+  List<Map<String, dynamic>>? asked,
+}) {
   final client = MockClient((request) async {
     if (request.url.path.endsWith('/login/begin')) {
       return http.Response(
@@ -39,7 +43,11 @@ PasskeyUnlocker _fakePasskeys({required bool admin}) {
     service: (url) => PasskeyService(
       baseUrl: url,
       client: client,
-      get: (options) async => {'id': 'credential'},
+      get: (options) async {
+        asked?.add(options);
+        final allow = options['allowCredentials'] as List?;
+        return {'id': allow == null ? 'credential' : allow.single['id']};
+      },
     ),
   );
 }
@@ -178,6 +186,90 @@ void main() {
     expect(container.read(sessionTokenProvider), isNull);
     expect(container.read(sessionProvider).agentState, AgentState.idle);
     expect(find.byType(LockScreen), findsOneWidget);
+    await tester.pump(const Duration(seconds: 30));
+  });
+
+  testWidgets('with two passkeys on this device the hold asks which one', (
+    tester,
+  ) async {
+    for (final (i, who) in ['Kaisa', 'Anton'].indexed) {
+      await const KnownPasskeyStore().remember(
+        'https://api.test',
+        KnownPasskey(
+          credentialId: who.toLowerCase(),
+          role: 'listener',
+          label: 'Aina Kaarnisto → $who · donor-aina · 16 Nov',
+          lastUsed: DateTime.utc(2026, 11, 16, i),
+        ),
+      );
+    }
+    final asked = <Map<String, dynamic>>[];
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          listenerUnlockMethodProvider.overrideWithValue(UnlockMethod.passkey),
+          passkeyUnlockerProvider.overrideWithValue(
+            _fakePasskeys(admin: false, asked: asked),
+          ),
+        ],
+        child: const KodamaListenerApp(),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    await _holdTree(tester);
+    final container = _container(tester);
+    expect(find.text('Choose a passkey'), findsOneWidget);
+    expect(asked, isEmpty);
+    expect(container.read(listenerGateProvider).gate, ListenerGate.locked);
+
+    await tester.tap(find.text('Aina Kaarnisto → Kaisa'));
+    for (var i = 0; i < 25; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(asked.single['allowCredentials'], [
+      {'type': 'public-key', 'id': 'kaisa'},
+    ]);
+    expect(container.read(listenerGateProvider).gate, ListenerGate.open);
+    expect(container.read(sessionTokenProvider), 'passkey-token');
+    await container.read(listenerGateProvider.notifier).lock();
+    await tester.pump(const Duration(seconds: 30));
+  });
+
+  testWidgets('closing the passkey chooser keeps the lock', (tester) async {
+    for (final id in ['a', 'b']) {
+      await const KnownPasskeyStore().remember(
+        'https://api.test',
+        KnownPasskey(credentialId: id, role: 'listener', label: id),
+      );
+    }
+    final asked = <Map<String, dynamic>>[];
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          listenerUnlockMethodProvider.overrideWithValue(UnlockMethod.passkey),
+          passkeyUnlockerProvider.overrideWithValue(
+            _fakePasskeys(admin: false, asked: asked),
+          ),
+        ],
+        child: const KodamaListenerApp(),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    await _holdTree(tester);
+    expect(find.text('Choose a passkey'), findsOneWidget);
+    await tester.tapAt(const Offset(10, 10));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('Choose a passkey'), findsNothing);
+    expect(
+      find.text('No passkey was used. Hold the tree to try again.'),
+      findsOneWidget,
+    );
+    expect(asked, isEmpty);
+    expect(_container(tester).read(sessionTokenProvider), isNull);
     await tester.pump(const Duration(seconds: 30));
   });
 
