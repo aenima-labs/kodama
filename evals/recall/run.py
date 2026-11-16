@@ -12,6 +12,11 @@ final utterance.
   c-blocking                search on the reply path; no tools
   d-blocking-backthought    both recall contributions; no tools
   e-backthought-tool        snapshot plus the memorome tools
+  a2-tool-bringup           eval-only: a-tool plus one sentence in the friend
+                            role file telling the model it may search for and
+                            bring up a memory unasked, as the recall conditions
+                            are told. Needs --friend-version: the friend prompt
+                            version written by recall/friend_bringup.py.
 
 Needs the stack of evals/recall/docker-compose.yml and a local Ollama with
 gemma4:e4b and nomic-embed-text.
@@ -65,7 +70,11 @@ CONDITIONS: dict[str, dict[str, str]] = {
     "c-blocking": {"backthought": OFF, "blocking": ON, "tool": OFF},
     "d-blocking-backthought": {"backthought": ON, "blocking": ON, "tool": OFF},
     "e-backthought-tool": {"backthought": ON, "blocking": OFF, "tool": ON},
+    "a2-tool-bringup": {"backthought": OFF, "blocking": OFF, "tool": ON},
 }
+# Conditions that differ from another only in the friend role file. The
+# settings document must pin the version given with --friend-version.
+FRIEND_VARIANT_CONDITIONS = {"a2-tool-bringup"}
 
 
 SAMPLING_PARAMETERS = ("temperature", "top_k", "top_p")
@@ -184,6 +193,13 @@ async def run_condition(args: argparse.Namespace, condition: str) -> None:
     stored_speech = document.get("models", {}).get("speech", {})
     if stored_speech.get("clauses") != speech["clauses"]:
         raise SystemExit(f"{condition}: settings document has speech={stored_speech}, wanted {speech}")
+    friend_version = document.get("prompts", {}).get("friend")
+    if condition in FRIEND_VARIANT_CONDITIONS and not args.friend_version:
+        raise SystemExit(f"{condition}: needs --friend-version (recall/friend_bringup.py)")
+    if args.friend_version and friend_version != args.friend_version:
+        raise SystemExit(
+            f"{condition}: settings document pins friend v{friend_version}, wanted v{args.friend_version}"
+        )
     realtime = document["models"]["realtime"]
     sampling = await chat_sampling(realtime, args.ollama)
 
@@ -283,6 +299,7 @@ async def run_condition(args: argparse.Namespace, condition: str) -> None:
         "sampling": sampling,
         "settings_id": settings["id"],
         "settings_document": document,
+        "friend_prompt_version": friend_version,
         "started_at": started_at,
         "finished_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "seconds": round(time.time() - started),
@@ -328,6 +345,12 @@ def main() -> None:
         help="end the run after this many trials in a row fail or time out (0: never)",
     )
     parser.add_argument("--backend-commit", default="")
+    parser.add_argument(
+        "--friend-version",
+        type=int,
+        default=0,
+        help="the friend prompt version the settings document must pin (needed by a2-tool-bringup)",
+    )
     parser.add_argument("--voice", action="store_true", help="spoken trials (voice pack + listener bot)")
     parser.add_argument("--listener", default="http://127.0.0.1:18090", help="listener bot URL")
     parser.add_argument(
