@@ -32,7 +32,13 @@ func TestCLITokenHMAC(t *testing.T) {
 	if !exp.After(time.Now().Add(23 * time.Hour)) {
 		t.Fatalf("expiry %s is not about a day out", exp)
 	}
-	forged := tok[:len(tok)-1] + "A"
+	// Change the signature's last character; "A" when it already ends in "A"
+	// would be the same token, so pick another.
+	last := "A"
+	if strings.HasSuffix(tok, "A") {
+		last = "B"
+	}
+	forged := tok[:len(tok)-1] + last
 	if m.cliOperatorID(forged, time.Now()) != "" {
 		t.Fatal("forged bearer accepted")
 	}
