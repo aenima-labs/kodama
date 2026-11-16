@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# The Slush demo station. Type `slush` for the commands; install with
+# `demo/slush/slush install` (links it into Homebrew's bin, like kdctl).
+here="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+exec python3 "$here/slush.py" "$@"

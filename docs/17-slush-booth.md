@@ -5,6 +5,8 @@
 > **Last updated:** 2026-11-15
 > **Version:** 0.7
 
+> **On the day, use [`demo/slush/README.md`](../demo/slush/README.md)** (the `slush` command and the stage card). This page is the design record; you don't need it to run the demo.
+
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
