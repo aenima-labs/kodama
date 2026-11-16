@@ -149,6 +149,11 @@ def check(c, live=False, prod=False):
             problems.append(
                 f"{app}: {wired} of 3 Runner configurations set CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements"
             )
+        # App Store upload rejects an NFC entitlement without a purpose string.
+        if "nfc.readersession" in (ios / "Runner" / "Runner.entitlements").read_text() and (
+            "NFCReaderUsageDescription" not in (ios / "Runner" / "Info.plist").read_text()
+        ):
+            problems.append(f"{app}: NFC entitlement without NFCReaderUsageDescription in Info.plist")
         for cfg in ("Debug", "Release"):
             if (
                 "apple-team.xcconfig"
