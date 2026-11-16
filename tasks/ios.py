@@ -141,6 +141,14 @@ def check(c, live=False, prod=False):
             problems.append(
                 f"{app}: Runner bundle IDs are {sorted(runner_ids)}, expected {bundle}"
             )
+        # The entitlements file only counts if every Runner configuration
+        # (Debug, Release, Profile) signs with it; the listener shipped
+        # without it until 16 Nov, so invite links opened in the browser.
+        wired = pbx.count("CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;")
+        if wired != 3:
+            problems.append(
+                f"{app}: {wired} of 3 Runner configurations set CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements"
+            )
         for cfg in ("Debug", "Release"):
             if (
                 "apple-team.xcconfig"
