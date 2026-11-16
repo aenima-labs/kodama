@@ -28,7 +28,7 @@ Then `slush` works from any folder.
 3. `slush link --here`, then **Create passkey** and Touch ID in the station window. Then `slush ready` lists the new passkey.
 4. Spare iPhone: delete any old Kodama TestFlight app, run `slush link`, scan the QR with the Camera, open it in Safari, then **Create passkey** and Face ID. In Safari: aA → Website Settings → Microphone: Allow. In Settings, set Auto-Lock to Never.
 5. `slush test --full`, once (15 min). If it says Chromium is missing, run `uv run --group demo playwright install chromium` first.
-6. `slush card`, then ⌘P. Charge the laptop, the phone, both headsets and the hotspot.
+6. `slush card`, then ⌘P. Print [`handout.pdf`](handout.pdf) for visitors (A4, one page, 100 % scale: the family, the mill, what to ask, L0–L3, our contacts; source `handout.html`). Charge the laptop, the phone, both headsets and the hotspot.
 
 ## Morning, and after lunch
 
