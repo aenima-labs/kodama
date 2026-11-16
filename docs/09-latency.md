@@ -113,7 +113,7 @@ See also OD-002 (inbound RTP closed; outbound remains data-channel).
 
 ## Known bottlenecks (hosted)
 
-1. **VAD end-of-silence window (600 ms)** — inherent to the energy-based VAD (`EndSilenceFrames = 30`, each 20 ms). Barge-in or streaming STT would remove it; both are deferred.
+1. **VAD end-of-silence window (900 ms)**: inherent to the energy-based VAD (`EndSilenceFrames = 45` in `config/base.yaml`, each 20 ms). Barge-in or streaming STT would remove it; both are deferred. The window is counted in RTP time, not in packets received. Clients publish the mic with Opus DTX, so once the listener stops talking the browser sends about 5 packets a second instead of 50. Counting packets stretched the 900 ms to about 7.4 s on every spoken turn until 15 Nov 2026 (`rtpClock` in `internal/livekit/room.go`). Every `turn.latency` field starts at the VAD flush, so none of them showed it. `vad: utterance captured` shows it as `vad_duration_ms` far above `duration_ms` plus the window.
 
 2. **Full-reply TTS before first audio** — addressed by `chunked_tts` (see "Filling the silence"); older clients still get the whole clip.
 
