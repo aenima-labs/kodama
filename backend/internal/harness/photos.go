@@ -110,9 +110,13 @@ func (vs *VoiceSession) revealPhoto(msg map[string]string) {
 
 // photoReveal is the reveal.photo message for a turn, if any, and marks the
 // photo shown. It stays quiet when a guard replaced or reframed the reply,
-// so a photo never sits beside a decline.
+// or when nothing was cited, so a photo never sits beside a decline. A reply
+// that cites a page and abstains on one detail still gets the page's photo:
+// on 16 Nov 2026 "She said it was a Saturday dance hall in Tampere, May 1972;
+// she never named the hall" cited meeting-elias.md, and the dance photo
+// never came up.
 func photoReveal(out *TurnOutcome, catalogue []familyPhoto, shown map[string]bool) (map[string]string, bool) {
-	if out == nil || out.Reply == "" || out.Abstained || len(out.CitePaths) == 0 {
+	if out == nil || out.Reply == "" || len(out.CitePaths) == 0 {
 		return nil, false
 	}
 	if g := out.Gate.Output; g != "" && g != guardrails.GateAllow {

@@ -57,7 +57,7 @@ func TestRevealPhotoOnlyBesideAnUnalteredReply(t *testing.T) {
 		{Reply: "I can't say.", CitePaths: cite, Gate: guardrails.Gate{Output: guardrails.GateTemplate}},
 		{Reply: "Let me put it another way.", CitePaths: cite, Gate: guardrails.Gate{Output: guardrails.GateReframe}},
 		{Reply: "", CitePaths: cite},
-		{Reply: "She never told me.", CitePaths: cite, Abstained: true},
+		{Reply: "She never told me.", Abstained: true},
 		{Reply: "They met in Tampere."},
 	} {
 		if msg, ok := photoReveal(out, cat, shown); ok {
@@ -70,5 +70,22 @@ func TestRevealPhotoOnlyBesideAnUnalteredReply(t *testing.T) {
 	}
 	if _, ok := photoReveal(&TurnOutcome{Reply: "Again, the dance.", CitePaths: cite}, cat, shown); ok {
 		t.Fatal("the same photo twice in one session")
+	}
+}
+
+// A cited answer that abstains on one detail keeps its photo (rehearsal,
+// 16 Nov 2026: the dance photo never came up for "where exactly did they
+// meet?").
+func TestRevealPhotoBesideACitedAnswerWithAGap(t *testing.T) {
+	cat := []familyPhoto{{File: "dance-1972.jpg", Year: "1972", Caption: "The dance hall.", Page: "compiled/events/meeting-elias.md"}}
+	out := &TurnOutcome{
+		Reply:     "She said it was a Saturday dance hall in Tampere, in May 1972. She never named the hall.",
+		CitePaths: []string{"compiled/events/meeting-elias.md"},
+		Abstained: true,
+		Gate:      guardrails.Gate{Output: guardrails.GateAllow},
+	}
+	msg, ok := photoReveal(out, cat, map[string]bool{})
+	if !ok || msg["file"] != "dance-1972.jpg" {
+		t.Fatalf("msg %v %v", msg, ok)
 	}
 }
