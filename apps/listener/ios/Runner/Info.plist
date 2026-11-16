@@ -35,6 +35,8 @@
 		</array>
 	<key>NSCameraUsageDescription</key>
 	<string>Kodama needs the camera to scan a browser sign-in code.</string>
+	<key>NFCReaderUsageDescription</key>
+	<string>Kodama reads your Kodama tag to sign you in.</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
