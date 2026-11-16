@@ -17,6 +17,13 @@ type BatchSttClient interface {
 	Transcribe(ctx context.Context, audio []byte, filename string) (string, error)
 }
 
+// PromptedSttClient is a BatchSttClient that also takes a prompt: text in
+// the style of the transcript, used here to list the names a listener is
+// likely to say, so they come back spelled right ("Aina", not "Emma").
+type PromptedSttClient interface {
+	TranscribeWithPrompt(ctx context.Context, audio []byte, filename, prompt string) (string, error)
+}
+
 // BatchTtsClient synthesises text into a WAV audio clip and returns the raw bytes.
 type BatchTtsClient interface {
 	Synthesize(ctx context.Context, text string) ([]byte, error)

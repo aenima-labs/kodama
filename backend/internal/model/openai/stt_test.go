@@ -31,6 +31,34 @@ func TestOpenAISTT_HappyPath(t *testing.T) {
 	}
 }
 
+func TestOpenAISTT_PromptIsSentOnlyWhenGiven(t *testing.T) {
+	t.Parallel()
+	var prompts []string
+	var had []bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseMultipartForm(1 << 20); err != nil {
+			t.Errorf("parse form: %v", err)
+		}
+		_, ok := r.MultipartForm.Value["prompt"]
+		had = append(had, ok)
+		prompts = append(prompts, r.FormValue("prompt"))
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]string{"text": "Aina"})
+	}))
+	defer srv.Close()
+
+	c := openaimodel.NewSTT(srv.URL, "key", "whisper-1", "en")
+	if _, err := c.TranscribeWithPrompt(context.Background(), []byte("wav"), "audio.wav", "Kodama, Aina Kaarnisto, Kaisa."); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Transcribe(context.Background(), []byte("wav"), "audio.wav"); err != nil {
+		t.Fatal(err)
+	}
+	if len(prompts) != 2 || prompts[0] != "Kodama, Aina Kaarnisto, Kaisa." || !had[0] || had[1] {
+		t.Fatalf("prompts %q, present %v", prompts, had)
+	}
+}
+
 func TestOpenAISTT_ServerError(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

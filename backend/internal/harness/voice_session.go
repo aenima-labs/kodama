@@ -238,6 +238,10 @@ type VoiceSession struct {
 	// brief (see collectBrief). Empty if the presence has no display name.
 	donorName string
 
+	// sttPrompt is the names hint sent with every transcription (see
+	// sttVocabulary). Set once at session start; read by transcribe.
+	sttPrompt atomic.Pointer[string]
+
 	// systemSource is the presence role file loaded at Run start. In-flight
 	// sessions keep this body after a later deploy. Every model call fills
 	// it onto SystemInstruction.
@@ -589,6 +593,13 @@ func (vs *VoiceSession) mintTurnID(at time.Time) string {
 	return fmt.Sprintf("%s-%d", prefix, at.UnixNano())
 }
 
+func (vs *VoiceSession) sttPromptText() string {
+	if p := vs.sttPrompt.Load(); p != nil {
+		return *p
+	}
+	return ""
+}
+
 func (vs *VoiceSession) transcribe(ctx context.Context, wav []byte) (string, error) {
 	sttStart := time.Now()
 	parent := ctx
@@ -602,7 +613,14 @@ func (vs *VoiceSession) transcribe(ctx context.Context, wav []byte) (string, err
 	defer sttSpan.End()
 	timeoutCtx, cancel := context.WithTimeout(sttCtx, whisperTimeout)
 	defer cancel()
-	text, err := vs.stt().Transcribe(timeoutCtx, wav, "audio.wav")
+	var text string
+	var err error
+	client := vs.stt()
+	if prompted, ok := client.(model.PromptedSttClient); ok && vs.sttPromptText() != "" {
+		text, err = prompted.TranscribeWithPrompt(timeoutCtx, wav, "audio.wav", vs.sttPromptText())
+	} else {
+		text, err = client.Transcribe(timeoutCtx, wav, "audio.wav")
+	}
 	text = cleanText(text)
 	telemetry.AttachIO(sttCtx, nil, map[string]any{"text": text})
 	sttSpan.SetAttributes(
@@ -843,6 +861,8 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 		slog.Warn("failed to resolve donor display name for brief", "err", err)
 	}
 	vs.donorName = donorName
+	sttPrompt := sttVocabulary(donorName, vs.deps.ListenerName, memoromeEntityTitles(vs.deps.PresenceSlug))
+	vs.sttPrompt.Store(&sttPrompt)
 	if vs.role == "donor" && sc.Onboarding != nil {
 		if err := sc.Onboarding.Start(ctx, vs.presenceID, vs.sessionID); err != nil {
 			slog.Warn("failed to start/resume onboarding engine", "err", err)
