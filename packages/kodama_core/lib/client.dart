@@ -5,6 +5,7 @@ export 'src/client/api_service.dart';
 export 'src/client/app_foreground.dart';
 export 'src/client/auth/handoff_links.dart';
 export 'src/client/auth/handoff_service.dart';
+export 'src/client/auth/known_passkeys.dart';
 export 'src/client/auth/passkey_service.dart';
 export 'src/client/auth/session_token_store.dart';
 export 'src/client/auth/unlock.dart';

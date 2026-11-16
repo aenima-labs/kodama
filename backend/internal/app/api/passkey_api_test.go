@@ -288,6 +288,9 @@ func TestPasskeyEnrollThenSignInCarriesTheListener(t *testing.T) {
 	if listener["display_name"] != "Anton Chernov" || signedIn["token"] == "" {
 		t.Fatalf("signed in = %v", signedIn)
 	}
+	if signedIn["label"] != label || enrolled["label"] != label {
+		t.Fatalf("sign-in label %v, enrolled label %v, want %q", signedIn["label"], enrolled["label"], label)
+	}
 	last := store.tokens[len(store.tokens)-1]
 	if last.ListenerID != anton.ID || last.PresenceID != presence.ID {
 		t.Fatalf("token = %+v", last)
