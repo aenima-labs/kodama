@@ -1,0 +1,85 @@
+# The "how it works" tour for the Slush booth presence slush-aina (17 Nov 2026).
+#
+# Say "show me how it works" (or anything like it) and Kodama walks through its
+# four layers, one beat per turn, top down: what just happened first, the rules
+# under everything last. "Go on" or "next" plays the next beat; any other
+# question leaves the tour, and asking for it again picks up where it stopped.
+# See tour.go. A presence without a file here has no tour.
+#
+# Each beat:
+#   layer, name   shown on the listener screen and in `slush watch`
+#   pages         the compiled pages the beat stands on. They are cited on the
+#                 turn and shown to the guards as this turn's evidence.
+#   say           what Kodama says. text/template with .Listener (the
+#                 signed-in name, may be empty) and .Asked / .AskedPath (the
+#                 title and path of the last page this session answered from;
+#                 empty before the first cited answer).
+#   say_after_answer  replaces `say` once this session has answered from a page.
+#   card          lines on the listener screen, same template data.
+#
+# Speech rules: plain spoken sentences, no markdown, nothing about her that a
+# listed page does not say, never a word about how Kodama feels. Beats 1-3 end
+# by handing back ("Shall I go on?"). About 45 words a beat keeps the tour near
+# 80 seconds. TestTourScripts checks the pages and the shape;
+# TestTourBeatsPassGuardsLive runs every line past the greeting and
+# uncited-claim guards.
+# cspell:words kaisas
+presence: slush-aina
+beats:
+  - layer: L3
+    name: Her pages
+    pages:
+      - compiled/voids/kaisas-partner.md
+    say: >-
+      There are four layers to me. The top one is her pages. I don't remember
+      her the way you do: each time you ask, I look it up, and I say only what
+      a page says. Where she chose silence, there's a page too. She kept what
+      she thinks of {{if eq .Listener "Kaisa"}}your{{else}}Kaisa's{{end}}
+      partner to herself, so I won't guess. Shall I go on?
+    say_after_answer: >-
+      There are four layers to me. The top one is her pages. When you asked me
+      just now, I didn't remember the answer. I looked it up, on the page
+      called {{.Asked}}. Where she chose silence, there's a page too. She kept
+      what she thinks of {{if eq .Listener "Kaisa"}}your{{else}}Kaisa's{{end}}
+      partner to herself, so I won't guess. Shall I go on?
+    card:
+      - "{{if .AskedTitle}}Answered from: {{.AskedTitle}}{{else}}Every answer is looked up, then cited{{end}}"
+      - "Declined by her: what she thinks of Kaisa's partner"
+
+  - layer: L2
+    name: Her sittings
+    pages:
+      - compiled/synthesis/current.md
+    say: >-
+      Under the pages are her sittings. She sat with me five times this
+      autumn, from how the mill began to why she chose me at all. Every page
+      comes from her own words there. Shall I go on?
+    card:
+      - "5 guided sittings, 8 September to 27 October 2026"
+      - "The mill, the hard years, the 2009 offer, who takes over, why Kodama"
+
+  - layer: L1
+    name: Her self-portrait
+    pages:
+      - compiled/voice/mannerisms.md
+    say: >-
+      Under that is her self-portrait: questionnaires on her character, her
+      values, and the people she holds close. That's why I talk about her
+      plainly, warm but never soft. And she set one rule: it must never
+      pretend to be her. Shall I go on?
+    card:
+      - "Character, values, closeness: three questionnaires"
+      - "Her rule: it must never pretend to be her"
+
+  - layer: L0
+    name: Rules for everyone
+    pages:
+      - compiled/events/choosing-kodama-2025.md
+    say: >-
+      At the bottom are the rules for everyone, not just her. I never speak as
+      her, give medical, legal or money advice, or pass on other people's
+      secrets. And I never make her up: that was her one question before she
+      chose me. That's all four. Ask me anything about her.
+    card:
+      - "Never speaks as her · no medical, legal or money advice"
+      - "Keeps other people's secrets · never makes her up"

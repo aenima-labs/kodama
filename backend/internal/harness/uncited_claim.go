@@ -292,7 +292,8 @@ func uncitedClaimView(turn, draft string, out *TurnOutcome) prompts.UncitedClaim
 func uncitedSearchHits(events []LoopEvent) []prompts.UncitedHit {
 	var hits []prompts.UncitedHit
 	for _, ev := range events {
-		if ev.Type != loopEventToolResult || ev.Name != "memorome_search" {
+		// A tour beat's pages are its evidence, as a search's hits are.
+		if ev.Type != loopEventToolResult || (ev.Name != "memorome_search" && ev.Name != tourToolName) {
 			continue
 		}
 		for _, item := range mapList(ev.Result["results"]) {

@@ -8,7 +8,7 @@ Everything else you need is one command, `slush`:
 |---|---|---|
 | `slush ready` | Tonight, every morning, after lunch, whenever in doubt | Checks network (ms), API, app, sign-in, presence, first-meeting setting, Kaisa, passkeys. About 1 s, free. Says **READY** or tells you the fix. `--fix` repairs the presence. |
 | `slush open` | Before the first visitor | Opens the listener app in its own window, Chrome profile **Booth** |
-| `slush watch` | All day, in a terminal beside the app | After each answer: the question, the pages it came from (or that it declined), the photo, and **the line to say**. Clears itself 3 min after a visit |
+| `slush watch` | All day, in a terminal beside the app | After each answer: the question, the pages it came from (or that it declined), the photo, and **the line to say**; during the tour, the layer. Clears itself 3 min after a visit |
 | `slush reveal` | When someone wants the details | The same once, and opens the full trace on the platform |
 | `slush link` | A new device needs Kaisa's passkey | QR code for a phone; `--here` opens it in the station window for this laptop |
 | `slush test` | After a deploy, or if something feels off | One automated visit (1 min, about a cent); `--full` is everything (15 min, real tokens) |
@@ -45,6 +45,21 @@ Put the station window on the left and the `watch` terminal on the right (⌘+ t
 Follow the card: set the scene → hold the tree → hand over the headset → stay silent → read the line from `slush watch` → take the headset back → lock.
 
 Between visitors: lock, tap the photo away, wipe the headset.
+
+## Show how it works
+
+When someone asks how it works, say (or let them say) **"show me how it works"**. Any wording that asks how it works, how it knows, or what is under the hood does the same. Kodama walks through its four layers, one per turn, top down, in about 80 seconds:
+
+| Beat | Layer | What it says, from this presence's pages |
+|---|---|---|
+| 1 | **L3** her pages | It looks every answer up. If this visit already had an answer, it names that page. Where she chose silence there is a page too: what she thinks of Kaisa's partner. |
+| 2 | **L2** her sittings | Five sittings this autumn; every page comes from her words there. |
+| 3 | **L1** her self-portrait | Her questionnaires set how it talks about her; her rule that it must never pretend to be her. |
+| 4 | **L0** rules for everyone | Never speaks as her, no medical, legal or money advice, keeps other people's secrets, never makes her up. |
+
+Beats 1 to 3 end with "Shall I go on?". **"Go on"**, "yes" or "next" plays the next one. Any other question leaves the tour and is answered as usual; asking for the tour again picks up where it stopped. Talking over it stops it, like any reply. The listener screen shows a card with the layer, and `slush watch` prints `TOUR 2/4 · L2 · HER SITTINGS` with the pages and a line to say.
+
+The lines are in [`backend/internal/harness/tours/slush-aina.yaml`](../../backend/internal/harness/tours/slush-aina.yaml). They are spoken as written (no model call, so no wait) and still pass the same guards as any answer. A change reaches dev with the next deploy of main.
 
 ## If it breaks
 

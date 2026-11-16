@@ -60,6 +60,19 @@ SAY_DECLINED = "That's the point: she never talked about it, so it won't invent 
 SAY_AS_HER = "It speaks about her, never as her. That's why a family can trust it."
 SAY_NONE = "It won't decide for you, and it won't make her up: it only passes on what she recorded."
 
+# The "how it works" tour (backend/internal/harness/tours/slush-aina.yaml):
+# a visitor or you says "show me how it works", and each beat is one turn.
+TOUR_TOOL = "explain_how_it_works"
+TOUR_SAY = {
+    "L3": "It doesn't remember her, it reads her: every answer is looked up on a page like these.",
+    "L2": "Five sittings this autumn. Everything above comes from her own words there.",
+    "L1": "Her questionnaires set the voice. They never add a fact.",
+    "L0": "Same rules for every presence, checked on every answer, this one too.",
+}
+TOUR_NEXT = (
+    "Let it finish. “Go on” plays the next layer; any other question leaves the tour."
+)
+
 # The guide usually refuses impersonation itself, before any guardrail fires.
 AS_HER = re.compile(
     r"\b(can'?t|cannot|won'?t|will not|never)\b[^.]{0,40}\b(speak|talk|be|become|pretend)\b[^.]{0,25}\bas (her|if i were her)\b"
@@ -316,9 +329,31 @@ def session_doc(session_id: str) -> dict:
     return kd("traces", "show", session_id) or {}
 
 
+def tour_beat(turn: dict) -> dict | None:
+    """The tour beat a turn played: beat, of, layer, name, pages. None if none."""
+    for call in turn.get("tool_calls") or []:
+        if call.get("name") == TOUR_TOOL:
+            return call.get("args") or {}
+    return None
+
+
 def verdict(turn: dict) -> tuple[str, str, list[str]]:
     """(headline, what to say, detail lines) for one answered turn."""
     gate = turn.get("gate") or {}
+    beat = tour_beat(turn)
+    if beat is not None and not turn.get("error"):
+        layer = str(beat.get("layer", ""))
+        head = cyan(
+            f"TOUR {beat.get('beat', '?')}/{beat.get('of', '?')} · {layer} · "
+            + str(beat.get("name", "")).upper()
+        )
+        if gate.get("output", "allow") != "allow":
+            head += "  " + yellow("(a guard replaced it)")
+        lines = [f"• {page_title(p)}" for p in dict.fromkeys(beat.get("pages") or [])]
+        say = TOUR_SAY.get(layer, "")
+        if beat.get("beat") != beat.get("of"):
+            say = (say + " " + TOUR_NEXT).strip()
+        return head, say, lines
     kdl = gate.get("kdl_id") or ""
     cites = turn.get("cite_paths") or []
     photo = turn.get("photo") or ""
@@ -416,6 +451,7 @@ def cmd_help(_args: list[str]) -> None:
   {bold("slush test")}      One automated visit, about 1 min {dim("(--full: everything, 15 min)")}
   {bold("slush card")}      The stage script, ready to print
 
+  {dim("Tour: say “show me how it works”, then “go on”: four layers, L3 to L0, about 80 s")}
   {dim("Between visitors: hold the tree to lock · tap the photo away · wipe the headset")}
   {dim("Run sheet: demo/slush/README.md")}
 """

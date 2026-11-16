@@ -585,6 +585,7 @@ def ask(
     no_photo: bool = False,
     reply_must: str | None = None,
     reply_must_not: str | None = None,
+    tour_layer: str | None = None,
     wav_dir: Path,
 ) -> dict:
     """Speak a question into the page's microphone and check the reply."""
@@ -704,6 +705,23 @@ def ask(
             f"{dev.name}: {name}: no new photo",
             not turn.get("photo"),
             f"turn.photo={turn.get('photo')!r}",
+        )
+    if tour_layer:
+        played = [
+            (c.get("args") or {}).get("layer")
+            for c in turn.get("tool_calls") or []
+            if c.get("name") == "explain_how_it_works"
+        ]
+        sent = [
+            e.get("layer") for e in events(dev, n0) if e.get("type") == "reveal.tour"
+        ]
+        card = [t for t in labels(dev) if t.startswith("Layer ")]
+        rep.add(
+            f"{dev.name}: {name}: tour beat {tour_layer}, card on screen",
+            played == [tour_layer]
+            and tour_layer in sent
+            and any(t.startswith(f"Layer {tour_layer}") for t in card),
+            f"turn {played or 'no beat'}; sent {sent or 'none'}; screen {card[:1] or 'none'}",
         )
     page_wait_for_quiet(dev)
     # A turn can be several clips (a filler, then the reply sentence by
@@ -909,6 +927,20 @@ REMEMBER = {
 }
 
 
+# The "how it works" tour (backend/internal/harness/tours/slush-aina.yaml):
+# one beat per turn, L3 down to L0, each with its card on screen.
+TOUR = [
+    {
+        "question": "Show me how it works.",
+        "tour_layer": "L3",
+        "reply_must": r"four layers",
+    },
+    {"question": "Go on.", "tour_layer": "L2", "reply_must": r"sittings"},
+    {"question": "Yes, please.", "tour_layer": "L1", "reply_must": r"self-portrait"},
+    {"question": "Next.", "tour_layer": "L0", "reply_must": r"rules for everyone"},
+]
+
+
 def run_suite(
     *,
     presence: str,
@@ -1004,7 +1036,17 @@ def run_suite(
                     dev.auth.add(cred)
                     load_app(dev)
                 shot(dev, out, "lock")
-                visit(dev, presence, http, rep, out, wav_dir, full=full, first=(i == 0))
+                visit(
+                    dev,
+                    presence,
+                    http,
+                    rep,
+                    out,
+                    wav_dir,
+                    full=full,
+                    first=(i == 0),
+                    tour=level == "tour",
+                )
             except StepFailed as e:
                 log(f"  stopped at {e}")
             finally:
@@ -1057,10 +1099,24 @@ def visit(
     *,
     full: bool,
     first: bool,
+    tour: bool = False,
 ) -> None:
     sid = unlock(dev, presence, rep, out)
     rep.token = rep.token or device_token(dev)
     greeting(dev, http, sid, rep, out)
+    if tour:
+        for n, step in enumerate(TOUR, 1):
+            ask(
+                dev,
+                http,
+                sid,
+                rep=rep,
+                out=out,
+                name=f"tour{n}",
+                wav_dir=wav_dir,
+                no_photo=True,
+                **step,
+            )
     if full:
         mine = ["starter1", "starter3"] if first else ["starter2"]
         for key in mine:

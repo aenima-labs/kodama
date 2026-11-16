@@ -233,6 +233,8 @@ type VoiceSession struct {
 	photosOnce  sync.Once
 	photos      []familyPhoto
 	shownPhotos map[string]bool
+	// tour is the "how it works" walk-through (tour.go).
+	tour tourState
 
 	// donorName is resolved once at session start for the working-memory
 	// brief (see collectBrief). Empty if the presence has no display name.
@@ -1824,8 +1826,16 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 	advice := vs.startAdvice(adviceCtx, turnText)
 
 	enforceProvenance := vs.role != "donor"
-	var out TurnOutcome
 	adopted := false
+	// A tour beat is this turn's reply as written, with no model call (tour.go).
+	out, tourBeat := vs.tourTurn(turnCtx, turnText)
+	if tourBeat {
+		if spec != nil {
+			vs.discardSpeculation(spec, "tour beat")
+			spec = nil
+		}
+		fillers.replyReady()
+	}
 	if spec != nil {
 		var err error
 		out, adopted, err = vs.adoptSpeculation(runCtx, spec, fillers, vs.publishToolCalled, vs.sendRevealCard)
@@ -1833,7 +1843,7 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 			return vs.failOpenTurn(ctx, turnSpan, turnID, turnText, kind, addressed, err)
 		}
 	}
-	if !adopted && runCtx.Err() == nil {
+	if !adopted && !tourBeat && runCtx.Err() == nil {
 		mat, err := vs.collectTurn(turnCtx, promptctx.KindLive, turnText)
 		if err != nil {
 			return vs.failOpenTurn(ctx, turnSpan, turnID, turnText, kind, addressed, err)
@@ -2438,7 +2448,15 @@ func directQuestion(text string) bool {
 }
 
 func (vs *VoiceSession) isAddressed(ctx context.Context, text string) (bool, error) {
+	// Asking for the tour, or to go on with it, is always for Kodama (tour.go).
+	tour := vs.startTourCheck(ctx, text)
+	if tour.ruled() {
+		return true, nil
+	}
 	reply, err := vs.classifyAddressing(ctx, text)
+	if (err != nil || !addressingWantsReply(reply)) && tour.wanted() {
+		return true, nil
+	}
 	if err != nil {
 		return false, err
 	}

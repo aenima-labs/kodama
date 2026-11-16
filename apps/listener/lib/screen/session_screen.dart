@@ -11,6 +11,7 @@ import '../ui/heard_quiet_cue.dart';
 import '../ui/listener_pane_shell.dart';
 import '../ui/photo_print.dart';
 import '../ui/tap_to_hear_cue.dart';
+import '../ui/tour_card.dart';
 
 /// The listener's one screen, as in the donor app: the lock (hold the tree
 /// to unlock), the presence picker for an admin passkey, and the live
@@ -103,6 +104,7 @@ class _LivePresence extends ConsumerWidget {
     final listenMode = ref.watch(listenModeProvider);
     final cards = ref.watch(revealCardsProvider);
     final photo = ref.watch(revealPhotoProvider);
+    final tour = ref.watch(revealTourProvider);
     final paper = PaperPalette.resolve(
       ref.watch(paperModeProvider),
       MediaQuery.platformBrightnessOf(context),
@@ -168,7 +170,7 @@ class _LivePresence extends ConsumerWidget {
             Positioned(
               left: 24,
               right: PageRail.collapsedHitWidth + 24,
-              bottom: cards.isNotEmpty ? 312 : 24,
+              bottom: cards.isNotEmpty || tour != null ? 312 : 24,
               child: Center(
                 child: AnimatedSwitcher(
                   duration: KMotion.draw,
@@ -184,7 +186,23 @@ class _LivePresence extends ConsumerWidget {
                 ),
               ),
             ),
-            if (cards.isNotEmpty)
+            // A tour beat's card takes the slot the reveal cards use.
+            if (tour != null)
+              Positioned(
+                left: 24,
+                right: PageRail.collapsedHitWidth + 24,
+                bottom: 24,
+                child: Center(
+                  child: AnimatedSwitcher(
+                    duration: KMotion.draw,
+                    child: TourCard(
+                      key: ValueKey('${tour.layer}-${tour.beat}'),
+                      tour: tour,
+                    ),
+                  ),
+                ),
+              )
+            else if (cards.isNotEmpty)
               Positioned(
                 left: 24,
                 right: PageRail.collapsedHitWidth + 24,

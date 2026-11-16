@@ -35,6 +35,7 @@ class ListenerLiveNotifier extends Notifier<List<RevealCard>> {
     final sub = session.messages.listen((message) {
       if (message.type == 'agent.held') return; // heldSpeechProvider
       if (message.type == 'reveal.photo') return; // revealPhotoProvider
+      if (message.type == 'reveal.tour') return; // revealTourProvider
       if (message.type != 'reveal.transcript_clip') {
         session.log('Unhandled data message type: ${message.type}');
         return;
@@ -140,4 +141,79 @@ class RevealPhotoNotifier extends Notifier<RevealPhoto?> {
 
 final revealPhotoProvider = NotifierProvider<RevealPhotoNotifier, RevealPhoto?>(
   RevealPhotoNotifier.new,
+);
+
+/// One beat of the "how it works" tour: the layer it shows (L3 down to L0),
+/// its name, where it is in the tour and the lines to read on screen.
+class RevealTour {
+  const RevealTour({
+    required this.layer,
+    required this.name,
+    required this.beat,
+    required this.of,
+    required this.lines,
+  });
+
+  /// Reads a `reveal.tour` message. The backend sends every field as a
+  /// string; lines are separated by newlines.
+  factory RevealTour.fromJson(Map<String, dynamic> json) {
+    String str(String key) => '${json[key] ?? ''}'.trim();
+    return RevealTour(
+      layer: str('layer'),
+      name: str('name'),
+      beat: int.tryParse(str('beat')) ?? 0,
+      of: int.tryParse(str('of')) ?? 0,
+      lines: str('lines')
+          .split('\n')
+          .map((l) => l.trim())
+          .where((l) => l.isNotEmpty)
+          .toList(),
+    );
+  }
+
+  final String layer;
+  final String name;
+  final int beat;
+  final int of;
+  final List<String> lines;
+}
+
+/// The tour card on screen: each `reveal.tour` beat replaces it, and
+/// `{"clear": "true"}` (the listener asked something else), the end of the
+/// session or the lock takes it away.
+class RevealTourNotifier extends Notifier<RevealTour?> {
+  @override
+  RevealTour? build() {
+    final session = ref.read(sessionProvider.notifier);
+    final sub = session.messages.listen((message) {
+      if (message.type != 'reveal.tour') return;
+      final json = message.json;
+      if ('${json['clear'] ?? ''}' == 'true') {
+        state = null;
+        return;
+      }
+      final tour = RevealTour.fromJson(json);
+      if (tour.layer.isEmpty) return;
+      session.log('Tour: ${tour.layer} ${tour.name} (${tour.beat}/${tour.of})');
+      state = tour;
+    });
+    ref.listen<AgentState>(sessionProvider.select((s) => s.agentState), (
+      prev,
+      next,
+    ) {
+      if (next == AgentState.idle && prev != AgentState.idle) state = null;
+    });
+    ref.listen<ListenerGate>(listenerGateProvider.select((s) => s.gate), (
+      prev,
+      next,
+    ) {
+      if (next == ListenerGate.locked) state = null;
+    });
+    ref.onDispose(() => unawaited(sub.cancel()));
+    return null;
+  }
+}
+
+final revealTourProvider = NotifierProvider<RevealTourNotifier, RevealTour?>(
+  RevealTourNotifier.new,
 );
