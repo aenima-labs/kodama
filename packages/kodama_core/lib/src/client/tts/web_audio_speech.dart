@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
+
 import 'web_audio_speech_stub.dart'
     if (dart.library.html) 'web_audio_speech_web.dart'
     if (dart.library.js_interop) 'web_audio_speech_web.dart'
@@ -19,6 +21,12 @@ import 'web_audio_speech_stub.dart'
 
 /// True where speech must go through Web Audio (WebKit browsers).
 bool get webAudioSpeechPreferred => impl.webAudioSpeechPreferred;
+
+/// True while a reply is held until the next tap (WebKit only). Hands-free
+/// listening and the hold that unlocks the presence never tap, so without a
+/// visible prompt the guide stays silent: rehearsal, 16 Nov 2026, on an
+/// iPhone in Safari. Show the listener something to tap while it is true.
+ValueListenable<bool> get speechWaitingForTap => impl.speechWaitingForTap;
 
 /// Listens for taps that unlock the shared context. Call it at startup so a
 /// tap before the first session counts. No-op off WebKit. [onLog] receives

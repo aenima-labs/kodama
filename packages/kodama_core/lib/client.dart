@@ -27,7 +27,8 @@ export 'src/client/tts/speech_format.dart';
 export 'src/client/tts/tts_chunk_assembler.dart';
 export 'src/client/tts/tts_player.dart';
 export 'src/client/tts/tts_queue.dart';
-export 'src/client/tts/web_audio_speech.dart' show installWebAudioUnlock;
+export 'src/client/tts/web_audio_speech.dart'
+    show installWebAudioUnlock, speechWaitingForTap;
 export 'src/client/voice_room.dart';
 export 'src/client/voice_session_controller.dart';
 export 'src/config/kodama_config.dart';

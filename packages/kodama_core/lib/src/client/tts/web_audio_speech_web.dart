@@ -3,6 +3,8 @@ import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show ValueNotifier;
+
 JSObject? _context;
 JSObject? _source;
 Uint8List? _waiting;
@@ -14,6 +16,14 @@ int _generation = 0;
 bool _installed = false;
 bool? _preferred;
 void Function(String message)? _log;
+
+/// True while a clip is held until the next tap, so the app can say so.
+final ValueNotifier<bool> speechWaitingForTap = ValueNotifier(false);
+
+void _setWaiting(Uint8List? audio) {
+  _waiting = audio;
+  speechWaitingForTap.value = audio != null;
+}
 
 bool get webAudioSpeechPreferred => _preferred ??= _isWebKit();
 
@@ -108,7 +118,7 @@ void _playSilence(JSObject context) {
 void _playWaiting() {
   final audio = _waiting;
   if (audio == null) return;
-  _waiting = null;
+  _setWaiting(null);
   // Hand the waiting clip's callbacks to its replay instead of finishing it.
   final started = _started;
   final ended = _ended;
@@ -147,7 +157,7 @@ Future<bool> playWebAudioSpeech(
   }
   if (generation != _generation) return true;
   if (_state(context) != 'running') {
-    _waiting = audio;
+    _setWaiting(audio);
     _log?.call(
       'Speech is waiting for a tap: Safari plays sound only after one.',
     );
@@ -186,7 +196,7 @@ Future<bool> playWebAudioSpeech(
 
 void stopWebAudioSpeech() {
   _generation++;
-  _waiting = null;
+  _setWaiting(null);
   _finish();
   final source = _source;
   _source = null;
