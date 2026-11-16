@@ -552,6 +552,7 @@ func (a *AudioSession) flushUtterance(trailAllowance int, reason string) {
 func (a *AudioSession) consumeTrack(track *webrtc.TrackRemote) {
 	slog.Info("audio: started consuming RTP track", "codec", track.Codec().MimeType)
 	var frames uint64
+	var clock rtpClock
 	for {
 		packet, _, err := track.ReadRTP()
 		if err != nil {
@@ -559,8 +560,7 @@ func (a *AudioSession) consumeTrack(track *webrtc.TrackRemote) {
 			return
 		}
 
-		pcm48k, err := a.decoder.Decode(packet.Payload)
-		if err != nil {
+		if err := a.handlePacket(&clock, packet.Timestamp, packet.Payload); err != nil {
 			slog.Debug("audio: decode error", "err", err)
 			continue
 		}
@@ -572,9 +572,64 @@ func (a *AudioSession) consumeTrack(track *webrtc.TrackRemote) {
 			// 250 frames ≈ 5 s of audio at 20 ms/frame.
 			slog.Debug("audio: receiving frames", "frames_total", frames)
 		}
+	}
+}
 
-		pcm16k := audio.Resample16k(pcm48k)
-		a.processFrame(pcm16k)
+// maxSkippedFrames caps the silence handlePacket fills for one gap: 10 s,
+// more than any end-of-speech window needs.
+const maxSkippedFrames = 500
+
+// rtpClock follows one track's RTP timestamps (48 kHz for Opus) to count the
+// 20 ms frames the client did not send.
+//
+// Clients publish the microphone with Opus DTX (LiveKit's default): once the
+// listener stops talking, the browser sends one comfort-noise packet and one
+// 1-byte packet every 400 ms instead of 50 packets a second. The VAD counts
+// silence in frames, so without the skipped frames 45 frames of silence
+// (900 ms) took about 7 s to arrive, and every spoken turn waited that long
+// before STT started.
+type rtpClock struct {
+	last uint32
+	seen bool
+}
+
+// skipped returns how many whole 20 ms frames lie between the previous packet
+// and one stamped ts. Reordered or repeated packets skip none.
+func (c *rtpClock) skipped(ts uint32) int {
+	last, seen := c.last, c.seen
+	c.last, c.seen = ts, true
+	if !seen {
+		return 0
+	}
+	gap := int32(ts - last) // wraps correctly across the 32-bit rollover
+	if gap <= audio.FrameSamples48k {
+		return 0
+	}
+	return min(int(gap)/audio.FrameSamples48k-1, maxSkippedFrames)
+}
+
+// handlePacket runs the silence a DTX gap stands for through the VAD, then
+// decodes one Opus RTP payload and runs it through too. A packet that does
+// not decode still moves the clock, since it marks time the client spent
+// sending nothing (a 0-byte DTX packet).
+func (a *AudioSession) handlePacket(clock *rtpClock, ts uint32, payload []byte) error {
+	a.processSilence(clock.skipped(ts))
+	pcm48k, err := a.decoder.Decode(payload)
+	if err != nil {
+		return err
+	}
+	a.processFrame(audio.Resample16k(pcm48k))
+	return nil
+}
+
+// processSilence runs n frames of silence through the VAD.
+func (a *AudioSession) processSilence(n int) {
+	if n <= 0 {
+		return
+	}
+	silence := make([]int16, audio.FrameSamples16k)
+	for range n {
+		a.processFrame(silence)
 	}
 }
 

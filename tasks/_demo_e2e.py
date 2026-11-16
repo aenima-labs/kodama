@@ -118,6 +118,23 @@ PAGE_PROBE = """
     }
     return { open, outBytes, dataBytes: K.dataBytes };
   };
+  // Microphone RTP packets sent, sampled every 100 ms for ms: shows whether
+  // the browser keeps sending 50 packets a second through a pause or drops
+  // to Opus DTX's few (which the agent's VAD has to count as silence).
+  K.mic = [];
+  K.sampleMic = (ms) => {
+    const end = Date.now() + ms;
+    const tick = async () => {
+      let packets = 0;
+      for (const pc of K.pcs) {
+        if (pc.connectionState === 'closed') continue;
+        (await pc.getStats()).forEach((s) => { if (s.kind === 'audio' && s.type === 'outbound-rtp') packets += s.packetsSent || 0; });
+      }
+      K.mic.push({ t: Date.now(), packets });
+      if (Date.now() < end) setTimeout(tick, 100);
+    };
+    tick();
+  };
 })();
 """
 
@@ -576,10 +593,18 @@ def ask(
     n0, p0 = len(events(dev)), len(plays(dev))
     wav = _demo_web.speak_to_wav(question, wav_dir / f"{name}.wav")
     sent0 = audio(dev).get("outBytes", 0)
-    seconds = dev.page.evaluate(
-        "(b) => window.__kodamaSay(b)", base64.b64encode(wav.read_bytes()).decode()
+    m0 = dev.page.evaluate("() => (window.__kodama?.mic || []).length")
+    # The page's own clock when the clip starts, so the question's end and
+    # every play() and data message below are on one clock.
+    said_at, seconds = dev.page.evaluate(
+        """async (b) => {
+          window.__kodama?.sampleMic(45000);
+          const d = await window.__kodamaSay(b);
+          return [Date.now(), d];
+        }""",
+        base64.b64encode(wav.read_bytes()).decode(),
     )
-    spoken = time.time()
+    asked = said_at / 1000 + seconds  # the question's end, page clock
     dev.page.wait_for_timeout(int(seconds * 1000) + 800)
     sent = audio(dev).get("outBytes", 0) - sent0
     turn = _demo_web._wait_for_turn(http, API, token, sid, before, timeout=120)
@@ -588,9 +613,9 @@ def ask(
     )
     started_play = next((x for x in new_plays if x.get("ok") is not None), {})
     took = (
-        (started_play["t"] / 1000 - spoken - seconds)
+        (started_play["t"] / 1000 - asked)
         if started_play.get("t")
-        else time.time() - spoken - seconds
+        else time.time() - asked
     )
     held = [e for e in events(dev, n0) if e.get("type") == "agent.held"]
     reply = (turn.get("reply") or "").strip()
@@ -611,6 +636,13 @@ def ask(
             took,
         )
         shot(dev, out, f"{name}-failed")
+        rep.turns.append(
+            {
+                "check": f"{dev.name} {name}",
+                "error": turn["error"],
+                "timeline": _timeline(dev, n0, p0, m0, said_at, seconds),
+            }
+        )
         return turn
     rep.add(
         f"{dev.name}: {name}: answered",
@@ -627,15 +659,14 @@ def ask(
         + (f"; speech held: {held[0]}" if held else ""),
     )
     cited = sorted(set(turn.get("cite_paths") or []))
-    rep.turns.append(
-        {
-            "check": f"{dev.name} {name}",
-            **{
-                k: turn.get(k)
-                for k in ("user", "reply", "cite_paths", "photo", "abstained", "gate")
-            },
-        }
-    )
+    entry = {
+        "check": f"{dev.name} {name}",
+        **{
+            k: turn.get(k)
+            for k in ("user", "reply", "cite_paths", "photo", "abstained", "gate")
+        },
+    }
+    rep.turns.append(entry)
     if cites:
         rep.add(
             f"{dev.name}: {name}: cites {', '.join(cites)}",
@@ -688,8 +719,61 @@ def ask(
         f"{len(done)} of {clips} clips played to the end",
         soft=True,
     )
+    entry["timeline"] = _timeline(dev, n0, p0, m0, said_at, seconds)
     shot(dev, out, name)
     return turn
+
+
+def _timeline(
+    dev: Device, n0: int, p0: int, m0: int, said_at: float, seconds: float
+) -> dict:
+    """One spoken turn on the page's clock, for lining up with kodama-api's
+    logs: when the question started and ended (epoch ms), then each data
+    message, the first and last chunk of each TTS clip, each play(), and the
+    microphone's packet rate, in ms after the question ended."""
+    end = said_at + seconds * 1000
+    rows = []
+    for e in events(dev, n0):
+        if e.get("type") == "tts.chunk":
+            if e.get("off") == 0:
+                rows.append(
+                    {
+                        "ms": e["t"] - end,
+                        "what": f"tts clip starts ({e.get('tot')} bytes)",
+                    }
+                )
+            elif e.get("tot") and e.get("off", 0) + e.get("n", 0) >= e["tot"] - 64:
+                rows.append({"ms": e["t"] - end, "what": "tts clip's last chunk"})
+            continue
+        what = e.get("type", "")
+        if e.get("state"):
+            what += f" {e['state']}"
+        rows.append({"ms": e.get("t", end) - end, "what": what})
+    for p in plays(dev)[p0:]:
+        rows.append(
+            {
+                "ms": p["t"] - end,
+                "what": f"play() ok={p.get('ok')} ended={p.get('ended')}",
+            }
+        )
+    rows.sort(key=lambda r: r["ms"])
+    mic = dev.page.evaluate("(n) => (window.__kodama?.mic || []).slice(n)", m0) or []
+    # Packets sent in each whole second, counted from the question's end
+    # (second -1 is the question's last second of speech).
+    last = {}
+    for m in mic:
+        last[int((m["t"] - end) // 1000)] = m
+    rate = [
+        {"s": s, "packets": last[s]["packets"] - last[s - 1]["packets"]}
+        for s in sorted(last)
+        if s - 1 in last and s <= 15
+    ]
+    return {
+        "question_start_epoch_ms": said_at,
+        "question_end_epoch_ms": end,
+        "events": rows,
+        "mic_packets_per_s": rate,
+    }
 
 
 def lock(dev: Device, http, sid: str, rep: Report, out: Path) -> None:
