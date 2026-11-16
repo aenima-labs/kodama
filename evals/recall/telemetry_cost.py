@@ -61,12 +61,19 @@ PRICES = {
     "gpt-5.6-luna": {"input": 0.20, "cached_input": 0.02, "output": 1.20},
     "text-embedding-3-small": {"input": 0.02, "cached_input": 0.02, "output": 0.0},
     "claude-sonnet-5": {"input": 2.00, "cached_input": 0.20, "output": 10.00},
+    # Local models through the host's Ollama: no API cost.
+    "gemma4:e4b": {"input": 0.0, "cached_input": 0.0, "output": 0.0},
+    "nomic-embed-text": {"input": 0.0, "cached_input": 0.0, "output": 0.0},
 }
 PRICE_SOURCE = {
     "openai": "https://developers.openai.com/api/docs/pricing (standard tier), read 2026-11-13",
     "anthropic": "https://platform.claude.com/docs/en/about-claude/pricing, read 2026-11-13",
 }
 PROVIDERS = ("openai", "anthropic")
+# A run on a local model adds a "local" provider (its columns appear only then,
+# so a hosted run's outputs are unchanged).
+LOCAL_SOURCE = "the host's Ollama; no API cost"
+LOCAL_MODELS = ("gemma4:e4b", "nomic-embed-text")
 CHARS_PER_TOKEN = 4
 
 
@@ -88,6 +95,11 @@ def usd(model: str, uncached: int, cached: int, output: int) -> float:
 # names only provider and model (internal/model/adapt/anthropic.go): it is not
 # on any span, so the run records it from the code.
 ANTHROPIC_MAX_TOKENS = 4096
+
+
+def is_local(span: dict) -> bool:
+    model = span["attributes"].get("gen_ai.request.model", "")
+    return span["name"].startswith("generate_content") and model.startswith("gemma")
 
 
 def is_claude(span: dict) -> bool:
@@ -146,6 +158,27 @@ def calls(record: dict) -> list[dict]:
                         "ms": ms,
                     }
                 )
+            elif is_local(span):
+                # The local reply. The local output checks leave no model span,
+                # so they are not counted here.
+                out.append(
+                    {
+                        "provider": "local",
+                        "role": "reply",
+                        "model": a.get("gen_ai.request.model", ""),
+                        "used": "gen_ai.usage.input_tokens" in a,
+                        "input": int(a.get("gen_ai.usage.input_tokens", 0)),
+                        "cached": int(a.get("gen_ai.usage.cache_read.input_tokens", 0)),
+                        "output": int(a.get("gen_ai.usage.output_tokens", 0)),
+                        "reasoning": int(
+                            a.get("gen_ai.usage.reasoning.output_tokens", 0)
+                        ),
+                        "max_output": 0,
+                        "effort": None,
+                        "temperature": a.get("gen_ai.request.temperature"),
+                        "ms": ms,
+                    }
+                )
     return out
 
 
@@ -156,6 +189,11 @@ def chars(paths: list[Path]) -> int:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("root")
+    parser.add_argument(
+        "--embed-model",
+        default="text-embedding-3-small",
+        help="the embedding model of the run (nomic-embed-text for a local run: no cost)",
+    )
     args = parser.parse_args()
     root = Path(args.root)
 
@@ -169,6 +207,8 @@ def main() -> None:
         for line in path.read_text().splitlines():
             record = json.loads(line)
             records.append((condition, record, calls(record)))
+    local = any(c["provider"] == "local" for _, _, cs in records for c in cs)
+    providers = PROVIDERS + (("local",) if local else ())
 
     # Upper bound for an unmetered call: the largest metered input of a call of
     # the same provider and role in the run, uncached.
@@ -222,7 +262,7 @@ def main() -> None:
             "output_tokens": sum(c["output"] for c in used),
             "reasoning_tokens": sum(c["reasoning"] for c in used),
         }
-        for p in PROVIDERS:
+        for p in providers:
             mine = [c for c in cs if c["provider"] == p]
             done = [c for c in mine if c["used"]]
             row[f"{p}_calls"] = len(mine)
@@ -259,7 +299,7 @@ def main() -> None:
     embed_tokens = sum(
         memorome_tokens + 2 * user_chars[r["case"]] / CHARS_PER_TOKEN for r in rows
     )
-    embed_usd = usd("text-embedding-3-small", int(embed_tokens), 0, 0)
+    embed_usd = usd(args.embed_model, int(embed_tokens), 0, 0)
 
     def totals(subset: list[dict]) -> dict:
         keys = (
@@ -282,7 +322,7 @@ def main() -> None:
                 "output_tokens": sum(r[f"{p}_output_tokens"] for r in subset),
                 "cost_usd": round(sum(r[f"{p}_cost_usd"] for r in subset), 4),
             }
-            for p in PROVIDERS
+            for p in providers
             if any(r[f"{p}_calls"] for r in subset)
         }
         out["cost_usd"] = round(sum(r["cost_usd"] for r in subset), 4)
@@ -295,8 +335,10 @@ def main() -> None:
         by_condition[r["condition"]].append(r)
     run = totals(rows)
     summary = {
-        "prices_usd_per_mtok": PRICES,
-        "price_source": PRICE_SOURCE,
+        "prices_usd_per_mtok": {
+            k: v for k, v in PRICES.items() if k not in LOCAL_MODELS or local
+        },
+        "price_source": {**PRICE_SOURCE, **({"local": LOCAL_SOURCE} if "local" in providers else {})},
         "unmetered_call_upper_bound": {
             "input_tokens": {
                 f"{p} {r}": n for (p, r), n in sorted(unmetered_input.items())
@@ -328,6 +370,11 @@ def main() -> None:
             "cost_usd": round(embed_usd, 4),
             "method": "fixture memorome characters per trial plus twice the case's user-line "
             "characters, at 4 characters per token",
+            **(
+                {"model": args.embed_model}
+                if args.embed_model != "text-embedding-3-small"
+                else {}
+            ),
         },
         "total_usd": round(run["cost_usd"] + embed_usd, 4),
         "total_usd_upper": round(run["cost_usd_upper"] + embed_usd, 4),
