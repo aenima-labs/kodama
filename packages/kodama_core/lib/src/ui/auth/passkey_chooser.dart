@@ -5,8 +5,8 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../client/auth/known_passkeys.dart';
 import '../../client/auth/unlock.dart';
 
-/// Lets the person pick which passkey to sign in with when this device
-/// knows more than one: a [PasskeyChooser] for [pickPasskey]. Returns the
+/// Lets the person pick which passkey to sign in with from the ones this
+/// device knows: a [PasskeyChooser] for [pickPasskey]. Returns the
 /// pick, [PasskeyChoice.any] for the system's own list, or null when the
 /// sheet is closed.
 Future<PasskeyChoice?> showPasskeyChooser(
@@ -74,7 +74,9 @@ class _PasskeyChooserSheetState extends State<PasskeyChooserSheet> {
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
               child: Text(
-                'This device has signed in with more than one.',
+                _known.length == 1
+                    ? 'The one this device has signed in with, or another.'
+                    : 'This device has signed in with more than one.',
                 style: context.aText.bodySmall?.copyWith(
                   color: colors.textTertiary,
                 ),

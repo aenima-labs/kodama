@@ -236,6 +236,48 @@ void main() {
     await tester.pump(const Duration(seconds: 30));
   });
 
+  testWidgets('the app asks which passkey even when it knows only one', (
+    tester,
+  ) async {
+    await const KnownPasskeyStore().remember(
+      'https://api.test',
+      KnownPasskey(
+        credentialId: 'kaisa',
+        role: 'listener',
+        label: 'Aina Kaarnisto → Kaisa · slush-aina · 16 Nov',
+        lastUsed: DateTime.utc(2026, 11, 16),
+      ),
+    );
+    final asked = <Map<String, dynamic>>[];
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          listenerUnlockMethodProvider.overrideWithValue(UnlockMethod.passkey),
+          passkeyUnlockerProvider.overrideWithValue(
+            _fakePasskeys(admin: false, asked: asked),
+          ),
+        ],
+        child: const KodamaListenerApp(),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    await _holdTree(tester);
+    final container = _container(tester);
+    expect(find.text('Choose a passkey'), findsOneWidget);
+    expect(asked, isEmpty);
+
+    // "Another passkey": the system's own list, nothing narrowed.
+    await tester.tap(find.text('Another passkey'));
+    for (var i = 0; i < 25; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(asked.single.containsKey('allowCredentials'), isFalse);
+    expect(container.read(listenerGateProvider).gate, ListenerGate.open);
+    await container.read(listenerGateProvider.notifier).lock();
+    await tester.pump(const Duration(seconds: 30));
+  });
+
   testWidgets('closing the passkey chooser keeps the lock', (tester) async {
     for (final id in ['a', 'b']) {
       await const KnownPasskeyStore().remember(

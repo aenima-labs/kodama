@@ -18,15 +18,25 @@ enum UnlockMethod {
   nfc,
 }
 
+/// A build that unlocks with a passkey even though it carries a baked
+/// bearer: `--dart-define=KODAMA_PASSKEY_UNLOCK=true`. The listener's
+/// TestFlight builds set it (in their fastlane lane), so the hold asks for
+/// a passkey on hosted dev instead of opening every presence with the house
+/// key.
+const kPasskeyUnlock = bool.fromEnvironment('KODAMA_PASSKEY_UNLOCK');
+
 /// Picks the [UnlockMethod] for this build. Hosted web never carries a baked
 /// bearer, so it always asks for a passkey; a tester build with one keeps
-/// working without a passkey on the device.
+/// working without a passkey on the device, unless [passkeyFirst] says to
+/// ask for one wherever passkeys work.
 UnlockMethod unlockMethodFor({
   required bool webHosted,
   required bool passkeysSupported,
   required String deploymentToken,
+  bool passkeyFirst = false,
 }) {
   if (webHosted) return UnlockMethod.passkey;
+  if (passkeyFirst && passkeysSupported) return UnlockMethod.passkey;
   if (deploymentToken.isNotEmpty) return UnlockMethod.houseKey;
   if (passkeysSupported) return UnlockMethod.passkey;
   return UnlockMethod.houseKey;
@@ -76,28 +86,30 @@ class PasskeyChoice {
 /// Takes a passkey off this device's list.
 typedef PasskeyForget = Future<void> Function(KnownPasskey passkey);
 
-/// Shows [known] (two or more) and returns the pick, or null when the
-/// person closed the chooser.
+/// Shows [known] and returns the pick, or null when the person closed the
+/// chooser.
 typedef PasskeyChooser =
     Future<PasskeyChoice?> Function(
       List<KnownPasskey> known,
       PasskeyForget forget,
     );
 
-/// Which passkey to ask the browser or OS for. When this device knows two
-/// or more for [role], [choose] lets the person pick one; returns its
-/// credential id, or null to offer every passkey (the system's list, which
-/// also holds synced passkeys this device has not used yet).
+/// Which passkey to ask the browser or OS for. When this device knows at
+/// least [askFrom] passkeys for [role] (two by default, one at the least),
+/// [choose] lets the person pick one; returns its credential id, or null to
+/// offer every passkey (the system's list, which also holds synced passkeys
+/// this device has not used yet).
 ///
 /// Throws [PasskeyException] when the chooser is closed without a pick.
 Future<String?> pickPasskey(
   PasskeyService service, {
   required String role,
   PasskeyChooser? choose,
+  int askFrom = 2,
 }) async {
   if (choose == null) return null;
   final known = await service.knownPasskeys(role: role);
-  if (known.length < 2) return null;
+  if (known.isEmpty || known.length < askFrom) return null;
   final choice = await choose(
     known,
     (passkey) => service.forgetPasskey(passkey.credentialId),
@@ -150,8 +162,8 @@ class PasskeyUnlocker {
   Future<PasskeyLogin> _begin() async => (await _opened()).beginSignIn();
 
   /// Asks for the passkey ([choose] picks one when this device knows
-  /// several) and signs in with it.
-  Future<UnlockGrant> unlock({PasskeyChooser? choose}) async {
+  /// [askFrom] or more, see [pickPasskey]) and signs in with it.
+  Future<UnlockGrant> unlock({PasskeyChooser? choose, int askFrom = 2}) async {
     // The ceremony opens while the chooser is up; a closed chooser leaves
     // it waiting for the next hold.
     prepare();
@@ -160,6 +172,7 @@ class PasskeyUnlocker {
       service,
       role: _role(),
       choose: choose,
+      askFrom: askFrom,
     );
     PasskeyLogin login;
     try {

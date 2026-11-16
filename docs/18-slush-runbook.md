@@ -3,7 +3,7 @@
 > **Status:** Draft
 > **Owner:** Anton Chernov
 > **Last updated:** 2026-11-16
-> **Version:** 0.8
+> **Version:** 0.10
 
 > **On the day, use [`demo/slush/README.md`](../demo/slush/README.md)** (the `slush` command and the stage card). This page is the test record; you don't need it to run the demo.
 
@@ -11,6 +11,7 @@
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 0.10    | 2026-11-16 | Anton  | §3.1: the iOS listener app from TestFlight build 36 on unlocks with a kodama.house passkey (no more house key, so no presence picker unless the passkey is admin) and shows **Choose a passkey** even when it knows only one. Web is unchanged: the chooser comes once a browser has used two. |
 | 0.9     | 2026-11-16 | Anton  | §3.3: when Safari holds the guide's voice for a tap, the listener now shows **Tap to hear Kodama** (rehearsal 16 Nov: an iPhone in Safari, signed in by a hold and listening hands-free, never got a tap and stayed silent). Still to check on a real iPhone with the microphone live. |
 | 0.8     | 2026-11-16 | Anton  | §3.1, §3.6: a device that has signed in with more than one passkey asks **Choose a passkey** after the hold (web and the iOS/macOS listener app); pick Kaisa's. |
 | 0.7     | 2026-11-15 | Anton  | Safari audio fixed (`73adcd6`, deployed): on WebKit the guide's voice plays through Web Audio, unlocked by one tap. **On a phone, tap the tree once after the page loads** (§3.3). Checked in the iOS 27.2 simulator on dev; a real iPhone is still to check. |
@@ -160,7 +161,7 @@ These are §5.1 items 1–2 of `17-slush-booth.md`, still open. Decisions for An
 
 The app asks for the passkey on **every** unlock: each start and each reload signs out, and holding the tree signs in again. So every visitor's unlock is a Touch ID (laptop) or Face ID (phone) prompt for whoever holds the device. That is you, never the visitor.
 
-**More than one passkey on a device.** The browser and iOS never tell the app which passkeys a device holds, so the app remembers each one it has created or signed in with on that device. Once it knows two or more, the hold first shows **Choose a passkey**: one row per passkey, named as the password manager names it (*Aina Kaarnisto → Kaisa · slush-aina · 16 Nov*), most recently used first. Tap Kaisa's, then Touch ID or Face ID asks for that passkey only. **Another passkey** opens the system's own list, which also holds synced passkeys this device has not used yet. The × takes a passkey off the device's list (it stays in the password manager). Closing the sheet leaves the lock. A passkey the server no longer accepts drops off the list by itself. With one known passkey, nothing changes: the hold goes straight to Touch ID or Face ID.
+**More than one passkey on a device.** The browser and iOS never tell the app which passkeys a device holds, so the app remembers each one it has created or signed in with on that device. Once it knows two or more, the hold first shows **Choose a passkey**: one row per passkey, named as the password manager names it (*Aina Kaarnisto → Kaisa · slush-aina · 16 Nov*), most recently used first. Tap Kaisa's, then Touch ID or Face ID asks for that passkey only. **Another passkey** opens the system's own list, which also holds synced passkeys this device has not used yet. The × takes a passkey off the device's list (it stays in the password manager). Closing the sheet leaves the lock. A passkey the server no longer accepts drops off the list by itself. In a browser that knows one passkey, nothing changes: the hold goes straight to Touch ID or Face ID. The iOS listener app (TestFlight, used only by Anton) asks every time it knows at least one, and from build 36 on it unlocks with a passkey rather than the baked house key. A browser can only use a passkey that its own password manager holds: Chrome on a Mac without iCloud Keychain passkeys turned on, or without a password-manager extension that holds one, shows a QR code for the phone instead.
 
 Two ways to get Kaisa's passkey onto a device. Do (a) on each demo device; keep (b) as the spare.
 

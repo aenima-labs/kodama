@@ -71,6 +71,29 @@ void main() {
     expect(find.text('Another passkey'), findsOneWidget);
   });
 
+  testWidgets('with one passkey the sheet still offers another', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AenimaTheme.dark,
+        home: Scaffold(
+          body: PasskeyChooserSheet(
+            known: known.take(1).toList(),
+            today: today,
+            forget: (_) async {},
+          ),
+        ),
+      ),
+    );
+    expect(
+      find.text('The one this device has signed in with, or another.'),
+      findsOneWidget,
+    );
+    expect(find.text('Aina Kaarnisto → Kaisa'), findsOneWidget);
+    expect(find.text('Another passkey'), findsOneWidget);
+  });
+
   testWidgets('tapping a passkey returns it', (tester) async {
     final results = await open(tester);
     await tester.tap(find.text('Aina Kaarnisto → Anton'));
