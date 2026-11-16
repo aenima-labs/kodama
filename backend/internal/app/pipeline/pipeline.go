@@ -109,33 +109,17 @@ func runEmbedConsumer(
 	consumerName, streamName string,
 	handler func(ctx context.Context, id string) error,
 ) error {
-	cons, err := js.Consumer(ctx, streamName, consumerName)
+	msgs, err := queue.Consume(ctx, js, streamName, consumerName, "embed consumer")
 	if err != nil {
-		return fmt.Errorf("get consumer %s: %w", consumerName, err)
+		return err
 	}
+	defer msgs.Stop()
 	slog.Info("embed consumer running", "consumer", consumerName)
 
-	msgCtx, err := cons.Messages()
-	if err != nil {
-		return fmt.Errorf("messages iter %s: %w", consumerName, err)
-	}
-	defer msgCtx.Stop()
-
 	for {
-		select {
-		case <-ctx.Done():
-			return nil
-		default:
-		}
-
-		msg, err := msgCtx.Next()
+		msg, err := msgs.Next(ctx)
 		if err != nil {
-			if ctx.Err() != nil {
-				return nil
-			}
-			slog.Warn("embed consumer: next message error", "consumer", consumerName, "err", err)
-			time.Sleep(time.Second)
-			continue
+			return nil // ctx is done
 		}
 
 		var payload struct {
@@ -221,33 +205,17 @@ func runMemorizerConsumer(
 	presenceRepo *data.PresenceRepo,
 	embedder model.Embedder,
 ) error {
-	cons, err := js.Consumer(ctx, queue.MaintainStream, queue.MaintainConsumer)
+	msgs, err := queue.Consume(ctx, js, queue.MaintainStream, queue.MaintainConsumer, "memorizer")
 	if err != nil {
-		return fmt.Errorf("get memorizer consumer: %w", err)
+		return err
 	}
+	defer msgs.Stop()
 	slog.Info("memorizer consumer running")
 
-	msgCtx, err := cons.Messages()
-	if err != nil {
-		return fmt.Errorf("messages iter memorizer: %w", err)
-	}
-	defer msgCtx.Stop()
-
 	for {
-		select {
-		case <-ctx.Done():
-			return nil
-		default:
-		}
-
-		msg, err := msgCtx.Next()
+		msg, err := msgs.Next(ctx)
 		if err != nil {
-			if ctx.Err() != nil {
-				return nil
-			}
-			slog.Warn("memorizer: next message error", "err", err)
-			time.Sleep(time.Second)
-			continue
+			return nil // ctx is done
 		}
 
 		var payload struct {
