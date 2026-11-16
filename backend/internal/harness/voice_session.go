@@ -1422,15 +1422,27 @@ func (vs *VoiceSession) processTurn(ctx context.Context, utt audio.Utterance, pr
 		vs.publishAgentState("deciding")
 	}
 	// A question, or a turn the user closed by hand, almost always gets a
-	// reply, so its fillers start now rather than at dispatch: a slow
-	// classifier otherwise leaves the whole wait silent. Any other chunk
-	// waits for the gates, since a filler in a paused thought would talk
-	// over it, and a self-portrait form must stay quiet.
-	if addr != addressGateQuestionnaire && (utt.ExplicitEnd() || directQuestion(turnText)) {
+	// reply, so its fillers start before the end-of-turn gate decides: a
+	// slow classifier otherwise leaves the whole wait silent. Any other
+	// chunk waits for the gates, since a filler in a paused thought would
+	// talk over it, and a self-portrait form must stay quiet. A listener's
+	// question first waits for the speech gate, so a question between
+	// visitors ("do you want a coffee?") gets no "Hmm." before the gate
+	// holds it back; a gate error answers anyway, so it arms them too.
+	early := addr != addressGateQuestionnaire && (utt.ExplicitEnd() || directQuestion(turnText))
+	if early && addr == addressGateNone {
 		vs.armEarlyFillers(ctx, turnText, turnStart)
 	}
 	defer vs.dropEarlyFillers()
-	gates := vs.runTurnGates(ctx, text, turnText, addr, needEOT)
+	var afterAddr func(turnGates)
+	if early && addr == addressGateListener {
+		afterAddr = func(g turnGates) {
+			if g.addressed || g.addrErr != nil {
+				vs.armEarlyFillers(ctx, turnText, turnStart)
+			}
+		}
+	}
+	gates := vs.runTurnGates(ctx, text, turnText, addr, needEOT, afterAddr)
 
 	switch addr {
 	case addressGateQuestionnaire:

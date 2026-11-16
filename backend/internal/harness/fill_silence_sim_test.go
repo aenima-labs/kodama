@@ -139,6 +139,8 @@ type simOpts struct {
 	queue        bool
 	llmHostedMs  int
 	gateHostedMs int    // each classifier; 0 means 500
+	addrHostedMs int    // the listener's speech gate; 0 means gateHostedMs
+	addrReply    string // the speech gate's verdict; "" means "respond"
 	heard        string // what STT returns; "" means a question
 }
 
@@ -160,7 +162,7 @@ func simTurnWith(t *testing.T, o simOpts) simResult {
 		TTS:          tts,
 		Handler:      h,
 		FriendRunner: set.friend,
-		Classifier:   &slowClassifier{delay: simMs(o.gateHostedMs)},
+		Classifier:   &slowClassifier{delay: simMs(o.gateHostedMs), addrDelay: simMs(o.addrHostedMs), addrReply: o.addrReply},
 		Voice:        voice,
 	})
 	vs.packetSink = client.sink
@@ -315,16 +317,17 @@ func TestSpeculation_DonorNeverSpeculates(t *testing.T) {
 }
 
 // A slow gate used to leave the whole wait silent: fillers were armed only
-// at dispatch. A question gets its filler while the gates still decide.
+// at dispatch. A question gets its filler while the end-of-turn gate still
+// decides, once the listener's speech gate (Haiku, ~0.5 s) has let it through.
 func TestSimTurn_FillerCoversSlowGates(t *testing.T) {
 	if testing.Short() {
 		t.Skip("timing simulation")
 	}
-	question := simTurnWith(t, simOpts{voice: simAllOn, queue: true, llmHostedMs: 3000, gateHostedMs: 4000})
-	statement := simTurnWith(t, simOpts{voice: simAllOn, queue: true, llmHostedMs: 3000, gateHostedMs: 4000,
+	question := simTurnWith(t, simOpts{voice: simAllOn, queue: true, llmHostedMs: 3000, gateHostedMs: 4000, addrHostedMs: 500})
+	statement := simTurnWith(t, simOpts{voice: simAllOn, queue: true, llmHostedMs: 3000, gateHostedMs: 4000, addrHostedMs: 500,
 		heard: "Kaisa is thinking about signing the contract."})
-	t.Logf("question, 4 s gates:  %v", question)
-	t.Logf("statement, 4 s gates: %v", statement)
+	t.Logf("question, 4 s end-of-turn gate:  %v", question)
+	t.Logf("statement, 4 s end-of-turn gate: %v", statement)
 
 	if len(question.clips) == 0 || !isFiller(question.clips[0]) {
 		t.Fatalf("want a filler first; heard %q", question.clips)
@@ -340,5 +343,34 @@ func TestSimTurn_FillerCoversSlowGates(t *testing.T) {
 	}
 	if spokenReply(question) != simReply || spokenReply(statement) != simReply {
 		t.Fatalf("reply text changed: %q / %q", spokenReply(question), spokenReply(statement))
+	}
+}
+
+// A question between visitors ("do you want a coffee?") used to get a
+// "Hmm." 1.5 s after speech ended, before the speech gate held it back.
+// A listener's question now waits for that gate before any filler.
+func TestSimTurn_SideTalkQuestionGetsNoFiller(t *testing.T) {
+	if testing.Short() {
+		t.Skip("timing simulation")
+	}
+	held := simTurnWith(t, simOpts{voice: simAllOn, queue: true, llmHostedMs: 3000, addrHostedMs: 2000, addrReply: "silent",
+		heard: "Do you want a coffee? They have oat milk."})
+	t.Logf("side talk, 2 s speech gate: %v", held)
+	if len(held.clips) != 0 {
+		t.Fatalf("side talk the gate held back was answered with %q", held.clips)
+	}
+
+	// The same slow gate letting a question through: its filler comes as
+	// soon as the gate says so (STT 1.3 s + gate 2 s), not at 1.5 s.
+	asked := simTurnWith(t, simOpts{voice: simAllOn, queue: true, llmHostedMs: 3000, addrHostedMs: 2000})
+	t.Logf("question, 2 s speech gate: %v", asked)
+	if len(asked.clips) == 0 || !isFiller(asked.clips[0]) {
+		t.Fatalf("want a filler first; heard %q", asked.clips)
+	}
+	if got := asked.firstAudio * simScale; got < 3300*time.Millisecond || got > 4500*time.Millisecond {
+		t.Fatalf("first audio at %v hosted-scale, want it right after the speech gate (~3.3 s)", got)
+	}
+	if spokenReply(asked) != simReply {
+		t.Fatalf("reply text changed: %q", spokenReply(asked))
 	}
 }

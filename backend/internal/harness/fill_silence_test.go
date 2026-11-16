@@ -703,11 +703,14 @@ func TestADKFork_FirstTurnCreatesTheLiveSession(t *testing.T) {
 // ---- gates ---------------------------------------------------------------------------
 
 // slowClassifier answers each classifier after delay: "respond" to the
-// addressing prompt, "complete" to everything else.
+// addressing prompt, "complete" to everything else. addrDelay and
+// addrReply, when set, replace both for the listener's speech gate.
 type slowClassifier struct {
-	delay time.Duration
-	mu    sync.Mutex
-	calls int
+	delay     time.Duration
+	addrDelay time.Duration
+	addrReply string
+	mu        sync.Mutex
+	calls     int
 }
 
 func (c *slowClassifier) Name() string { return "slow-classifier" }
@@ -717,10 +720,26 @@ func (c *slowClassifier) GenerateContent(ctx context.Context, req *adkmodel.LLMR
 		c.mu.Lock()
 		c.calls++
 		c.mu.Unlock()
+		speechGate := false
+		if req != nil && req.Config != nil && req.Config.SystemInstruction != nil {
+			for _, p := range req.Config.SystemInstruction.Parts {
+				if p != nil && strings.HasPrefix(p.Text, "You are the speech gate") {
+					speechGate = true
+				}
+			}
+		}
+		delay := c.delay
+		if speechGate && c.addrDelay > 0 {
+			delay = c.addrDelay
+		}
 		select {
-		case <-time.After(c.delay):
+		case <-time.After(delay):
 		case <-ctx.Done():
 			yield(nil, ctx.Err())
+			return
+		}
+		if speechGate && c.addrReply != "" {
+			yield(&adkmodel.LLMResponse{Content: genai.NewContentFromText(c.addrReply, genai.RoleModel)}, nil)
 			return
 		}
 		reply := "complete"
@@ -767,7 +786,7 @@ func TestRunTurnGates_ParallelTakesOneRoundTrip(t *testing.T) {
 			Voice:      config.VoiceConfig{ParallelGates: parallel},
 		})
 		start := time.Now()
-		g := vs.runTurnGates(context.Background(), "should Kaisa sign?", "should Kaisa sign?", addressGateListener, true)
+		g := vs.runTurnGates(context.Background(), "should Kaisa sign?", "should Kaisa sign?", addressGateListener, true, nil)
 		took := time.Since(start)
 		if g.addrErr != nil || g.eotErr != nil {
 			t.Fatalf("parallel=%v errors: %v %v", parallel, g.addrErr, g.eotErr)
@@ -799,7 +818,7 @@ func TestRunTurnGates_SpeechSupersedesBothUnderOneWatch(t *testing.T) {
 		start <- struct{}{}
 	}()
 	t0 := time.Now()
-	g := vs.runTurnGates(context.Background(), "and then", "and then", addressGateListener, true)
+	g := vs.runTurnGates(context.Background(), "and then", "and then", addressGateListener, true, nil)
 	if time.Since(t0) > 500*time.Millisecond {
 		t.Fatal("new speech should cut both classifiers short")
 	}
