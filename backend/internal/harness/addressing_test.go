@@ -206,6 +206,38 @@ func TestAddressingLive(t *testing.T) {
 	for _, text := range roomTalk {
 		cases = append(cases, liveCase{text: text, last: mill, want: false})
 	}
+	// A booth: the listener talks to the presence; visitors talk to each
+	// other and ask the person showing it about the product or the event.
+	for _, text := range []string{
+		"What was your favourite thing about Tampere?",
+		"Do you remember my wedding day?",
+		"Tell me about grandpa.",
+		"I've been thinking about moving to Berlin. What do you think?",
+		"Mum, I miss you.",
+		"Grandma, I'm scared about the surgery next week.",
+		"I got the job in Oslo. Are you proud of me?",
+	} {
+		cases = append(cases, liveCase{text: text, want: true})
+	}
+	cases = append(cases,
+		liveCase{text: "Really? Why did you leave?", last: mill, want: true},
+		liveCase{text: "and what about the summer cottage", last: mill, want: true},
+	)
+	for _, text := range []string{
+		"Do you want a coffee? They have oat milk at the stand.",
+		"So Aina was a bookkeeper at the mill for thirty years, and everything she says comes from her own interviews.",
+		"Go ahead, ask her anything you like.",
+		"How did you build this? Is it running on GPT or Claude?",
+		"How much does it cost per family?",
+		"Is she a real person? Like, did she actually record all of this?",
+		"Does it work in Finnish too?",
+		"Where's the bathroom?",
+		"Are you going to the after party tonight?",
+		"Thank you for watching.",
+		"you",
+	} {
+		cases = append(cases, liveCase{text: text, want: false})
+	}
 	for _, tc := range cases {
 		vs.lastExchange = tc.last
 		start := time.Now()
