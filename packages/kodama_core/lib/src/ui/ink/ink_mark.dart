@@ -72,7 +72,9 @@ class InkMark extends StatelessWidget {
       height: size,
       fit: fit,
       alignment: alignment,
-      filterQuality: FilterQuality.high,
+      // Brand PNGs are 1024 squares drawn at 22–180 px: `medium` is
+      // mipmapped, `high` is bicubic without mips and aliases when shrinking.
+      filterQuality: FilterQuality.medium,
       errorBuilder: (context, error, stack) => const SizedBox.shrink(),
     );
     if (!grain) return image;

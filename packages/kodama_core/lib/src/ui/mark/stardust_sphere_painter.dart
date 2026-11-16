@@ -436,9 +436,6 @@ class _BonsaiStardustState extends State<BonsaiStardust> {
   ImageStream? _stream;
   ImageStreamListener? _listener;
   ui.Image? _source;
-  ui.Image? _scaled;
-  int _scaledSide = 0;
-  double _scaledDpr = 0;
 
   @override
   void initState() {
@@ -450,7 +447,6 @@ class _BonsaiStardustState extends State<BonsaiStardust> {
   void didUpdateWidget(covariant BonsaiStardust oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.gold != widget.gold) _resolve();
-    if (oldWidget.size != widget.size) _scaledSide = 0;
   }
 
   void _resolve() {
@@ -462,49 +458,14 @@ class _BonsaiStardustState extends State<BonsaiStardust> {
     if (_listener != null) _stream?.removeListener(_listener!);
     _listener = ImageStreamListener((info, _) {
       if (!mounted) return;
-      setState(() {
-        _source = info.image;
-        _scaledSide = 0;
-      });
+      setState(() => _source = info.image);
     });
     _stream = next..addListener(_listener!);
-  }
-
-  /// Rasterise the tree once at device pixels. A logical-pixel bake gets
-  /// scaled up on a retina screen and the silhouette goes soft.
-  ui.Image? _treeAtSize(double dpr) {
-    final src = _source;
-    final side = (widget.size * dpr).round();
-    if (src == null || side <= 0) return null;
-    if (_scaled != null && _scaledSide == side && _scaledDpr == dpr) {
-      return _scaled;
-    }
-    final recorder = ui.PictureRecorder();
-    paintImage(
-      canvas: Canvas(recorder),
-      rect: Rect.fromLTWH(0, 0, side.toDouble(), side.toDouble()),
-      image: src,
-      fit: BoxFit.contain,
-      filterQuality: FilterQuality.high,
-    );
-    final previous = _scaled;
-    final baked = recorder.endRecording().toImageSync(side, side);
-    _scaled = baked;
-    _scaledSide = side;
-    _scaledDpr = dpr;
-    if (previous != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => previous.dispose());
-    }
-    return baked;
   }
 
   @override
   void dispose() {
     if (_listener != null) _stream?.removeListener(_listener!);
-    final scaled = _scaled;
-    if (scaled != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => scaled.dispose());
-    }
     super.dispose();
   }
 
@@ -517,7 +478,7 @@ class _BonsaiStardustState extends State<BonsaiStardust> {
       key: _paintKey,
       size: Size.square(widget.size),
       painter: _TreeThenDustPainter(
-        image: _treeAtSize(View.of(context).devicePixelRatio),
+        image: _source,
         frame: widget.frame,
         opacity: widget.opacity,
         paper: sheet?.inkFor(_paintKey),
@@ -561,11 +522,15 @@ class _TreeThenDustPainter extends CustomPainter {
       final paper = this.paper;
       // One layer for the tree, so the sheen lands on the silhouette only.
       canvas.saveLayer(rect, Paint());
+      // Straight from the 1024 source, mipmapped. Ancestors scale this
+      // canvas (ScreenScale, GrowWithSpace on the lock screen), so a bake
+      // at View DPR drawn with FilterQuality.none went blocky on web.
+      // `high` is bicubic with no mipmaps and aliases at 5x+ minification.
       canvas.drawImageRect(
         tree,
         src,
         rect,
-        Paint()..filterQuality = FilterQuality.none,
+        Paint()..filterQuality = FilterQuality.medium,
       );
       if (paper != null) {
         // Silhouette first, paper srcIn on top: a dstIn stamp left the
