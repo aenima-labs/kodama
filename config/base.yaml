@@ -164,6 +164,18 @@ models:
       max_retries: 3
       thinking_mode: ""
       thinking_effort: none
+    # The listener's speech gate runs on every chunk a listener says, while
+    # the reply is speculated. Haiku 4.5 scored 90/90 on 45 booth-like
+    # sentences (2 runs each) at ~0.5 s; gpt-5.6-luna scored 88/90 at
+    # ~1.3 s (16 Nov). Haiku 5.5 rejects temperature, which classifiers send.
+    addressing:
+      provider: anthropic
+      model: claude-haiku-4-5
+      temperature: 0
+      max_tokens: 16
+      max_retries: 3
+      thinking_mode: ""
+      thinking_effort: ""
     advice:
       provider: openai
       model: gpt-5.6-luna
