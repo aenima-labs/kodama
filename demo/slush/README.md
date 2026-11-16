@@ -52,7 +52,7 @@ When someone asks how it works, say (or let them say) **"show me how it works"**
 
 | Beat | Layer | What it says, from this presence's pages |
 |---|---|---|
-| 1 | **L3** her pages | It looks every answer up. If this visit already had an answer, it names that page. Where she chose silence there is a page too: what she thinks of Kaisa's partner. |
+| 1 | **L3** her pages | It reads her pages and says only what they say. If this visit already had an answer, it names that page. Where she never said, there is a page too: what she thinks of AI. |
 | 2 | **L2** her sittings | Five sittings this autumn; every page comes from her words there. |
 | 3 | **L1** her self-portrait | Her questionnaires set how it talks about her; her rule that it must never pretend to be her. |
 | 4 | **L0** rules for everyone | Never speaks as her, no medical, legal or money advice, keeps other people's secrets, never makes her up. |

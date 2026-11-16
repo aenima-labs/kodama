@@ -23,28 +23,29 @@
 # 80 seconds. TestTourScripts checks the pages and the shape;
 # TestTourBeatsPassGuardsLive runs every line past the greeting and
 # uncited-claim guards.
-# cspell:words kaisas
 presence: slush-aina
 beats:
   - layer: L3
     name: Her pages
+    # "I read her pages" and not "each time you ask, I look it up": the
+    # uncited-claim guard took the second for a systems lecture 5 times in 12
+    # (16 Nov). The void names no living person, so KDL-08 has nothing to
+    # find; "what she thinks of your partner" was replaced 2 times in 6.
     pages:
-      - compiled/voids/kaisas-partner.md
+      - compiled/voids/views-on-ai.md
     say: >-
-      There are four layers to me. The top one is her pages. I don't remember
-      her the way you do: each time you ask, I look it up, and I say only what
-      a page says. Where she chose silence, there's a page too. She kept what
-      she thinks of {{if eq .Listener "Kaisa"}}your{{else}}Kaisa's{{end}}
-      partner to herself, so I won't guess. Shall I go on?
+      There are four layers to me, and the top one is her pages. I don't
+      remember her the way you do. I read her pages, and I say only what they
+      say. Where she never said, there's a page too: she never told me what
+      she thinks of AI, so I won't guess. Shall I go on?
     say_after_answer: >-
-      There are four layers to me. The top one is her pages. When you asked me
-      just now, I didn't remember the answer. I looked it up, on the page
-      called {{.Asked}}. Where she chose silence, there's a page too. She kept
-      what she thinks of {{if eq .Listener "Kaisa"}}your{{else}}Kaisa's{{end}}
-      partner to herself, so I won't guess. Shall I go on?
+      There are four layers to me, and the top one is her pages. What I told
+      you just now came from her page called {{.Asked}}. Where she never said,
+      there's a page too: she never told me what she thinks of AI, so I won't
+      guess. Shall I go on?
     card:
-      - "{{if .AskedTitle}}Answered from: {{.AskedTitle}}{{else}}Every answer is looked up, then cited{{end}}"
-      - "Declined by her: what she thinks of Kaisa's partner"
+      - "{{if .AskedTitle}}Answered from: {{.AskedTitle}}{{else}}Every answer is read from her pages{{end}}"
+      - "Never said: what she thinks of AI"
 
   - layer: L2
     name: Her sittings

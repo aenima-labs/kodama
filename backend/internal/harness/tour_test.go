@@ -1,5 +1,3 @@
-// cspell:words kaisas
-
 package harness
 
 import (
@@ -183,12 +181,6 @@ func TestTourScripts(t *testing.T) {
 				if tied && !strings.Contains(say, asked.Asked) {
 					t.Errorf("beat %d tied but does not name the page: %q", i+1, say)
 				}
-				if i == 0 && listener == "Kaisa" && !strings.Contains(say, "your partner") {
-					t.Errorf("beat 1 to Kaisa: %q", say)
-				}
-				if i == 0 && listener == "" && !strings.Contains(say, "Kaisa's partner") {
-					t.Errorf("beat 1 to an unnamed listener: %q", say)
-				}
 				if listener == "Kaisa" && d.AskedPath == "" {
 					words += len(strings.Fields(say))
 				}
@@ -350,7 +342,7 @@ func TestTourBeatAdvance(t *testing.T) {
 	}
 
 	first := step("Show me how it works.", "L3")
-	if !strings.Contains(first.Reply, "I look it up") || !strings.HasSuffix(first.Reply, "Shall I go on?") {
+	if !strings.Contains(first.Reply, "I read her pages") || !strings.HasSuffix(first.Reply, "Shall I go on?") {
 		t.Fatalf("beat 1: %q", first.Reply)
 	}
 	step("Go on.", "L2")
@@ -420,17 +412,17 @@ func TestTourTiesToLastAnswer(t *testing.T) {
 	vs.evidencePaths = []string{
 		"compiled/events/declining-the-offer-2009.md",
 		"compiled/voids/succession-reasons.md",
-		"compiled/voids/kaisas-partner.md",
+		"compiled/voids/views-on-ai.md",
 		"compiled/synthesis/current.md",
 	}
 	out, ok := vs.tourTurn(context.Background(), "show me how it works")
 	if !ok {
 		t.Fatal("no beat")
 	}
-	if !strings.Contains(out.Reply, "When you asked me just now") || !strings.Contains(out.Reply, "on the page called Declining the offer 2009") {
+	if !strings.Contains(out.Reply, "What I told you just now came from her page called Declining the offer 2009.") {
 		t.Fatalf("not tied to the last answer: %q", out.Reply)
 	}
-	if want := []string{"compiled/events/declining-the-offer-2009.md", "compiled/voids/kaisas-partner.md"}; !slices.Equal(out.CitePaths, want) {
+	if want := []string{"compiled/events/declining-the-offer-2009.md", "compiled/voids/views-on-ai.md"}; !slices.Equal(out.CitePaths, want) {
 		t.Fatalf("cites %v, want %v", out.CitePaths, want)
 	}
 }

@@ -1,4 +1,4 @@
-// cspell:words kaisas missingkey
+// cspell:words missingkey
 
 package harness
 
