@@ -1264,6 +1264,11 @@ func (vs *VoiceSession) runSyntheticTurn(ctx context.Context, prov *provenance.S
 		return nil
 	}
 	vs.publishTranscript("agent", replyText)
+	// The speech gate shows the classifier what the presence said last. On
+	// 16 Nov 2026 it held "Oh, hi, how are you doing?" right after the
+	// greeting, because only answered turns were noted, so a reply to the
+	// greeting looked like room talk.
+	vs.noteExchange("", replyText)
 
 	if label == "session_start" {
 		_, mode := turnRoleAndMode(vs.role)

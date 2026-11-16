@@ -18,9 +18,10 @@ import (
 // display name, and what it also answers to when it has one.
 const kodamaName = "Kodama"
 
-// exchange is the last answered listener turn and the reply that went out.
-// The addressing gate shows it to the classifier, so a follow-up to what the
-// presence just said reads as addressed.
+// exchange is the last answered listener turn and the reply that went out,
+// or what the presence said unprompted (its greeting, a nudge), with no
+// User. The addressing gate shows it to the classifier, so a follow-up to
+// what the presence just said reads as addressed.
 type exchange struct {
 	User  string
 	Reply string
