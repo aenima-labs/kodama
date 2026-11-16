@@ -54,36 +54,20 @@ type visionReply struct {
 
 // RunMediaAnalyzeConsumer processes memorome.maintain.media jobs.
 func RunMediaAnalyzeConsumer(ctx context.Context, js jetstream.JetStream, cfg *config.Config, db *data.DB, memoromeRoot string) error {
-	cons, err := js.Consumer(ctx, queue.MaintainStream, queue.MediaConsumer)
+	msgs, err := queue.Consume(ctx, js, queue.MaintainStream, queue.MediaConsumer, "media analyze")
 	if err != nil {
-		return fmt.Errorf("get media-analyze consumer: %w", err)
+		return err
 	}
+	defer msgs.Stop()
 	slog.Info("media analyze consumer running")
-
-	msgCtx, err := cons.Messages()
-	if err != nil {
-		return fmt.Errorf("messages iter media-analyze: %w", err)
-	}
-	defer msgCtx.Stop()
 
 	store := data.NewFilesystemMediaStagingStore(db, memoromeRoot)
 	presences := data.NewPresenceRepo(db)
 
 	for {
-		select {
-		case <-ctx.Done():
-			return nil
-		default:
-		}
-
-		msg, err := msgCtx.Next()
+		msg, err := msgs.Next(ctx)
 		if err != nil {
-			if ctx.Err() != nil {
-				return nil
-			}
-			slog.Warn("media analyze: next message error", "err", err)
-			time.Sleep(time.Second)
-			continue
+			return nil // ctx is done
 		}
 
 		var payload struct {
