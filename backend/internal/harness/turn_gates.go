@@ -80,7 +80,9 @@ func (vs *VoiceSession) runTurnGates(ctx context.Context, text, turnText string,
 			g.addressed, g.addrErr = vs.isAddressed(ctx, text)
 		}
 		if afterAddr != nil {
-			afterAddr(g)
+			// The address verdict alone: copying all of g raced with the
+			// end-of-turn goroutine still writing g.complete (go test -race).
+			afterAddr(turnGates{wantsReply: g.wantsReply, addressed: g.addressed, addrErr: g.addrErr})
 		}
 	}
 
