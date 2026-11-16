@@ -210,11 +210,17 @@ func (vs *VoiceSession) startFillersStyled(sp *turnSpeaker, speechEnd time.Time,
 	}
 	p := &fillerPlan{sp: sp, bank: vs.fillers, style: style, firstDue: speechEnd.Add(style.after)}
 	p.mu.Lock()
-	p.scheduleLocked(p.firstDue, fillerThinking)
-	p.mu.Unlock()
+	defer p.mu.Unlock()
+	// Hold for a ready reply in the same lock: an overdue filler fires at
+	// once, and could play before a later replyReady call held it back.
+	at := p.firstDue
 	if replyReady {
-		p.replyReady()
+		p.held = true
+		if notBefore := time.Now().Add(replyReadyGrace); at.Before(notBefore) {
+			at = notBefore
+		}
 	}
+	p.scheduleLocked(at, fillerThinking)
 	return p
 }
 
