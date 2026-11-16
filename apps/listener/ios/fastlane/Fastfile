@@ -92,8 +92,11 @@ platform :ios do
     sh("/usr/libexec/PlistBuddy", "-c", "Add :teamID string #{team_id}", export_options_path)
     sh("/usr/libexec/PlistBuddy", "-c", "Set :provisioningProfiles:house.kodama.listener #{profile_name}", export_options_path)
 
+    # KODAMA_PASSKEY_UNLOCK: the hold asks for a kodama.house passkey (and
+    # which one) rather than opening every presence with the baked bearer.
+    # Only Anton uses the TestFlight listener for now (16 Nov 2026).
     Dir.chdir(app_dir) do
-      sh("flutter build ipa --release --build-number=#{build_number} --export-options-plist=#{export_options_path}")
+      sh("flutter build ipa --release --build-number=#{build_number} --dart-define=KODAMA_PASSKEY_UNLOCK=true --export-options-plist=#{export_options_path}")
     end
 
     upload_to_testflight(

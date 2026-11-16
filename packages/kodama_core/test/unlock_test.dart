@@ -34,6 +34,28 @@ void main() {
       );
     });
 
+    test('a passkey-first build asks for a passkey despite its bearer', () {
+      expect(
+        unlockMethodFor(
+          webHosted: false,
+          passkeysSupported: true,
+          deploymentToken: 'baked',
+          passkeyFirst: true,
+        ),
+        UnlockMethod.passkey,
+      );
+      // Where passkeys do not work, the bearer still opens the lock.
+      expect(
+        unlockMethodFor(
+          webHosted: false,
+          passkeysSupported: false,
+          deploymentToken: 'baked',
+          passkeyFirst: true,
+        ),
+        UnlockMethod.houseKey,
+      );
+    });
+
     test('a build without one uses the passkey when it can', () {
       expect(
         unlockMethodFor(
@@ -200,6 +222,29 @@ void main() {
         await knows(['d'], role: 'donor');
         await chooserUnlocker().unlock(
           choose: picks((_) => fail('no chooser with one passkey')),
+        );
+        expect(shown, isEmpty);
+        expect(asked.single.containsKey('allowCredentials'), isFalse);
+      });
+
+      test('asked to choose from one, the chooser shows it too', () async {
+        await knows(['a']);
+        await chooserUnlocker().unlock(
+          askFrom: 1,
+          choose: picks((known) => PasskeyChoice(known.single)),
+        );
+        expect(shown, [
+          ['a'],
+        ]);
+        expect(asked.single['allowCredentials'], [
+          {'type': 'public-key', 'id': 'a'},
+        ]);
+      });
+
+      test('with none known there is nothing to choose from', () async {
+        await chooserUnlocker().unlock(
+          askFrom: 1,
+          choose: picks((_) => fail('no chooser without a known passkey')),
         );
         expect(shown, isEmpty);
         expect(asked.single.containsKey('allowCredentials'), isFalse);

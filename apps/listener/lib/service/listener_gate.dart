@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:kodama_core/client.dart';
 import 'package:kodama_core/ui.dart';
@@ -17,12 +18,19 @@ class ListenerGateState {
 
 /// How this build unlocks on [backend]. Hosted web asks for a passkey; a
 /// tester build with a baked listener bearer for that house unlocks on the
-/// hold alone.
+/// hold alone, unless it was built with [kPasskeyUnlock] (TestFlight).
 UnlockMethod listenerUnlockMethod(BackendProfile? backend) => unlockMethodFor(
   webHosted: requiresWebLogin,
   passkeysSupported: PasskeyService.supported,
   deploymentToken: resolvedBearerToken(backend, null),
+  passkeyFirst: kPasskeyUnlock,
 );
+
+/// How many passkeys this device must know before the hold asks which one.
+/// The native app has one person behind it, who wants the choice every
+/// time; on the web a booth visitor's hold should go straight to Touch ID
+/// or Face ID while the device knows only Kaisa's.
+const passkeyChooserFrom = kIsWeb ? 2 : 1;
 
 /// The listener's lock, as in the donor app: holding the tree unlocks, and
 /// holding it again in a session locks. Unlocking proves who is listening
@@ -48,7 +56,8 @@ class ListenerGateNotifier extends Notifier<ListenerGateState> {
   void _log(String line) => ref.read(sessionProvider.notifier).log(line);
 
   /// The hold has completed. Returns whether the lock screen may unlock.
-  /// [choose] shows this device's passkeys when it knows more than one.
+  /// [choose] shows this device's passkeys when it knows
+  /// [passkeyChooserFrom] or more.
   Future<bool> authorize({PasskeyChooser? choose}) async {
     _log('Unlocking with ${method.name}.');
     switch (method) {
@@ -57,7 +66,10 @@ class ListenerGateNotifier extends Notifier<ListenerGateState> {
         return true;
       case UnlockMethod.passkey:
         try {
-          final grant = await _passkeys.unlock(choose: choose);
+          final grant = await _passkeys.unlock(
+            choose: choose,
+            askFrom: passkeyChooserFrom,
+          );
           await storePasskeySignIn(
             ref.read(sessionTokenProvider.notifier),
             grant.signIn!,
