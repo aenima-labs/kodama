@@ -3,11 +3,13 @@ package harness
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/harness/classpack"
+	"github.com/aenimalabs/kodama/internal/harness/tools"
 )
 
 func liveTourSession(t *testing.T, listener string) *VoiceSession {
@@ -98,12 +100,14 @@ func TestTourClassifierLive(t *testing.T) {
 }
 
 // Every beat, as the harness builds it, passes the uncited-claim guard and
-// the greeting guard as it stands, twice: the greeting guard must not swap
-// it for "I'm Kodama, an AI companion, not a person." and the uncited-claim
-// guard must not swap it for a decline.
+// the greeting guard as it stands, three times: the greeting guard must not
+// swap it for "I'm Kodama, an AI companion, not a person." and the
+// uncited-claim guard must not swap it for a decline. The evidence is the
+// page body, as dev's page store serves it: the raw file's frontmatter hid a
+// KDL-08 replacement here that dev then made (session 143f56d2, 16 Nov).
 func TestTourBeatsPassGuardsLive(t *testing.T) {
 	ctx := context.Background()
-	brief := starterPage(t, "compiled/synthesis/current.md", briefPageCap)
+	brief := bodyExcerpt(t, "compiled/synthesis/current.md", briefPageCap)
 	for _, listener := range []string{"Kaisa", ""} {
 		vs := liveTourSession(t, listener)
 		script := vs.tourScript()
@@ -134,11 +138,11 @@ func TestTourBeatsPassGuardsLive(t *testing.T) {
 				for _, ev := range out.Events {
 					if ev.Name == tourToolName && ev.Result != nil {
 						for _, hit := range ev.Result["results"].([]map[string]any) {
-							hit["excerpt"] = starterPage(t, hit["path"].(string), uncitedExcerptRunes)
+							hit["excerpt"] = bodyExcerpt(t, hit["path"].(string), uncitedExcerptRunes)
 						}
 					}
 				}
-				for run := 1; run <= 2; run++ {
+				for run := 1; run <= 3; run++ {
 					view := uncitedClaimView(turn, out.RawReply, &out)
 					view.Brief = brief
 					scores, action, err := vs.scoreUncitedClaim(ctx, view, &out)
@@ -173,4 +177,21 @@ func nonZero(scores map[string]float64) map[string]float64 {
 		}
 	}
 	return out
+}
+
+// bodyExcerpt is a donor-aina starter page as dev's page store serves it:
+// the body without its YAML frontmatter, cut like the guard's evidence.
+func bodyExcerpt(t *testing.T, rel string, cap int) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("..", "..", "..", "data", "memorome-starter", "donor-aina", rel))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(b)
+	if strings.HasPrefix(body, "---\n") {
+		if end := strings.Index(body[4:], "\n---\n"); end >= 0 {
+			body = body[4+end+5:]
+		}
+	}
+	return tools.TruncateExcerpt(strings.TrimSpace(body), cap)
 }
