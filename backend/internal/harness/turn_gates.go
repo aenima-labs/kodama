@@ -66,7 +66,11 @@ func (g turnGates) addressPasses(addr addressGate, text string) bool {
 // end-of-turn call on speech that turns out not to be addressed. One watch,
 // because SpeechStartCh carries one coalesced signal: two watchers would
 // race for it and one would miss it.
-func (vs *VoiceSession) runTurnGates(ctx context.Context, text, turnText string, addr addressGate, needEOT bool) turnGates {
+//
+// afterAddr, when set, gets the address verdict as soon as it is in, while
+// the end-of-turn gate may still run. It is called on the caller's
+// goroutine, and not when there is no address gate.
+func (vs *VoiceSession) runTurnGates(ctx context.Context, text, turnText string, addr addressGate, needEOT bool, afterAddr func(turnGates)) turnGates {
 	var g turnGates
 	runAddr := func(ctx context.Context) {
 		switch addr {
@@ -74,6 +78,9 @@ func (vs *VoiceSession) runTurnGates(ctx context.Context, text, turnText string,
 			g.wantsReply, g.addrErr = vs.questionnaireSpeechWantsReply(ctx, text)
 		case addressGateListener:
 			g.addressed, g.addrErr = vs.isAddressed(ctx, text)
+		}
+		if afterAddr != nil {
+			afterAddr(g)
 		}
 	}
 
