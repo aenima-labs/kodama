@@ -1,0 +1,70 @@
+# Slush, Tue 17 Nov: the station
+
+Each visitor plays Kaisa for two minutes and asks Aina's guide their own question. It runs on the presence `slush-aina` on dev, where every visit is a first meeting. **The stage script is [`card.html`](card.html)** (`slush card`, then ⌘P: one A4 page).
+
+Everything else you need is one command, `slush`:
+
+| Command | When | What it does |
+|---|---|---|
+| `slush ready` | Tonight, every morning, after lunch, whenever in doubt | Checks network (ms), API, app, sign-in, presence, first-meeting setting, Kaisa, passkeys. About 1 s, free. Says **READY** or tells you the fix. `--fix` repairs the presence. |
+| `slush open` | Before the first visitor | Opens the listener app in its own window, Chrome profile **Booth** |
+| `slush watch` | All day, in a terminal beside the app | After each answer: the question, the pages it came from (or that it declined), the photo, and **the line to say**. Clears itself 3 min after a visit |
+| `slush reveal` | When someone wants the details | The same once, and opens the full trace on the platform |
+| `slush link` | A new device needs Kaisa's passkey | QR code for a phone; `--here` opens it in the station window for this laptop |
+| `slush test` | After a deploy, or if something feels off | One automated visit (1 min, about a cent); `--full` is everything (15 min, real tokens) |
+
+The demo itself runs in the browser only. If the platform sign-in expires, `watch` and `reveal` stop, the demo does not; `slush ready` signs you in again.
+
+## Tonight, once
+
+```bash
+demo/slush/slush install
+```
+
+Then `slush` works from any folder.
+
+1. `slush ready`: it should end with **READY**.
+2. `slush open`. The first time, Chrome makes the Booth profile: skip its sign-in offer and allow the microphone.
+3. `slush link --here`, then **Create passkey** and Touch ID in the station window. Then `slush ready` lists the new passkey.
+4. Spare iPhone: delete any old Kodama TestFlight app, run `slush link`, scan the QR with the Camera, open it in Safari, then **Create passkey** and Face ID. In Safari: aA → Website Settings → Microphone: Allow. In Settings, set Auto-Lock to Never.
+5. `slush test --full`, once (15 min). If it says Chromium is missing, run `uv run --group demo playwright install chromium` first.
+6. `slush card`, then ⌘P. Charge the laptop, the phone, both headsets and the hotspot.
+
+## Morning, and after lunch
+
+```bash
+slush ready
+slush open
+slush watch
+```
+
+Put the station window on the left and the `watch` terminal on the right (⌘+ to make the text bigger). Set the headset as the Mac's input and output. Do one warm-up visit yourself, then lock.
+
+## Each visitor
+
+Follow the card: set the scene → hold the tree → hand over the headset → stay silent → read the line from `slush watch` → take the headset back → lock.
+
+Between visitors: lock, tap the photo away, wipe the headset.
+
+## If it breaks
+
+| What you see | Do |
+|---|---|
+| Hold does nothing | Hold longer, your finger on Touch ID. Still nothing: ⌘R, hold again |
+| Greeting on screen, no sound | Is the headset the output? ⌘R, hold again |
+| Silence > 30 s after "Hmm" | Lock, unlock, ask it yourself as Kaisa |
+| "Could not reply" | Lock, unlock: a fresh visit |
+| "I'm Kodama, not Emma" | It misheard "Aina". Say "Mum" |
+| It answers you, not the visitor | Lock it. Talk only while it's locked |
+| Everything slow | `slush ready` shows the ms. Use the hotspot |
+| Laptop down | iPhone in Safari: **tap the tree once**, then hold |
+
+## After Slush
+
+- Revoke the test passkey: its id is `_meta.passkey_ids` in `demo/.secrets/passkeys/slush-aina.json`. Run `kdctl --env dev passkeys revoke <id>`, then delete the file.
+- Delete the booth sessions ([`docs/17-slush-booth.md`](../../docs/17-slush-booth.md) §4.4). There is no command for that yet.
+
+## Where things are
+
+- [`slush.py`](slush.py) is the tool. The presence, listener, URLs and Chrome profile are constants at the top.
+- [`docs/17-slush-booth.md`](../../docs/17-slush-booth.md) (the design), [`docs/18-slush-runbook.md`](../../docs/18-slush-runbook.md) (the test record) and [`docs/20-slush-guests.md`](../../docs/20-slush-guests.md) (after Slush) are background. You don't need them on the day.
