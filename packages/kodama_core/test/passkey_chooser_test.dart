@@ -105,6 +105,20 @@ void main() {
     expect(find.text('Aina Kaarnisto → Anton'), findsOneWidget);
   });
 
+  testWidgets('the arrow in a title is drawn in a font that has one', (
+    tester,
+  ) async {
+    final style = GoogleFonts.cinzel(fontSize: 18);
+    final span = titleSpan('Aina Kaarnisto → Kaisa', style);
+    expect(span.toPlainText(), 'Aina Kaarnisto → Kaisa');
+    expect(span.style!.fontFamily, style.fontFamily);
+    final arrow = span.children!.cast<TextSpan>().singleWhere(
+      (s) => s.text == '→',
+    );
+    expect(arrow.style!.fontFamily, contains('SourceSans3'));
+    expect(titleSpan('Tapio (donor)', style).toPlainText(), 'Tapio (donor)');
+  });
+
   test('when a passkey was last used', () {
     final now = DateTime(2026, 11, 16, 0, 30);
     expect(usedOn(DateTime(2026, 11, 16, 0, 5), now), 'used today');

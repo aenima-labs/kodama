@@ -173,12 +173,14 @@ class _PasskeyRow extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    passkey.title,
-                    style: GoogleFonts.cinzel(
-                      color: colors.textPrimary,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w500,
+                  Text.rich(
+                    titleSpan(
+                      passkey.title,
+                      GoogleFonts.cinzel(
+                        color: colors.textPrimary,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
                   ),
                   if (detail.isNotEmpty) ...[
@@ -205,6 +207,27 @@ class _PasskeyRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// [title] in [style], with each "→" in Source Sans 3. Cinzel has no
+/// arrow, and on web a glyph missing from the font waits for a fallback font
+/// to download: "Aina Kaarnisto → Kaisa" showed an empty box in its place.
+@visibleForTesting
+TextSpan titleSpan(String title, TextStyle style) {
+  final parts = title.split('→');
+  final arrow = GoogleFonts.sourceSans3(
+    color: style.color,
+    fontSize: style.fontSize,
+  );
+  return TextSpan(
+    style: style,
+    children: [
+      for (var i = 0; i < parts.length; i++) ...[
+        if (i > 0) TextSpan(text: '→', style: arrow),
+        if (parts[i].isNotEmpty) TextSpan(text: parts[i]),
+      ],
+    ],
+  );
 }
 
 const _months = [
