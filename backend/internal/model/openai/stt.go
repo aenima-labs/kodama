@@ -53,6 +53,13 @@ type transcribeResponse struct {
 
 // Transcribe sends audio to the OpenAI /v1/audio/transcriptions endpoint.
 func (c *STTClient) Transcribe(ctx context.Context, audio []byte, filename string) (string, error) {
+	return c.TranscribeWithPrompt(ctx, audio, filename, "")
+}
+
+// TranscribeWithPrompt is Transcribe with the endpoint's optional prompt,
+// which biases the spelling of the names it lists. An empty prompt is not
+// sent.
+func (c *STTClient) TranscribeWithPrompt(ctx context.Context, audio []byte, filename, prompt string) (string, error) {
 	if filename == "" {
 		filename = "audio.wav"
 	}
@@ -70,6 +77,9 @@ func (c *STTClient) Transcribe(ctx context.Context, audio []byte, filename strin
 	w.WriteField("model", c.model)
 	if c.language != "" {
 		w.WriteField("language", c.language)
+	}
+	if prompt != "" {
+		w.WriteField("prompt", prompt)
 	}
 	w.WriteField("response_format", "json")
 	w.Close()
