@@ -69,9 +69,10 @@ func trimHistoryBeforeModelCallback(label string) func(ctx adkagent.Context, req
 }
 
 // trimHistoryContents drops the oldest history contents until the request
-// fits. The suffix from this turn's user message through the following tool
-// observations is kept, including the working-memory block immediately
-// before that message. The returned count is how many contents were dropped.
+// fits, and what is left of history starts at a user message. The suffix
+// from this turn's user message through the following tool observations is
+// kept, including the working-memory block immediately before that message.
+// The returned count is how many contents were dropped.
 func trimHistoryContents(label string, req *adkmodel.LLMRequest) int {
 	if req == nil || len(req.Contents) == 0 {
 		return 0
@@ -103,18 +104,18 @@ func trimHistoryContents(label string, req *adkmodel.LLMRequest) int {
 		return 0
 	}
 
-	// Drop oldest-first until what's left fits. This can cut a
-	// dangling function-call/function-response pair in half (adk-go
-	// pairs them as separate Contents); that's an accepted rough edge
-	// of "truncate, don't summarize" — a stray function_response with
-	// no matching call earlier in the trimmed history is harmless
-	// context noise, not a request-shape error, since each Content
-	// here is a complete, independent turn already appended to the
-	// session.
+	// Drop oldest-first until what's left fits, then keep dropping up to
+	// the next user message. adk-go stores a tool call and its result as
+	// separate Contents, so a cut by size alone can leave a tool result
+	// whose call is gone. Anthropic rejects that request ("unexpected
+	// tool_use_id found in tool_result blocks"), and since history only
+	// grows, every later turn of the session failed the same way.
+	// Starting at a user message also keeps a reply from opening the
+	// history without its question.
 	kept := history
 	keptChars := historyChars
 	dropped := 0
-	for keptChars > freeHistoryBudget && len(kept) > 0 {
+	for len(kept) > 0 && (keptChars > freeHistoryBudget || !opensUserTurn(kept[0])) {
 		keptChars -= contentChars(kept[0])
 		kept = kept[1:]
 		dropped++
@@ -132,6 +133,28 @@ func trimHistoryContents(label string, req *adkmodel.LLMRequest) int {
 		"free_history_budget", freeHistoryBudget,
 	)
 	return dropped
+}
+
+// opensUserTurn reports whether trimmed history can start at c: a user
+// message with text and no tool results, since a tool result needs the
+// tool call before it.
+func opensUserTurn(c *genai.Content) bool {
+	if c == nil || !stringsEqualFoldUser(c.Role) {
+		return false
+	}
+	hasText := false
+	for _, p := range c.Parts {
+		if p == nil {
+			continue
+		}
+		if p.FunctionResponse != nil {
+			return false
+		}
+		if p.Text != "" {
+			hasText = true
+		}
+	}
+	return hasText
 }
 
 // protectedSuffixStart is the index of the working-memory block when it
