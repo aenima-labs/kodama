@@ -46,4 +46,4 @@ First time on a laptop: `uv run --group demo playwright install chromium`.
 
 ## iOS apps and the Apple account
 
-Anton's individual Apple Developer membership (team `H5GUXF2ES5`) has lapsed, and TestFlight uploads under it fail. The apps move to the **Chernov Consulting OU** team (`QSV234QAPF`, approved 15 Nov) under new bundle IDs `house.kodama.listener` and `house.kodama.donor`, because Apple only transfers apps that have had an App Store release. Steps: `docs/19-ios-apple-team.md` on branch `ios-chernov-consulting`. Neither demo needs the native apps: both run in the web listener app.
+Anton's individual Apple Developer membership (team `H5GUXF2ES5`) has lapsed, and TestFlight uploads under it fail. The apps move to the **Chernov Consulting OU** team (`QSV234QAPF`, approved 15 Nov) under new bundle IDs `house.kodama.listener` and `house.kodama.donor`, because Apple only transfers apps that have had an App Store release. Steps: [`docs/19-ios-apple-team.md`](../docs/19-ios-apple-team.md). Neither demo needs the native apps: both run in the web listener app.

@@ -22,7 +22,7 @@ For each architectural slot the document offers:
 - A **recommendation for MVP**, chosen for pragmatic reasons (team fit, ecosystem maturity, latency, operational cost).
 - An **"acceptable alternate"** to make migration later feel realistic rather than terrifying.
 
-Slots marked **&mdash; Decided** have been locked (see [`05-open-decisions.md`](05-open-decisions.md)); the recommendation is not a default but a commitment.
+Slots marked **&mdash; Decided** have been locked (see [`v1-decisions.md`](v1-decisions.md)); the recommendation is not a default but a commitment.
 
 ## Summary: MVP recommendation
 
@@ -219,7 +219,7 @@ Multilingual quality is a first-class eval axis across all three paths.
 **Decided: Google Secret Manager + Cloud KMS, accessed via Workload Identity from GKE.**
 
 - Application secrets (DB passwords, API keys, signing secrets) live in Secret Manager and are mounted as environment variables via the Kubernetes Secret Store CSI driver.
-- Per-presence data-encryption keys are wrapped by a Cloud KMS key ring. Presence retirement destroys the KMS key; encrypted material in GCS is then cryptographically unreadable (key erasure, per [`03-architecture.md` &sect;9](03-architecture.md#9-security-and-privacy-boundaries)).
+- Per-presence data-encryption keys are wrapped by a Cloud KMS key ring. Presence retirement destroys the KMS key; encrypted material in GCS is then cryptographically unreadable (key erasure, per [`v1-architecture.md` &sect;9](v1-architecture.md#9-security-and-privacy-boundaries)).
 - GKE Workload Identity binds Kubernetes service accounts to GCP IAM service accounts; no long-lived credentials stored in the cluster.
 
 ### Observability

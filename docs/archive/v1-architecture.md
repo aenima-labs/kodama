@@ -14,7 +14,7 @@
 
 ---
 
-This document describes the kodama system architecture in layers. Read [`00-overview.md`](00-overview.md) for the one-page version and [`02-product-surfaces.md`](02-product-surfaces.md) for what each surface has to do. This doc answers **how**.
+This document describes the kodama system architecture in layers. Read [`v1-overview.md`](v1-overview.md) for the one-page version and [`v1-product-surfaces.md`](v1-product-surfaces.md) for what each surface has to do. This doc answers **how**.
 
 ## Layer map
 
@@ -101,7 +101,7 @@ The bonsai pot's only electronic component is a **signed NFC tag** embedded in i
 
 ### Platform decision
 
-Listed as [ADR-001](05-open-decisions.md#adr-001-mobile-platform) in open decisions. Current recommendation: **Flutter** (reuses the team's prior Flutter experience from the `spirited` project, ships iOS and Android from one codebase, mature WebRTC and NFC plugin ecosystems). Final decision remains open pending a spike on iOS-native vs. Flutter audio latency.
+Listed as [ADR-001](v1-decisions.md#adr-001--mobile-platform) in open decisions. Current recommendation: **Flutter** (reuses the team's prior Flutter experience from the `spirited` project, ships iOS and Android from one codebase, mature WebRTC and NFC plugin ecosystems). Final decision remains open pending a spike on iOS-native vs. Flutter audio latency.
 
 ### App responsibilities
 
@@ -146,7 +146,7 @@ Key modules:
 | Cached reveal media | Short-term cache | Origin store |
 | Consent decisions | Displayed | Authoritative, append-only |
 
-**Note on the client-side Fast Talker.** VoiceAgentRAG puts the Fast Talker in-process with the conversation loop, reading a sub-millisecond FAISS cache. In a mobile/cloud topology, the Fast Talker most naturally lives *at the realtime-gateway / agent-harness edge* &mdash; not on the device &mdash; because the cache needs to read from the vector index, and the LLM still runs in the cloud. Running a Fast Talker *on device* would only help if the LLM also ran on device. This is captured as [ADR-005](05-open-decisions.md#adr-005-fast-talker-placement).
+**Note on the client-side Fast Talker.** VoiceAgentRAG puts the Fast Talker in-process with the conversation loop, reading a sub-millisecond FAISS cache. In a mobile/cloud topology, the Fast Talker most naturally lives *at the realtime-gateway / agent-harness edge* &mdash; not on the device &mdash; because the cache needs to read from the vector index, and the LLM still runs in the cloud. Running a Fast Talker *on device* would only help if the LLM also ran on device. This is captured as [ADR-005](v1-decisions.md#adr-005--fast-talker-placement).
 
 ## 3. Realtime + API transport
 
@@ -195,7 +195,7 @@ The user's explicit question: **do we need a backend?** Yes. Here is what it doe
 ### Processing pipeline
 
 - **Why backend:** transcription, diarization, embedding, and graph extraction need GPU / managed services, hours of wall-clock time for long sources, and retry-safe queueing. None of this can or should run on a phone.
-- **What it does:** orchestrates the stages defined in [`02-product-surfaces.md` &sect;Processing](02-product-surfaces.md#pipeline-stages). Writes into `EvidenceStore`, `VectorIndex`, `Graph`.
+- **What it does:** orchestrates the stages defined in [`v1-product-surfaces.md` &sect;Processing](v1-product-surfaces.md#pipeline-stages). Writes into `EvidenceStore`, `VectorIndex`, `Graph`.
 
 ### Agent harness (gateway)
 
@@ -226,7 +226,7 @@ Future splitting into separate Go modules / services happens along proven bounda
 
 ## 5. Agent harness
 
-The agent harness is the heart of the product. It is a **from-scratch, narrowly-targeted** framework &mdash; see [`01-references.md` &sect;5](01-references.md#5-why-we-build-from-scratch) for why.
+The agent harness is the heart of the product. It is a **from-scratch, narrowly-targeted** framework &mdash; see [`v1-references.md` &sect;5](v1-references.md#5-why-we-build-from-scratch) for why.
 
 ### Core loop (outer + inner, per OpenClaw's dual-loop insight)
 
@@ -316,7 +316,7 @@ The agent harness never talks to a concrete database. It talks to five interface
 
 - Dense embeddings for text, audio, and image chunks. Cross-modal.
 - Operations: `upsert`, `search(query_vec, k, filter)`, `delete_by_evidence_id`.
-- MVP candidate: pgvector (co-located with `EvidenceStore`) or Qdrant Cloud. See [ADR-004](05-open-decisions.md#adr-004-vector-db).
+- MVP candidate: pgvector (co-located with `EvidenceStore`) or Qdrant Cloud. See [ADR-004](v1-decisions.md#adr-004--vector-db-implementation).
 
 ### `Graph` (Personal Knowledge Graph)
 
@@ -360,7 +360,7 @@ Like the data layer, the agent harness never calls a provider SDK directly. Five
 
 - Streaming text-to-speech.
 - Operations: `open_stream(voice_id)`, `push_text`, `events()` &rarr; `{ audio_chunk, done }`.
-- MVP: ElevenLabs (streaming, voice cloning gated by consent per [ADR-006](05-open-decisions.md#adr-006-voice-cloning-gate)). Later: Piper or F5-TTS for local.
+- MVP: ElevenLabs (streaming, voice cloning gated by consent per [ADR-006](v1-decisions.md#adr-006--voice-cloning-gate)). Later: Piper or F5-TTS for local.
 - Voice cloning is the donor's actual voice only after an explicit consent gate; the default voice for MVP is a warm neutral voice (not the donor's) until the gate is satisfied.
 
 ### `Embedder`
@@ -447,7 +447,7 @@ Key parallelisms:
 
 ### Region colocation
 
-All hot-path components &mdash; realtime gateway, agent-harness worker, `SttClient`, `LlmClient`, `TtsClient`, `VectorIndex`, `EvidenceStore` &mdash; deploy in one primary region, with inter-component RTT &lt;10 ms. See [ADR-003](05-open-decisions.md#adr-003-primary-llm-provider--region). Global clients connect via the realtime gateway's nearest edge; the 50 ms WebRTC transport budget absorbs the user-to-edge hop.
+All hot-path components &mdash; realtime gateway, agent-harness worker, `SttClient`, `LlmClient`, `TtsClient`, `VectorIndex`, `EvidenceStore` &mdash; deploy in one primary region, with inter-component RTT &lt;10 ms. See [ADR-003](v1-decisions.md#adr-003--primary-llm-provider--gcp-region). Global clients connect via the realtime gateway's nearest edge; the 50 ms WebRTC transport budget absorbs the user-to-edge hop.
 
 ### What we do not optimize for (MVP)
 
@@ -539,5 +539,5 @@ flowchart LR
 
 ## Next
 
-- [`04-tech-stack-options.md`](04-tech-stack-options.md) turns these interfaces into concrete concrete vendor / library choices with trade-offs.
-- [`05-open-decisions.md`](05-open-decisions.md) tracks the calls still to make.
+- [`v1-stack.md`](v1-stack.md) turns these interfaces into concrete concrete vendor / library choices with trade-offs.
+- [`v1-decisions.md`](v1-decisions.md) tracks the calls still to make.
