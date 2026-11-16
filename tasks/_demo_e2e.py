@@ -818,8 +818,12 @@ def page_wait_for_quiet(dev: Device, limit: float = 60) -> None:
         # its messages stopped arriving (which other checks report).
         stale = not evts or time.time() * 1000 - evts[-1].get("t", 0) > 8000
         if not busy and (not state or state[-1] == "listening" or stale):
+            # The guide sends "listening" once the last clip is sent, while
+            # the page still plays the queue clip by clip, and one poll can
+            # land between two clips. Quiet only if it holds a second later.
             dev.page.wait_for_timeout(1000)
-            return
+            if not [x for x in plays(dev) if x.get("ok") and not x.get("ended")]:
+                return
 
 
 def _errors(evts: list[dict]) -> list[str]:
