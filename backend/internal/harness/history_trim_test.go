@@ -132,3 +132,160 @@ func TestContentChars_CountsTextAndFunctionParts(t *testing.T) {
 		t.Fatalf("contentChars(nil) should be 0")
 	}
 }
+
+func toolCallContent(id string, chars int) *genai.Content {
+	return genai.NewContentFromParts([]*genai.Part{
+		{Text: strings.Repeat("c", chars)},
+		{FunctionCall: &genai.FunctionCall{ID: id, Name: "recall", Args: map[string]any{"query": "work"}}},
+	}, genai.RoleModel)
+}
+
+func toolResultContent(id string, chars int) *genai.Content {
+	return genai.NewContentFromParts([]*genai.Part{
+		{FunctionResponse: &genai.FunctionResponse{ID: id, Name: "recall", Response: map[string]any{"result": strings.Repeat("r", chars)}}},
+	}, genai.RoleUser)
+}
+
+// assertValidToolPairs checks the rule Anthropic enforces: every tool result
+// answers a tool call in the content right before it.
+func assertValidToolPairs(t *testing.T, contents []*genai.Content) {
+	t.Helper()
+	for i, c := range contents {
+		for _, p := range c.Parts {
+			if p == nil || p.FunctionResponse == nil {
+				continue
+			}
+			found := false
+			if i > 0 {
+				for _, prev := range contents[i-1].Parts {
+					if prev != nil && prev.FunctionCall != nil && prev.FunctionCall.ID == p.FunctionResponse.ID {
+						found = true
+					}
+				}
+			}
+			if !found {
+				t.Fatalf("content %d: tool result %q has no tool call right before it", i, p.FunctionResponse.ID)
+			}
+		}
+	}
+}
+
+// TestTrimHistory_StartsAtAUserMessage covers cuts that land inside a turn.
+// adk-go stores a tool call and its result as separate contents, so a cut
+// by size alone can leave a result whose call was dropped (Anthropic then
+// rejects every later request of the session) or open on the model's reply.
+func TestTrimHistory_StartsAtAUserMessage(t *testing.T) {
+	// Free history budget with a 100-char current turn and no system
+	// instruction: 24000 - 100 - 2000 = 21900.
+	cases := []struct {
+		name    string
+		history func() (contents []*genai.Content, wantFirst int)
+	}{
+		{
+			// Dropping the 10000-char question and the 3000-char tool
+			// call is enough by size, which would leave the tool result first.
+			name: "cut between a tool call and its result",
+			history: func() ([]*genai.Content, int) {
+				return []*genai.Content{
+					textContent("user", 10000),
+					toolCallContent("toolu_1", 3000),
+					toolResultContent("toolu_1", 5000),
+					textContent("model", 5000),
+					textContent("user", 5000),
+					textContent("model", 5000),
+				}, 4
+			},
+		},
+		{
+			name: "cut before the model's reply",
+			history: func() ([]*genai.Content, int) {
+				return []*genai.Content{
+					textContent("user", 10000),
+					textContent("model", 3000),
+					textContent("user", 5000),
+					textContent("model", 5000),
+				}, 2
+			},
+		},
+		{
+			name: "cut right before a tool call",
+			history: func() ([]*genai.Content, int) {
+				return []*genai.Content{
+					textContent("user", 10000),
+					toolCallContent("toolu_1", 100),
+					toolResultContent("toolu_1", 100),
+					textContent("model", 6000),
+					textContent("user", 5000),
+					textContent("model", 5000),
+				}, 4
+			},
+		},
+		{
+			name: "no user message left to start at",
+			history: func() ([]*genai.Content, int) {
+				return []*genai.Content{
+					textContent("user", 30000),
+					toolCallContent("toolu_1", 100),
+					toolResultContent("toolu_1", 100),
+					textContent("model", 1000),
+				}, -1
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			history, wantFirst := tc.history()
+			current := textContent("user", 100)
+			req := &adkmodel.LLMRequest{Contents: append(append([]*genai.Content{}, history...), current)}
+
+			dropped := trimHistoryContents("test", req)
+
+			if got := req.Contents[len(req.Contents)-1]; got != current {
+				t.Fatalf("the current turn must stay last")
+			}
+			if wantFirst < 0 {
+				if len(req.Contents) != 1 || dropped != len(history) {
+					t.Fatalf("expected only the current turn left, got %d contents (dropped %d)", len(req.Contents), dropped)
+				}
+				return
+			}
+			if req.Contents[0] != history[wantFirst] {
+				t.Fatalf("history should start at content %d, the first user message after the cut; got role %q", wantFirst, req.Contents[0].Role)
+			}
+			if dropped != wantFirst {
+				t.Fatalf("dropped %d contents, want %d", dropped, wantFirst)
+			}
+			assertValidToolPairs(t, req.Contents)
+		})
+	}
+}
+
+// TestTrimHistory_KeepsToolPairsInsideTheSuffix checks that this turn's own
+// tool call and result, after the user message, stay together.
+func TestTrimHistory_KeepsToolPairsInsideTheSuffix(t *testing.T) {
+	current := textContent("user", 100)
+	call := toolCallContent("toolu_9", 50)
+	result := toolResultContent("toolu_9", 50)
+	req := &adkmodel.LLMRequest{Contents: []*genai.Content{
+		textContent("user", 15000),
+		toolCallContent("toolu_1", 3000),
+		toolResultContent("toolu_1", 3000),
+		textContent("model", 2000),
+		textContent("user", 2000),
+		textContent("model", 2000),
+		current,
+		call,
+		result,
+	}}
+
+	trimHistoryContents("test", req)
+
+	n := len(req.Contents)
+	if n < 3 || req.Contents[n-3] != current || req.Contents[n-2] != call || req.Contents[n-1] != result {
+		t.Fatalf("this turn's message, tool call and result must stay at the end")
+	}
+	if !stringsEqualFoldUser(req.Contents[0].Role) || req.Contents[0].Parts[0].FunctionResponse != nil {
+		t.Fatalf("history must start at a user message")
+	}
+	assertValidToolPairs(t, req.Contents)
+}
