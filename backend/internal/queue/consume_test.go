@@ -125,7 +125,11 @@ func TestConsume_ResumesAfterConsumerDeleted(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first Next: %v", err)
 	}
-	_ = msg.Ack()
+	// Wait for the server to take the ack. A plain Ack can arrive after the
+	// delete, and the new consumer then rightly delivers row-1 again.
+	if err := msg.DoubleAck(ctx); err != nil {
+		t.Fatalf("ack row-1: %v", err)
+	}
 
 	if err := js.DeleteConsumer(ctx, EmbeddingsStream, EmbedConvConsumer); err != nil {
 		t.Fatal(err)
