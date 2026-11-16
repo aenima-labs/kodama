@@ -72,7 +72,7 @@ Format per entry:
 
 - **Status:** **Decided &mdash; Cascaded STT + LLM + TTS (three pluggable interfaces); model choice experimentally driven**
 - **Context:** The system requires voice input, reasoning with tool calling, and voice output. Native speech-to-speech models (Gemma 4, Gemini Live) are maturing but the cascaded architecture gives more control over tool-calling fidelity, intermediate signal access, and multilingual benchmarking.
-- **Decision:** Preserve the cascaded architecture from [`03-architecture.md` &sect;7](03-architecture.md#7-model-layer--pluggable-interfaces): `SttClient`, `LlmClient`, `TtsClient` are three separate pluggable interfaces. Three paths are tracked and A/B-tested via the eval harness:
+- **Decision:** Preserve the cascaded architecture from [`v1-architecture.md` &sect;7](v1-architecture.md#7-model-layer--pluggable-interfaces): `SttClient`, `LlmClient`, `TtsClient` are three separate pluggable interfaces. Three paths are tracked and A/B-tested via the eval harness:
   1. **Cascade A** &mdash; Deepgram (STT) + Vertex AI Gemini (LLM) + ElevenLabs (TTS). Baseline.
   2. **Cascade B** &mdash; Vertex AI Gemini Live with audio input (folds STT into LLM) + ElevenLabs (TTS).
   3. **Future / local** &mdash; Gemma 4 E4B self-hosted + Piper / F5-TTS.

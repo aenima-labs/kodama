@@ -137,7 +137,7 @@ flowchart LR
 - Transcription provider (hosted for MVP; swappable).
 - Diarization, face/voice ID services (may be part of transcription provider or separate).
 - **Extractor agent** &mdash; another agent harness instance, with tools like `propose_entity`, `merge_entities`, `add_relation`, `flag_contradiction`. Runs per-chunk, writes into the PKG.
-- Vector index + FTS index + graph store. See [`03-architecture.md` &sect;6](03-architecture.md#6-data-layer--pluggable-interfaces) for the data-layer interfaces.
+- Vector index + FTS index + graph store. See [`v1-architecture.md` &sect;6](v1-architecture.md#6-data-layer--pluggable-interfaces) for the data-layer interfaces.
 - Audit logger (append-only, per-artifact consent trail).
 
 ### Out of scope for MVP processing
@@ -172,13 +172,13 @@ Reveal types (MVP):
 
 ### Key retrieval requirements
 
-- **Sub-second end-to-end** on warm cache. See [`00-overview.md`](00-overview.md#latency-retrieval-loop) for the budget.
+- **Sub-second end-to-end** on warm cache. See [`v1-overview.md`](v1-overview.md#latency-retrieval-loop) for the budget.
 - **Provenance-bound output.** Every non-meta assertion ("Dad worked at the railroad for 34 years") must be cited from evidence. Meta assertions ("I'm having trouble finding that in my memory") are always allowed.
 - **Calibrated abstention.** When the corpus is silent on something, the agent says so in-character, briefly, without confabulating. See `product-principles-questions.md` &sect;2.4.
 - **No claims about post-death events.** If the recipient asks "did you see my wedding?", the agent declines in-character and surfaces the reason (the donor died on such-and-such date; the wedding was later). See `product-principles-questions.md` &sect;2.5.
 - **Emotional temperature awareness.** Emotion tagging on the recipient's voice input feeds the agent's tone; the agent does not crack jokes mid-tears, does not turn solemn mid-laughter. This is a soft signal, not a hard gate.
 - **Rate limits and dependency detection.** The policy layer tracks session frequency and duration per recipient; on sustained high-frequency use it surfaces gentle off-ramps (suggests a break, mentions a person they could call, eventually suggests a therapist for cases flagged by content). See `product-principles-questions.md` &sect;2.7, &sect;5.1, &sect;5.2.
-- **Retirement / fade lifecycle.** The presence has a lifecycle state that alters prompts, tool availability, and even model temperature over time. See `product-principles-questions.md` &sect;3 and [`05-open-decisions.md`](05-open-decisions.md).
+- **Retirement / fade lifecycle.** The presence has a lifecycle state that alters prompts, tool availability, and even model temperature over time. See `product-principles-questions.md` &sect;3 and [`v1-decisions.md`](v1-decisions.md).
 
 ### Components needed for retrieval
 
@@ -212,4 +212,4 @@ Sharing the harness framework across all three means bugs in the harness are fou
 
 ## Next
 
-See [`03-architecture.md`](03-architecture.md) for how these surfaces are implemented as concrete services, layers, and interfaces.
+See [`v1-architecture.md`](v1-architecture.md) for how these surfaces are implemented as concrete services, layers, and interfaces.

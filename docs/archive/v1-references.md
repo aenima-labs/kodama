@@ -30,7 +30,7 @@ We are building our own agent harness from scratch, sharply targeted at biograph
 - **Link:** <https://magazine.sebastianraschka.com/p/components-of-a-coding-agent>
 - **What it is:** A six-component breakdown of what makes a coding agent harness work in practice: (1) live repo context, (2) prompt shape and cache reuse, (3) structured tools with validation and permissions, (4) context reduction and output management, (5) transcripts / memory / resumption, (6) delegation with bounded subagents. Grounded in a minimal working implementation.
 - **What we take:**
-  - The **six-component mental model**, relabeled for a biographical agent (see [`00-overview.md`](00-overview.md#mental-model-agent--harness)).
+  - The **six-component mental model**, relabeled for a biographical agent (see [`v1-overview.md`](v1-overview.md#mental-model-agent--harness)).
   - The stable-prefix / churning-tail **prompt cache** discipline. Our system prompt, persona summary, and tool schemas rarely change per turn; the user request, recent turns, and retrieval evidence do.
   - **Validated tools over free-form shell**: the agent emits structured tool calls, the harness validates them, the policy layer gates them, only then do they run. This is our answer to "what if the model says something harmful / impossible / out of scope."
   - The distinction between **working memory** (distilled, compact, re-prompted every turn) and **full transcript** (durable, resumable, searchable) as two different data structures with two different jobs.
@@ -77,7 +77,7 @@ We are building our own agent harness from scratch, sharply targeted at biograph
 - **What it is:** A production-oriented description of the cascaded STT &rarr; LLM &rarr; TTS architecture that almost every deployed voice agent uses today, with concrete latency targets per stage. Also covers realtime speech-to-speech (OpenAI Realtime API, Gemini Live) as an alternative that trades control for prosody.
 - **What we take:**
   - The **streaming + pipelining** discipline: STT streams partials to the LLM, the LLM streams tokens to TTS, TTS streams audio back. Nothing waits for the stage before it to finish.
-  - The **per-stage latency budget** (transport &lt;50ms, STT first partial 100&ndash;200ms, LLM TTFT 200&ndash;400ms, TTS TTFA 100&ndash;300ms, total &lt;1s). These numbers appear directly in [`00-overview.md`](00-overview.md#latency-retrieval-loop).
+  - The **per-stage latency budget** (transport &lt;50ms, STT first partial 100&ndash;200ms, LLM TTFT 200&ndash;400ms, TTS TTFA 100&ndash;300ms, total &lt;1s). These numbers appear directly in [`v1-overview.md`](v1-overview.md#latency-retrieval-loop).
   - The **region colocation** rule: orchestrator, STT endpoint, LLM endpoint, and TTS endpoint should all be within ~10ms of each other. A single 80ms mis-routed hop blows the budget.
 
 ### Building Enterprise Realtime Voice Agents from Scratch (arXiv 2603.05413)
@@ -164,5 +164,5 @@ These informed the thinking without contributing a concrete pattern we adopt ver
 
 - Hollanek &amp; Nowaczyk-Basinska (2024), *Griefbot ethics &mdash; MaNana / Paren't / Stay scenarios.* Already referenced from `product-principles-questions.md`; informs our policy layer.
 - Lindemann (2022), *Deathbots and pseudo-relationships.* Informs the dependency-detection and rate-limiting requirements.
-- Pipecat, LiveKit Agents, HuggingFace Speech-to-Speech &mdash; open-source voice agent orchestration frameworks we may adopt as the *transport* layer (see [`04-tech-stack-options.md`](04-tech-stack-options.md)) without adopting them as the agent framework.
+- Pipecat, LiveKit Agents, HuggingFace Speech-to-Speech &mdash; open-source voice agent orchestration frameworks we may adopt as the *transport* layer (see [`v1-stack.md`](v1-stack.md)) without adopting them as the agent framework.
 - Model Context Protocol (MCP) &mdash; a candidate for how we expose tools to our own and externally hosted agents in the future, if we ever want to let, for example, a cloud agent call into a local DGX Spark via a standard tool interface.

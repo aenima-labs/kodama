@@ -28,12 +28,12 @@ This document is the map. Detailed treatments live in the rest of [`docs/`](./).
 
 ## The pivot
 
-The earlier plan (see [`anima-device-v1-implementation.md`](../../../../Library/CloudStorage/GoogleDrive-anton@chernov.io/My%20Drive/projects/aenima/02%20-%20Concept/04%20-%20Hardware/anima-device-v1-implementation.md) in the Google Drive workspace) put a DGX Spark, microphones, a camera, and a fan array inside the pot itself. That plan is **superseded**. The reasons:
+The earlier plan (see `anima-device-v1-implementation.md` in the Google Drive workspace) put a DGX Spark, microphones, a camera, and a fan array inside the pot itself. That plan is **superseded**. The reasons:
 
 1. **Heat and noise are product-hostile.** 70&ndash;100W sustained inference under a living tree is an engineering project of its own, and the living-room noise floor is already a hard constraint.
 2. **The supercomputer undersold the tree.** The bonsai's job is symbolic, ritual, and biological. Burying a heating element in it complicates the care story and competes with the plant for attention.
 3. **We are not shipping hardware first.** The hardest and most novel work is the agent &mdash; the harness, the memory, the conversation &mdash; and that work is platform-independent.
-4. **Cloud is faster, not slower, for MVP.** Managed STT, LLM, and TTS endpoints comfortably beat our local-only prototype on latency *today* (see [latency budget](03-architecture.md#8-latency--parallelism-budget)).
+4. **Cloud is faster, not slower, for MVP.** Managed STT, LLM, and TTS endpoints comfortably beat our local-only prototype on latency *today* (see [latency budget](v1-architecture.md#8-latency--parallelism-budget)).
 
 What we keep from the old plan: the bonsai's presence in the home, NFC as the authentication ritual, the premium of "you come to it, it does not come to you," and the long-term ambition to run inference locally on a DGX Spark once the model/data abstractions are mature.
 
@@ -134,7 +134,7 @@ These are the constraints every component must respect. Deviations require an ex
 
 ### Latency (retrieval loop)
 
-A conversation feels natural under 1 second of end-to-end latency from "user stops speaking" to "agent starts speaking." Target budget for MVP, matching the LiveKit / cascaded-voice-agent literature (see [references](01-references.md)):
+A conversation feels natural under 1 second of end-to-end latency from "user stops speaking" to "agent starts speaking." Target budget for MVP, matching the LiveKit / cascaded-voice-agent literature (see [references](v1-references.md)):
 
 | Stage                                   | Budget (P50) |
 |-----------------------------------------|--------------|
@@ -191,12 +191,12 @@ We add a seventh component specific to kodama:
 - **Business model, pricing, channel strategy** &mdash; see the Google Drive workspace (`04 - Business/`).
 - **Ethics positions on consent, fading, voice cloning** &mdash; see `product-principles-questions.md`. This architecture must *support* whatever positions are taken there; it does not decide them.
 - **Hardware for the bonsai pot beyond "NFC tag"** &mdash; covered in a future hardware doc once the digital product is firm.
-- **On-premise / DGX Spark deployment specifics** &mdash; listed as a future deployment target in [architecture](03-architecture.md); an ADR will capture it when we get there.
+- **On-premise / DGX Spark deployment specifics** &mdash; listed as a future deployment target in [architecture](v1-architecture.md); an ADR will capture it when we get there.
 
 ## Next docs to read
 
-1. [`01-references.md`](01-references.md) &mdash; the prior art we lean on, and what we take from each.
-2. [`02-product-surfaces.md`](02-product-surfaces.md) &mdash; what each of the three product areas actually has to do.
-3. [`03-architecture.md`](03-architecture.md) &mdash; the layers, interfaces, and latency budget in detail.
-4. [`04-tech-stack-options.md`](04-tech-stack-options.md) &mdash; concrete component choices with trade-offs.
-5. [`05-open-decisions.md`](05-open-decisions.md) &mdash; what still needs to be locked down.
+1. [`v1-references.md`](v1-references.md) &mdash; the prior art we lean on, and what we take from each.
+2. [`v1-product-surfaces.md`](v1-product-surfaces.md) &mdash; what each of the three product areas actually has to do.
+3. [`v1-architecture.md`](v1-architecture.md) &mdash; the layers, interfaces, and latency budget in detail.
+4. [`v1-stack.md`](v1-stack.md) &mdash; concrete component choices with trade-offs.
+5. [`v1-decisions.md`](v1-decisions.md) &mdash; what still needs to be locked down.
