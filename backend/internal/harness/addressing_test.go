@@ -1,4 +1,4 @@
-// cspell:words Aina Ainoa Ainola Kajsa Järvenpää
+// cspell:words Aina Ainoa Ainola Kajsa Järvenpää Eero Mikko Sanna Kaarnisto
 
 package harness
 
@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/aenimalabs/kodama/internal/config"
+	"github.com/aenimalabs/kodama/internal/harness/provenance"
+	"github.com/aenimalabs/kodama/internal/prompts"
 )
 
 // adrianUtterance is the transcription the 3 Nov demo ignored (session
@@ -191,13 +193,14 @@ func TestAddressingLive(t *testing.T) {
 		ListenerName:         "Kaisa",
 		ListenerRelationship: "daughter",
 	})
-	vs.donorName = "Aino"
+	// The display name the gate sees for the booth presence.
+	vs.donorName = "Aina Kaarnisto"
 	type liveCase struct {
 		text string
 		last exchange
 		want bool
 	}
-	mill := exchange{User: "What did Aino do at the mill?", Reply: "She kept the books at the Tampere mill from 1952."}
+	mill := exchange{User: "What did Aina do at the mill?", Reply: "She kept the books at the Tampere mill from 1952."}
 	cases := []liveCase{
 		{text: adrianUtterance, want: true},
 		{text: "So what would Aina say about that, do you think she'd mind?", want: true},
@@ -222,6 +225,18 @@ func TestAddressingLive(t *testing.T) {
 	cases = append(cases,
 		liveCase{text: "Really? Why did you leave?", last: mill, want: true},
 		liveCase{text: "and what about the summer cottage", last: mill, want: true},
+	)
+	// Right after Kodama's greeting (16 Nov 2026 on dev: the first three were
+	// held), and talk about the presence in the third person.
+	greet := exchange{Reply: "Hello Kaisa. It's good to hear your voice. What's on your mind today?"}
+	cases = append(cases,
+		liveCase{text: "Oh, hi, how are you doing?", last: greet, want: true},
+		liveCase{text: "Oh yes, yes, it's such a great time to speak about her. I will have some questions in January, do you know which those are?", last: greet, want: true},
+		liveCase{text: "It's Kaisa. I brought my son Eero with me today.", last: greet, want: true},
+		liveCase{text: "What was she like when she was young?", want: true},
+		liveCase{text: "Do you want a coffee? They have oat milk at the stand.", last: greet, want: false},
+		liveCase{text: "Hey Mikko, over here! Come see this.", last: greet, want: false},
+		liveCase{text: "Sanna, how was the pitch?", last: greet, want: false},
 	)
 	for _, text := range []string{
 		"Do you want a coffee? They have oat milk at the stand.",
@@ -248,6 +263,51 @@ func TestAddressingLive(t *testing.T) {
 		t.Logf("%-8s %4dms %q", verdict, time.Since(start).Milliseconds(), tc.text[:min(len(tc.text), 60)])
 		if addressingWantsReply(verdict) != tc.want {
 			t.Errorf("verdict %q for %q, want respond=%v", verdict, tc.text, tc.want)
+		}
+	}
+}
+
+// TestSpeakFirst_GreetingReachesSpeechGate: a reply to Kodama's greeting is
+// judged with the greeting as the last exchange. On 16 Nov 2026 the gate held
+// "Oh, hi, how are you doing?" said right after the greeting, because only
+// answered turns were noted.
+func TestSpeakFirst_GreetingReachesSpeechGate(t *testing.T) {
+	const greeting = "Hello Kaisa. It's good to hear your voice. What's on your mind today?"
+	h, set := simHandler(t, &replyLLM{reply: greeting})
+	fake := &recordingClassifier{reply: "respond"}
+	vs := NewVoiceSession("sess-greet-00000001", "p1", "l1", "listener", VoiceSessionDeps{
+		TTS:          &pacedTTS{},
+		Handler:      h,
+		FriendRunner: set.friend,
+		Classifier:   fake,
+		ListenerName: "Kaisa",
+	})
+	client := &fakeClient{}
+	vs.packetSink = client.sink
+	if err := vs.speakFirst(context.Background(), &provenance.State{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := vs.isAddressed(context.Background(), "Oh, hi, how are you doing?"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(fake.user, "# Last exchange\nKodama: "+greeting) {
+		t.Fatalf("classifier message lacks the greeting:\n%s", fake.user)
+	}
+	if strings.Contains(fake.user, "Listener:") {
+		t.Fatalf("greeting shown with a listener line:\n%s", fake.user)
+	}
+}
+
+func TestRenderAddressing_UnnamedListener(t *testing.T) {
+	t.Parallel()
+	vs := NewVoiceSession("s", "p", "l", "listener", VoiceSessionDeps{})
+	user, err := prompts.RenderAddressing(vs.addressingView("hello?"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"# Listener\nsigned in without a name", "# Last exchange\nnone yet"} {
+		if !strings.Contains(user, want) {
+			t.Errorf("classifier message missing %q:\n%s", want, user)
 		}
 	}
 }
