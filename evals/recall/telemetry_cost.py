@@ -273,8 +273,14 @@ def main() -> None:
         row["cost_usd"] = round(cost, 6)
         row["cost_usd_upper"] = round(upper, 6)
         rows.append(row)
-    if len(rows) != len(trials):
-        raise SystemExit(f"{len(rows)} trials with spans, {len(trials)} in trials.csv")
+    # A trial that ended before its first turn (for example, it timed out
+    # waiting for its memorome) has no spans and so made no model call. It is
+    # listed in cost.json instead of in telemetry.csv.
+    spanned = {(r["condition"], r["case"], int(r["attempt"])) for r in rows}
+    without_spans = sorted(k for k in trials if k not in spanned)
+    for condition, case, attempt in without_spans:
+        if trials[(condition, case, attempt)]["error"] in ("", "False", "None"):
+            raise SystemExit(f"{condition}/{case}/{attempt}: no spans but no error in trials.csv")
 
     with open(root / "telemetry.csv", "w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=list(rows[0]))
@@ -378,6 +384,21 @@ def main() -> None:
         },
         "total_usd": round(run["cost_usd"] + embed_usd, 4),
         "total_usd_upper": round(run["cost_usd_upper"] + embed_usd, 4),
+        **(
+            {
+                "trials_without_spans": [
+                    {
+                        "condition": c,
+                        "case": k,
+                        "attempt": a,
+                        "error": trials[(c, k, a)]["error"],
+                    }
+                    for c, k, a in without_spans
+                ]
+            }
+            if without_spans
+            else {}
+        ),
     }
     (root / "cost.json").write_text(
         json.dumps(summary, indent=2, sort_keys=False) + "\n"
