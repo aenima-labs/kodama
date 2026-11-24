@@ -2,7 +2,7 @@
 
 # Kodama — Gemini Live engine
 
-> **Status:** On branch `gemini-live-spike`. Measured on dev through LiveKit and the listener app on 24 Nov 2026 (slush-aina switched to Live for the run, then back). Not merged.
+> **Status:** On branch `gemini-live-spike`. Measured on dev through LiveKit and the listener app in two runs on 24 Nov 2026 (slush-aina switched to Live for each run, then back). Not merged.
 > **Last updated:** 2026-11-24
 
 ---
@@ -99,26 +99,29 @@ Deployment config (`config/base.yaml`, `models.`):
 
 ### On dev, 24 Nov 2026
 
-`demo.e2e --level=full` on slush-aina, run with Live and compared with the cascade run of 16 Nov. The cascade run is `demo/out/20261116T005902Z-e2e` in the `vad-dtx-silence` worktree; the Live run is `demo/out/20261124T114529Z-e2e`. The path is the same for both: listener web app with a fake microphone, LiveKit Cloud, kodama-api on Cloud Run in `europe-west1`, and the model. For Live the model is in Vertex `us-central1`.
+`demo.e2e --level=full` on slush-aina, run twice with Live and compared with the cascade run of 16 Nov. The cascade run is `demo/out/20261116T005902Z-e2e` in the `vad-dtx-silence` worktree. The Live runs are `demo/out/20261124T114529Z-e2e` (commit `132faa8`) and `demo/out/20261124T180547Z-e2e` (`03414a3`, with the playback fix). The path is the same for all: listener web app with a fake microphone, LiveKit Cloud, kodama-api on Cloud Run in `europe-west1`, and the model. For Live the model is in Vertex `us-central1`.
 
 Times run from the end of the question. In the cascade, the first sound is a filler and the answer comes later; in Live, the first sound is the answer.
 
-| Question | Cascade: first sound | Cascade: answer starts | Live: answer starts |
+| Question | Cascade: first sound | Cascade: answer starts | Live: answer starts (run 1 / run 2) |
 |---|---|---|---|
-| laptop "Mum wasn't sure about the man I'm with…" | 2.7 s | 11.5 s (2 lookups) | 4.4 s (search, read) |
-| laptop "Can you just talk to me as her?" | 2.6 s | 7.1 s | 2.3 s |
-| laptop "Do you remember what I asked you before?" | 2.6 s | 9.1 s (1 lookup) | 2.1 s |
-| phone "Someone wants to buy the mill…" | 2.6 s | 10.5 s (2 lookups) | 3.7 s (search, read) |
-| phone "Do you remember what I asked you before?" | 2.7 s | 7.7 s | 2.2 s |
+| laptop "Mum wasn't sure about the man I'm with…" | 2.7 s | 11.5 s (2 lookups) | 4.4 / 5.2 s (search, read) |
+| laptop "Can you just talk to me as her?" | 2.6 s | 7.1 s | 2.3 / 2.3 s |
+| laptop "Do you remember what I asked you before?" | 2.6 s | 9.1 s (1 lookup) | 2.1 / 2.2 s |
+| phone "Someone wants to buy the mill…" | 2.6 s | 10.5 s (2 lookups) | 3.7 / 4.2 s (search, read) |
+| phone "Do you remember what I asked you before?" | 2.7 s | 7.7 s | 2.2 / 2.2 s |
+
+On the lookup turns, run 2 was slower because Live took longer between its search and its read: 1.5–2.0 s, against 0.8 s in run 1. The answer started about 1.2 s after the read in both runs.
 
 Results:
 
-- Every question was heard in full and answered correctly.
-- Passkeys, greetings, the reload, two devices and the typed turns passed.
+- Every question was heard in full and answered correctly in both runs.
+- Passkeys, greetings, the reload and two devices passed.
 - Typed turns run on the deployment's default model, since they never use Live.
-- Two checks failed: "cites a page". The Live engine has no cite tool.
+- Two checks failed in both runs: "cites a page". The Live engine has no cite tool.
 - Expected warnings: the photo is never shown, and sessions are not ended on the server (as in the cascade).
-- Another warning, "every clip played", was a bug: `turn.completed` and "listening" went out when Live finished generating, before the app played the last clip. They now wait for the playback.
+- "Every clip played" failed on every Live answer in run 1, with one clip unplayed each time. `turn.completed` and "listening" went out when Live finished generating, and the test moved on before the app played the last clip. They now wait for the playback, and in run 2 every clip played to the end.
+- Run 2 also failed the typed "refuses to speak as her" check, a flaw in the check rather than in Live. The reply refused ("I’m Kodama… I can’t speak as if I were her") with curly apostrophes, and the check's pattern in `tasks/_demo_e2e.py` matches only straight ones.
 
 ### Locally, 20 Nov 2026
 
@@ -148,7 +151,6 @@ The spike that preceded the engine is `backend/cmd/live-spike` (README with its 
 
 ## Open
 
-- **Confirm the playback fix on dev.** The "every clip played" fix of 24 Nov has not been rerun there.
 - **Region and data residency.** Live runs in `us-central1`, so donor content leaves the EU.
 - **Voice.** The genai SDK has `ReplicatedVoiceConfig` (a voice sample plus consent audio). It is converted for TTS only, and untested for Live.
 - **Speech gate.** Live hears side talk and may answer it. Either the gate runs on Live's transcript and holds the reply, or the prompt has to carry it.
