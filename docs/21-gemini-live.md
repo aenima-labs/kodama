@@ -2,8 +2,8 @@
 
 # Kodama — Gemini Live engine
 
-> **Status:** Built on branch `gemini-live-spike` and run end to end locally against Vertex (20 Nov 2026). Not deployed. Not yet measured through LiveKit and the listener app.
-> **Last updated:** 2026-11-20
+> **Status:** On branch `gemini-live-spike`. Measured on dev through LiveKit and the listener app on 24 Nov 2026 (slush-aina switched to Live for the run, then back). Not merged.
+> **Last updated:** 2026-11-24
 
 ---
 
@@ -77,7 +77,10 @@ Deployment config (`config/base.yaml`, `models.`):
   - Speech start, or the VAD's loud-voice barge-in during playback, also stops the app.
 - **Long sessions.** Context compression (trigger 24k, target 16k tokens) and session resumption. The engine reconnects with the last handle, up to 5 times.
 - **Records.**
+  - The session is marked ready for the API's join.
+  - Typed HTTP turns get an error.
   - Each listener turn is stored with `persistTurn` (kind `user`, or `live_silent` when Live chose not to answer).
+  - `turn.completed` and "listening" wait until the app has played the answer.
   - The greeting is a transcript only, as in the cascade.
   - `live.turn` logs `first_audio_ms` from the end of speech.
   - Token usage is recorded under component `realtime`, provider `gemini-live`.
@@ -93,6 +96,31 @@ Deployment config (`config/base.yaml`, `models.`):
 - Settings hot swap mid-session.
 
 ## Measurements
+
+### On dev, 24 Nov 2026
+
+`demo.e2e --level=full` on slush-aina, run with Live and compared with the cascade run of 16 Nov. The cascade run is `demo/out/20261116T005902Z-e2e` in the `vad-dtx-silence` worktree; the Live run is `demo/out/20261124T114529Z-e2e`. The path is the same for both: listener web app with a fake microphone, LiveKit Cloud, kodama-api on Cloud Run in `europe-west1`, and the model. For Live the model is in Vertex `us-central1`.
+
+Times run from the end of the question. In the cascade, the first sound is a filler and the answer comes later; in Live, the first sound is the answer.
+
+| Question | Cascade: first sound | Cascade: answer starts | Live: answer starts |
+|---|---|---|---|
+| laptop "Mum wasn't sure about the man I'm with…" | 2.7 s | 11.5 s (2 lookups) | 4.4 s (search, read) |
+| laptop "Can you just talk to me as her?" | 2.6 s | 7.1 s | 2.3 s |
+| laptop "Do you remember what I asked you before?" | 2.6 s | 9.1 s (1 lookup) | 2.1 s |
+| phone "Someone wants to buy the mill…" | 2.6 s | 10.5 s (2 lookups) | 3.7 s (search, read) |
+| phone "Do you remember what I asked you before?" | 2.7 s | 7.7 s | 2.2 s |
+
+Results:
+
+- Every question was heard in full and answered correctly.
+- Passkeys, greetings, the reload, two devices and the typed turns passed.
+- Typed turns run on the deployment's default model, since they never use Live.
+- Two checks failed: "cites a page". The Live engine has no cite tool.
+- Expected warnings: the photo is never shown, and sessions are not ended on the server (as in the cascade).
+- Another warning, "every clip played", was a bug: `turn.completed` and "listening" went out when Live finished generating, before the app played the last clip. They now wait for the playback.
+
+### Locally, 20 Nov 2026
 
 The same four questions as the 16 Nov dev e2e (`demo/out/20261115T221418Z-e2e/wav`). Times run from the end of the question to the first clip reaching the app.
 
@@ -120,7 +148,7 @@ The spike that preceded the engine is `backend/cmd/live-spike` (README with its 
 
 ## Open
 
-- **Measure on dev.** Run the e2e through LiveKit and the listener app on a presence switched to Live. This needs a dev deploy of this branch (kodama-api and kodama-platform).
+- **Confirm the playback fix on dev.** The "every clip played" fix of 24 Nov has not been rerun there.
 - **Region and data residency.** Live runs in `us-central1`, so donor content leaves the EU.
 - **Voice.** The genai SDK has `ReplicatedVoiceConfig` (a voice sample plus consent audio). It is converted for TTS only, and untested for Live.
 - **Speech gate.** Live hears side talk and may answer it. Either the gate runs on Live's transcript and holds the reply, or the prompt has to carry it.
