@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/nats-io/nats.go"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/genai"
@@ -197,6 +198,17 @@ func (vs *VoiceSession) runLive(ctx context.Context) error {
 	}
 	defer ls.close()
 	slog.Info("live: session started", "session", vs.sessionID, "model", live.Model, "voice", live.Voice)
+	// The API's join and session document wait for the session to be marked
+	// ready. Typed turns over HTTP run the cascade's text path, which a Live
+	// session does not have.
+	unsub, err := vs.enableTurnSubject(func(msg *nats.Msg) {
+		_ = msg.Respond([]byte(`{"error":"typed turns are not supported on the Gemini Live engine"}`))
+	})
+	if err != nil {
+		slog.Error("live: mark session ready", "session", vs.sessionID, "err", err)
+	} else {
+		defer unsub()
+	}
 
 	if vs.shouldSpeakFirst(ctx) {
 		vs.awaitListenerMic(ctx)
