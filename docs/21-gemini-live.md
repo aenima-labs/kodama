@@ -1,4 +1,4 @@
-<!-- cspell:words Kore -->
+<!-- cspell:words Kore worktree -->
 
 # Kodama — Gemini Live engine
 
