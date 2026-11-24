@@ -431,3 +431,20 @@ func TestLive_MutesTheVADWhilePlaying(t *testing.T) {
 		t.Fatalf("muted for at most %v of a 2 s answer", longest)
 	}
 }
+
+// The app hears "listening" only once it has played the answer: Live ends
+// its turn when it has generated it, well before that.
+func TestLive_ListeningWaitsForPlayback(t *testing.T) {
+	t.Parallel()
+	ls, conn, client, ctx := newLiveTestSession(t, true)
+	ls.handle(ctx, conn, &genai.LiveServerMessage{ServerContent: &genai.LiveServerContent{
+		InputTranscription: &genai.Transcription{Text: "Tell me about the mill."},
+	}})
+	ls.handle(ctx, conn, audioMsg(tone(1500*time.Millisecond)))
+	ls.handle(ctx, conn, &genai.LiveServerMessage{ServerContent: &genai.LiveServerContent{TurnComplete: true}})
+	start := time.Now()
+	waitFor(t, "listening", func() bool { return client.has("agent.state", "state", "listening") })
+	if waited := time.Since(start); waited < time.Second {
+		t.Fatalf("listening after %v, before the 1.5 s answer could play", waited)
+	}
+}

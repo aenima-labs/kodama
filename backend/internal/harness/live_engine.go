@@ -763,10 +763,18 @@ func (ls *liveSession) record(ctx context.Context, turnID, user string, out Turn
 	if err := vs.persistTurn(ctx, turnID, user, out, errMsg); err != nil {
 		slog.Warn("live: persist turn", "session", vs.sessionID, "turn_id", turnID, "err", err)
 	}
-	if user != "" {
-		vs.publishTurnCompleted(turnID, out)
+	// Live finishes a turn when it has generated it, seconds before the app
+	// has played it. turn.completed and listening wait for the playback, as
+	// in the cascade; on dev the e2e moved on at "listening" and the last
+	// clip of every answer was cut off (24 Nov 2026).
+	ls.speaker.waitPlayed(ctx, 2*time.Minute)
+	vs.publishTurnCompleted(turnID, out)
+	ls.mu.Lock()
+	answering := ls.turn != nil && !ls.turn.firstAudio.IsZero()
+	ls.mu.Unlock()
+	if !answering {
+		vs.publishAgentState("listening")
 	}
-	vs.publishAgentState("listening")
 }
 
 // answerTool runs one tool call and sends its result. Search and read block
@@ -860,6 +868,8 @@ type liveSpeaker struct {
 	// playedUntil is when the app finishes playing what was sent: clips
 	// play one after another from when each arrives.
 	playedUntil time.Time
+	// sending is true while a clip is being sent.
+	sending bool
 	// muteFor holds Kodama's VAD muted while the app plays, so Kodama's own
 	// voice in the listener's microphone is not taken for the listener; a
 	// loud barge-in still gets through. Nil when Live detects speech itself.
@@ -871,6 +881,32 @@ func (s *liveSpeaker) playing(now time.Time) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return now.Before(s.playedUntil)
+}
+
+// waitPlayed returns once every clip queued so far has been sent and the
+// app has played it, the listener interrupted, ctx ends, or max passes.
+func (s *liveSpeaker) waitPlayed(ctx context.Context, max time.Duration) {
+	gen := s.gen.Load()
+	deadline := time.Now().Add(max)
+	for {
+		now := time.Now()
+		s.mu.Lock()
+		busy := s.sending || len(s.in) > 0
+		left := s.playedUntil.Sub(now)
+		s.mu.Unlock()
+		if (!busy && left <= 0) || s.gen.Load() != gen || now.After(deadline) {
+			return
+		}
+		wait := 50 * time.Millisecond
+		if !busy && left < wait {
+			wait = left
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+	}
 }
 
 type speakerItem struct {
@@ -947,11 +983,11 @@ func (s *liveSpeaker) send(ctx context.Context, pcm []byte, gen int64) {
 	}
 	clipCtx, cancel := context.WithCancel(ctx)
 	s.mu.Lock()
-	s.cancel = cancel
+	s.cancel, s.sending = cancel, true
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
-		s.cancel = nil
+		s.cancel, s.sending = nil, false
 		s.mu.Unlock()
 		cancel()
 	}()
