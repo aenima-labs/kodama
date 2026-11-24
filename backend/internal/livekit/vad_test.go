@@ -579,3 +579,53 @@ func TestVAD_ManualArmWhileMutedFiresBargeIn(t *testing.T) {
 		t.Fatal("expected unmuted after manual Arm while muted")
 	}
 }
+
+// With a frame sink (the Gemini Live engine), every frame goes to the sink,
+// muted or not, and the VAD still marks where speech starts and ends.
+func TestFrameSink_GetsEveryFrameAndVADStillMarksSpeech(t *testing.T) {
+	t.Parallel()
+	ch := make(chan audio.Utterance, 10)
+	a := newTestAudioSession(t, ch)
+	var got [][]int16
+	starts, ends := 0, 0
+	a.OnSpeechStart = func() { starts++ }
+	a.OnSpeechEnd = func() { ends++ }
+	a.SetFrameSink(func(f []int16) { got = append(got, f) })
+	frame := loudFrame()
+	for range 30 {
+		a.processFrame(frame)
+	}
+	for range 30 {
+		a.processFrame(silentFrame())
+	}
+	if len(got) != 60 {
+		t.Fatalf("sink got %d frames, want 60", len(got))
+	}
+	got[0][0]++ // the sink owns its copy
+	if got[0][0] == frame[0] {
+		t.Fatal("sink shares the decoder's buffer")
+	}
+	if starts != 1 || ends != 1 {
+		t.Fatalf("speech start %d, end %d; want one of each", starts, ends)
+	}
+}
+
+// A segment too short to dispatch still ends, so a listener's activity
+// opened at its start is closed.
+func TestOnSpeechEnd_FiresForADroppedUtterance(t *testing.T) {
+	t.Parallel()
+	ch := make(chan audio.Utterance, 10)
+	a := newTestAudioSession(t, ch)
+	a.cfg.MinUtteranceFrames = 1000
+	ends := 0
+	a.OnSpeechEnd = func() { ends++ }
+	for range 10 {
+		a.processFrame(loudFrame())
+	}
+	for range 30 {
+		a.processFrame(silentFrame())
+	}
+	if ends != 1 || len(ch) != 0 {
+		t.Fatalf("ends %d, dispatched %d; want the segment ended and dropped", ends, len(ch))
+	}
+}

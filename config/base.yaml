@@ -143,6 +143,12 @@ models:
   gemini_project: "kodama-500509"  # Vertex project for laptop and Cloud Run (ADC, not an API key)
   gemini_location: "global"       # regional locations cost about 10% more
   gemini_model: "gemini-3.8-flash"
+  # Realtime provider gemini-live: Gemini Live does speech-to-text, reasoning
+  # with tools and speech in one session, for listener voice sessions only.
+  gemini_live_location: "us-central1"  # Live is not on global or the EU regions (20 Nov 2026)
+  gemini_live_voice: "Kore"            # prebuilt voices only
+  gemini_live_silence_ms: 800          # Live's end-of-speech silence (turns: live)
+  gemini_live_turns: kodama            # kodama: Kodama's VAD marks the listener's turns; live: Live's own detection
   anthropic_base_url: ""      # empty = https://api.anthropic.com
   anthropic_api_key: ""
   anthropic_model: "claude-sonnet-5"
