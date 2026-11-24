@@ -93,6 +93,9 @@ type VoiceSessionDeps struct {
 	InterviewerRunner *adkrunner.Runner
 	FriendRunner      *adkrunner.Runner
 	Classifier        adkmodel.LLM
+	// Live, when set, runs this listener voice session on the Gemini Live
+	// engine instead of the cascade (see live_engine.go).
+	Live *LiveDeps
 
 	JS        jetstream.JetStream
 	AudioMute func(bool) // called with true while agent is speaking, false when done
@@ -399,7 +402,7 @@ func (vs *VoiceSession) ApplySettings(cfg *config.Config, settings provider.Prof
 	}
 	var interviewer, friend *adkrunner.Runner
 	if vs.deps.Handler != nil {
-		interviewer, friend, err = vs.deps.Handler.RunnersForSettings(settings.Realtime)
+		interviewer, friend, err = vs.deps.Handler.RunnersForSettings(provider.CascadeRealtime(settings.Realtime))
 		if err != nil {
 			return fmt.Errorf("apply settings: runners: %w", err)
 		}
@@ -813,6 +816,9 @@ func (vs *VoiceSession) IsPaused() bool {
 // prompt. It does NOT apply on the listener side, while the self-portrait
 // form is focused, or anywhere in the questionnaire section.
 func (vs *VoiceSession) Run(ctx context.Context) error {
+	if vs.deps.Live != nil && !vs.textMode {
+		return vs.runLive(ctx)
+	}
 	ctx = vs.startAccounting(ctx)
 	go vs.heartbeat(ctx)
 	vs.sessionStart = time.Now()
