@@ -2,7 +2,7 @@
 
 # Kodama — Gemini Live engine
 
-> **Status:** On branch `gemini-live-spike`. Measured on dev through LiveKit and the listener app in two runs on 24 Nov 2026 (slush-aina switched to Live for each run, then back). Not merged.
+> **Status:** On branch `gemini-live-spike`. Measured on dev through LiveKit and the listener app: two runs with clips on 24 Nov 2026 and one with the voice track on 25 Nov. For each run, slush-aina was switched to Live and then back. Not merged.
 > **Last updated:** 2026-11-25
 
 ---
