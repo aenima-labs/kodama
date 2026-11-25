@@ -18,6 +18,7 @@ export 'src/client/identity.dart';
 export 'src/client/kodama_client.dart';
 export 'src/client/listen_mode_service.dart';
 export 'src/client/presence_service.dart';
+export 'src/client/screen_awake.dart';
 export 'src/client/session/agent_state.dart';
 export 'src/client/session/session_notifier.dart';
 export 'src/client/session/session_state.dart';

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -51,12 +52,18 @@ void main() {
 
   late FakeVoiceRoom room;
   late FakeTtsPlayer tts;
+  late FakeScreenAwake screen;
 
   ProviderContainer container({
     MicrophonePermissionStatus mic = MicrophonePermissionStatus.granted,
   }) {
     final c = ProviderContainer(
-      overrides: sessionTestOverrides(room: room, tts: tts, microphone: mic),
+      overrides: sessionTestOverrides(
+        room: room,
+        tts: tts,
+        screen: screen,
+        microphone: mic,
+      ),
     );
     addTearDown(c.dispose);
     return c;
@@ -65,6 +72,7 @@ void main() {
   setUp(() {
     room = FakeVoiceRoom();
     tts = FakeTtsPlayer();
+    screen = FakeScreenAwake();
     SharedPreferences.setMockInitialValues({
       'kodama_backend_last_profile':
           '{"gcp-dev":{"slug":"elias","displayName":"Elias"}}',
@@ -169,6 +177,40 @@ void main() {
       expect(after.agentState, AgentState.idle);
       expect(after.presenceSlug, 'elias');
       expect(after.transcript, isNotEmpty);
+    }, _api);
+  });
+
+  test('a live session holds the screen on until it ends', () async {
+    await http.runWithClient(() async {
+      final c = container();
+      final notifier = c.read(sessionProvider.notifier);
+      await notifier.restoreSession();
+      expect(screen.calls, isEmpty);
+      await notifier.connect();
+      await settleAsync();
+      expect(c.read(sessionProvider).agentState, AgentState.listening);
+      expect(screen.awake, isTrue);
+
+      await notifier.disconnect();
+      expect(screen.calls, [true, false]);
+    }, _api);
+  });
+
+  test('a backgrounded session lets the screen lock', () async {
+    await http.runWithClient(() async {
+      final c = container();
+      final notifier = c.read(sessionProvider.notifier);
+      await notifier.restoreSession();
+      await notifier.connect();
+      await settleAsync();
+      expect(screen.awake, isTrue);
+
+      c
+          .read(appForegroundProvider.notifier)
+          .onLifecycleState(AppLifecycleState.paused);
+      await settleAsync();
+      expect(c.read(sessionProvider).agentState, AgentState.interrupted);
+      expect(screen.calls, [true, false]);
     }, _api);
   });
 

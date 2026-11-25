@@ -68,14 +68,27 @@ class FakeTtsPlayer extends TtsPlayer {
   Future<void> stop() async => stops++;
 }
 
+/// A screen-awake switch that records instead of calling the plugin.
+class FakeScreenAwake {
+  /// Every hold (true) and release (false), in order.
+  final calls = <bool>[];
+
+  bool get awake => calls.isNotEmpty && calls.last;
+
+  Future<void> call(bool awake) async => calls.add(awake);
+}
+
 /// Provider overrides that run a [SessionNotifier] against fakes.
 List<Override> sessionTestOverrides({
   required FakeVoiceRoom room,
   FakeTtsPlayer? tts,
+  FakeScreenAwake? screen,
   MicrophonePermissionStatus microphone = MicrophonePermissionStatus.granted,
 }) {
   final player = tts ?? FakeTtsPlayer();
+  final awake = screen ?? FakeScreenAwake();
   return [
+    screenAwakeProvider.overrideWithValue(awake.call),
     voiceRoomFactoryProvider.overrideWithValue(() => room),
     ttsPlayerFactoryProvider.overrideWithValue((onLog) => player),
     microphonePermissionProvider.overrideWithValue(
