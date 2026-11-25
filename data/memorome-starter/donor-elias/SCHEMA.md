@@ -92,8 +92,8 @@ links:
   - to: compiled/events/meeting-aino.md
     kind: recalled_with          # chronology: before|after|during
     importance: high             # causal: led_to|because_of
-    importance_context: "…"      # narrative: chapter_of|turning_point_for|contrasts_with
-    stated_by: donor             # entity: involves|about|same_as
+    importance_context: "…"      # narrative: part_of|turning_point_for|contrasts_with
+    stated_by: donor             # entity: about|mentions|same_as
     cues: [kitchen radio]        # association: recalled_with|reminds_of
     sources: [raw/transcripts/session-12.md]  # revision: supersedes|contradicts
 ```

@@ -185,3 +185,35 @@ func TestOpenSQLiteRestemsLegacyFTS(t *testing.T) {
 		t.Fatalf("hits = %#v", hits)
 	}
 }
+
+func TestRenameFactKeysMovesLocaleToHomeLocation(t *testing.T) {
+	db, err := OpenSQLite(filepath.Join(t.TempDir(), "presence.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	presenceID, err := NewPresenceRepo(db).Create(context.Background(), "Test Donor", "test-donor")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.db.Exec(
+		`INSERT INTO onboarding_facts (presence_id, key, value, source) VALUES (?, 'locale', 'Tampere, Finland', 'voice')`,
+		presenceID,
+	); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 { // the second pass must be a no-op
+		if err := renameFactKeys(db.db); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var key, value string
+	if err := db.db.QueryRow(`SELECT key, value FROM onboarding_facts WHERE presence_id = ?`, presenceID).Scan(&key, &value); err != nil {
+		t.Fatal(err)
+	}
+	if key != "home_location" || value != "Tampere, Finland" {
+		t.Fatalf("fact = %q: %q", key, value)
+	}
+}

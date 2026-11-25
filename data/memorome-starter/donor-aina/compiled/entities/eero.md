@@ -3,7 +3,7 @@ asserted: 2026-10-27T00:00:00Z
 importance: medium
 importance_context: Kaisa's son, her grandson; his question about his grandfather is one reason for this guide
 links:
-    - kind: involves
+    - kind: mentions
       sources:
         - raw/transcripts/session-aina-l3-5.md
       stated_by: donor

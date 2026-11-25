@@ -1,4 +1,4 @@
-/// Aenima Labs design system.
+/// Ænima Labs design system.
 ///
 /// Import this single file to get access to all brand tokens, themes,
 /// and components:

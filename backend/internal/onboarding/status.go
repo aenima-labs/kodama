@@ -203,7 +203,7 @@ func askFieldLabel(key string) string {
 		return "Safety contact name"
 	case "safety_contact.method":
 		return "How to reach them"
-	case "locale":
+	case "home_location":
 		return "General location"
 	default:
 		return key

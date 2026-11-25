@@ -17,7 +17,7 @@ sources:
 status: unverified
 tags:
     - entity
-    - organisation
+    - organization
     - work
     - mill
 title: Kaarnisto Kutomo Oy

@@ -6,7 +6,7 @@ import '../tokens/aenima_colors.dart';
 import '../tokens/aenima_effects.dart';
 import '../tokens/aenima_typography.dart';
 
-/// Entry point for the Aenima Labs design system.
+/// Entry point for the Ænima Labs design system.
 ///
 /// Apply to [MaterialApp] via:
 /// ```dart

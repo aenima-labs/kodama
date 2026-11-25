@@ -39,7 +39,7 @@ Anton's part of the final deck, "Technology and the product", pages 14 to 22, 15
 17. From a life to a memorome: kept as given, compiled, spoken from.
 18. Cite or abstain: the deck's promise as a gate in the software.
 19. Live demo: the family's story told by the guide, then questions Kaisa will face, asked on her behalf; five moments.
-20. Every promise is a test: what the two Aenima Labs packs test, run on Aina from the platform.
+20. Every promise is a test: what the two Ænima Labs packs test, run on Aina from the platform.
 21. What runs today, and what comes next.
 22. Questions: the room asks Aina's guide, with Anton role-playing Kaisa from her own sign-in.
 

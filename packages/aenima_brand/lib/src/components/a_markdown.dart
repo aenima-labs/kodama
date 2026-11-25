@@ -3,7 +3,7 @@ import 'package:gpt_markdown/gpt_markdown.dart';
 
 import '../context_ext.dart';
 
-/// Themed markdown renderer for the Aenima Labs design system.
+/// Themed markdown renderer for the Ænima Labs design system.
 ///
 /// Wraps `gpt_markdown` (a maintained, actively-developed replacement for the
 /// discontinued `flutter_markdown`) and styles it from the brand's semantic

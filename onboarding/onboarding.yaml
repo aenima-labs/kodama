@@ -104,7 +104,7 @@ facts:
   - key: safety_contact.method
     type: string
     profile: true
-  - key: locale
+  - key: home_location
     type: string
     profile: true
   - key: intro.explained_journey

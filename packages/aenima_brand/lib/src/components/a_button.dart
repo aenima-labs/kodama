@@ -24,7 +24,7 @@ enum AButtonSize {
   large,
 }
 
-/// Aenima Labs design-system button.
+/// Ænima Labs design-system button.
 ///
 /// Styled purely from [AenimaColors] and [AenimaEffects] semantic tokens.
 ///

@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../primitives/brand_palette.dart';
 import 'kodama_colors.dart';
 
-/// Semantic color tokens for the Aenima Labs design system.
+/// Semantic color tokens for the Ænima Labs design system.
 ///
 /// Consumed via [BuildContext.aColors] (see context_ext.dart). Never access
 /// [BrandPalette] primitives from UI code directly.

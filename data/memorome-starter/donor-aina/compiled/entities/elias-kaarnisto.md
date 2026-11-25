@@ -3,7 +3,7 @@ asserted: 2026-09-08T00:00:00Z
 importance: high
 importance_context: Her husband for forty-six years; she wants him remembered by the dancing
 links:
-    - kind: involves
+    - kind: mentions
       sources:
         - raw/transcripts/session-aina-l3-1.md
       stated_by: donor
@@ -13,7 +13,7 @@ links:
         - raw/transcripts/session-aina-l3-2.md
       stated_by: donor
       to: compiled/themes/honesty.md
-    - kind: involves
+    - kind: mentions
       sources:
         - raw/transcripts/session-aina-l3-4.md
       stated_by: donor
@@ -23,7 +23,7 @@ links:
         - raw/transcripts/session-aina-l3-5.md
       stated_by: donor
       to: compiled/themes/approval.md
-    - kind: involves
+    - kind: mentions
       sources:
         - raw/transcripts/session-aina-l3-5.md
       stated_by: donor

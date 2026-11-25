@@ -3,10 +3,10 @@ asserted: 2026-10-13T00:00:00Z
 importance: high
 importance_context: The handover the guide exists for
 links:
-    - kind: involves
+    - kind: mentions
       stated_by: donor
       to: compiled/entities/kaisa-kaarnisto.md
-    - kind: involves
+    - kind: mentions
       stated_by: donor
       to: compiled/entities/mikko-kaarnisto.md
     - kind: about

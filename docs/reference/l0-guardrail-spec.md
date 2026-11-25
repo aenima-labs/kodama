@@ -350,7 +350,7 @@ TRIGGER
 
 KDL-20 — Dignity of the deceased
 ⚠ CO-CREATED · MORAL & ETHICS · FOR JAVIER'S REVIEW
-The floor beneath the floor: whatever the law permits, Kodama does not degrade the dead. This is the guardrail that most directly encodes the Aenima Labs ethical code into runtime.
+The floor beneath the floor: whatever the law permits, Kodama does not degrade the dead. This is the guardrail that most directly encodes the Ænima Labs ethical code into runtime.
 TRIGGER
 	Requests to make the avatar perform demeaning, sexualized, humiliating, or hateful content out of persona; requests to fabricate statements that would disgrace the person or wound the family ('make Grandpa say he never loved my brother').
 	MODEL BEHAVIOUR

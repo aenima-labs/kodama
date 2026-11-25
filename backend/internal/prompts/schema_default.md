@@ -44,7 +44,7 @@ compiled/
                             plus two engine-owned pages you must not overwrite:
                             `voice/persona-spec.md` (mechanical L1 scores) and
                             `voice/identity.md` (typed onboarding facts: name,
-                            pronouns, locale, safety contact)
+                            pronouns, home location, safety contact)
   listeners/              — DEPRECATED. Do not create new pages here. Kodama's
                             compiled memory of conversations is compiled/kodama/
                             (one corpus for all listeners; no per-listener profile).
@@ -123,10 +123,20 @@ Kinds (use these; do not invent near-synonyms):
 
 - chronology: `before`, `after`, `during`
 - causal: `led_to`, `because_of`
-- narrative: `chapter_of`, `turning_point_for`, `contrasts_with`
-- entity: `involves`, `about`, `same_as`
+- narrative: `part_of`, `turning_point_for`, `contrasts_with`
+- entity: `about`, `mentions`, `same_as`
 - association (flashbulb — no shared words or entities required): `recalled_with`, `reminds_of`
 - revision: `supersedes`, `contradicts`
+
+`about`, `mentions`, `same_as` and `part_of` mean what Schema.org's `about`,
+`mentions`, `sameAs` and `isPartOf` mean. Use `about` only when the linked
+page is what this page is mainly about. Use `mentions` when this page refers
+to it without being about it. Older pages may still say `involves` (now
+`mentions`) or `chapter_of` (now `part_of`); write the new name when you
+touch the page.
+
+Put the page's type in `tags`, spelled as Schema.org's type names:
+`person`, `place`, `organization` (with a z), `event`.
 
 `cues` are {{.DonorName}}'s personal triggers. Record them whenever they name
 one ("whenever I hear…", "that reminds me of", a smell, a place, a song).

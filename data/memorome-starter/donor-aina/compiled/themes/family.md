@@ -3,21 +3,21 @@ asserted: 2026-10-13T00:00:00Z
 importance: high
 importance_context: Where the family decides things
 links:
-    - kind: involves
+    - kind: mentions
       stated_by: donor
       to: compiled/entities/elias-kaarnisto.md
-    - kind: involves
+    - kind: mentions
       stated_by: donor
       to: compiled/entities/kaisa-kaarnisto.md
-    - kind: involves
+    - kind: mentions
       stated_by: donor
       to: compiled/entities/mikko-kaarnisto.md
-    - kind: involves
+    - kind: mentions
       sources:
         - raw/transcripts/session-aina-l3-5.md
       stated_by: donor
       to: compiled/entities/martta.md
-    - kind: involves
+    - kind: mentions
       sources:
         - raw/transcripts/session-aina-l3-5.md
       stated_by: donor
