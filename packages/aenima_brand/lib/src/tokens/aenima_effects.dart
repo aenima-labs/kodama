@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../primitives/brand_palette.dart';
 import 'kodama_colors.dart';
 
-/// Elevation and shadow tokens for the Aenima Labs design system.
+/// Elevation and shadow tokens for the Ænima Labs design system.
 ///
 /// Consumed via [BuildContext.aEffects] (see context_ext.dart).
 @immutable

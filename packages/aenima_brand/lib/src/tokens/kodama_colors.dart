@@ -1,7 +1,7 @@
 import '../primitives/brand_palette.dart';
 
 /// Kodama-specific semantic color tokens (2026-05-12 Kodama Design System
-/// v2 — forest-grounded palette, distinct from the parent Aenima Labs
+/// v2 — forest-grounded palette, distinct from the parent Ænima Labs
 /// theme exposed via [AenimaColors]).
 ///
 /// Used only where a surface deliberately adopts the Kodama identity

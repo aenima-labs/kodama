@@ -6,7 +6,7 @@ links:
     - kind: about
       stated_by: donor
       to: compiled/events/depression-1992.md
-    - kind: involves
+    - kind: mentions
       stated_by: donor
       to: compiled/entities/elias-kaarnisto.md
 revisions: []

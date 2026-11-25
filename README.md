@@ -1,8 +1,8 @@
 # Kodama
 
-Kodama is a voice-first companion that knows a person's stories and speaks about them to the people who come after. A **donor** records their life and judgement in interviews. Kodama compiles that into a **memorome** of markdown pages. A **listener** (a child, a successor) then talks to the donor's **guide**, which answers only from what the donor said, cites the page, and tells the listener when the donor never said it. It speaks *about* the donor, never *as* them. Vocabulary: [`docs/13-glossary.md`](docs/13-glossary.md).
+Kodama is a voice-first companion that knows a person's stories and speaks about them to the people who come after. A **donor** records their life and judgement in interviews. Kodama compiles that into a **memorome** of markdown pages. A **listener**, usually a **designated heir** (a child, a successor), then talks to the donor's **guide**: the Kodama that lives in the donor's **presence**. The guide answers only from what the donor said, cites the page, and tells the listener when the donor never said it. It speaks *about* the donor, never *as* them. Vocabulary: [`docs/13-glossary.md`](docs/13-glossary.md).
 
-This is the monorepo: Flutter apps, the Go backend, the operator platform, eval packs, infrastructure and docs. Built by Aenima Labs.
+This is the monorepo: Flutter apps, the Go backend, the operator platform, eval packs, infrastructure and docs. Built by Ænima Labs.
 
 ## Status (15 Nov 2026)
 
@@ -12,7 +12,7 @@ This is the monorepo: Flutter apps, the Go backend, the operator platform, eval 
 | Web apps | Listener and donor run in the browser with passkey sign-in (`kodama.house` is the relying party) |
 | iOS apps | **Moving to a new Apple team.** The individual membership lapsed; the apps move to Chernov Consulting OU (`QSV234QAPF`) under new bundle IDs ([iOS apps](#ios-apps)) |
 | Demo presence | Aina Kaarnisto (synthetic), `donor-aina` and the Slush clone `slush-aina`. **Slush is Tue 17 Nov**: start at [`demo/README.md`](demo/README.md) |
-| Evals | [Circumstances](https://github.com/aenima-labs/circumstances), Aenima Labs' open-source eval framework. Kodama's private plugin and packs are in [`evals/`](evals/). gears is archived |
+| Evals | [Circumstances](https://github.com/aenima-labs/circumstances), Ænima Labs' open-source eval framework. Kodama's private plugin and packs are in [`evals/`](evals/). gears is archived |
 | Laptop stack | Docker Compose + Ollama (`gemma4:e4b`), for the inner loop |
 
 ## Where things are
@@ -142,7 +142,7 @@ Run `uv run inv --list` for every task.
 |---|---|
 | [aenima-labs/circumstances](https://github.com/aenima-labs/circumstances) | The open-source eval framework Kodama's evals run on |
 | [aenima-labs/kodama-website](https://github.com/aenima-labs/kodama-website) | `kodama.house` and its `apple-app-site-association` (passkeys) |
-| [aenima-labs/aenimalabs](https://github.com/aenima-labs/aenimalabs) | The Aenima Labs website |
+| [aenima-labs/aenimalabs](https://github.com/aenima-labs/aenimalabs) | The Ænima Labs website |
 | [aenima-labs/aenima-redirect](https://github.com/aenima-labs/aenima-redirect) | `aenima.io` redirect |
 | [aenima-labs/stale-but-on-time](https://github.com/aenima-labs/stale-but-on-time) | Paper on asynchronous memory recall, with experiments on Kodama |
 | `chernov-consulting/kodama-ios-certs` | fastlane match certificates and profiles (private) |

@@ -5,7 +5,7 @@ import '../tokens/aenima_effects.dart';
 import 'aenima_theme.dart';
 
 /// Theme for surfaces that deliberately adopt the Kodama forest/parchment
-/// identity instead of the app-wide Aenima Labs theme — the donor app's
+/// identity instead of the app-wide Ænima Labs theme — the donor app's
 /// lock, conversation, settings, and self-portrait screens.
 ///
 /// Layered on top of [AenimaTheme] rather than built from scratch, so

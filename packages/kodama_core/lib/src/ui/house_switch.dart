@@ -21,7 +21,7 @@ class HouseSwitchOption {
 /// Squared swipe switch: Here / Dev / Prod.
 ///
 /// Unreachable options cannot be selected — a swipe toward them rubber-bands
-/// back. "Aenima Labs" fades in centered over Dev and Prod when either is
+/// back. "Ænima Labs" fades in centered over Dev and Prod when either is
 /// the current house.
 class HouseSwitch extends StatefulWidget {
   const HouseSwitch({
@@ -126,7 +126,7 @@ class _HouseSwitchState extends State<HouseSwitch> {
                             ? Offset.zero
                             : const Offset(0, 0.35),
                         child: Text(
-                          'Aenima Labs',
+                          'Ænima Labs',
                           style: GoogleFonts.sourceSans3(
                             color: mark.withValues(alpha: 0.45),
                             fontSize: 10,

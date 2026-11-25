@@ -5,7 +5,7 @@ status: verified
 sources: []
 links:
   - to: compiled/entities/aino-karvonen.md
-    kind: involves
+    kind: mentions
     stated_by: inferred
   - to: compiled/events/railway-career.md
     kind: about

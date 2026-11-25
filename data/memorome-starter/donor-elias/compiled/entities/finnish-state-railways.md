@@ -1,6 +1,6 @@
 ---
 title: Finnish State Railways (VR)
-tags: [entity, organisation, work]
+tags: [entity, organization, work]
 sources: []
 updated: 2025-01-01
 ---

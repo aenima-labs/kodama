@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../context_ext.dart';
 
-/// Aenima Labs design-system card.
+/// Ænima Labs design-system card.
 ///
 /// Uses semantic [AenimaColors.surface] background and [AenimaEffects]
 /// elevation shadows. Prefer this over a raw [Card] widget to stay on-brand.

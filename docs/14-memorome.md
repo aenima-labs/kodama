@@ -2,13 +2,14 @@
 
 > **Status:** Active contract (design + schema; subject isolation in search/ingest is built)
 > **Owner:** Anton Chernov
-> **Last updated:** 2026-11-02
-> **Version:** 1.2
+> **Last updated:** 2026-11-25
+> **Version:** 1.3
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 1.3     | 2026-11-25 | Anton  | Link kinds follow Schema.org where it has one: `involves` is now `mentions`, `chapter_of` is now `part_of`, and `about` / `mentions` / `same_as` / `part_of` mean Schema.org's `about` / `mentions` / `sameAs` / `isPartOf`. Type tags use Schema.org's type names (`organization`, not `organisation`). |
 | 1.2     | 2026-11-02 | Anton  | Kodama compiled is one folder per named listener, `compiled/kodama/listeners/<listener>/`: search, reads, the briefing and interaction ingest stay inside it (OD-016 reopened and closed). |
 | 1.1     | 2026-09-10 | Anton  | Two compiled subjects: donor (`compiled/` excluding `kodama/`) and Kodama (`compiled/kodama/`) from listener conversations. Same SCHEMA/indexer/tools; search and ingest isolated. No per-listener profile; no listener uploads. |
 | 1.0     | 2026-09-09 | Anton  | Associations (typed links, importance vs relevance, cues), compact revisions, coverage voids. W-009. |
@@ -100,12 +101,23 @@ Five families. Closed core for the first implementation; extra kinds are an open
 |--------|-------|-------------|
 | Chronology | `before`, `after`, `during` | Event order |
 | Causal | `led_to`, `because_of` | Cause / consequence the donor stated |
-| Narrative | `chapter_of`, `turning_point_for`, `contrasts_with` | Story structure |
-| Entity | `involves`, `about`, `same_as` | People, places, organisations; alias merge |
+| Narrative | `part_of`, `turning_point_for`, `contrasts_with` | Story structure |
+| Entity | `about`, `mentions`, `same_as` | People, places, organisations; alias merge |
 | Association | `recalled_with`, `reminds_of` | **Flashbulb.** No lexical, semantic, or entity overlap required |
 | Revision | `supersedes`, `contradicts` | Page-level replacement or unresolved clash |
 
 `recalled_with` / `reminds_of` are how personalised relevance is stored without a learned retriever: the association *is* the model of "this cue brings that page".
+
+**Schema.org.** Where Schema.org has the relation, the kind is its name in snake case and means the same thing:
+
+| Kind | Schema.org | Meaning |
+|------|------------|---------|
+| `about` | `about` | The linked page is what this page is mainly about |
+| `mentions` | `mentions` | This page refers to the linked page without being about it |
+| `same_as` | `sameAs` | Both pages describe the same thing (alias merge) |
+| `part_of` | `isPartOf` (pages), `superEvent` (events) | This page is a part or chapter of the linked one |
+
+The other kinds have no Schema.org counterpart. `before` / `after` / `during` are Allen's interval relations (OWL-Time `before`, `after`, `intervalDuring`). Renamed kinds: `involves` → `mentions` and `chapter_of` → `part_of` (25 Nov 2026); pages written before then may still carry the old names until ingest rewrites them.
 
 ### Importance vs relevance
 

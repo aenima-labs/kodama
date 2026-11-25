@@ -1,4 +1,4 @@
-/// Spacing scale for the Aenima Labs design system.
+/// Spacing scale for the Ænima Labs design system.
 ///
 /// Use instead of ad-hoc numeric literals in `SizedBox`/`EdgeInsets` so
 /// spacing stays consistent across screens.

@@ -37,7 +37,7 @@ type Fact struct {
 	Key    string   `yaml:"key"`
 	Type   string   `yaml:"type"` // "string" | "bool" | "enum"
 	Values []string `yaml:"values,omitempty"`
-	// Profile marks crisp identity facts (preferred_name, pronouns, locale,
+	// Profile marks crisp identity facts (preferred_name, pronouns, home_location,
 	// safety contact) that the engine persists immediately into working
 	// memory, presences.display_name, and compiled/voice/identity.md — rather
 	// than waiting for the post-session memorizer. Graph-bookkeeping keys

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// Raw Aenima Labs brand colors extracted from the Brand Visual Identity deck
+/// Raw Ænima Labs brand colors extracted from the Brand Visual Identity deck
 /// (2026-06-11_Aenima_Brand_VisualIdentity_v4.pptx, slide 11).
 ///
 /// These are private primitives. UI code must never reference this class
@@ -59,7 +59,7 @@ abstract final class BrandPalette {
   // ---- Kodama palette (2026-05-12 Kodama Design System v2) -----------------
   //
   // A distinct, forest-grounded register for the Kodama donor app's lock
-  // screen and mark — separate from the Aenima Labs palette above. Wood /
+  // screen and mark — separate from the Ænima Labs palette above. Wood /
   // stone / leaf tones only; no neon, no gradients.
 
   static const kodamaForestDeep = Color(0xFF1F2418);

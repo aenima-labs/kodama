@@ -3,7 +3,7 @@ asserted: 2026-09-08T00:00:00Z
 importance: high
 importance_context: Where her own story starts; she wants Elias remembered by the dancing
 links:
-    - kind: involves
+    - kind: mentions
       stated_by: donor
       to: compiled/entities/elias-kaarnisto.md
     - cues:

@@ -177,15 +177,15 @@ func TestReviseFacts_AfterComplete(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(ask.Fields) != 3 || ask.Fields[2].Value != pf.Facts["locale"] {
+	if len(ask.Fields) != 3 || ask.Fields[2].Value != pf.Facts["home_location"] {
 		t.Fatalf("ask = %+v", ask)
 	}
-	if err := eng.ReviseFacts(ctx, "p", "", "setup_safety_contact", "form", map[string]string{"locale": "Helsinki"}); err != nil {
+	if err := eng.ReviseFacts(ctx, "p", "", "setup_safety_contact", "form", map[string]string{"home_location": "Helsinki"}); err != nil {
 		t.Fatal(err)
 	}
 	facts, _ := eng.Facts(ctx, "p")
-	if facts["locale"] != "Helsinki" {
-		t.Fatalf("locale = %q", facts["locale"])
+	if facts["home_location"] != "Helsinki" {
+		t.Fatalf("home_location = %q", facts["home_location"])
 	}
 	if st, _ := eng.Status(ctx, "p"); !st.Complete {
 		t.Fatal("revising an answer reopened onboarding")

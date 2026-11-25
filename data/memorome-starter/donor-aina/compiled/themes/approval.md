@@ -3,17 +3,17 @@ asserted: 2026-10-27T00:00:00Z
 importance: high
 importance_context: What she learned about approving, and not approving, of the people her family loves
 links:
-    - kind: involves
+    - kind: mentions
       sources:
         - raw/transcripts/session-aina-l3-5.md
       stated_by: donor
       to: compiled/entities/martta.md
-    - kind: involves
+    - kind: mentions
       sources:
         - raw/transcripts/session-aina-l3-5.md
       stated_by: donor
       to: compiled/entities/elias-kaarnisto.md
-    - kind: involves
+    - kind: mentions
       sources:
         - raw/transcripts/session-aina-l3-5.md
       stated_by: donor

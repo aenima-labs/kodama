@@ -80,6 +80,11 @@ func OpenSQLite(path string) (*DB, error) {
 		return nil, fmt.Errorf("rewrite compiled paths: %w", err)
 	}
 
+	if err := renameFactKeys(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("rename fact keys: %w", err)
+	}
+
 	if err := ensureIndexTokenizer(db); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("fts tokenizer: %w", err)
@@ -321,6 +326,28 @@ func renameWikiTables(db *sql.DB) error {
 			if _, err := db.Exec(`ALTER TABLE wiki_log RENAME TO memorome_log`); err != nil {
 				return err
 			}
+		}
+	}
+	return nil
+}
+
+// renamedFactKeys maps onboarding fact keys that were renamed to their new
+// names. "locale" held a place ("Tampere, Finland"), not a language tag, so it
+// became "home_location" (Schema.org Person.homeLocation) on 25 Nov 2026.
+var renamedFactKeys = map[string]string{
+	"locale": "home_location",
+}
+
+// renameFactKeys rewrites stored onboarding facts recorded under an old key,
+// so a presence keeps its answer after a rename. A no-op once rewritten.
+func renameFactKeys(db *sql.DB) error {
+	has, err := tableExists(db, "onboarding_facts")
+	if err != nil || !has {
+		return err
+	}
+	for from, to := range renamedFactKeys {
+		if _, err := db.Exec(`UPDATE onboarding_facts SET key = ? WHERE key = ?`, to, from); err != nil {
+			return fmt.Errorf("rename fact %s: %w", from, err)
 		}
 	}
 	return nil

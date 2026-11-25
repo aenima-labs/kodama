@@ -26,7 +26,7 @@ title: Aino Karvonen
 tags: [entity, person]
 links:
   - to: compiled/events/meeting-aino.md
-    kind: involves
+    kind: mentions
 updated: 2025-01-01
 ---
 
@@ -140,7 +140,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('See also'), findsOneWidget);
 
-    await tester.tap(find.text('meeting-aino (involves)'));
+    await tester.tap(find.text('meeting-aino (mentions)'));
     await tester.pumpAndSettle();
 
     expect(find.text('Meeting Aino'), findsWidgets);

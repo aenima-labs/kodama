@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-/// Builds the Aenima Labs [TextTheme].
+/// Builds the Ænima Labs [TextTheme].
 ///
 /// - Display / Headline / Title styles use **Gelasio** — a metric-compatible
 ///   open substitute for Georgia, matching the brand's "statements & headers"
