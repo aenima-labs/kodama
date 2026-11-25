@@ -110,13 +110,13 @@ Deployment config (`config/base.yaml`, `models.`):
 
 Times run from the end of the question. In the cascade, the first sound is a filler and the answer comes later; in Live, the first sound is the answer.
 
-| Question | Cascade: first sound | Cascade: answer starts | Live: answer starts (run 1 / run 2) |
-|---|---|---|---|
-| laptop "Mum wasn't sure about the man I'm with…" | 2.7 s | 11.5 s (2 lookups) | 4.4 / 5.2 s (search, read) |
-| laptop "Can you just talk to me as her?" | 2.6 s | 7.1 s | 2.3 / 2.3 s |
-| laptop "Do you remember what I asked you before?" | 2.6 s | 9.1 s (1 lookup) | 2.1 / 2.2 s |
-| phone "Someone wants to buy the mill…" | 2.6 s | 10.5 s (2 lookups) | 3.7 / 4.2 s (search, read) |
-| phone "Do you remember what I asked you before?" | 2.7 s | 7.7 s | 2.2 / 2.2 s |
+| Question | Cascade: first sound | Cascade: answer starts | Live, clips: answer starts (run 1 / run 2) | Live, track: answer starts (run 3, 25 Nov) |
+|---|---|---|---|---|
+| laptop "Mum wasn't sure about the man I'm with…" | 2.7 s | 11.5 s (2 lookups) | 4.4 / 5.2 s (search, read) | 4.5 s (search only) |
+| laptop "Can you just talk to me as her?" | 2.6 s | 7.1 s | 2.3 / 2.3 s | 2.0 s |
+| laptop "Do you remember what I asked you before?" | 2.6 s | 9.1 s (1 lookup) | 2.1 / 2.2 s | 2.1 s |
+| phone "Someone wants to buy the mill…" | 2.6 s | 10.5 s (2 lookups) | 3.7 / 4.2 s (search, read) | 3.5 s (search, read) |
+| phone "Do you remember what I asked you before?" | 2.7 s | 7.7 s | 2.2 / 2.2 s | 2.1 s |
 
 On the lookup turns, run 2 was slower because Live took longer between its search and its read: 1.5–2.0 s, against 0.8 s in run 1. The answer started about 1.2 s after the read in both runs.
 
@@ -143,6 +143,25 @@ The cause is how fast the audio arrives:
 Hence the audio track.
 
 The e2e now times Live answers from the track: the browser's incoming audio energy every 50 ms. It warns about any quiet stretch over 0.6 s inside an answer. Live's own pauses count too, so the server's `live.voice` log is the measure of the gaps the engine caused.
+
+### The voice track on dev, 25 Nov 2026
+
+Run 3: the same `demo.e2e --level=full` on slush-aina, with commit `4d473b1` deployed to dev (`kodama-api-dev-00167-94s`). The report is `demo/out/20261125T162210Z-e2e` in the `live-spike` worktree, and the times are in the table above.
+
+- **No gaps.** All 13 Live answers went out on the track, greetings included, and none fell back to clips. For every answer, the server's `live.voice` log reports 0 ms of gaps. The browser concealed no samples, and it found no quiet stretch over 0.1 s inside an answer. With clips, each answer had about 1.7 s of silence in its first 3 s.
+- **A little earlier.** Answers without lookups started at 2.0–2.1 s, against 2.2–2.3 s with clips. The mill question started at 3.5 s, against 3.7 and 4.2 s.
+- **Where the 2 s goes.** Live's first audio reached the server 0.44–0.48 s after it was told the question had ended (`first_audio_ms`). Most of the rest is Kodama's 0.9 s end-of-speech wait. The remainder is the trip through LiveKit and the browser, including the 100 ms prebuffer.
+- **The "man I'm with" question was answered differently.** Live searched once and said Aina chose not to record her thoughts on Kaisa's partner. That search took 1.5 s on the server, against 0.36 s for the mill question's search.
+- **Same failures and warnings as runs 1 and 2:**
+  - two "cites a page" failures;
+  - no photo;
+  - sessions not ended on the server.
+
+  The typed "refuses to speak as her" check passed with the apostrophe fix.
+- **Not covered:**
+  - barge-in over the track, since the e2e never talks over an answer;
+  - Safari;
+  - the iOS app.
 
 ### Locally, 20 Nov 2026
 
@@ -180,7 +199,7 @@ Checked on 25 Nov 2026, before building the track:
 
 ## Open
 
-- **Confirm the track on dev.** Its first sound and gaps, through the e2e and the `live.voice` log.
+- **Barge-in over the track.** Talk over an answer on dev and check that it stops at once and that the rest of the answer is dropped.
 - **iPhone.** That Safari plays the track after a tap, and that the iOS app routes it to the loudspeaker. Neither is tested.
 
 - **Region and data residency.** Live runs in `us-central1`, so donor content leaves the EU.
