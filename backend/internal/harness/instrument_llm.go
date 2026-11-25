@@ -76,9 +76,7 @@ func (w *instrumentedLLM) GenerateContent(ctx context.Context, req *adkmodel.LLM
 				if u.PromptTokenCount > in {
 					in = u.PromptTokenCount
 				}
-				if u.CandidatesTokenCount > out {
-					out = u.CandidatesTokenCount
-				}
+				out = max(out, billedOutputTokens(u))
 				if u.CachedContentTokenCount > cached {
 					cached = u.CachedContentTokenCount
 				}
@@ -217,6 +215,27 @@ func messageShapes(req *adkmodel.LLMRequest) []map[string]any {
 		out = append(out, m)
 	}
 	return out
+}
+
+// billedOutputTokens is the output a provider bills for one response,
+// thinking included. adk-go's model packages disagree on what
+// CandidatesTokenCount holds: Gemini and anthropicmodel leave thinking out
+// of it and report it in ThoughtsTokenCount, while openaimodel counts
+// reasoning inside it and also reports it in ThoughtsTokenCount. So neither
+// candidates alone (misses Gemini thinking) nor candidates plus thoughts
+// (counts OpenAI reasoning twice) is right for every provider. The total
+// minus the input is: each provider's total is input plus everything it
+// generated. Without a total, candidates plus thoughts is the best guess.
+func billedOutputTokens(u *genai.GenerateContentResponseUsageMetadata) int32 {
+	if u == nil {
+		return 0
+	}
+	if u.TotalTokenCount > 0 {
+		if out := u.TotalTokenCount - u.PromptTokenCount - u.ToolUsePromptTokenCount; out >= u.CandidatesTokenCount {
+			return out
+		}
+	}
+	return u.CandidatesTokenCount + u.ThoughtsTokenCount
 }
 
 func hasNonTextPart(c *genai.Content) bool {

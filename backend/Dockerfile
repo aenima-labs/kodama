@@ -1,4 +1,4 @@
-FROM golang:1.26.6-alpine AS builder
+FROM golang:1.26.10-alpine AS builder
 
 # opus-dev + gcc + musl-dev are required for CGO (pion/opus + go-sqlite3).
 # sqlite-dev provides the headers needed by go-sqlite3.
