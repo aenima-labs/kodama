@@ -378,6 +378,7 @@
     "upserts",
     "useinbandfec",
     "viewbox",
+    "wakelock",
     "washi",
     "webauthn",
     "webcredentials",

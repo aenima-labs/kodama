@@ -27,6 +27,7 @@ dependencies:
   nfc_manager: ^3.5.0
   qr_flutter: ^4.1.0
   nsd: ^5.0.0
+  wakelock_plus: ^1.8.2
 
 dev_dependencies:
   flutter_test:
