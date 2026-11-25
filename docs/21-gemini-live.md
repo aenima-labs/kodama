@@ -203,5 +203,8 @@ Checked on 25 Nov 2026, before building the track:
 - **iPhone.** That Safari plays the track after a tap, and that the iOS app routes it to the loudspeaker. Neither is tested.
 
 - **Region and data residency.** Live runs in `us-central1`, so donor content leaves the EU.
-- **Voice.** The genai SDK has `ReplicatedVoiceConfig` (a voice sample plus consent audio). It is converted for TTS only, and untested for Live.
+- **Voice.** Live speaks in a prebuilt voice: `models.gemini_live_voice`, which is deployment config and defaults to Kore. The cascade on slush-aina speaks as ElevenLabs "Daniel" (authoritative, British).
+  - Vertex has 30 prebuilt voices. Google's docs say tone and accent follow the system instructions. Asking for a faster or slower pace doesn't reliably work.
+  - A custom voice (`replicated_voice_config`, a 10–20 s sample of 24 kHz PCM) works on `gemini-3.8-live` for "select customers" only, through the Google Cloud account team. In a forum post from 1 Nov 2026, a project without access got error 1007 ("not allowlisted"). We are responsible for the consent and rights to the sample. The sample also sets the pace: time-stretch it to speed the voice up or slow it down.
+  - genai v1.70 sends `ReplicatedVoiceConfig` on the Live path to Vertex. It is untested here.
 - **Speech gate.** Live hears side talk and may answer it. Either the gate runs on Live's transcript and holds the reply, or the prompt has to carry it.
