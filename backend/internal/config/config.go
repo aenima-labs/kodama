@@ -267,6 +267,11 @@ type ModelsConfig struct {
 	// default) or "live" (Live's own detection, which ended short questions
 	// early in testing, 20 Nov 2026).
 	GeminiLiveTurns string `mapstructure:"gemini_live_turns"`
+	// GeminiLiveAudio is how Live's voice reaches the listener: "track" (an
+	// audio track in the room, streamed in real time; the default) or
+	// "clips" (tts.audio clips, which stuttered: Live sends audio at real
+	// time, 24 Nov 2026).
+	GeminiLiveAudio string `mapstructure:"gemini_live_audio"`
 
 	// AnthropicBaseURL allows pointing at a custom Anthropic-compatible
 	// endpoint. Default: https://api.anthropic.com.

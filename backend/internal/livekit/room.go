@@ -151,6 +151,9 @@ type AudioSession struct {
 
 	// muted is true while the agent is speaking; suppresses capture.
 	muted bool
+	// timedMute is true while muted by MuteFor, which ends on its own;
+	// SetMuted's mute lasts until SetMuted(false).
+	timedMute bool
 	// muteGen increments on every mute call; a delayed unmute scheduled by
 	// MuteFor only takes effect if no newer mute call has superseded it.
 	muteGen int
@@ -255,6 +258,7 @@ func (a *AudioSession) UpdateVAD(endSilenceFrames int, speechThreshold float64, 
 func (a *AudioSession) SetMuted(muted bool) {
 	a.mu.Lock()
 	a.muted = muted
+	a.timedMute = false
 	if muted {
 		// Discard any in-progress speech so we don't emit a partial utterance.
 		a.state = vadIdle
@@ -286,6 +290,7 @@ func (a *AudioSession) SetMuted(muted bool) {
 func (a *AudioSession) MuteFor(d time.Duration) {
 	a.mu.Lock()
 	a.muted = true
+	a.timedMute = true
 	a.state = vadIdle
 	a.voiced = 0
 	a.silent = 0
@@ -298,14 +303,39 @@ func (a *AudioSession) MuteFor(d time.Duration) {
 	a.bargeInFired = false
 	a.mu.Unlock()
 	slog.Debug("audio: VAD muted for playback", "duration", d)
+	a.unmuteAfter(d, gen)
+}
 
+// ExtendMute moves the end of a MuteFor mute to d from now, earlier or
+// later, without the fresh barge-in window MuteFor opens. A voice streamed
+// in real time moves its end many times a second, and each MuteFor would
+// reset the run of loud frames a barge-in needs. It does nothing unless
+// MuteFor's mute is still on: not after a barge-in or the timer unmuted, nor
+// over SetMuted(true).
+func (a *AudioSession) ExtendMute(d time.Duration) {
+	a.mu.Lock()
+	if !a.muted || !a.timedMute {
+		a.mu.Unlock()
+		return
+	}
+	a.muteGen++
+	gen := a.muteGen
+	a.mu.Unlock()
+	a.unmuteAfter(d, gen)
+}
+
+// unmuteAfter ends the mute of generation gen after d, unless a newer mute
+// call has replaced it.
+func (a *AudioSession) unmuteAfter(d time.Duration, gen int) {
 	time.AfterFunc(d, func() {
 		a.mu.Lock()
-		if a.muteGen == gen {
+		ended := a.muteGen == gen
+		if ended {
 			a.muted = false
+			a.timedMute = false
 		}
 		a.mu.Unlock()
-		if a.muteGen == gen {
+		if ended {
 			slog.Debug("audio: VAD unmuted after playback")
 		}
 	})

@@ -7,6 +7,7 @@ import 'dart:convert';
 
 import 'package:livekit_client/livekit_client.dart';
 
+import 'tts/web_audio_speech.dart';
 import 'voice_envelope.dart';
 
 /// Agent worker identity is `agent-` plus the first 8 chars of the session id.
@@ -196,6 +197,11 @@ class LiveKitVoiceRoom implements VoiceRoom {
         }
         _emit(VoiceAgentLevel(level));
       })
+      // The agent's voice track (Gemini Live) on the web: WebKit refuses to
+      // start it without a tap.
+      ..on<AudioPlaybackStatusChanged>(
+        (e) => setVoiceTrackBlocked(!e.isPlaying),
+      )
       ..on<RoomReconnectingEvent>((_) => _emit(const VoiceRoomReconnecting()))
       ..on<RoomReconnectedEvent>((_) => _emit(const VoiceRoomReconnected()))
       ..on<RoomDisconnectedEvent>(
@@ -298,6 +304,7 @@ class LiveKitVoiceRoom implements VoiceRoom {
     _wantCapturing = false;
     final room = _room;
     _room = null;
+    setVoiceTrackBlocked(false);
     // After clearing the room, so a tap still starting sees it is gone.
     await _stopAgentTap();
     await _stopMicTap();

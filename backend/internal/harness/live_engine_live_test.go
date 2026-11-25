@@ -110,6 +110,19 @@ func TestLiveEngineLive(t *testing.T) {
 	client := &timedClient{}
 	vs.packetSink = client.sink
 	vs.ttsQueue.Store(true)
+	// The voice goes out on a track, as on dev, unless KODAMA_LIVE_AUDIO=clips.
+	var track *fakeVoiceTrack
+	if os.Getenv("KODAMA_LIVE_AUDIO") != "clips" {
+		track = &fakeVoiceTrack{}
+		vs.deps.Live.VoiceTrack = func() (LiveVoiceTrack, error) { return track, nil }
+	}
+	heardUntil := func() time.Time {
+		if track != nil {
+			_, last, _ := track.voicedAfter(time.Time{})
+			return last.Add(liveTrackDelay)
+		}
+		return client.playedUntil()
+	}
 	done := make(chan error, 1)
 	go func() { done <- vs.Run(ctx) }()
 
@@ -130,7 +143,7 @@ func TestLiveEngineLive(t *testing.T) {
 		for time.Now().Before(deadline) && client.agentCount() <= agentsBefore {
 			stream(silence)
 		}
-		for time.Now().Before(deadline) && time.Now().Before(client.playedUntil().Add(time.Second)) {
+		for time.Now().Before(deadline) && time.Now().Before(heardUntil().Add(time.Second)) {
 			stream(silence)
 		}
 	}
@@ -162,6 +175,17 @@ func TestLiveEngineLive(t *testing.T) {
 			activity <- false
 		}
 		waitAnswer(agentsBefore, 45*time.Second)
+		if track != nil {
+			first, last, gaps := track.voicedAfter(end)
+			ms := int64(-1)
+			if !first.IsZero() {
+				// When the listener would hear it: the frame plus the way to them.
+				ms = first.Add(liveTrackDelay).Sub(end).Milliseconds()
+			}
+			t.Logf("%s: voice heard %d ms after the question, %.1f s of it, gaps %v; heard %q; said %q; %s",
+				filepath.Base(path), ms, last.Sub(first).Seconds(), gaps, client.lastUser(), client.lastAgent(), turns.last())
+			continue
+		}
 		first := client.firstClipAfter(clipsBefore)
 		ms := int64(-1)
 		if !first.IsZero() {

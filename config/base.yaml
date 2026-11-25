@@ -149,6 +149,7 @@ models:
   gemini_live_voice: "Kore"            # prebuilt voices only
   gemini_live_silence_ms: 800          # Live's end-of-speech silence (turns: live)
   gemini_live_turns: kodama            # kodama: Kodama's VAD marks the listener's turns; live: Live's own detection
+  gemini_live_audio: track             # track: Live's voice as an audio track in the room; clips: tts.audio clips
   anthropic_base_url: ""      # empty = https://api.anthropic.com
   anthropic_api_key: ""
   anthropic_model: "claude-sonnet-5"
