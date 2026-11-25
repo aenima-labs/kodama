@@ -2565,7 +2565,7 @@ func (vs *VoiceSession) runClassifier(ctx context.Context, id, prompt, userText 
 		}
 		if resp != nil && resp.UsageMetadata != nil {
 			u := resp.UsageMetadata
-			in, out, cached = max(in, u.PromptTokenCount), max(out, u.CandidatesTokenCount), max(cached, u.CachedContentTokenCount)
+			in, out, cached = max(in, u.PromptTokenCount), max(out, billedOutputTokens(u)), max(cached, u.CachedContentTokenCount)
 		}
 		if resp == nil || resp.Content == nil {
 			continue

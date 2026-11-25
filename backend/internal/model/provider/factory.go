@@ -18,8 +18,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ollama/ollama/api"
-
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/model"
 	"github.com/aenimalabs/kodama/internal/model/adapt"
@@ -135,13 +133,22 @@ func BuildLLM(cfg *config.Config, overrides LLMSettings) (adkmodel.LLM, error) {
 	var err error
 	switch p {
 	case "ollama-local":
-		slog.Info("provider: using Ollama for LLM",
-			"base_url", cfg.Ollama.BaseURL, "model", cfg.Ollama.Model)
-		u, parseErr := url.Parse(cfg.Ollama.BaseURL)
-		if parseErr != nil {
-			return nil, fmt.Errorf("provider: ollama base url: %w", parseErr)
+		baseURL, urlErr := ollamaLLMBaseURL(cfg.Ollama.BaseURL)
+		if urlErr != nil {
+			return nil, urlErr
 		}
-		llm = adapt.NewOllama(api.NewClient(u, httpClient), cfg.Ollama.Model)
+		slog.Info("provider: using Ollama for LLM", "base_url", baseURL, "model", cfg.Ollama.Model)
+		// Ollama's OpenAI-compatible Chat Completions endpoint, through the
+		// same adk-go package as the hosted OpenAI slot. Ollama ignores the
+		// key; a non-empty one keeps openai-go from sending OPENAI_API_KEY
+		// from the environment to the local server.
+		llm, err = adkopenai.NewModel(context.Background(), cfg.Ollama.Model, &adkopenai.ClientConfig{
+			API:        adkopenai.APIChatCompletions,
+			APIKey:     "ollama",
+			BaseURL:    baseURL,
+			HTTPClient: httpClient,
+			Options:    []option.RequestOption{option.WithMaxRetries(0)},
+		})
 
 	case "openai":
 		baseURL := openaiLLMBaseURL(cfg.Models.OpenAIBaseURL)
@@ -273,6 +280,23 @@ func openaiLLMBaseURL(raw string) string {
 		return raw
 	}
 	return raw + "/v1"
+}
+
+// ollamaLLMBaseURL is Ollama's OpenAI-compatible root: the configured host
+// (the one the embedder also uses) plus /v1. Empty is the local default.
+func ollamaLLMBaseURL(raw string) (string, error) {
+	if raw == "" {
+		raw = "http://localhost:11434"
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return "", fmt.Errorf("provider: ollama base url %q is not an absolute URL", raw)
+	}
+	raw = strings.TrimRight(raw, "/")
+	if strings.HasSuffix(raw, "/v1") {
+		return raw, nil
+	}
+	return raw + "/v1", nil
 }
 
 // BuildEmbedder returns an Embedder for the configured embed_provider.
