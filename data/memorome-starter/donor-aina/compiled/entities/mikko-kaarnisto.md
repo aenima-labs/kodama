@@ -3,7 +3,7 @@ asserted: 2026-10-13T00:00:00Z
 importance: medium
 importance_context: Her son; the one who argues with her
 links:
-    - kind: involves
+    - kind: mentions
       sources:
         - raw/transcripts/session-aina-l3-3.md
       stated_by: donor
@@ -13,7 +13,7 @@ links:
         - raw/transcripts/session-aina-l3-4.md
       stated_by: donor
       to: compiled/voids/succession-reasons.md
-    - kind: involves
+    - kind: mentions
       sources:
         - raw/transcripts/session-aina-l3-5.md
       stated_by: donor

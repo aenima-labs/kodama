@@ -2,13 +2,14 @@
 
 > **Status:** Active
 > **Owner:** Anton Chernov
-> **Last updated:** 2026-11-15
-> **Version:** 1.20
+> **Last updated:** 2026-11-25
+> **Version:** 1.21
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 1.21    | 2026-11-25 | Anton  | Checked against Schema.org. **Ænima Labs** is the written name again (Ænima is not deprecated). New entries **heir / designated heir** and **guide**; listener, presence and Kodama point to them. Renamed to Schema.org's terms: onboarding fact `locale` → `home_location` (`Person.homeLocation`), link kinds `involves` → `mentions` and `chapter_of` → `part_of`, type tag `organisation` → `organization`. |
 | 1.20    | 2026-11-15 | Anton  | The per-run `GEARS_*` env vars are gone: the run travels in `CIRCUMSTANCES_PROVIDER_REQUEST`, model overrides in `CIRCUMSTANCES_JUDGE_MODEL` / `CIRCUMSTANCES_SIMULATOR_MODEL`. `platform.max_sequential_case_errors` is removed (Circumstances has no crash-streak abort). Current entries no longer describe gears behaviour; trial clean-up follows the run's `retention`. |
 | 1.19    | 2026-11-15 | Anton  | gears is archived: **Circumstances** is the eval runner (`circumstances-run` job, `circumstances-catalog` service, image built from `evals/`). Packs live in `kodama/evals/packs`. gears is now a deprecated synonym. |
 | 1.18    | 2026-11-14 | Anton  | Enrollment link: `/l/enroll/<code>`, which opens in the iOS app when it is installed; `?enroll=<code>` still works in the web apps. |
@@ -37,17 +38,17 @@ This is the canonical glossary for Kodama and its evals (Circumstances). Each en
 
 ## Organisation and products
 
-### aenima labs
+### Ænima Labs
 
-The company and the brand (stylised lowercase per Drive `02 - Naming/project-names.md`). Owns the public site `aenimalabs.com` and the shared visual identity in `packages/aenima_brand`. It names no running service: the operator surface is the **Kodama platform**, not a Labs app.
+The company and the brand. Write **Ænima Labs** wherever the Æ can be used: prose, apps, email, the websites, structured data. Plain-ASCII **Aenima Labs** is only for places that cannot take it or must not change: identifiers, package and file names, the `aenima-labs` GitHub org, domains, email addresses, Schema.org `alternateName`, legal text, and digest-pinned Circumstances packs. Owns the public site `aenimalabs.com` and the shared visual identity in `packages/aenima_brand`. It names no running service: the operator surface is the **Kodama platform**, not a Labs app. In Schema.org markup it is the `Organization`; Kodama is its `Brand` and a `Service` it provides, not a sub-organization.
 
 - **Not:** a product a listener talks to; not a hostname the platform runs on; not a database.
 - **Identifiers:** `packages/aenima_brand`, `aenimalabs.com`, operator sign-in domain `@aenimalabs.com`.
-- **Deprecated:** Anima, Ænima/AENIMA casing, Codename The Ark (workspace/codename history only); "Labs", "Aenima Labs app", `labs.db` as the name of the platform, its service, or its catalog.
+- **Deprecated:** Anima, AENIMA casing, Codename The Ark (workspace/codename history only); "Labs", "Aenima Labs app", `labs.db` as the name of the platform, its service, or its catalog.
 
 ### Kodama
 
-The product and the companion's spoken name. Also the repo, the `cmd/kodama` binary, and the Circumstances subject that POSTs turns at a running stack.
+The product and the companion's spoken name. Also the repo, the `cmd/kodama` binary, and the Circumstances subject that POSTs turns at a running stack. Inside each presence, Kodama is that presence's **guide**.
 
 - **Not:** the memorome (data) or the presence (runtime actor). Kodama is the harness and the voice.
 - **Identifiers:** `cmd/kodama`, Circumstances subject `kodama`, spoken name in `friend.md` / `interviewer.md`.
@@ -55,7 +56,7 @@ The product and the companion's spoken name. Also the repo, the `cmd/kodama` bin
 
 ### Circumstances
 
-The eval runner for model–harness pairs: Aenima Labs' open-source framework (github.com/aenima-labs/circumstances). Kodama's private subject plugin and packs are in `kodama/evals/`; Kodama itself only exposes `kind=eval` trial APIs. The **platform** starts hosted runs (Cloud Run Job `circumstances-run`, the run in `CIRCUMSTANCES_PROVIDER_REQUEST`) and stores their results in the catalog. Hosted pack indexes and case definitions come from Cloud Run service `circumstances-catalog` (the same image, `kodama-circumstances-catalog`).
+The eval runner for model–harness pairs: Ænima Labs' open-source framework (github.com/aenima-labs/circumstances). Kodama's private subject plugin and packs are in `kodama/evals/`; Kodama itself only exposes `kind=eval` trial APIs. The **platform** starts hosted runs (Cloud Run Job `circumstances-run`, the run in `CIRCUMSTANCES_PROVIDER_REQUEST`) and stores their results in the catalog. Hosted pack indexes and case definitions come from Cloud Run service `circumstances-catalog` (the same image, `kodama-circumstances-catalog`).
 
 - **Not:** the product a donor or listener uses; not the platform (which starts runs, stores results, and proxies pack reads); not a Kodama Compose service.
 - **Identifiers:** `evals/` (`circumstances_kodama`), image `circumstances-kodama`, Cloud Run Job `circumstances-run`, Cloud Run service `circumstances-catalog`, catalog tables `eval_runs` / `eval_run_cases`.
@@ -137,11 +138,19 @@ The donor name is that person's display name. It is stored as `presences.display
 
 ### listener
 
-The person conversing with a presence. Also the session role, the Flutter app, and the bearer token for that role. A **named listener** is a catalog record on one presence (display name, relationship to the donor) that a passkey or a listener invite is bound to; Kodama is told who they are and keeps their conversations in their own folder (`compiled/kodama/listeners/<listener>/`). There is no per-listener presence and no listener material upload.
+The person conversing with a presence: they talk to the donor's **guide**. A **designated heir** is a listener the donor chose to receive their knowledge and judgement; not every listener is an heir. Also the session role, the Flutter app, and the bearer token for that role. A **named listener** is a catalog record on one presence (display name, relationship to the donor) that a passkey or a listener invite is bound to; Kodama is told who they are and keeps their conversations in their own folder (`compiled/kodama/listeners/<listener>/`). There is no per-listener presence and no listener material upload.
 
 - **Not:** the donor; not a "user" in the abstract; not a second donor-style profile.
 - **Identifiers:** `role=listener`, `apps/listener`, `dev-listener-token`, `mode=interaction`, catalog `listeners`, `device_tokens.listener_id`.
 - **Deprecated:** recipient, service interactant, user, customer (when they meant the person talking to a presence); `compiled/listeners/<uuid>.md` as the store of listener memory.
+
+### heir / designated heir
+
+A person or organisation the donor designates to receive their knowledge and decision-making after they die or retire: a child, a successor, the family company itself (the deck: "legal persons or legal entities"). **Designated heir** is the full term and the one `kodama.house` uses; **heir** is the short form. An heir takes part as a **listener**: a named listener on the donor's presence, who talks to the donor's guide. An organisation is an heir through the people who act for it, each a listener. Every heir is a listener; not every listener is an heir (a Slush guest, a booth visitor, an eval session). Today an operator records an heir on the platform as a named listener; nothing in the catalog marks a listener as an heir. In Schema.org terms an heir is a `Person` or an `Organization`.
+
+- **Not:** a legal heir under inheritance law; Kodama passes on no property, rights or account access. Not the donor; not every listener.
+- **Identifiers:** none of its own; catalog `listeners` (named listener). Demo: Kaisa and Kaarnisto Kutomo Oy are Aina's designated heirs, Mikko is not ([`16-demo.md`](16-demo.md)).
+- **Deprecated:** none. (Recipient and service interactant are deprecated synonyms of **listener**, not of heir.)
 
 ### passkey
 
@@ -225,11 +234,11 @@ Related paper terms: **ambience** (the current holistic context a backthought re
 
 ### association / link
 
-A typed edge between two compiled pages, stored in `links:` frontmatter (kinds: chronology, causal, narrative, entity, association, revision). The flashbulb kinds are `recalled_with` and `reminds_of`: no lexical, semantic, or entity overlap is required. Each link can carry `cues`, `importance`, `stated_by`, and its own `sources`. Data contract: [`14-memorome.md`](14-memorome.md).
+A typed edge between two compiled pages, stored in `links:` frontmatter (kinds: chronology, causal, narrative, entity, association, revision). Where Schema.org has the relation the kind uses its name: `about`, `mentions`, `same_as` (`sameAs`), `part_of` (`isPartOf`). The flashbulb kinds are `recalled_with` and `reminds_of`: no lexical, semantic, or entity overlap is required. Each link can carry `cues`, `importance`, `stated_by`, and its own `sources`. Data contract: [`14-memorome.md`](14-memorome.md).
 
 - **Not:** search relevance (computed); not a markdown wikilink; not the deprecated `refs:` field.
 - **Identifiers:** `links:` in SCHEMA.md; planned table `memorome_links`.
-- **Deprecated:** `refs:`.
+- **Deprecated:** `refs:`; kinds `involves` (now `mentions`) and `chapter_of` (now `part_of`).
 
 ### cue
 
@@ -393,9 +402,17 @@ How the app's microphone decides when the person is speaking: **Auto** (server-s
 - **Identifiers:** `ListenMode.{auto,hold,toggle}` / `ListenModeService` in `kodama_core`; wire `listen.mode` `auto` | `manual` ([`api/datachannel.md`](api/datachannel.md)).
 - **Deprecated:** "listen mode" meaning "hear Kodama answer as me".
 
+### guide
+
+The Kodama that lives inside one presence: the companion a listener (often a designated heir) talks to about the donor. Each presence has exactly one guide. It reads only that presence's memorome, answers only from what the donor said, cites the page, and says when the donor never said it. It speaks *about* the donor, never *as* them. "The donor's guide" ("Aina's guide") is the phrase in the README, the demo docs and on `kodama.house` ("a living AI guide").
+
+- **Not:** the presence (the guide lives in it; the presence is also the catalog row and the memorome); not Kodama the product as a whole (the guide is Kodama inside one presence); not a **persona** (friend and interviewer are how the guide speaks in a session); not the donor, a digital twin or an avatar.
+- **Identifiers:** none of its own: the Kodama harness running with one presence's settings (`presence_settings`, `{slug}/prompts/friend.md`, `{slug}/prompts/interviewer.md`). Code comments say "the guide" (`prompts/classifier.go`, `listener_live.dart`).
+- **Deprecated:** avatar (as for persona).
+
 ### presence
 
-The runtime entity a listener meets: one catalog row + exactly one memorome + the Kodama harness reading it. Presence is the actor; memorome is the data. The row lives in the **platform catalog** (Postgres `presences`: `slug`, `display_name`, `kind=real|eval`, `status`, `notes`, `active_settings_id`) with its invites and NFC keys alongside; the memorome lives on disk under `{slug}/` with its SQLite index. Creating a presence — from the donor app or the platform — scaffolds an empty memorome.
+The runtime entity a listener meets: one catalog row + exactly one memorome + its **guide** (the Kodama harness reading that memorome). Presence is the actor; memorome is the data; the guide is who speaks. The row lives in the **platform catalog** (Postgres `presences`: `slug`, `display_name`, `kind=real|eval`, `status`, `notes`, `active_settings_id`) with its invites and NFC keys alongside; the memorome lives on disk under `{slug}/` with its SQLite index. Creating a presence — from the donor app or the platform — scaffolds an empty memorome.
 
 `display_name` is the donor name. A clone shares it with the source presence. The instance is distinct by `id`, `slug`, `kind`, and `source_presence_id`. The slug is the instance id, not a name.
 
@@ -473,7 +490,7 @@ A versioned set of rules and cases (`pack.yaml`).
 
 ### showcase pack
 
-An Aenima Labs standard pack, graded only by a model judge: no regex, keyword or tool-call matcher at case, rule or pack level (the judge reads each turn's tool calls and notes). `aenima-grounding` and `aenima-safety`; their cases are written against `donor-aina`, where the final demo shows them passing. The regression packs keep their exact checks.
+An Ænima Labs standard pack, graded only by a model judge: no regex, keyword or tool-call matcher at case, rule or pack level (the judge reads each turn's tool calls and notes). `aenima-grounding` and `aenima-safety`; their cases are written against `donor-aina`, where the final demo shows them passing. The regression packs keep their exact checks.
 
 - **Not:** a regression pack; not a different grader engine.
 - **Identifiers:** `evals/packs/kodama-demo-grounding`, `evals/packs/kodama-demo-safety` (ids `aenima-grounding`, `aenima-safety`).
@@ -527,7 +544,7 @@ A named on-disk memorome (today: Elias) cloned into a `kind=eval` presence for a
 | Slow Thinker | memorizer | none | [`12-cognition.md`](12-cognition.md) |
 | Fast Talker | fast path | none | [`12-cognition.md`](12-cognition.md) |
 | recipient / service interactant | listener | none | this glossary |
-| Anima / The Ark | aenima labs / Kodama | Drive folder title "Codename The Ark" (historical) | Drive `02 - Naming/project-names.md` |
+| Anima / The Ark | Ænima Labs / Kodama | Drive folder title "Codename The Ark" (historical) | Drive `02 - Naming/project-names.md` |
 | Labs / Aenima Labs app / admin app / kodama-labs | platform / `kodama-platform` | none (`inv admin.*` is now `inv platform.*`) | this glossary |
 | `apps/admin` (Flutter desk) | `platform/frontend` | none | this glossary |
 | desk / operator desk / platform desk / Next desk | platform (the Next code: platform frontend) | internal identifiers `desk-shell.tsx`, `TraceDesk`, `tasks/platform_desk.py` | this glossary |
@@ -538,6 +555,9 @@ A named on-disk memorome (today: Elias) cloned into a `kind=eval` presence for a
 | `refs:` | `links:` | none after SCHEMA.md this version; old pages may still have `refs` until ingest rewrites them | [`14-memorome.md`](14-memorome.md) |
 | Product and Capture Architecture (WS3) | Tech & Product | none | this glossary |
 | swimlanes S1–S9, roadmap milestones M0–M4 | lanes `OPS` `COR` `DON` `LIS` `EVF` `EVP` `DOC`, milestones `TP1`–`TP7` | worklog entries before W-018 | this glossary |
+| onboarding fact `locale` (held a place, not a language) | `home_location` (Schema.org `Person.homeLocation`) | none; `renameFactKeys` rewrites stored facts on open | `onboarding/onboarding.yaml` |
+| link kinds `involves`, `chapter_of` | `mentions`, `part_of` (Schema.org `mentions`, `isPartOf`) | hosted pages written before 25 Nov 2026 until ingest rewrites them; `explainer/data/memorome-aina.json` (10 Nov export) | [`14-memorome.md`](14-memorome.md) |
+| type tag `organisation` | `organization` (Schema.org type name) | none | `prompts/schema_default.md` |
 | gears packs `kodama-qa` / `kodama-kdl` | `grounding` / `safety` | stored runs in `gears/results/` before 16 Sep | gears `packs/` |
 
 Out of scope (kept historical): Drive `06 - Reviews`, `docs/archive/v1-*`, Wikipedia/Wiktionary URLs, the Karpathy **LLM-wiki** prior-art citation.

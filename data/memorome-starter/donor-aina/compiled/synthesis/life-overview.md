@@ -1,6 +1,6 @@
 ---
 links:
-    - kind: involves
+    - kind: mentions
       stated_by: inferred
       to: compiled/entities/elias-kaarnisto.md
     - kind: about

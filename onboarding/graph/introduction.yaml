@@ -124,11 +124,11 @@ nodes:
       and L0 guardrail KDL-04 in docs/reference/l0-guardrail-spec.md).
       Reassure the donor this is a safety precaution, not something they
       need to worry about triggering.
-    records: [safety_contact.name, safety_contact.method, locale]
+    records: [safety_contact.name, safety_contact.method, home_location]
     success:
       all:
         - { fact: safety_contact.name, op: is_set }
-        - { fact: locale, op: is_set }
+        - { fact: home_location, op: is_set }
     next:
       - to: explain_journey_ahead
 

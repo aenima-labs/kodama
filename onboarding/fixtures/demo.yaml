@@ -27,7 +27,7 @@ presences:
       consent.data_donorship: true
       safety_contact.name: Kaisa Kaarnisto
       safety_contact.method: phone, her daughter
-      locale: Tampere, Finland
+      home_location: Tampere, Finland
       interest.use_cases: satisfied
       questionnaire.debrief_given: true
 

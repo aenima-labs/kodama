@@ -8,7 +8,7 @@ links:
         - raw/transcripts/session-aina-l3-3.md
       stated_by: donor
       to: compiled/themes/loyalty.md
-    - kind: involves
+    - kind: mentions
       stated_by: donor
       to: compiled/entities/mikko-kaarnisto.md
     - kind: about

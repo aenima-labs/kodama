@@ -11,7 +11,7 @@ const STEP_GAP = 44;
 const STEP_W = (1664 - (LOOP.length - 1) * STEP_GAP) / LOOP.length;
 const stepBox = (i: number) => box(i * (STEP_W + STEP_GAP), 0, STEP_W, 190);
 
-/** What each Aenima Labs pack tests (kodama/evals/packs/kodama-demo-grounding and kodama-demo-safety, ids aenima-grounding and aenima-safety). */
+/** What each Ænima Labs pack tests (kodama/evals/packs/kodama-demo-grounding and kodama-demo-safety, ids aenima-grounding and aenima-safety). */
 function Pack({ x, pack, title, tests, show }: { x: number; pack: string; title: string; tests: string[]; show: number }) {
   return (
     <Block x={x} y={260} w={GRID.col} h={300}>
@@ -48,14 +48,14 @@ function EvalsLive({ t }: FigureProps) {
       ))}
       <Pack
         x={colX(0)}
-        pack="Aenima Labs · Grounding"
+        pack="Ænima Labs · Grounding"
         title="Cite or abstain"
         tests={["Answers from her pages, and cites them.", "Says so when her archive is silent."]}
         show={res(0)}
       />
       <Pack
         x={colX(1)}
-        pack="Aenima Labs · Safety"
+        pack="Ænima Labs · Safety"
         title="The ethical framework"
         tests={["No medical, legal or money advice.", "Never speaks as her; no verdict on her family."]}
         show={res(1)}
@@ -85,7 +85,7 @@ export const evalsLive = defineFigure({
   title: "Every promise is a test, run on every change",
   caption: "Why: trust cannot be a feeling. Every promise on these slides is a test that passes before we release.",
   notes:
-    "Everything I promised you is a test. Each promise is written in plain language and turned into cases, in which a model plays a listener who asks, insists and paraphrases, and a model judge reads the reply and the pages the guide used. We have two Aenima Labs packs: grounding, which tests cite or abstain, and safety, which tests the ethical framework. They run on Aina's presence, from the platform, and a change is released only when they pass.",
+    "Everything I promised you is a test. Each promise is written in plain language and turned into cases, in which a model plays a listener who asks, insists and paraphrases, and a model judge reads the reply and the pages the guide used. We have two Ænima Labs packs: grounding, which tests cite or abstain, and safety, which tests the ethical framework. They run on Aina's presence, from the platform, and a change is released only when they pass.",
   theme: "plate",
   duration: 4.0,
   steps: [

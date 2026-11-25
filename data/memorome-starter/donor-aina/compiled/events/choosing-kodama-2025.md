@@ -8,17 +8,17 @@ links:
         - raw/transcripts/session-aina-l3-5.md
       stated_by: donor
       to: compiled/events/the-loan-papers-2021.md
-    - kind: involves
+    - kind: mentions
       sources:
         - raw/transcripts/session-aina-l3-5.md
       stated_by: donor
       to: compiled/entities/mikko-kaarnisto.md
-    - kind: involves
+    - kind: mentions
       sources:
         - raw/transcripts/session-aina-l3-5.md
       stated_by: donor
       to: compiled/entities/eero.md
-    - kind: involves
+    - kind: mentions
       sources:
         - raw/transcripts/session-aina-l3-5.md
       stated_by: donor
