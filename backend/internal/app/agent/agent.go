@@ -357,6 +357,18 @@ func startVoiceSession(
 			return
 		}
 		defer room.Disconnect()
+		if live != nil && provider.GeminiLiveVoiceTrack(cfg) {
+			live.VoiceTrack = func() (harness.LiveVoiceTrack, error) {
+				v, err := kodamalivekit.PublishAgentVoice(room)
+				if err != nil {
+					return nil, err
+				}
+				return v, nil
+			}
+			if as != nil {
+				live.ExtendMute = as.ExtendMute
+			}
+		}
 
 		audioCh = aCh
 		textCh = tCh

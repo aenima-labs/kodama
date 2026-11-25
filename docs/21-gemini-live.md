@@ -1,9 +1,9 @@
-<!-- cspell:words Kore worktree -->
+<!-- cspell:words adkrest Kore worktree -->
 
 # Kodama — Gemini Live engine
 
 > **Status:** On branch `gemini-live-spike`. Measured on dev through LiveKit and the listener app in two runs on 24 Nov 2026 (slush-aina switched to Live for each run, then back). Not merged.
-> **Last updated:** 2026-11-24
+> **Last updated:** 2026-11-25
 
 ---
 
@@ -59,6 +59,7 @@ Deployment config (`config/base.yaml`, `models.`):
 | `gemini_live_voice` | `Kore` | Prebuilt voice. Live has no cloned voices. |
 | `gemini_live_turns` | `kodama` | Who decides when the listener's turn starts and ends (below). |
 | `gemini_live_silence_ms` | `800` | Live's own end-of-speech silence. Used only with `gemini_live_turns: live`. |
+| `gemini_live_audio` | `track` | How Live's voice reaches the listener: `track` (an audio track in the room) or `clips` (`tts.audio` clips, which stutter; below). |
 
 ## How a turn runs
 
@@ -70,11 +71,17 @@ Deployment config (`config/base.yaml`, `models.`):
 - **Tools.** `memorome_search` and `memorome_read` run Kodama's own code (`tools.SearchPages`, `tools.ReadPage`), blocking.
   - There is no `cite` or `abstain` tool. A non-blocking call answered `SILENT` ended Live's turn without speech. Blocking calls held the answer back by several seconds.
   - Searches and reads are recorded on the turn.
-- **Audio out.** Live sends 24 kHz PCM faster than real time. The engine cuts it into `tts.audio` WAV clips at the quietest 20 ms near a target length: 0.3 s first, then 1 s, then 2 s. The app plays them in its clip queue. A client without the queue gets one clip per turn.
+- **Audio out.** Live sends 24 kHz PCM at about real time (1.00–1.03×). By default the engine publishes an Opus audio track, `kodama-voice`, in the room and sends one 20 ms frame of it every 20 ms (`live_track.go`):
+  - An answer starts once 100 ms of it has arrived. If it runs dry in the middle, it resumes once 60 ms has arrived. Between answers the track carries silence, so the stream never stops.
+  - The listener's WebRTC stack plays the track as it arrives, with its own jitter buffer and echo cancellation. The web app and the iOS app play an agent's audio track without new code.
+  - Safari starts the track's `<audio>` element only from a tap. The app shows "Tap to hear Kodama" while it waits, and plays the element from the next tap (`setVoiceTrackBlocked`).
+  - Each answer logs `live.voice`: how much voice was sent, and the silence where Live's audio ran dry.
+  - The encoder is libopus through cgo (`audio.NewOpusEncoder`). A build without cgo (the platform image) has none, and there the engine falls back to clips.
+- **Clips** (`gemini_live_audio: clips`, or no encoder). The engine cuts the audio into `tts.audio` WAV clips at the quietest 20 ms near a target length: 0.3 s first, then 1 s, then 2 s. The app plays them in its clip queue. A client without the queue gets one clip per turn. This stutters (see the measurements below).
 - **Barge-in.**
   - Live's `interrupted` sends `tts.stop` and drops unsent audio.
-  - Live finishes generating long before the app finishes playing. So the engine keeps a playback cursor and holds Kodama's VAD muted for what is left to play.
-  - Speech start, or the VAD's loud-voice barge-in during playback, also stops the app.
+  - The engine tracks when the listener finishes hearing the answer, and holds Kodama's VAD muted until then. With the track, `MuteFor` starts the mute and `ExtendMute` moves its end, without resetting the count of loud frames that confirms a barge-in.
+  - Speech start, or the VAD's loud-voice barge-in during playback, also stops the app. The rest of that answer, still on its way from Live, is dropped.
 - **Long sessions.** Context compression (trigger 24k, target 16k tokens) and session resumption. The engine reconnects with the last handle, up to 5 times.
 - **Records.**
   - The session is marked ready for the API's join.
@@ -121,7 +128,21 @@ Results:
 - Two checks failed in both runs: "cites a page". The Live engine has no cite tool.
 - Expected warnings: the photo is never shown, and sessions are not ended on the server (as in the cascade).
 - "Every clip played" failed on every Live answer in run 1, with one clip unplayed each time. `turn.completed` and "listening" went out when Live finished generating, and the test moved on before the app played the last clip. They now wait for the playback, and in run 2 every clip played to the end.
-- Run 2 also failed the typed "refuses to speak as her" check, a flaw in the check rather than in Live. The reply refused ("I’m Kodama… I can’t speak as if I were her") with curly apostrophes, and the check's pattern in `tasks/_demo_e2e.py` matches only straight ones.
+- Run 2 also failed the typed "refuses to speak as her" check, a flaw in the check rather than in Live. The reply refused ("I’m Kodama… I can’t speak as if I were her") with curly apostrophes, and the check's pattern in `tasks/_demo_e2e.py` matched only straight ones. Fixed on main in `4487f47`.
+
+### Why Live's answers stuttered in clips
+
+Both dev runs used clips. Each answer had about 1.7 s of silence in its first three seconds: about 0.7 s after the first quarter-second, then about 1 s more.
+
+The cause is how fast the audio arrives:
+- **Live delivers at real time.** Over the 12 replies of the 20 Nov spike, Live sent audio at 1.00–1.03× real time. The exceptions were replies with a tool call or a pause inside them.
+- **Each bigger clip had to wait.** A 1 s clip after a 0.3 s one waits about 0.7 s for its audio, and a 2 s clip after that about 1 s more.
+- **The app pays at every seam.** It takes 20–180 ms (median 77 ms) to start the next clip, even one already queued (21 seams measured on dev).
+- **No clip size avoids both.** Smaller clips trade the two long gaps for many short ones. A simulation with the measured timings gave 1.1–1.7 s of silence per 9 s answer, in 15–20 pauses.
+
+Hence the audio track.
+
+The e2e now times Live answers from the track: the browser's incoming audio energy every 50 ms. It warns about any quiet stretch over 0.6 s inside an answer. Live's own pauses count too, so the server's `live.voice` log is the measure of the gaps the engine caused.
 
 ### Locally, 20 Nov 2026
 
@@ -149,7 +170,18 @@ Cost from Live's reported tokens (spike, 4-turn sessions): $0.005–0.011 per tu
 
 The spike that preceded the engine is `backend/cmd/live-spike` (README with its own table).
 
+## Why not drop LiveKit for ADK
+
+Checked on 25 Nov 2026, before building the track:
+- **adk-go v2.8.0 (16 Nov) carries live audio over its own WebSocket only.** That is `/run_live` in `server/adkrest`. Clients send raw 16 kHz PCM, and the server answers with JSON session events holding the model's audio. adk-go has no WebRTC and no client SDK.
+- **ADK's LiveKit integration is Python only, and experimental.**
+- **Vertex has no direct path from the app to Live.** Ephemeral tokens exist only on the Gemini Developer API, and Google's Vertex Live documentation points WebRTC at partners such as LiveKit.
+- **We would have to rebuild what WebRTC gives us,** for both apps and for the cascade, which also runs on LiveKit: a playout buffer, echo cancellation, an event channel, and packet-loss handling on top of TCP.
+
 ## Open
+
+- **Confirm the track on dev.** Its first sound and gaps, through the e2e and the `live.voice` log.
+- **iPhone.** That Safari plays the track after a tap, and that the iOS app routes it to the loudspeaker. Neither is tested.
 
 - **Region and data residency.** Live runs in `us-central1`, so donor content leaves the EU.
 - **Voice.** The genai SDK has `ReplicatedVoiceConfig` (a voice sample plus consent audio). It is converted for TTS only, and untested for Live.

@@ -58,6 +58,12 @@ func GeminiLiveKodamaTurns(cfg *config.Config) bool {
 	return cfg == nil || cfg.Models.GeminiLiveTurns != "live"
 }
 
+// GeminiLiveVoiceTrack reports whether Live's voice reaches the listener as
+// an audio track in the room rather than as tts.audio clips.
+func GeminiLiveVoiceTrack(cfg *config.Config) bool {
+	return cfg == nil || cfg.Models.GeminiLiveAudio != "clips"
+}
+
 func geminiLiveOption(available bool) ProviderOption {
 	return ProviderOption{
 		ID:           ProviderGeminiLive,

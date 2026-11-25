@@ -629,3 +629,62 @@ func TestOnSpeechEnd_FiresForADroppedUtterance(t *testing.T) {
 		t.Fatalf("ends %d, dispatched %d; want the segment ended and dropped", ends, len(ch))
 	}
 }
+
+// ExtendMute moves the end of a MuteFor mute without restarting it: a run
+// of loud frames that began before the move still confirms a barge-in.
+// It does nothing over SetMuted's mute or once the mute has ended.
+func TestVAD_ExtendMuteKeepsTheBargeInRun(t *testing.T) {
+	t.Parallel()
+	ch := make(chan audio.Utterance, 10)
+	a := newBargeInTestAudioSession(t, ch)
+	fires := 0
+	a.OnBargeIn = func() { fires++ }
+
+	a.MuteFor(50 * time.Millisecond)
+	for range 5 {
+		a.processFrame(veryLoudFrame())
+	}
+	a.ExtendMute(10 * time.Second)
+	for range 3 {
+		a.processFrame(veryLoudFrame())
+	}
+	if fires != 1 || a.muted {
+		t.Fatalf("barge-in fired %d times, muted %v: the move restarted the run", fires, a.muted)
+	}
+	// After the barge-in unmuted, a move does not mute again.
+	a.ExtendMute(10 * time.Second)
+	if a.muted {
+		t.Fatal("ExtendMute muted again after a barge-in")
+	}
+
+	// The move pushes the unmute out.
+	b := newTestAudioSession(t, ch)
+	b.MuteFor(30 * time.Millisecond)
+	b.ExtendMute(150 * time.Millisecond)
+	time.Sleep(80 * time.Millisecond)
+	b.mu.Lock()
+	muted := b.muted
+	b.mu.Unlock()
+	if !muted {
+		t.Fatal("unmuted at MuteFor's end, before the moved end")
+	}
+	time.Sleep(120 * time.Millisecond)
+	b.mu.Lock()
+	muted = b.muted
+	b.mu.Unlock()
+	if muted {
+		t.Fatal("still muted after the moved end")
+	}
+
+	// SetMuted's mute is not given an end.
+	c := newTestAudioSession(t, ch)
+	c.SetMuted(true)
+	c.ExtendMute(10 * time.Millisecond)
+	time.Sleep(40 * time.Millisecond)
+	c.mu.Lock()
+	muted = c.muted
+	c.mu.Unlock()
+	if !muted {
+		t.Fatal("ExtendMute ended SetMuted's mute")
+	}
+}

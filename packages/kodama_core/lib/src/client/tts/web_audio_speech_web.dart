@@ -22,7 +22,61 @@ final ValueNotifier<bool> speechWaitingForTap = ValueNotifier(false);
 
 void _setWaiting(Uint8List? audio) {
   _waiting = audio;
-  speechWaitingForTap.value = audio != null;
+  _showCue();
+}
+
+/// True while the agent's voice track waits for a tap to start.
+bool _voiceTrackBlocked = false;
+bool _voiceTrackListening = false;
+
+void _showCue() {
+  speechWaitingForTap.value = _waiting != null || _voiceTrackBlocked;
+}
+
+void setVoiceTrackBlocked(bool blocked) {
+  if (blocked == _voiceTrackBlocked) return;
+  _voiceTrackBlocked = blocked;
+  _showCue();
+  if (!blocked) return;
+  _log?.call('Agent voice track waits for a tap.');
+  if (_voiceTrackListening) return;
+  _voiceTrackListening = true;
+  // Capture phase, as for the Web Audio unlock. LiveKit's own
+  // room.startAudio() reports success only once its separate AudioContext
+  // runs, which WebKit may keep suspended, so the track's elements are
+  // played here.
+  for (final type in ['click', 'touchend', 'keydown']) {
+    globalContext.callMethod<JSAny?>(
+      'addEventListener'.toJS,
+      type.toJS,
+      ((JSAny? _) => _playVoiceTrack(type)).toJS,
+      true.toJS,
+    );
+  }
+}
+
+/// Runs inside the browser's event dispatch, which is what lets play()
+/// count as started by the user.
+void _playVoiceTrack(String event) {
+  if (!_voiceTrackBlocked) return;
+  final document = globalContext['document'];
+  if (document == null || document.isUndefinedOrNull) return;
+  final elements = (document as JSObject).callMethod<JSObject>(
+    'querySelectorAll'.toJS,
+    'audio[id^="livekit_audio_"]'.toJS,
+  );
+  final count = (elements['length'] as JSNumber).toDartInt;
+  for (var i = 0; i < count; i++) {
+    final element = elements.callMethod<JSObject>('item'.toJS, i.toJS);
+    try {
+      element.callMethod<JSPromise<JSAny?>>('play'.toJS).toDart.then((_) {
+        if (!_voiceTrackBlocked) return;
+        _voiceTrackBlocked = false;
+        _showCue();
+        _log?.call('Agent voice track started by $event.');
+      }, onError: (_) {});
+    } catch (_) {}
+  }
 }
 
 bool get webAudioSpeechPreferred => _preferred ??= _isWebKit();

@@ -54,6 +54,13 @@ type LiveDeps struct {
 	Activity <-chan bool
 	// Dial opens a Live connection with cfg.
 	Dial LiveDialer
+	// VoiceTrack, when set, publishes the agent's voice track in the room,
+	// which then carries Live's audio instead of tts.audio clips. The
+	// engine falls back to clips when it fails.
+	VoiceTrack func() (LiveVoiceTrack, error)
+	// ExtendMute moves the end of the VAD mute that AudioMuteFor started
+	// without resetting its barge-in count. Used with VoiceTrack.
+	ExtendMute func(time.Duration)
 }
 
 // LiveDialer opens one Live connection.
@@ -190,6 +197,15 @@ func (vs *VoiceSession) runLive(ctx context.Context) error {
 	ls.speaker = newLiveSpeaker(vs)
 	if live.Activity != nil {
 		ls.speaker.muteFor = vs.deps.AudioMuteFor
+		ls.speaker.extendMute = live.ExtendMute
+	}
+	if live.VoiceTrack != nil {
+		if track, err := startLiveTrack(ctx, vs.sessionID, live.VoiceTrack); err != nil {
+			slog.Warn("live: no voice track, sending clips", "session", vs.sessionID, "err", err)
+		} else {
+			ls.speaker.track = track
+			defer track.close()
+		}
 	}
 	go ls.speaker.run(ctx)
 	if err := ls.connect(ctx); err != nil {
@@ -253,8 +269,7 @@ func (vs *VoiceSession) runLive(ctx context.Context) error {
 		case <-vs.deps.BargeInCh:
 			// Kodama's VAD heard the listener talk over playback.
 			if ls.speaker.playing(time.Now()) {
-				ls.speaker.interrupt()
-				vs.publishTtsStop()
+				ls.cut()
 			}
 
 		case pause, ok := <-vs.deps.ControlCh:
@@ -423,7 +438,10 @@ type liveTurn struct {
 	firstAudio  time.Time
 	started     bool
 	interrupted bool
-	out         TurnOutcome
+	// cut is set when the listener talked over the answer: Live's audio for
+	// it that is still on the way is dropped.
+	cut bool
+	out TurnOutcome
 }
 
 func (ls *liveSession) connect(ctx context.Context) error {
@@ -603,6 +621,10 @@ func (ls *liveSession) handle(ctx context.Context, conn LiveConn, msg *genai.Liv
 			}
 			ls.mu.Lock()
 			t := ls.turnLocked(now)
+			if t.cut {
+				ls.mu.Unlock()
+				continue
+			}
 			first := t.firstAudio.IsZero()
 			if first {
 				t.firstAudio = now
@@ -673,8 +695,7 @@ func (ls *liveSession) activity(start bool, preroll [][]int16) {
 	if start {
 		if ls.speaker.playing(now) {
 			// Talking over Kodama: stop the app, as the cascade's barge-in does.
-			ls.speaker.interrupt()
-			ls.vs.publishTtsStop()
+			ls.cut()
 		}
 		ls.mu.Lock()
 		ls.seq++
@@ -694,6 +715,19 @@ func (ls *liveSession) activity(start bool, preroll [][]int16) {
 	ls.speechEnd, ls.endSeq = now, ls.seq
 	if t := ls.turn; t != nil && t.seq == ls.seq && t.firstAudio.IsZero() {
 		t.speechEnd, t.endFrom = now, "kodama_vad"
+	}
+	ls.mu.Unlock()
+}
+
+// cut stops the answer the listener is talking over: the app stops it, and
+// the audio of it that Live sends before it hears the interruption is
+// dropped.
+func (ls *liveSession) cut() {
+	ls.speaker.interrupt()
+	ls.vs.publishTtsStop()
+	ls.mu.Lock()
+	if t := ls.turn; t != nil && !t.firstAudio.IsZero() {
+		t.cut = true
 	}
 	ls.mu.Unlock()
 }
@@ -853,15 +887,21 @@ func decodeArgs(args map[string]any, into any) error {
 	return json.Unmarshal(raw, into)
 }
 
-// liveSpeaker turns Live's 24 kHz PCM stream into tts.audio clips. The
-// listener app plays clips one after another, so the first clip of a turn is
-// short (low latency) and later ones longer (fewer seams), each cut at the
-// quietest frame near its target length. A client without a clip queue gets
-// the whole turn as one clip.
+// liveSpeaker passes Live's 24 kHz PCM stream on to the listener. With a
+// voice track it streams it in real time (liveTrack). Without one it sends
+// tts.audio clips, which the listener app plays one after another: the first
+// clip of a turn is short (low latency) and later ones longer (fewer seams),
+// each cut at the quietest frame near its target length. Live delivers at
+// about real time, so every clip longer than the one before leaves the app
+// waiting: on dev each answer had about 1.7 s of gaps in its first three
+// seconds (24 Nov 2026), hence the track. A client without a clip queue
+// gets the whole turn as one clip.
 type liveSpeaker struct {
 	vs  *VoiceSession
 	in  chan speakerItem
 	gen atomic.Int64
+	// track, when set, carries the voice instead of clips.
+	track *liveTrack
 	// cancel stops the clip being sent when the listener interrupts.
 	mu     sync.Mutex
 	cancel context.CancelFunc
@@ -873,11 +913,18 @@ type liveSpeaker struct {
 	// muteFor holds Kodama's VAD muted while the app plays, so Kodama's own
 	// voice in the listener's microphone is not taken for the listener; a
 	// loud barge-in still gets through. Nil when Live detects speech itself.
-	muteFor func(time.Duration)
+	// With the track, muteFor starts the mute and extendMute moves its end
+	// as audio arrives; muteUntil is the end last asked for.
+	muteFor    func(time.Duration)
+	extendMute func(time.Duration)
+	muteUntil  time.Time
 }
 
 // playing reports whether the app is still playing an answer at now.
 func (s *liveSpeaker) playing(now time.Time) bool {
+	if s.track != nil {
+		return s.track.busy(now)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return now.Before(s.playedUntil)
@@ -890,6 +937,17 @@ func (s *liveSpeaker) waitPlayed(ctx context.Context, max time.Duration) {
 	deadline := time.Now().Add(max)
 	for {
 		now := time.Now()
+		if s.track != nil {
+			if (len(s.in) == 0 && !s.track.busy(now)) || s.gen.Load() != gen || now.After(deadline) {
+				return
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(50 * time.Millisecond):
+			}
+			continue
+		}
 		s.mu.Lock()
 		busy := s.sending || len(s.in) > 0
 		left := s.playedUntil.Sub(now)
@@ -931,11 +989,15 @@ func (s *liveSpeaker) flush() { s.in <- speakerItem{gen: s.gen.Load(), flush: tr
 // interrupt drops every clip not yet sent, and the one being sent.
 func (s *liveSpeaker) interrupt() {
 	s.gen.Add(1)
+	if s.track != nil {
+		s.track.clear()
+	}
 	s.mu.Lock()
 	if s.cancel != nil {
 		s.cancel()
 	}
 	s.playedUntil = time.Time{}
+	s.muteUntil = time.Time{}
 	s.mu.Unlock()
 }
 
@@ -954,6 +1016,16 @@ func (s *liveSpeaker) run(ctx context.Context) {
 			buf, gen, clips = nil, item.gen, 0
 		}
 		if item.gen != s.gen.Load() {
+			continue
+		}
+		if s.track != nil {
+			if len(item.pcm) > 0 {
+				s.track.add(item.pcm)
+				s.holdMute(time.Now())
+			}
+			if item.flush {
+				s.track.endAnswer()
+			}
 			continue
 		}
 		buf = append(buf, item.pcm...)
@@ -976,6 +1048,35 @@ func (s *liveSpeaker) run(ctx context.Context) {
 		}
 	}
 }
+
+// holdMute keeps Kodama's VAD muted until the listener has heard what the
+// track has queued. A new mute starts with MuteFor; while it lasts, its end
+// moves with ExtendMute, which keeps the run of loud frames a barge-in is
+// counting. The end moves only in steps of 100 ms or more.
+func (s *liveSpeaker) holdMute(now time.Time) {
+	if s.muteFor == nil {
+		return
+	}
+	rem := s.track.remaining(now) + liveMuteSlack
+	end := now.Add(rem)
+	s.mu.Lock()
+	fresh := !now.Before(s.muteUntil)
+	move := fresh || end.Sub(s.muteUntil) >= 100*time.Millisecond
+	if move {
+		s.muteUntil = end
+	}
+	s.mu.Unlock()
+	switch {
+	case fresh:
+		s.muteFor(rem)
+	case move && s.extendMute != nil:
+		s.extendMute(rem)
+	}
+}
+
+// liveMuteSlack keeps the VAD muted a little past the end of the voice the
+// listener hears: the tail of Kodama's voice in their room.
+const liveMuteSlack = 150 * time.Millisecond
 
 func (s *liveSpeaker) send(ctx context.Context, pcm []byte, gen int64) {
 	if gen != s.gen.Load() {
