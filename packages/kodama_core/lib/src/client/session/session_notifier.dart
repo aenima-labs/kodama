@@ -16,6 +16,7 @@ import '../data_messages.dart';
 import '../identity.dart';
 import '../listen_mode_service.dart';
 import '../presence_service.dart';
+import '../screen_awake.dart';
 import '../tts/tts_chunk_assembler.dart';
 import '../tts/tts_player.dart';
 import '../tts/tts_queue.dart';
@@ -88,6 +89,14 @@ class SessionNotifier extends Notifier<SessionState> {
   /// writing its progress over the current state.
   int _connectGen = 0;
 
+  /// Holds the screen on while the conversation can be heard.
+  late ConversationAwake _awake;
+
+  /// From the room's active speakers; cleared whenever the room is not live,
+  /// since a gone room sends no "stopped".
+  bool _userSpeaking = false;
+  bool _agentAudible = false;
+
   late TtsPlayer _tts;
   late TtsQueue _ttsQueue;
   final _ttsChunks = TtsChunkAssembler();
@@ -136,12 +145,20 @@ class SessionNotifier extends Notifier<SessionState> {
         if (!disposed) _onRoomEvent(event);
       },
     );
+    _awake = ConversationAwake(
+      audible: _conversationAudible,
+      apply: ref.read(screenAwakeProvider),
+      onLog: (message) {
+        if (!disposed) _log(message);
+      },
+    );
     ref.listen<bool>(
       appForegroundProvider,
       (_, fg) => _voice.setForeground(fg),
     );
     ref.onDispose(() {
       disposed = true;
+      _awake.dispose();
       unawaited(_voice.stop());
       unawaited(_tts.dispose());
       unawaited(_messages.close());
@@ -449,8 +466,18 @@ class SessionNotifier extends Notifier<SessionState> {
       );
     }
     final phase = _voice.phase;
+    _awake.setActive(switch (phase) {
+      VoicePhase.connecting ||
+      VoicePhase.live ||
+      VoicePhase.reconnecting => true,
+      VoicePhase.idle || VoicePhase.paused || VoicePhase.error => false,
+    });
     if (phase == _lastPhase) return;
     _lastPhase = phase;
+    if (phase != VoicePhase.live) {
+      _userSpeaking = false;
+      _agentAudible = false;
+    }
     switch (phase) {
       case VoicePhase.idle:
         break;
@@ -518,6 +545,8 @@ class SessionNotifier extends Notifier<SessionState> {
       case VoiceTrackSubscribed(:final identity, :final kind):
         _log('Track subscribed from $identity ($kind).');
       case VoiceAgentLevel(:final level):
+        _agentAudible = level > 0;
+        if (_agentAudible) _awake.heard();
         final gated = state.agentState == AgentState.speaking ? level : 0.0;
         if ((gated - state.amplitude).abs() < 0.001) return;
         state = state.copyWith(
@@ -529,10 +558,27 @@ class SessionNotifier extends Notifier<SessionState> {
       case VoiceRoomReconnected():
         _log('LiveKit reconnected.');
         if (_voice.phase == VoicePhase.live) unawaited(_syncListenGate());
+      case VoiceUserSpeaking(:final speaking):
+        _userSpeaking = speaking;
+        if (speaking) _awake.heard();
       case VoiceRoomDropped() || VoiceMicLost():
         break;
     }
   }
+
+  /// Whether either side is talking, or Kodama is working on a reply. The
+  /// screen stays on while this has been true recently.
+  bool _conversationAudible() =>
+      _userSpeaking ||
+      _agentAudible ||
+      _ttsQueue.busy ||
+      state.listenArmed ||
+      switch (state.agentState) {
+        AgentState.thinking ||
+        AgentState.deciding ||
+        AgentState.speaking => true,
+        _ => false,
+      };
 
   // ---- Lifecycle ------------------------------------------------------------
 
@@ -643,6 +689,7 @@ class SessionNotifier extends Notifier<SessionState> {
           if (text.isNotEmpty) {
             _log('${role == 'user' ? 'You' : 'Kodama'}: $text');
             _logTranscript(role, text);
+            _awake.heard();
           }
         case 'agent.state':
           final s = json['state'] as String? ?? 'listening';

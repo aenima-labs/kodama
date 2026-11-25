@@ -63,6 +63,13 @@ class VoiceAgentLevel extends VoiceRoomEvent {
   final double level;
 }
 
+/// Whether the local user is among the room's active speakers. Sent on
+/// change only.
+class VoiceUserSpeaking extends VoiceRoomEvent {
+  const VoiceUserSpeaking(this.speaking);
+  final bool speaking;
+}
+
 /// The local microphone stopped capturing without us asking (the server
 /// muted or unpublished it, or the OS ended the track).
 class VoiceMicLost extends VoiceRoomEvent {
@@ -128,6 +135,8 @@ class LiveKitVoiceRoom implements VoiceRoom {
   /// What we last asked the mic to do, so our own mute/unpublish events are
   /// not reported back as [VoiceMicLost].
   bool _wantCapturing = false;
+
+  bool _userSpeaking = false;
 
   @override
   Stream<VoiceRoomEvent> get events => _events.stream;
@@ -195,6 +204,11 @@ class LiveKitVoiceRoom implements VoiceRoom {
           break;
         }
         _emit(VoiceAgentLevel(level));
+        final userSpeaking = e.speakers.any((s) => s is LocalParticipant);
+        if (userSpeaking != _userSpeaking) {
+          _userSpeaking = userSpeaking;
+          _emit(VoiceUserSpeaking(userSpeaking));
+        }
       })
       ..on<RoomReconnectingEvent>((_) => _emit(const VoiceRoomReconnecting()))
       ..on<RoomReconnectedEvent>((_) => _emit(const VoiceRoomReconnected()))

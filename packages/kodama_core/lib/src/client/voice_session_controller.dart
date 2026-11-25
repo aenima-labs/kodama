@@ -348,7 +348,8 @@ class VoiceSessionController {
       case VoiceRoomReconnecting() ||
           VoiceTrackSubscribed() ||
           VoiceDataReceived() ||
-          VoiceAgentLevel():
+          VoiceAgentLevel() ||
+          VoiceUserSpeaking():
         break;
     }
     _onRoomEvent?.call(event);
