@@ -35,9 +35,10 @@ type embedRow struct {
 // embedIndex is every embedded page of one presence under one path filter,
 // in the order the cosine leg read them from SQLite.
 type embedIndex struct {
-	gen  int64
-	rows []embedRow
-	used uint64
+	gen    int64
+	rows   []embedRow
+	groups []EmbeddingGroup // distinct (model, dimension) among rows
+	used   uint64
 }
 
 // embedCache keeps embedIndex values between searches. An entry is valid
@@ -143,6 +144,7 @@ func (d *DB) embedIndexFor(ctx context.Context, presenceID string, filter PageFi
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("memorome search cosine: %w", err)
 	}
+	e.groups = groupEmbeddings(e.rows)
 	d.embeds.put(key, e)
 	return e, nil
 }
@@ -152,24 +154,17 @@ type cosineCandidate struct {
 	score float64
 }
 
-// score returns the cosine of queryVec with every row written by embedModel
-// (every row when embedModel is empty) that has queryVec's dimension, in row
-// order. The arithmetic is cosine's, with the row norm taken from the cache.
-func (e *embedIndex) score(queryVec []float32, embedModel string) []cosineCandidate {
+// score returns the cosine of queryVec with every row, in row order. The
+// caller has checked with mismatch that every row is comparable. The
+// arithmetic is cosine's, with the row norm taken from the cache.
+func (e *embedIndex) score(queryVec []float32) []cosineCandidate {
 	var qNorm2 float64
 	for _, f := range queryVec {
 		qNorm2 += float64(f) * float64(f)
 	}
-	out := make([]cosineCandidate, 0, len(e.rows))
-	for i := range e.rows {
-		row := &e.rows[i]
-		if embedModel != "" && row.model != embedModel {
-			continue
-		}
-		if len(row.vec) != len(queryVec) {
-			continue
-		}
-		out = append(out, cosineCandidate{row: i})
+	out := make([]cosineCandidate, len(e.rows))
+	for i := range out {
+		out[i].row = i
 	}
 	scoreRange := func(from, to int) {
 		for i := from; i < to; i++ {

@@ -25,8 +25,9 @@ type storedExcerpt struct {
 // The BM25 leg uses FTS5. The cosine leg scores the query against an
 // in-memory copy of the presence's embeddings (see embedCache), so a query
 // does not read every row; 20,000 pages stay within tens of milliseconds.
-// embedModel limits the cosine leg to vectors written by that model. An
-// empty embedModel does not filter on model.
+// embedModel names the model that wrote queryVec. Search refuses, with an
+// *EmbeddingMismatchError, to compare the query with rows from another model
+// or dimension; see embedIndex.mismatch.
 func (r *MemoromePageRepo) Search(
 	ctx context.Context, presenceID, query string, queryVec []float32, embedModel string, k int, filter PageFilter,
 ) ([]MemoromeHit, error) {
@@ -202,7 +203,10 @@ func (r *MemoromePageRepo) semanticLeg(
 	if err != nil {
 		return nil, err
 	}
-	candidates := index.score(queryVec, embedModel)
+	if err := index.mismatch(presenceID, queryVec, embedModel); err != nil {
+		return nil, err
+	}
+	candidates := index.score(queryVec)
 	sort.Slice(candidates, func(i, j int) bool {
 		return candidates[i].score > candidates[j].score
 	})

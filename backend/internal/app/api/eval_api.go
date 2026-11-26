@@ -280,6 +280,13 @@ func registerEvalRoutes(
 	})
 
 	registerEvalMCP(mux, cfg, memoromeRepo, presenceRepo, nil)
+	registerMemoromeStoreRoutes(mux, &memoromeStore{
+		cfg:          cfg,
+		pages:        memoromeRepo,
+		presences:    presenceRepo,
+		memoromeRoot: memoromeRoot,
+		embedder:     configuredEmbedder(cfg),
+	})
 }
 
 func confineMemoromePath(dstDir, rel string) (string, error) {

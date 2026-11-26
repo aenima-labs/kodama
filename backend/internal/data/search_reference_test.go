@@ -292,18 +292,14 @@ func TestSearchMatchesReference(t *testing.T) {
 			if err != nil {
 				t.Fatalf("upsert: %v", err)
 			}
-			model, vec := "m1", refVec(rng, dim)
+			vec := refVec(rng, dim)
 			switch {
 			case i%13 == 0:
 				continue // no embedding yet
-			case i%7 == 0:
-				model = "m2"
-			case i%17 == 0:
-				vec = refVec(rng, dim/2) // another dimension under the same model name
 			case i%5 == 0:
 				vec = shared
 			}
-			if err := repo.UpdateEmbedding(ctx, id, model, vec); err != nil {
+			if err := repo.UpdateEmbedding(ctx, id, "m1", vec); err != nil {
 				t.Fatalf("embedding: %v", err)
 			}
 		}
@@ -321,7 +317,7 @@ func TestSearchMatchesReference(t *testing.T) {
 			vec = shared
 		}
 		for name, filter := range filters {
-			for _, model := range []string{"m1", "m2", ""} {
+			for _, model := range []string{"m1", ""} {
 				for _, k := range []int{1, 5, 10} {
 					for _, withText := range []bool{true, false} {
 						for _, withVec := range []bool{true, false} {

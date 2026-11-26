@@ -172,7 +172,10 @@ CREATE TABLE IF NOT EXISTS memorome_pages (
     content          TEXT    NOT NULL DEFAULT '',
     metadata         TEXT    NOT NULL DEFAULT '',
     embedding        BLOB,
+    -- Which model wrote the embedding and how many dimensions it has. Search
+    -- refuses to compare a query with rows from another model or dimension.
     embedding_model  TEXT    NOT NULL DEFAULT '',
+    embedding_dim    INTEGER NOT NULL DEFAULT 0,
     file_mtime       INTEGER NOT NULL DEFAULT (unixepoch('now')),
     indexed_at       INTEGER NOT NULL DEFAULT (unixepoch('now')),
     UNIQUE (presence_id, path)
