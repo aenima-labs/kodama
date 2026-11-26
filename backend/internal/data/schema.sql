@@ -176,6 +176,12 @@ CREATE TABLE IF NOT EXISTS memorome_pages (
     -- refuses to compare a query with rows from another model or dimension.
     embedding_model  TEXT    NOT NULL DEFAULT '',
     embedding_dim    INTEGER NOT NULL DEFAULT 0,
+    -- Facets copied out of metadata for search filters (page_facets.go).
+    status           TEXT    NOT NULL DEFAULT '',
+    valid_from       INTEGER NOT NULL DEFAULT 0,
+    valid_to         INTEGER NOT NULL DEFAULT 0,
+    importance       INTEGER NOT NULL DEFAULT 0,
+    derived_v        INTEGER NOT NULL DEFAULT 0,
     file_mtime       INTEGER NOT NULL DEFAULT (unixepoch('now')),
     indexed_at       INTEGER NOT NULL DEFAULT (unixepoch('now')),
     UNIQUE (presence_id, path)

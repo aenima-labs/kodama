@@ -86,6 +86,9 @@ func (r *MemoromePageRepo) ReplacePresencePages(ctx context.Context, presenceID 
 		); err != nil {
 			return nil, fmt.Errorf("replace presence pages: %s: %w", p.Path, err)
 		}
+		if err := writeDerived(ctx, tx, id, presenceID, p.Path, p.canon); err != nil {
+			return nil, fmt.Errorf("replace presence pages: %s: %w", p.Path, err)
+		}
 		ids[p.Path] = id
 	}
 	if err := tx.Commit(); err != nil {
