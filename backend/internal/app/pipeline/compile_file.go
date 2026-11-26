@@ -38,6 +38,11 @@ type CompileFileOptions struct {
 	Timeout time.Duration
 	// Force compiles a file again though an earlier pass finished.
 	Force bool
+	// AllowEmpty accepts a pass that wrote no page. By default such a pass
+	// fails and runs again on the next call: a transcript always has
+	// something to file, and Ollama drops a tool call it cannot parse
+	// without an error, so the model's writes can vanish.
+	AllowEmpty bool
 }
 
 // CompileCall is one model call of a pass.
@@ -85,6 +90,8 @@ type CompileFileResult struct {
 	PagesCreated []string `json:"pages_created"`
 	PagesUpdated []string `json:"pages_updated"`
 }
+
+var errNoPages = errors.New("memorizer wrote no page")
 
 var (
 	// "**Interviewer:** text", the form of the interview transcripts.
@@ -309,6 +316,9 @@ func CompileTranscriptFile(ctx context.Context, cfg *config.Config, db *data.DB,
 	}
 	if runErr != nil {
 		return res, runErr
+	}
+	if herr == nil && !opts.AllowEmpty && len(res.PagesCreated)+len(res.PagesUpdated) == 0 {
+		return res, errNoPages
 	}
 	res.Status = "compiled"
 	return res, nil
