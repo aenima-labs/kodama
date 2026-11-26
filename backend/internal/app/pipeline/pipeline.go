@@ -14,6 +14,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	adkagent "google.golang.org/adk/v2/agent"
+	adksession "google.golang.org/adk/v2/session"
 	adktool "google.golang.org/adk/v2/tool"
 	"google.golang.org/genai"
 
@@ -510,6 +511,55 @@ func memorizerIngest(
 		return fmt.Errorf("write transcript: %w", err)
 	}
 
+	usageCtx, flushUsage := BindMemorizerUsage(ctx, convRepo, presenceRepo, presenceID, sessionID)
+	defer flushUsage()
+	return runMemorizerAgent(usageCtx, cfg, memorizerPass{
+		donorMemoromeRoot: donorMemoromeRoot,
+		presenceID:        presenceID,
+		displayName:       displayName,
+		sessionID:         sessionID,
+		turns:             turns,
+		settings:          memorizerSettings,
+		embedPage: func(ctx context.Context, pageID string) error {
+			return queue.PublishEmbed(ctx, js, queue.EmbedMemoromeSubject, pageID)
+		},
+	}, convRepo, memoromeRepo, memoromeLogRepo, embedder)
+}
+
+// memorizerPass is one run of the memorizer agent over a session's turns.
+// The session's transcript is already under raw/transcripts/ when it starts.
+type memorizerPass struct {
+	donorMemoromeRoot string
+	presenceID        string
+	displayName       string
+	sessionID         string
+	turns             []data.Turn
+	settings          provider.LLMSettings
+	// promptPreamble is put before the transcript in the user message. A
+	// spoken session has none; a transcript file passes its header (date,
+	// place), which the turns do not carry.
+	promptPreamble string
+	// embedPage gives a written page its embedding: the pipeline worker
+	// queues it, a command without NATS embeds it in place.
+	embedPage func(ctx context.Context, pageID string) error
+	// onEvent, when set, sees every event of the agent run.
+	onEvent func(*adksession.Event)
+}
+
+// runMemorizerAgent builds the memorizer from SCHEMA.md and the six memorome
+// tools, runs it once over the pass's turns, and rebuilds the catalog.
+func runMemorizerAgent(
+	ctx context.Context,
+	cfg *config.Config,
+	pass memorizerPass,
+	convRepo *data.ConversationRepo,
+	memoromeRepo *data.MemoromePageRepo,
+	memoromeLogRepo *data.MemoromeLogRepo,
+	embedder model.Embedder,
+) error {
+	sessionID, presenceID, turns := pass.sessionID, pass.presenceID, pass.turns
+	donorMemoromeRoot := pass.donorMemoromeRoot
+
 	schemaPath := filepath.Join(donorMemoromeRoot, "SCHEMA.md")
 	schemaBytes, readErr := os.ReadFile(schemaPath)
 	if readErr != nil {
@@ -532,42 +582,43 @@ func memorizerIngest(
 		SearchSubject: ingestSearchSubject(mode),
 	}
 
-	toolset, err := buildMemorizerTools(ctx, sc, donorMemoromeRoot, presenceID, sessionID, mode, listenerID, memoromeRepo, memoromeLogRepo, js)
+	toolset, err := buildMemorizerTools(ctx, sc, donorMemoromeRoot, presenceID, sessionID, mode, listenerID, memoromeRepo, memoromeLogRepo, pass.embedPage)
 	if err != nil {
 		return fmt.Errorf("build memorizer tools: %w", err)
 	}
 
-	runner, err := harness.RunnerForMemorizer(ctx, cfg, memorizerSettings, toolset, systemPrompt)
+	runner, err := harness.RunnerForMemorizer(ctx, cfg, pass.settings, toolset, systemPrompt)
 	if err != nil {
 		return fmt.Errorf("build memorizer runner: %w", err)
 	}
 
-	prompt := formatTranscriptPrompt(sessionID, turns)
+	prompt := pass.promptPreamble + formatTranscriptPrompt(sessionID, turns)
 	userContent := genai.NewContentFromText(prompt, genai.RoleUser)
-	usageCtx, flushUsage := BindMemorizerUsage(ctx, convRepo, presenceRepo, presenceID, sessionID)
-	defer flushUsage()
-	agentCtx := tools.WithSessionContext(usageCtx, sc)
+	agentCtx := tools.WithSessionContext(ctx, sc)
 
 	var runFailed error
-	for _, runErr := range runner.Run(agentCtx, "memorizer", sessionID, userContent, adkagent.RunConfig{}) {
+	for ev, runErr := range runner.Run(agentCtx, "memorizer", sessionID, userContent, adkagent.RunConfig{}) {
 		if runErr != nil {
 			slog.Warn("memorizer: runner event error", "err", runErr)
 			runFailed = runErr
+		}
+		if ev != nil && pass.onEvent != nil {
+			pass.onEvent(ev)
 		}
 	}
 	if runFailed != nil {
 		return fmt.Errorf("memorizer runner: %w", runFailed)
 	}
 
-	refresh := memorome.RefreshCatalog(donorMemoromeRoot, memorome.SubjectDonor, displayName)
+	refresh := memorome.RefreshCatalog(donorMemoromeRoot, memorome.SubjectDonor, pass.displayName)
 	if mode == "interaction" {
-		refresh = memorome.RefreshListenerCatalog(donorMemoromeRoot, listenerID, displayName)
+		refresh = memorome.RefreshListenerCatalog(donorMemoromeRoot, listenerID, pass.displayName)
 	}
 	if cerr := refresh; cerr != nil {
-		slog.Warn("memorizer: catalog refresh failed", "session_id", sessionID, "slug", slug, "err", cerr)
+		slog.Warn("memorizer: catalog refresh failed", "session_id", sessionID, "err", cerr)
 	}
 
-	slog.Info("memorizer: session maintenance complete", "session_id", sessionID, "slug", slug)
+	slog.Info("memorizer: session maintenance complete", "session_id", sessionID)
 	return nil
 }
 
@@ -601,7 +652,7 @@ func buildMemorizerTools(
 	donorMemoromeRoot, presenceID, sessionID, sessionMode, listenerID string,
 	memoromeRepo *data.MemoromePageRepo,
 	memoromeLogRepo *data.MemoromeLogRepo,
-	js jetstream.JetStream,
+	embedPage func(ctx context.Context, pageID string) error,
 ) ([]adktool.Tool, error) {
 	memoromeSearchTool, err := tools.New(tools.Config{
 		Name:        "memorome_search",
@@ -651,7 +702,7 @@ func buildMemorizerTools(
 		if err := appendLogMD(donorMemoromeRoot, "update", args.Path, "memorizer wrote"); err != nil {
 			return nil, err
 		}
-		if err := queue.PublishEmbed(ctx, js, queue.EmbedMemoromeSubject, pageID); err != nil {
+		if err := embedPage(ctx, pageID); err != nil {
 			return nil, fmt.Errorf("publish embed job: %w", err)
 		}
 		return map[string]string{"status": "ok", "path": args.Path}, nil
@@ -684,7 +735,7 @@ func buildMemorizerTools(
 		if err := appendLogMD(donorMemoromeRoot, "append", args.Path, "memorizer appended"); err != nil {
 			return nil, err
 		}
-		if err := queue.PublishEmbed(ctx, js, queue.EmbedMemoromeSubject, pageID); err != nil {
+		if err := embedPage(ctx, pageID); err != nil {
 			return nil, fmt.Errorf("publish embed job: %w", err)
 		}
 		return map[string]string{"status": "ok", "path": args.Path}, nil

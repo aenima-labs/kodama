@@ -4,10 +4,12 @@ uv run inv memorome.bootstrap --donor=donor-elias
 uv run inv memorome.bootstrap --donor=donor-elias --url=https://dev.api.kodama.house
 uv run inv memorome.bootstrap --donor=donor-aina   # synthetic demo presence (docs/16-demo.md)
 uv run inv memorome.maintain --session=<uuid>
+uv run inv memorome.compile --root=./memoromes --presence=aina-scratch --file=sitting-06.md
 """
 
 import json
 import os
+import shlex
 import urllib.error
 import urllib.request
 
@@ -70,6 +72,47 @@ def maintain(c, session):
     header(c, f"Publishing memorome.maintain.session for {session}...")
     _publish_via_python(c, session)
     success(c, f"Maintenance job queued for session {session}.")
+
+
+@task(
+    iterable=["file"],
+    help={
+        "root": "Memorome root: the folder that holds <presence>/SCHEMA.md",
+        "presence": "Presence slug",
+        "file": "Transcript or letter file (repeat for several; compiled in the order given)",
+        "model": "Memorizer model (default: the config's Ollama model)",
+        "think": "Ollama thinking: on or off (default: the config's ollama.think)",
+        "num_ctx": "Ollama context length (default: the config's ollama.num_ctx)",
+        "timeout": "Limit for one pass (default 5m, the pipeline worker's limit)",
+        "log": "Append one JSON line per file here",
+        "force": "Compile a file again though an earlier pass finished",
+    },
+)
+def compile(c, root, presence, file, model="", think="", num_ctx=0, timeout="5m", log="", force=False):
+    """Run the memorizer over transcript files, without a spoken session.
+
+    Needs no running stack and no NATS: it opens its own SQLite index under
+    <root>/.compile/ and uses local Ollama for the model and the embeddings.
+    Finished files are skipped on the next call; a failed one runs again.
+    See backend/cmd/memorome-compile.
+    """
+    check_prerequisites(["go"])
+    if not file:
+        error("--file is required")
+    args = ["--root", os.path.abspath(root), "--presence", presence, "--timeout", timeout]
+    if model:
+        args += ["--model", model]
+    if think:
+        args += ["--think", think]
+    if num_ctx:
+        args += ["--num-ctx", str(num_ctx)]
+    if log:
+        args += ["--log", os.path.abspath(log)]
+    if force:
+        args.append("--force")
+    args += [os.path.abspath(f) for f in file]
+    with c.cd("backend"):
+        c.run("go run -tags sqlite_fts5 ./cmd/memorome-compile " + " ".join(shlex.quote(a) for a in args), pty=True)
 
 
 @task
