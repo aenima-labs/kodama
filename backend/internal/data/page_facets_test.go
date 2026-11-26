@@ -115,7 +115,7 @@ func TestSearchFacetFilters(t *testing.T) {
 	}
 	for _, c := range cases {
 		for _, legs := range []struct {
-			name           string
+			name              string
 			text, withVectors bool
 		}{{"keywords", true, false}, {"cosine", false, true}, {"both", true, true}} {
 			got := searchPaths(t, repo, presenceID, c.filter, legs.text, legs.withVectors)

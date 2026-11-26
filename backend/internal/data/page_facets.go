@@ -21,7 +21,7 @@ import (
 // derived_v is the version of this derivation (and of the derived tables in
 // page_derived.go) the row was written with. OpenSQLite derives again every
 // row with an older version, so a change here reaches existing stores.
-const derivedVersion = 1
+const derivedVersion = 2
 
 // StatusSuperseded marks a page replaced by a newer one (docs/14-memorome.md §4).
 const StatusSuperseded = "superseded"
