@@ -109,7 +109,11 @@ type MemoromePageStore interface {
 	DeleteByPath(ctx context.Context, presenceID, path string) error
 	// Search performs hybrid BM25 + ANN search, merged with RRF.
 	// A zero PageFilter is donor compiled only (excludes compiled/kodama/).
-	// embedModel limits the cosine leg to vectors written by that model; empty means no model filter.
+	// embedModel names the model that wrote queryVec. When the pages in
+	// scope hold vectors from another model or dimension, Search returns an
+	// *EmbeddingMismatchError (errors.Is ErrEmbeddingMismatch) instead of
+	// comparing them. With an empty embedModel the pages must all come from
+	// one model and have queryVec's dimension.
 	Search(ctx context.Context, presenceID, query string, queryVec []float32, embedModel string, k int, filter PageFilter) ([]MemoromeHit, error)
 	// Get retrieves a full page by path.
 	Get(ctx context.Context, presenceID, path string) (*MemoromePage, error)

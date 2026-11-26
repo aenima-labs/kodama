@@ -383,7 +383,8 @@ func (r *MemoromePageRepo) Upsert(
 		}
 		_, err = r.d.Exec(ctx, `
 			UPDATE memorome_pages
-			SET title = ?, content = ?, metadata = ?, file_mtime = ?, indexed_at = ?, embedding = NULL
+			SET title = ?, content = ?, metadata = ?, file_mtime = ?, indexed_at = ?,
+			    embedding = NULL, embedding_model = '', embedding_dim = 0
 			WHERE id = ?`,
 			title, content, canon, timeToUnix(mtime), timeToUnix(time.Now()), existingID,
 		)
@@ -407,8 +408,8 @@ func (r *MemoromePageRepo) Upsert(
 
 func (r *MemoromePageRepo) UpdateEmbedding(ctx context.Context, id, model string, vec []float32) error {
 	_, err := r.d.Exec(ctx,
-		`UPDATE memorome_pages SET embedding = ?, embedding_model = ? WHERE id = ? AND embedding IS NULL`,
-		encodeVec(vec), model, id,
+		`UPDATE memorome_pages SET embedding = ?, embedding_model = ?, embedding_dim = ? WHERE id = ? AND embedding IS NULL`,
+		encodeVec(vec), model, len(vec), id,
 	)
 	return err
 }
@@ -421,8 +422,12 @@ func (d *DB) ClearStaleEmbeddings(ctx context.Context, model string) (int64, err
 	}
 	var n int64
 	for _, table := range []string{"memorome_pages", "conversations"} {
+		set := `embedding = NULL, embedding_model = ''`
+		if table == "memorome_pages" {
+			set += `, embedding_dim = 0`
+		}
 		res, err := d.Exec(ctx,
-			`UPDATE `+table+` SET embedding = NULL, embedding_model = '' WHERE embedding IS NOT NULL AND embedding_model != ?`,
+			`UPDATE `+table+` SET `+set+` WHERE embedding IS NOT NULL AND embedding_model != ?`,
 			model,
 		)
 		if err != nil {
