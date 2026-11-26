@@ -25,9 +25,10 @@ var sqliteSchema string
 // DB wraps *sql.DB and provides the interface used by all repos and subsystems.
 // It replaces *pgxpool.Pool throughout the codebase.
 type DB struct {
-	db    *sql.DB
-	path  string
-	ftsMu sync.Mutex
+	db     *sql.DB
+	path   string
+	ftsMu  sync.Mutex
+	embeds *embedCache
 }
 
 // ftsIndexTokenizer is the analyzer for both search indexes. The query
@@ -90,7 +91,7 @@ func OpenSQLite(path string) (*DB, error) {
 		return nil, fmt.Errorf("fts tokenizer: %w", err)
 	}
 
-	return &DB{db: db, path: path}, nil
+	return &DB{db: db, path: path, embeds: newEmbedCache()}, nil
 }
 
 // migrateAddColumns adds columns introduced after the initial schema to

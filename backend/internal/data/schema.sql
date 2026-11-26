@@ -205,6 +205,26 @@ CREATE TRIGGER IF NOT EXISTS memorome_pages_au AFTER UPDATE ON memorome_pages BE
         VALUES (new.rowid, new.title, new.content);
 END;
 
+-- Write counter per presence. Search keeps the embeddings of a presence in
+-- memory (embed_cache.go) and reloads them when this counter moves, so the
+-- cache is right for writes from any process and any code path.
+CREATE TABLE IF NOT EXISTS memorome_generations (
+    presence_id TEXT    NOT NULL PRIMARY KEY,
+    gen         INTEGER NOT NULL DEFAULT 0
+);
+CREATE TRIGGER IF NOT EXISTS memorome_pages_gen_ai AFTER INSERT ON memorome_pages BEGIN
+    INSERT OR IGNORE INTO memorome_generations (presence_id, gen) VALUES (new.presence_id, 0);
+    UPDATE memorome_generations SET gen = gen + 1 WHERE presence_id = new.presence_id;
+END;
+CREATE TRIGGER IF NOT EXISTS memorome_pages_gen_ad AFTER DELETE ON memorome_pages BEGIN
+    INSERT OR IGNORE INTO memorome_generations (presence_id, gen) VALUES (old.presence_id, 0);
+    UPDATE memorome_generations SET gen = gen + 1 WHERE presence_id = old.presence_id;
+END;
+CREATE TRIGGER IF NOT EXISTS memorome_pages_gen_au AFTER UPDATE ON memorome_pages BEGIN
+    INSERT OR IGNORE INTO memorome_generations (presence_id, gen) VALUES (new.presence_id, 0);
+    UPDATE memorome_generations SET gen = gen + 1 WHERE presence_id IN (new.presence_id, old.presence_id);
+END;
+
 -- Query-side analysis. unicode61 only: the search indexes above wrap this
 -- tokenizer with porter, so MATCH stems each term once.
 CREATE VIRTUAL TABLE IF NOT EXISTS fts_query_text USING fts5(
