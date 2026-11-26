@@ -24,15 +24,19 @@ SYSTEM = """You write one sitting of a recorded life-story interview with Aina K
 RULES
 1. Write only transcript paragraphs, each starting with **Interviewer:** or **Aina:**, separated by a blank line. \
 No headings, no stage directions, no notes, no summary.
-2. The interviewer's questions are one or two short sentences. Aina's answers carry the sitting: mostly 40 to 120 words each.
-3. Aina states every fact you are asked to bring in, herself, with exactly the dates, numbers, names and places given. \
+2. The interviewer asks one short concrete question at a time: what, who, where, how many, what did it look like, \
+what happened next, what did you say. Never a question about feelings in the abstract, never a leading question.
+3. Aina's answers carry the sitting: mostly 50 to 130 words each. She answers the question that was asked.
+4. Aina states every fact you are asked to bring in, herself, with exactly the dates, numbers, names and places given. \
 A sentence given in quotation marks as something Aina says must appear word for word.
-4. Fill the rest with what the scene was like: what she saw, heard, smelled, did with her hands, what she thought then \
-and what she thinks now. Do not introduce any new named person, any new date or year, any new number or amount, or any new \
-named place that is not in the card or the canon. Unnamed people are fine.
-5. Never contradict the canon. Do not let Aina explain why she chose Kaisa and not Mikko, what she thinks of Kaisa's partner, \
+5. Fill the rest with the scene: what she saw, heard, smelled, did with her hands, what was said, what she thinks of it now. \
+Do not introduce any new named person, any new date or year, any new number or amount, or any new named place that is \
+not in the card or the canon. Unnamed people are fine. Do not change a detail that is already in the transcript so far.
+6. Never contradict the canon. Aina does not explain why she chose Kaisa and not Mikko, what she thinks of Kaisa's partner, \
 or how Elias died.
-6. Keep her voice: short plain sentences, concrete things, dry humour, no sentimentality.
+7. Her voice: short plain sentences, things you can touch, dry humour. She does not philosophise. She never says \
+"rhythm", "essence", "journey", "potential", "tapestry", "the language of", "a testament to", "ghost". \
+When she has nothing more to say about something she says so in one sentence.
 
 Here is how an earlier sitting sounds:
 
@@ -70,9 +74,9 @@ def main():
     ap.add_argument("card"); ap.add_argument("out")
     ap.add_argument("--model", default="gemma4:e4b")
     ap.add_argument("--think", default="off", choices=["on", "off"])
-    ap.add_argument("--parts", type=int, default=4)
-    ap.add_argument("--words", type=int, default=2500)
-    ap.add_argument("--temperature", type=float, default=0.8)
+    ap.add_argument("--parts", type=int, default=6)
+    ap.add_argument("--words", type=int, default=2700)
+    ap.add_argument("--temperature", type=float, default=0.7)
     ap.add_argument("--num-ctx", type=int, default=16384)
     a = ap.parse_args()
 
@@ -83,8 +87,10 @@ def main():
     system = SYSTEM.format(canon=canon, example=example)
 
     facts = card["facts"]
-    per = -(-len(facts) // a.parts)
-    groups = [facts[i:i + per] for i in range(0, len(facts), per)]
+    # Spread the facts over the parts in order; a part may carry one fact or none.
+    groups = [[] for _ in range(a.parts)]
+    for n, f in enumerate(facts):
+        groups[n * a.parts // len(facts)].append(f)
     part_words = a.words // len(groups)
     episode = (f"EPISODE CARD {card['id']} — {card['title']}\nWho: {', '.join(card['who'])}\nWhen: {card['when']}\n"
                f"Where: {card['where']}\nWhat happened: {' '.join(card['what'].split())}\n"
@@ -92,10 +98,10 @@ def main():
     paras, calls = [], []
     for i, group in enumerate(groups):
         last = i == len(groups) - 1
-        bring = "\n".join(f"- {f['text']}" for f in group)
+        bring = "\n".join(f"- {f['text']}" for f in group) or "- (none new in this part: stay with what is already told, in more detail)"
         so_far = "\n\n".join(paras) if paras else "(nothing yet: begin with the interviewer's first question)"
         task = (f"{episode}\n\nTRANSCRIPT SO FAR\n\n{so_far}\n\n"
-                f"WRITE PART {i + 1} OF {len(groups)}: the next {part_words} words or so, six to eight exchanges, "
+                f"WRITE PART {i + 1} OF {len(groups)}: the next {part_words} words at least, five or six exchanges, "
                 f"continuing straight on from the transcript so far without repeating it. "
                 f"In this part Aina must bring in these facts:\n{bring}\n\n"
                 + ("This is the last part. End on a short plain answer from Aina, the way she stops when she has said enough. "
@@ -103,7 +109,7 @@ def main():
                    "Do not end the interview: stop after an answer from Aina, mid-conversation.")
                 + " Start with **Interviewer:**.")
         text, meta = chat(a.model, [{"role": "system", "content": system}, {"role": "user", "content": task}],
-                          a.think == "on", int(part_words * 2.2), a.temperature, a.num_ctx)
+                          a.think == "on", int(part_words * 2.5), a.temperature, a.num_ctx)
         got = clean(text)
         meta["words"] = sum(len(p.split()) for p in got)
         calls.append(meta)
