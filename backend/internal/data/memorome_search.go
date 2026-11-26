@@ -209,7 +209,9 @@ func (r *MemoromePageRepo) semanticLeg(
 		return nil, err
 	}
 	candidates := index.score(queryVec, filter)
-	sort.Slice(candidates, func(i, j int) bool {
+	// Stable: pages with equal cosine keep row order, so one query has one
+	// answer. The old sort left their order to chance.
+	sort.SliceStable(candidates, func(i, j int) bool {
 		return candidates[i].score > candidates[j].score
 	})
 	if len(candidates) > limit {
