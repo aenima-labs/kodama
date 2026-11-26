@@ -1,0 +1,45 @@
+id: E10
+slug: reading-the-letter-2009
+title: Reading the letter in the weaving hall
+kind: retell        # another angle on compiled/events/declining-the-offer-2009.md
+retells: compiled/events/declining-the-offer-2009.md
+sitting: 15
+date: 2026-12-03
+place: the weaving hall office, Kaarnisto Kutomo, Tampere
+who: [Aina, Raija, Pentti, Mikko]
+when: the afternoon and evening of 14 October 2009
+where: the weaving hall of Kaarnisto Kutomo, Tampere
+what: >
+  The 2009 decision told from the afternoon she announced it: the looms
+  stopped at three, the letter read from a yarn crate, the first thing anyone
+  said, who came for tea, and Mikko's telephone call that evening.
+canon_pages: [compiled/events/declining-the-offer-2009.md, compiled/entities/mikko-kaarnisto.md, compiled/themes/loyalty.md]
+facts:
+  - id: E10-F1
+    text: On the afternoon of 14 October 2009 she had the looms stopped at three o'clock and read her letter aloud in the weaving hall herself.
+    check: ["three o'?clock|at three", "aloud"]
+  - id: E10-F2
+    text: It was the only time in her years at the mill that she stopped the looms in the middle of a shift.
+    check: ["only time", "middle of a shift"]
+  - id: E10-F3
+    text: She read it standing on a yarn crate, so that the people at the back could see her.
+    check: ["yarn crate"]
+  - id: E10-F4
+    text: Nobody clapped; Raija was the first to speak, and she asked whether the kettle was really on.
+    check: ["Raija", "kettle"]
+  - id: E10-F5
+    text: The looms were running again by twenty past three.
+    check: ["twenty past three"]
+  - id: E10-F6
+    text: Eleven people came to the office for tea that afternoon, and none of them told her she was wrong.
+    check: ["eleven (people|of them)", "tea"]
+  - id: E10-F7
+    text: Afterwards she pinned the letter on the weaving-hall noticeboard herself.
+    check: ["pinned", "notice ?board"]
+  - id: E10-F8
+    text: That evening Mikko telephoned from Stockholm and told her she was running a museum.
+    check: ["Mikko", "Stockholm", "museum"]
+  - id: E10-F9
+    quote: true
+    text: 'Aina says: "I have read that letter aloud once in my life. Once was enough for everybody."'
+    check: ["aloud once in my life", "Once was enough"]

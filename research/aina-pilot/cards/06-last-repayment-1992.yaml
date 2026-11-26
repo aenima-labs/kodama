@@ -1,0 +1,41 @@
+id: E06
+slug: last-repayment-1992
+title: The last repayment
+kind: new           # new episode; touches the loan papers and the 1992 pages
+sitting: 11
+date: 2026-11-19
+place: Aina's kitchen, Tampere
+who: [Aina, Elias]
+when: September 1992
+where: the bank in Tampere; the kitchen table
+what: >
+  Aina tells the day the 1986 loan was paid off, in the worst year of the
+  mill: she paid at the counter to see it stamped, felt only tired, and told
+  Elias at the kitchen table.
+canon_pages: [compiled/events/the-loan-papers-2021.md, compiled/events/founding-1986.md, compiled/events/depression-1992.md]
+facts:
+  - id: E06-F1
+    text: The last repayment on the 1986 loan, the seventy-second, was made in September 1992.
+    check: ["September 1992", "seventy-second|72nd"]
+  - id: E06-F2
+    text: It fell in the worst year, after the biggest customer went bankrupt in the spring, while she was taking no salary.
+    check: ["bankrupt", "no salary"]
+  - id: E06-F3
+    text: She walked to the bank and paid it at the counter herself, because she wanted to see the paper stamped.
+    check: ["counter", "stamp"]
+  - id: E06-F4
+    text: She had expected to feel something when it was stamped and mostly felt tired.
+    check: ["tired"]
+  - id: E06-F5
+    text: 'That evening at the kitchen table she told Elias the house was theirs again, and he said: "Good. Then I can finally complain about the gutters."'
+    check: ["kitchen table", "complain about the gutters"]
+  - id: E06-F6
+    text: She did not know then that Elias was ticking off every repayment and keeping the papers; she found that out only in 2021.
+    check: ["tick", "2021"]
+  - id: E06-F7
+    text: They did not celebrate, there was no money for it; that night she slept through for the first time in six years.
+    check: ["celebrat", "slept through"]
+  - id: E06-F8
+    quote: true
+    text: 'Aina says: "The house was ours again and I was too tired to be glad. I was glad later. Tired came first."'
+    check: ["too tired to be glad", "Tired came first"]
