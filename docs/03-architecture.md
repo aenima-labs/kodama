@@ -105,7 +105,7 @@ All four previous binaries (`cmd/api`, `cmd/agent-worker`, `cmd/pipeline-worker`
 ### Pipeline-worker goroutine (`internal/app/pipeline`)
 
 - Pulls from NATS JetStream consumers for embeddings (conversations + compiled pages) and memorizer ingest.
-- **Memorizer ingest** (`memorizerIngest`): a post-session LLM agent that reads a transcript and updates the compiled memorome, following the conventions in the presence's `SCHEMA.md` (used verbatim as the system prompt — prose instruction, not schema enforcement; see W-004). Two paths both call the same function, guarded by an atomic claim on `sessions.maintained_at`:
+- **Memorizer ingest** (`memorizerIngest`): a post-session LLM agent that reads a transcript and updates the compiled memorome, following the conventions in the presence's `SCHEMA.md` (used verbatim as the system prompt; see W-004). The write tools enforce part of it and refuse damaging writes (`memorome/guard.go`). Two paths both call the same function, guarded by an atomic claim on `sessions.maintained_at`:
   - **Fast path** — event-triggered. `VoiceSession.maybePublishMaintainJob` publishes a `memorome.maintain.session` NATS message when a session ends; a serial JetStream consumer (`MaxAckPending: 1`) picks it up.
   - **Scanner path** — `runMemorizerScanner` runs on a fixed interval (`pipeline.maintain_interval_ms`, default 60s). It looks for sessions whose turns have gone quiet for at least `pipeline.maintain_settle_ms` (default 30s) but were never ingested — process restart, dropped NATS message, unclean disconnect.
 - Kodama does not wait for the memorizer at conversation time. Continuity is a fast, deterministic read (`harness.BuildSessionBrief`) plus, for the donor role, the onboarding-state contribution.

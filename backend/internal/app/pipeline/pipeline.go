@@ -4,11 +4,14 @@ package pipeline
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -233,6 +236,12 @@ func runMemorizerConsumer(
 			convRepo, memoromeRepo, memoromeLogRepo, presenceRepo, embedder, js)
 		cancel()
 
+		if errors.Is(err, errNoPages) {
+			// Acked, not redelivered at once: the scanner retries on its interval.
+			slog.Warn("memorizer: session left unmaintained", "session_id", payload.SessionID, "err", err)
+			_ = msg.Ack()
+			continue
+		}
 		if err != nil {
 			slog.Error("memorizer: session error", "session_id", payload.SessionID, "err", err)
 			_ = msg.Nak()
@@ -440,7 +449,8 @@ func releaseSessionClaim(ctx context.Context, db *data.DB, sessionID string) {
 // continuously-running backstop (runMemorizerScanner, on a timer) — so it
 // claims the session via sessions.maintained_at before doing any work,
 // guaranteeing a session is only ever maintained once regardless of which
-// path (or how many concurrent ticks) reach it first.
+// path (or how many concurrent ticks) reach it first. A donation session
+// whose pass wrote no page is released again; see maxEmptyPasses.
 func memorizerIngest(
 	ctx context.Context,
 	sessionID string,
@@ -453,6 +463,9 @@ func memorizerIngest(
 	embedder model.Embedder,
 	js jetstream.JetStream,
 ) (err error) {
+	if emptyPasses.exhausted(sessionID) {
+		return nil
+	}
 	slog.Info("memorizer: starting session maintenance", "session_id", sessionID)
 
 	turns, ferr := convRepo.BySession(ctx, sessionID)
@@ -513,7 +526,8 @@ func memorizerIngest(
 
 	usageCtx, flushUsage := BindMemorizerUsage(ctx, convRepo, presenceRepo, presenceID, sessionID)
 	defer flushUsage()
-	return runMemorizerAgent(usageCtx, cfg, memorizerPass{
+	var written atomic.Int32
+	if err := runMemorizerAgent(usageCtx, cfg, memorizerPass{
 		donorMemoromeRoot: donorMemoromeRoot,
 		presenceID:        presenceID,
 		displayName:       displayName,
@@ -521,9 +535,17 @@ func memorizerIngest(
 		turns:             turns,
 		settings:          memorizerSettings,
 		embedPage: func(ctx context.Context, pageID string) error {
+			written.Add(1) // called once for every page a tool has written
 			return queue.PublishEmbed(ctx, js, queue.EmbedMemoromeSubject, pageID)
 		},
-	}, convRepo, memoromeRepo, memoromeLogRepo, embedder)
+	}, convRepo, memoromeRepo, memoromeLogRepo, embedder); err != nil {
+		return err
+	}
+	if turns[0].Mode != "interaction" && written.Load() == 0 {
+		emptyPasses.record(sessionID)
+		return errNoPages
+	}
+	return nil
 }
 
 // memorizerPass is one run of the memorizer agent over a session's turns.
@@ -641,10 +663,14 @@ func ingestSearchSubject(mode string) string {
 func IngestTaskForMode(mode, listenerID string) string {
 	if mode == "interaction" {
 		dir := data.ListenerCompiledPrefix(listenerID)
-		return "This session is **interaction mode** (a listener talking with Kodama). Write only under `" + dir + "`, this listener's own memory (same inner taxonomy: entities, events, themes, synthesis, voids). Never write about this listener anywhere else, and never under another listener's folder. Use `memorome_search` with `subject=kodama` (that is the default for this pass; it searches only this listener's folder). You may `memorome_search` with `subject=donor` to see what is already known about the person — never copy listener-said facts into donor compiled pages. Refresh `" + dir + "synthesis/current.md` and `" + dir + "index.md`; append to `" + dir + "log.md`."
+		return "This session is **interaction mode** (a listener talking with Kodama). Write only under `" + dir + "`, this listener's own memory (same inner taxonomy: entities, events, themes, synthesis, voids). Never write about this listener anywhere else, and never under another listener's folder. Use `memorome_search` with `subject=kodama` (that is the default for this pass; it searches only this listener's folder). You may `memorome_search` with `subject=donor` to see what is already known about the person — never copy listener-said facts into donor compiled pages. Refresh `" + dir + "synthesis/current.md`. " + engineOwnedPages
 	}
-	return "This session is **donation mode**. Write into the donor compiled memorome (`compiled/entities/`, `events/`, `themes/`, `voice/`, `voids/`, `synthesis/`). Do not write under `compiled/kodama/`."
+	return "This session is **donation mode**. Write into the donor compiled memorome (`compiled/entities/`, `events/`, `themes/`, `voice/`, `voids/`, `synthesis/`). Do not write under `compiled/kodama/`. " + engineOwnedPages
 }
+
+// engineOwnedPages overrides the SCHEMA.md steps that ask for the index and
+// the change log: the write guard refuses both.
+const engineOwnedPages = "Never write an `index.md` or `log.md` with `memorome_write` or `memorome_append`, whatever the steps above say: the engine rebuilds the index after this pass and logs every write."
 
 func buildMemorizerTools(
 	ctx context.Context,
@@ -678,14 +704,27 @@ func buildMemorizerTools(
 		return nil, err
 	}
 
+	// ADK runs the tool calls of one reply side by side. The writing tools take
+	// turns, so the guard judges the page its write will replace.
+	var writing sync.Mutex
+
 	memoromeWriteTool, err := tools.New(tools.Config{
 		Name:        "memorome_write",
-		Description: "Create or overwrite a compiled memorome page. Prefix path with compiled/ (donor pages) or compiled/kodama/listeners/<listener>/ (this listener's conversation memory). Do not mix subjects.",
+		Description: "Create or overwrite a compiled memorome page. Prefix path with compiled/ (donor pages) or compiled/kodama/listeners/<listener>/ (this listener's conversation memory). Do not mix subjects. content is the whole page: one frontmatter block as SCHEMA.md shows, then the page's text. A new file name is a lower-case-hyphen slug ending in .md. An existing page keeps its fields and what it says. index.md and log.md are refused.",
 	}, func(ctx adkagent.Context, args struct {
 		Path    string `json:"path"`
 		Content string `json:"content"`
 	}) (map[string]string, error) {
 		if err := memorome.AssertWriteForMode(args.Path, sessionMode, listenerID); err != nil {
+			return nil, err
+		}
+		writing.Lock()
+		defer writing.Unlock()
+		existing, err := memorome.LoadExistingPage(ctx, memoromeRepo, presenceID, donorMemoromeRoot, args.Path)
+		if err != nil {
+			return nil, err
+		}
+		if err := memorome.CheckWrite(args.Path, args.Content, existing); err != nil {
 			return nil, err
 		}
 		absPath := filepath.Join(donorMemoromeRoot, args.Path)
@@ -713,12 +752,21 @@ func buildMemorizerTools(
 
 	memoromeAppendTool, err := tools.New(tools.Config{
 		Name:        "memorome_append",
-		Description: "Append content to an existing compiled memorome page. Creates the file if it does not exist.",
+		Description: "Append body text, without frontmatter, to an existing compiled memorome page. If the page does not exist, content must be a whole page as for memorome_write. index.md and log.md are refused.",
 	}, func(ctx adkagent.Context, args struct {
 		Path    string `json:"path"`
 		Content string `json:"content"`
 	}) (map[string]string, error) {
 		if err := memorome.AssertWriteForMode(args.Path, sessionMode, listenerID); err != nil {
+			return nil, err
+		}
+		writing.Lock()
+		defer writing.Unlock()
+		existing, err := memorome.LoadExistingPage(ctx, memoromeRepo, presenceID, donorMemoromeRoot, args.Path)
+		if err != nil {
+			return nil, err
+		}
+		if err := memorome.CheckAppend(args.Path, args.Content, existing); err != nil {
 			return nil, err
 		}
 		absPath := filepath.Join(donorMemoromeRoot, args.Path)

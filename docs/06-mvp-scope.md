@@ -75,7 +75,7 @@ The compiled-memorome schema (`SCHEMA.md`: donor compiled `entities/` `events/` 
 | Donor onboarding graph | Introduction → questionnaire (L1 instruments) → interview (L2 modules) as YAML + engine. Voice and form share `RecordAnswer`. |
 | L1 self-portrait form | Donor-app status screen + one-item form over `/v1/presences/{slug}/onboarding*`. No live session required. |
 | Persona Spec (mechanical) | `compiled/voice/persona-spec.md` written when an instrument completes; `GET .../onboarding/persona-spec` |
-| Memorizer ingest | Folds a settled session into the compiled memorome (NATS + scanner). One LLM turn, `SCHEMA.md` as prompt. Failed LLM runs release `sessions.maintained_at` so the scanner retries. Page upserts publish an embed job. |
+| Memorizer ingest | Folds a settled session into the compiled memorome (NATS + scanner). One LLM turn, `SCHEMA.md` as prompt. Failed LLM runs release `sessions.maintained_at` so the scanner retries, and so does a donation pass that wrote no page (three passes per worker process, then it stays unmaintained until a restart). The write tools refuse damaging writes (`memorome/guard.go`): `index.md` and `log.md`, new names that are not slugs, empty bodies, broken or doubled frontmatter, link kinds outside `SCHEMA.md`, and rewrites that drop history fields or more than half a page. Page upserts publish an embed job. |
 
 ### Not working / deferred
 
