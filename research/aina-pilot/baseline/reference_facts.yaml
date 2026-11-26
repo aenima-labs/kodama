@@ -1,0 +1,91 @@
+# The facts of the five starter transcripts and two letters, as the hosted-compiled
+# starter pages keep them. Each has regular expressions that must all match somewhere
+# in the compiled pages of a run (index.md and log.md excluded) to count as kept.
+# "src" is the raw file that states it.
+- {id: B01, src: l3-1, text: "Met Elias at a Saturday dance in Tampere in May 1972", check: ["dance", "May,? 1972|1972"]}
+- {id: B02, src: l3-1, text: "He asked twice; she said no the first time; he came back after the next song", check: ["twice", "came back|returned|come back"]}
+- {id: B03, src: l3-1, text: "He danced like he was counting", check: ["counting"]}
+- {id: B04, src: l3-1, text: "He told everybody for fifty years she was the best dancer in the room", check: ["best dancer"]}
+- {id: B05, src: l3-1, text: "They married in 1975", check: ["married in 1975|marri\\w+[^.]{0,40}1975|1975[^.]{0,40}marri"]}
+- {id: B06, src: l3-1, text: "Elias: Finnish State Railways 1967–2001, thirty-four years, fireman then driver", check: ["1967", "2001", "fireman", "driver"]}
+- {id: B07, src: l3-1, text: "Aina: pattern designer at a Tampere cotton mill from 1973, twelve years", check: ["pattern designer", "1973"]}
+- {id: B08, src: l3-1, text: "She loved the looms more than the drawing board", check: ["looms more than the drawing board"]}
+- {id: B09, src: l3-1, text: "1985: the mill closed its design studio; seven designers let go; she was thirty-two", check: ["1985", "seven"]}
+- {id: B10, src: l3-1, text: "Kaisa was seven and Mikko four in 1985", check: ["Kaisa[^.]{0,40}(seven|7)", "Mikko[^.]{0,40}(four|4)"]}
+- {id: B11, src: l3-1, text: "1986: two second-hand looms bought at an auction, set up in an old dye-house", check: ["two second-hand looms|two (old |used )?looms", "auction", "dye-?house"]}
+- {id: B12, src: l3-1, text: "The bank lent only with the family home as security", check: ["security|collateral", "home|house"]}
+- {id: B13, src: l3-1, text: "Elias: if you do not do it, you will be sorry for forty years, and I will have to listen to it", check: ["sorry for forty years"]}
+- {id: B14, src: l3-1, text: "The house was at risk for six years; she did not sleep well for six years", check: ["six years"]}
+- {id: B15, src: l3-1, text: "Frightened and wrong are not the same thing", check: ["Frightened and wrong are not the same"]}
+- {id: B16, src: l3-1, text: "The mill makes linen and wool: blankets, table linen, later curtains", check: ["linen and wool", "blankets"]}
+- {id: B17, src: l3-1, text: "First rule: we make nothing that you throw away", check: ["nothing that you throw away"]}
+- {id: B18, src: l3-1, text: "Elias joked that if it failed everybody would know whose fault it was", check: ["whose fault"]}
+- {id: B19, src: l3-1, text: "Childhood room: deferred — Not today. Another day.", check: ["Not today|deferred|another day"]}
+- {id: B20, src: l3-2, text: "1992: the biggest customer, a chain of furnishing shops, went bankrupt in the spring", check: ["1992", "bankrupt", "furnishing"]}
+- {id: B21, src: l3-2, text: "It owed almost a third of a year's sales", check: ["third of a year"]}
+- {id: B22, src: l3-2, text: "She paid every supplier in full on the day: spinners, dye works, loom mechanic", check: ["every supplier", "spinners"]}
+- {id: B23, src: l3-2, text: "She sold her car", check: ["sold (her|the) car"]}
+- {id: B24, src: l3-2, text: "No salary for fourteen months", check: ["fourteen months|14 months"]}
+- {id: B25, src: l3-2, text: "Summer 1992 at the cottage with bread and fish; the children thought it was a game", check: ["bread and fish"]}
+- {id: B26, src: l3-2, text: "You pay what you owe before you pay yourself", check: ["pay what you owe before you pay yourself"]}
+- {id: B27, src: l3-2, text: "The rule comes from Elias's father: honesty matters more than comfort", check: ["father", "honesty matters more than comfort"]}
+- {id: B28, src: l3-2, text: "Elias said she made his father's sentence into an invoice", check: ["invoice"]}
+- {id: B29, src: l3-2, text: "1994: yarn short across Finland; the spinners delivered to the mill first", check: ["1994", "delivered"]}
+- {id: B30, src: l3-2+letter93, text: "January 1993 letter: we owe nothing to anyone, and nobody here has lost a day's pay", check: ["1993", "owe nothing to anyone"]}
+- {id: B31, src: l3-2, text: "She kept the car two months too long; that was vanity", check: ["two months", "vanity"]}
+- {id: B32, src: letter93, text: "1993 letter: this year we will weave fewer blankets and better ones", check: ["fewer blankets"]}
+- {id: B33, src: l3-3, text: "Autumn 2009: a larger Nordic interiors group offered to buy the mill", check: ["2009", "Nordic"]}
+- {id: B34, src: l3-3, text: "Design and sales (eight or nine people) would stay; the weaving would move to the Baltics within two years", check: ["Baltic", "two years"]}
+- {id: B35, src: l3-3, text: "41 people, 29 weavers, eleven with her since before 1990", check: ["41|forty-one", "29|twenty-nine", "eleven|11 "]}
+- {id: B36, src: l3-3, text: "She weighed the people first, the craft second, the money third", check: ["people", "craft", "money", "third"]}
+- {id: B37, src: l3-3, text: "A mill is not the looms, a mill is the people who know the looms", check: ["people who know the looms"]}
+- {id: B38, src: l3-3, text: "The way Raija sets a linen warp is not written anywhere", check: ["Raija", "linen warp"]}
+- {id: B39, src: l3-3, text: "She refused to weigh her own fear of getting old with nothing", check: ["fear of (getting|growing) old"]}
+- {id: B40, src: l3-3, text: "She declined on 14 October 2009, told them in the morning, wrote to the mill that afternoon", check: ["14 October 2009|October 14,? 2009|fourteenth of October|2009-10-14"]}
+- {id: B41, src: l3-3, text: "I put loyalty above growth. I would do it again.", check: ["loyalty above growth"]}
+- {id: B42, src: l3-3, text: "No dividend in 2010", check: ["dividend", "2010"]}
+- {id: B43, src: l3-3, text: "Mikko, twenty-eight, said: Mum, you are running a museum; again in 2015", check: ["running a museum"]}
+- {id: B44, src: l3-3, text: "He may be right about the money; he is not right about what the money was for", check: ["what the money was for"]}
+- {id: B45, src: l3-3, text: "It would have been wrong if the weavers had wanted to go; she asked three of the oldest: we are not tired", check: ["not tired"]}
+- {id: B46, src: l3-3, text: "Elias: it is your mill, and whatever you decide, I will still like you", check: ["still like you"]}
+- {id: B47, src: letter09, text: "2009 letter: we will not grow by sending you home", check: ["sending you home"]}
+- {id: B48, src: letter09, text: "2009 letter: what Pentti hears in a loom before it breaks", check: ["Pentti"]}
+- {id: B49, src: letter09, text: "2009 letter: I would rather ask you for more than ask you to leave", check: ["ask you to leave"]}
+- {id: B50, src: l3-4, text: "Kaisa becomes managing director on 1 January 2027; Aina stays on the board one more year", check: ["2027", "board"]}
+- {id: B51, src: l3-4, text: "She decided in spring 2024 and told Mikko first, in person, in his kitchen in Stockholm", check: ["2024", "Mikko first|told Mikko", "Stockholm"]}
+- {id: B52, src: l3-4, text: "Then Kaisa, then everybody at the mill at Midsummer", check: ["Midsummer"]}
+- {id: B53, src: l3-4, text: "Kaisa learned the looms before the accounts; at the mill since 2003, runs production since 2016", check: ["looms before she learned the accounts|looms before the accounts", "2003", "2016"]}
+- {id: B54, src: l3-4, text: "Why not Mikko: declined, off the record", check: ["between Mikko and me|not (on|for) (the )?record|off the record|declined"]}
+- {id: B55, src: l3-4, text: "Mikko, born 1981, is an architect in Stockholm who builds schools", check: ["architect", "schools", "1981"]}
+- {id: B87, src: l3-4, text: "Kaisa was born in 1978", check: ["Kaisa[^.]{0,60}1978|1978[^.]{0,30}Kaisa"]}
+- {id: B56, src: l3-4, text: "Whoever decides on a sale should walk through the weaving hall on a working day and listen for ten minutes", check: ["ten minutes"]}
+- {id: B57, src: l3-4, text: "Cottage on Lake Pyhäjärvi every summer 1980–2005; Elias rowed, she swam", check: ["Pyh[aä]j[aä]rvi", "1980", "2005", "rowed"]}
+- {id: B58, src: l3-4, text: "After 2005 his back would not let him row; weekends only", check: ["back", "weekends"]}
+- {id: B59, src: l3-4, text: "A waltz on the cottage kitchen radio makes her nineteen in the dance hall again", check: ["radio", "waltz"]}
+- {id: B60, src: l3-4, text: "Elias died in 2021 after forty-six years; she wants it remembered by the dancing, not the end", check: ["2021", "forty-six|46 years", "dancing"]}
+- {id: B61, src: l3-4, text: "The guide must never pretend to be her", check: ["never pretend to be (me|her)"]}
+- {id: B62, src: l3-4, text: "The loan papers in Elias's desk: seventy-two repayments ticked off, the last underlined twice", check: ["seventy-two|72", "underlined twice"]}
+- {id: B63, src: l3-4, text: "She never asked him whether he was frightened when he signed", check: ["never asked", "frightened"]}
+- {id: B64, src: l3-4, text: "Kaisa should not have to guess why she did things", check: ["not have to guess"]}
+- {id: B65, src: l3-4, text: "Who may hear it: the family and the mill; Kodama may show it — show them where it says no", check: ["where it says no"]}
+- {id: B66, src: l3-5, text: "Martta, her mother, a seamstress who sewed for half of Tampere", check: ["Martta", "seamstress"]}
+- {id: B67, src: l3-5, text: "Martta did not approve of Elias for eleven years: coal under the nails", check: ["eleven years", "coal"]}
+- {id: B68, src: l3-5, text: "1986: after Elias signed the house, a place was set for him with the good plate", check: ["good plate"]}
+- {id: B69, src: l3-5, text: "Martta: I watched what he did when it cost him something", check: ["when it cost him something"]}
+- {id: B70, src: l3-5, text: "1988: the dye-house roof leaked all autumn; Elias came every night with buckets and a ladder", check: ["1988", "roof", "buckets"]}
+- {id: B71, src: l3-5, text: "Eero, Kaisa's son, born 2006, at university in Helsinki, explains computers like a nurse", check: ["Eero", "2006", "Helsinki"]}
+- {id: B72, src: l3-5, text: "Mikko's two daughters speak Swedish to each other and Finnish to her", check: ["two (girls|daughters)", "Swedish"]}
+- {id: B73, src: l3-5, text: "2015: Kaisa's marriage ending; Aina gave unasked advice every Sunday; Kaisa stayed away most of a year", check: ["2015", "Sunday", "most of a year|stopped coming"]}
+- {id: B74, src: l3-5, text: "I had become my mother, with better coffee", check: ["better coffee"]}
+- {id: B75, src: l3-5, text: "Say it once, then set a place for him", check: ["[Ss]ay it once", "set a place"]}
+- {id: B76, src: l3-5, text: "The one question: are you more yourself with him, or less?", check: ["more yourself with him"]}
+- {id: B77, src: l3-5, text: "Judge him on an ordinary Tuesday when the boiler breaks", check: ["Tuesday", "boiler"]}
+- {id: B78, src: l3-5, text: "Kaisa's partner since last year plays the accordion in a dance band; Aina has met him twice", check: ["accordion", "met him twice|twice"]}
+- {id: B79, src: l3-5, text: "What she thinks of him: told Kaisa once, not for the guide (declined)", check: ["not for the guide|between Kaisa and me|declined"]}
+- {id: B80, src: l3-5, text: "Hard and wrong are not the same either; rather she brought him on Sunday than stayed away", check: ["hard and wrong|hard meant wrong", "Sunday"]}
+- {id: B81, src: l3-5, text: "Mikko gave her a notebook in 2022; she wrote forty pages, all about looms, and stopped", check: ["notebook", "2022", "forty pages"]}
+- {id: B82, src: l3-5, text: "A book cannot say she never told me that", check: ["never told me that"]}
+- {id: B83, src: l3-5, text: "A video is her face saying things she never said", check: ["video", "face"]}
+- {id: B84, src: l3-5, text: "The handover adviser told her about Kodama in 2025; her one question: what does it say when I never told it something", check: ["adviser|advisor", "2025"]}
+- {id: B85, src: l3-5, text: "In 2024 Eero asked what his grandfather was like and she told only the jokes", check: ["jokes", "grandfather"]}
+- {id: B86, src: l3-5, text: "The name: a spirit that lives in a tree; our name is bark", check: ["spirit", "bark"]}

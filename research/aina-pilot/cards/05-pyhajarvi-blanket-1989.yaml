@@ -1,0 +1,38 @@
+id: E05
+slug: pyhajarvi-blanket-1989
+title: The Pyhäjärvi blanket
+kind: new
+sitting: 10
+date: 2026-11-17
+place: the cottage on Lake Pyhäjärvi
+who: [Aina, Elias]
+when: July 1989 (drawn), autumn 1989 (first woven)
+where: the pier of the cottage on Lake Pyhäjärvi; the mill in Tampere
+what: >
+  Aina tells how she drew the first pattern of her own for her own mill, on
+  the pier, from the lines Elias's oars left on the water, and what became
+  of the first blanket off the loom.
+canon_pages: [compiled/events/summer-cottage.md, compiled/entities/kaarnisto-kutomo.md, compiled/themes/craft.md]
+facts:
+  - id: E05-F1
+    text: In July 1989, at the cottage on Lake Pyhäjärvi, she drew the pattern that is called Pyhäjärvi.
+    check: ["July 1989", "Pyh[aä]j[aä]rvi"]
+  - id: E05-F2
+    text: She drew it sitting on the pier, on squared paper, while Elias was out in the rowing boat; the pattern is the lines his oars left on the water.
+    check: ["pier", "oars"]
+  - id: E05-F3
+    text: It is a wool blanket in grey-blue and undyed white, woven in a broken twill.
+    check: ["grey-blue|gr[ae]y blue|blue-grey", "broken twill"]
+  - id: E05-F4
+    text: It was the first pattern she designed for her own mill; until then the mill had woven plain and striped goods.
+    check: ["first pattern", "plain and striped"]
+  - id: E05-F5
+    text: It was first woven in the autumn of 1989 and has been in the mill's range ever since.
+    check: ["autumn of 1989|autumn 1989", "ever since|still (weave|woven|in the range|make)"]
+  - id: E05-F6
+    text: The first blanket off the loom has a weaving fault in one corner; Elias kept it at the cottage and would not let her replace it.
+    check: ["fault", "corner"]
+  - id: E05-F7
+    quote: true
+    text: 'Aina says: "I spent twelve years drawing patterns for other people''s looms. That one I drew for mine."'
+    check: ["twelve years drawing patterns", "drew for mine"]

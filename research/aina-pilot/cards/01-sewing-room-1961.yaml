@@ -1,0 +1,44 @@
+id: E01
+slug: sewing-room-1961
+title: Martta's sewing room
+kind: new            # fills the deferred void compiled/voids/childhood-rooms.md
+sitting: 6
+date: 2026-11-03
+place: Aina's kitchen, Tampere
+who: [Aina, Martta]
+when: winter 1961, Aina aged eight
+where: the back room of the flat in Pispala, Tampere, where Martta sewed
+what: >
+  Asked again for a room from her childhood, Aina walks through her mother's
+  sewing room: the machine under the window, her own jobs there, the Thursday
+  fittings, and the pattern paper on which she first drew.
+canon_pages: [compiled/voids/childhood-rooms.md, compiled/entities/martta.md]
+facts:
+  - id: E01-F1
+    text: The childhood room she can still walk through is her mother Martta's sewing room, the back room of their flat in Pispala, Tampere.
+    check: ["sewing room", "Pispala"]
+  - id: E01-F2
+    text: The time she describes is the winter of 1961, when she was eight.
+    check: ["1961", "eight"]
+  - id: E01-F3
+    text: Martta's sewing machine, a black treadle machine, stood under the window, and Aina fell asleep to its sound.
+    check: ["treadle", "window"]
+  - id: E01-F4
+    text: Aina's job was to pick the pins up off the floor with a horseshoe magnet and to sort the buttons by colour into jam jars.
+    check: ["magnet", "jam jars?"]
+  - id: E01-F5
+    text: The room smelled of the pressing cloth, steam and hot wool.
+    check: ["pressing cloth", "steam"]
+  - id: E01-F6
+    text: Customers came for fittings on Thursday evenings, and Aina had to sit on the stool by the stove and say nothing.
+    check: ["Thursday", "stool"]
+  - id: E01-F7
+    text: Martta let her draw on the offcuts of brown pattern paper; there she drew her first patterns, stripes and checks copied from the customers' cloth.
+    check: ["pattern paper", "stripes"]
+  - id: E01-F8
+    text: Martta's rule in that room was that the inside of a garment must be as tidy as the outside.
+    check: ["inside", "as tidy as the outside"]
+  - id: E01-F9
+    quote: true
+    text: 'Aina says: "I learned to look at the back of the cloth first. My mother taught me that before she taught me anything kind."'
+    check: ["back of the cloth first", "anything kind"]
