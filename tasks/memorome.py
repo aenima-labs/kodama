@@ -21,7 +21,7 @@ DEFAULT_EVAL_TOKEN = "dev-eval-token"
 
 @task(
     help={
-        "donor": "Fixture slug (donor-elias, donor-aina)",
+        "donor": "Fixture slug (donor-elias, donor-aina, slush-aina); aina-full is seeded with kdctl memorome import",
         "force": "Overwrite an already-seeded memorome",
         "url": "kodama-api origin (laptop stack default; GCP-dev is https://dev.api.kodama.house)",
     }
