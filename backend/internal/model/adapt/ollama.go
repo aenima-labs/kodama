@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"log/slog"
 
 	"github.com/ollama/ollama/api"
 
@@ -20,6 +21,8 @@ var errYieldStopped = errors.New("adapt: yield stopped")
 type Ollama struct {
 	client    *api.Client
 	modelName string
+	numCtx    int
+	think     string
 }
 
 // NewOllama wraps client. modelName is the Ollama tag (for example "gemma4:e4b").
@@ -28,6 +31,21 @@ func NewOllama(client *api.Client, modelName string) *Ollama {
 }
 
 func (m *Ollama) Name() string { return m.modelName }
+
+// WithNumCtx sets the context length Ollama loads the model with (num_ctx).
+// Zero leaves the server default, which cuts a longer prompt from the front
+// without an error.
+func (m *Ollama) WithNumCtx(n int) *Ollama {
+	m.numCtx = n
+	return m
+}
+
+// WithThink turns a thinking model's reasoning "on" or "off". Empty sends
+// nothing, and Ollama then thinks by default on every model that can.
+func (m *Ollama) WithThink(mode string) *Ollama {
+	m.think = mode
+	return m
+}
 
 // GenerateContent calls Client.Chat. stream is sent as ChatRequest.Stream.
 func (m *Ollama) GenerateContent(ctx context.Context, req *adkmodel.LLMRequest, stream bool) iter.Seq2[*adkmodel.LLMResponse, error] {
@@ -83,6 +101,11 @@ func (m *Ollama) GenerateContent(ctx context.Context, req *adkmodel.LLMRequest, 
 			yield(nil, err)
 			return
 		}
+		slog.Debug("ollama chat reply",
+			"model", m.modelName,
+			"prompt_tokens", last.Metrics.PromptEvalCount, "output_tokens", last.Metrics.EvalCount,
+			"content_chars", len(last.Message.Content), "thinking_chars", len(last.Message.Thinking),
+			"tool_calls", len(last.Message.ToolCalls), "done_reason", last.DoneReason)
 		yield(&adkmodel.LLMResponse{
 			Content:       content,
 			TurnComplete:  true,
@@ -110,15 +133,25 @@ func (m *Ollama) chatRequest(req *adkmodel.LLMRequest, stream bool) (*api.ChatRe
 	if req.Config != nil && req.Config.MaxOutputTokens > 0 {
 		opts["num_predict"] = req.Config.MaxOutputTokens
 	}
+	if m.numCtx > 0 {
+		opts["num_ctx"] = m.numCtx
+	}
 
 	streamCopy := stream
-	return &api.ChatRequest{
+	chatReq := &api.ChatRequest{
 		Model:    m.modelName,
 		Messages: messages,
 		Stream:   &streamCopy,
 		Tools:    tools,
 		Options:  opts,
-	}, nil
+	}
+	switch m.think {
+	case "on":
+		chatReq.Think = &api.ThinkValue{Value: true}
+	case "off":
+		chatReq.Think = &api.ThinkValue{Value: false}
+	}
+	return chatReq, nil
 }
 
 func prependOllamaSystem(messages []api.Message, sys string) []api.Message {
