@@ -153,6 +153,8 @@ const usage = `kdctl [--env dev|prod] [--json] [--platform URL] [--api URL] <com
   models
   fixtures apply <name> --presence SLUG
   memorome status|reembed --presence SLUG   (kodama-api eval token in KODAMA_EVAL_TOKEN)
+  memorome export --presence SLUG [--out FILE] [--no-embeddings]
+  memorome import --presence SLUG --in FILE [--no-embeddings]
 
 `
 

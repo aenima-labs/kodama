@@ -1,11 +1,15 @@
 package kdctl
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -91,5 +95,63 @@ func TestMemoromeNeedsATokenAwayFromThisMachine(t *testing.T) {
 	var ee *ExitError
 	if !errors.As(err, &ee) || ee.Code != ExitUnauth || !strings.Contains(ee.Msg, "KODAMA_EVAL_TOKEN") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestMemoromeExportAndImport(t *testing.T) {
+	snapshot := bytes.Repeat([]byte("snapshot bytes "), 3)
+	var received []byte
+	var queries []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+localEvalToken {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/eval/memorome/aina-full/snapshot":
+			queries = append(queries, r.URL.RawQuery)
+			_, _ = w.Write(snapshot)
+		case r.Method == http.MethodPut && r.URL.Path == "/v1/eval/memorome/aina-full/snapshot":
+			queries = append(queries, r.URL.RawQuery)
+			received, _ = io.ReadAll(r.Body)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"slug":"aina-full","configured_model":"text-embedding-3-small","import":{"files":12,"pages":10,"embeddings":10,"removed":29,
+				"stats":{"pages":10,"embedded":10,"groups":[{"model":"nomic-embed-text","dim":768,"pages":10}]}}}`))
+		default:
+			http.Error(w, "snapshots are for fixture presences", http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	file := filepath.Join(t.TempDir(), "aina.tar.gz")
+	out, _, err := runMemorome(t, srv.URL, "memorome", "export", "--presence", "aina-full", "--out", file, "--no-embeddings")
+	if err != nil {
+		t.Fatalf("export: %v", err)
+	}
+	got, err := os.ReadFile(file)
+	if err != nil || !bytes.Equal(got, snapshot) || !strings.Contains(out, "wrote "+file) || queries[0] != "embeddings=0" {
+		t.Fatalf("export wrote %q (%v), said %q, query %q", got, err, out, queries[0])
+	}
+
+	out, _, err = runMemorome(t, srv.URL, "memorome", "import", "--presence", "aina-full", "--in", file)
+	if err != nil {
+		t.Fatalf("import: %v", err)
+	}
+	if !bytes.Equal(received, snapshot) || queries[1] != "" {
+		t.Fatalf("server received %q with query %q", received, queries[1])
+	}
+	for _, want := range []string{"10 pages (29 rows replaced), 10 vectors", "10 pages are not embedded with text-embedding-3-small"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("import output missing %q:\n%s", want, out)
+		}
+	}
+
+	_, _, err = runMemorome(t, srv.URL, "memorome", "export", "--presence", "donor-elias", "--out", file+".2")
+	var ee *ExitError
+	if !errors.As(err, &ee) || ee.Code != ExitNotFound {
+		t.Fatalf("export of a non-fixture: %v", err)
+	}
+	if _, err := os.Stat(file + ".2.part"); !os.IsNotExist(err) {
+		t.Fatalf("a failed export left a file: %v", err)
 	}
 }

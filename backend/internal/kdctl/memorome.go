@@ -1,10 +1,16 @@
 package kdctl
 
 import (
+	"bytes"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -73,13 +79,17 @@ func (st embeddingStats) text() string {
 
 func (a *app) memorome(args []string) error {
 	if len(args) == 0 {
-		return fail(ExitUsage, "memorome requires status or reembed")
+		return fail(ExitUsage, "memorome requires status, reembed, export or import")
 	}
 	switch args[0] {
 	case "status":
 		return a.memoromeStatus(args[1:])
 	case "reembed":
 		return a.memoromeReembed(args[1:])
+	case "export":
+		return a.memoromeExport(args[1:])
+	case "import":
+		return a.memoromeImport(args[1:])
 	default:
 		return fail(ExitUsage, "unknown memorome command %q", args[0])
 	}
@@ -199,4 +209,170 @@ func (a *app) memoromeReembed(args []string) error {
 	fmt.Fprintf(&b, "embedded %d pages of %s with %s (%d dimensions)\n", total, *slug, step.Model, step.Dim)
 	b.WriteString(step.Stats.text())
 	return a.emit(out, b.String())
+}
+
+// rawRequest sends body as is and returns the response. The caller closes it.
+func (c *Client) rawRequest(a *app, method, path string, body io.Reader, contentType string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(a.ctx, method, strings.TrimRight(c.API, "/")+path, body)
+	if err != nil {
+		return nil, err
+	}
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	req.Header.Set("Authorization", "Bearer "+c.Token)
+	resp, err := c.http().Do(req)
+	if err != nil {
+		return nil, fail(ExitFailure, "%s", redact(c.Token, err.Error()))
+	}
+	return resp, nil
+}
+
+func responseError(resp *http.Response, what string) error {
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	err := statusError(resp.StatusCode, raw)
+	if ee, ok := err.(*ExitError); ok {
+		ee.Msg = what + ": " + ee.Msg
+	}
+	return err
+}
+
+// memoromeExport saves a fixture presence's memorome as one snapshot file.
+func (a *app) memoromeExport(args []string) error {
+	fs := a.flags("memorome export")
+	slug := fs.String("presence", "", "presence slug")
+	out := fs.String("out", "", "file to write (default <slug>-memorome.tar.gz)")
+	noEmbeddings := fs.Bool("no-embeddings", false, "leave the vectors out")
+	if err := fs.Parse(args); err != nil {
+		return &ExitError{Code: ExitUsage}
+	}
+	if *slug == "" {
+		return fail(ExitUsage, "memorome export requires --presence")
+	}
+	if *out == "" {
+		*out = *slug + "-memorome.tar.gz"
+	}
+	c, err := a.evalClient(30 * time.Minute)
+	if err != nil {
+		return err
+	}
+	path := memoromePath(*slug, "/snapshot")
+	if *noEmbeddings {
+		path += "?embeddings=0"
+	}
+	resp, err := c.rawRequest(a, http.MethodGet, path, nil, "")
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return responseError(resp, "GET "+path)
+	}
+	tmp := *out + ".part"
+	f, err := os.Create(tmp)
+	if err != nil {
+		return fail(ExitFailure, "%v", err)
+	}
+	n, err := io.Copy(f, resp.Body)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		os.Remove(tmp)
+		return fail(ExitFailure, "download stopped after %d bytes: %v", n, err)
+	}
+	if err := os.Rename(tmp, *out); err != nil {
+		return fail(ExitFailure, "%v", err)
+	}
+	res := map[string]any{"slug": *slug, "file": *out, "bytes": n, "embeddings": !*noEmbeddings}
+	return a.emit(res, fmt.Sprintf("wrote %s (%.1f MB) from %s\n", *out, float64(n)/(1<<20), *slug))
+}
+
+// snapshotPartSize keeps each request under the 32 MiB body limit of the
+// hosted service.
+const snapshotPartSize = 24 << 20
+
+// memoromeImport replaces a fixture presence's memorome with a snapshot.
+func (a *app) memoromeImport(args []string) error {
+	fs := a.flags("memorome import")
+	slug := fs.String("presence", "", "presence slug")
+	in := fs.String("in", "", "snapshot file")
+	noEmbeddings := fs.Bool("no-embeddings", false, "load the pages without the snapshot's vectors")
+	if err := fs.Parse(args); err != nil {
+		return &ExitError{Code: ExitUsage}
+	}
+	if *slug == "" || *in == "" {
+		return fail(ExitUsage, "memorome import requires --presence and --in")
+	}
+	raw, err := os.ReadFile(*in)
+	if err != nil {
+		return fail(ExitFailure, "%v", err)
+	}
+	c, err := a.evalClient(30 * time.Minute)
+	if err != nil {
+		return err
+	}
+	q := url.Values{}
+	if *noEmbeddings {
+		q.Set("embeddings", "0")
+	}
+	parts := (len(raw) + snapshotPartSize - 1) / snapshotPartSize
+	if parts > 1 {
+		id := make([]byte, 8)
+		if _, err := rand.Read(id); err != nil {
+			return fail(ExitFailure, "%v", err)
+		}
+		q.Set("upload", hex.EncodeToString(id))
+		q.Set("parts", fmt.Sprint(parts))
+	}
+	var body []byte
+	for n := 1; n <= parts || (parts == 0 && n == 1); n++ {
+		start, end := (n-1)*snapshotPartSize, n*snapshotPartSize
+		if end > len(raw) {
+			end = len(raw)
+		}
+		if parts > 1 {
+			q.Set("part", fmt.Sprint(n))
+		}
+		path := memoromePath(*slug, "/snapshot")
+		if len(q) > 0 {
+			path += "?" + q.Encode()
+		}
+		resp, err := c.rawRequest(a, http.MethodPut, path, bytes.NewReader(raw[start:end]), "application/gzip")
+		if err != nil {
+			return err
+		}
+		if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusAccepted {
+			err := responseError(resp, "PUT "+memoromePath(*slug, "/snapshot"))
+			resp.Body.Close()
+			return err
+		}
+		body, _ = io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+		resp.Body.Close()
+		if parts > 1 && !a.json {
+			fmt.Fprintf(a.io.Err, "sent part %d of %d\n", n, parts)
+		}
+	}
+	var res struct {
+		Slug            string `json:"slug"`
+		ConfiguredModel string `json:"configured_model"`
+		Import          struct {
+			Files      int            `json:"files"`
+			Pages      int            `json:"pages"`
+			Embeddings int            `json:"embeddings"`
+			Removed    int            `json:"removed"`
+			Stats      embeddingStats `json:"stats"`
+		} `json:"import"`
+	}
+	if err := json.Unmarshal(body, &res); err != nil {
+		return fail(ExitFailure, "kodama-api returned unreadable JSON after the import")
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "imported %s into %s: %d files, %d pages (%d rows replaced), %d vectors\n",
+		filepath.Base(*in), res.Slug, res.Import.Files, res.Import.Pages, res.Import.Removed, res.Import.Embeddings)
+	b.WriteString(res.Import.Stats.text())
+	if n := pagesOffModel(res.Import.Stats, res.ConfiguredModel); res.ConfiguredModel != "" && n > 0 {
+		fmt.Fprintf(&b, "%d pages are not embedded with %s; run: kdctl memorome reembed --presence %s\n", n, res.ConfiguredModel, res.Slug)
+	}
+	return a.emit(res, b.String())
 }
