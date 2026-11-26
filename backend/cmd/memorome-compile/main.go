@@ -6,7 +6,8 @@
 //
 // --root holds one folder per presence; <root>/<presence>/SCHEMA.md must
 // exist (copy a starter there first). Each file is one memorizer pass. A
-// finished file is skipped on the next call, a failed one runs again.
+// finished file is skipped on the next call, a failed one runs again; a pass
+// that wrote no page counts as failed.
 // One JSON line per file goes to --log: seconds, model calls, tokens, the
 // largest prompt, whether the limit was hit, tool calls, pages written.
 //
@@ -58,6 +59,7 @@ func run(args []string) error {
 	callTimeout := fs.Duration("call-timeout", 0, "limit for one Ollama call (0: the config's ollama.timeout_ms)")
 	logPath := fs.String("log", "", "append one JSON line per file here")
 	force := fs.Bool("force", false, "compile a file again though an earlier pass finished")
+	allowEmpty := fs.Bool("allow-empty", false, "count a pass that wrote no page as finished")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -133,6 +135,7 @@ func run(args []string) error {
 			Settings:     provider.LLMSettings{Provider: *llmProvider, Model: *modelName},
 			Timeout:      *timeout,
 			Force:        *force,
+			AllowEmpty:   *allowEmpty,
 		})
 		if err != nil {
 			failed++
