@@ -26,10 +26,12 @@ type embedKey struct {
 
 // embedRow is one embedded page. vec aliases the entry's matrix.
 type embedRow struct {
-	id    string
-	model string
-	vec   []float32
-	norm2 float64 // sum of squares, accumulated in index order as cosine does
+	id       string
+	model    string
+	vec      []float32
+	norm2    float64 // sum of squares, accumulated in index order as cosine does
+	status   string
+	from, to int // valid_from, valid_to
 }
 
 // embedIndex is every embedded page of one presence under one path filter,
@@ -118,7 +120,7 @@ func (d *DB) embedIndexFor(ctx context.Context, presenceID string, filter PageFi
 	pathClause, filterArgs := PathFilterSQL(filter, "path")
 	args := append([]any{presenceID}, filterArgs...)
 	rows, err := d.Query(ctx, `
-		SELECT id, embedding_model, embedding
+		SELECT id, embedding_model, embedding, status, valid_from, valid_to
 		FROM memorome_pages
 		WHERE presence_id = ? AND embedding IS NOT NULL`+pathClause+`
 		ORDER BY rowid`,
@@ -132,7 +134,7 @@ func (d *DB) embedIndexFor(ctx context.Context, presenceID string, filter PageFi
 	for rows.Next() {
 		var row embedRow
 		var blob []byte
-		if err := rows.Scan(&row.id, &row.model, &blob); err != nil {
+		if err := rows.Scan(&row.id, &row.model, &blob, &row.status, &row.from, &row.to); err != nil {
 			return nil, fmt.Errorf("memorome search cosine: %w", err)
 		}
 		row.vec = decodeVec(blob)
@@ -154,17 +156,21 @@ type cosineCandidate struct {
 	score float64
 }
 
-// score returns the cosine of queryVec with every row, in row order. The
-// caller has checked with mismatch that every row is comparable. The
-// arithmetic is cosine's, with the row norm taken from the cache.
-func (e *embedIndex) score(queryVec []float32) []cosineCandidate {
+// score returns the cosine of queryVec with every row that passes the facet
+// filters, in row order. The caller has checked with mismatch that every row
+// is comparable. The arithmetic is cosine's, with the row norm taken from the
+// cache.
+func (e *embedIndex) score(queryVec []float32, filter PageFilter) []cosineCandidate {
 	var qNorm2 float64
 	for _, f := range queryVec {
 		qNorm2 += float64(f) * float64(f)
 	}
-	out := make([]cosineCandidate, len(e.rows))
-	for i := range out {
-		out[i].row = i
+	out := make([]cosineCandidate, 0, len(e.rows))
+	for i := range e.rows {
+		row := &e.rows[i]
+		if filter.keepFacets(row.status, row.from, row.to) {
+			out = append(out, cosineCandidate{row: i})
+		}
 	}
 	scoreRange := func(from, to int) {
 		for i := from; i < to; i++ {

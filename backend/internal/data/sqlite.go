@@ -379,6 +379,9 @@ func (r *MemoromePageRepo) Upsert(
 			if err != nil {
 				return "", fmt.Errorf("upsert memorome page: %w", err)
 			}
+			if err := writeDerived(ctx, r.d.db, existingID, presenceID, path, canon); err != nil {
+				return "", fmt.Errorf("upsert memorome page: %w", err)
+			}
 			return existingID, nil
 		}
 		_, err = r.d.Exec(ctx, `
@@ -391,6 +394,9 @@ func (r *MemoromePageRepo) Upsert(
 		if err != nil {
 			return "", fmt.Errorf("upsert memorome page: %w", err)
 		}
+		if err := writeDerived(ctx, r.d.db, existingID, presenceID, path, canon); err != nil {
+			return "", fmt.Errorf("upsert memorome page: %w", err)
+		}
 		return existingID, nil
 	}
 
@@ -401,6 +407,9 @@ func (r *MemoromePageRepo) Upsert(
 		id, presenceID, path, title, content, canon, timeToUnix(mtime), timeToUnix(time.Now()),
 	)
 	if err != nil {
+		return "", fmt.Errorf("upsert memorome page: %w", err)
+	}
+	if err := writeDerived(ctx, r.d.db, id, presenceID, path, canon); err != nil {
 		return "", fmt.Errorf("upsert memorome page: %w", err)
 	}
 	return id, nil

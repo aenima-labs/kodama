@@ -106,7 +106,9 @@ func (r *MemoromePageRepo) lexicalLeg(
 		return nil, nil
 	}
 	pathClauseW, filterArgs := PathFilterSQL(filter, "w.path")
+	facetClause, facetArgs := FacetFilterSQL(filter, "w")
 	args := append([]any{match, presenceID}, filterArgs...)
+	args = append(args, facetArgs...)
 	args = append(args, limit)
 	// Match bytes come from highlight() after this read finishes, because
 	// the pool has one connection.
@@ -118,7 +120,7 @@ func (r *MemoromePageRepo) lexicalLeg(
 		    WHERE memorome_pages_fts MATCH ?
 		) AS fts
 		JOIN memorome_pages w ON w.rowid = fts.rowid
-		WHERE w.presence_id = ?`+pathClauseW+`
+		WHERE w.presence_id = ?`+pathClauseW+facetClause+`
 		ORDER BY fts.rank
 		LIMIT ?`,
 		args...,
@@ -206,7 +208,7 @@ func (r *MemoromePageRepo) semanticLeg(
 	if err := index.mismatch(presenceID, queryVec, embedModel); err != nil {
 		return nil, err
 	}
-	candidates := index.score(queryVec)
+	candidates := index.score(queryVec, filter)
 	sort.Slice(candidates, func(i, j int) bool {
 		return candidates[i].score > candidates[j].score
 	})

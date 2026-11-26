@@ -95,6 +95,10 @@ func OpenSQLite(path string) (*DB, error) {
 		db.Close()
 		return nil, fmt.Errorf("backfill embedding dimension: %w", err)
 	}
+	if err := deriveStale(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("derive page facets: %w", err)
+	}
 
 	return &DB{db: db, path: path, embeds: newEmbedCache()}, nil
 }
@@ -195,8 +199,17 @@ func migrateAddColumns(db *sql.DB) error {
 	if err := addColumnIfMissing(db, "memorome_pages", "embedding_model", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		return err
 	}
-	if err := addColumnIfMissing(db, "memorome_pages", "embedding_dim", "INTEGER NOT NULL DEFAULT 0"); err != nil {
-		return err
+	for _, col := range []struct{ name, typ string }{
+		{"embedding_dim", "INTEGER NOT NULL DEFAULT 0"},
+		{"status", "TEXT NOT NULL DEFAULT ''"},
+		{"valid_from", "INTEGER NOT NULL DEFAULT 0"},
+		{"valid_to", "INTEGER NOT NULL DEFAULT 0"},
+		{"importance", "INTEGER NOT NULL DEFAULT 0"},
+		{"derived_v", "INTEGER NOT NULL DEFAULT 0"},
+	} {
+		if err := addColumnIfMissing(db, "memorome_pages", col.name, col.typ); err != nil {
+			return err
+		}
 	}
 	return addColumnIfMissing(db, "memorome_pages", "metadata", "TEXT NOT NULL DEFAULT ''")
 }
