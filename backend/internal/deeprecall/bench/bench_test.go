@@ -22,7 +22,9 @@ type bagEmbedder struct{ name string }
 
 func (e bagEmbedder) Model() string { return e.name }
 
-func (bagEmbedder) EmbedQuery(_ context.Context, text string) ([]float32, error) { return bag(text), nil }
+func (bagEmbedder) EmbedQuery(_ context.Context, text string) ([]float32, error) {
+	return bag(text), nil
+}
 
 func bag(text string) []float32 {
 	v := make([]float32, 256)
