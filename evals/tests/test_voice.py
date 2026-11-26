@@ -3,7 +3,7 @@ import math
 from pathlib import Path
 
 from circumstances.models import MetricEvent, ObservationEvent
-from circumstances_kodama.voice import _voice_events
+from circumstances_kodama.voice import _record_events, _trace_summary, _voice_events
 
 ANALYZE = Path(__file__).resolve().parents[1] / "recall" / "analyze.py"
 
@@ -195,3 +195,73 @@ def test_sampling_record_a_zero_temperature_is_not_sent() -> None:
     record = run.sampling_record({"model": "gemma4:e4b", "temperature": 0.7}, defaults)
     assert record["sent"] == {"temperature": 0.7}
     assert record["effective"] == {"temperature": 0.7, "top_k": 64.0, "top_p": 0.95}
+
+
+def test_turn_record_is_read_from_the_trace() -> None:
+    record = {
+        "turn_id": "t1",
+        "kind": "user",
+        "recall": {"mode": "both", "loaded": ["compiled/events/l-cat.md"]},
+        "timing": {"path_ms": 1800, "first_audio_ms": 2300, "reply_audio_ms": 2300, "speak_ms": 900},
+    }
+    traces = [
+        {"turn_id": "t0", "spans": [{"name": "kodama.turn.record", "output": {"turn_id": "t0"}}]},
+        {
+            "turn_id": "t1",
+            "spans": [
+                {"name": "kodama.stt", "start_unix_nano": 1_000_000, "end_unix_nano": 401_000_000},
+                {"name": "kodama.turn.record", "start_unix_nano": 5, "end_unix_nano": 5, "output": record},
+            ],
+        },
+    ]
+    spans, got = _trace_summary(traces, "t1")
+    assert spans["kodama.stt"] == 400.0
+    assert got == record
+
+    events = _record_events(got)
+    observed = {e.name: e.value for e in events if isinstance(e, ObservationEvent)}
+    assert observed["kodama.turn_record"]["recall"]["mode"] == "both"
+    metrics = {e.name: e.value for e in events if isinstance(e, MetricEvent)}
+    assert metrics == {
+        "server.first_audio_ms": 2300.0,
+        "server.reply_audio_ms": 2300.0,
+        "server.speak_ms": 900.0,
+    }
+    # A backend without the record span: nothing is added.
+    assert _trace_summary([{"turn_id": "t1", "spans": []}], "t1") == ({}, None)
+    assert _record_events(None) == []
+
+
+def test_analyzer_reads_the_recall_placement_record() -> None:
+    analyze = _analyze()
+    used = {"id": 2, "level": 1, "pages": ["compiled/events/o-quilt.md"], "ms": 1500}
+    both = analyze.recall_fields(
+        {
+            "mode": "both",
+            "recall": ["compiled/events/l-cat.md", "compiled/events/o-quilt.md"],
+            "wait": {"level": 0, "ms": 16, "pages": ["compiled/events/l-cat.md"]},
+            "background": {"used": used, "age_utterances": 3, "still_running": True},
+        }
+    )
+    assert both["mode"] == "both"
+    assert both["blocking"] == {"pages": ["compiled/events/l-cat.md"], "ms": 16}
+    assert both["backthought"] == {"state": "ready", "pages": ["compiled/events/o-quilt.md"], "lag": 3}
+    assert both["still_running"] is True
+
+    nothing_yet = analyze.recall_fields({"mode": "background", "background": {"still_running": True}})
+    assert nothing_yet["backthought"]["state"] == "missing" and nothing_yet["blocking"] == {}
+    stale = analyze.recall_fields(
+        {"mode": "background", "background": {"dropped_stale": True, "age_utterances": 5}}
+    )
+    assert stale["backthought"] == {"state": "stale", "pages": [], "lag": 5}
+    tool = analyze.recall_fields({"mode": "tool", "wait": None, "background": None})
+    assert tool["blocking"] == {} and tool["backthought"] == {} and tool["still_running"] is False
+
+    # A bundle made on the w003 branch keeps its meaning.
+    old = analyze.recall_fields(
+        {"blocking": {"ms": 9, "pages": ["a.md"]}, "backthought": {"state": "ready", "lag": 1, "pages": ["b.md"]}}
+    )
+    assert old["blocking"]["ms"] == 9 and old["backthought"]["lag"] == 1 and old["mode"] == ""
+
+    assert analyze.draft_text({"text": "A draft."}) == "A draft."
+    assert analyze.draft_text("An old draft.") == "An old draft."

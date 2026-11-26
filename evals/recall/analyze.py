@@ -34,7 +34,6 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 import yaml
-
 from circumstances.artifacts import verify_bundle
 
 # asked-carry (pack 1.1.0): the listener asks for a detail of the note the
@@ -205,6 +204,55 @@ def stem(path: str) -> str:
     return Path(path).stem
 
 
+def recall_fields(snapshot: dict) -> dict:
+    """The recall record of a turn, in the terms this analysis reports.
+
+    A current backend records where recall sat (``mode``), the recall the
+    reply waited for (``wait``) and its read of the background jobs
+    (``background``). Bundles made on the w003 branch have ``blocking`` and
+    ``backthought`` instead. Both are read into the same fields:
+
+    - ``blocking``: ``pages`` and ``ms`` of the recall the reply waited for;
+    - ``backthought``: ``pages`` of the background result the reply used,
+      ``state`` (ready, missing, stale) and ``lag``, its age in utterances.
+    """
+    if "wait" not in snapshot and "background" not in snapshot and "mode" not in snapshot:
+        return {
+            "mode": "",
+            "blocking": snapshot.get("blocking") or {},
+            "backthought": snapshot.get("backthought") or {},
+            "still_running": False,
+        }
+    wait = snapshot.get("wait") or {}
+    background = snapshot.get("background")
+    backthought: dict = {}
+    if isinstance(background, dict):
+        used = background.get("used")
+        if isinstance(used, dict):
+            backthought = {
+                "state": "ready",
+                "pages": used.get("pages") or [],
+                "lag": background.get("age_utterances", ""),
+            }
+        elif background.get("dropped_stale"):
+            backthought = {"state": "stale", "pages": [], "lag": background.get("age_utterances", "")}
+        else:
+            backthought = {"state": "missing", "pages": [], "lag": ""}
+    return {
+        "mode": str(snapshot.get("mode") or ""),
+        "blocking": {"pages": wait.get("pages") or [], "ms": wait.get("ms", float("nan"))} if wait else {},
+        "backthought": backthought,
+        "still_running": bool((background or {}).get("still_running")),
+    }
+
+
+def draft_text(value: object) -> str:
+    """The model's ungated draft; older bundles stored it as plain text."""
+    if isinstance(value, dict):
+        return str(value.get("text") or "")
+    return str(value or "")
+
+
 def load(root: Path) -> tuple[list[dict], dict[str, dict]]:
     rows: list[dict] = []
     conditions: dict[str, dict] = {}
@@ -229,8 +277,8 @@ def load(root: Path) -> tuple[list[dict], dict[str, dict]]:
             ctx = [e["components"] for e in events if e["kind"] == "context_snapshot"]
             snapshot = ctx[-1] if ctx else {}
             in_wm = [stem(p) for p in snapshot.get("recall") or []]
-            backthought = snapshot.get("backthought") or {}
-            blocking = snapshot.get("blocking") or {}
+            placed = recall_fields(snapshot)
+            backthought, blocking = placed["backthought"], placed["blocking"]
             tools = [e["name"] for e in events if e["kind"] == "tool_call"]
             text_cites = [
                 e
@@ -276,6 +324,8 @@ def load(root: Path) -> tuple[list[dict], dict[str, dict]]:
                     and any(g in [stem(p) for p in backthought.get("pages") or []] for g in gold),
                     "backthought_state": backthought.get("state", ""),
                     "backthought_lag": backthought.get("lag", ""),
+                    "recall_mode": placed["mode"],
+                    "background_still_running": placed["still_running"],
                     "searched": "memorome_search" in tools,
                     "read": "memorome_read" in tools,
                     "cited": "cite" in tools,
@@ -325,7 +375,7 @@ def load(root: Path) -> tuple[list[dict], dict[str, dict]]:
                     "tts_ms": spans.get("kodama.tts", float("nan")),
                     "spans_ms": json.dumps(spans, sort_keys=True) if spans else "",
                     "reply": reply,
-                    "draft": obs.get("kodama.model_draft", ""),
+                    "draft": draft_text(obs.get("kodama.model_draft", "")),
                 }
             )
     return rows, conditions
@@ -458,6 +508,7 @@ def main() -> None:
                     }.items()
                 )
             ),
+            "background_still_running": sum(bool(r["background_still_running"]) for r in sub),
             "pass_given_gold_in_wm": rate([r for r in recall if r["gold_in_wm"]], "passed"),
             "pass_given_gold_absent": rate([r for r in recall if not r["gold_in_wm"]], "passed"),
             "n_gold_in_wm": sum(r["gold_in_wm"] for r in recall),

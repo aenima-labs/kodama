@@ -55,7 +55,6 @@ def test_judge_reads_reason_when_reasoning_is_missing() -> None:
     import asyncio
 
     import httpx
-
     from circumstances.models import Trajectory
     from circumstances_kodama.provider_run import JUDGE_SYSTEM, OpenAIJudge
 
@@ -220,7 +219,6 @@ def test_close_saves_session_traces_beside_the_bundle(tmp_path) -> None:
 
     import httpx
     from circumstances.models import TrialSpec
-
     from circumstances_kodama.plugin import KodamaTrialSession
 
     calls: list[str] = []
@@ -254,7 +252,6 @@ def test_close_survives_a_failed_trace_fetch(tmp_path) -> None:
 
     import httpx
     from circumstances.models import TrialSpec
-
     from circumstances_kodama.plugin import KodamaTrialSession
 
     def handler(request: httpx.Request) -> httpx.Response:

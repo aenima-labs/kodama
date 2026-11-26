@@ -77,7 +77,7 @@ Pages stay the unit of storage. Retrieval is a **hybrid** over one compiled **su
 | Knowledge graph | Typed `links:` on pages → `memorome_links` | **Schema-only** (this pass); tables/tools W-009 |
 | Cue index | FTS over link `cues` → page | **Schema-only**; table W-009 |
 | Graph expansion | 1-hop from seed hits, weighted by link `importance` | **Roadmap** (Phase 2) |
-| Ambient recall | Same pipeline, ambience instead of a query | **Roadmap** (W-003 + W-009) |
+| Ambient recall | Same pipeline, ambience instead of a query | **Shipped, level 0** (W-003 recall placement: the fused search over the newest three utterances, `internal/recall`); graph-aware levels roadmap (W-009) |
 
 `memorome_search` is hybrid FTS5 + cosine RRF over the page body. The row is the record: `content` is the body, `metadata` is the only copy of the page fields (title, tags, status, links, and the rest). The markdown file is an export of that row; its YAML front matter is not indexed and is not embedded. A keyword hit returns the matched span (`excerpt`, `excerpt_start`, `excerpt_end`, byte offsets into the body). A title-only or embedding-only hit returns the leading window of the body. The embedding is that body, not the raw file. Planned: extra seed legs (cue match, metadata filters), then 1-hop expansion, then RRF fuse, then the typed pack policy. A `memorome_neighbors` tool walks links without a query (catalogue-shaped, not search-shaped).
 

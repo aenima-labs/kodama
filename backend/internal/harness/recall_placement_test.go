@@ -456,6 +456,30 @@ func TestRecall_IncomingUtteranceCountsOnce(t *testing.T) {
 	}
 }
 
+// A speculation reads the board and is dropped; the reply that is then
+// decided still lists every job that ended since the previous reply.
+func TestRecall_DroppedReadDoesNotHideFinishedJobs(t *testing.T) {
+	t.Parallel()
+	r := recallIn(provider.RecallModeBackground, &fakeRecaller{}, nil)
+	r.note(recall.RoleListener, "One")
+	r.noteReply("Reply one.")
+	r.waitJobs()
+
+	_, _, dropped := r.collect(context.Background(), "Two, as first heard")
+	_, _, answered := r.collect(context.Background(), "Two")
+	if len(dropped.Background.Finished) != 1 || len(answered.Background.Finished) != 1 {
+		t.Fatalf("finished: dropped read %+v, answered read %+v", dropped.Background.Finished, answered.Background.Finished)
+	}
+	r.note(recall.RoleListener, "Two")
+	r.noteReply("Reply two.")
+	r.waitJobs()
+	r.note(recall.RoleListener, "Three")
+	_, _, next := r.collect(context.Background(), "Three")
+	if got := next.Background.Finished; len(got) != 1 || got[0].ID != 2 {
+		t.Fatalf("the next reply must list only job 2: %+v", got)
+	}
+}
+
 // The session ends: running jobs are cancelled and no new one starts.
 func TestRecall_CloseCancelsRunningJobs(t *testing.T) {
 	t.Parallel()

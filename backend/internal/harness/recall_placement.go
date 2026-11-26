@@ -133,8 +133,8 @@ type BackgroundRecallTrace struct {
 	StillRunning bool `json:"still_running"`
 	// Running are the jobs that had not finished at the read.
 	Running []RecallJobTrace `json:"running,omitempty"`
-	// Finished are the jobs that finished since the previous reply's read,
-	// in the order they finished, Used included. Together with Running and
+	// Finished are the jobs that finished since the read of the previous
+	// decided reply, in the order they finished, Used included. Together with Running and
 	// Started this accounts for every job of the session.
 	Finished []RecallJobTrace `json:"finished,omitempty"`
 }
@@ -146,8 +146,10 @@ type recallJob struct {
 	basedOnSeq int
 	started    time.Time
 	finished   time.Time
-	pages      []recall.Page
-	err        error
+	// finishSeq orders the jobs by when they ended, from 1.
+	finishSeq int
+	pages     []recall.Page
+	err       error
 }
 
 func (j *recallJob) trace() RecallJobTrace {
@@ -188,8 +190,16 @@ type recallSession struct {
 	seq      int
 	nextJob  int
 	running  map[int]*recallJob
-	// finished are the jobs that ended since the last read.
-	finished []*recallJob
+	// finished are the jobs that ended after the read of the last decided
+	// reply (committed), in the order they ended. A read does not consume
+	// them: a speculation that is then dropped also reads the board, and the
+	// turn that is answered must still list every job.
+	finished    []*recallJob
+	finishCount int
+	// lastRead is the finishCount at the latest read; noteReply commits it
+	// when the reply of that read is decided.
+	lastRead  int
+	committed int
 	// latest is the newest job that finished with a result: the one based
 	// on the latest utterance, not the one that finished last.
 	latest *recallJob
@@ -294,6 +304,7 @@ func (r *recallSession) noteReply(reply string) *RecallJobTrace {
 	}
 	r.mu.Lock()
 	r.appendLocked(recall.RoleAgent, reply)
+	r.commitReadLocked()
 	settings := r.settings
 	if !settings.Background() || r.recaller == nil || r.jobsCtx.Err() != nil {
 		r.mu.Unlock()
@@ -326,6 +337,8 @@ func (r *recallSession) runJob(job *recallJob, q recall.Query) {
 	job.finished = r.now()
 	job.pages, job.err = pages, err
 	delete(r.running, job.id)
+	r.finishCount++
+	job.finishSeq = r.finishCount
 	r.finished = append(r.finished, job)
 	if err == nil && (r.latest == nil || job.basedOnSeq > r.latest.basedOnSeq ||
 		(job.basedOnSeq == r.latest.basedOnSeq && job.id > r.latest.id)) {
@@ -350,9 +363,11 @@ func (r *recallSession) readBackground(settings provider.RecallSettings, seq int
 	defer r.mu.Unlock()
 	trace := &BackgroundRecallTrace{Level: settings.BackgroundLevel, ReadAt: r.now(), Seq: seq}
 	for _, job := range r.finished {
-		trace.Finished = append(trace.Finished, job.trace())
+		if job.finishSeq > r.committed {
+			trace.Finished = append(trace.Finished, job.trace())
+		}
 	}
-	r.finished = nil
+	r.lastRead = r.finishCount
 	for _, job := range r.running {
 		trace.Running = append(trace.Running, job.trace())
 	}
@@ -370,6 +385,22 @@ func (r *recallSession) readBackground(settings provider.RecallSettings, seq int
 	}
 	trace.Used = &used
 	return r.latest.pages, trace
+}
+
+// commitReadLocked marks the jobs the latest read listed as reported: the
+// reply of that read is decided, so the next reply lists only later ones.
+func (r *recallSession) commitReadLocked() {
+	if r.lastRead <= r.committed {
+		return
+	}
+	r.committed = r.lastRead
+	kept := r.finished[:0]
+	for _, job := range r.finished {
+		if job.finishSeq > r.committed {
+			kept = append(kept, job)
+		}
+	}
+	r.finished = kept
 }
 
 func sortJobTraces(jobs []RecallJobTrace) {
