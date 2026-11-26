@@ -4,6 +4,7 @@ uv run inv memorome.bootstrap --donor=donor-elias
 uv run inv memorome.bootstrap --donor=donor-elias --url=https://dev.api.kodama.house
 uv run inv memorome.bootstrap --donor=donor-aina   # synthetic demo presence (docs/16-demo.md)
 uv run inv memorome.maintain --session=<uuid>
+uv run inv memorome.recall-bench --queries=queries.jsonl --out=report.json
 """
 
 import json
@@ -54,6 +55,65 @@ def bootstrap(c, donor="donor-elias", force=False, url=""):
         f"Fixture {donor} ready (indexed={health.get('indexed')} "
         f"event_pages={health.get('event_pages')}).",
     )
+
+
+@task(
+    help={
+        "queries": "Labelled query file: one JSON object per line with tail and needed",
+        "presence": "Presence slug (default aina-full)",
+        "db": "SQLite database (default data/kodama.db, the laptop stack's)",
+        "levels": "Levels to measure, e.g. 0,1,2",
+        "k": "Pages loaded per query",
+        "repeat": "Timed runs of every query per level",
+        "embed": "configured (the configured embedding model) or none (keywords only)",
+        "reader_ms": "Level 2's stub reader waits this long, standing in for the model",
+        "out": "Also save the report as JSON to this file",
+        "per_query": "Include every query's result in the JSON",
+    }
+)
+def recall_bench(
+    c,
+    queries,
+    presence="aina-full",
+    db="",
+    levels="0,1,2",
+    k=4,
+    repeat=1,
+    embed="configured",
+    reader_ms=0,
+    out="",
+    per_query=False,
+):
+    """Measure the recall levels on labelled queries (backend/cmd/recall-bench).
+
+    Prints, per level, the share of queries with a needed page among the k
+    loaded and the median and 90th percentile time of one recall. Runs on
+    this machine against a SQLite file; nothing is sent to the hosted stack.
+    """
+    check_prerequisites(["go"])
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    db = os.path.abspath(db or os.path.join(root, "data", "kodama.db"))
+    args = [
+        f"--db={db}",
+        f"--presence={presence}",
+        f"--queries={os.path.abspath(queries)}",
+        f"--levels={levels}",
+        f"--k={k}",
+        f"--repeat={repeat}",
+        f"--embed={embed}",
+        f"--reader-ms={reader_ms}",
+    ]
+    if out:
+        args.append(f"--out={os.path.abspath(out)}")
+    if per_query:
+        args.append("--per-query")
+    header(c, f"Recall benchmark on {presence}...")
+    with c.cd(os.path.join(root, "backend")):
+        c.run(
+            "go run -tags sqlite_fts5 ./cmd/recall-bench " + " ".join(args),
+            pty=True,
+            env={"KODAMA_CONFIG_DIR": os.path.join(root, "config")},
+        )
 
 
 @task(help={"session": "Session UUID to process"})

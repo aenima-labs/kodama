@@ -130,7 +130,9 @@ func (r *MemoromePageRepo) searchReference(
 		if err := rows.Err(); err != nil {
 			return nil, fmt.Errorf("memorome search cosine: %w", err)
 		}
-		sort.Slice(candidates, func(i, j int) bool {
+		// Stable, as Search is now: the old unstable sort left pages with
+		// equal cosine in an order of the sort's own making.
+		sort.SliceStable(candidates, func(i, j int) bool {
 			return candidates[i].score > candidates[j].score
 		})
 		if len(candidates) > k*2 {
