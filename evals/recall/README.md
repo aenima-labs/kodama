@@ -15,15 +15,29 @@ come from the paper "Stale but on Time" (`aenima-labs/stale-but-on-time`).
 
 ## Conditions
 
-Each is a `models.recall` block on the fixture presence (`docs/12-cognition.md` §4).
+Each is a recall placement, the `models.recall` block on the fixture
+presence (`docs/12-cognition.md` §4). The condition names are the study's.
 
-| Condition | backthought | blocking | tool |
+| Condition | `recall` (mode) | `recall.tool` | What the reply gets |
 |---|---|---|---|
-| `a-tool` (shipped behaviour) | off | off | on |
-| `b-backthought` | on | off | off |
-| `c-blocking` | off | on | off |
-| `d-blocking-backthought` | on | on | off |
-| `e-backthought-tool` | on | off | on |
+| `a-tool` (shipped behaviour) | `tool` | on | the memorome tools; nothing recalled for it |
+| `b-backthought` | `background` | off | the newest finished background result; never waits |
+| `c-blocking` | `wait` | off | recall on the listener's latest words, waited for |
+| `d-blocking-backthought` | `both` | off | both of the above |
+| `e-backthought-tool` | `background` | on | the background result and the memorome tools |
+| `a2-tool-bringup` (eval only) | `tool` | on | `a-tool` with one more sentence in the role file (`friend_bringup.py`) |
+
+A background job starts when Kodama's own reply exists as text, a scripted
+lead-in reply included. So the final utterance reads the job of the lead-in
+reply, one utterance old, when it has finished.
+
+`--wait-level N` and `--background-level N` set `recall.wait_level` and
+`recall.background_level` (default 0, the fused search). A level the backend
+does not provide gives the turn no pages and records the error.
+
+Every condition also sets `memorizer_jobs=off`: no session of a trial is
+handed to the memorizer, so no memorizer call shares the local model with the
+next trial, and the trial's memorome stays as it was cloned.
 
 ## Run
 
@@ -44,14 +58,17 @@ docker compose -p kodama-recall -f recall/docker-compose.yml down -v
    condition's settings document and waits until every page of the clone is
    embedded (`GET /v1/eval/trials/{slug}/index`).
 2. It posts the case's two-utterance lead-in as one `scripted` turn. Kodama
-   saves both utterances, adds them to the model's history and starts the
-   backthought after each, but calls no model.
+   saves both utterances, adds them to the model's history and, in a
+   background mode, starts the recall job of the lead-in reply, but calls no
+   model.
 3. It waits `lead_in_gap_s`: the time it takes to say the final utterance at
    210 words a minute. In a text session the next message would otherwise
    arrive within milliseconds of the lead-in.
-4. It sends the final utterance and records the reply, the tool calls, which
-   pages the working memory carried and where they came from, and the
-   reply-path time.
+4. It sends the final utterance and records the reply, the tool calls and the
+   turn's recall record: the pages recall returned and the pages working
+   memory carried, the waiting recall and its time, which background job's
+   result was read and how many utterances old it was, whether a job was
+   still running, and the time of each step on the reply path.
 
 ## Grading
 
@@ -80,8 +97,14 @@ What differs from the text run:
 - Per trial, besides the text run's records: what Whisper heard, the time from
   the end of speech to the first and to the last chunk of reply audio (a
   client plays the reply once all chunks are in, so the latter is the silence
-  the listener hears), the reply's playback length, and Kodama's span
-  durations for the turn.
+  the listener hears), the reply's playback length, Kodama's span durations
+  for the turn, and Kodama's own turn record from the trace
+  (`kodama.turn.record`), which adds `server.first_audio_ms`: from the moment
+  the VAD handed the utterance over to the first reply audio.
+
+The bot does not tell Kodama that it queues audio clips (`listen.mode` with
+`tts: "queue"`), so Kodama sends it each reply as one clip and plays no
+fillers, as for an older client. Speculation stays as the deployment sets it.
 
 The bot publishes its microphone without Opus DTX, so silence is sent as a
 continuous stream. Kodama's VAD counts end silence in received frames and has
@@ -100,16 +123,6 @@ uv run python recall/voice_pack.py --audio http://127.0.0.1:9001
 uv run python recall/run.py --voice --out /path/to/results-voice
 uv run python recall/analyze.py /path/to/results-voice
 ```
-
-### Clause speech
-
-`run.py --voice --clauses` sets `speech.clauses=on` for each condition. Kodama
-then speaks a reply's first sentence as soon as it has passed the output
-checks (docs/09-latency.md). Without the flag the runner sets it off
-explicitly. The listener bot records every audio clip of a reply (when it
-arrived, and when a client playing the clips in order hears it), and the
-turn document says which text each clip carried. `analyze.py` uses both to
-place the key fact in the clip that speaks it.
 
 ### On-time correctness
 

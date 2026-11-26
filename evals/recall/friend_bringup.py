@@ -3,8 +3,8 @@
 The shipped friend role file (backend/internal/prompts/friend.md) tells the
 model "When a remark of the listener touches something a recalled page states,
 you may bring that memory up without being asked. Cite the page first." only
-inside {{if .Recall}}. That is false in condition a-tool (search tool, no
-recall contribution); conditions b-e render it. In a-tool there is no recalled
+inside {{if .Recall}}. That is false in condition a-tool (recall=tool: the
+search tool and nothing recalled); conditions b-e render it. In a-tool there is no recalled
 page, so that sentence would refer to nothing there.
 
 a2-tool-bringup is a-tool plus one sentence worded for the search tool, at the
@@ -43,7 +43,7 @@ REPO = Path(__file__).resolve().parents[2]
 FRIEND = REPO / "backend" / "internal" / "prompts" / "friend.md"
 LINE = (
     "{{/* KDL-14 */}}When a remark of the listener touches something a recalled page "
-    "states, you may bring that memory up without being asked. Cite the page first.\n\n"
+    "states, you may bring that memory up without being asked. Cite the page first.\n"
 )
 SENTENCE = (
     "When a remark of the listener touches something the memories may hold, you may "
@@ -53,14 +53,14 @@ SENTENCE = (
 
 def variant(shipped: str) -> str:
     """The shipped body (as Kodama stores it, trimmed) with SENTENCE as the else of {{if .Recall}}."""
-    old = LINE + "{{end}}{{end}}# Conversation Flow"
-    if shipped.count(old) != 1 or shipped.count(LINE) != 2:
+    old = LINE + "{{- end}}\n"
+    if shipped.count(old) != 1 or shipped.count(LINE) != 1:
         raise SystemExit("friend.md no longer has the expected bring-up line; check by hand")
     new = (
         LINE
-        + "{{else}}{{/* eval only: a2-tool-bringup */}}"
+        + "{{- else}}\n\n{{/* eval only: a2-tool-bringup */}}"
         + SENTENCE
-        + "\n\n{{end}}{{end}}# Conversation Flow"
+        + "\n{{- end}}\n"
     )
     return shipped.replace(old, new)
 

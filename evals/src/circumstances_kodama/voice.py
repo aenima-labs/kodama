@@ -93,8 +93,9 @@ class KodamaVoiceTrialSession(KodamaTrialSession):
             events = _events_from_turn(turn, user_text=action.content)
         events.extend(_voice_events(heard, turn))
         if turn is not None and turn.get("turn_id"):
-            spans = await self._span_ms(str(turn["turn_id"]))
+            spans, record = await self._turn_trace(str(turn["turn_id"]))
             events.append(ObservationEvent(sequence=0, name="kodama.spans_ms", value=spans))
+            events.extend(_record_events(record))
         return events
 
     async def _session(self) -> dict[str, Any]:
@@ -115,18 +116,17 @@ class KodamaVoiceTrialSession(KodamaTrialSession):
         ]
         return fresh[-1] if fresh else None
 
-    async def _span_ms(self, turn_id: str) -> dict[str, float]:
+    async def _turn_trace(self, turn_id: str) -> tuple[dict[str, float], dict[str, Any] | None]:
+        """Span durations of a turn and the turn's record.
+
+        The record is the output of the span ``kodama.turn.record``: the
+        recall record and every step time, the time to first audio included.
+        The turn document is stored before the reply is spoken, so that time
+        is only here.
+        """
         response = await self.client.get(f"/v1/sessions/{self.session_id}/traces")
         _raise(response)
-        totals: dict[str, float] = defaultdict(float)
-        for trace in response.json().get("traces") or []:
-            if trace.get("turn_id") != turn_id:
-                continue
-            for span in trace.get("spans") or []:
-                start, end = span.get("start_unix_nano"), span.get("end_unix_nano")
-                if isinstance(start, int) and isinstance(end, int) and end >= start:
-                    totals[str(span.get("name"))] += (end - start) / 1e6
-        return {name: round(ms, 1) for name, ms in sorted(totals.items())}
+        return _trace_summary(response.json().get("traces") or [], turn_id)
 
     async def close(self) -> None:
         if self.closed:
@@ -253,8 +253,7 @@ def _voice_events(heard: dict[str, Any], turn: dict[str, Any] | None) -> list[Ev
         ),
         ObservationEvent(sequence=0, name="kodama.voice_timeline", value=heard.get("timeline") or []),
         ObservationEvent(sequence=0, name="kodama.voice_dtx", value=bool(heard.get("dtx"))),
-        # The reply's audio clips as the listener received them, and how
-        # Kodama split the reply into clips (speech.clauses on).
+        # The reply's audio clips as the listener received them.
         ObservationEvent(sequence=0, name="kodama.voice_clips", value=heard.get("clips") or []),
     ]
     speech = (turn or {}).get("speech")
@@ -269,4 +268,48 @@ def _voice_events(heard: dict[str, Any], turn: dict[str, Any] | None) -> list[Ev
         value = heard.get(key)
         if isinstance(value, (int, float)):
             events.append(MetricEvent(sequence=0, name=name, value=float(value), unit=unit))
+    return events
+
+
+TURN_RECORD_SPAN = "kodama.turn.record"
+
+
+def _trace_summary(
+    traces: list[dict[str, Any]], turn_id: str
+) -> tuple[dict[str, float], dict[str, Any] | None]:
+    totals: dict[str, float] = defaultdict(float)
+    record: dict[str, Any] | None = None
+    for trace in traces:
+        if trace.get("turn_id") != turn_id:
+            continue
+        for span in trace.get("spans") or []:
+            start, end = span.get("start_unix_nano"), span.get("end_unix_nano")
+            if isinstance(start, int) and isinstance(end, int) and end >= start:
+                totals[str(span.get("name"))] += (end - start) / 1e6
+            if span.get("name") == TURN_RECORD_SPAN and isinstance(span.get("output"), dict):
+                record = span["output"]
+    return {name: round(ms, 1) for name, ms in sorted(totals.items())}, record
+
+
+def _record_events(record: dict[str, Any] | None) -> list[Event]:
+    """Kodama's own record of a spoken turn, as measured on the server.
+
+    ``server.first_audio_ms`` counts from the moment the VAD handed the
+    utterance over, which is the end of speech plus the VAD's end-silence
+    wait. The listener bot's ``voice.eos_to_first_audio_ms`` counts from the
+    true end of speech, so the two differ by about that wait.
+    """
+    if not isinstance(record, dict):
+        return []
+    events: list[Event] = [ObservationEvent(sequence=0, name="kodama.turn_record", value=record)]
+    timing = record.get("timing")
+    if isinstance(timing, dict):
+        for key, name in (
+            ("first_audio_ms", "server.first_audio_ms"),
+            ("reply_audio_ms", "server.reply_audio_ms"),
+            ("speak_ms", "server.speak_ms"),
+        ):
+            value = timing.get(key)
+            if isinstance(value, (int, float)) and value > 0:
+                events.append(MetricEvent(sequence=0, name=name, value=float(value), unit="ms"))
     return events

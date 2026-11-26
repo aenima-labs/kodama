@@ -50,10 +50,9 @@ from circumstances.models import PluginDescriptor, RunPlan
 from circumstances.pack import lint_pack, load_pack
 from circumstances.runner import run_loaded_pack
 from circumstances.selftest import run_pack_selftests
-from stop_rule import GuardedSubject, StopRun
-
 from circumstances_kodama.plugin import KodamaSubjectPlugin
 from circumstances_kodama.voice import KodamaVoiceSubjectPlugin
+from stop_rule import GuardedSubject, StopRun
 
 EVALS = Path(__file__).resolve().parents[1]
 PACK = EVALS / "packs" / "kodama-async-recall"

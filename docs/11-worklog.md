@@ -2,13 +2,14 @@
 
 > **Status:** Active
 > **Owner:** Anton Chernov
-> **Last updated:** 2026-11-02
-> **Version:** 2.10
+> **Last updated:** 2026-11-26
+> **Version:** 2.11
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 2.11    | 2026-11-26 | Anton  | W-003: recall placement per presence (`recall=tool|wait|background|both`), one recall interface with levels, background recall jobs in process, a recall and timing record per listener turn, `memorizer_jobs=off` for evaluation runs, `evals/recall/` on the new setting. Durable blackboard still to do. |
 | 2.10    | 2026-11-02 | Anton  | W-019: the final demo's gaps — passkey sign-in with named listeners, one Kodama memory per listener, a KDL-01 classifier with warn-then-flag, the platform in the brand, and the demo scripted against hosted dev. Folds in the 29 Sep re-baseline on Tech & Product Roadmap v3.0 (lanes `OPS` `COR` `DON` `LIS` `EVF` `EVP` `DOC`, milestones `TP1`–`TP7`). |
 | 2.9     | 2026-10-05 | Anton  | Shared donor/listener session in `kodama_core`. Hosted listener web signs in with the same QR handoff as donor, minting a listener-role device token. Listener icon tree is gold leaf. |
 | 2.8     | 2026-09-25 | Anton  | W-017: versioned presence settings documents (models + prompt citations, one active deploy). |
@@ -74,7 +75,7 @@ Status as of 2026-09-29. Item refs (OPS1, COR2, …) are the roadmap v3 §6 item
 |-----|-----|------|
 | Fast Talker | Fast path (realtime reasoning slot) | `VoiceSession.processTurn` |
 | Slow Thinker (wiki job) | Memorizer | `memorizerIngest`, `ProfileSettings.Memorizer` |
-| Slow Thinker prefetcher | `recall.semantic` / `recall.episodic` backthoughts | Not built (W-003) |
+| Slow Thinker prefetcher | `recall.semantic` / `recall.episodic` backthoughts | `recall.semantic` built in process as recall placement (W-003, 2026-11-26); `recall.episodic` not built |
 | Listener thought preparation | `topics` backthought | Not built (Phase 7) |
 | Guardrail monitor / background thinker | `guardrail` backthought | Not built (Phase 4, after W-003) |
 | `provider.ProfileSettings.Thinker` | `Memorizer` | JSON key `memorizer`; `thinker` still accepted on read |
@@ -150,18 +151,24 @@ Architecture: [`docs/12-cognition.md`](12-cognition.md). Memorome data: [`14-mem
 ### W-003 — Backthought runtime and the thought blackboard
 
 - **Roadmap phases:** New Phase 4.6. The runtime the guardrail monitor (Phase 4) and `topics` (Phase 7) will consume. First and only consumer in this workstream: `recall`.
-- **Status:** Not started. Sequenced after the ephemeral-WM injection (landed 2026-08-31) so recall snapshots are not frozen into ADK history. **Not** blocked on W-002 item 3 — backthoughts are Go workers (claim + JetStream + scanner), not ADK workflow graphs.
-- **What:**
-  1. `thoughts` table keyed `(conversation_id, kind)` with `generation`, `based_on_turn_seq`, `expires_at`, `priority`, `body` (YAML), `status`.
-  2. `claimThoughtJob` — generalize `claimSessionForMemorizer`'s atomic-claim pattern.
-  3. `Backthought` interface (Kind, Trigger, Scope, Priority, Reserved, Freshness).
-  4. `thoughtContribution` read adapter into the existing `promptctx.Assembler`. Render is a cheap snapshot read; a missing or stale thought returns `""`.
-  5. Read-side staleness gate: drop when `current_seq - based_on_turn_seq > max_turn_lag` (OD-008).
-  6. Per-presence serialization of memorizer passes (today `MaxAckPending: 1` on `KODAMA_MEMOROME_MAINTAIN` serializes globally).
-  7. First consumer: `recall.semantic` — ranked entity/theme excerpts for the live turn, written asynchronously, never awaited by the fast path. `recall.episodic` is the second kind on the same runtime.
-- **Why this shape:** `Contribution.Render` must stay non-blocking (its own doc comment). Backthoughts are LLM-driven and take seconds, so they cannot be Contributions. They write a snapshot; the fast path only ever reads one. Full rules: [`docs/12-cognition.md`](12-cognition.md).
+- **Status:** **Recall placement built 2026-11-26** (branch `claude/recall-placement-e49e7d`, not merged). The durable blackboard and the other kinds are not started. **Not** blocked on W-002 item 3 — backthoughts are Go workers (claim + JetStream + scanner), not ADK workflow graphs.
+- **Built (recall placement, [`12-cognition.md`](12-cognition.md) §4.1):**
+  - Presence setting `models.recall`: `mode` = `tool` (default, shipped behaviour) / `wait` / `background` / `both`, `tool` = on/off, `wait_level`, `background_level`, `top_k`, `max_turn_lag`. kdctl keys `recall`, `recall.tool`, `recall.wait_level`, `recall.background_level`, `recall.top_k`, `recall.max_turn_lag`.
+  - `internal/recall`: one `Recaller` interface (presence, conversation tail, level → pages). Level 0 is the fused search; deeper levels plug in through `harness.Deps.RecallLevels`.
+  - Background recall jobs in the agent process, started when Kodama's reply exists as text, read by the next reply, never awaited (items 4, 5 and 7 for `recall.semantic`, in process).
+  - The `semantic` working-memory slot, tool withholding, the friend role file following the switches, recalled pages as gate evidence, written citations bound to loaded pages.
+  - A record of every listener turn (turn document and span `kodama.turn.record`): each recall's level, start, end and pages, pages returned and loaded, the background result's age in utterances, whether a job was still running, step times, time to first audio.
+  - Presence setting `memorizer_jobs=off` for evaluation runs (kdctl `memorizer.jobs=off`).
+  - `evals/recall/` (pack `kodama-async-recall`, fixture `donor-tessaly`, voice listener bot) ported from `e3-hosted-run`; its five conditions are recall modes.
+- **Still to do:**
+  1. `thoughts` table keyed `(conversation_id, kind)` with `generation`, `based_on_turn_seq`, `expires_at`, `priority`, `body` (YAML), `status`, once a job runs outside the session's process (a version exists on `w003-backthought-recall`).
+  2. `claimThoughtJob` — generalize `claimSessionForMemorizer`'s atomic-claim pattern; JetStream consumer + scanner.
+  3. `Backthought` interface (Kind, Trigger, Scope, Priority, Reserved, Freshness) for kinds beyond recall.
+  4. Per-presence serialization of memorizer passes (today `MaxAckPending: 1` on `KODAMA_MEMOROME_MAINTAIN` serializes globally).
+  5. `recall.episodic`, the second recall kind.
+- **Why this shape:** `Contribution.Render` must stay non-blocking (its own doc comment). Backthoughts take seconds, so they cannot be Contributions. They write a snapshot; the fast path only ever reads one. Recall placement `wait` is the one deliberate exception, chosen per presence. Full rules: [`docs/12-cognition.md`](12-cognition.md).
 - **Explicitly excluded:** the guardrail monitor (Phase 4, after this), `topics` (Phase 7), rumination / remaining memorizer passes (W-004).
-- **Open decisions:** OD-008 (`max_turn_lag` per kind), OD-009 (budget split once a third contribution exists).
+- **Open decisions:** OD-008 (`max_turn_lag` per kind; recall placement leaves it unset by default), OD-009 (budget split; the semantic slot's floor is 1000 characters).
 
 ### W-004 — Memorizer: rename, passes, schema enforcement
 

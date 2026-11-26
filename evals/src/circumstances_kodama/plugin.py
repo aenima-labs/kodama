@@ -4,15 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 import logging
+import os
 import uuid
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 import httpx
-
 from circumstances.models import (
     Action,
     ContextSnapshotEvent,

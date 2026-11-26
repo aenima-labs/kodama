@@ -29,11 +29,10 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
+from clips import clip_timeline
 from fastapi import FastAPI, HTTPException
 from livekit import rtc
 from pydantic import BaseModel
-
-from clips import clip_timeline
 
 RATE = 48000
 FRAME_MS = 10
@@ -74,8 +73,9 @@ class Listener:
     speech_start_ns: int | None = None
     spoken: asyncio.Event = field(default_factory=asyncio.Event)
     inbox: asyncio.Queue[dict[str, Any]] = field(default_factory=asyncio.Queue)
-    # One entry per audio clip of the reply, in the order they arrived. A
-    # reply is one clip, or several with speech.clauses on.
+    # One entry per audio clip of the reply, in the order they arrived. The
+    # bot does not advertise a clip queue, so a reply is one clip; bundles
+    # from the w003 branch with speech.clauses on have several.
     clips: list[dict[str, Any]] = field(default_factory=list)
 
     async def feed(self) -> None:
