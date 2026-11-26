@@ -118,22 +118,14 @@ func (r RecallSettings) Validate() error {
 	return nil
 }
 
+// overlayRecall replaces the whole block when the override names any part
+// of it. The placement is one decision, and a level or a bound of 0 could
+// not be set back field by field, because 0 is also "not named".
 func overlayRecall(base, o RecallSettings) RecallSettings {
-	base.Mode = overlayString(base.Mode, o.Mode)
-	base.Tool = overlayString(base.Tool, o.Tool)
-	if o.WaitLevel != 0 {
-		base.WaitLevel = o.WaitLevel
+	if o == (RecallSettings{}) {
+		return base
 	}
-	if o.BackgroundLevel != 0 {
-		base.BackgroundLevel = o.BackgroundLevel
-	}
-	if o.TopK != 0 {
-		base.TopK = o.TopK
-	}
-	if o.MaxTurnLag != 0 {
-		base.MaxTurnLag = o.MaxTurnLag
-	}
-	return base
+	return o
 }
 
 // MemorizerJobsOff reports whether the presence's sessions are kept away

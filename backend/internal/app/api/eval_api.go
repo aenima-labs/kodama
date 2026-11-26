@@ -242,6 +242,42 @@ func registerEvalRoutes(
 		writeFixtureStatus(w, r.Context(), memoromeRepo, source.ID, slug, displayName, false, memoromeRoot)
 	})
 
+	// Index status of a trial's memorome clone. Page embeddings are written
+	// by a background worker after the clone is indexed, so a run that
+	// compares retrieval conditions waits here until embedded == pages
+	// before its first turn. Otherwise the cosine leg of an early search
+	// sees only part of the memorome.
+	mux.HandleFunc("GET /v1/eval/trials/{slug}/index", func(w http.ResponseWriter, r *http.Request) {
+		if !hasValidEvalToken(r, cfg) {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		slug := r.PathValue("slug")
+		if !isValidSlug(slug) {
+			http.Error(w, "invalid slug", http.StatusBadRequest)
+			return
+		}
+		source, err := presenceRepo.GetBySlug(r.Context(), slug)
+		if err != nil {
+			http.Error(w, "presence not found", http.StatusNotFound)
+			return
+		}
+		if source.Kind != data.PresenceKindEval {
+			http.Error(w, "not an eval trial", http.StatusForbidden)
+			return
+		}
+		var pages, embedded int
+		err = db.QueryRow(r.Context(),
+			`SELECT COUNT(*), COUNT(embedding) FROM memorome_pages WHERE presence_id = ?`, source.ID,
+		).Scan(&pages, &embedded)
+		if err != nil {
+			http.Error(w, "index status: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]int{"pages": pages, "embedded": embedded})
+	})
+
 	mux.HandleFunc("GET /v1/eval/trials/{slug}/pages/{path...}", func(w http.ResponseWriter, r *http.Request) {
 		if !hasValidEvalToken(r, cfg) {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)

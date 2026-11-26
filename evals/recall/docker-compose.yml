@@ -1,0 +1,110 @@
+# Stack for the recall evaluation (W-003). Separate from the dev stack of
+# infra/docker-compose.yml: its own compose project, volumes and host port,
+# so both can run on one machine.
+#
+#   docker compose -p kodama-recall -f evals/recall/docker-compose.yml up -d --build
+#   KODAMA_API_URL=http://127.0.0.1:18080
+#
+# Models are local (Ollama on the host: gemma4:e4b and nomic-embed-text). No
+# API key is mounted or read.
+#
+# Voice runs (profile "voice", see README) add the listener bot below and use
+# the dev stack's audio sidecar (Whisper base.en and Piper on CPU) at host port
+# 9001: infra/docker-compose.yml must be up. Text-mode runs never call it.
+#
+#   docker compose -p kodama-recall -f evals/recall/docker-compose.yml --profile voice up -d --build
+
+name: kodama-recall
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: kodama
+      POSTGRES_PASSWORD: kodama
+      POSTGRES_DB: kodama
+    volumes:
+      - recall_postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kodama -d kodama"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  livekit:
+    image: livekit/livekit-server:latest
+    command: ["--dev", "--config", "/etc/livekit/config.yaml"]
+    volumes:
+      - ../../infra/livekit/config-dev.yaml:/etc/livekit/config.yaml:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:7880/"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  kodama:
+    build:
+      context: ../..
+      dockerfile: backend/Dockerfile
+    ports:
+      - "18080:8080"
+    environment:
+      KODAMA_ENV: local
+      KODAMA_CONFIG_DIR: /config
+      KODAMA_MEMOROME_ROOT: /memoromes
+      KODAMA_DATABASE__PATH: /data/kodama.db
+      KODAMA_DATABASE__URL: postgres://kodama:kodama@postgres:5432/kodama?sslmode=disable
+      KODAMA_NATS__URL: nats://localhost:4222
+      KODAMA_NATS__EMBED: "true"
+      KODAMA_NATS__STORE_DIR: /data/nats
+      KODAMA_LIVEKIT__URL: ws://livekit:7880
+      KODAMA_LIVEKIT__PUBLIC_URL: ws://localhost:7880
+      KODAMA_LIVEKIT__API_KEY: devkey
+      KODAMA_LIVEKIT__API_SECRET: devsecret
+      KODAMA_OLLAMA__BASE_URL: http://host.docker.internal:11434
+      KODAMA_WHISPER__BASE_URL: http://host.docker.internal:9001
+      KODAMA_PIPER__BASE_URL: http://host.docker.internal:9001
+      KODAMA_OLLAMA__MODEL: gemma4:e4b
+      KODAMA_OLLAMA__EMBED_MODEL: nomic-embed-text
+      KODAMA_OLLAMA__TIMEOUT_MS: "120000"
+      KODAMA_HTTP__WRITE_TIMEOUT_S: "120"
+      KODAMA_HTTP__PORT: "8080"
+      KODAMA_DISCOVERY__ENABLED: "false"
+      KODAMA_LOG__FORMAT: text
+      KODAMA_LOG__LEVEL: debug
+      KODAMA_ONBOARDING_ROOT: /onboarding
+      KODAMA_MEMOROME__STARTER_ROOT: /memorome-starter
+    volumes:
+      - ./config/local.yaml:/config/local.yaml:ro
+      - ../../onboarding:/onboarding:ro
+      - ../../data/memorome-starter:/memorome-starter:ro
+      - recall_memoromes:/memoromes
+      - recall_data:/data
+      - recall_nats:/data/nats
+    depends_on:
+      livekit:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  # Joins a session's room as the listener and speaks prepared audio
+  # (evals/recall/listener). Inside this network so WebRTC media stays on the
+  # Docker bridge; the runner on the host drives it on port 18090.
+  listener:
+    profiles: ["voice"]
+    build:
+      context: ./listener
+    ports:
+      - "18090:8090"
+    depends_on:
+      livekit:
+        condition: service_healthy
+
+volumes:
+  recall_memoromes:
+  recall_data:
+  recall_nats:
+  recall_postgres:
