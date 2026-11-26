@@ -47,6 +47,10 @@ type speculation struct {
 	err      error
 	baseLen  int
 	finished time.Time
+	// recall is the recall record of the speculative reply, and collectMs
+	// the time its working memory took to assemble, waiting recall included.
+	recall    *RecallTrace
+	collectMs int64
 
 	mu     sync.Mutex
 	tools  []heldTool
@@ -170,11 +174,14 @@ func (vs *VoiceSession) runSpeculation(ctx context.Context, s *speculation, span
 		}
 	}()
 
-	mat, err := collectTurnFrom(ctx, sc, req, promptctx.KindLive, vs.systemSource)
+	collectStart := time.Now()
+	mat, recallTrace, err := collectTurnFrom(ctx, sc, req, promptctx.KindLive, vs.systemSource, vs.recall)
 	if err != nil {
 		s.err = err
 		return
 	}
+	s.recall = recallTrace
+	s.collectMs = time.Since(collectStart).Milliseconds()
 	base, err := forkADKSession(ctx, vs.deps.Handler.sessionSvc, adkAppForRole(vs.role), vs.sessionID, s.forkKey)
 	if err != nil {
 		s.err = err
@@ -192,6 +199,7 @@ func (vs *VoiceSession) runSpeculation(ctx context.Context, s *speculation, span
 		OnTool:            s.holdTool,
 		Mat:               mat,
 		PromptRef:         ref,
+		TextCitePages:     recallTrace.loaded(),
 	})
 	span.SetAttributes(attribute.Int64("kodama.speculation.ms", time.Since(s.started).Milliseconds()))
 }

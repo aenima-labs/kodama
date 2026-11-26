@@ -81,3 +81,79 @@ func TestFillSchemaAcceptsLegacyPlaceholder(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+// TestFriendRoleFollowsRecallSwitches: the factory friend file is one
+// template for every recall mode. With the memorome lookup tools withheld
+// it must not tell the model to call them.
+func TestFriendRoleFollowsRecallSwitches(t *testing.T) {
+	body := Factory(Friend)
+	if !KnowsRecall(body) {
+		t.Fatal("the factory friend file must follow the recall switches")
+	}
+
+	shipped, err := FillRole(body, "Tessaly")
+	if err != nil {
+		t.Fatalf("FillRole: %v", err)
+	}
+	for _, want := range []string{"## memorome_search(query, subject)", "needs memorome_search, then memorome_read, then cite"} {
+		if !strings.Contains(shipped, want) {
+			t.Fatalf("shipped role lost %q", want)
+		}
+	}
+	if strings.Contains(shipped, "RECALLED MEMORIES") {
+		t.Fatal("shipped role mentions the recall section although the mode is tool")
+	}
+
+	noTools, err := FillRoleFor(body, RoleData{DonorName: "Tessaly", Recall: true, NoMemoromeTools: true})
+	if err != nil {
+		t.Fatalf("FillRoleFor: %v", err)
+	}
+	for _, gone := range []string{"memorome_search", "memorome_read", "memorome_list", "subject=kodama", "Search first", "search first"} {
+		if strings.Contains(noTools, gone) {
+			t.Fatalf("role without lookup tools still says %q", gone)
+		}
+	}
+	for _, want := range []string{"You have no search tool", "RECALLED MEMORIES", "## cite(path)", "## abstain(reason)", "## recall_listener(query)", "bring that memory up without being asked"} {
+		if !strings.Contains(noTools, want) {
+			t.Fatalf("role without lookup tools lost %q", want)
+		}
+	}
+
+	both, err := FillRoleFor(body, RoleData{DonorName: "Tessaly", Recall: true})
+	if err != nil {
+		t.Fatalf("FillRoleFor: %v", err)
+	}
+	for _, want := range []string{"RECALLED MEMORIES", "## memorome_search(query, subject)", "you do not need to search or read it again", "bring that memory up without being asked"} {
+		if !strings.Contains(both, want) {
+			t.Fatalf("role with recall and tools lost %q", want)
+		}
+	}
+	for _, text := range []string{shipped, noTools, both} {
+		if strings.Contains(text, "{{") || strings.Contains(text, "KDL-") {
+			t.Fatal("template action or comment left in a rendered role")
+		}
+		if strings.Contains(text, "\n\n\n") {
+			t.Fatal("a switch left a run of blank lines in a rendered role")
+		}
+	}
+}
+
+// A stored prompt version written before the recall fields existed renders
+// the same whatever the switches say, and is recognised as such.
+func TestFillRoleFor_OldBodyIgnoresRecallSwitches(t *testing.T) {
+	old := "You knew {{.DonorName}}. Call memorome_search first."
+	plain, err := FillRole(old, "Elias")
+	if err != nil {
+		t.Fatal(err)
+	}
+	switched, err := FillRoleFor(old, RoleData{DonorName: "Elias", Recall: true, NoMemoromeTools: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plain != switched || plain != "You knew Elias. Call memorome_search first." {
+		t.Fatalf("plain=%q switched=%q", plain, switched)
+	}
+	if KnowsRecall(old) {
+		t.Fatal("an old body must not pass for one that follows the recall switches")
+	}
+}
