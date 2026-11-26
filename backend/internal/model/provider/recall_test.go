@@ -75,7 +75,9 @@ func TestProfileSettings_RecallRoundTripAndOverlay(t *testing.T) {
 	}
 
 	merged := got.Overlay(ProfileSettings{Recall: RecallSettings{Mode: RecallModeWait, WaitLevel: 1, TopK: 6}, MemorizerJobs: RecallOn})
-	want = RecallSettings{Mode: RecallModeWait, WaitLevel: 1, BackgroundLevel: 2, MaxTurnLag: 3, TopK: 6}
+	// A named recall block replaces the stored one whole, so a level can
+	// go back to 0.
+	want = RecallSettings{Mode: RecallModeWait, WaitLevel: 1, TopK: 6}
 	if merged.Recall != want || merged.MemorizerJobsOff() {
 		t.Fatalf("overlay = %+v, memorizer jobs off = %v", merged.Recall, merged.MemorizerJobsOff())
 	}
