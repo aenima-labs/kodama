@@ -1,0 +1,83 @@
+<!-- cspell:words worktree sinc resampler runbook -->
+
+# Kodama — the cascade on the voice track
+
+> **Status:** On branch `cascade-voice-track`. Tested locally on 27 Nov 2026; not run on dev. The default stays `voice.audio: clips` until the dev e2e passes on the track.
+> **Last updated:** 2026-11-27
+
+---
+
+## What changed
+
+With `voice.audio: track` the cascade (STT → text LLM → TTS) speaks on the agent's Opus voice track, `kodama-voice`, the track Gemini Live already uses (`docs/21-gemini-live.md`). It no longer sends `tts.audio` clips on the data channel, the path the 13–14 Nov Slush incidents came from (`docs/18-slush-runbook.md` §2.1). Replies chunk by chunk, fillers, greetings, nudges and settings confirmations all go on the track.
+
+- **Decoding.** Each synthesised clip is decoded to 24 kHz mono PCM (`audio.SpeechPCM`): WAV from Piper, MP3 from ElevenLabs and OpenAI through the pure-Go `go-mp3`, then a windowed-sinc resampler. `voiceTrack` (formerly `liveTrack`) encodes it to Opus and sends one 20 ms frame every 20 ms.
+- **Why decode rather than ask for PCM.** One path covers every provider, the OpenAI fallback and the pre-synthesised fillers. Clips keep their small MP3. Decoding costs about 67 ms per 10 s of speech, and resampling 15 ms.
+- **Fallbacks.** The session falls back to clips when the track can't start: no Opus encoder, which needs cgo, or a failed publish. A clip that does not decode goes out as `tts.audio`.
+
+## What the client used `tts.audio` for, and the track's equivalent
+
+| Use | Clips | Track |
+|---|---|---|
+| Order of clips | The app's `TtsQueue`; fillers and chunked replies only for clients that send `tts:"queue"` | The track plays clips back to back; fillers and chunked replies work for any client |
+| Speaking indicator | `speaking` at the first reply clip, `listening` once the last clip was sent, while it still played | `speaking` the same; `listening` once the listener has heard the end. The orb's level comes from the track's RTP audio level |
+| A lost chunk | The client plays a partial clip with the gap silent | WebRTC's jitter buffer and Opus concealment. The server logs each answer as `cascade.voice voiced_ms gap_ms gaps`, with fillers counted as answers of their own |
+| VAD mute | `MuteFor` per clip, estimated from the pacing | `MuteFor` once, then `ExtendMute` as clips are queued, until the listener has heard them. A press in hold-to-talk mode during that time counts as a barge-in |
+| Barge-in | `tts.stop`; the client stops its player | The track's queue is flushed the moment the barge-in is heard; `tts.stop` is still sent. Pausing the session also flushes it |
+| e2e `plays(dev)` | The clip `play()` calls | `track_sound`: the incoming audio energy. The gap check now counts from `speaking`, so the wait between a filler and the reply isn't counted as a stutter |
+| Safari tap-to-start | Web Audio unlock | `setVoiceTrackBlocked` and the "Tap to hear Kodama" cue, as for Live |
+
+A spoken turn on the track lasts until its reply has been heard (`turnSpeaker.waitPlayed`). This puts a barge-in inside the turn, so it lands on the turn's record. While a reply plays, the Run loop doesn't handle pause, focus or typed text until the reply ends or is cut. With clips, the turn ended once the last clip was sent. Greetings and nudges don't wait. Their `listening` is held back until the track has played out.
+
+## Playback cursor
+
+A barge-in on the track records a `ReplyCut`:
+
+- **Sent:** `played_ms`, everything sent before the cut. The listener's app plays all of it, including what was sent between their first word and the cut.
+- **Queued:** `queued_ms`, the speech queued so far.
+- **Position:** the chunk the cut fell in and how far into it.
+- **Text:** `heard_chars` of `speech_chars`. These count in the spoken text, `sanitizeForSpeech` of the reply.
+
+The cut is recorded in three places:
+
+- On the turn record (`TurnTiming.heard` on `kodama.turn.record`).
+- In the log, as `reply.cut`.
+- From `VoiceSession.LastReplyCut()`.
+
+A barge-in during a filler records `heard_chars: 0`. Cuts of greetings and nudges are only logged and kept in `LastReplyCut`. Nothing trims the stored reply yet. Clips don't record a cursor, except in the filler case.
+
+## How the Live track ran on dev
+
+`backend/Dockerfile.api` builds with `CGO_ENABLED=0`, but nothing deploys it: it builds the standalone `cmd/api`. Cloud Run's `kodama-api-<env>` runs `backend/Dockerfile` (`infra/terraform/main.tf`, `.github/workflows/deploy.yml`, `tasks/deploy.py`). That is `cmd/kodama`, which runs the API, the agent and the workers in one binary. It is built in `golang:alpine` with `gcc`, `musl-dev` and `opus-dev`, where cgo is on by default, and runs on `alpine` with `opus`. `go-mp3` is pure Go, so the image doesn't change.
+
+## Measured locally, 27 Nov 2026
+
+The setup:
+
+- **Backend:** this branch, run natively, with a private LiveKit server in Docker and the Whisper/Piper sidecar.
+- **Models:** Ollama for the reply and the gates, so the run made no paid calls.
+- **Presence:** `donor-elias`.
+- **Listener:** a bot (LiveKit Python SDK) on the same clock as the server. It was adapted from `evals/recall/listener/bot.py`.
+- **Safari:** the listener web app in Mobile Safari, in the iOS Simulator (iOS 27.2).
+
+Each turn was timed from `speaking`, which the agent sends just before it hands the first reply clip to the transport.
+
+| | Clips | Track |
+|---|---|---|
+| Reply audible after `speaking` (3 questions) | 299–323 ms: the first clip, about 155 KB of WAV for 3.5 s, can play only once complete | 34–105 ms to first sound |
+| `listening` | about 0.3 s after `speaking`, with about 3.3 s of the clip left to play | 0.27–0.37 s after the last sound |
+| Gaps the server caused | — | 0 ms in every answer and filler |
+| Barge-in, hands-free | `tts.stop` 235 ms after the listener started talking | `tts.stop` 227 ms after; last sound 284 ms after |
+| Barge-in, hold-to-talk | — | cut at the press (`played_ms` 1026 of 10,228) |
+| Safari | — | "Tap to hear Kodama" until the first tap; then Safari's audio indicator came on and the greeting went out on the track (not listened to) |
+
+The pauses of 0.2–0.43 s that the listener heard inside answers are the silences in Piper's own audio. The server sent the audio without a break.
+
+These numbers come from Piper's WAV, about 44 KB/s. ElevenLabs' MP3 is about 16 KB/s, so a 3–10 s first chunk is 48–160 KB. Paced at 400 KB/s after a 32 KB burst, that takes about 0.04–0.32 s to send, and then the data channel and the decode add their own delay. The track drops all of that; its own costs are the 20 ms tick and the jitter buffer. The dev e2e will give the hosted numbers.
+
+## Next
+
+- Run the dev e2e with `voice.audio: track` (needs Anton's OK), then make the track the default.
+- Trim the stored reply to `heard_chars`.
+- The listener's browser and the iOS app now have the agent's voice as an echo-cancellation reference. This may allow a lower barge-in threshold than `interrupt_threshold: 1800` over 8 frames.
+- `cmd/agent-worker`, which isn't deployed, is not wired for the track.

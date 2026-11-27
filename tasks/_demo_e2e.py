@@ -31,9 +31,10 @@ API = "https://dev.api.kodama.house"
 
 # Watches what the page receives and plays, so checks see what a visitor
 # would hear: the guide's data-channel messages (transcripts, agent state,
-# photos, errors; the TTS audio itself arrives as `tts.audio` chunks), every
-# <audio> playback the app starts (and whether the browser allowed it), and
-# the microphone audio sent over WebRTC.
+# photos, errors; with voice.audio: clips the TTS audio itself arrives as
+# `tts.audio` chunks), every <audio> playback the app starts (and whether the
+# browser allowed it), the agent's voice track (Gemini Live, and the cascade
+# with voice.audio: track), and the microphone audio sent over WebRTC.
 PAGE_PROBE = """
 (() => {
   if (window.__kodama) return;
@@ -138,7 +139,7 @@ PAGE_PROBE = """
     };
     tick();
   };
-  // The agent's voice track (Gemini Live), sampled every 50 ms until ms
+  // The agent's voice track (Live or the cascade), sampled every 50 ms until ms
   // from the latest call: the mean power of the incoming audio since the
   // sample before (0 for the silence the agent sends between answers), and
   // the audio WebRTC concealed for packets that came late or never.
@@ -432,7 +433,7 @@ TRACK_GAP_S = 0.6
 
 
 def track_sound(dev: Device, since_ms: float) -> dict:
-    """The agent's voice track (Gemini Live) from since_ms on the page clock:
+    """The agent's voice track (Live or the cascade) from since_ms on the page clock:
     when its sound first and last came, and the quiet stretches between,
     longer than a sample or two, in seconds. Empty when nothing sounded."""
     rows = (
@@ -695,7 +696,7 @@ def ask(
     dev.page.wait_for_timeout(int(seconds * 1000) + 800)
     sent = audio(dev).get("outBytes", 0) - sent0
     turn = _demo_web._wait_for_turn(http, API, token, sid, before, timeout=120)
-    # Clips (the cascade) or the voice track (Gemini Live).
+    # Clips (the cascade with voice.audio: clips) or the voice track.
     new_plays, voice = _wait(
         lambda: (plays(dev)[p0:], track_sound(dev, asked * 1000)),
         lambda v: any(x.get("ok") is not None for x in v[0]) or v[1],
@@ -825,11 +826,18 @@ def ask(
         )
     page_wait_for_quiet(dev)
     if on_track:
-        # The voice track streams the answer as Live speaks it. A gap in the
-        # stream sounds like a stutter. Live's own pauses (between
+        # The voice track streams the answer as it is spoken. A gap in the
+        # stream sounds like a stutter. Pauses in the speech itself (between
         # sentences, or while a lookup runs) also count, so the check only
-        # warns; the server's live.voice log has the gaps it caused.
-        voice = track_sound(dev, asked * 1000)
+        # warns; the server's live.voice / cascade.voice log has the gaps it
+        # caused. The cascade's fillers come before the reply, so its gaps
+        # count from "speaking", which the agent sends as the reply starts.
+        speaking = [
+            e.get("t", 0)
+            for e in events(dev, n0)
+            if e.get("type") == "agent.state" and e.get("state") == "speaking"
+        ]
+        voice = track_sound(dev, (speaking or [asked * 1000])[0])
         gaps = voice.get("gaps") or []
         rep.add(
             f"{dev.name}: {name}: voice track without long gaps",
