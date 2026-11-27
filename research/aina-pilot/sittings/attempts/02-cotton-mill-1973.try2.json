@@ -1,0 +1,57 @@
+{
+ "card": "E02",
+ "model": "gemma4:e4b",
+ "think": "off",
+ "parts": 6,
+ "num_ctx": 16384,
+ "temperature": 0.7,
+ "words": 3544,
+ "seconds": 103.5,
+ "prompt_tokens": 26668,
+ "output_tokens": 4605,
+ "max_prompt_tokens": 6370,
+ "calls": [
+  {
+   "seconds": 15.4,
+   "prompt_tokens": 2671,
+   "output_tokens": 672,
+   "done_reason": "stop",
+   "words": 514
+  },
+  {
+   "seconds": 16.3,
+   "prompt_tokens": 3305,
+   "output_tokens": 705,
+   "done_reason": "stop",
+   "words": 543
+  },
+  {
+   "seconds": 18.4,
+   "prompt_tokens": 4004,
+   "output_tokens": 792,
+   "done_reason": "stop",
+   "words": 613
+  },
+  {
+   "seconds": 15.9,
+   "prompt_tokens": 4835,
+   "output_tokens": 682,
+   "done_reason": "stop",
+   "words": 515
+  },
+  {
+   "seconds": 18.9,
+   "prompt_tokens": 5483,
+   "output_tokens": 864,
+   "done_reason": "stop",
+   "words": 678
+  },
+  {
+   "seconds": 18.6,
+   "prompt_tokens": 6370,
+   "output_tokens": 890,
+   "done_reason": "stop",
+   "words": 681
+  }
+ ]
+}

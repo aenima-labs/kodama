@@ -426,9 +426,12 @@ type OllamaConfig struct {
 	Model      string `mapstructure:"model"`
 	EmbedModel string `mapstructure:"embed_model"`
 	TimeoutMS  int    `mapstructure:"timeout_ms"`
-	// Think is sent as the chat request's think flag: "off" or "on". Empty
-	// sends nothing and leaves it to Ollama, which lets a reasoning-capable
-	// model such as gemma4 reason before every reply.
+	// NumCtx is the context length sent to Ollama as num_ctx on every chat
+	// call. Zero sends none, and Ollama then uses its own default, which is
+	// shorter than a memorizer prompt and cuts it without an error.
+	NumCtx int `mapstructure:"num_ctx"`
+	// Think is "on" or "off" for models that can reason before they answer
+	// (gemma4, for one). Empty sends nothing and Ollama then thinks by default.
 	Think string `mapstructure:"think"`
 }
 

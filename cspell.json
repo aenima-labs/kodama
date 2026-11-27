@@ -25,6 +25,7 @@
     "/\\\\u[0-9a-fA-F]{4}/g"
   ],
   "words": [
+    "acked",
     "adkagent",
     "adkgemini",
     "adkimport",
@@ -277,6 +278,7 @@
     "perr",
     "pgxpool",
     "pionopus",
+    "pispala",
     "playout",
     "playwright",
     "pnpm",
@@ -377,6 +379,7 @@
     "unmuted",
     "unmutes",
     "unmuting",
+    "unparseable",
     "unsub",
     "upserted",
     "upserts",
@@ -429,6 +432,9 @@
     "Tessaly",
     "Brackwen",
     "Dunmere",
-    "Corwin"
+    "Corwin",
+    "logprob",
+    "logprobs",
+    "qwen"
   ]
 }
