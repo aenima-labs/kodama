@@ -83,6 +83,7 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, js
 		Presences:     presenceRepo,
 		Embedder:      embedder,
 		Onboarding:    onboardingEngine,
+		RecallLevels:  recallLevels(memoromeRepo, embedder),
 	})
 	if err != nil {
 		return err
