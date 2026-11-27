@@ -122,3 +122,30 @@ func TestInstrumentLLM_RequestPayloadHasNoPromptBodies(t *testing.T) {
 		t.Fatalf("span output = %#v", dumps[0].Output)
 	}
 }
+
+func TestBilledOutputTokens(t *testing.T) {
+	t.Parallel()
+	type u = genai.GenerateContentResponseUsageMetadata
+	for name, tc := range map[string]struct {
+		usage *u
+		want  int32
+	}{
+		// Gemini reports thinking beside the candidates, and in the total.
+		"gemini thinking": {&u{PromptTokenCount: 1000, CandidatesTokenCount: 40, ThoughtsTokenCount: 300, TotalTokenCount: 1340}, 340},
+		// A built-in tool's prompt is input, not output.
+		"gemini tool-use prompt": {&u{PromptTokenCount: 1000, ToolUsePromptTokenCount: 200, CandidatesTokenCount: 40, TotalTokenCount: 1240}, 40},
+		// openaimodel counts reasoning inside the candidates and again as thoughts.
+		"openai reasoning": {&u{PromptTokenCount: 1000, CandidatesTokenCount: 340, ThoughtsTokenCount: 300, TotalTokenCount: 1340}, 340},
+		// anthropicmodel subtracts thinking from the candidates.
+		"anthropicmodel thinking": {&u{PromptTokenCount: 1000, CandidatesTokenCount: 40, ThoughtsTokenCount: 300, TotalTokenCount: 1340}, 340},
+		"no thinking":             {&u{PromptTokenCount: 10, CandidatesTokenCount: 5, TotalTokenCount: 15}, 5},
+		"no total":                {&u{PromptTokenCount: 10, CandidatesTokenCount: 5, ThoughtsTokenCount: 7}, 12},
+		// A total smaller than input plus candidates is not trusted.
+		"inconsistent total": {&u{PromptTokenCount: 10, CandidatesTokenCount: 5, TotalTokenCount: 12}, 5},
+		"nil":                {nil, 0},
+	} {
+		if got := billedOutputTokens(tc.usage); got != tc.want {
+			t.Errorf("%s: billedOutputTokens = %d, want %d", name, got, tc.want)
+		}
+	}
+}
