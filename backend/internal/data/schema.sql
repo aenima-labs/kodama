@@ -305,16 +305,27 @@ CREATE TABLE IF NOT EXISTS memorome_generations (
     presence_id TEXT    NOT NULL PRIMARY KEY,
     gen         INTEGER NOT NULL DEFAULT 0
 );
-CREATE TRIGGER IF NOT EXISTS memorome_pages_gen_ai AFTER INSERT ON memorome_pages BEGIN
-    INSERT OR IGNORE INTO memorome_generations (presence_id, gen) VALUES (new.presence_id, 0);
+-- The triggers add the counter row with INSERT ... WHERE NOT EXISTS, never
+-- INSERT OR IGNORE: a trigger takes the conflict policy of the statement that
+-- fired it, so under the page upsert (INSERT ... ON CONFLICT DO UPDATE) an OR
+-- IGNORE would abort on the existing row. The first versions of these
+-- triggers (memorome_pages_gen_ai/_ad/_au) did, and are dropped here.
+DROP TRIGGER IF EXISTS memorome_pages_gen_ai;
+DROP TRIGGER IF EXISTS memorome_pages_gen_ad;
+DROP TRIGGER IF EXISTS memorome_pages_gen_au;
+CREATE TRIGGER IF NOT EXISTS memorome_pages_gen2_ai AFTER INSERT ON memorome_pages BEGIN
+    INSERT INTO memorome_generations (presence_id, gen) SELECT new.presence_id, 0
+        WHERE NOT EXISTS (SELECT 1 FROM memorome_generations WHERE presence_id = new.presence_id);
     UPDATE memorome_generations SET gen = gen + 1 WHERE presence_id = new.presence_id;
 END;
-CREATE TRIGGER IF NOT EXISTS memorome_pages_gen_ad AFTER DELETE ON memorome_pages BEGIN
-    INSERT OR IGNORE INTO memorome_generations (presence_id, gen) VALUES (old.presence_id, 0);
+CREATE TRIGGER IF NOT EXISTS memorome_pages_gen2_ad AFTER DELETE ON memorome_pages BEGIN
+    INSERT INTO memorome_generations (presence_id, gen) SELECT old.presence_id, 0
+        WHERE NOT EXISTS (SELECT 1 FROM memorome_generations WHERE presence_id = old.presence_id);
     UPDATE memorome_generations SET gen = gen + 1 WHERE presence_id = old.presence_id;
 END;
-CREATE TRIGGER IF NOT EXISTS memorome_pages_gen_au AFTER UPDATE ON memorome_pages BEGIN
-    INSERT OR IGNORE INTO memorome_generations (presence_id, gen) VALUES (new.presence_id, 0);
+CREATE TRIGGER IF NOT EXISTS memorome_pages_gen2_au AFTER UPDATE ON memorome_pages BEGIN
+    INSERT INTO memorome_generations (presence_id, gen) SELECT new.presence_id, 0
+        WHERE NOT EXISTS (SELECT 1 FROM memorome_generations WHERE presence_id = new.presence_id);
     UPDATE memorome_generations SET gen = gen + 1 WHERE presence_id IN (new.presence_id, old.presence_id);
 END;
 
