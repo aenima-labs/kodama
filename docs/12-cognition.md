@@ -1,7 +1,7 @@
 # Kodama — Cognition
 
 > **Status:** Active contract
-> **Last updated:** 2026-11-02
+> **Last updated:** 2026-11-26
 
 This is the architecture for how Kodama thinks, remembers, and what it puts in front of the realtime model. Implementation status is called out per section; do not treat planned kinds as shipped.
 
@@ -58,7 +58,7 @@ Working memory is a **per-turn snapshot**, not a string frozen into ADK history.
 
 `Assemble` receives a `Request` (role, turn text, conversation/presence/listener ids, delivered onboarding node) so future recall contributions can be conversation-conditioned. Today's collectors (session brief, onboarding) still ignore most of that.
 
-**Today's slots:** `brief` (deterministic `compiled/synthesis/current.md` + recent turns) and `control` (onboarding state, donor role only). `recall.*`, `topics`, `guardrail` are not built.
+**Today's slots:** `brief` (deterministic `compiled/synthesis/current.md` + recent turns), `control` (onboarding state, donor role only) and `semantic` (recalled pages, listener turns of a presence whose recall placement is not `tool`; §4). `recall.episodic`, `topics`, `guardrail` are not built.
 
 System templates `friend`, `interviewer`, and `schema_default` are versioned in the Postgres catalog (`prompt_versions`). A presence settings document cites three version numbers; deploy writes `{slug}/prompts/friend.md`, `{slug}/prompts/interviewer.md`, and `{slug}/SCHEMA.md` (`schema_default` fills `{{.DonorName}}` at write). Session start reads the role file from disk and records the settings id plus the cited prompt version. A missing pin fails session start. A `BeforeModelCallback` copies the loaded file onto `SystemInstruction` on every model call, replacing the ADK identity sentence, because the shared runners cannot bake a per-presence Instruction. `PromptRef.Version` is that catalog integer. In-flight sessions keep the body they loaded; a deploy is visible on the next session. Turn blobs cite name + version only (no prompt bodies).
 
@@ -84,26 +84,56 @@ Implications are durable compiled pages (`status: inferred`, `sources`, `links`,
 
 ---
 
-## 4. Backthoughts (planned — W-003)
+## 4. Recall placement and backthoughts (W-003)
 
-A backthought is a background process that reviews live conversation state and writes a **thought record** a contribution can read without waiting.
+### 4.1 Recall placement (built 2026-11-26)
+
+A presence chooses where memorome recall sits on a **listener's** reply path: `models.recall.mode` in its settings document (`kdctl settings set --presence <slug> recall=<mode>`). Donor sessions have no placement; the interviewer keeps its tools.
+
+| Mode | What runs | Does the reply wait? |
+|------|-----------|----------------------|
+| `tool` (default) | The reply model may call `memorome_search`. Nothing is recalled for it. The shipped behaviour. | Only for the model's own tool calls |
+| `wait` | Recall on the conversation up to the listener's latest words, before the model is called | Yes, for that recall |
+| `background` | A recall job starts when Kodama's own reply exists as text (after the output gates, before it is stored or spoken). The next reply reads the newest finished result | Never |
+| `both` | The waiting recall of `wait`, plus the newest finished background result | Only for the waiting recall |
+
+- `recall.tool=on|off` offers or withholds `memorome_search`, `memorome_read` and `memorome_list`. Unset, they are offered in `tool` and withheld in the other modes. `cite` and `abstain` are always offered. Withholding edits each model request; the shared agent keeps its tools.
+- The factory friend role file follows both switches (`{{.Recall}}`, `{{.NoMemoromeTools}}`; `prompts.RoleData`). With the defaults it renders byte for byte as before. A presence pinned to an older friend version keeps telling the model to search; session start logs a warning when the tools are withheld from such a version.
+- Recalled pages fill the `semantic` slot (`RecallReservedBudget` 1000 characters, priority below `brief` and `control`). They count as evidence for the uncited-claim gate, as a search hit does. A citation the model writes as text (`cite(path)` on its own line) binds a page only if the slot carried it or the model read it.
+- Background jobs run in the agent process, one goroutine each, on a board the session keeps in memory (`harness/recall_placement.go`). A job never blocks a reply. When an older job ends after a newer one, the newer result stays the one read. `recall.max_turn_lag=N` drops a result more than N utterances old; unset, the newest finished result is read however old it is. Jobs end with the session.
+- A scripted exchange (an eval's lead-in) counts as two utterances and its reply starts a job, like a spoken reply.
+
+**Recall interface** (`internal/recall`). `Recaller.Recall(ctx, Query{PresenceID, Tail, Level, K})` returns pages (`ID`, `Path`, `Title`, `Score`, `Excerpt`). `Tail` is the end of the conversation, oldest first, each utterance marked listener or agent. Level 0 is `recall.Fused`: the FTS5 + cosine RRF search `memorome_search` runs, over donor compiled pages, with the newest three utterances as the query, synthesis, catalog and log pages left out. Deeper levels are registered at start-up through `harness.Deps.RecallLevels`. `recall.wait_level` and `recall.background_level` pick one each. A level nothing registered gives the turn no pages and an error in its record; no other level is used in its place.
+
+**Record of every listener turn.** On the turn document (`recall`, `timing`) and, complete, on the turn's trace as the output of span `kodama.turn.record` (`GET /v1/sessions/{id}/traces`):
+
+- `recall.mode`, `tool`; `wait`: level, `based_on_seq`, `started_at`, `finished_at`, `ms`, pages, error; `background`: `read_at`, `seq`, `used` (the job whose pages the reply got: id, level, `based_on_seq`, start, end, pages), `age_utterances` (`seq` − its `based_on_seq`; the job of the previous reply is 1 old), `still_running`, `running`, `finished` (every job that ended since the previous read); `started`: the job this reply started.
+- `returned`: pages recall gave the reply; `loaded`: those working memory carried; `dropped`: those the slot budget cut. A page is named by its path.
+- `timing`: `started_at` (when the VAD handed the last speech chunk over: end of speech plus the end-silence wait), `stt_ms`, `gates_ms`, `dispatch_ms`, `collect_ms`, `recall_wait_ms`, `reply_ms`, `llm_ttft_ms`, `llm_total_ms`, `output_gates_ms`, `path_ms`, speculation adopted and its head start. On the trace record only, because the turn document is stored before the reply is spoken: `first_audio_ms` (a filler included), `reply_audio_ms`, `speak_ms`, `fillers`, `interrupted`.
+- An adopted speculation carries the record of its own assembly: recall ran once, when the speculation started.
+
+**Memorizer switch.** `memorizer_jobs=off` (`kdctl … memorizer.jobs=off`) keeps a presence's sessions from the memorizer: none is published when a session ends, and the pipeline closes one the scanner finds without compiling it, then or later. For evaluation runs.
+
+### 4.2 Backthoughts (planned)
+
+A backthought is a background process that reviews live conversation state and writes a **thought record** a contribution can read without waiting. The recall jobs of §4.1 are the first instance, kept in process memory; what follows is the durable shape the other kinds need.
 
 **Runtime (Go workers, not ADK workflow graphs).** Same shape as memorizer ingest: event-driven JetStream consumer + optional scanner, atomic claim, bounded timeout. A kind that needs an LLM constructs a runner internally. W-003 is **not** blocked on rewriting anything as `workflowagent`.
 
-**Blackboard.** SQLite `thoughts` keyed `(conversation_id, kind)` with `generation`, `based_on_turn_seq`, `expires_at`, `priority`, `body`, `status`. Single writer per key. Body is YAML.
+**Blackboard.** SQLite `thoughts` keyed `(conversation_id, kind)` with `generation`, `based_on_turn_seq`, `expires_at`, `priority`, `body`, `status`. Single writer per key. Body is YAML. Not built: while every job runs in the agent process that holds the session, the in-memory board of §4.1 is that single writer. A first version with an atomic claim exists on branch `w003-backthought-recall`.
 
-**Read adapter.** `thoughtContribution` reads the latest ready record. Missing or stale → `""`. Staleness is read-side: drop when `current_seq - based_on_turn_seq > max_turn_lag` (OD-008).
+**Read adapter.** A missing or stale record renders `""`. Staleness is read-side: drop when `current_seq - based_on_turn_seq > max_turn_lag` (OD-008).
 
 **Kinds (isolation, independent lag and budget):**
 
 | Kind | Scope | First consumer |
 |------|-------|----------------|
-| `recall.semantic` | conversation | W-003 — ranked entity/theme excerpts |
+| `recall.semantic` | conversation | Built in process as recall placement `background` (§4.1) |
 | `recall.episodic` | conversation | After semantic, same runtime |
 | `topics` | listener conversation | Phase 7 |
 | `guardrail` | conversation | Phase 4, after 4.6; also has a **control** interface (interrupt TTS, close session, arm/disarm sync safety hook) |
 
-Do not collapse typed recall into one untyped `recall` blob. Prefetch during the user's speaking turn when possible; if the snapshot is not `ready`, the slot is empty. Never stall TTS.
+Do not collapse typed recall into one untyped `recall` blob. If the snapshot is not `ready`, the slot is empty. Never stall TTS.
 
 **Control vs output.** Most kinds only write thought records. Guardrail may also invoke harness controls. The interface stays generic.
 
@@ -137,7 +167,7 @@ Ingest remains dual-path: `memorome.maintain.session` JetStream consumer + scann
 
 ## 6. Synchronization
 
-- Fast path never awaits a backthought or memorizer pass.
+- Fast path never awaits a backthought or memorizer pass. Recall placement `wait` and `both` make the reply wait for one recall on the reply path, by the presence's choice; a background job is never awaited.
 - Single writer per `(conversation_id, kind)` on the blackboard.
 - Only the memorizer writes LLM-authored compiled markdown. Mechanical identity / persona-spec renders are engine-owned.
 - Cancellation of in-flight rumination/recall is best-effort; the next snapshot replaces the last.

@@ -40,9 +40,14 @@ type TurnOutcome struct {
 	Events        []LoopEvent          `json:"events"`
 	LLTTTFTMs     int64                `json:"llm_ttft_ms,omitempty"`
 	LLMTotalMs    int64                `json:"llm_total_ms,omitempty"`
-	TraceID       string               `json:"trace_id,omitempty"`
-	OTEL          *OTELDump            `json:"-"`
-	Addressed     bool                 `json:"addressed"`
+	// Recall is the turn's recall record: mode, jobs, pages returned and
+	// loaded (recall_placement.go). Nil on turns with no recall placement.
+	Recall *RecallTrace `json:"recall,omitempty"`
+	// Timing is the duration of each step on the reply path (turn_record.go).
+	Timing    *TurnTiming `json:"timing,omitempty"`
+	TraceID   string      `json:"trace_id,omitempty"`
+	OTEL      *OTELDump   `json:"-"`
+	Addressed bool        `json:"addressed"`
 	// Photo is the family photo this turn put on the listener's screen
 	// (reveal.photo), so text sessions and evals can see it.
 	Photo string `json:"photo,omitempty"`
@@ -80,12 +85,17 @@ type TextTurnParams struct {
 	// the system instruction and working memory on every model call.
 	Mat       *promptctx.Materialize
 	PromptRef PromptRef
+	// TextCitePages are the pages recall put in working memory this turn.
+	// A citation the model writes as text instead of calling cite binds
+	// only one of these or a page it read (text_cite.go).
+	TextCitePages []string
 }
 
 // RunTextTurn executes one LLM+tools turn and returns a provenance-gated Outcome.
 // The caller sets the run deadline on ctx (voice: 60s, text-mode eval: 120s).
 func RunTextTurn(ctx context.Context, p TextTurnParams) (TurnOutcome, error) {
 	rec := NewTurnRecorder(p.EnforceProvenance, nil)
+	rec.AllowTextCites(p.TextCitePages)
 	if p.Runner == nil {
 		return rec.Outcome(), fmt.Errorf("text turn: nil runner")
 	}

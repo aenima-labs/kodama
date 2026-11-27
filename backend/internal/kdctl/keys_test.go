@@ -47,3 +47,29 @@ func TestApplyKeysFillers(t *testing.T) {
 		}
 	}
 }
+
+func TestApplyKeysRecallPlacement(t *testing.T) {
+	doc := map[string]any{}
+	err := applyKeys(doc, []string{"recall=both", "recall.tool=on", "recall.wait_level=0", "recall.background_level=2", "recall.top_k=6", "memorizer.jobs=off"})
+	if err != nil {
+		t.Fatalf("applyKeys: %v", err)
+	}
+	models, _ := doc["models"].(map[string]any)
+	recall, _ := models["recall"].(map[string]any)
+	if recall["mode"] != "both" || recall["tool"] != "on" {
+		t.Fatalf("recall = %#v", recall)
+	}
+	for key, want := range map[string]int{"wait_level": 0, "background_level": 2, "top_k": 6} {
+		if got, ok := recall[key].(int); !ok || got != want {
+			t.Fatalf("%s = %#v, want the number %d", key, recall[key], want)
+		}
+	}
+	if models["memorizer_jobs"] != "off" {
+		t.Fatalf("memorizer_jobs = %#v", models["memorizer_jobs"])
+	}
+	for _, bad := range []string{"recall=blocking", "recall.tool=maybe", "recall.wait_level=deep", "recall.background_level=-1", "recall.top_k=99", "memorizer.jobs=paused"} {
+		if err := applyKeys(map[string]any{}, []string{bad}); err == nil {
+			t.Fatalf("%s was accepted", bad)
+		}
+	}
+}
