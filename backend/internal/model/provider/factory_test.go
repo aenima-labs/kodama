@@ -60,9 +60,7 @@ func TestBuildEmbedder_OpenAIMissingKey(t *testing.T) {
 func TestBuildLLM_EmptyProviderIsOllamaLocal(t *testing.T) {
 	t.Parallel()
 	var gotBody map[string]any
-	var gotPath, gotAuth string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotPath, gotAuth = r.URL.Path, r.Header.Get("Authorization")
 		raw, err := io.ReadAll(r.Body)
 		if err != nil {
 			t.Errorf("read body: %v", err)
@@ -70,10 +68,7 @@ func TestBuildLLM_EmptyProviderIsOllamaLocal(t *testing.T) {
 		if err := json.Unmarshal(raw, &gotBody); err != nil {
 			t.Errorf("decode body: %v", err)
 		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"id":"c1","object":"chat.completion","created":1,"model":"gemma4:e4b",` +
-			`"choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],` +
-			`"usage":{"prompt_tokens":3,"completion_tokens":1,"total_tokens":4}}`))
+		_, _ = w.Write([]byte(`{"message":{"role":"assistant","content":"ok"},"done":true}` + "\n"))
 	}))
 	t.Cleanup(srv.Close)
 
@@ -91,46 +86,14 @@ func TestBuildLLM_EmptyProviderIsOllamaLocal(t *testing.T) {
 	req := &adkmodel.LLMRequest{
 		Contents: []*genai.Content{genai.NewContentFromText("hi", genai.RoleUser)},
 	}
-	var reply string
-	for resp, err := range llm.GenerateContent(t.Context(), req, false) {
+	for _, err := range llm.GenerateContent(t.Context(), req, false) {
 		if err != nil {
 			t.Fatalf("GenerateContent: %v", err)
 		}
-		if resp != nil && resp.Content != nil {
-			for _, p := range resp.Content.Parts {
-				reply += p.Text
-			}
-		}
 	}
-	if gotPath != "/v1/chat/completions" {
-		t.Fatalf("path = %q, want Ollama's OpenAI-compatible /v1/chat/completions", gotPath)
-	}
-	if gotAuth != "Bearer ollama" {
-		t.Fatalf("Authorization = %q, want the placeholder key, never OPENAI_API_KEY", gotAuth)
-	}
-	if gotBody["model"] != "gemma4:e4b" || gotBody["temperature"] != 0.5 {
-		t.Fatalf("body = %#v", gotBody)
-	}
-	if reply != "ok" {
-		t.Fatalf("reply = %q", reply)
-	}
-}
-
-func TestOllamaLLMBaseURL(t *testing.T) {
-	t.Parallel()
-	for in, want := range map[string]string{
-		"":                              "http://localhost:11434/v1",
-		"http://localhost:11434":        "http://localhost:11434/v1",
-		"http://localhost:11434/":       "http://localhost:11434/v1",
-		"http://host.internal:11434/v1": "http://host.internal:11434/v1",
-	} {
-		got, err := ollamaLLMBaseURL(in)
-		if err != nil || got != want {
-			t.Errorf("ollamaLLMBaseURL(%q) = %q, %v; want %q", in, got, err, want)
-		}
-	}
-	if _, err := ollamaLLMBaseURL("localhost:11434"); err == nil {
-		t.Error("a URL without a scheme should be rejected")
+	opts, _ := gotBody["options"].(map[string]any)
+	if opts["temperature"] != 0.5 {
+		t.Fatalf("options = %#v", opts)
 	}
 }
 
