@@ -1,0 +1,42 @@
+id: E04
+slug: loom-auction-1986
+title: The auction of the two looms
+kind: retell        # another angle on compiled/events/founding-1986.md
+retells: compiled/events/founding-1986.md
+sitting: 9
+date: 2026-11-12
+place: the weaving hall office, Kaarnisto Kutomo, Tampere
+who: [Aina, Elias]
+when: March 1986
+where: a closing weaving mill in Forssa; then the old dye-house in Tampere
+what: >
+  The founding told from the day of the auction: the limit in her coat
+  pocket, the second loom nobody wanted, the initials on the beam, and the
+  Sunday it took to get the looms into the dye-house.
+canon_pages: [compiled/events/founding-1986.md, compiled/entities/kaarnisto-kutomo.md]
+facts:
+  - id: E04-F1
+    text: The auction where she bought the two looms was in March 1986, at a weaving mill in Forssa that was closing.
+    check: ["March 1986", "Forssa"]
+  - id: E04-F2
+    text: Elias drove her there and waited; Aina did the bidding herself.
+    check: ["Elias drove", "bid"]
+  - id: E04-F3
+    text: She had written her limit on a piece of paper in her coat pocket, and went five hundred markka over it for the second loom.
+    check: ["coat pocket", "five hundred mark"]
+  - id: E04-F4
+    text: Nobody else bid seriously on the second loom, because people said a loom that old was scrap.
+    check: ["second loom", "scrap"]
+  - id: E04-F5
+    text: One loom had a weaver's initials scratched into the breast beam; she never found out whose they were.
+    check: ["initials", "beam"]
+  - id: E04-F6
+    text: A railway workmate of Elias moved the looms to the old dye-house in Tampere on a borrowed lorry, and it took a whole Sunday because the door frame had to be taken out.
+    check: ["lorry", "Sunday", "door ?frame"]
+  - id: E04-F7
+    text: The bank lent only with the family home as security, and Elias signed at the kitchen table (as already recorded).
+    check: ["security", "kitchen table"]
+  - id: E04-F8
+    quote: true
+    text: 'Aina says: "Everybody else at that auction was burying a mill. I was the only one there for a christening."'
+    check: ["burying a mill", "christening"]

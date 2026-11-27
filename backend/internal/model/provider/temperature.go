@@ -54,3 +54,25 @@ func (o *omitTemperatureLLM) GenerateContent(ctx context.Context, req *adkmodel.
 	}
 	return o.inner.GenerateContent(ctx, req, stream)
 }
+
+// SentTemperature returns the temperature that a request through BuildLLM
+// for this provider and model goes out with, and false when it carries
+// none, so the provider's own default applies (gemma4 under Ollama: 1.0,
+// with top_k 64 and top_p 0.95). It follows withTemperature and
+// omitRequestTemperature: a temperature already on the request is sent as
+// is, 0 included, which is how the classifiers ask for 0; otherwise the
+// slot's configured value is sent unless it is 0, which means "not set"
+// (the settings editors write 0 for an empty field); and an OpenAI model
+// marked FixedTemperature gets none.
+func SentTemperature(providerName, model string, req *adkmodel.LLMRequest, configured float64) (float64, bool) {
+	if providerName == "openai" && openaiOmitsTemperature(model) {
+		return 0, false
+	}
+	if req != nil && req.Config != nil && req.Config.Temperature != nil {
+		return float64(*req.Config.Temperature), true
+	}
+	if configured != 0 {
+		return configured, true
+	}
+	return 0, false
+}

@@ -19,6 +19,7 @@ import (
 	"github.com/aenimalabs/kodama/internal/data/catalog"
 	"github.com/aenimalabs/kodama/internal/harness"
 	"github.com/aenimalabs/kodama/internal/memorome"
+	"github.com/aenimalabs/kodama/internal/queue"
 	"github.com/google/uuid"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
@@ -209,6 +210,7 @@ func registerEvalRoutes(
 		presenceID, already, err := seedEvalFixture(
 			r.Context(),
 			presenceRepo,
+			memoromeRepo,
 			indexer,
 			cfg.StarterRoot(),
 			memoromeRoot,
@@ -240,6 +242,42 @@ func registerEvalRoutes(
 			return
 		}
 		writeFixtureStatus(w, r.Context(), memoromeRepo, source.ID, slug, displayName, false, memoromeRoot)
+	})
+
+	// Index status of a trial's memorome clone. Page embeddings are written
+	// by a background worker after the clone is indexed, so a run that
+	// compares retrieval conditions waits here until embedded == pages
+	// before its first turn. Otherwise the cosine leg of an early search
+	// sees only part of the memorome.
+	mux.HandleFunc("GET /v1/eval/trials/{slug}/index", func(w http.ResponseWriter, r *http.Request) {
+		if !hasValidEvalToken(r, cfg) {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		slug := r.PathValue("slug")
+		if !isValidSlug(slug) {
+			http.Error(w, "invalid slug", http.StatusBadRequest)
+			return
+		}
+		source, err := presenceRepo.GetBySlug(r.Context(), slug)
+		if err != nil {
+			http.Error(w, "presence not found", http.StatusNotFound)
+			return
+		}
+		if source.Kind != data.PresenceKindEval {
+			http.Error(w, "not an eval trial", http.StatusForbidden)
+			return
+		}
+		var pages, embedded int
+		err = db.QueryRow(r.Context(),
+			`SELECT COUNT(*), COUNT(embedding) FROM memorome_pages WHERE presence_id = ?`, source.ID,
+		).Scan(&pages, &embedded)
+		if err != nil {
+			http.Error(w, "index status: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]int{"pages": pages, "embedded": embedded})
 	})
 
 	mux.HandleFunc("GET /v1/eval/trials/{slug}/pages/{path...}", func(w http.ResponseWriter, r *http.Request) {
@@ -280,6 +318,27 @@ func registerEvalRoutes(
 	})
 
 	registerEvalMCP(mux, cfg, memoromeRepo, presenceRepo, nil)
+	registerMemoromeStoreRoutes(mux, &memoromeStore{
+		cfg:          cfg,
+		pages:        memoromeRepo,
+		presences:    presenceRepo,
+		memoromeRoot: memoromeRoot,
+		embedder:     configuredEmbedder(cfg),
+		publishEmbed: publishMemoromeEmbed(js),
+	})
+}
+
+// publishMemoromeEmbed queues pages for the embed worker, or is nil when the
+// process has no queue.
+func publishMemoromeEmbed(js jetstream.JetStream) func(context.Context, string) {
+	if js == nil {
+		return nil
+	}
+	return func(ctx context.Context, pageID string) {
+		if err := queue.PublishEmbed(ctx, js, queue.EmbedMemoromeSubject, pageID); err != nil {
+			slog.Warn("memorome import: publish embed job", "page", pageID, "err", err)
+		}
+	}
 }
 
 func confineMemoromePath(dstDir, rel string) (string, error) {

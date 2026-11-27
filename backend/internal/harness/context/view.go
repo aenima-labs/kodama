@@ -24,6 +24,10 @@ type Turn struct {
 	System     SystemSource
 	Brief      BriefView
 	Onboarding OnboardingView
+	Recall     RecallView
+	// WithholdTools names tools removed from every model request of this
+	// turn (a recall mode with the lookup tools off). Empty offers every tool.
+	WithholdTools []string
 }
 
 // SystemSource is the presence role file loaded at session start.
@@ -59,6 +63,24 @@ type BriefView struct {
 	// passkey signed them in.
 	ListenerName         string
 	ListenerRelationship string
+}
+
+// RecallPageView is one compiled memorome page recalled for this turn.
+type RecallPageView struct {
+	Path    string
+	Excerpt string
+}
+
+// RecallView is the semantic slot before rendering. Pages are in rank order.
+type RecallView struct {
+	// Active is true when the presence recalls pages for the reply (recall
+	// mode wait, background or both), whether or not a page was found.
+	Active bool
+	// NoSearch is true when the memorome lookup tools are withheld from the
+	// model. The slot then tells the model to abstain when the recalled
+	// pages do not answer, instead of telling it to search.
+	NoSearch bool
+	Pages    []RecallPageView
 }
 
 // FactView is one known profile fact, already sorted by the collector.

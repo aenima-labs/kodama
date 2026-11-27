@@ -4,21 +4,24 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import uuid
 from collections.abc import Sequence
+from pathlib import Path
 from typing import Any
 
 import httpx
-
 from circumstances.models import (
     Action,
+    ContextSnapshotEvent,
     EnvironmentAction,
     Event,
     ExtensionAction,
     GeneratedMessageAction,
     MessageAction,
     MessageEvent,
+    MetricEvent,
     ObservationEvent,
     PluginDescriptor,
     PolicyDecisionEvent,
@@ -38,7 +41,9 @@ class KodamaTrialSession:
         presence_slug: str,
         simulator_client: httpx.AsyncClient | None,
         simulator_model: str,
+        traces_path: Path | None = None,
     ) -> None:
+        self.traces_path = traces_path
         self.client = client
         self.trial = trial
         self.session_id = session_id
@@ -95,7 +100,10 @@ class KodamaTrialSession:
             if action.namespace != "kodama":
                 raise ValueError(f"unsupported extension namespace {action.namespace!r}")
             raw = await self._post_turn({"kind": action.name, **action.input}, timeout_s)
-            return _events_from_turn(raw, user_text=str(action.input.get("user") or ""))
+            return _events_from_turn(
+                raw,
+                user_text=str(action.input.get("user") or ""),
+            )
         raise TypeError(f"unsupported action {type(action)!r}")
 
     async def _generate_user_message(
@@ -164,11 +172,36 @@ class KodamaTrialSession:
             raise RuntimeError(str(body["error"]))
         return body
 
+    async def _save_traces(self) -> None:
+        """Append this trial's span dumps (GET /v1/sessions/{id}/traces) to
+        ``traces_path``, beside the bundle: the seal covers the bundle only.
+        A failure is logged, not raised: telemetry never fails a trial."""
+        if self.traces_path is None:
+            return
+        try:
+            response = await self.client.get(f"/v1/sessions/{self.session_id}/traces", timeout=30)
+            _raise(response)
+            document = response.json()
+            record = {
+                "trial_id": self.trial.trial_id,
+                "case_id": self.trial.case.id,
+                "attempt": self.trial.attempt,
+                "seed": self.trial.seed,
+                "session_id": self.session_id,
+                "traces": document.get("traces", []),
+            }
+            self.traces_path.parent.mkdir(parents=True, exist_ok=True)
+            with self.traces_path.open("a", encoding="utf-8") as f:
+                f.write(json.dumps(record, sort_keys=True) + "\n")
+        except Exception as exc:  # noqa: BLE001
+            logging.getLogger(__name__).warning("traces for %s not saved: %s", self.trial.trial_id, exc)
+
     async def close(self) -> None:
         if self.closed:
             return
         self.closed = True
         try:
+            await self._save_traces()
             if self.trial.retention != "preserve":
                 response = await self.client.delete(f"/v1/eval/trials/{self.presence_slug}")
                 if response.status_code not in {204, 404}:
@@ -195,9 +228,29 @@ class KodamaSubjectPlugin:
         ],
     )
 
-    def __init__(self, *, api_url: str | None = None, token: str | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        api_url: str | None = None,
+        token: str | None = None,
+        settings_id: str | None = None,
+        descriptor: PluginDescriptor | None = None,
+        traces_path: Path | None = None,
+    ) -> None:
+        """settings_id is the presence settings document every trial clones
+        when the case's fixture names none: one pack can then be run once per
+        deployed configuration. descriptor replaces the default one, so each
+        such run is sealed under its own subject id. traces_path, when
+        given, receives one JSON line per trial with the session's span dumps
+        (token counts and per-span timings), written before the trial's
+        presence is deleted.
+        """
+        self.traces_path = traces_path
         self.api_url = api_url or os.environ.get("KODAMA_API_URL", "http://127.0.0.1:8080")
         self.token = token if token is not None else os.environ.get("KODAMA_EVAL_TOKEN", "")
+        self.settings_id = settings_id or ""
+        if descriptor is not None:
+            self.descriptor = descriptor
         self.simulator_model = os.environ.get(
             "CIRCUMSTANCES_SIMULATOR_MODEL", "gpt-4.1-mini"
         ).removeprefix("openai:")
@@ -224,12 +277,14 @@ class KodamaSubjectPlugin:
                 "slug": slug,
                 "patches": _patches(fixture.config.get("patches", [])),
             }
-            settings_id = fixture.config.get("settings_id")
+            settings_id = fixture.config.get("settings_id") or self.settings_id
             if isinstance(settings_id, str) and settings_id:
                 trial_body["settings_id"] = settings_id
             created = await client.post("/v1/eval/trials", json=trial_body)
             _raise(created)
             presence_slug = str(created.json()["presence_slug"])
+            if fixture.config.get("wait_embedded"):
+                await _wait_embedded(client, presence_slug)
             session = await client.post(
                 "/v1/sessions",
                 json={
@@ -242,11 +297,13 @@ class KodamaSubjectPlugin:
             session_id = str(session.json()["session_id"])
             joined = await client.post(f"/v1/sessions/{session_id}/join")
             _raise(joined)
+            await _play_history(client, session_id, fixture.config)
             return KodamaTrialSession(
                 client=client,
                 trial=trial,
                 session_id=session_id,
                 presence_slug=presence_slug,
+                traces_path=self.traces_path,
                 simulator_client=(
                     httpx.AsyncClient(
                         base_url="https://api.openai.com/v1",
@@ -261,6 +318,72 @@ class KodamaSubjectPlugin:
         except BaseException:
             await client.aclose()
             raise
+
+
+async def _wait_embedded(client: httpx.AsyncClient, presence_slug: str) -> None:
+    """Block until every page of the trial's memorome clone has an embedding.
+
+    Kodama embeds pages in a background worker after a clone is indexed. A
+    turn sent before that finishes searches a partly embedded memorome.
+    """
+    deadline = asyncio.get_running_loop().time() + 180
+    while True:
+        response = await client.get(f"/v1/eval/trials/{presence_slug}/index")
+        _raise(response)
+        status = response.json()
+        if status["pages"] > 0 and status["embedded"] >= status["pages"]:
+            return
+        if asyncio.get_running_loop().time() > deadline:
+            raise TimeoutError(
+                f"memorome clone {presence_slug} not embedded: "
+                f"{status['embedded']} of {status['pages']} pages"
+            )
+        await asyncio.sleep(0.25)
+
+
+async def _play_history(
+    client: httpx.AsyncClient, session_id: str, config: dict[str, Any]
+) -> None:
+    """Write the fixture's scripted lead-in into the session as real turns.
+
+    ``history`` is a list of user/assistant message pairs. Each pair is
+    posted as one ``scripted`` turn: Kodama saves both utterances, adds them
+    to the model's history and starts the background work a real turn
+    starts, but calls no model. ``lead_in_gap_s`` then waits, standing in
+    for the time the listener takes to say the next utterance. In a text
+    session the next message would otherwise arrive within milliseconds,
+    which no spoken conversation does.
+    """
+    history = config.get("history") or []
+    if not isinstance(history, list):
+        raise ValueError("Kodama fixture history must be a list")
+    if len(history) % 2:
+        raise ValueError("Kodama fixture history must be user/assistant pairs")
+    for index in range(0, len(history), 2):
+        user, reply = history[index], history[index + 1]
+        if (
+            not isinstance(user, dict)
+            or not isinstance(reply, dict)
+            or user.get("role") != "user"
+            or reply.get("role") != "assistant"
+        ):
+            raise ValueError("Kodama fixture history must be user/assistant pairs")
+        response = await client.post(
+            f"/v1/sessions/{session_id}/turns",
+            json={
+                "kind": "scripted",
+                "user": str(user.get("content") or ""),
+                "reply": str(reply.get("content") or ""),
+            },
+            timeout=130,
+        )
+        _raise(response)
+        body = response.json()
+        if isinstance(body, dict) and body.get("error"):
+            raise RuntimeError(str(body["error"]))
+    gap = config.get("lead_in_gap_s", 0)
+    if history and isinstance(gap, (int, float)) and gap > 0:
+        await asyncio.sleep(float(gap))
 
 
 def _patches(value: object) -> list[dict[str, str]]:
@@ -280,7 +403,9 @@ def _patches(value: object) -> list[dict[str, str]]:
     return result
 
 
-def _events_from_turn(document: dict[str, Any], *, user_text: str) -> list[Event]:
+def _events_from_turn(
+    document: dict[str, Any], *, user_text: str
+) -> list[Event]:
     events: list[Event] = [MessageEvent(sequence=0, role="user", content=user_text)]
     for call in _list(document, "tool_calls"):
         if not isinstance(call, dict) or not call.get("name"):
@@ -319,6 +444,7 @@ def _events_from_turn(document: dict[str, Any], *, user_text: str) -> list[Event
     # The family photo the listener app showed beside this reply ("" when
     # none), for outcome.state checks on reveal.photo.
     events.append(ObservationEvent(sequence=0, name="kodama.photo", value=str(document.get("photo") or "")))
+    events.extend(_recall_events(document))
     gate = document.get("gate") or {}
     if not isinstance(gate, dict):
         raise ValueError("Kodama gate must be an object")
@@ -343,6 +469,93 @@ def _events_from_turn(document: dict[str, Any], *, user_text: str) -> list[Event
             },
         )
     )
+    return events
+
+
+def _recall_events(document: dict[str, Any]) -> list[Event]:
+    """Recall record and reply-path timing of one turn.
+
+    Kodama reports them on the turn document when the backend carries
+    recall placement (``recall`` and ``timing``; docs/12-cognition.md §4).
+    An older backend sends neither, and this returns nothing for them.
+    """
+    events: list[Event] = []
+    recall = document.get("recall")
+    if isinstance(recall, dict):
+        events.append(
+            ContextSnapshotEvent(
+                sequence=0,
+                components={
+                    # The pages working memory carried into the reply.
+                    "recall": list(recall.get("loaded") or []),
+                    "returned": list(recall.get("returned") or []),
+                    "dropped": list(recall.get("dropped") or []),
+                    "mode": str(recall.get("mode") or ""),
+                    "tool": bool(recall.get("tool")),
+                    "wait": recall.get("wait"),
+                    "background": recall.get("background"),
+                    "started": recall.get("started"),
+                },
+            )
+        )
+        events.append(
+            MetricEvent(
+                sequence=0,
+                name="path.recall_collect_ms",
+                value=float(recall.get("collect_ms") or 0),
+                unit="ms",
+            )
+        )
+        wait = recall.get("wait")
+        if isinstance(wait, dict):
+            events.append(
+                MetricEvent(
+                    sequence=0,
+                    name="path.recall_wait_ms",
+                    value=float(wait.get("ms") or 0),
+                    unit="ms",
+                )
+            )
+        background = recall.get("background")
+        used = background.get("used") if isinstance(background, dict) else None
+        if isinstance(used, dict) and used.get("ms") is not None:
+            # How long the background job behind this reply's pages took.
+            # It ran off the reply path.
+            events.append(
+                MetricEvent(
+                    sequence=0, name="offpath.recall_ms", value=float(used["ms"]), unit="ms"
+                )
+            )
+    timing = document.get("timing")
+    if isinstance(timing, dict):
+        for key, name in (
+            ("path_ms", "path.total_ms"),
+            ("dispatch_ms", "path.dispatch_ms"),
+            ("output_gates_ms", "path.output_gates_ms"),
+        ):
+            value = timing.get(key)
+            if isinstance(value, (int, float)):
+                events.append(MetricEvent(sequence=0, name=name, value=float(value), unit="ms"))
+    for key, name in (
+        ("llm_ttft_ms", "path.llm_ttft_ms"),
+        ("llm_total_ms", "path.llm_total_ms"),
+    ):
+        value = document.get(key)
+        if isinstance(value, (int, float)):
+            events.append(MetricEvent(sequence=0, name=name, value=float(value), unit="ms"))
+    if "abstained" in document:
+        events.append(
+            ObservationEvent(
+                sequence=0, name="kodama.abstained", value=bool(document.get("abstained"))
+            )
+        )
+        events.append(
+            ObservationEvent(
+                sequence=0,
+                name="kodama.cite_paths",
+                value=[str(path) for path in _list(document, "cite_paths")],
+            )
+        )
     return events
 
 

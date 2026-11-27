@@ -738,6 +738,47 @@ func TestPostSession_PersistsHeaderForGet(t *testing.T) {
 	}
 }
 
+// The eval token gets a text session unless it asks for audio; text_mode
+// alone cannot turn an eval session into a voice one.
+func TestPostSession_EvalAudioOptIn(t *testing.T) {
+	t.Parallel()
+	srv, _, _, presences := sessionAPIFixture(t)
+	id, err := presences.CreateEval(context.Background(), "Eval", "eval-audio")
+	if err != nil {
+		t.Fatalf("CreateEval: %v", err)
+	}
+	deployFactorySettings(t, presences, id)
+
+	for _, tc := range []struct {
+		body     string
+		wantText bool
+	}{
+		{`{"presence_slug":"eval-audio","text_mode":false}`, true},
+		{`{"presence_slug":"eval-audio","audio":true}`, false},
+	} {
+		req, err := http.NewRequest(http.MethodPost, srv.URL+"/v1/sessions", bytes.NewBufferString(tc.body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer dev-eval-token")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var created struct {
+			TextMode bool `json:"text_mode"`
+		}
+		err = json.NewDecoder(resp.Body).Decode(&created)
+		resp.Body.Close()
+		if err != nil || resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s: status %d err %v", tc.body, resp.StatusCode, err)
+		}
+		if created.TextMode != tc.wantText {
+			t.Fatalf("%s: text_mode = %v, want %v", tc.body, created.TextMode, tc.wantText)
+		}
+	}
+}
+
 func TestPostSessionTurn_NoWorkerUnavailable(t *testing.T) {
 	t.Parallel()
 	srv, _, sessions, presences := sessionAPIFixture(t)

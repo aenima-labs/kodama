@@ -357,11 +357,8 @@ func (r *MemoromePageRepo) Upsert(
 		`SELECT id, content, metadata FROM memorome_pages WHERE presence_id = ? AND path = ?`,
 		presenceID, path,
 	).Scan(&existingID, &existingContent, &existingMeta)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return "", fmt.Errorf("upsert memorome check: %w", err)
-	}
-
-	if existingID != "" {
+	switch {
+	case err == nil:
 		existingCanon, _, err := canonicalMetadata(existingMeta)
 		if err != nil {
 			return "", err
@@ -369,37 +366,66 @@ func (r *MemoromePageRepo) Upsert(
 		if existingContent == content && existingCanon == canon {
 			return existingID, nil
 		}
-		if existingContent == content {
-			_, err = r.d.Exec(ctx, `
-				UPDATE memorome_pages
-				SET title = ?, metadata = ?, file_mtime = ?, indexed_at = ?
-				WHERE id = ?`,
-				title, canon, timeToUnix(mtime), timeToUnix(time.Now()), existingID,
-			)
-			if err != nil {
-				return "", fmt.Errorf("upsert memorome page: %w", err)
-			}
-			return existingID, nil
-		}
-		_, err = r.d.Exec(ctx, `
-			UPDATE memorome_pages
-			SET title = ?, content = ?, metadata = ?, file_mtime = ?, indexed_at = ?, embedding = NULL
-			WHERE id = ?`,
-			title, content, canon, timeToUnix(mtime), timeToUnix(time.Now()), existingID,
-		)
+	case !errors.Is(err, sql.ErrNoRows):
+		return "", fmt.Errorf("upsert memorome check: %w", err)
+	}
+
+	// The row and its derived tables are written in one transaction. The
+	// pool has one connection, so a concurrent upsert of the same page
+	// waits for it instead of interleaving its own delete and insert of
+	// the derived rows with these.
+	tx, err := r.d.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", fmt.Errorf("upsert memorome page: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	// The write is one statement, so it sees the row as it is when it runs,
+	// not as the check above saw it. Two upserts of the same new path no
+	// longer both insert: the second updates the row the first inserted.
+	// The embedding, with its model and dimension, survives only when the
+	// stored body is the same. A row that already holds this body and
+	// metadata is left unwritten, and RETURNING then yields no row.
+	var id string
+	err = tx.QueryRowContext(ctx, `
+		INSERT INTO memorome_pages (id, presence_id, path, title, content, metadata, file_mtime, indexed_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (presence_id, path) DO UPDATE SET
+			title = excluded.title,
+			content = excluded.content,
+			metadata = excluded.metadata,
+			file_mtime = excluded.file_mtime,
+			indexed_at = excluded.indexed_at,
+			embedding = CASE WHEN memorome_pages.content = excluded.content
+				THEN memorome_pages.embedding ELSE NULL END,
+			embedding_model = CASE WHEN memorome_pages.content = excluded.content
+				THEN memorome_pages.embedding_model ELSE '' END,
+			embedding_dim = CASE WHEN memorome_pages.content = excluded.content
+				THEN memorome_pages.embedding_dim ELSE 0 END
+		WHERE memorome_pages.content != excluded.content
+			OR memorome_pages.metadata != excluded.metadata
+		RETURNING id`,
+		uuid.NewString(), presenceID, path, title, content, canon, timeToUnix(mtime), timeToUnix(time.Now()),
+	).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		// Another upsert already stored this body and metadata, and its
+		// derived rows with them.
+		err = tx.QueryRowContext(ctx,
+			`SELECT id FROM memorome_pages WHERE presence_id = ? AND path = ?`,
+			presenceID, path,
+		).Scan(&id)
 		if err != nil {
 			return "", fmt.Errorf("upsert memorome page: %w", err)
 		}
-		return existingID, nil
+		return id, nil
 	}
-
-	id := uuid.NewString()
-	_, err = r.d.Exec(ctx, `
-		INSERT INTO memorome_pages (id, presence_id, path, title, content, metadata, file_mtime, indexed_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, presenceID, path, title, content, canon, timeToUnix(mtime), timeToUnix(time.Now()),
-	)
 	if err != nil {
+		return "", fmt.Errorf("upsert memorome page: %w", err)
+	}
+	if err := writeDerived(ctx, tx, id, presenceID, path, canon); err != nil {
+		return "", fmt.Errorf("upsert memorome page: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
 		return "", fmt.Errorf("upsert memorome page: %w", err)
 	}
 	return id, nil
@@ -407,8 +433,8 @@ func (r *MemoromePageRepo) Upsert(
 
 func (r *MemoromePageRepo) UpdateEmbedding(ctx context.Context, id, model string, vec []float32) error {
 	_, err := r.d.Exec(ctx,
-		`UPDATE memorome_pages SET embedding = ?, embedding_model = ? WHERE id = ? AND embedding IS NULL`,
-		encodeVec(vec), model, id,
+		`UPDATE memorome_pages SET embedding = ?, embedding_model = ?, embedding_dim = ? WHERE id = ? AND embedding IS NULL`,
+		encodeVec(vec), model, len(vec), id,
 	)
 	return err
 }
@@ -421,8 +447,12 @@ func (d *DB) ClearStaleEmbeddings(ctx context.Context, model string) (int64, err
 	}
 	var n int64
 	for _, table := range []string{"memorome_pages", "conversations"} {
+		set := `embedding = NULL, embedding_model = ''`
+		if table == "memorome_pages" {
+			set += `, embedding_dim = 0`
+		}
 		res, err := d.Exec(ctx,
-			`UPDATE `+table+` SET embedding = NULL, embedding_model = '' WHERE embedding IS NOT NULL AND embedding_model != ?`,
+			`UPDATE `+table+` SET `+set+` WHERE embedding IS NOT NULL AND embedding_model != ?`,
 			model,
 		)
 		if err != nil {
@@ -458,208 +488,6 @@ func (r *MemoromePageRepo) GetMtime(ctx context.Context, presenceID, path string
 		return time.Time{}, err
 	}
 	return unixToTime(sec), nil
-}
-
-// Search performs hybrid BM25 + ANN with Reciprocal Rank Fusion.
-// BM25 leg uses FTS5; ANN leg loads embeddings and scores in Go (brute-force
-// cosine). Both legs are safe for corpora in the hundreds-to-low-thousands
-// range typical of a single donor's memorome.
-// embedModel limits the cosine leg to vectors written by that model. An
-// empty embedModel does not filter on model.
-func (r *MemoromePageRepo) Search(
-	ctx context.Context, presenceID, query string, queryVec []float32, embedModel string, k int, filter PageFilter,
-) ([]MemoromeHit, error) {
-	rrfScores := make(map[string]float64)
-	excerpts := make(map[string]storedExcerpt)
-	titles := make(map[string]string)
-	paths := make(map[string]string)
-	metas := make(map[string]string)
-
-	const rrfK = 60
-	pathClauseW, filterArgs := PathFilterSQL(filter, "w.path")
-	pathClause, _ := PathFilterSQL(filter, "path")
-
-	match, err := r.d.ftsOrQuery(ctx, query)
-	if err != nil {
-		return nil, err
-	}
-
-	// BM25 leg via FTS5. Match bytes come from highlight() after this read
-	// finishes, because the pool has one connection.
-	if match != "" {
-		bm25Args := append([]any{match, presenceID}, filterArgs...)
-		bm25Args = append(bm25Args, k*2)
-		rows, err := r.d.Query(ctx, `
-			SELECT w.id, w.path, w.title, w.content, COALESCE(w.metadata,''), w.rowid
-			FROM (
-			    SELECT rowid, rank
-			    FROM memorome_pages_fts
-			    WHERE memorome_pages_fts MATCH ?
-			) AS fts
-			JOIN memorome_pages w ON w.rowid = fts.rowid
-			WHERE w.presence_id = ?`+pathClauseW+`
-			ORDER BY fts.rank
-			LIMIT ?`,
-			bm25Args...,
-		)
-		if err != nil {
-			return nil, fmt.Errorf("memorome search keywords: %w", err)
-		}
-		type bm25Hit struct {
-			id, path, title, body, meta string
-			rowid                        int64
-		}
-		var bm25 []bm25Hit
-		for rows.Next() {
-			var hit bm25Hit
-			if err := rows.Scan(&hit.id, &hit.path, &hit.title, &hit.body, &hit.meta, &hit.rowid); err != nil {
-				rows.Close()
-				return nil, fmt.Errorf("memorome search keywords: %w", err)
-			}
-			bm25 = append(bm25, hit)
-		}
-		err = rows.Err()
-		rows.Close()
-		if err != nil {
-			return nil, fmt.Errorf("memorome search keywords: %w", err)
-		}
-		want := make(map[int64]struct{}, len(bm25))
-		for _, hit := range bm25 {
-			want[hit.rowid] = struct{}{}
-		}
-		offsByRow, err := r.ftsOffsets(ctx, match, want)
-		if err != nil {
-			return nil, err
-		}
-		for i, hit := range bm25 {
-			text, start, end := ExcerptSpan(hit.body, offsByRow[hit.rowid])
-			rank := int64(i + 1)
-			rrfScores[hit.id] += 1.0 / float64(rank+rrfK)
-			paths[hit.id] = hit.path
-			titles[hit.id] = hit.title
-			metas[hit.id] = hit.meta
-			excerpts[hit.id] = storedExcerpt{text: text, start: start, end: end}
-		}
-	}
-
-	// ANN leg: brute-force cosine over rows with embeddings from this model.
-	if len(queryVec) > 0 {
-		annSQL := `
-			SELECT id, path, title, content, COALESCE(metadata,''), embedding
-			FROM memorome_pages
-			WHERE presence_id = ? AND embedding IS NOT NULL`
-		annArgs := []any{presenceID}
-		if embedModel != "" {
-			annSQL += ` AND embedding_model = ?`
-			annArgs = append(annArgs, embedModel)
-		}
-		annSQL += pathClause
-		annArgs = append(annArgs, filterArgs...)
-		rows, err := r.d.Query(ctx, annSQL, annArgs...)
-		if err != nil {
-			return nil, fmt.Errorf("memorome search cosine: %w", err)
-		}
-		defer rows.Close()
-		type annCandidate struct {
-			id, path, title, body, metadata string
-			score                           float64
-		}
-		var candidates []annCandidate
-		for rows.Next() {
-			var id, path, title, body, meta string
-			var embBytes []byte
-			if err := rows.Scan(&id, &path, &title, &body, &meta, &embBytes); err != nil {
-				return nil, fmt.Errorf("memorome search cosine: %w", err)
-			}
-			vec := decodeVec(embBytes)
-			if len(vec) != len(queryVec) {
-				continue
-			}
-			candidates = append(candidates, annCandidate{id, path, title, body, meta, cosine(queryVec, vec)})
-		}
-		if err := rows.Err(); err != nil {
-			return nil, fmt.Errorf("memorome search cosine: %w", err)
-		}
-		sort.Slice(candidates, func(i, j int) bool {
-			return candidates[i].score > candidates[j].score
-		})
-		if len(candidates) > k*2 {
-			candidates = candidates[:k*2]
-		}
-		for rank, c := range candidates {
-			rrfScores[c.id] += 1.0 / float64(int64(rank)+rrfK)
-			if _, ok := paths[c.id]; !ok {
-				text, start, end := ExcerptSpan(c.body, "")
-				paths[c.id] = c.path
-				titles[c.id] = c.title
-				metas[c.id] = c.metadata
-				excerpts[c.id] = storedExcerpt{text: text, start: start, end: end}
-			}
-		}
-	}
-
-	type scored struct {
-		id    string
-		score float64
-	}
-	var merged []scored
-	for id, s := range rrfScores {
-		merged = append(merged, scored{id, s})
-	}
-	sort.Slice(merged, func(i, j int) bool { return merged[i].score > merged[j].score })
-	if len(merged) > k {
-		merged = merged[:k]
-	}
-
-	hits := make([]MemoromeHit, 0, len(merged))
-	for _, m := range merged {
-		ex := excerpts[m.id]
-		hits = append(hits, MemoromeHit{
-			ID:           m.id,
-			PresenceID:   presenceID,
-			Path:         paths[m.id],
-			Title:        titles[m.id],
-			Excerpt:      ex.text,
-			ExcerptStart: ex.start,
-			ExcerptEnd:   ex.end,
-			Metadata:     metas[m.id],
-			RRFScore:     m.score,
-		})
-	}
-	return hits, nil
-}
-
-func (r *MemoromePageRepo) ftsOffsets(ctx context.Context, match string, want map[int64]struct{}) (map[int64]string, error) {
-	rows, err := r.d.Query(ctx, `
-		SELECT rowid, highlight(memorome_pages_fts, 1, ?, ?)
-		FROM memorome_pages_fts
-		WHERE memorome_pages_fts MATCH ?`,
-		highlightStart, highlightEnd, match,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("memorome search highlight: %w", err)
-	}
-	defer rows.Close()
-	out := make(map[int64]string, len(want))
-	for rows.Next() {
-		var rowid int64
-		var marked string
-		if err := rows.Scan(&rowid, &marked); err != nil {
-			return nil, fmt.Errorf("memorome search highlight: %w", err)
-		}
-		if _, ok := want[rowid]; ok {
-			out[rowid] = OffsetsFromHighlight(marked)
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("memorome search highlight: %w", err)
-	}
-	return out, nil
-}
-
-type storedExcerpt struct {
-	text       string
-	start, end int
 }
 
 func (r *MemoromePageRepo) Get(ctx context.Context, presenceID, path string) (*MemoromePage, error) {

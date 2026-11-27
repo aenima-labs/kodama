@@ -31,6 +31,18 @@ var settingKeys = map[string][]string{
 	// is prepared; fillers.after_ms=N is the wait before the first one.
 	"fillers":          {"models", "fillers", "level"},
 	"fillers.after_ms": {"models", "fillers", "after_ms"},
+	// recall=tool|wait|background|both is where memorome recall sits on a
+	// listener's reply path (provider.RecallSettings). recall.tool=on|off
+	// offers or withholds the memorome lookup tools; unset follows the mode.
+	"recall":                  {"models", "recall", "mode"},
+	"recall.tool":             {"models", "recall", "tool"},
+	"recall.wait_level":       {"models", "recall", "wait_level"},
+	"recall.background_level": {"models", "recall", "background_level"},
+	"recall.top_k":            {"models", "recall", "top_k"},
+	"recall.max_turn_lag":     {"models", "recall", "max_turn_lag"},
+	// memorizer.jobs=off keeps the presence's sessions away from the
+	// memorizer during an evaluation run.
+	"memorizer.jobs": {"models", "memorizer_jobs"},
 	// prompts.<name>=N pins a stored prompt version (GET /v1/admin/prompts).
 	"prompts.friend":         {"prompts", "friend"},
 	"prompts.interviewer":    {"prompts", "interviewer"},
@@ -45,10 +57,21 @@ var settingInts = map[string]bool{
 	"prompts.schema_default": true,
 }
 
+// settingCounts are keys whose value is a whole number, zero included.
+var settingCounts = map[string]bool{
+	"recall.wait_level":       true,
+	"recall.background_level": true,
+	"recall.top_k":            true,
+	"recall.max_turn_lag":     true,
+}
+
 // settingValues limits keys that take one of a few values.
 var settingValues = map[string][]string{
 	"listener.memory": {"remember", "session"},
 	"fillers":         provider.FillerLevels,
+	"recall":          provider.RecallModes,
+	"recall.tool":     {provider.RecallOn, provider.RecallOff},
+	"memorizer.jobs":  {provider.RecallOn, provider.RecallOff},
 }
 
 func applyKeys(doc map[string]any, pairs []string) error {
@@ -69,6 +92,17 @@ func applyKeys(doc map[string]any, pairs []string) error {
 		}
 		if allowed, limited := settingValues[key]; limited && !slices.Contains(allowed, val) {
 			return fail(ExitUsage, "%s must be one of %s", key, strings.Join(allowed, ", "))
+		}
+		if settingCounts[key] {
+			n, err := strconv.Atoi(val)
+			if err != nil || n < 0 {
+				return fail(ExitUsage, "%s must be a whole number, zero or more", key)
+			}
+			if key == "recall.top_k" && n > provider.MaxRecallTopK {
+				return fail(ExitUsage, "%s must be at most %d", key, provider.MaxRecallTopK)
+			}
+			setPath(doc, path, n)
+			continue
 		}
 		if settingInts[key] {
 			n, err := strconv.Atoi(val)

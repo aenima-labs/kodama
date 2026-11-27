@@ -1,0 +1,41 @@
+id: E09
+slug: eero-born-2006
+title: The night Eero was born
+kind: new
+sitting: 14
+date: 2026-12-01
+place: Aina's kitchen, Tampere
+who: [Aina, Elias, Kaisa, Eero]
+when: March 2006
+where: the university hospital in Tampere
+what: >
+  Aina tells the night her grandson was born: the call from Kaisa's husband,
+  the cot blanket she had woven herself, Elias counting the fingers and toes,
+  and where the blanket is now.
+canon_pages: [compiled/entities/eero.md, compiled/entities/kaisa-kaarnisto.md, compiled/entities/elias-kaarnisto.md]
+facts:
+  - id: E09-F1
+    text: Eero was born in March 2006 at the university hospital in Tampere.
+    check: ["March 2006", "university hospital"]
+  - id: E09-F2
+    text: Kaisa's husband telephoned in the night, and Aina and Elias drove to the hospital.
+    check: ["husband", "(tele)?phoned|rang|called"]
+  - id: E09-F3
+    text: Aina held Eero when he was a few hours old.
+    check: ["few hours old"]
+  - id: E09-F4
+    text: She had woven him a small cot blanket herself, linen and wool, cream with a single blue stripe; it was the first thing she had woven with her own hands in years.
+    check: ["cot blanket", "blue stripe"]
+  - id: E09-F5
+    text: Elias held him and counted his fingers and toes aloud, twice.
+    check: ["fingers", "twice"]
+  - id: E09-F6
+    text: Eero weighed 3,650 grams.
+    check: ["3,?650"]
+  - id: E09-F7
+    text: Eero still has the blanket; he took it with him to Helsinki when he went to university.
+    check: ["took it", "Helsinki"]
+  - id: E09-F8
+    quote: true
+    text: 'Aina says: "Elias counted the fingers twice. He counted the dance, he counted the repayments, he counted the boy. That was how he held on to things."'
+    check: ["counted the fingers twice", "held on to things"]

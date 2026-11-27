@@ -25,6 +25,7 @@
     "/\\\\u[0-9a-fA-F]{4}/g"
   ],
   "words": [
+    "acked",
     "adkagent",
     "adkgemini",
     "adkimport",
@@ -65,6 +66,7 @@
     "autoresizing",
     "backthought",
     "backthoughts",
+    "benchtime",
     "bitcode",
     "blitted",
     "buildables",
@@ -95,6 +97,7 @@
     "dedupe",
     "deepgram",
     "deeplinking",
+    "deeprecall",
     "derr",
     "devkey",
     "devsecret",
@@ -275,6 +278,7 @@
     "perr",
     "pgxpool",
     "pionopus",
+    "pispala",
     "playout",
     "playwright",
     "pnpm",
@@ -301,6 +305,7 @@
     "readersession",
     "readyz",
     "reask",
+    "reembed",
     "regid",
     "remirror",
     "renderable",
@@ -361,6 +366,7 @@
     "ttftms",
     "tufte",
     "tuurivaara",
+    "Typeflag",
     "uerr",
     "uncited",
     "unconfigured",
@@ -373,6 +379,7 @@
     "unmuted",
     "unmutes",
     "unmuting",
+    "unparseable",
     "unsub",
     "upserted",
     "upserts",
@@ -421,6 +428,13 @@
     "starttls",
     "STARTTLS",
     "EHLO",
-    "ESMTP"
+    "ESMTP",
+    "Tessaly",
+    "Brackwen",
+    "Dunmere",
+    "Corwin",
+    "logprob",
+    "logprobs",
+    "qwen"
   ]
 }

@@ -17,6 +17,15 @@ const (
 	TurnAssemblerBudget      = 3200
 	OnboardingReservedBudget = 1200
 	BriefReservedBudget      = 600
+	// RecallReservedBudget is the floor of the semantic slot (OD-009). The
+	// three floors sum to 2800, inside TurnAssemblerBudget. In a listener
+	// session the control slot is empty and its floor returns to the pool,
+	// so recalled pages usually get far more than this.
+	RecallReservedBudget = 1000
+	// Slot priorities. Control and the brief outrank recalled pages.
+	briefPriority      = 100
+	onboardingPriority = 90
+	recallPriority     = 80
 )
 
 //go:embed templates/*.tmpl
@@ -82,10 +91,15 @@ func RenderWorkingMemory(turn Turn) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	recall, err := execTemplate("recall_semantic.tmpl", turn.Recall)
+	if err != nil {
+		return "", err
+	}
 	asm := Assembler{Budget: TurnAssemblerBudget}
 	assembly, errs := asm.Assemble(context.Background(), Request{},
-		textContribution{name: "session_brief", slot: SlotBrief, priority: 100, reserved: BriefReservedBudget, text: brief},
-		textContribution{name: "onboarding_state", slot: SlotControl, priority: 90, reserved: OnboardingReservedBudget, text: onboarding},
+		textContribution{name: "session_brief", slot: SlotBrief, priority: briefPriority, reserved: BriefReservedBudget, text: brief},
+		textContribution{name: "onboarding_state", slot: SlotControl, priority: onboardingPriority, reserved: OnboardingReservedBudget, text: onboarding},
+		textContribution{name: "recall_semantic", slot: SlotSemantic, priority: recallPriority, reserved: RecallReservedBudget, text: recall},
 	)
 	if err := errors.Join(errs...); err != nil {
 		return assembly.Text, err

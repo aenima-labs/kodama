@@ -12,7 +12,7 @@
 #                    platform then runs on the host with `inv platform.run`.
 
 # ---- Go build ---------------------------------------------------------------
-FROM golang:1.26.6-alpine AS go-build
+FROM golang:1.26.10-alpine AS go-build
 RUN apk add --no-cache gcc musl-dev
 WORKDIR /src
 COPY backend/go.mod backend/go.sum ./

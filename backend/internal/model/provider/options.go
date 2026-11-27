@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 	"net/url"
+	"slices"
 	"sync"
 	"time"
 
@@ -437,9 +438,11 @@ func Options(ctx context.Context, cfg *config.Config) ModelOptions {
 			Default:   fallbackDefault(sttDefault, sttProviders),
 			Providers: sttProviders,
 		},
+		// Gemini Live is a realtime engine, not a text model: the memorizer
+		// catalog below does not offer it.
 		LLM: StageOptions{
 			Default:   fallbackDefault(llmDefault, llmProviders),
-			Providers: llmProviders,
+			Providers: append(slices.Clone(llmProviders), geminiLiveOption(hasGemini)),
 		},
 		TTS: StageOptions{
 			Default:   fallbackDefault(ttsDefault, ttsProviders),

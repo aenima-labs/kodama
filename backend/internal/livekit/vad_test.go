@@ -579,3 +579,112 @@ func TestVAD_ManualArmWhileMutedFiresBargeIn(t *testing.T) {
 		t.Fatal("expected unmuted after manual Arm while muted")
 	}
 }
+
+// With a frame sink (the Gemini Live engine), every frame goes to the sink,
+// muted or not, and the VAD still marks where speech starts and ends.
+func TestFrameSink_GetsEveryFrameAndVADStillMarksSpeech(t *testing.T) {
+	t.Parallel()
+	ch := make(chan audio.Utterance, 10)
+	a := newTestAudioSession(t, ch)
+	var got [][]int16
+	starts, ends := 0, 0
+	a.OnSpeechStart = func() { starts++ }
+	a.OnSpeechEnd = func() { ends++ }
+	a.SetFrameSink(func(f []int16) { got = append(got, f) })
+	frame := loudFrame()
+	for range 30 {
+		a.processFrame(frame)
+	}
+	for range 30 {
+		a.processFrame(silentFrame())
+	}
+	if len(got) != 60 {
+		t.Fatalf("sink got %d frames, want 60", len(got))
+	}
+	got[0][0]++ // the sink owns its copy
+	if got[0][0] == frame[0] {
+		t.Fatal("sink shares the decoder's buffer")
+	}
+	if starts != 1 || ends != 1 {
+		t.Fatalf("speech start %d, end %d; want one of each", starts, ends)
+	}
+}
+
+// A segment too short to dispatch still ends, so a listener's activity
+// opened at its start is closed.
+func TestOnSpeechEnd_FiresForADroppedUtterance(t *testing.T) {
+	t.Parallel()
+	ch := make(chan audio.Utterance, 10)
+	a := newTestAudioSession(t, ch)
+	a.cfg.MinUtteranceFrames = 1000
+	ends := 0
+	a.OnSpeechEnd = func() { ends++ }
+	for range 10 {
+		a.processFrame(loudFrame())
+	}
+	for range 30 {
+		a.processFrame(silentFrame())
+	}
+	if ends != 1 || len(ch) != 0 {
+		t.Fatalf("ends %d, dispatched %d; want the segment ended and dropped", ends, len(ch))
+	}
+}
+
+// ExtendMute moves the end of a MuteFor mute without restarting it: a run
+// of loud frames that began before the move still confirms a barge-in.
+// It does nothing over SetMuted's mute or once the mute has ended.
+func TestVAD_ExtendMuteKeepsTheBargeInRun(t *testing.T) {
+	t.Parallel()
+	ch := make(chan audio.Utterance, 10)
+	a := newBargeInTestAudioSession(t, ch)
+	fires := 0
+	a.OnBargeIn = func() { fires++ }
+
+	a.MuteFor(50 * time.Millisecond)
+	for range 5 {
+		a.processFrame(veryLoudFrame())
+	}
+	a.ExtendMute(10 * time.Second)
+	for range 3 {
+		a.processFrame(veryLoudFrame())
+	}
+	if fires != 1 || a.muted {
+		t.Fatalf("barge-in fired %d times, muted %v: the move restarted the run", fires, a.muted)
+	}
+	// After the barge-in unmuted, a move does not mute again.
+	a.ExtendMute(10 * time.Second)
+	if a.muted {
+		t.Fatal("ExtendMute muted again after a barge-in")
+	}
+
+	// The move pushes the unmute out.
+	b := newTestAudioSession(t, ch)
+	b.MuteFor(30 * time.Millisecond)
+	b.ExtendMute(150 * time.Millisecond)
+	time.Sleep(80 * time.Millisecond)
+	b.mu.Lock()
+	muted := b.muted
+	b.mu.Unlock()
+	if !muted {
+		t.Fatal("unmuted at MuteFor's end, before the moved end")
+	}
+	time.Sleep(120 * time.Millisecond)
+	b.mu.Lock()
+	muted = b.muted
+	b.mu.Unlock()
+	if muted {
+		t.Fatal("still muted after the moved end")
+	}
+
+	// SetMuted's mute is not given an end.
+	c := newTestAudioSession(t, ch)
+	c.SetMuted(true)
+	c.ExtendMute(10 * time.Millisecond)
+	time.Sleep(40 * time.Millisecond)
+	c.mu.Lock()
+	muted = c.muted
+	c.mu.Unlock()
+	if !muted {
+		t.Fatal("ExtendMute ended SetMuted's mute")
+	}
+}

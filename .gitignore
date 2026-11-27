@@ -46,3 +46,6 @@ research/papers/
 # ---- Docker volumes baked in by mistake ----
 *.pid
 .dev-discoveryd.log
+
+# ---- Aina pilot: per-sitting copies of compiled/ (scripts/compile_sittings.sh) ----
+research/aina-pilot/runs/*/snapshots/

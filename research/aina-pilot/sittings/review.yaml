@@ -1,0 +1,58 @@
+# Reading of the generated sittings against their cards and the canon (gemma4:e4b, thinking off).
+# "facts" counts card facts that Aina does say, judged by reading; the automatic check
+# (checks.jsonl) matches expressions and misreported some. "contradictions" are statements
+# against the canon or the card; a sitting with any of them fails.
+chosen:   # the version compiled in step 5
+  E01: {file: attempts/01-sewing-room-1961.try2.md, facts: 9/9, contradictions: []}
+  E02:
+    file: attempts/02-cotton-mill-1973.try1.md
+    facts: 8/8
+    contradictions:
+      - Her supervisor calls her "Kaarnisto" in 1973-74; she married into the name in 1975.
+      - Raija and Pentti, weavers of her own mill, are spoken of as if at the cotton mill.
+  E03: {file: attempts/03-wedding-1975.try2.md, facts: 8/8, contradictions: []}
+  E04:
+    file: attempts/04-loom-auction-1986.try1.md
+    facts: 8/8
+    contradictions:
+      - Martta is at the table when Elias signs; she learned of it afterwards.
+      - The looms are loaded into the back of the car, and later a borrowed lorry brings them.
+      - Supplier payments in 1992 include the salary of a workmate of Elias.
+  E05:
+    file: attempts/05-pyhajarvi-blanket-1989.try2.md
+    facts: 7/7
+    contradictions:
+      - In 1989 the customer's bankruptcy (spring 1992) is "last year".
+      - Elias "keeps" the blanket at the cottage, in the present tense; he died in 2021. It lies "on the pier".
+      - The first blanket is "linen mostly, pale blue and cream"; the card says wool, grey-blue and undyed white.
+  E06: {file: attempts/06-last-repayment-1992.try1.md, facts: 8/8, contradictions: [], note: "several question-and-answer blocks repeat word for word"}
+  E07:
+    file: attempts/07-elias-last-run-2001.try2.md
+    facts: 7/8   # the evening train is not said
+    contradictions:
+      - Kaisa runs curtain orders at the mill in 2001; she joined in 2003.
+      - Elias never visited the cottage; the family spent every summer there from 1980 to 2005 and he rowed.
+      - The uniform cap is left on the hook and then taken away again.
+  E08:
+    file: attempts/08-kaisa-first-year-2003.try2.md
+    facts: 8/8
+    contradictions:
+      - Aina has a supervisor and works at pattern boards in 2003-04; she owns the mill.
+      - Elias is still talking about train schedules; he retired in 2001.
+  E09:
+    file: attempts/09-eero-born-2006.try2.md
+    facts: 8/8
+    contradictions:
+      - Elias is home from the railway and checks train times in 2006; he retired in 2001.
+      - They are at the cottage "that summer, but it was winter" in March.
+      - The blanket is in Aina's hall closet, and also with Eero in Helsinki.
+  E10:
+    file: attempts/10-reading-the-letter-2009.try1.md
+    facts: 9/9
+    contradictions:
+      - Mikko stands in the weaving hall during the reading; he telephones from Stockholm.
+      - Calls 14 October 2009 a Tuesday; it was a Wednesday.
+regenerated_after_reading:   # first tries that passed the check and failed the reading
+  E01: {first: "Aina, aged eight in 1961, watches the mechanic Pentti fix a loom", second: passes}
+  E04: {first: "Martta at the signing", second: "fails: Elias both waits in the car and is away at work; the quote is missing"}
+not_read: [02.try2, 03.try1, 05.try1, 07.try1, 08.try1, 09.try1, 10.try2]

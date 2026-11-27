@@ -4,10 +4,13 @@ uv run inv memorome.bootstrap --donor=donor-elias
 uv run inv memorome.bootstrap --donor=donor-elias --url=https://dev.api.kodama.house
 uv run inv memorome.bootstrap --donor=donor-aina   # synthetic demo presence (docs/16-demo.md)
 uv run inv memorome.maintain --session=<uuid>
+uv run inv memorome.recall-bench --queries=queries.jsonl --out=report.json
+uv run inv memorome.compile --root=./memoromes --presence=aina-scratch --file=sitting-06.md
 """
 
 import json
 import os
+import shlex
 import urllib.error
 import urllib.request
 
@@ -21,7 +24,7 @@ DEFAULT_EVAL_TOKEN = "dev-eval-token"
 
 @task(
     help={
-        "donor": "Fixture slug (donor-elias, donor-aina)",
+        "donor": "Fixture slug (donor-elias, donor-aina, slush-aina); aina-full is seeded with kdctl memorome import",
         "force": "Overwrite an already-seeded memorome",
         "url": "kodama-api origin (laptop stack default; GCP-dev is https://dev.api.kodama.house)",
     }
@@ -56,6 +59,65 @@ def bootstrap(c, donor="donor-elias", force=False, url=""):
     )
 
 
+@task(
+    help={
+        "queries": "Labelled query file: one JSON object per line with tail and needed",
+        "presence": "Presence slug (default aina-full)",
+        "db": "SQLite database (default data/kodama.db, the laptop stack's)",
+        "levels": "Levels to measure, e.g. 0,1,2",
+        "k": "Pages loaded per query",
+        "repeat": "Timed runs of every query per level",
+        "embed": "configured (the configured embedding model) or none (keywords only)",
+        "reader_ms": "Level 2's stub reader waits this long, standing in for the model",
+        "out": "Also save the report as JSON to this file",
+        "per_query": "Include every query's result in the JSON",
+    }
+)
+def recall_bench(
+    c,
+    queries,
+    presence="aina-full",
+    db="",
+    levels="0,1,2",
+    k=4,
+    repeat=1,
+    embed="configured",
+    reader_ms=0,
+    out="",
+    per_query=False,
+):
+    """Measure the recall levels on labelled queries (backend/cmd/recall-bench).
+
+    Prints, per level, the share of queries with a needed page among the k
+    loaded and the median and 90th percentile time of one recall. Runs on
+    this machine against a SQLite file; nothing is sent to the hosted stack.
+    """
+    check_prerequisites(["go"])
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    db = os.path.abspath(db or os.path.join(root, "data", "kodama.db"))
+    args = [
+        f"--db={db}",
+        f"--presence={presence}",
+        f"--queries={os.path.abspath(queries)}",
+        f"--levels={levels}",
+        f"--k={k}",
+        f"--repeat={repeat}",
+        f"--embed={embed}",
+        f"--reader-ms={reader_ms}",
+    ]
+    if out:
+        args.append(f"--out={os.path.abspath(out)}")
+    if per_query:
+        args.append("--per-query")
+    header(c, f"Recall benchmark on {presence}...")
+    with c.cd(os.path.join(root, "backend")):
+        c.run(
+            "go run -tags sqlite_fts5 ./cmd/recall-bench " + " ".join(args),
+            pty=True,
+            env={"KODAMA_CONFIG_DIR": os.path.join(root, "config")},
+        )
+
+
 @task(help={"session": "Session UUID to process"})
 def maintain(c, session):
     """Trigger memorizer ingest for a completed session.
@@ -70,6 +132,47 @@ def maintain(c, session):
     header(c, f"Publishing memorome.maintain.session for {session}...")
     _publish_via_python(c, session)
     success(c, f"Maintenance job queued for session {session}.")
+
+
+@task(
+    iterable=["file"],
+    help={
+        "root": "Memorome root: the folder that holds <presence>/SCHEMA.md",
+        "presence": "Presence slug",
+        "file": "Transcript or letter file (repeat for several; compiled in the order given)",
+        "model": "Memorizer model (default: the config's Ollama model)",
+        "think": "Ollama thinking: on or off (default: the config's ollama.think)",
+        "num_ctx": "Ollama context length (default: the config's ollama.num_ctx)",
+        "timeout": "Limit for one pass (default 5m, the pipeline worker's limit)",
+        "log": "Append one JSON line per file here",
+        "force": "Compile a file again though an earlier pass finished",
+    },
+)
+def compile(c, root, presence, file, model="", think="", num_ctx=0, timeout="5m", log="", force=False):
+    """Run the memorizer over transcript files, without a spoken session.
+
+    Needs no running stack and no NATS: it opens its own SQLite index under
+    <root>/.compile/ and uses local Ollama for the model and the embeddings.
+    Finished files are skipped on the next call; a failed one runs again.
+    See backend/cmd/memorome-compile.
+    """
+    check_prerequisites(["go"])
+    if not file:
+        error("--file is required")
+    args = ["--root", os.path.abspath(root), "--presence", presence, "--timeout", timeout]
+    if model:
+        args += ["--model", model]
+    if think:
+        args += ["--think", think]
+    if num_ctx:
+        args += ["--num-ctx", str(num_ctx)]
+    if log:
+        args += ["--log", os.path.abspath(log)]
+    if force:
+        args.append("--force")
+    args += [os.path.abspath(f) for f in file]
+    with c.cd("backend"):
+        c.run("go run -tags sqlite_fts5 ./cmd/memorome-compile " + " ".join(shlex.quote(a) for a in args), pty=True)
 
 
 @task

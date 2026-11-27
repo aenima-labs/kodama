@@ -1,0 +1,15 @@
+# Step 6: card facts in the compiled memorome after the ten sittings (runs/sittings-gemma4),
+# judged by reading entities/, events/ and themes/. "correct" is stated as on the card;
+# "partial" is there with a part missing or garbled; "wrong" contradicts the card.
+# A fact the starter already held, and the compile did not add, counts as missing.
+E01: {correct: [], partial: [], wrong: [], note: "compiled; all 12 pages it created have empty bodies"}
+E02: {correct: [], partial: [], wrong: [], note: "never compiled: both passes wrote nothing"}
+E03: {correct: [F1, F6], partial: [F3, F5, F7], wrong: []}
+E04: {correct: [], partial: [], wrong: [], note: "retelling; never compiled: both passes wrote nothing"}
+E05: {correct: [F1, F2, F6], partial: [F4, F5], wrong: [F3]}
+E06: {correct: [F3, F4], partial: [F1, F5, F7], wrong: []}
+E07: {correct: [], partial: [], wrong: [], note: "only the life overview changed; no fact filed"}
+E08: {correct: [F3, F4, F6, F7], partial: [F1, F2], wrong: []}
+E09: {correct: [F1, F5, F6], partial: [F3], wrong: [F4], note: "told twice: entities/eero.md and events/eero-birth-2006.md"}
+E10: {correct: [], partial: [F1, F4], wrong: [], note: "retelling; the 2009 event page was not touched; three theme pages created"}
+totals: {facts: 81, correct: 14, partial: 13, wrong: 2, missing: 52, quotes_kept: "0 of the 10 Aina quotes"}

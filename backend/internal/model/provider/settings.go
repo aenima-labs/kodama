@@ -162,6 +162,16 @@ type ProfileSettings struct {
 	// session is a first meeting). Session mode is for a shared demo sign-in,
 	// where one listener stands for many people who must not hear each other.
 	ListenerMemory string `json:"listener_memory,omitempty"`
+	// Recall says where memorome recall sits on a listener's reply path
+	// (recall.go). Omitted when unset: the reply model searches by tool.
+	Recall RecallSettings `json:"recall,omitzero"`
+	// MemorizerJobs is RecallOff to keep this presence's sessions away from
+	// the memorizer: no job is started when a session ends, and a session
+	// that ended while it was off is closed without being compiled, then or
+	// later. It is for evaluation runs, where memorizer calls would share
+	// the model with the next trial and the memorome must stay as it is.
+	// Empty or RecallOn is the shipped behaviour.
+	MemorizerJobs string `json:"memorizer_jobs,omitempty"`
 }
 
 // Listener memory modes (ProfileSettings.ListenerMemory).
@@ -281,6 +291,8 @@ func (s ProfileSettings) Overlay(override ProfileSettings) ProfileSettings {
 		Fillers:   overlayFillers(s.Fillers, override.Fillers),
 
 		ListenerMemory: overlayString(s.ListenerMemory, override.ListenerMemory),
+		Recall:         overlayRecall(s.Recall, override.Recall),
+		MemorizerJobs:  overlayString(s.MemorizerJobs, override.MemorizerJobs),
 	}
 }
 
