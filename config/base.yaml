@@ -83,6 +83,9 @@ ollama:
   model: gemma4:e4b
   embed_model: nomic-embed-text
   timeout_ms: 30000
+  # think: "off" or "on" is sent with every chat request. Empty leaves it to
+  # Ollama, which lets a reasoning-capable model reason before each reply.
+  think: ""
 
 whisper:
   base_url: http://localhost:9001

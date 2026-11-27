@@ -433,6 +433,21 @@ func releaseSessionClaim(ctx context.Context, db *data.DB, sessionID string) {
 	}
 }
 
+// memorizerJobsOff reports whether the presence's active settings turn the
+// memorizer off (provider.ProfileSettings.MemorizerJobs). A presence with
+// no settings, or settings that cannot be read, is ingested as usual.
+func memorizerJobsOff(ctx context.Context, presenceRepo *data.PresenceRepo, presenceID string) bool {
+	row, err := presenceRepo.GetActiveSettings(ctx, presenceID)
+	if err != nil {
+		return false
+	}
+	doc, err := settingsutil.Unmarshal(row.Document)
+	if err != nil {
+		return false
+	}
+	return doc.Models.MemorizerJobsOff()
+}
+
 // memorizerIngest is the memorizer ingest itself: it folds one session's
 // turns into the compiled memorome. It is called from two places — the fast, event-
 // triggered path (runMemorizerConsumer, on session end) and the
@@ -460,6 +475,19 @@ func memorizerIngest(
 	}
 	if len(turns) == 0 {
 		slog.Info("memorizer: no turns found, skipping", "session_id", sessionID)
+		return nil
+	}
+
+	// memorizer_jobs=off on the presence (an evaluation run): the session is
+	// closed without being compiled. It is claimed, so the scanner does not
+	// bring it back every minute, and it is not compiled later either: the
+	// memorome must stay as it was for the next trial.
+	if memorizerJobsOff(ctx, presenceRepo, turns[0].PresenceID) {
+		if _, cerr := claimSessionForMemorizer(ctx, convRepo.DB(), sessionID); cerr != nil {
+			return fmt.Errorf("claim session: %w", cerr)
+		}
+		slog.Info("memorizer: jobs are off for this presence; session closed without ingest",
+			"session_id", sessionID, "presence_id", turns[0].PresenceID)
 		return nil
 	}
 

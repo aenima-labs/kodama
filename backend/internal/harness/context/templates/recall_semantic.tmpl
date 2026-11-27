@@ -1,0 +1,16 @@
+{{if .Active -}}
+{{if .Pages -}}
+RECALLED MEMORIES (never read this list aloud or mention it). These compiled pages were retrieved for this turn. To state a fact from one of them, call cite with its path, then speak. Do not state a fact about the person's life that is not on a page.
+{{if .NoSearch -}}
+You cannot search for more pages this turn. If these pages do not answer what the listener asked, call abstain and say you do not know.
+{{else -}}
+If these pages do not cover what the listener just said, call memorome_search before you answer, and always before you say you do not know.
+{{end -}}
+{{range .Pages}}
+- path: {{.Path}}
+  text: {{.Excerpt}}
+{{end -}}
+{{else if .NoSearch -}}
+RECALLED MEMORIES: no pages were retrieved for this turn, and you cannot search this turn. If the listener asks for a fact about the person's life, call abstain and say you do not know.
+{{end -}}
+{{end -}}

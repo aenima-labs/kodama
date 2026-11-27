@@ -34,6 +34,10 @@ var evalFixtures = map[string]evalFixture{
 	// the same memorome, its own sessions and listeners, and
 	// listener.memory=session so every visitor is a first meeting.
 	"slush-aina": {DisplayName: "Aina Kaarnisto", ProbePath: "compiled/events/declining-the-offer-2009.md", Starter: "donor-aina"},
+	// donor-tessaly is the fictional memorome of the async-recall pack
+	// (evals/packs/kodama-async-recall): 48 one-fact pages, each its own
+	// file, written for the recall study. Every name in it is invented.
+	"donor-tessaly": {DisplayName: "Tessaly Brackwen", ProbePath: "compiled/events/c-birth.md"},
 }
 
 var (
