@@ -357,11 +357,8 @@ func (r *MemoromePageRepo) Upsert(
 		`SELECT id, content, metadata FROM memorome_pages WHERE presence_id = ? AND path = ?`,
 		presenceID, path,
 	).Scan(&existingID, &existingContent, &existingMeta)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return "", fmt.Errorf("upsert memorome check: %w", err)
-	}
-
-	if existingID != "" {
+	switch {
+	case err == nil:
 		existingCanon, _, err := canonicalMetadata(existingMeta)
 		if err != nil {
 			return "", err
@@ -369,47 +366,66 @@ func (r *MemoromePageRepo) Upsert(
 		if existingContent == content && existingCanon == canon {
 			return existingID, nil
 		}
-		if existingContent == content {
-			_, err = r.d.Exec(ctx, `
-				UPDATE memorome_pages
-				SET title = ?, metadata = ?, file_mtime = ?, indexed_at = ?
-				WHERE id = ?`,
-				title, canon, timeToUnix(mtime), timeToUnix(time.Now()), existingID,
-			)
-			if err != nil {
-				return "", fmt.Errorf("upsert memorome page: %w", err)
-			}
-			if err := writeDerived(ctx, r.d.db, existingID, presenceID, path, canon); err != nil {
-				return "", fmt.Errorf("upsert memorome page: %w", err)
-			}
-			return existingID, nil
-		}
-		_, err = r.d.Exec(ctx, `
-			UPDATE memorome_pages
-			SET title = ?, content = ?, metadata = ?, file_mtime = ?, indexed_at = ?,
-			    embedding = NULL, embedding_model = '', embedding_dim = 0
-			WHERE id = ?`,
-			title, content, canon, timeToUnix(mtime), timeToUnix(time.Now()), existingID,
-		)
-		if err != nil {
-			return "", fmt.Errorf("upsert memorome page: %w", err)
-		}
-		if err := writeDerived(ctx, r.d.db, existingID, presenceID, path, canon); err != nil {
-			return "", fmt.Errorf("upsert memorome page: %w", err)
-		}
-		return existingID, nil
+	case !errors.Is(err, sql.ErrNoRows):
+		return "", fmt.Errorf("upsert memorome check: %w", err)
 	}
 
-	id := uuid.NewString()
-	_, err = r.d.Exec(ctx, `
-		INSERT INTO memorome_pages (id, presence_id, path, title, content, metadata, file_mtime, indexed_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, presenceID, path, title, content, canon, timeToUnix(mtime), timeToUnix(time.Now()),
-	)
+	// The row and its derived tables are written in one transaction. The
+	// pool has one connection, so a concurrent upsert of the same page
+	// waits for it instead of interleaving its own delete and insert of
+	// the derived rows with these.
+	tx, err := r.d.db.BeginTx(ctx, nil)
 	if err != nil {
 		return "", fmt.Errorf("upsert memorome page: %w", err)
 	}
-	if err := writeDerived(ctx, r.d.db, id, presenceID, path, canon); err != nil {
+	defer func() { _ = tx.Rollback() }()
+
+	// The write is one statement, so it sees the row as it is when it runs,
+	// not as the check above saw it. Two upserts of the same new path no
+	// longer both insert: the second updates the row the first inserted.
+	// The embedding, with its model and dimension, survives only when the
+	// stored body is the same. A row that already holds this body and
+	// metadata is left unwritten, and RETURNING then yields no row.
+	var id string
+	err = tx.QueryRowContext(ctx, `
+		INSERT INTO memorome_pages (id, presence_id, path, title, content, metadata, file_mtime, indexed_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (presence_id, path) DO UPDATE SET
+			title = excluded.title,
+			content = excluded.content,
+			metadata = excluded.metadata,
+			file_mtime = excluded.file_mtime,
+			indexed_at = excluded.indexed_at,
+			embedding = CASE WHEN memorome_pages.content = excluded.content
+				THEN memorome_pages.embedding ELSE NULL END,
+			embedding_model = CASE WHEN memorome_pages.content = excluded.content
+				THEN memorome_pages.embedding_model ELSE '' END,
+			embedding_dim = CASE WHEN memorome_pages.content = excluded.content
+				THEN memorome_pages.embedding_dim ELSE 0 END
+		WHERE memorome_pages.content != excluded.content
+			OR memorome_pages.metadata != excluded.metadata
+		RETURNING id`,
+		uuid.NewString(), presenceID, path, title, content, canon, timeToUnix(mtime), timeToUnix(time.Now()),
+	).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		// Another upsert already stored this body and metadata, and its
+		// derived rows with them.
+		err = tx.QueryRowContext(ctx,
+			`SELECT id FROM memorome_pages WHERE presence_id = ? AND path = ?`,
+			presenceID, path,
+		).Scan(&id)
+		if err != nil {
+			return "", fmt.Errorf("upsert memorome page: %w", err)
+		}
+		return id, nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("upsert memorome page: %w", err)
+	}
+	if err := writeDerived(ctx, tx, id, presenceID, path, canon); err != nil {
+		return "", fmt.Errorf("upsert memorome page: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
 		return "", fmt.Errorf("upsert memorome page: %w", err)
 	}
 	return id, nil
