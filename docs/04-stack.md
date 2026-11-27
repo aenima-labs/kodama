@@ -15,7 +15,7 @@ Concrete tool choices. Every choice is made replaceable behind an interface.
 | Backend language | Go 1.26.x | — |
 | Backend binary | Single `cmd/kodama` binary (API + agent + pipeline + discovery + embedded NATS + SQLite) | — |
 | Agent harness | `google/adk-go` v2.8.0 (`google.golang.org/adk/v2`) | `runner.Runner` |
-| LLM (local) | Ollama `ollama-local` (`gemma4:e4b`) via its OpenAI-compatible `/v1`, through adk-go `openaimodel` | `provider.BuildLLM` |
+| LLM (local) | Ollama `ollama-local` (`gemma4:e4b`) via its native `/api/chat` (`github.com/ollama/ollama/api`): `/v1` cannot set `num_ctx` per request | `provider.BuildLLM` |
 | LLM (cloud) | OpenAI (`openaimodel`), Anthropic (`anthropic-sdk-go`), Gemini (`gemini`) | `provider.BuildLLM` |
 | STT (local) | audio sidecar — `faster-whisper` (base.en) | `SttClient` |
 | TTS (local) | audio sidecar — Piper (default) or Higgs Audio v2 (`TTS_ENGINE=higgs`) | `TtsClient` |

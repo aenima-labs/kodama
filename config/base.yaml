@@ -119,7 +119,7 @@ pipeline:
 # Change stt_provider / tts_provider / llm_provider / embed_provider to switch backends.
 # STT: "local" (whisper sidecar) | "openai"
 # TTS: "local" (piper sidecar) | "openai" | "elevenlabs"
-# LLM: "ollama-local" (Ollama's OpenAI-compatible /v1) | "openai" | "anthropic" | "gemini"
+# LLM: "ollama-local" (Ollama /api/chat) | "openai" | "anthropic" | "gemini"
 # Embed: "local" (Ollama nomic-embed-text, 768-d) | "openai" (text-embedding-3-small, 1536-d)
 # Do not mix embed models across environments (OD-004).
 # API keys and voice IDs must come from config/secrets.yaml.
@@ -127,7 +127,7 @@ models:
   stt_provider: local      # "local" uses the whisper sidecar
   tts_provider: local      # "local" uses the piper sidecar
   tts_fallback_provider: ""  # empty = off; "openai" = fall back on quota/auth/rate-limit
-  llm_provider: ollama-local  # Ollama /v1/chat/completions on the Mac host
+  llm_provider: ollama-local  # Ollama native /api/chat on the Mac host
   embed_provider: local    # "local" uses ollama nomic-embed-text
   openai_base_url: ""      # empty = https://api.openai.com/v1 (Responses API; /v1 is part of the base)
   openai_api_key: ""
