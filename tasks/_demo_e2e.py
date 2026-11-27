@@ -937,12 +937,14 @@ def lock(dev: Device, http, sid: str, rep: Report, out: Path) -> None:
     )
     shot(dev, out, "locked")
     if token:
-        doc = _get(http, sid, token)
+        # Locking sends a LiveKit leave, which ends the session at once. The
+        # wait is far below the 90 s grace that a lost connection gets.
+        doc = _wait(lambda: _get(http, sid, token), _ended, 20)
         rep.add(
             f"{dev.name}: session {sid[:8]} ended on the server",
             _ended(doc),
             _session_state(doc),
-            soft=True,
+            time.time() - started,
         )
 
 
