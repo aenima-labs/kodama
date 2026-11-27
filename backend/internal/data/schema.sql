@@ -172,7 +172,16 @@ CREATE TABLE IF NOT EXISTS memorome_pages (
     content          TEXT    NOT NULL DEFAULT '',
     metadata         TEXT    NOT NULL DEFAULT '',
     embedding        BLOB,
+    -- Which model wrote the embedding and how many dimensions it has. Search
+    -- refuses to compare a query with rows from another model or dimension.
     embedding_model  TEXT    NOT NULL DEFAULT '',
+    embedding_dim    INTEGER NOT NULL DEFAULT 0,
+    -- Facets copied out of metadata for search filters (page_facets.go).
+    status           TEXT    NOT NULL DEFAULT '',
+    valid_from       INTEGER NOT NULL DEFAULT 0,
+    valid_to         INTEGER NOT NULL DEFAULT 0,
+    importance       INTEGER NOT NULL DEFAULT 0,
+    derived_v        INTEGER NOT NULL DEFAULT 0,
     file_mtime       INTEGER NOT NULL DEFAULT (unixepoch('now')),
     indexed_at       INTEGER NOT NULL DEFAULT (unixepoch('now')),
     UNIQUE (presence_id, path)
@@ -203,6 +212,110 @@ CREATE TRIGGER IF NOT EXISTS memorome_pages_au AFTER UPDATE ON memorome_pages BE
         VALUES ('delete', old.rowid, old.title, old.content);
     INSERT INTO memorome_pages_fts(rowid, title, content)
         VALUES (new.rowid, new.title, new.content);
+END;
+
+-- ---- Memorome derived tables (W-009, docs/14-memorome.md §6) ----------------
+-- Rebuilt from a page's metadata on every write (page_derived.go), like the
+-- facet columns. Keyed by the page row id, so the delete trigger below takes
+-- them with the page.
+
+-- links: on the page. One row per link; to_path is as written.
+CREATE TABLE IF NOT EXISTS memorome_links (
+    page_id            TEXT    NOT NULL,
+    presence_id        TEXT    NOT NULL,
+    ord                INTEGER NOT NULL,
+    from_path          TEXT    NOT NULL,
+    to_path            TEXT    NOT NULL,
+    kind               TEXT    NOT NULL DEFAULT '',
+    importance         INTEGER NOT NULL DEFAULT 0, -- 0 unset, 1 low, 2 medium, 3 high
+    importance_context TEXT    NOT NULL DEFAULT '',
+    stated_by          TEXT    NOT NULL DEFAULT '',
+    sources            TEXT    NOT NULL DEFAULT '[]',
+    cues               TEXT    NOT NULL DEFAULT '[]',
+    PRIMARY KEY (page_id, ord)
+);
+CREATE INDEX IF NOT EXISTS idx_memorome_links_from ON memorome_links (presence_id, from_path);
+CREATE INDEX IF NOT EXISTS idx_memorome_links_to   ON memorome_links (presence_id, to_path);
+
+-- One row per cue of a link, with an FTS5 index over the cue text. A cue
+-- match seeds the link's target page.
+CREATE TABLE IF NOT EXISTS memorome_cues (
+    page_id     TEXT    NOT NULL,
+    presence_id TEXT    NOT NULL,
+    from_path   TEXT    NOT NULL,
+    to_path     TEXT    NOT NULL,
+    cue         TEXT    NOT NULL,
+    importance  INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_memorome_cues_page ON memorome_cues (page_id);
+CREATE VIRTUAL TABLE IF NOT EXISTS memorome_cues_fts USING fts5(
+    cue,
+    content=memorome_cues,
+    content_rowid=rowid,
+    tokenize='porter unicode61 remove_diacritics 1'
+);
+CREATE TRIGGER IF NOT EXISTS memorome_cues_ai AFTER INSERT ON memorome_cues BEGIN
+    INSERT INTO memorome_cues_fts(rowid, cue) VALUES (new.rowid, new.cue);
+END;
+CREATE TRIGGER IF NOT EXISTS memorome_cues_ad AFTER DELETE ON memorome_cues BEGIN
+    INSERT INTO memorome_cues_fts(memorome_cues_fts, rowid, cue) VALUES ('delete', old.rowid, old.cue);
+END;
+
+-- revisions: on the page, oldest first as written.
+CREATE TABLE IF NOT EXISTS memorome_revisions (
+    page_id     TEXT    NOT NULL,
+    presence_id TEXT    NOT NULL,
+    ord         INTEGER NOT NULL,
+    path        TEXT    NOT NULL,
+    date        TEXT    NOT NULL DEFAULT '',
+    session     TEXT    NOT NULL DEFAULT '',
+    from_text   TEXT    NOT NULL DEFAULT '',
+    to_text     TEXT    NOT NULL DEFAULT '',
+    why         TEXT    NOT NULL DEFAULT '',
+    PRIMARY KEY (page_id, ord)
+);
+CREATE INDEX IF NOT EXISTS idx_memorome_revisions_path ON memorome_revisions (presence_id, path);
+
+-- One row per void page (a page in a voids/ folder).
+CREATE TABLE IF NOT EXISTS memorome_voids (
+    page_id     TEXT    NOT NULL PRIMARY KEY,
+    presence_id TEXT    NOT NULL,
+    path        TEXT    NOT NULL,
+    title       TEXT    NOT NULL DEFAULT '',
+    origin      TEXT    NOT NULL DEFAULT '',
+    lifecycle   TEXT    NOT NULL DEFAULT 'open',
+    priority    INTEGER NOT NULL DEFAULT 0, -- 0 unset, 1 low, 2 medium, 3 high
+    covers      TEXT    NOT NULL DEFAULT '[]',
+    filled_by   TEXT    NOT NULL DEFAULT '[]',
+    cues        TEXT    NOT NULL DEFAULT '[]'
+);
+CREATE INDEX IF NOT EXISTS idx_memorome_voids_presence ON memorome_voids (presence_id, lifecycle);
+
+CREATE TRIGGER IF NOT EXISTS memorome_pages_derived_ad AFTER DELETE ON memorome_pages BEGIN
+    DELETE FROM memorome_links     WHERE page_id = old.id;
+    DELETE FROM memorome_cues      WHERE page_id = old.id;
+    DELETE FROM memorome_revisions WHERE page_id = old.id;
+    DELETE FROM memorome_voids     WHERE page_id = old.id;
+END;
+
+-- Write counter per presence. Search keeps the embeddings of a presence in
+-- memory (embed_cache.go) and reloads them when this counter moves, so the
+-- cache is right for writes from any process and any code path.
+CREATE TABLE IF NOT EXISTS memorome_generations (
+    presence_id TEXT    NOT NULL PRIMARY KEY,
+    gen         INTEGER NOT NULL DEFAULT 0
+);
+CREATE TRIGGER IF NOT EXISTS memorome_pages_gen_ai AFTER INSERT ON memorome_pages BEGIN
+    INSERT OR IGNORE INTO memorome_generations (presence_id, gen) VALUES (new.presence_id, 0);
+    UPDATE memorome_generations SET gen = gen + 1 WHERE presence_id = new.presence_id;
+END;
+CREATE TRIGGER IF NOT EXISTS memorome_pages_gen_ad AFTER DELETE ON memorome_pages BEGIN
+    INSERT OR IGNORE INTO memorome_generations (presence_id, gen) VALUES (old.presence_id, 0);
+    UPDATE memorome_generations SET gen = gen + 1 WHERE presence_id = old.presence_id;
+END;
+CREATE TRIGGER IF NOT EXISTS memorome_pages_gen_au AFTER UPDATE ON memorome_pages BEGIN
+    INSERT OR IGNORE INTO memorome_generations (presence_id, gen) VALUES (new.presence_id, 0);
+    UPDATE memorome_generations SET gen = gen + 1 WHERE presence_id IN (new.presence_id, old.presence_id);
 END;
 
 -- Query-side analysis. unicode61 only: the search indexes above wrap this

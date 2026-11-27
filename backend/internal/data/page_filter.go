@@ -16,11 +16,18 @@ const CompiledPrefix = "compiled/"
 // cited as the donor's biography.
 const KodamaCompiledPrefix = "compiled/kodama/"
 
-// PageFilter scopes MemoromePageStore.Search to one compiled subject.
-// A zero value is treated as DonorCompiledFilter (donor pages only).
+// PageFilter scopes MemoromePageStore.Search to one compiled subject, and
+// filters on the page facets (page_facets.go).
+//
+// Zero prefixes are treated as DonorCompiledFilter (donor pages only). The
+// zero Superseded leaves superseded pages out. A non-zero During keeps only
+// pages whose validity (valid_from..valid_to, an unknown end open) overlaps
+// it; a page that states no validity is kept.
 type PageFilter struct {
 	IncludePrefix string
 	ExcludePrefix string
+	Superseded    SupersededPolicy
+	During        Period
 }
 
 // DonorCompiledFilter is default recall: the donor's life, never
@@ -106,7 +113,8 @@ func NormalizeCompiledPath(path string) (string, error) {
 // ResolvePageFilter returns filter, treating a zero value as donor-only.
 func ResolvePageFilter(filter PageFilter) PageFilter {
 	if filter.IncludePrefix == "" && filter.ExcludePrefix == "" {
-		return DonorCompiledFilter()
+		d := DonorCompiledFilter()
+		filter.IncludePrefix, filter.ExcludePrefix = d.IncludePrefix, d.ExcludePrefix
 	}
 	return filter
 }

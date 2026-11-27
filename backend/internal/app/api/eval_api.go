@@ -19,6 +19,7 @@ import (
 	"github.com/aenimalabs/kodama/internal/data/catalog"
 	"github.com/aenimalabs/kodama/internal/harness"
 	"github.com/aenimalabs/kodama/internal/memorome"
+	"github.com/aenimalabs/kodama/internal/queue"
 	"github.com/google/uuid"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
@@ -209,6 +210,7 @@ func registerEvalRoutes(
 		presenceID, already, err := seedEvalFixture(
 			r.Context(),
 			presenceRepo,
+			memoromeRepo,
 			indexer,
 			cfg.StarterRoot(),
 			memoromeRoot,
@@ -316,6 +318,27 @@ func registerEvalRoutes(
 	})
 
 	registerEvalMCP(mux, cfg, memoromeRepo, presenceRepo, nil)
+	registerMemoromeStoreRoutes(mux, &memoromeStore{
+		cfg:          cfg,
+		pages:        memoromeRepo,
+		presences:    presenceRepo,
+		memoromeRoot: memoromeRoot,
+		embedder:     configuredEmbedder(cfg),
+		publishEmbed: publishMemoromeEmbed(js),
+	})
+}
+
+// publishMemoromeEmbed queues pages for the embed worker, or is nil when the
+// process has no queue.
+func publishMemoromeEmbed(js jetstream.JetStream) func(context.Context, string) {
+	if js == nil {
+		return nil
+	}
+	return func(ctx context.Context, pageID string) {
+		if err := queue.PublishEmbed(ctx, js, queue.EmbedMemoromeSubject, pageID); err != nil {
+			slog.Warn("memorome import: publish embed job", "page", pageID, "err", err)
+		}
+	}
 }
 
 func confineMemoromePath(dstDir, rel string) (string, error) {

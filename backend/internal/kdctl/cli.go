@@ -101,6 +101,8 @@ func Run(ctx context.Context, args []string, streams IO, store Store, open func(
 		return a.models(rest[1:])
 	case "fixtures":
 		return a.fixtures(rest[1:])
+	case "memorome":
+		return a.memorome(rest[1:])
 	default:
 		return fail(ExitUsage, "unknown command %q", rest[0])
 	}
@@ -150,6 +152,9 @@ const usage = `kdctl [--env dev|prod] [--json] [--platform URL] [--api URL] <com
   traces show|open
   models
   fixtures apply <name> --presence SLUG
+  memorome status|reembed --presence SLUG   (kodama-api eval token in KODAMA_EVAL_TOKEN)
+  memorome export --presence SLUG [--out FILE] [--no-embeddings]
+  memorome import --presence SLUG --in FILE [--no-embeddings]
 
 `
 

@@ -22,6 +22,9 @@ type evalFixture struct {
 	DisplayName string
 	ProbePath   string
 	Starter     string
+	// Snapshot marks a fixture that has no starter in the image. It is
+	// seeded by importing a memorome snapshot (kdctl memorome import).
+	Snapshot bool
 }
 
 // Git-shipped starters Kodama will overlay onto a kind=real presence.
@@ -38,12 +41,22 @@ var evalFixtures = map[string]evalFixture{
 	// (evals/packs/kodama-async-recall): 48 one-fact pages, each its own
 	// file, written for the recall study. Every name in it is invented.
 	"donor-tessaly": {DisplayName: "Tessaly Brackwen", ProbePath: "compiled/events/c-birth.md"},
+	// aina-full is the large synthetic copy of Aina for the recall
+	// experiment: a few thousand pages compiled from generated sittings. It
+	// is too large for the image, so it arrives as a snapshot.
+	"aina-full": {DisplayName: "Aina Kaarnisto", Snapshot: true},
 }
 
 var (
 	errFixtureAlreadySeeded = errors.New("fixture already seeded")
 	errSeedEvalKind         = errors.New("refuse to seed kind=eval")
+	errFixtureIsSnapshot    = errors.New("this fixture has no starter in the image; seed it with: kdctl memorome import --presence <slug> --in <snapshot>")
 )
+
+// snapshotFixture reports whether slug is seeded from a snapshot.
+func snapshotFixture(slug string) bool {
+	return evalFixtures[slug].Snapshot
+}
 
 func knownFixture(slug string) (displayName string, ok bool) {
 	f, ok := evalFixtures[slug]
@@ -88,20 +101,32 @@ func overlayStarter(starterRoot, memoromeRoot, slug string, force bool) error {
 		return errFixtureAlreadySeeded
 	}
 	if force {
-		if err := os.RemoveAll(dst); err != nil {
+		// Not remove-and-copy: see memorome.SyncFolder.
+		if err := os.MkdirAll(dst, 0o755); err != nil {
 			return err
 		}
+		_, _, err := memorome.SyncFolder(src, dst)
+		return err
 	}
 	return copyDir(src, dst)
 }
 
+// seedEvalFixture overlays a starter onto a presence and indexes it. With
+// force the presence's page rows are deleted first, so the index holds the
+// starter and nothing else: the indexer imports a file only when it has no
+// row, and would otherwise keep the row of every page seeded before, changed
+// or gone.
 func seedEvalFixture(
 	ctx context.Context,
 	presences data.PresenceStore,
+	pages *data.MemoromePageRepo,
 	indexer *memorome.Indexer,
 	starterRoot, memoromeRoot, slug, displayName string,
 	force bool,
 ) (presenceID string, already bool, err error) {
+	if snapshotFixture(slug) {
+		return "", false, errFixtureIsSnapshot
+	}
 	source, err := presences.GetBySlug(ctx, slug)
 	if err != nil {
 		presenceID, err = presences.Create(ctx, displayName, slug)
@@ -120,6 +145,11 @@ func seedEvalFixture(
 	} else if err != nil {
 		return "", false, err
 	}
+	if force && pages != nil {
+		if _, err := pages.DeleteByPresence(ctx, presenceID); err != nil {
+			return "", false, fmt.Errorf("clear index: %w", err)
+		}
+	}
 	if err := indexer.SweepPresence(ctx, presenceID, slug); err != nil {
 		return "", already, fmt.Errorf("index fixture: %w", err)
 	}
@@ -129,6 +159,9 @@ func seedEvalFixture(
 func statusForSeedErr(err error) int {
 	if errors.Is(err, errSeedEvalKind) {
 		return http.StatusForbidden
+	}
+	if errors.Is(err, errFixtureIsSnapshot) {
+		return http.StatusConflict
 	}
 	msg := strings.ToLower(err.Error())
 	if strings.Contains(msg, "not found") {
@@ -147,9 +180,13 @@ func writeFixtureStatus(
 ) {
 	probe := fixtureProbePath(slug)
 	indexed := false
-	if pages != nil {
+	if pages != nil && probe != "" {
 		_, err := pages.Get(ctx, presenceID, probe)
 		indexed = err == nil
+	} else if pages != nil {
+		// A snapshot fixture names no probe page: any indexed page counts.
+		paths, err := pages.List(ctx, presenceID, data.CompiledPrefix)
+		indexed = err == nil && len(paths) > 0
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{
