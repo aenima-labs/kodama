@@ -300,6 +300,7 @@ voice:
   fillers: true
   filler_after_ms: 1500
   chunked_tts: true
+  audio: clips            # track: the cascade's speech on the agent's voice track; clips: tts.audio clips
 
 vad:
   speech_threshold: 500

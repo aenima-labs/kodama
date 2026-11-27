@@ -284,6 +284,10 @@ func startVoiceSession(
 		audioMuteFor  func(time.Duration)
 		speechStartCh <-chan struct{}
 		bargeInCh     <-chan struct{}
+		// voiceTrack publishes the agent's voice track for the cascade's
+		// speech (voice.audio: track); extendMute goes with it.
+		voiceTrack func() (harness.VoiceTrack, error)
+		extendMute func(time.Duration)
 	)
 
 	if payload.TextMode {
@@ -359,7 +363,7 @@ func startVoiceSession(
 		}
 		defer room.Disconnect()
 		if live != nil && provider.GeminiLiveVoiceTrack(cfg) {
-			live.VoiceTrack = func() (harness.LiveVoiceTrack, error) {
+			live.VoiceTrack = func() (harness.VoiceTrack, error) {
 				v, err := kodamalivekit.PublishAgentVoice(room)
 				if err != nil {
 					return nil, err
@@ -368,6 +372,19 @@ func startVoiceSession(
 			}
 			if as != nil {
 				live.ExtendMute = as.ExtendMute
+			}
+		}
+
+		if live == nil && cfg.Voice.VoiceTrack() {
+			voiceTrack = func() (harness.VoiceTrack, error) {
+				v, err := kodamalivekit.PublishAgentVoice(room)
+				if err != nil {
+					return nil, err
+				}
+				return v, nil
+			}
+			if as != nil {
+				extendMute = as.ExtendMute
 			}
 		}
 
@@ -406,6 +423,8 @@ func startVoiceSession(
 			ListenerName:         payload.ListenerName,
 			ListenerRelationship: payload.ListenerRelationship,
 			Live:                 live,
+			VoiceTrack:           voiceTrack,
+			ExtendMute:           extendMute,
 			SessionOnlyMemory:    payload.ModelSettings.SessionOnlyListenerMemory(),
 			Fillers:              payload.ModelSettings.Fillers,
 			Recall:               payload.ModelSettings.Recall,

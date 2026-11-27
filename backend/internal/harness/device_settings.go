@@ -590,6 +590,15 @@ func (vs *VoiceSession) speakFixed(ctx context.Context, sentence string) error {
 		}
 		return err
 	}
+	if vs.track != nil {
+		sp := vs.newTurnSpeaker(ctx)
+		sp.play(audioOut, "settings", true)
+		sp.endSpeech()
+		if sp.close() {
+			slog.Info("settings confirmation interrupted by barge-in", "session", vs.sessionID)
+		}
+		return nil
+	}
 	bargeCtx, checkBargedIn := vs.withBargeInCancel(ctx)
 	interrupted := vs.sendTtsAudio(bargeCtx, audioOut)
 	if interrupted || checkBargedIn() {
