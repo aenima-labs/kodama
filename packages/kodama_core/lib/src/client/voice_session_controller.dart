@@ -60,6 +60,7 @@ class VoiceSessionController {
     void Function(VoiceRoomEvent event)? onRoomEvent,
     this.maxReconnectAttempts = 3,
     this.reconnectDelay = const Duration(milliseconds: 500),
+    this.rejoinTimeout = const Duration(seconds: 60),
   }) : _roomFactory = roomFactory,
        _foreground = foreground,
        _onLog = onLog,
@@ -72,6 +73,9 @@ class VoiceSessionController {
   final void Function(VoiceRoomEvent event)? _onRoomEvent;
   final int maxReconnectAttempts;
   final Duration reconnectDelay;
+
+  /// How long a full reconnect may take before the room is replaced.
+  final Duration rejoinTimeout;
 
   VoiceCredentialsFactory? _credentials;
   VoiceRoom? _room;
@@ -86,6 +90,12 @@ class VoiceSessionController {
   bool _hasConnected = false;
   bool _dropped = false;
   int _dropAttempts = 0;
+
+  /// Runs while a capturing room replaces its connection (a full reconnect,
+  /// after a network change for example). Until it has rejoined, the room
+  /// reports every participant as gone, so the agent "leaving" then is not a
+  /// drop: leaving the room would end the session the rejoin restores.
+  Timer? _rejoin;
 
   /// Bumped by [start]/[stop] so work from a superseded session is dropped.
   int _epoch = 0;
@@ -189,6 +199,10 @@ class VoiceSessionController {
       await _teardownRoom();
       return;
     }
+
+    // Left the app during a full reconnect: take a new room on return rather
+    // than rely on the SDK republishing a released mic.
+    if (_rejoin != null && !_foreground) _dropped = true;
 
     if (_dropped) {
       _dropped = false;
@@ -318,8 +332,19 @@ class VoiceSessionController {
           _dropAttempts = 0;
           _changed();
         }
+      case VoiceRoomReconnecting():
+        // A paused room is not kept: it is replaced like any other drop.
+        if (_micOn) {
+          // Sent again for each attempt; the timeout covers them all.
+          _rejoin ??= Timer(rejoinTimeout, () {
+            _log('Room did not rejoin in time.');
+            _dropped = true;
+            unawaited(_reconcile());
+          });
+          _setPhase(VoicePhase.reconnecting);
+        }
       case VoiceParticipantLeft(:final isAgent):
-        if (isAgent) {
+        if (isAgent && _rejoin == null) {
           _agentPresent = false;
           _log('Agent left the room.');
           _dropped = true;
@@ -328,16 +353,27 @@ class VoiceSessionController {
         }
       case VoiceRoomReconnected():
         final room = _room;
-        if (room != null) {
-          final type = _phase == VoicePhase.paused
-              ? 'session.pause'
-              : 'session.resume';
-          unawaited(
-            room.publish('session', {'type': type}).catchError((Object e) {
-              _log('Failed to publish $type: $e');
-            }),
-          );
+        if (room == null) break;
+        if (_rejoin != null) {
+          _endRejoin();
+          _agentPresent = room.hasRemoteParticipants;
+          _changed();
+          if (!_agentPresent) {
+            _log('Agent gone after reconnecting.');
+            _dropped = true;
+            unawaited(_reconcile());
+            break;
+          }
+          unawaited(_reconcile());
         }
+        final type = _phase == VoicePhase.paused
+            ? 'session.pause'
+            : 'session.resume';
+        unawaited(
+          room.publish('session', {'type': type}).catchError((Object e) {
+            _log('Failed to publish $type: $e');
+          }),
+        );
       case VoiceMicLost(:final reason):
         if (_micOn) {
           _log('Microphone lost ($reason).');
@@ -345,8 +381,7 @@ class VoiceSessionController {
           _changed();
           unawaited(_reconcile());
         }
-      case VoiceRoomReconnecting() ||
-          VoiceTrackSubscribed() ||
+      case VoiceTrackSubscribed() ||
           VoiceDataReceived() ||
           VoiceAgentLevel() ||
           VoiceUserSpeaking():
@@ -355,7 +390,13 @@ class VoiceSessionController {
     _onRoomEvent?.call(event);
   }
 
+  void _endRejoin() {
+    _rejoin?.cancel();
+    _rejoin = null;
+  }
+
   Future<void> _teardownRoom() async {
+    _endRejoin();
     final room = _room;
     final hadMic = _micOn;
     _room = null;
