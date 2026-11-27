@@ -243,8 +243,9 @@ func startVoiceSession(
 		sessionVadCfg.SpeechThreshold = payload.ModelSettings.VAD.SpeechThreshold
 	}
 
-	// Voice sessions cancel when the LiveKit participant leaves (grace) or
-	// the agent disconnects. Text-mode eval has no room; DELETE /v1/eval/trials
+	// Voice sessions cancel when the LiveKit participant leaves (at once on a
+	// hang-up or lock, after a grace period otherwise) or the agent
+	// disconnects. Text-mode eval has no room; DELETE /v1/eval/trials
 	// publishes sessions.{id}.stop so Run exits instead of leaking until
 	// process shutdown.
 	sessionCtx, cancel := context.WithCancel(ctx)
@@ -340,11 +341,18 @@ func startVoiceSession(
 			if origOnParticipantDisconnected != nil {
 				origOnParticipantDisconnected(rp)
 			}
-			// Don't tear down immediately: a phone call often drops the LiveKit
-			// participant for a few seconds. Freeze the session and wait for
-			// reconnect (or the grace period).
-			sendControl(true)
-			grace.onDisconnected()
+			// A hang-up or lock ends the session at once. Anything else may be
+			// transient (a phone call often drops the LiveKit participant for a
+			// few seconds): freeze the session and wait for reconnect (or the
+			// grace period).
+			reason := rp.DisconnectReason()
+			slog.Info("participant left", "session_id", payload.SessionID,
+				"participant", rp.Identity(), "reason", reason.String(),
+				"ends_session", leftOnPurpose(reason))
+			if !leftOnPurpose(reason) {
+				sendControl(true)
+			}
+			grace.onDisconnected(reason)
 		}
 
 		room, err = kodamalivekit.JoinRoom(lkCfg, payload.Room, "agent-"+payload.SessionID[:8], cb)
