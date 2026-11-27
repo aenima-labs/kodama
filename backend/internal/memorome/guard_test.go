@@ -72,6 +72,9 @@ func TestGuardRefusesEngineOwnedPages(t *testing.T) {
 		"compiled/kodama/listeners/L_1/log.md":   "call log_append",
 		"compiled/kodama/listeners/L_1/index.md": "rebuilds the index",
 		"compiled/events/index.md":               "rebuilds the index",
+		"compiled/voice/identity.md":             "the engine renders it",
+		"compiled/voice/persona-spec.md":         "the engine renders it",
+		"compiled/voice/Identity.md":             "the engine renders it",
 	} {
 		t.Run(path, func(t *testing.T) {
 			wantRefusal(t, CheckWrite(path, goodPage, nil), want)
@@ -330,6 +333,9 @@ func TestGuardAcceptsStarterPages(t *testing.T) {
 		}
 		_, rel, _ := strings.Cut(filepath.ToSlash(file), "/compiled/")
 		path := "compiled/" + rel
+		if slices.Contains(enginePages, path) {
+			continue
+		}
 		raw, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
@@ -339,6 +345,10 @@ func TestGuardAcceptsStarterPages(t *testing.T) {
 		}
 		if err := CheckWrite(path, string(raw), existingFrom(t, string(raw))); err != nil {
 			t.Errorf("%s as a rewrite: %v", file, err)
+		}
+		donorRoot, _, _ := strings.Cut(file, string(filepath.Separator)+"compiled"+string(filepath.Separator))
+		if err := CheckLinkTargets(context.Background(), noPages{}, "p", donorRoot, path, string(raw), nil); err != nil {
+			t.Errorf("%s links: %v", file, err)
 		}
 		checked++
 	}

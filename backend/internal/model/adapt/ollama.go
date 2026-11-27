@@ -106,11 +106,17 @@ func (m *Ollama) GenerateContent(ctx context.Context, req *adkmodel.LLMRequest, 
 			"prompt_tokens", last.Metrics.PromptEvalCount, "output_tokens", last.Metrics.EvalCount,
 			"content_chars", len(last.Message.Content), "thinking_chars", len(last.Message.Thinking),
 			"tool_calls", len(last.Message.ToolCalls), "done_reason", last.DoneReason)
-		yield(&adkmodel.LLMResponse{
+		out := &adkmodel.LLMResponse{
 			Content:       content,
 			TurnComplete:  true,
 			UsageMetadata: usageFromMetrics(last.Metrics),
-		}, nil)
+		}
+		if n := droppedToolCalls(last); n > 0 {
+			slog.Warn("ollama dropped tool calls it could not parse; its log says why",
+				"model", m.modelName, "dropped", n, "returned", len(last.Message.ToolCalls))
+			out.CustomMetadata = map[string]any{droppedToolCallsKey: n}
+		}
+		yield(out, nil)
 	}
 }
 
@@ -145,6 +151,7 @@ func (m *Ollama) chatRequest(req *adkmodel.LLMRequest, stream bool) (*api.ChatRe
 		Tools:    tools,
 		Options:  opts,
 	}
+	chatReq.Logprobs = !stream && len(tools) > 0
 	switch m.think {
 	case "on":
 		chatReq.Think = &api.ThinkValue{Value: true}

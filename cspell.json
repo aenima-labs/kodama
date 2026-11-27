@@ -424,6 +424,9 @@
     "starttls",
     "STARTTLS",
     "EHLO",
-    "ESMTP"
+    "ESMTP",
+    "logprob",
+    "logprobs",
+    "qwen"
   ]
 }

@@ -44,6 +44,10 @@ const shrinkGuardWords = 40
 // associations may go: the schema's own template for it has empty lists.
 const briefWords = 400
 
+// The engine renders these pages from structured stores (onboarding facts, L1
+// scores) and rewrites them, so the memorizer may read and link to them only.
+var enginePages = []string{data.CompiledPrefix + "voice/identity.md", data.CompiledPrefix + "voice/persona-spec.md"}
+
 // keptFields carry a page's provenance, associations and history. A rewrite
 // may change them but may not drop or empty one the page has.
 var keptFields = []string{"status", "sources", "links", "revisions", "origin", "lifecycle"}
@@ -171,12 +175,21 @@ func CheckAppend(relPath, addition string, existing *ExistingPage) error {
 	return nil
 }
 
-// checkPagePath accepts a clean path under compiled/ to a page the memorizer
-// owns.
+// plainPagePath reports whether p is a clean relative path under compiled/.
+func plainPagePath(p string) bool {
+	clean := path.Clean(strings.TrimLeft(strings.ReplaceAll(strings.TrimSpace(p), "\\", "/"), "/"))
+	return p == clean && !strings.Contains(p, "..") && strings.HasPrefix(clean, data.CompiledPrefix)
+}
+
+// checkPagePath accepts a plain path to a page the memorizer owns.
 func checkPagePath(relPath string) error {
-	clean := path.Clean(strings.TrimLeft(strings.ReplaceAll(strings.TrimSpace(relPath), "\\", "/"), "/"))
-	if relPath != clean || strings.Contains(relPath, "..") || !strings.HasPrefix(clean, data.CompiledPrefix) {
+	if !plainPagePath(relPath) {
 		return fmt.Errorf("invalid path %q: use a plain relative path under %s, such as compiled/entities/some-name.md", relPath, data.CompiledPrefix)
+	}
+	for _, own := range enginePages {
+		if strings.EqualFold(relPath, own) {
+			return fmt.Errorf("%s may not be written: the engine renders it from what the person entered. Put what this session says about them in a page under compiled/entities/ or in compiled/synthesis/", relPath)
+		}
 	}
 	switch base := path.Base(relPath); {
 	case strings.EqualFold(base, "index.md"):

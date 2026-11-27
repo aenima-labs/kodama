@@ -30,11 +30,22 @@ type toolCall struct {
 	args map[string]any
 }
 
-// scriptedModel is an Ollama server that answers each pass's first request
-// with the scripted tool calls and every later one with text.
-type scriptedModel struct {
-	mu    sync.Mutex
+// scriptedReply is one model reply: the tool calls that parse, and how many
+// more the model opened that Ollama dropped.
+type scriptedReply struct {
 	calls []toolCall
+	lost  int
+}
+
+// scriptedModel is an Ollama server that answers each pass's first request
+// with the scripted tool calls and every later one with text. With replies
+// set, it answers the requests with those in turn instead, then with text.
+type scriptedModel struct {
+	mu      sync.Mutex
+	calls   []toolCall
+	replies []scriptedReply
+	// requests are the chat requests received.
+	requests []api.ChatRequest
 	// passes counts the requests that carried no tool result yet.
 	passes int
 	// results are the tool results the memorizer sent back, in order.
@@ -55,23 +66,49 @@ func (m *scriptedModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			results = append(results, msg.Content)
 		}
 	}
-	reply := api.Message{Role: "assistant", Content: "Done."}
+	m.requests = append(m.requests, req)
+	next := scriptedReply{}
 	if len(results) == 0 {
 		m.passes++
-		if len(m.calls) > 0 {
-			reply.Content = ""
-			for _, c := range m.calls {
-				args := api.NewToolCallFunctionArguments()
-				for k, v := range c.args {
-					args.Set(k, v)
-				}
-				reply.ToolCalls = append(reply.ToolCalls, api.ToolCall{Function: api.ToolCallFunction{Name: c.name, Arguments: args}})
-			}
-		}
+		next.calls = m.calls
 	} else {
 		m.results = results
 	}
-	_ = json.NewEncoder(w).Encode(api.ChatResponse{Model: req.Model, Message: reply, Done: true, DoneReason: "stop"})
+	if m.replies != nil {
+		next = scriptedReply{}
+		if n := len(m.requests); n <= len(m.replies) {
+			next = m.replies[n-1]
+		}
+	}
+	reply := api.Message{Role: "assistant"}
+	for _, c := range next.calls {
+		args := api.NewToolCallFunctionArguments()
+		for k, v := range c.args {
+			args.Set(k, v)
+		}
+		reply.ToolCalls = append(reply.ToolCalls, api.ToolCall{Function: api.ToolCallFunction{Name: c.name, Arguments: args}})
+	}
+	if len(next.calls) == 0 && next.lost == 0 {
+		reply.Content = "Done."
+	}
+	resp := api.ChatResponse{Model: req.Model, Message: reply, Done: true, DoneReason: "stop"}
+	if req.Logprobs { // one opening token for each call the model made
+		for range len(next.calls) + next.lost {
+			resp.Logprobs = append(resp.Logprobs, api.Logprob{TokenLogprob: api.TokenLogprob{Token: "<|tool_call>"}})
+		}
+	}
+	_ = json.NewEncoder(w).Encode(resp)
+}
+
+// asked returns the requests that ended in a message asking for lost calls.
+func (m *scriptedModel) asked() int {
+	n := 0
+	for _, req := range m.requests {
+		if last := req.Messages[len(req.Messages)-1]; last.Role == "user" && strings.Contains(last.Content, "could not be read") {
+			n++
+		}
+	}
+	return n
 }
 
 type ingestFixture struct {
@@ -89,9 +126,9 @@ func newIngestFixture(t *testing.T, sessionID, mode string, calls ...toolCall) i
 	t.Helper()
 	db := newTestDB(t)
 	t.Cleanup(func() { // the count is per process and outlives one test run
-		emptyPasses.mu.Lock()
-		defer emptyPasses.mu.Unlock()
-		delete(emptyPasses.n, sessionID)
+		incompletePasses.mu.Lock()
+		defer incompletePasses.mu.Unlock()
+		delete(incompletePasses.n, sessionID)
 	})
 	seedSessionWithTurn(t, db, sessionID, time.Minute)
 	if _, err := db.Exec(context.Background(), `UPDATE conversations SET mode = ?, listener_id = ? WHERE session_id = ?`,
@@ -165,7 +202,7 @@ func TestMemorizerIngest_DonationPassWithNoPageStaysUnmaintained(t *testing.T) {
 	const id = "wrote-nothing"
 	f := newIngestFixture(t, id, "donation")
 
-	for pass := 1; pass <= maxEmptyPasses; pass++ {
+	for pass := 1; pass <= maxIncompletePasses; pass++ {
 		if err := f.ingest(); !errors.Is(err, errNoPages) {
 			t.Fatalf("pass %d error = %v, want errNoPages", pass, err)
 		}
@@ -177,8 +214,8 @@ func TestMemorizerIngest_DonationPassWithNoPageStaysUnmaintained(t *testing.T) {
 	if err := f.ingest(); err != nil {
 		t.Fatalf("after the last pass error = %v, want nil", err)
 	}
-	if f.model.passes != maxEmptyPasses || maintained(t, f.db, id) {
-		t.Errorf("passes = %d, maintained = %v; want %d, false", f.model.passes, maintained(t, f.db, id), maxEmptyPasses)
+	if f.model.passes != maxIncompletePasses || maintained(t, f.db, id) {
+		t.Errorf("passes = %d, maintained = %v; want %d, false", f.model.passes, maintained(t, f.db, id), maxIncompletePasses)
 	}
 }
 
@@ -259,6 +296,103 @@ func TestMemorizerIngest_DonationPassWithAPageIsMaintained(t *testing.T) {
 	}
 	if !maintained(t, f.db, id) {
 		t.Error("session not marked maintained")
+	}
+}
+
+func TestMemorizerIngest_LinksAndEnginePagesAreGuarded(t *testing.T) {
+	const id = "links-and-voice"
+	const linked = "---\ntitle: Mill\nlinks:\n  - to: compiled/entities/nobody.md\n    kind: about\n---\n\nThe mill.\n"
+	f := newIngestFixture(t, id, "donation",
+		write("compiled/entities/mill.md", linked),
+		toolCall{"memorome_append", map[string]any{"path": "compiled/entities/loom.md", "content": linked}},
+		write("compiled/voice/identity.md", sewingRoom),
+	)
+
+	if err := f.ingest(); !errors.Is(err, errNoPages) {
+		t.Fatalf("error = %v, want errNoPages", err)
+	}
+	got := strings.Join(f.model.results, "\n")
+	if n := strings.Count(got, "link to a missing page"); n != 2 || !strings.Contains(got, "the engine renders it") {
+		t.Errorf("want two missing-link refusals and one engine page refusal:\n%s", got)
+	}
+	for _, folder := range []string{"entities", "voice"} {
+		if _, err := os.Stat(filepath.Join(f.donorRoot, "compiled", folder)); !os.IsNotExist(err) {
+			t.Errorf("a page was written under compiled/%s", folder)
+		}
+	}
+}
+
+func TestMemorizerIngest_LostCallsAreAskedForAgain(t *testing.T) {
+	const id = "lost-then-sent"
+	f := newIngestFixture(t, id, "donation")
+	f.model.replies = []scriptedReply{
+		{lost: 1}, // the whole reply was one call, and it was dropped
+		{calls: []toolCall{write("compiled/entities/sewing-room.md", sewingRoom)}},
+	}
+
+	if err := f.ingest(); err != nil {
+		t.Fatalf("ingest: %v", err)
+	}
+	if !maintained(t, f.db, id) || f.model.asked() != 1 || len(f.model.requests) != 3 {
+		t.Errorf("maintained = %v, asked = %d, requests = %d; want true, 1, 3",
+			maintained(t, f.db, id), f.model.asked(), len(f.model.requests))
+	}
+	if _, err := os.Stat(filepath.Join(f.donorRoot, "compiled/entities/sewing-room.md")); err != nil {
+		t.Errorf("the page asked for again was not written: %v", err)
+	}
+}
+
+func TestMemorizerIngest_DonationPassThatKeepsLosingCallsStaysUnmaintained(t *testing.T) {
+	const id = "keeps-losing"
+	f := newIngestFixture(t, id, "donation")
+	f.model.replies = []scriptedReply{
+		{calls: []toolCall{write("compiled/entities/sewing-room.md", sewingRoom)}, lost: 1},
+		{}, // text: the first run ends
+		{lost: 1},
+		{lost: 2},
+	}
+
+	if err := f.ingest(); !errors.Is(err, errLostCalls) {
+		t.Fatalf("error = %v, want errLostCalls", err)
+	}
+	if maintained(t, f.db, id) {
+		t.Error("a pass that still lost calls marked the session maintained")
+	}
+	if f.model.asked() != maxResends || len(f.model.requests) != 4 {
+		t.Errorf("asked = %d, requests = %d; want %d, 4", f.model.asked(), len(f.model.requests), maxResends)
+	}
+	// The pages that did arrive stay, and the catalog lists them.
+	index, err := os.ReadFile(filepath.Join(f.donorRoot, "compiled", "index.md"))
+	if err != nil || !strings.Contains(string(index), "sewing-room") {
+		t.Errorf("index = %q, %v; want the written page listed", index, err)
+	}
+}
+
+func TestMemorizerIngest_AnAnswerWithoutAWriteDoesNotMakeUpForLostCalls(t *testing.T) {
+	const id = "says-done"
+	f := newIngestFixture(t, id, "donation")
+	f.model.replies = []scriptedReply{
+		{calls: []toolCall{write("compiled/entities/sewing-room.md", sewingRoom)}, lost: 1},
+	} // every later reply is text
+
+	if err := f.ingest(); !errors.Is(err, errLostCalls) {
+		t.Fatalf("error = %v, want errLostCalls", err)
+	}
+	if maintained(t, f.db, id) || f.model.asked() != maxResends {
+		t.Errorf("maintained = %v, asked = %d; want false, %d", maintained(t, f.db, id), f.model.asked(), maxResends)
+	}
+}
+
+func TestMemorizerIngest_InteractionPassWithLostCallsIsMaintained(t *testing.T) {
+	const id = "listener-lost"
+	f := newIngestFixture(t, id, "interaction")
+	f.model.replies = []scriptedReply{{lost: 1}, {lost: 1}, {lost: 1}}
+
+	if err := f.ingest(); err != nil {
+		t.Fatalf("ingest: %v", err)
+	}
+	if !maintained(t, f.db, id) || f.model.asked() != maxResends {
+		t.Errorf("maintained = %v, asked = %d; want true, %d", maintained(t, f.db, id), f.model.asked(), maxResends)
 	}
 }
 
