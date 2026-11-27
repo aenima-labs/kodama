@@ -151,6 +151,9 @@ type AudioSession struct {
 
 	// muted is true while the agent is speaking; suppresses capture.
 	muted bool
+	// timedMute is true while muted by MuteFor, which ends on its own;
+	// SetMuted's mute lasts until SetMuted(false).
+	timedMute bool
 	// muteGen increments on every mute call; a delayed unmute scheduled by
 	// MuteFor only takes effect if no newer mute call has superseded it.
 	muteGen int
@@ -184,12 +187,36 @@ type AudioSession struct {
 	// Called while a.mu is held — same constraints as OnSpeechStart.
 	OnBargeIn func()
 
+	// OnSpeechEnd, if set, is invoked when a speech segment that
+	// OnSpeechStart announced ends: on every flush, whether the utterance is
+	// dispatched or dropped as too short, and on a push-to-talk release with
+	// no speech. The Gemini Live engine uses the pair to mark the listener's
+	// activity for Live. Called while a.mu is held — same constraints as
+	// OnSpeechStart.
+	OnSpeechEnd func()
+
 	// manual, when true, disables energy VAD start/end and energy barge-in.
 	// Frames are discarded until Arm() and flushed only on Disarm() (or the
 	// max-utterance safety valve). Set by listen.mode data-channel messages.
 	manual bool
 	// armed is true between Arm() and Disarm() while manual. Guarded by mu.
 	armed bool
+
+	// frameSink, when set, receives every 16 kHz 20 ms frame, including the
+	// silence filled in for Opus DTX gaps, before the VAD sees it, muted or
+	// not: the Gemini Live engine must hear the listener while the agent
+	// speaks. The VAD keeps running, so OnSpeechStart and OnSpeechEnd still
+	// mark the listener's turns. Guarded by mu.
+	frameSink func([]int16)
+}
+
+// SetFrameSink hands every decoded frame to sink as well as the VAD. The
+// sink runs on the track's goroutine with a.mu held and must not block or
+// call back into the AudioSession; it owns the slice. nil removes it.
+func (a *AudioSession) SetFrameSink(sink func([]int16)) {
+	a.mu.Lock()
+	a.frameSink = sink
+	a.mu.Unlock()
 }
 
 func newAudioSession(audioCh chan<- audio.Utterance, cfg VADConfig) *AudioSession {
@@ -231,6 +258,7 @@ func (a *AudioSession) UpdateVAD(endSilenceFrames int, speechThreshold float64, 
 func (a *AudioSession) SetMuted(muted bool) {
 	a.mu.Lock()
 	a.muted = muted
+	a.timedMute = false
 	if muted {
 		// Discard any in-progress speech so we don't emit a partial utterance.
 		a.state = vadIdle
@@ -262,6 +290,7 @@ func (a *AudioSession) SetMuted(muted bool) {
 func (a *AudioSession) MuteFor(d time.Duration) {
 	a.mu.Lock()
 	a.muted = true
+	a.timedMute = true
 	a.state = vadIdle
 	a.voiced = 0
 	a.silent = 0
@@ -274,14 +303,39 @@ func (a *AudioSession) MuteFor(d time.Duration) {
 	a.bargeInFired = false
 	a.mu.Unlock()
 	slog.Debug("audio: VAD muted for playback", "duration", d)
+	a.unmuteAfter(d, gen)
+}
 
+// ExtendMute moves the end of a MuteFor mute to d from now, earlier or
+// later, without the fresh barge-in window MuteFor opens. A voice streamed
+// in real time moves its end many times a second, and each MuteFor would
+// reset the run of loud frames a barge-in needs. It does nothing unless
+// MuteFor's mute is still on: not after a barge-in or the timer unmuted, nor
+// over SetMuted(true).
+func (a *AudioSession) ExtendMute(d time.Duration) {
+	a.mu.Lock()
+	if !a.muted || !a.timedMute {
+		a.mu.Unlock()
+		return
+	}
+	a.muteGen++
+	gen := a.muteGen
+	a.mu.Unlock()
+	a.unmuteAfter(d, gen)
+}
+
+// unmuteAfter ends the mute of generation gen after d, unless a newer mute
+// call has replaced it.
+func (a *AudioSession) unmuteAfter(d time.Duration, gen int) {
 	time.AfterFunc(d, func() {
 		a.mu.Lock()
-		if a.muteGen == gen {
+		ended := a.muteGen == gen
+		if ended {
 			a.muted = false
+			a.timedMute = false
 		}
 		a.mu.Unlock()
-		if a.muteGen == gen {
+		if ended {
 			slog.Debug("audio: VAD unmuted after playback")
 		}
 	})
@@ -407,6 +461,9 @@ func (a *AudioSession) Disarm() {
 	a.voiced = 0
 	a.silent = 0
 	slog.Info("audio: listen disarmed with no speech — dropping")
+	if a.OnSpeechEnd != nil {
+		a.OnSpeechEnd()
+	}
 }
 
 // processFrame runs one 16 kHz 20ms PCM frame through the VAD state machine.
@@ -414,6 +471,10 @@ func (a *AudioSession) Disarm() {
 func (a *AudioSession) processFrame(pcm16k []int16) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+
+	if a.frameSink != nil {
+		a.frameSink(append([]int16(nil), pcm16k...))
+	}
 
 	if a.manual {
 		if !a.armed {
@@ -524,6 +585,9 @@ func (a *AudioSession) flushUtterance(trailAllowance int, reason string) {
 		a.silent = 0
 		a.voiced = 0
 		a.state = vadIdle
+		if a.OnSpeechEnd != nil {
+			a.OnSpeechEnd()
+		}
 		return
 	}
 
@@ -547,6 +611,9 @@ func (a *AudioSession) flushUtterance(trailAllowance int, reason string) {
 	a.silent = 0
 	a.voiced = 0
 	a.state = vadIdle
+	if a.OnSpeechEnd != nil {
+		a.OnSpeechEnd()
+	}
 }
 
 func (a *AudioSession) consumeTrack(track *webrtc.TrackRemote) {

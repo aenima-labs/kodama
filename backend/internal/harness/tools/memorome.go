@@ -101,6 +101,12 @@ type MemoromeSearchResult struct {
 }
 
 func MemoromeSearch(ctx adkagent.Context, input MemoromeSearchInput) (MemoromeSearchOutput, error) {
+	return SearchPages(ctx, input)
+}
+
+// SearchPages is memorome_search for a caller outside an ADK runner, such as
+// the Gemini Live engine. ctx must carry a SessionContext.
+func SearchPages(ctx context.Context, input MemoromeSearchInput) (MemoromeSearchOutput, error) {
 	sc, ok := FromContext(ctx)
 	if !ok {
 		return MemoromeSearchOutput{}, fmt.Errorf("memorome_search: no session context")
@@ -162,6 +168,12 @@ type MemoromeReadOutput struct {
 }
 
 func MemoromeRead(ctx adkagent.Context, input MemoromeReadInput) (MemoromeReadOutput, error) {
+	return ReadPage(ctx, input)
+}
+
+// ReadPage is memorome_read for a caller outside an ADK runner, such as the
+// Gemini Live engine. ctx must carry a SessionContext.
+func ReadPage(ctx context.Context, input MemoromeReadInput) (MemoromeReadOutput, error) {
 	sc, ok := FromContext(ctx)
 	if !ok {
 		return MemoromeReadOutput{}, fmt.Errorf("memorome_read: no session context")

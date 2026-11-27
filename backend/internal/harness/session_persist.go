@@ -11,6 +11,7 @@ import (
 	"github.com/aenimalabs/kodama/internal/harness/guardrails"
 	"github.com/aenimalabs/kodama/internal/telemetry"
 	"github.com/aenimalabs/kodama/internal/usage"
+	"github.com/nats-io/nats.go"
 )
 
 // NormalizeTurnOutcome replaces nil slices with empty slices so GET JSON never
@@ -202,11 +203,17 @@ func (vs *VoiceSession) flushAccounting() {
 // enableHTTPTurns subscribes to sessions.{id}.turn and marks the session ready
 // for HTTP join. No NATS connection is a no-op (voice-only tests).
 func (vs *VoiceSession) enableHTTPTurns() (func(), error) {
+	return vs.enableTurnSubject(vs.onHTTPTurn)
+}
+
+// enableTurnSubject subscribes handler to sessions.{id}.turn and marks the
+// session ready: the API's join and session document wait for ready_at.
+func (vs *VoiceSession) enableTurnSubject(handler nats.MsgHandler) (func(), error) {
 	noop := func() {}
 	if vs.deps.NATS == nil {
 		return noop, nil
 	}
-	sub, err := vs.deps.NATS.Subscribe(TurnSubject(vs.sessionID), vs.onHTTPTurn)
+	sub, err := vs.deps.NATS.Subscribe(TurnSubject(vs.sessionID), handler)
 	if err != nil {
 		return noop, fmt.Errorf("subscribe session turn: %w", err)
 	}
