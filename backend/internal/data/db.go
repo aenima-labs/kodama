@@ -25,9 +25,10 @@ var sqliteSchema string
 // DB wraps *sql.DB and provides the interface used by all repos and subsystems.
 // It replaces *pgxpool.Pool throughout the codebase.
 type DB struct {
-	db    *sql.DB
-	path  string
-	ftsMu sync.Mutex
+	db     *sql.DB
+	path   string
+	ftsMu  sync.Mutex
+	embeds *embedCache
 }
 
 // ftsIndexTokenizer is the analyzer for both search indexes. The query
@@ -90,7 +91,16 @@ func OpenSQLite(path string) (*DB, error) {
 		return nil, fmt.Errorf("fts tokenizer: %w", err)
 	}
 
-	return &DB{db: db, path: path}, nil
+	if err := backfillEmbeddingDim(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("backfill embedding dimension: %w", err)
+	}
+	if err := deriveStale(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("derive page facets: %w", err)
+	}
+
+	return &DB{db: db, path: path, embeds: newEmbedCache()}, nil
 }
 
 // migrateAddColumns adds columns introduced after the initial schema to
@@ -189,7 +199,30 @@ func migrateAddColumns(db *sql.DB) error {
 	if err := addColumnIfMissing(db, "memorome_pages", "embedding_model", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		return err
 	}
+	for _, col := range []struct{ name, typ string }{
+		{"embedding_dim", "INTEGER NOT NULL DEFAULT 0"},
+		{"status", "TEXT NOT NULL DEFAULT ''"},
+		{"valid_from", "INTEGER NOT NULL DEFAULT 0"},
+		{"valid_to", "INTEGER NOT NULL DEFAULT 0"},
+		{"importance", "INTEGER NOT NULL DEFAULT 0"},
+		{"derived_v", "INTEGER NOT NULL DEFAULT 0"},
+	} {
+		if err := addColumnIfMissing(db, "memorome_pages", col.name, col.typ); err != nil {
+			return err
+		}
+	}
 	return addColumnIfMissing(db, "memorome_pages", "metadata", "TEXT NOT NULL DEFAULT ''")
+}
+
+// backfillEmbeddingDim records the dimension of vectors stored before the
+// embedding_dim column. Embeddings are float32, four bytes a dimension. It
+// runs after the search index is known to be whole, because the update fires
+// the index triggers.
+func backfillEmbeddingDim(db *sql.DB) error {
+	_, err := db.Exec(`
+		UPDATE memorome_pages SET embedding_dim = length(embedding) / 4
+		WHERE embedding IS NOT NULL AND embedding_dim = 0`)
+	return err
 }
 
 // ensureIndexTokenizer rebuilds a search index whose tokenizer is not

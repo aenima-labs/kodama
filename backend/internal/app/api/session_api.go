@@ -75,6 +75,10 @@ func registerSessionRoutesJoinTimeout(
 			// TextMode runs a text-ingress session (eval). Forced true for eval token.
 			TextMode bool `json:"text_mode"`
 			Quiet    bool `json:"quiet"`
+			// Audio asks for a voice session under the eval token: the eval
+			// runner joins the LiveKit room as the listener and speaks. Other
+			// tokens ignore it; they choose with text_mode.
+			Audio bool `json:"audio"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "bad request: "+err.Error(), http.StatusBadRequest)
@@ -106,7 +110,7 @@ func registerSessionRoutesJoinTimeout(
 				http.Error(w, "eval sessions require kind=eval presence", http.StatusForbidden)
 				return
 			}
-			req.TextMode = true
+			req.TextMode = !req.Audio
 		} else if kind == data.PresenceKindEval {
 			http.Error(w, "donor/listener cannot open sessions on eval presences", http.StatusForbidden)
 			return
@@ -550,8 +554,20 @@ func registerSessionRoutesJoinTimeout(
 				http.Error(w, "wait_until=idle_nudge required", http.StatusBadRequest)
 				return
 			}
+		case "scripted":
+			// An eval writes a fixed exchange into the conversation, as
+			// history for the turn it then measures. No model is called.
+			if !isEval {
+				http.Error(w, "kind scripted is for eval sessions", http.StatusForbidden)
+				return
+			}
+			reply, _ := req["reply"].(string)
+			if strings.TrimSpace(user) == "" || strings.TrimSpace(reply) == "" {
+				http.Error(w, "user and reply required", http.StatusBadRequest)
+				return
+			}
 		default:
-			http.Error(w, "kind must be user, ambient, or wait", http.StatusBadRequest)
+			http.Error(w, "kind must be user, ambient, wait, or scripted", http.StatusBadRequest)
 			return
 		}
 		if nc == nil {

@@ -1,0 +1,41 @@
+id: E03
+slug: wedding-1975
+title: The wedding
+kind: new
+sitting: 8
+date: 2026-11-10
+place: Aina's kitchen, Tampere
+who: [Aina, Elias, Martta]
+when: Saturday 16 August 1975
+where: Tampere; the meal in the railwaymen's hall
+what: >
+  Aina tells the wedding: the dress her mother sewed without a word about the
+  groom, the forty guests in the railwaymen's hall, the clock his workmates
+  gave, and Elias counting the waltz.
+canon_pages: [compiled/entities/elias-kaarnisto.md, compiled/entities/martta.md, compiled/themes/approval.md]
+facts:
+  - id: E03-F1
+    text: Aina and Elias married on Saturday 16 August 1975 in Tampere.
+    check: ["16 August 1975|August 16,? 1975|sixteenth of August,? 1975"]
+  - id: E03-F2
+    text: Martta sewed the wedding dress herself, although she did not approve of Elias.
+    check: ["dress", "sew(ed|n)|made the dress"]
+  - id: E03-F3
+    text: The dress was plain ivory, long-sleeved, with no lace, because Aina wanted no lace.
+    check: ["ivory", "no lace"]
+  - id: E03-F4
+    text: During the fittings Martta said nothing about Elias; Aina says the hem was the straightest her mother ever sewed.
+    check: ["fittings?", "straightest"]
+  - id: E03-F5
+    text: Elias's workmates from the railway gave them a wall clock, which still hangs in Aina's kitchen.
+    check: ["clock", "still hangs"]
+  - id: E03-F6
+    text: During the wedding waltz Elias counted under his breath and Aina could hear it.
+    check: ["waltz", "under his breath"]
+  - id: E03-F7
+    text: There were forty guests, and the meal was held in the railwaymen's hall.
+    check: ["forty guests", "railwaymen'?s hall"]
+  - id: E03-F8
+    quote: true
+    text: 'Aina says: "My mother made the dress and did not make a speech. With her those were the same sentence."'
+    check: ["did not make a speech", "same sentence"]

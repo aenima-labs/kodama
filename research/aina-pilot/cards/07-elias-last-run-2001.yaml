@@ -1,0 +1,41 @@
+id: E07
+slug: elias-last-run-2001
+title: Elias's last run
+kind: new
+sitting: 12
+date: 2026-11-24
+place: Aina's kitchen, Tampere
+who: [Aina, Elias, Kaisa, Mikko]
+when: Friday 30 November 2001
+where: Tampere railway station; home; the mill
+what: >
+  Aina tells Elias's last day as a locomotive driver: the evening train from
+  Helsinki, the family on the platform, the whistle from his workmates, the
+  cap on the hook, and the Monday he turned up at the mill.
+canon_pages: [compiled/entities/elias-kaarnisto.md]
+facts:
+  - id: E07-F1
+    text: Elias's last working day on the railway was Friday 30 November 2001, after thirty-four years.
+    check: ["30 November 2001|November 30,? 2001|thirtieth of November,? 2001", "thirty-four years"]
+  - id: E07-F2
+    text: His last run as a driver was the evening train from Helsinki to Tampere.
+    check: ["evening train", "Helsinki"]
+  - id: E07-F3
+    text: Aina, Kaisa and Mikko waited for him on the platform at Tampere station.
+    check: ["platform", "Kaisa", "Mikko"]
+  - id: E07-F4
+    text: The train came in one minute early, and he sat in the cab until the clock showed the right minute before he stepped down.
+    check: ["one minute early", "cab"]
+  - id: E07-F5
+    text: His workmates gave him a brass locomotive whistle mounted on an oak board.
+    check: ["brass", "whistle", "oak"]
+  - id: E07-F6
+    text: At home he hung his uniform cap on the hook by the door, and it still hangs there.
+    check: ["cap", "hook"]
+  - id: E07-F7
+    text: On the first Monday of his retirement he came to the mill at seven in the morning and asked what needed fixing.
+    check: ["Monday", "seven", "fixing|fix"]
+  - id: E07-F8
+    quote: true
+    text: 'Aina says: "Thirty-four years and he was never late with a train. He was late for dinner all the time, but never with a train."'
+    check: ["never late with a train", "late for dinner"]

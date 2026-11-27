@@ -252,6 +252,26 @@ type ModelsConfig struct {
 	GeminiLocation string `mapstructure:"gemini_location"`
 	// GeminiModel is the chat model id. Default: "gemini-3.8-flash".
 	GeminiModel string `mapstructure:"gemini_model"`
+	// GeminiLiveLocation is the Vertex location of the Gemini Live engine
+	// (realtime provider gemini-live). Live is not served on global or in
+	// the EU regions (20 Nov 2026). Default: "us-central1".
+	GeminiLiveLocation string `mapstructure:"gemini_live_location"`
+	// GeminiLiveVoice is the prebuilt voice Gemini Live speaks in. Live has
+	// no cloned voices. Default: "Kore". // cspell:disable-line
+	GeminiLiveVoice string `mapstructure:"gemini_live_voice"`
+	// GeminiLiveSilenceMs is how long Live's own end-of-speech detection
+	// waits in silence before the listener's turn ends. Default: 800.
+	GeminiLiveSilenceMs int `mapstructure:"gemini_live_silence_ms"`
+	// GeminiLiveTurns is who decides when the listener's turn starts and
+	// ends: "kodama" (Kodama's energy VAD marks activity for Live; the
+	// default) or "live" (Live's own detection, which ended short questions
+	// early in testing, 20 Nov 2026).
+	GeminiLiveTurns string `mapstructure:"gemini_live_turns"`
+	// GeminiLiveAudio is how Live's voice reaches the listener: "track" (an
+	// audio track in the room, streamed in real time; the default) or
+	// "clips" (tts.audio clips, which stuttered: Live sends audio at real
+	// time, 24 Nov 2026).
+	GeminiLiveAudio string `mapstructure:"gemini_live_audio"`
 
 	// AnthropicBaseURL allows pointing at a custom Anthropic-compatible
 	// endpoint. Default: https://api.anthropic.com.
@@ -426,6 +446,13 @@ type OllamaConfig struct {
 	Model      string `mapstructure:"model"`
 	EmbedModel string `mapstructure:"embed_model"`
 	TimeoutMS  int    `mapstructure:"timeout_ms"`
+	// NumCtx is the context length sent to Ollama as num_ctx on every chat
+	// call. Zero sends none, and Ollama then uses its own default, which is
+	// shorter than a memorizer prompt and cuts it without an error.
+	NumCtx int `mapstructure:"num_ctx"`
+	// Think is "on" or "off" for models that can reason before they answer
+	// (gemma4, for one). Empty sends nothing and Ollama then thinks by default.
+	Think string `mapstructure:"think"`
 }
 
 type WhisperConfig struct {

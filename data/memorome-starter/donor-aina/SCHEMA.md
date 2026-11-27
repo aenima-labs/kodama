@@ -36,8 +36,8 @@ https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f.)
 
 ```
 compiled/
-  index.md              — master catalog of the *donor* subject
-  log.md                — append-only changelog for donor pages
+  index.md              — master catalog of the *donor* subject (engine-owned)
+  log.md                — append-only changelog for donor pages (engine-owned)
   open-questions.md      — contradictions and stale claims found during lint
   entities/             — named people, places, organisations (semantic)
   events/                — specific life events (named with slug, e.g. meeting-elias.md) (episodic)
@@ -110,9 +110,10 @@ need no shared words or entities.
 
 **Navigation vs associations.** Typed `links:` are the association graph.
 When the body names another compiled page, also write a relative markdown
-hyperlink (`[Elias](../entities/elias-kaarnisto.md)`). The engine rebuilds
-`compiled/index.md` and `compiled/kodama/index.md` after ingest so every
-page is listed; a missed catalog row cannot hide a page.
+hyperlink (`[Elias](../entities/elias-kaarnisto.md)`). The engine owns every
+`index.md` and `log.md`: it rebuilds the index after ingest so every page is
+listed, and it logs each page you write. Never write either file; the write
+tools refuse them.
 
 ### `revisions:`
 
@@ -155,8 +156,6 @@ When a whole page is replaced: old page `status: superseded`, new page
    entities with no page. Listener-session abstains become `origin: listener_miss`.
 6. Update `compiled/synthesis/life-overview.md` if the overall narrative shifts,
    and always rewrite `compiled/synthesis/current.md`.
-7. Update `compiled/index.md` and append to `compiled/log.md`.
-   The engine also rebuilds the catalog after this pass.
 
 ### Lint (runs periodically, independent of any single session)
 
@@ -180,8 +179,7 @@ it is talking to and what has been covered.
 2. You may read donor compiled to know what is already known about Aina.
    Never copy listener-said facts into donor compiled. Never write under
    `compiled/entities/` etc.
-3. Refresh `compiled/kodama/synthesis/current.md` and `compiled/kodama/index.md`;
-   append to `compiled/kodama/log.md`. The engine rebuilds the kodama index.
+3. Refresh `compiled/kodama/synthesis/current.md`.
 
 ### New session in **donation mode** (Aina tells her stories)
 
@@ -190,7 +188,7 @@ it is talking to and what has been covered.
 3. Create new pages if an entity or event is mentioned for the first time.
    Do not write under `compiled/kodama/`.
 4. Update `compiled/synthesis/life-overview.md` if the overall narrative shifts.
-5. Refresh `compiled/synthesis/current.md` and `compiled/index.md`; append to `compiled/log.md`.
+5. Refresh `compiled/synthesis/current.md`.
 
 ## `compiled/implications/` — inferred, not stated
 

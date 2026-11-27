@@ -380,7 +380,7 @@ func TestAnthropic_StructuredOutputKeepsEffort(t *testing.T) {
 
 func newTestAnthropic(t *testing.T, baseURL string, opts Options) *Anthropic {
 	t.Helper()
-	client := NewAnthropicClient(baseURL, "test-key", srvClient(t))
+	client := NewAnthropicClient(baseURL, "test-key", &http.Client{})
 	return NewAnthropic(&client, "claude-sonnet-5", opts)
 }
 

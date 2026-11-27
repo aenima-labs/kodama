@@ -1,0 +1,41 @@
+id: E08
+slug: kaisa-first-year-2003
+title: Kaisa's first year at the mill
+kind: new
+sitting: 13
+date: 2026-11-26
+place: the weaving hall office, Kaarnisto Kutomo, Tampere
+who: [Aina, Kaisa, Raija, Pentti]
+when: August 2003 to summer 2004, Kaisa aged twenty-five
+where: the weaving hall of Kaarnisto Kutomo, Tampere
+what: >
+  Aina tells how Kaisa started at the mill: a full year on the looms under
+  Raija before any office work, the linen warp she ruined in her first month,
+  and what Raija said at the end of the year.
+canon_pages: [compiled/entities/kaisa-kaarnisto.md, compiled/themes/craft.md, compiled/events/choosing-a-successor-2024.md]
+facts:
+  - id: E08-F1
+    text: Kaisa started at the mill in August 2003, aged twenty-five.
+    check: ["August 2003", "twenty-five"]
+  - id: E08-F2
+    text: Aina's condition was one full year on the looms before Kaisa was allowed into the office.
+    check: ["(one|a) (full |whole )?year", "office"]
+  - id: E08-F3
+    text: Aina put her under Raija, who taught her to set a linen warp.
+    check: ["Raija", "linen warp"]
+  - id: E08-F4
+    text: In her first month Kaisa ruined a whole linen warp, sixty metres, by setting the tension wrong; Raija made her take it off and set it again herself, which took two days.
+    check: ["sixty met", "tension", "two days"]
+  - id: E08-F5
+    text: Aina said nothing about the warp at home, and Kaisa was paid a starting weaver's wage like any new weaver.
+    check: ["starting weaver'?s wage|starting wage"]
+  - id: E08-F6
+    text: Pentti, the mechanic, taught her to listen to a loom.
+    check: ["Pentti", "listen"]
+  - id: E08-F7
+    text: 'At the end of the year Raija said to Aina: "She can stay."'
+    check: ["She can stay"]
+  - id: E08-F8
+    quote: true
+    text: 'Aina says: "I did not want the weavers to work for the owner''s daughter. I wanted them to have trained her."'
+    check: ["owner'?s daughter", "to have trained her"]

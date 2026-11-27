@@ -85,6 +85,9 @@ func TestEvalFixtures_ProbePathShipsInStarter(t *testing.T) {
 	t.Parallel()
 	starter := filepath.Join("..", "..", "..", "..", "data", "memorome-starter")
 	for slug, f := range evalFixtures {
+		if f.Snapshot {
+			continue // seeded from a snapshot; nothing ships in the image
+		}
 		if _, err := os.Stat(filepath.Join(starter, fixtureStarter(slug), f.ProbePath)); err != nil {
 			t.Errorf("%s: probe %s not in starter: %v", slug, f.ProbePath, err)
 		}

@@ -32,6 +32,7 @@ import (
 	"github.com/aenimalabs/kodama/internal/onboarding"
 	"github.com/aenimalabs/kodama/internal/prompts"
 	"github.com/aenimalabs/kodama/internal/queue"
+	"github.com/aenimalabs/kodama/internal/recall"
 	"github.com/aenimalabs/kodama/internal/telemetry"
 	"github.com/aenimalabs/kodama/internal/usage"
 	"github.com/nats-io/nats.go"
@@ -93,6 +94,9 @@ type VoiceSessionDeps struct {
 	InterviewerRunner *adkrunner.Runner
 	FriendRunner      *adkrunner.Runner
 	Classifier        adkmodel.LLM
+	// Live, when set, runs this listener voice session on the Gemini Live
+	// engine instead of the cascade (see live_engine.go).
+	Live *LiveDeps
 
 	JS        jetstream.JetStream
 	AudioMute func(bool) // called with true while agent is speaking, false when done
@@ -111,6 +115,12 @@ type VoiceSessionDeps struct {
 	// SessionOnlyMemory is the presence setting listener_memory=session:
 	// the listener is remembered only within this session.
 	SessionOnlyMemory bool
+	// Recall is the presence setting models.recall: where memorome recall
+	// sits on a listener's reply path (recall_placement.go).
+	Recall provider.RecallSettings
+	// MemorizerJobsOff is the presence setting memorizer_jobs=off: the
+	// session starts no memorizer job when it ends.
+	MemorizerJobsOff bool
 
 	// PromptVersion is the catalog pin for this role, the integer version as
 	// a decimal string. Session start fails when it is missing.
@@ -329,6 +339,16 @@ type VoiceSession struct {
 	specMu sync.Mutex
 	spec   *speculation
 
+	// recall is the session's recall placement state (recall_placement.go).
+	// Nil in tests that build a session by hand: nothing is recalled.
+	recall *recallSession
+	// turnRecall is the recall record of the turn collectTurn last
+	// assembled. Turns run one at a time.
+	turnRecall *RecallTrace
+	// marks are the step times of the turn processTurn is working on
+	// (turn_record.go). Only the Run goroutine touches them.
+	marks turnMarks
+
 	// fillers holds the session's pre-synthesized filler phrases (filler.go).
 	fillers *fillerBank
 	// early is a filler plan armed before the gates decide (filler.go).
@@ -399,7 +419,7 @@ func (vs *VoiceSession) ApplySettings(cfg *config.Config, settings provider.Prof
 	}
 	var interviewer, friend *adkrunner.Runner
 	if vs.deps.Handler != nil {
-		interviewer, friend, err = vs.deps.Handler.RunnersForSettings(settings.Realtime)
+		interviewer, friend, err = vs.deps.Handler.RunnersForSettings(provider.CascadeRealtime(settings.Realtime))
 		if err != nil {
 			return fmt.Errorf("apply settings: runners: %w", err)
 		}
@@ -413,8 +433,11 @@ func (vs *VoiceSession) ApplySettings(cfg *config.Config, settings provider.Prof
 	}
 	vs.deps.TTSModel = ttsModel
 	vs.deps.Fillers = settings.Fillers
+	vs.deps.Recall = settings.Recall
+	vs.deps.MemorizerJobsOff = settings.MemorizerJobsOff()
 	sessionCtx := vs.sessionCtx
 	vs.mu.Unlock()
+	vs.recall.setSettings(settings.Recall)
 	if sessionCtx != nil {
 		// The voice may have changed; fillers must not speak in the old
 		// one. A presence that just turned fillers on needs them too.
@@ -440,7 +463,12 @@ func (vs *VoiceSession) swapClients(stt model.BatchSttClient, tts model.BatchTts
 
 // NewVoiceSession creates a VoiceSession.
 func NewVoiceSession(sessionID, presenceID, listenerID, role string, deps VoiceSessionDeps) *VoiceSession {
+	var recaller recall.Recaller
+	if deps.Handler != nil {
+		recaller = deps.Handler.recaller
+	}
 	return &VoiceSession{
+		recall:       newRecallSession(deps.Recall, recaller, presenceID, sessionID),
 		deps:         deps,
 		sessionID:    sessionID,
 		presenceID:   presenceID,
@@ -511,6 +539,7 @@ func (vs *VoiceSession) finishTurnTrace(span trace.Span, out *TurnOutcome, turnI
 	if sc.IsValid() {
 		out.TraceID = sc.TraceID().String()
 	}
+	recordTurn(span, turnID, out)
 	span.End()
 	vs.clearOpenTurn()
 	if out.TraceID == "" {
@@ -813,6 +842,9 @@ func (vs *VoiceSession) IsPaused() bool {
 // prompt. It does NOT apply on the listener side, while the self-portrait
 // form is focused, or anywhere in the questionnaire section.
 func (vs *VoiceSession) Run(ctx context.Context) error {
+	if vs.deps.Live != nil && !vs.textMode {
+		return vs.runLive(ctx)
+	}
 	ctx = vs.startAccounting(ctx)
 	go vs.heartbeat(ctx)
 	vs.sessionStart = time.Now()
@@ -833,9 +865,11 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 	}()
 	defer vs.closeSession()
 	defer vs.dropSpeculation("session ended")
+	defer vs.recall.close()
 	if err := vs.loadSystemPrompt(); err != nil {
 		return err
 	}
+	vs.startRecall(ctx)
 	vs.warmFillers(ctx)
 	if vs.deps.Sessions != nil {
 		if sess, err := vs.deps.Sessions.Get(ctx, vs.sessionID); err == nil && sess.Guardrails != "" {
@@ -1084,7 +1118,9 @@ func (vs *VoiceSession) collectTurn(ctx context.Context, kind promptctx.Kind, us
 			vs.donorName = name
 		}
 	}
-	return collectTurnFrom(ctx, vs.sessionContext(), vs.turnRequest(userText), kind, vs.systemSource)
+	mat, trace, err := collectTurnFrom(ctx, vs.sessionContext(), vs.turnRequest(userText), kind, vs.systemSource, vs.recall)
+	vs.turnRecall = trace
+	return mat, err
 }
 
 // turnRequest snapshots the Run goroutine's turn state for an assembly that
@@ -1108,16 +1144,18 @@ func (vs *VoiceSession) turnRequest(userText string) promptctx.Request {
 
 // collectTurnFrom assembles one turn's views from an explicit request. It
 // touches no VoiceSession state, so a speculation can run it off the Run
-// goroutine.
-func collectTurnFrom(ctx context.Context, sc tools.SessionContext, req promptctx.Request, kind promptctx.Kind, system promptctx.SystemSource) (*promptctx.Materialize, error) {
+// goroutine. rc is safe to share. The returned trace is the turn's recall
+// record, nil when the turn has none (donor sessions, synthetic turns).
+func collectTurnFrom(ctx context.Context, sc tools.SessionContext, req promptctx.Request, kind promptctx.Kind, system promptctx.SystemSource, rc *recallSession) (*promptctx.Materialize, *RecallTrace, error) {
 	collected, err := collectTurnViews(ctx, sc, req)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	collected.Kind = kind
 	collected.UserText = req.TurnText
 	collected.System = system
-	return promptctx.NewMaterialize(collected), nil
+	trace := recallForTurn(ctx, rc, req, kind, &collected)
+	return promptctx.NewMaterialize(collected), trace, nil
 }
 
 // listenerMicWait bounds how long the greeting waits for the listener's
@@ -1302,6 +1340,9 @@ func (vs *VoiceSession) runSyntheticTurn(ctx context.Context, prov *provenance.S
 			Role:        "agent",
 			ContentText: replyText,
 		})
+		// The greeting is the conversation's first utterance, and a
+		// background recall job starts from it like from any reply.
+		vs.recall.noteReply(replyText)
 		if vs.role == "donor" {
 			noteOnboardingSpeech(ctx, sc, &vs.onboardingSpokenNodeID)
 		}
@@ -1350,6 +1391,7 @@ func (vs *VoiceSession) runSyntheticTurn(ctx context.Context, prov *provenance.S
 // just the last chunk.
 func (vs *VoiceSession) processTurn(ctx context.Context, utt audio.Utterance, prov *provenance.State) error {
 	turnStart := time.Now()
+	vs.marks = turnMarks{}
 	// Always return to listening state when the turn finishes, even on error.
 	defer vs.publishAgentState("listening")
 	vs.publishAgentState("thinking")
@@ -1373,6 +1415,7 @@ func (vs *VoiceSession) processTurn(ctx context.Context, utt audio.Utterance, pr
 		return nil
 	}
 	slog.Info("transcribed", "session", vs.sessionID, "text", text)
+	vs.marks.sttMs = time.Since(turnStart).Milliseconds()
 	// Publish before the silence and end-of-turn gates. A held turn never
 	// reaches respondToTurn, which is otherwise the only place the user
 	// line is shown — so a quiet form or a dropped classifier used to look
@@ -1469,7 +1512,9 @@ func (vs *VoiceSession) processTurn(ctx context.Context, utt audio.Utterance, pr
 			}
 		}
 	}
+	gatesStart := time.Now()
 	gates := vs.runTurnGates(ctx, text, turnText, addr, needEOT, afterAddr)
+	vs.marks.gatesMs = time.Since(gatesStart).Milliseconds()
 
 	switch addr {
 	case addressGateQuestionnaire:
@@ -1613,6 +1658,7 @@ func (vs *VoiceSession) onHTTPTurn(msg *nats.Msg) {
 	var req struct {
 		Kind      string `json:"kind"`
 		User      string `json:"user"`
+		Reply     string `json:"reply"`
 		WaitUntil string `json:"wait_until"`
 	}
 	if err := json.Unmarshal(msg.Data, &req); err != nil {
@@ -1635,6 +1681,15 @@ func (vs *VoiceSession) onHTTPTurn(msg *nats.Msg) {
 		prov := &provenance.State{}
 		err = vs.sendIdleNudge(ctx, prov)
 		vs.publishAgentState("listening")
+	case "scripted":
+		user, reply := strings.TrimSpace(req.User), strings.TrimSpace(req.Reply)
+		if user == "" || reply == "" {
+			_ = msg.Respond([]byte(`{"error":"user and reply required"}`))
+			return
+		}
+		// The API accepts scripted only from the eval token on an eval
+		// session, so a voice eval may also set up its lead-in this way.
+		err = vs.scriptedExchange(ctx, user, reply)
 	case "ambient":
 		text := strings.TrimSpace(req.User)
 		if text == "" {
@@ -1684,6 +1739,44 @@ func (vs *VoiceSession) onHTTPTurn(msg *nats.Msg) {
 	_ = msg.Respond(b)
 }
 
+// scriptedExchange writes one fixed exchange into the conversation without
+// calling the model: the human utterance and Kodama's reply are saved as
+// turns and appended to the model's history, and the reply starts the
+// background recall job a real reply starts. An eval uses it to set up the
+// conversation that precedes the turn it measures.
+func (vs *VoiceSession) scriptedExchange(ctx context.Context, user, reply string) error {
+	vs.turnMu.Lock()
+	defer vs.turnMu.Unlock()
+	turnID := vs.mintTurnID(time.Now())
+	humanRole, mode := turnRoleAndMode(vs.role)
+	base := data.Turn{
+		SessionID:  vs.sessionID,
+		PresenceID: vs.presenceID,
+		ListenerID: vs.listenerID,
+		Mode:       mode,
+		TurnID:     turnID,
+	}
+	human, agent := base, base
+	human.Role, human.ContentText = humanRole, user
+	agent.Role, agent.ContentText = "agent", reply
+	vs.saveAndPublishEmbed(ctx, human)
+	vs.saveAndPublishEmbed(ctx, agent)
+	if vs.deps.Handler != nil {
+		if err := vs.deps.Handler.AppendScriptedExchange(ctx, vs.role, vs.sessionID, user, reply); err != nil {
+			return err
+		}
+	}
+	vs.noteExchange(user, reply)
+	out := NormalizeTurnOutcome(TurnOutcome{Reply: reply, Kind: "scripted", Addressed: true})
+	vs.recall.note(recall.RoleListener, user)
+	if started := vs.recall.noteReply(reply); started != nil {
+		settings := vs.recall.currentSettings()
+		out.Recall = &RecallTrace{Mode: settings.EffectiveMode(), Tool: settings.ToolOn(),
+			Returned: []string{}, Loaded: []string{}, Started: started}
+	}
+	return vs.persistTurn(ctx, turnID, user, out, "")
+}
+
 func (vs *VoiceSession) persistGuardrails(ctx context.Context, st guardrails.State) error {
 	vs.guardrails = st
 	if vs.deps.Sessions == nil {
@@ -1730,6 +1823,9 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 		turnID = vs.mintTurnID(turnStart)
 	}
 	turnCtx, turnSpan := vs.ensureTurnSpan(ctx, turnID, len(turnText))
+	timing := vs.marks.timing(turnStart)
+	vs.marks = turnMarks{}
+	vs.turnRecall = nil
 
 	humanRole, mode := turnRoleAndMode(vs.role)
 	userConvID := vs.saveAndPublishEmbed(ctx, data.Turn{
@@ -1741,6 +1837,7 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 		ContentText: turnText,
 		TurnID:      turnID,
 	})
+	vs.recall.note(recall.RoleListener, turnText)
 	if userConvID != "" {
 		turnSpan.SetAttributes(attribute.String("kodama.conversation.user_id", userConvID))
 	}
@@ -1827,6 +1924,8 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 
 	enforceProvenance := vs.role != "donor"
 	adopted := false
+	replyStart := time.Now()
+	var turnRecall *RecallTrace
 	// A tour beat is this turn's reply as written, with no model call (tour.go).
 	out, tourBeat := vs.tourTurn(turnCtx, turnText)
 	if tourBeat {
@@ -1842,29 +1941,52 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 		if err != nil && !checkInterrupted() {
 			return vs.failOpenTurn(ctx, turnSpan, turnID, turnText, kind, addressed, err)
 		}
+		if adopted {
+			// The adopted reply was assembled when the speculation started:
+			// its recall record and its head start are this turn's.
+			turnRecall = spec.recall
+			timing.SpeculationAdopted = true
+			timing.SpeculationHeadStartMs = replyStart.Sub(spec.started).Milliseconds()
+			timing.CollectMs = spec.collectMs
+		}
 	}
 	if !adopted && !tourBeat && runCtx.Err() == nil {
-		mat, err := vs.collectTurn(turnCtx, promptctx.KindLive, turnText)
-		if err != nil {
-			return vs.failOpenTurn(ctx, turnSpan, turnID, turnText, kind, addressed, err)
-		}
-		out, err = RunTextTurn(runCtx, TextTurnParams{
-			Runner:            vs.runnerForRole(vs.role),
-			SessionContext:    sc,
-			UserText:          turnText,
-			ADKUserKey:        "recipient",
-			ADKSessionKey:     vs.sessionID,
-			EnforceProvenance: enforceProvenance,
-			OnReveal:          vs.sendRevealCard,
-			OnTool:            onTool,
-			Mat:               mat,
-			PromptRef:         vs.promptRef(),
-		})
+		collectStart := time.Now()
+		// The waiting recall runs under the reply's deadline and stops, like
+		// the reply, when the listener starts speaking again.
+		mat, err := vs.collectTurn(runCtx, promptctx.KindLive, turnText)
 		if err != nil && !checkInterrupted() {
 			return vs.failOpenTurn(ctx, turnSpan, turnID, turnText, kind, addressed, err)
 		}
+		turnRecall = vs.turnRecall
+		timing.CollectMs = time.Since(collectStart).Milliseconds()
+		if err == nil {
+			out, err = RunTextTurn(runCtx, TextTurnParams{
+				Runner:            vs.runnerForRole(vs.role),
+				SessionContext:    sc,
+				UserText:          turnText,
+				ADKUserKey:        "recipient",
+				ADKSessionKey:     vs.sessionID,
+				EnforceProvenance: enforceProvenance,
+				OnReveal:          vs.sendRevealCard,
+				OnTool:            onTool,
+				Mat:               mat,
+				PromptRef:         vs.promptRef(),
+				TextCitePages:     turnRecall.loaded(),
+			})
+			if err != nil && !checkInterrupted() {
+				return vs.failOpenTurn(ctx, turnSpan, turnID, turnText, kind, addressed, err)
+			}
+		}
 	}
 	turnSpan.SetAttributes(attribute.Bool("kodama.speculation.adopted", adopted))
+	out.Recall = turnRecall
+	timing.ReplyMs = time.Since(replyStart).Milliseconds()
+	timing.LLTTTFTMs, timing.LLMTotalMs = out.LLTTTFTMs, out.LLMTotalMs
+	if turnRecall != nil && turnRecall.Wait != nil {
+		timing.RecallWaitMs = turnRecall.Wait.Ms
+	}
+	out.Timing = &timing
 	if vs.role == "donor" {
 		// Runs on return, after noteOnboardingSpeech below, so a frontier
 		// that just moved into the questionnaire still reaches the app
@@ -1881,12 +2003,21 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 		vs.publishAgentNotice("Reply cancelled — speech started again before Kodama finished.")
 		return nil
 	}
+	gateStart := time.Now()
 	if err := vs.gateReply(turnCtx, turnSpan, turnID, turnText, kind, addressed, enforceProvenance, advice, &out); err != nil {
 		return err
+	}
+	timing.OutputGatesMs = time.Since(gateStart).Milliseconds()
+	// The reply now exists as text. A background recall job starts from it
+	// here, before the reply is stored or spoken; nothing waits for it.
+	if started := vs.recall.noteReply(out.Reply); started != nil && out.Recall != nil {
+		out.Recall.Started = started
 	}
 	if err := vs.storeGuardedReply(ctx, out.Reply); err != nil {
 		return vs.failOpenTurn(ctx, turnSpan, turnID, turnText, kind, addressed, err)
 	}
+	timing.PathMs = time.Since(turnStart).Milliseconds()
+	stampTraceID(turnSpan, &out)
 	photo := vs.choosePhoto(&out)
 	if perr := vs.persistTurn(ctx, turnID, turnText, out, ""); perr != nil {
 		vs.finishTurnTrace(turnSpan, &out, turnID)
@@ -1985,17 +2116,8 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 	}
 	speakMs := time.Since(speakStart).Milliseconds()
 
-	if sp.close() {
-		vs.finishTurnTrace(turnSpan, &out, turnID)
-		slog.Info("reply interrupted by barge-in — stopping",
-			"session", vs.sessionID, "speak_ms", speakMs)
-		return nil
-	}
-	vs.finishTurnTrace(turnSpan, &out, turnID)
-
 	// first_audio_ms is what the listener waits through in silence: from
 	// the end of their speech to the first clip, a filler included.
-	totalMs := time.Since(turnStart).Milliseconds()
 	var replyAudioMs, firstAudioMs int64
 	if !firstAudio.IsZero() {
 		replyAudioMs = firstAudio.Sub(turnStart).Milliseconds()
@@ -2004,6 +2126,21 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 	if !fillerAt.IsZero() && fillersPlayed > 0 {
 		firstAudioMs = fillerAt.Sub(turnStart).Milliseconds()
 	}
+	// The turn document was stored before the reply was spoken, so these
+	// reach the trace record only (kodama.turn.record).
+	timing.FirstAudioMs, timing.ReplyAudioMs = firstAudioMs, replyAudioMs
+	timing.SpeakMs, timing.Fillers = speakMs, fillersPlayed
+
+	if sp.close() {
+		timing.Interrupted = true
+		vs.finishTurnTrace(turnSpan, &out, turnID)
+		slog.Info("reply interrupted by barge-in — stopping",
+			"session", vs.sessionID, "speak_ms", speakMs)
+		return nil
+	}
+	vs.finishTurnTrace(turnSpan, &out, turnID)
+
+	totalMs := time.Since(turnStart).Milliseconds()
 	slog.Info("turn.latency",
 		"session", vs.sessionID,
 		"llm_ttft_ms", out.LLTTTFTMs,
@@ -2014,6 +2151,10 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 		"reply_audio_ms", replyAudioMs,
 		"fillers", fillersPlayed,
 		"speculation_adopted", adopted,
+		"path_ms", timing.PathMs,
+		"recall_mode", out.Recall.mode(),
+		"recall_wait_ms", timing.RecallWaitMs,
+		"recall_pages", len(out.Recall.loaded()),
 	)
 	vs.publishMetrics(out.LLTTTFTMs, out.LLMTotalMs, speakMs, totalMs)
 	return nil
@@ -2205,15 +2346,30 @@ func (vs *VoiceSession) saveAndPublishEmbed(ctx context.Context, t data.Turn) st
 // and additionally runs the LLM compiled-page maintainer — for donor sessions this
 // is exactly how their interview turns become the person's compiled memorome content.
 func (vs *VoiceSession) maybePublishMaintainJob(ctx context.Context) {
-	if vs.textMode {
-		return
-	}
-	if vs.deps.JS == nil {
+	if !vs.startsMemorizerJob() || vs.deps.JS == nil {
 		return
 	}
 	if err := queue.PublishMaintain(ctx, vs.deps.JS, vs.sessionID); err != nil {
 		slog.Warn("failed to publish memorome maintain job", "session", vs.sessionID, "err", err)
 	}
+}
+
+// startsMemorizerJob reports whether this session hands itself to the
+// memorizer when it ends. A text session never does. Nor does a session of
+// a presence with memorizer_jobs=off: an evaluation run must not have
+// memorizer calls queueing behind the next trial's reply model. The
+// pipeline also refuses such a session if the scanner finds it.
+func (vs *VoiceSession) startsMemorizerJob() bool {
+	if vs.textMode {
+		return false
+	}
+	vs.mu.Lock()
+	off := vs.deps.MemorizerJobsOff
+	vs.mu.Unlock()
+	if off {
+		slog.Info("memorizer jobs are off for this presence; none started", "session", vs.sessionID)
+	}
+	return !off
 }
 
 // withSignalCancel returns a child of ctx that is cancelled the instant sig
@@ -2565,7 +2721,7 @@ func (vs *VoiceSession) runClassifier(ctx context.Context, id, prompt, userText 
 		}
 		if resp != nil && resp.UsageMetadata != nil {
 			u := resp.UsageMetadata
-			in, out, cached = max(in, u.PromptTokenCount), max(out, u.CandidatesTokenCount), max(cached, u.CachedContentTokenCount)
+			in, out, cached = max(in, u.PromptTokenCount), max(out, billedOutputTokens(u)), max(cached, u.CachedContentTokenCount)
 		}
 		if resp == nil || resp.Content == nil {
 			continue

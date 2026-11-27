@@ -12,6 +12,7 @@ import (
 	"google.golang.org/genai"
 
 	promptctx "github.com/aenimalabs/kodama/internal/harness/context"
+	"github.com/aenimalabs/kodama/internal/model/provider"
 	"github.com/aenimalabs/kodama/internal/telemetry"
 	"github.com/aenimalabs/kodama/internal/usage"
 )
@@ -39,11 +40,9 @@ func (w *instrumentedLLM) GenerateContent(ctx context.Context, req *adkmodel.LLM
 		span := trace.SpanFromContext(ctx)
 		if span.SpanContext().IsValid() {
 			span.SetAttributes(attribute.String("gen_ai.provider.name", w.provider))
-			temp := w.temperature
-			if req != nil && req.Config != nil && req.Config.Temperature != nil {
-				temp = float64(*req.Config.Temperature)
+			if temp, ok := provider.SentTemperature(w.provider, requestModel(req, w.inner.Name()), req, w.temperature); ok {
+				span.SetAttributes(attribute.Float64("gen_ai.request.temperature", temp))
 			}
-			span.SetAttributes(attribute.Float64("gen_ai.request.temperature", temp))
 			ref := PromptRefFrom(ctx)
 			if ref.Name != "" {
 				span.SetAttributes(attribute.String("kodama.prompt.name", ref.Name))
@@ -76,9 +75,7 @@ func (w *instrumentedLLM) GenerateContent(ctx context.Context, req *adkmodel.LLM
 				if u.PromptTokenCount > in {
 					in = u.PromptTokenCount
 				}
-				if u.CandidatesTokenCount > out {
-					out = u.CandidatesTokenCount
-				}
+				out = max(out, billedOutputTokens(u))
 				if u.CachedContentTokenCount > cached {
 					cached = u.CachedContentTokenCount
 				}
@@ -136,17 +133,17 @@ func generationOutput(resp *adkmodel.LLMResponse) any {
 	}
 }
 
-func llmRequestPayload(ctx context.Context, req *adkmodel.LLMRequest, provider string, temperature float64, fallbackModel string) map[string]any {
-	model := fallbackModel
-	if req != nil && req.Model != "" {
-		model = req.Model
-	}
-	temp := temperature
-	if req != nil && req.Config != nil && req.Config.Temperature != nil {
-		temp = float64(*req.Config.Temperature)
+func llmRequestPayload(ctx context.Context, req *adkmodel.LLMRequest, providerName string, temperature float64, fallbackModel string) map[string]any {
+	model := requestModel(req, fallbackModel)
+	// The temperature the request goes out with; null when it carries
+	// none and the provider's default applies. A configured 0 means "not
+	// set", so recording it as 0 would claim greedy sampling that never ran.
+	var temp any
+	if t, ok := provider.SentTemperature(providerName, model, req, temperature); ok {
+		temp = t
 	}
 	payload := map[string]any{
-		"provider":    provider,
+		"provider":    providerName,
 		"model":       model,
 		"temperature": temp,
 		"tools":       toolNames(req),
@@ -219,6 +216,27 @@ func messageShapes(req *adkmodel.LLMRequest) []map[string]any {
 	return out
 }
 
+// billedOutputTokens is the output a provider bills for one response,
+// thinking included. adk-go's model packages disagree on what
+// CandidatesTokenCount holds: Gemini and anthropicmodel leave thinking out
+// of it and report it in ThoughtsTokenCount, while openaimodel counts
+// reasoning inside it and also reports it in ThoughtsTokenCount. So neither
+// candidates alone (misses Gemini thinking) nor candidates plus thoughts
+// (counts OpenAI reasoning twice) is right for every provider. The total
+// minus the input is: each provider's total is input plus everything it
+// generated. Without a total, candidates plus thoughts is the best guess.
+func billedOutputTokens(u *genai.GenerateContentResponseUsageMetadata) int32 {
+	if u == nil {
+		return 0
+	}
+	if u.TotalTokenCount > 0 {
+		if out := u.TotalTokenCount - u.PromptTokenCount - u.ToolUsePromptTokenCount; out >= u.CandidatesTokenCount {
+			return out
+		}
+	}
+	return u.CandidatesTokenCount + u.ThoughtsTokenCount
+}
+
 func hasNonTextPart(c *genai.Content) bool {
 	for _, p := range c.Parts {
 		if p == nil {
@@ -229,4 +247,13 @@ func hasNonTextPart(c *genai.Content) bool {
 		}
 	}
 	return false
+}
+
+// requestModel is the request's model id, else fallback (the wrapped
+// model's name).
+func requestModel(req *adkmodel.LLMRequest, fallback string) string {
+	if req != nil && req.Model != "" {
+		return req.Model
+	}
+	return fallback
 }

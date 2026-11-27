@@ -3,6 +3,7 @@ package harness
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -14,9 +15,11 @@ import (
 	"github.com/aenimalabs/kodama/internal/model"
 	"github.com/aenimalabs/kodama/internal/model/provider"
 	"github.com/aenimalabs/kodama/internal/onboarding"
+	"github.com/aenimalabs/kodama/internal/recall"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 
+	"github.com/google/uuid"
 	adkagent "google.golang.org/adk/v2/agent"
 	"google.golang.org/adk/v2/agent/llmagent"
 	adkmodel "google.golang.org/adk/v2/model"
@@ -43,6 +46,11 @@ type Deps struct {
 	// gracefully (no onboarding tools, no onboarding context contribution)
 	// when it is nil, matching how Embedder already degrades.
 	Onboarding *onboarding.Engine
+	// RecallLevels are recall implementations beyond level 0, by level
+	// (internal/recall). Level 0, the fused search, is always wired from
+	// MemoromePages and Embedder. A presence that asks for a level missing
+	// here gets no pages and an error on its turn record.
+	RecallLevels map[int]recall.Recaller
 }
 
 // runnerSet holds one built adk-go runner per Kodama role.
@@ -91,6 +99,10 @@ type SessionHandler struct {
 	presences     data.PresenceStore
 	embedder      model.Embedder
 	onboarding    *onboarding.Engine
+
+	// recaller is memorome recall by level, shared by every session's
+	// waiting recall and background jobs (recall_placement.go).
+	recaller *recall.Levels
 }
 
 // NewSessionHandler builds the adk-go runners for both Kodama roles.
@@ -283,6 +295,15 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 		onboarding:    deps.Onboarding,
 		sessionSvc:    adksession.InMemoryService(),
 	}
+	fused := recall.Fused{Pages: deps.MemoromePages}
+	if deps.Embedder != nil {
+		fused.Embedder = deps.Embedder
+	}
+	h.recaller = recall.NewLevels(fused)
+	for level, r := range deps.RecallLevels {
+		h.recaller.Register(level, r)
+	}
+	slog.Info("recall levels", "available", h.recaller.Available())
 
 	defaultRunners, err := h.buildRunnerSet(llm, provider.LLMSettings{})
 	if err != nil {
@@ -498,6 +519,47 @@ func (h *SessionHandler) StoreGuardedReply(ctx context.Context, role, sessionID,
 		}
 		ev.Content.Parts = replaceModelText(ev.Content.Parts, reply)
 		return nil
+	}
+	return nil
+}
+
+// AppendScriptedExchange appends a human utterance and a reply to the
+// model's conversation history for a session, creating the history when
+// the session has had no turn yet. Later turns see the pair as an ordinary
+// earlier exchange.
+func (h *SessionHandler) AppendScriptedExchange(ctx context.Context, role, sessionID, user, reply string) error {
+	if h == nil || h.sessionSvc == nil || sessionID == "" {
+		return nil
+	}
+	app, author := "kodama-listener", "kodama-friend"
+	if role == "donor" {
+		app, author = "kodama-donor", "kodama-interviewer"
+	}
+	var sess adksession.Session
+	got, err := h.sessionSvc.Get(ctx, &adksession.GetRequest{AppName: app, UserID: "recipient", SessionID: sessionID})
+	switch {
+	case err == nil:
+		sess = got.Session
+	case errors.Is(err, adksession.ErrNotFound):
+		created, cerr := h.sessionSvc.Create(ctx, &adksession.CreateRequest{AppName: app, UserID: "recipient", SessionID: sessionID})
+		if cerr != nil {
+			return fmt.Errorf("scripted exchange: %w", cerr)
+		}
+		sess = created.Session
+	default:
+		return fmt.Errorf("scripted exchange: %w", err)
+	}
+	invocation := "scripted-" + uuid.NewString()
+	for _, part := range []struct{ author, role, text string }{
+		{"user", genai.RoleUser, user},
+		{author, genai.RoleModel, reply},
+	} {
+		ev := adksession.NewEvent(ctx, invocation)
+		ev.Author = part.author
+		ev.Content = genai.NewContentFromText(part.text, genai.Role(part.role))
+		if err := h.sessionSvc.AppendEvent(ctx, sess, ev); err != nil {
+			return fmt.Errorf("scripted exchange: %w", err)
+		}
 	}
 	return nil
 }

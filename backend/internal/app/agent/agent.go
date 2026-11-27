@@ -83,6 +83,7 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, js
 		Presences:     presenceRepo,
 		Embedder:      embedder,
 		Onboarding:    onboardingEngine,
+		RecallLevels:  recallLevels(memoromeRepo, embedder),
 	})
 	if err != nil {
 		return err
@@ -227,7 +228,7 @@ func startVoiceSession(
 		slog.Error("failed to build TTS client for session", "session_id", payload.SessionID, "err", err)
 		return
 	}
-	interviewerRunner, friendRunner, err := handler.RunnersForSettings(payload.ModelSettings.Realtime)
+	interviewerRunner, friendRunner, err := handler.RunnersForSettings(provider.CascadeRealtime(payload.ModelSettings.Realtime))
 	if err != nil {
 		slog.Error("failed to resolve runners for session", "session_id", payload.SessionID, "err", err)
 		return
@@ -254,6 +255,15 @@ func startVoiceSession(
 	if role == "" {
 		role = "listener"
 	}
+	// Gemini Live replaces the whole voice cascade, so it runs listener voice
+	// sessions only. Text-mode (eval) and donor sessions of a Live presence
+	// use the deployment's default realtime model.
+	useLive := provider.IsGeminiLive(payload.ModelSettings.Realtime) && role == "listener" && !payload.TextMode
+	if provider.IsGeminiLive(payload.ModelSettings.Realtime) && !useLive {
+		slog.Info("gemini-live is for listener voice sessions; using the default realtime model",
+			"session_id", payload.SessionID, "role", role, "text_mode", payload.TextMode)
+	}
+	var live *harness.LiveDeps
 
 	var (
 		room      *lksdk.Room
@@ -303,6 +313,9 @@ func startVoiceSession(
 			}
 			speechStartCh = startCh
 			bargeInCh = bargeCh
+			if useLive {
+				live = newLiveDeps(cfg, payload.ModelSettings.Realtime, as)
+			}
 		}
 		origOnDisconnected := cb.OnDisconnected
 		cb.OnDisconnected = func() {
@@ -345,6 +358,18 @@ func startVoiceSession(
 			return
 		}
 		defer room.Disconnect()
+		if live != nil && provider.GeminiLiveVoiceTrack(cfg) {
+			live.VoiceTrack = func() (harness.LiveVoiceTrack, error) {
+				v, err := kodamalivekit.PublishAgentVoice(room)
+				if err != nil {
+					return nil, err
+				}
+				return v, nil
+			}
+			if as != nil {
+				live.ExtendMute = as.ExtendMute
+			}
+		}
 
 		audioCh = aCh
 		textCh = tCh
@@ -380,8 +405,11 @@ func startVoiceSession(
 			PresenceSlug:         payload.PresenceSlug,
 			ListenerName:         payload.ListenerName,
 			ListenerRelationship: payload.ListenerRelationship,
+			Live:                 live,
 			SessionOnlyMemory:    payload.ModelSettings.SessionOnlyListenerMemory(),
 			Fillers:              payload.ModelSettings.Fillers,
+			Recall:               payload.ModelSettings.Recall,
+			MemorizerJobsOff:     payload.ModelSettings.MemorizerJobsOff(),
 			PromptVersion:        payload.PromptVersion,
 			ControlCh:            controlCh,
 			FocusCh:              focusCh,
@@ -419,6 +447,52 @@ func startVoiceSession(
 	if err := vs.Run(sessionCtx); err != nil {
 		slog.Error("voice session error", "session_id", payload.SessionID, "err", err)
 	}
+}
+
+// newLiveDeps points the room's decoded microphone frames at the Gemini Live
+// engine. Frames go to Live instead of the energy VAD; a full buffer drops
+// a frame rather than stall the track.
+func newLiveDeps(cfg *config.Config, realtime provider.LLMSettings, as *kodamalivekit.AudioSession) *harness.LiveDeps {
+	model := realtime.Model
+	if model == "" {
+		model = provider.GeminiLiveModel
+	}
+	frames := make(chan []int16, 250) // 5 s of 20 ms frames
+	as.SetFrameSink(func(frame []int16) {
+		select {
+		case frames <- frame:
+		default:
+		}
+	})
+	deps := &harness.LiveDeps{
+		Model:     model,
+		Voice:     provider.GeminiLiveVoice(cfg),
+		SilenceMs: provider.GeminiLiveSilenceMs(cfg),
+		Frames:    frames,
+		Dial:      harness.VertexLiveDialer(cfg.Models.GeminiProject, provider.GeminiLiveLocation(cfg), model),
+	}
+	if provider.GeminiLiveKodamaTurns(cfg) {
+		// One channel keeps start and end in order. The hooks run with the
+		// AudioSession locked, so a full channel drops the mark.
+		activity := make(chan bool, 16)
+		mark := func(start bool) {
+			select {
+			case activity <- start:
+			default:
+				slog.Warn("live: activity mark dropped", "start", start)
+			}
+		}
+		prevStart := as.OnSpeechStart
+		as.OnSpeechStart = func() {
+			if prevStart != nil {
+				prevStart()
+			}
+			mark(true)
+		}
+		as.OnSpeechEnd = func() { mark(false) }
+		deps.Activity = activity
+	}
+	return deps
 }
 
 func ttsModelName(s provider.ProfileSettings) string {

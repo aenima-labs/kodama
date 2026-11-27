@@ -58,8 +58,11 @@ func TestOllama_PutsSystemInstructionOnWireAndCopiesUsage(t *testing.T) {
 	if got.UsageMetadata.PromptTokenCount != 840 || got.UsageMetadata.CandidatesTokenCount != 312 {
 		t.Fatalf("usage = %+v", got.UsageMetadata)
 	}
-	if gotBody["stream"] != false {
-		t.Fatalf("stream = %#v, want false", gotBody["stream"])
+	// Ollama is always asked to stream, also for a caller that wants one
+	// whole response: only the chunk order says whether a tool call came
+	// before or after the text (see TestOllama_KeepsGenerationOrder).
+	if gotBody["stream"] != true {
+		t.Fatalf("stream = %#v, want true", gotBody["stream"])
 	}
 
 	msgs, _ := gotBody["messages"].([]any)
@@ -250,4 +253,240 @@ func newTestOllama(t *testing.T, baseURL, modelName string) *Ollama {
 func srvClient(t *testing.T) *http.Client {
 	t.Helper()
 	return &http.Client{}
+}
+
+// TestOllama_ThinkFlag: the think flag is sent only when the deployment
+// sets it; unset, the request carries none and Ollama decides.
+func TestOllama_ThinkFlag(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		mode string
+		want any // nil means the key is absent
+	}{
+		{"", nil},
+		{"off", false},
+		{"on", true},
+		{"sometimes", nil},
+	}
+	for _, tc := range cases {
+		t.Run("think="+tc.mode, func(t *testing.T) {
+			t.Parallel()
+			var gotBody map[string]any
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				raw, err := io.ReadAll(r.Body)
+				if err != nil {
+					t.Errorf("read body: %v", err)
+				}
+				if err := json.Unmarshal(raw, &gotBody); err != nil {
+					t.Errorf("decode body: %v", err)
+				}
+				_, _ = w.Write([]byte(`{"message":{"role":"assistant","content":"ok"},"done":true}` + "\n"))
+			}))
+			t.Cleanup(srv.Close)
+
+			m := newTestOllama(t, srv.URL, "gemma4:e4b").WithThink(tc.mode)
+			req := &adkmodel.LLMRequest{Contents: []*genai.Content{genai.NewContentFromText("hi", genai.RoleUser)}}
+			for _, err := range m.GenerateContent(t.Context(), req, false) {
+				if err != nil {
+					t.Fatalf("GenerateContent: %v", err)
+				}
+			}
+			got, present := gotBody["think"]
+			if tc.want == nil && present {
+				t.Fatalf("think = %v, want the key absent", got)
+			}
+			if tc.want != nil && got != tc.want {
+				t.Fatalf("think = %v (present=%v), want %v", got, present, tc.want)
+			}
+		})
+	}
+}
+
+// TestOllama_FunctionToolSchemaReachesOllama: ADK function tools declare
+// their parameters as ParametersJsonSchema, not Parameters. The request to
+// Ollama must carry them: declared without parameters, a tool call with
+// arguments (cite with a path) fails to parse there and the turn gets
+// neither text nor a call.
+func TestOllama_FunctionToolSchemaReachesOllama(t *testing.T) {
+	t.Parallel()
+	var gotBody map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Errorf("read body: %v", err)
+		}
+		if err := json.Unmarshal(raw, &gotBody); err != nil {
+			t.Errorf("decode body: %v", err)
+		}
+		_, _ = w.Write([]byte(`{"message":{"role":"assistant","content":"ok"},"done":true}` + "\n"))
+	}))
+	t.Cleanup(srv.Close)
+
+	m := newTestOllama(t, srv.URL, "gemma4:e4b")
+	req := &adkmodel.LLMRequest{
+		Config: &genai.GenerateContentConfig{
+			Tools: []*genai.Tool{{
+				FunctionDeclarations: []*genai.FunctionDeclaration{{
+					Name:        "cite",
+					Description: "Cite a memorome path",
+					ParametersJsonSchema: map[string]any{
+						"type":                 "object",
+						"properties":           map[string]any{"path": map[string]any{"type": "string"}},
+						"required":             []string{"path"},
+						"additionalProperties": false,
+					},
+				}},
+			}},
+		},
+		Contents: []*genai.Content{genai.NewContentFromText("hi", genai.RoleUser)},
+	}
+	for _, err := range m.GenerateContent(t.Context(), req, false) {
+		if err != nil {
+			t.Fatalf("GenerateContent: %v", err)
+		}
+	}
+	tools, _ := gotBody["tools"].([]any)
+	if len(tools) != 1 {
+		t.Fatalf("tools = %#v", gotBody["tools"])
+	}
+	fn, _ := tools[0].(map[string]any)["function"].(map[string]any)
+	params, _ := fn["parameters"].(map[string]any)
+	props, _ := params["properties"].(map[string]any)
+	path, _ := props["path"].(map[string]any)
+	if path["type"] != "string" {
+		t.Fatalf("cite was declared without its path parameter: %#v", params)
+	}
+	required, _ := params["required"].([]any)
+	if len(required) != 1 || required[0] != "path" {
+		t.Fatalf("required = %#v", params["required"])
+	}
+}
+
+// TestOllama_KeepsGenerationOrder: a reply that calls cite and then speaks
+// must reach the harness in that order, and one that speaks first in that
+// order. The provenance rule licenses speech only after the cite call.
+func TestOllama_KeepsGenerationOrder(t *testing.T) {
+	t.Parallel()
+	const call = `{"message":{"role":"assistant","content":"","tool_calls":[{"id":"call_1","function":{"name":"cite","arguments":{"path":"compiled/events/l-cat.md"}}}]},"done":false}`
+	const textA = `{"message":{"role":"assistant","content":"Vellum came from "},"done":false}`
+	const textB = `{"message":{"role":"assistant","content":"the lifeboat station."},"done":false}`
+	const done = `{"message":{"role":"assistant","content":""},"done":true,"done_reason":"stop","prompt_eval_count":1500,"eval_count":46}`
+	cases := []struct {
+		name   string
+		chunks []string
+		want   []string
+	}{
+		{"cite then speech", []string{call, textA, textB, done}, []string{"call:cite", "text:Vellum came from the lifeboat station."}},
+		{"speech then cite", []string{textA, textB, call, done}, []string{"text:Vellum came from the lifeboat station.", "call:cite"}},
+		{"speech around a call", []string{textA, call, textB, done}, []string{"text:Vellum came from ", "call:cite", "text:the lifeboat station."}},
+		{"call only", []string{call, done}, []string{"call:cite"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/x-ndjson")
+				for _, chunk := range tc.chunks {
+					_, _ = w.Write([]byte(chunk + "\n"))
+				}
+			}))
+			t.Cleanup(srv.Close)
+
+			m := newTestOllama(t, srv.URL, "gemma4:e4b")
+			req := &adkmodel.LLMRequest{Contents: []*genai.Content{genai.NewContentFromText("hi", genai.RoleUser)}}
+			var responses []*adkmodel.LLMResponse
+			for resp, err := range m.GenerateContent(t.Context(), req, false) {
+				if err != nil {
+					t.Fatalf("GenerateContent: %v", err)
+				}
+				responses = append(responses, resp)
+			}
+			if len(responses) != 1 || responses[0].Partial || !responses[0].TurnComplete {
+				t.Fatalf("want one complete response, got %d: %+v", len(responses), responses)
+			}
+			var got []string
+			for _, p := range responses[0].Content.Parts {
+				if p.FunctionCall != nil {
+					got = append(got, "call:"+p.FunctionCall.Name)
+					if p.FunctionCall.Args["path"] != "compiled/events/l-cat.md" {
+						t.Fatalf("call args = %#v", p.FunctionCall.Args)
+					}
+				} else {
+					got = append(got, "text:"+p.Text)
+				}
+			}
+			if strings.Join(got, " | ") != strings.Join(tc.want, " | ") {
+				t.Fatalf("parts = %q, want %q", got, tc.want)
+			}
+			if u := responses[0].UsageMetadata; u == nil || u.PromptTokenCount != 1500 || u.CandidatesTokenCount != 46 {
+				t.Fatalf("usage = %+v, want the final chunk's counts", u)
+			}
+		})
+	}
+}
+
+// TestOllama_ResponseSchemaBecomesFormat: a request that asks for a JSON
+// verdict (every gate classifier does) must constrain the local model to
+// that schema. genai writes type names in upper case; JSON Schema, which
+// Ollama reads, in lower case.
+func TestOllama_ResponseSchemaBecomesFormat(t *testing.T) {
+	t.Parallel()
+	lo, hi := 0.0, 1.0
+	schema := &genai.Schema{
+		Type:     genai.TypeObject,
+		Required: []string{"claim"},
+		Properties: map[string]*genai.Schema{
+			"claim": {Type: genai.TypeNumber, Minimum: &lo, Maximum: &hi},
+		},
+	}
+	cases := []struct {
+		name   string
+		config *genai.GenerateContentConfig
+		check  func(t *testing.T, format any, present bool)
+	}{
+		{"schema", &genai.GenerateContentConfig{ResponseMIMEType: "application/json", ResponseSchema: schema},
+			func(t *testing.T, format any, _ bool) {
+				doc, _ := format.(map[string]any)
+				props, _ := doc["properties"].(map[string]any)
+				claim, _ := props["claim"].(map[string]any)
+				if doc["type"] != "object" || claim["type"] != "number" || claim["maximum"] != 1.0 {
+					t.Fatalf("format = %#v", format)
+				}
+			}},
+		{"json without a schema", &genai.GenerateContentConfig{ResponseMIMEType: "application/json"},
+			func(t *testing.T, format any, _ bool) {
+				if format != "json" {
+					t.Fatalf("format = %#v, want \"json\"", format)
+				}
+			}},
+		{"plain text", &genai.GenerateContentConfig{},
+			func(t *testing.T, format any, present bool) {
+				if present {
+					t.Fatalf("format = %#v, want none", format)
+				}
+			}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var gotBody map[string]any
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				raw, _ := io.ReadAll(r.Body)
+				if err := json.Unmarshal(raw, &gotBody); err != nil {
+					t.Errorf("decode body: %v", err)
+				}
+				_, _ = w.Write([]byte(`{"message":{"role":"assistant","content":"{\"claim\":1}"},"done":true}` + "\n"))
+			}))
+			t.Cleanup(srv.Close)
+			m := newTestOllama(t, srv.URL, "gemma4:e4b")
+			req := &adkmodel.LLMRequest{Config: tc.config, Contents: []*genai.Content{genai.NewContentFromText("hi", genai.RoleUser)}}
+			for _, err := range m.GenerateContent(t.Context(), req, false) {
+				if err != nil {
+					t.Fatalf("GenerateContent: %v", err)
+				}
+			}
+			format, present := gotBody["format"]
+			tc.check(t, format, present)
+		})
+	}
 }

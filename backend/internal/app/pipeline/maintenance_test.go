@@ -107,6 +107,64 @@ func TestReleaseSessionClaim_AllowsReclaim(t *testing.T) {
 	}
 }
 
+// memorizer_jobs=off in the presence's settings: the session is closed
+// without a transcript or a model call, and the scanner does not find it
+// again. A presence without the switch is still ingested.
+func TestMemorizerIngest_MemorizerJobsOff(t *testing.T) {
+	ctx := context.Background()
+	ingest := func(db *data.DB, root, sessionID string) error {
+		return memorizerIngest(ctx, sessionID, &config.Config{}, root,
+			data.NewConversationRepo(db), data.NewMemoromePageRepo(db),
+			data.NewMemoromeLogRepo(db), data.NewPresenceRepo(db), nil, nil)
+	}
+	deploy := func(t *testing.T, db *data.DB, doc string) {
+		t.Helper()
+		repo := data.NewPresenceRepo(db)
+		const presenceID = "11111111-1111-1111-1111-111111111111"
+		row, err := repo.InsertPresenceSettings(ctx, presenceID, doc, "test")
+		if err != nil {
+			t.Fatalf("InsertPresenceSettings: %v", err)
+		}
+		if err := repo.DeployPresenceSettings(ctx, presenceID, row.ID); err != nil {
+			t.Fatalf("DeployPresenceSettings: %v", err)
+		}
+	}
+
+	t.Run("off: closed without ingest", func(t *testing.T) {
+		db := newTestDB(t)
+		seedSessionWithTurn(t, db, "eval-run-session", time.Minute)
+		deploy(t, db, `{"models":{"memorizer_jobs":"off"},"prompts":{"friend":1,"interviewer":1,"schema_default":1}}`)
+		root := t.TempDir()
+		if err := ingest(db, root, "eval-run-session"); err != nil {
+			t.Fatalf("memorizerIngest() error = %v, want nil", err)
+		}
+		if m, _ := filepath.Glob(filepath.Join(root, "*", "raw", "transcripts", "*")); len(m) != 0 {
+			t.Errorf("transcript written although memorizer jobs are off: %v", m)
+		}
+		pending, err := sessionsNeedingMemorizer(ctx, db, time.Second)
+		if err != nil {
+			t.Fatalf("sessionsNeedingMemorizer: %v", err)
+		}
+		if len(pending) != 0 {
+			t.Errorf("the scanner would bring the session back: %v", pending)
+		}
+	})
+
+	t.Run("on: still ingested", func(t *testing.T) {
+		db := newTestDB(t)
+		seedSessionWithTurn(t, db, "real-session", time.Minute)
+		deploy(t, db, `{"models":{"memorizer_jobs":"on"},"prompts":{"friend":1,"interviewer":1,"schema_default":1}}`)
+		root := t.TempDir()
+		// No embedder or model is wired, so the ingest fails after it has
+		// claimed the session and written the transcript; reaching that
+		// point is what shows it was not skipped.
+		_ = ingest(db, root, "real-session")
+		if m, _ := filepath.Glob(filepath.Join(root, "*", "raw", "transcripts", "session-real-session.md")); len(m) != 1 {
+			t.Errorf("real session was skipped: transcripts = %v", m)
+		}
+	})
+}
+
 func TestMemorizerIngest_MissingSlugReleasesClaim(t *testing.T) {
 	db := newTestDB(t)
 	ctx := context.Background()
