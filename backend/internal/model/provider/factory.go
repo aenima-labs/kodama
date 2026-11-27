@@ -141,7 +141,7 @@ func BuildLLM(cfg *config.Config, overrides LLMSettings) (adkmodel.LLM, error) {
 		if parseErr != nil {
 			return nil, fmt.Errorf("provider: ollama base url: %w", parseErr)
 		}
-		llm = adapt.NewOllama(api.NewClient(u, httpClient), cfg.Ollama.Model).WithThink(cfg.Ollama.Think)
+		llm = adapt.NewOllama(api.NewClient(u, httpClient), cfg.Ollama.Model).WithNumCtx(cfg.Ollama.NumCtx).WithThink(cfg.Ollama.Think)
 
 	case "openai":
 		baseURL := openaiLLMBaseURL(cfg.Models.OpenAIBaseURL)

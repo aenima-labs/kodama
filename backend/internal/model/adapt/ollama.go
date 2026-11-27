@@ -22,6 +22,7 @@ var errYieldStopped = errors.New("adapt: yield stopped")
 type Ollama struct {
 	client    *api.Client
 	modelName string
+	numCtx    int
 	think     *api.ThinkValue
 }
 
@@ -46,6 +47,14 @@ func (m *Ollama) WithThink(mode string) *Ollama {
 
 func (m *Ollama) Name() string { return m.modelName }
 
+// WithNumCtx sets the context length Ollama loads the model with (num_ctx).
+// Zero leaves the server default, which cuts a longer prompt from the front
+// without an error.
+func (m *Ollama) WithNumCtx(n int) *Ollama {
+	m.numCtx = n
+	return m
+}
+
 // GenerateContent calls Client.Chat.
 //
 // Ollama is always asked to stream. Its chat message holds text and tool
@@ -67,6 +76,11 @@ func (m *Ollama) GenerateContent(ctx context.Context, req *adkmodel.LLMRequest, 
 			return
 		}
 
+		// Counted here, from the caller's stream flag, so that it holds
+		// however the request itself is streamed.
+		chatReq.Logprobs = !stream && len(chatReq.Tools) > 0
+		var count callCounter
+
 		var last api.ChatResponse
 		var saw bool
 		var parts []*genai.Part
@@ -75,6 +89,7 @@ func (m *Ollama) GenerateContent(ctx context.Context, req *adkmodel.LLMRequest, 
 		err = m.client.Chat(ctx, chatReq, func(resp api.ChatResponse) error {
 			saw = true
 			last = resp
+			count.add(resp)
 			if !stream {
 				parts = appendOrdered(parts, resp.Message)
 				thinkingChars += len(resp.Message.Thinking)
@@ -115,13 +130,20 @@ func (m *Ollama) GenerateContent(ctx context.Context, req *adkmodel.LLMRequest, 
 			"thinking_chars", thinkingChars,
 			"tool_calls", calls,
 			"done_reason", last.DoneReason,
+			"prompt_tokens", last.Metrics.PromptEvalCount,
 			"eval_count", last.Metrics.EvalCount,
 		)
-		yield(&adkmodel.LLMResponse{
+		out := &adkmodel.LLMResponse{
 			Content:       &genai.Content{Role: "model", Parts: parts},
 			TurnComplete:  true,
 			UsageMetadata: usageFromMetrics(last.Metrics),
-		}, nil)
+		}
+		if n := count.dropped(); n > 0 {
+			slog.Warn("ollama dropped tool calls it could not parse; its log may say why",
+				"model", m.modelName, "dropped", n, "returned", count.returned)
+			out.CustomMetadata = map[string]any{droppedToolCallsKey: n}
+		}
+		yield(out, nil)
 	}
 }
 
@@ -167,6 +189,9 @@ func (m *Ollama) chatRequest(req *adkmodel.LLMRequest, stream bool) (*api.ChatRe
 	if req.Config != nil && req.Config.MaxOutputTokens > 0 {
 		opts["num_predict"] = req.Config.MaxOutputTokens
 	}
+	if m.numCtx > 0 {
+		opts["num_ctx"] = m.numCtx
+	}
 
 	format, err := responseFormat(req)
 	if err != nil {
@@ -174,7 +199,7 @@ func (m *Ollama) chatRequest(req *adkmodel.LLMRequest, stream bool) (*api.ChatRe
 	}
 
 	streamCopy := stream
-	return &api.ChatRequest{
+	chatReq := &api.ChatRequest{
 		Model:    m.modelName,
 		Messages: messages,
 		Stream:   &streamCopy,
@@ -182,7 +207,8 @@ func (m *Ollama) chatRequest(req *adkmodel.LLMRequest, stream bool) (*api.ChatRe
 		Tools:    tools,
 		Options:  opts,
 		Think:    m.think,
-	}, nil
+	}
+	return chatReq, nil
 }
 
 // responseFormat maps the request's structured-output settings onto

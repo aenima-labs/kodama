@@ -1,0 +1,6 @@
+runs/*/.compile/
+runs/*/compile.log
+runs/*/aina-scratch/raw/
+runs/*/aina-scratch/SCHEMA.md
+.bin/
+sittings.log

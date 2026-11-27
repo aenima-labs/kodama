@@ -1,0 +1,41 @@
+id: E02
+slug: cotton-mill-1973
+title: The first year at the cotton mill
+kind: new
+sitting: 7
+date: 2026-11-05
+place: the weaving hall office, Kaarnisto Kutomo, Tampere
+who: [Aina]
+when: September 1973 to spring 1974, Aina aged twenty
+where: the design studio of a cotton mill in Tampere
+what: >
+  Aina tells how she started as a pattern designer: the studio, three months
+  of colouring other people's repeats, the lunch breaks she spent in the
+  weaving shed, and the first pattern of her own that went into production.
+canon_pages: [compiled/events/founding-1986.md, compiled/themes/craft.md]
+facts:
+  - id: E02-F1
+    text: She started as a pattern designer at a cotton mill in Tampere in September 1973, aged twenty.
+    check: ["September 1973", "twenty"]
+  - id: E02-F2
+    text: The design studio was on the top floor, eight drawing boards in a row under north windows.
+    check: ["top floor", "eight drawing boards", "north"]
+  - id: E02-F3
+    text: For her first three months she only coloured in other designers' repeats, in gouache on squared paper.
+    check: ["three months", "gouache"]
+  - id: E02-F4
+    text: She spent her lunch breaks down in the weaving shed, watching the looms.
+    check: ["lunch", "weaving shed"]
+  - id: E02-F5
+    text: Her supervisor told her that she loved the looms more than the drawing board, and that this was a problem.
+    check: ["supervisor", "drawing board"]
+  - id: E02-F6
+    text: Her first own pattern to go into production, in spring 1974, was a striped kitchen towel in red and unbleached white.
+    check: ["1974", "towel", "red"]
+  - id: E02-F7
+    text: She bought one of those towels with her own wages and still has it; it is worn thin.
+    check: ["wages", "still ha(s|ve)"]
+  - id: E02-F8
+    quote: true
+    text: 'Aina says: "A pattern on paper is a promise. The loom is where you find out if you can keep it."'
+    check: ["pattern on paper is a promise", "find out if you can keep it"]
