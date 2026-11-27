@@ -7,6 +7,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -657,7 +659,7 @@ func TestConversationRepo_FTSStem(t *testing.T) {
 	}
 }
 
-func TestMemoromePageRepo_SearchSkipsUnusableVectors(t *testing.T) {
+func TestMemoromePageRepo_SearchRefusesMixedEmbeddings(t *testing.T) {
 	t.Parallel()
 	db := openTestDB(t)
 	ctx := context.Background()
@@ -666,59 +668,144 @@ func TestMemoromePageRepo_SearchSkipsUnusableVectors(t *testing.T) {
 	now := time.Now()
 	idA := mustUpsert(t, pages, ctx, presenceID, "compiled/a.md", "A", "alpha page", now)
 	idB := mustUpsert(t, pages, ctx, presenceID, "compiled/b.md", "B", "beta page", now)
+	mustUpsert(t, pages, ctx, presenceID, "compiled/c.md", "C", "gamma page", now) // no embedding yet
 	vecA := []float32{1, 0, 0}
-	vecB := []float32{0, 1, 0}
 	if err := pages.UpdateEmbedding(ctx, idA, "nomic-embed-text", vecA); err != nil {
 		t.Fatalf("embed A: %v", err)
 	}
-	if err := pages.UpdateEmbedding(ctx, idB, "text-embedding-3-small", vecB); err != nil {
-		t.Fatalf("embed B: %v", err)
-	}
 
+	// One model, one dimension: the cosine leg runs. A page without an
+	// embedding is no mismatch.
 	hits, err := pages.Search(ctx, presenceID, "", vecA, "nomic-embed-text", 5, data.PageFilter{})
 	if err != nil {
-		t.Fatalf("Search nomic: %v", err)
+		t.Fatalf("Search: %v", err)
 	}
 	if paths := hitPaths(hits); len(paths) != 1 || !paths["compiled/a.md"] {
-		t.Fatalf("nomic search = %#v", paths)
+		t.Fatalf("search = %#v", paths)
 	}
 
-	hits, err = pages.Search(ctx, presenceID, "", vecB, "text-embedding-3-small", 5, data.PageFilter{})
-	if err != nil {
-		t.Fatalf("Search openai: %v", err)
+	refused := func(label string, vec []float32, model string) *data.EmbeddingMismatchError {
+		t.Helper()
+		_, err := pages.Search(ctx, presenceID, "alpha", vec, model, 5, data.PageFilter{})
+		var mismatch *data.EmbeddingMismatchError
+		if !errors.As(err, &mismatch) || !errors.Is(err, data.ErrEmbeddingMismatch) {
+			t.Fatalf("%s: err = %v, want an embedding mismatch", label, err)
+		}
+		return mismatch
 	}
-	if paths := hitPaths(hits); len(paths) != 1 || !paths["compiled/b.md"] {
-		t.Fatalf("openai search = %#v", paths)
-	}
+	// The query comes from another model than the rows.
+	refused("other query model", vecA, "text-embedding-3-small")
+	// The query has another dimension than the rows.
+	refused("other query dimension", []float32{1, 0}, "nomic-embed-text")
+	refused("other query dimension, unnamed model", []float32{1, 0}, "")
 
-	hits, err = pages.Search(ctx, presenceID, "", []float32{1, 0}, "nomic-embed-text", 5, data.PageFilter{})
-	if err != nil {
-		t.Fatalf("Search short vec: %v", err)
+	// Rows from two models: refused whichever model the query names, and
+	// when it names none.
+	if err := pages.UpdateEmbedding(ctx, idB, "text-embedding-3-small", []float32{0, 1, 0}); err != nil {
+		t.Fatalf("embed B: %v", err)
 	}
-	if len(hits) != 0 {
-		t.Fatalf("wrong dimension returned %#v", hits)
+	m := refused("mixed rows", vecA, "nomic-embed-text")
+	if len(m.Stored) != 2 || !strings.Contains(m.Error(), "text-embedding-3-small/3 (1 pages)") {
+		t.Fatalf("mismatch = %v", m)
 	}
+	refused("mixed rows, unnamed model", vecA, "")
 
-	n, err := db.ClearStaleEmbeddings(ctx, "nomic-embed-text")
+	// A keyword-only search compares no vectors and is not refused.
+	hits, err = pages.Search(ctx, presenceID, "alpha", nil, "", 5, data.PageFilter{})
 	if err != nil {
-		t.Fatalf("ClearStaleEmbeddings: %v", err)
-	}
-	if n != 1 {
-		t.Fatalf("cleared %d rows, want 1", n)
-	}
-	hits, err = pages.Search(ctx, presenceID, "", vecB, "text-embedding-3-small", 5, data.PageFilter{})
-	if err != nil {
-		t.Fatalf("Search after clear: %v", err)
-	}
-	if len(hits) != 0 {
-		t.Fatalf("stale model still returned %#v", hits)
-	}
-	hits, err = pages.Search(ctx, presenceID, "", vecA, "nomic-embed-text", 5, data.PageFilter{})
-	if err != nil {
-		t.Fatalf("Search kept model: %v", err)
+		t.Fatalf("keyword search: %v", err)
 	}
 	if paths := hitPaths(hits); len(paths) != 1 || !paths["compiled/a.md"] {
-		t.Fatalf("kept model search = %#v", paths)
+		t.Fatalf("keyword search = %#v", paths)
+	}
+
+	// Mixed rows outside the search scope do not refuse a search inside it.
+	idK := mustUpsert(t, pages, ctx, presenceID, "compiled/kodama/listeners/anna/x.md", "X", "listener page", now)
+	if err := pages.SetEmbedding(ctx, idB, "nomic-embed-text", []float32{0, 1, 0}); err != nil {
+		t.Fatalf("set embedding B: %v", err)
+	}
+	if err := pages.UpdateEmbedding(ctx, idK, "other-model", []float32{0, 0, 1, 0}); err != nil {
+		t.Fatalf("embed K: %v", err)
+	}
+	if _, err := pages.Search(ctx, presenceID, "", vecA, "nomic-embed-text", 5, data.PageFilter{}); err != nil {
+		t.Fatalf("donor search with a foreign listener row: %v", err)
+	}
+
+	st, err := pages.EmbeddingStats(ctx, presenceID)
+	if err != nil {
+		t.Fatalf("EmbeddingStats: %v", err)
+	}
+	want := data.EmbeddingStats{Pages: 4, Embedded: 3, Missing: 1, Groups: []data.EmbeddingGroup{
+		{Model: "nomic-embed-text", Dim: 3, Pages: 2},
+		{Model: "other-model", Dim: 4, Pages: 1},
+	}}
+	if !reflect.DeepEqual(st, want) {
+		t.Fatalf("stats = %+v, want %+v", st, want)
+	}
+}
+
+func TestMemoromePageRepo_EmbeddingProvenance(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "prov.db")
+	db, err := data.OpenSQLite(path)
+	if err != nil {
+		t.Fatalf("OpenSQLite: %v", err)
+	}
+	presenceID := mustPresence(t, db, "Elias", "elias")
+	pages := data.NewMemoromePageRepo(db)
+	now := time.Now()
+	idA := mustUpsert(t, pages, ctx, presenceID, "compiled/a.md", "A", "alpha page", now)
+	idB := mustUpsert(t, pages, ctx, presenceID, "compiled/b.md", "B", "beta page", now)
+	if err := pages.UpdateEmbedding(ctx, idA, "nomic-embed-text", []float32{1, 0, 0}); err != nil {
+		t.Fatalf("embed A: %v", err)
+	}
+	// A row written before the dimension column: a vector, no dimension.
+	if _, err := db.Exec(ctx, `UPDATE memorome_pages SET embedding = x'0000803f00000000', embedding_model = 'old-model', embedding_dim = 0 WHERE id = ?`, idB); err != nil {
+		t.Fatalf("legacy row: %v", err)
+	}
+	dim := func(d *data.DB, id string) (model string, n int) {
+		t.Helper()
+		if err := d.QueryRow(ctx, `SELECT embedding_model, embedding_dim FROM memorome_pages WHERE id = ?`, id).Scan(&model, &n); err != nil {
+			t.Fatalf("read provenance: %v", err)
+		}
+		return model, n
+	}
+	if model, n := dim(db, idA); model != "nomic-embed-text" || n != 3 {
+		t.Fatalf("A = %s/%d", model, n)
+	}
+	db.Close()
+
+	db, err = data.OpenSQLite(path)
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	defer db.Close()
+	pages = data.NewMemoromePageRepo(db)
+	if model, n := dim(db, idB); model != "old-model" || n != 2 {
+		t.Fatalf("legacy row after reopen = %s/%d, want old-model/2", model, n)
+	}
+
+	// A changed body drops the vector and its provenance.
+	if _, err := pages.Upsert(ctx, presenceID, "compiled/a.md", "alpha page, rewritten", `{"title":"A"}`, now); err != nil {
+		t.Fatalf("upsert: %v", err)
+	}
+	if model, n := dim(db, idA); model != "" || n != 0 {
+		t.Fatalf("A after a body change = %q/%d", model, n)
+	}
+
+	todo, err := pages.PagesToEmbed(ctx, presenceID, "nomic-embed-text", false, "", 10)
+	if err != nil {
+		t.Fatalf("PagesToEmbed: %v", err)
+	}
+	if len(todo) != 2 || todo[0].Path != "compiled/a.md" || todo[1].Path != "compiled/b.md" {
+		t.Fatalf("to embed = %+v", todo)
+	}
+	if n, err := db.ClearStaleEmbeddings(ctx, "nomic-embed-text"); err != nil || n != 1 {
+		t.Fatalf("ClearStaleEmbeddings = %d, %v", n, err)
+	}
+	if model, n := dim(db, idB); model != "" || n != 0 {
+		t.Fatalf("B after clearing stale = %q/%d", model, n)
 	}
 }
 

@@ -1,14 +1,15 @@
 # Kodama — Memorome data contract
 
-> **Status:** Active contract (design + schema; subject isolation in search/ingest is built)
+> **Status:** Active contract (design + schema; subject isolation, derived tables, filters, expansion and recall levels are built)
 > **Owner:** Anton Chernov
-> **Last updated:** 2026-11-25
-> **Version:** 1.3
+> **Last updated:** 2026-11-26
+> **Version:** 1.4
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 1.4     | 2026-11-26 | Anton  | Phase 2 retrieval built: facet columns and the four derived tables, superseded and validity filters, cue-match seed, one-link expansion weighted by importance, `memorome_neighbors`, recall levels 0–2 (`internal/deeprecall`). Store at scale: cached cosine matrix, embedding provenance, snapshots. Choices where this contract was silent are listed in §6–§7. |
 | 1.3     | 2026-11-25 | Anton  | Link kinds follow Schema.org where it has one: `involves` is now `mentions`, `chapter_of` is now `part_of`, and `about` / `mentions` / `same_as` / `part_of` mean Schema.org's `about` / `mentions` / `sameAs` / `isPartOf`. Type tags use Schema.org's type names (`organization`, not `organisation`). |
 | 1.2     | 2026-11-02 | Anton  | Kodama compiled is one folder per named listener, `compiled/kodama/listeners/<listener>/`: search, reads, the briefing and interaction ingest stay inside it (OD-016 reopened and closed). |
 | 1.1     | 2026-09-10 | Anton  | Two compiled subjects: donor (`compiled/` excluding `kodama/`) and Kodama (`compiled/kodama/`) from listener conversations. Same SCHEMA/indexer/tools; search and ingest isolated. No per-listener profile; no listener uploads. |
@@ -16,7 +17,7 @@
 
 This is the **data** contract for one presence's memorome: how compiled pages store personalised associations, compact belief-change history, and coverage voids — for both the **donor** subject and Kodama's compiled memory of listener conversations. Runtime (fast path, backthoughts, working memory) stays in [`12-cognition.md`](12-cognition.md). Vocabulary: [`13-glossary.md`](13-glossary.md). Workstream: W-009 in [`11-worklog.md`](11-worklog.md).
 
-Implementation status is called out per section. Frontmatter conventions in this document are **prompted** in `SCHEMA.md` as of this version; the indexer does not parse them yet.
+Implementation status is called out per section. Frontmatter conventions in this document are **prompted** in `SCHEMA.md`; since 1.4 every page write derives the fields search uses (§6) from the page's metadata.
 
 ---
 
@@ -73,15 +74,17 @@ Pages stay the unit of storage. Retrieval is a **hybrid** over one compiled **su
 | Catalogue traversal | `compiled/index.md` (clickable in the donor reader; engine-refreshed after ingest so every compiled page is listed) | **Shipped** |
 | Lexical (FTS5 / BM25) | `memorome_pages_fts`; one RRF leg | **Shipped** |
 | Semantic (dense) | Whole-page **body** embedding BLOB (front matter excluded); cosine; other RRF leg | **Shipped** (OD-004 model mixing) |
-| Metadata filtering | tags, `status`, folder, dates, `importance` | **Roadmap** (today: `presence_id` + compiled-subject prefix) |
-| Knowledge graph | Typed `links:` on pages → `memorome_links` | **Schema-only** (this pass); tables/tools W-009 |
-| Cue index | FTS over link `cues` → page | **Schema-only**; table W-009 |
-| Graph expansion | 1-hop from seed hits, weighted by link `importance` | **Roadmap** (Phase 2) |
-| Ambient recall | Same pipeline, ambience instead of a query | **Shipped, level 0** (W-003 recall placement: the fused search over the newest three utterances, `internal/recall`); graph-aware levels roadmap (W-009) |
+| Metadata filtering | subject prefix, `status: superseded`, `valid_from` / `valid_to` | **Shipped** (1.4). Tags and folder filters: roadmap |
+| Knowledge graph | Typed `links:` on pages → `memorome_links` | **Shipped** (1.4); `memorome_neighbors` walks it |
+| Cue index | FTS over link `cues` → page | **Shipped** (1.4): `memorome_cues` + `memorome_cues_fts` |
+| Graph expansion | 1-hop from seed hits, weighted by link `importance` | **Shipped** (1.4) in recall level 1 |
+| Ambient recall | Same pipeline, ambience instead of a query | **Shipped, level 0** (W-003 recall placement: the fused search over the newest three utterances, `internal/recall`); level 1 is `deeprecall` behind the same interface (W-009) |
 
-`memorome_search` is hybrid FTS5 + cosine RRF over the page body. The row is the record: `content` is the body, `metadata` is the only copy of the page fields (title, tags, status, links, and the rest). The markdown file is an export of that row; its YAML front matter is not indexed and is not embedded. A keyword hit returns the matched span (`excerpt`, `excerpt_start`, `excerpt_end`, byte offsets into the body). A title-only or embedding-only hit returns the leading window of the body. The embedding is that body, not the raw file. Planned: extra seed legs (cue match, metadata filters), then 1-hop expansion, then RRF fuse, then the typed pack policy. A `memorome_neighbors` tool walks links without a query (catalogue-shaped, not search-shaped).
+`memorome_search` is hybrid FTS5 + cosine RRF over the page body. The row is the record: `content` is the body, `metadata` is the only copy of the page fields (title, tags, status, links, and the rest). The markdown file is an export of that row; its YAML front matter is not indexed and is not embedded. A keyword hit returns the matched span (`excerpt`, `excerpt_start`, `excerpt_end`, byte offsets into the body). A title-only or embedding-only hit returns the leading window of the body. The embedding is that body, not the raw file. Since 1.4 the keyword leg and the cosine leg both apply the facet filters, a cue-match leg and a 1-hop expansion exist in recall level 1 (§7), and `memorome_neighbors` walks links without a query (catalogue-shaped, not search-shaped). The typed pack policy is still roadmap.
 
-Superseded pages are **excluded from default recall** and included when the question is historical ("what did you used to think") — KDL-02's dated positions with attribution fall out of this.
+Superseded pages are **excluded from default recall** (every `memorome_search` since 1.4) and included when the question is historical ("what did you used to think") — KDL-02's dated positions with attribution fall out of this. How a question is read as historical or about a time is in §7.
+
+**Embeddings at scale.** Each row records the model and dimension that wrote its vector (`embedding_model`, `embedding_dim`). A search whose query vector is from another model or dimension than the rows in scope is refused (`ErrEmbeddingMismatch`), not silently skipped. The cosine leg scores an in-memory copy of a presence's vectors, reloaded whenever `memorome_generations` (bumped by trigger on every page write, from any process) moves. A memorome compiled with one embedding model is moved to another with `kdctl memorome reembed`; `kdctl memorome export|import` moves a whole memorome (folder, and optionally vectors with their model) between stacks as one snapshot.
 
 ---
 
@@ -203,22 +206,31 @@ The interviewer (when wiring lands) receives open voids through the `control` sl
 
 ---
 
-## 6. Derived tables (roadmap)
+## 6. Derived tables
 
-Rebuildable from frontmatter, same contract as `memorome_pages` / FTS / embeddings. Not created in this pass.
+Rebuildable from frontmatter, same contract as `memorome_pages` / FTS / embeddings: every page write (indexer import, memorizer write, bulk import) rebuilds them from the page's metadata, keyed by the page row id, and the page's delete takes them with it. `derived_v` on the row is the version of the derivation; opening a store re-derives older rows.
 
 | Table | Source | Role |
 |-------|--------|-------|
-| `memorome_links` | `links:` | Graph: from_path, to, kind, importance, stated_by, sources |
-| `memorome_cues` | `links[].cues` | FTS5 over cue text → link/page |
+| facet columns on `memorome_pages` | `status`, `valid_from`, `valid_to`, `importance` | Search filters; expansion weight |
+| `memorome_links` | `links:` | Graph: from_path, to_path, kind, importance, importance_context, stated_by, sources, cues |
+| `memorome_cues` + `memorome_cues_fts` | `links[].cues` | FTS5 over cue text → the link's target page |
 | `memorome_revisions` | `revisions:` | Compact history for "what did you used to think" |
-| `memorome_voids` | `compiled/voids/*.md` | Origin, lifecycle, priority, filled_by — or a view over pages |
+| `memorome_voids` | pages in a `voids/` folder | origin, lifecycle, priority, covers, filled_by, cues |
 
-Indexer parse of YAML frontmatter is a prerequisite (extends W-004). `memorome_search` then: metadata filters; cue-match seed; 1-hop expansion weighted by importance; RRF. `memorome_neighbors(path, kind?)` for catalogue walk.
+Choices made where this contract was silent:
+
+- **Dates.** `valid_from` is stored as the first day it can mean and `valid_to` as the last (`2009` → 2009-01-01 … 2009-12-31; `2009-03`; a full date; a decade `1990s`). A placeholder or an unreadable value is unknown, and an unknown end is open.
+- **Link targets** may be relative (`../entities/x.md`); they are resolved against the page's folder. An entry without `to` is skipped.
+- **Link importance** `low | medium | high` is 1 | 2 | 3; unset is 0.
+- **A void** is any page in a `voids/` folder (the donor's `compiled/voids/` or a listener's). Its state is the `lifecycle` field, `open` when absent; `priority` uses the importance scale.
+- **Subject isolation holds in the graph.** A neighbour is returned only when its page passes the walk's filter, and a cue seeds a search only when both the page that carries the link and its target are in the search's subject: a listener's link or cue never reaches a donor search.
+
+`memorome_neighbors(path, kind?, historical?)` returns the pages one link away in both directions (`out`: this page links to it; `in`: it links to this page), strongest link first, superseded pages only when `historical`. The handler is `tools.MemoromeNeighbors`; it joins the friend's tool list with the recall-placement merge.
 
 ---
 
-## 7. Hybrid recall pipeline (roadmap)
+## 7. Hybrid recall pipeline
 
 ```
 ambience or query
@@ -227,6 +239,25 @@ ambience or query
     → RRF fuse
     → typed pack (episodic / semantic / implied / associative / voids) into WM slots
 ```
+
+Built in `backend/internal/deeprecall` as three levels behind one function, `Recall(presence, tail of the conversation, level)`, which loads 4 pages by default:
+
+| Level | What it does |
+|-------|--------------|
+| 0 | Today's fused search (FTS5 BM25 + cosine, RRF k=60) on the newest three utterances; superseded pages included, no time filter. |
+| 1 | The same text, with the facet filters below, the cue-match leg fused in as a third RRF leg, and a one-link expansion of the best 8 of 20 seeds. |
+| 2 | Level 1's best 12, then a reader (`deeprecall.Reader`, a model call; only a stub exists) keeps what the reply needs, at most 4. |
+
+Choices made where this contract was silent:
+
+- **About a time.** A question is about a time when its newest utterance names one: a year from 1800 to 2099, a month and year, or a decade ("the 1990s", "the '90s", "the nineties"); several make one span. When the newest utterance only points back ("that year", "back then", "at the time", "then"), the time is taken from the newest earlier utterance that names one. Ages ("in her twenties") are not read: they need a birth year.
+- **Historical.** Phrases such as "used to", "at first", "originally", "no longer", "anymore", "changed her mind", "once thought" make a question historical.
+- **Filters.** A question about a time keeps pages whose validity overlaps it, and pages that state no validity. A historical question keeps every superseded page; a question about a time keeps a superseded page only when it states a validity that overlaps; any other question leaves superseded pages out.
+- **Cue match.** A cue fires when every word of three letters or more in it is in the query (a word with up to three more letters counts, "waltzes" for "waltz"), so "a waltz" does not fire on "a radio". The target of the n-th firing cue gains 1/(n + 60), as a search leg's hit does.
+- **Expansion.** From the best 8 seeds after fusion, every link in either direction gives its neighbour 0.5 × the seed's score × the link's weight: high 1, medium 2/3, low 1/3, and the neighbour page's own importance when the link states none (low when neither does). A page reached several ways adds them up. Expansion is added to the fused score, not fused as another rank, so a neighbour ranks below the seed that brought it unless several seeds agree. A neighbour's excerpt is the head of its body.
+- **Equal scores** break by path, and equal cosine scores keep row order, so one query has one answer.
+
+`cmd/recall-bench` (`uv run inv memorome.recall-bench`) measures the levels on labelled queries: for each level, the share of queries with a needed page among the 4 loaded and the median and 90th percentile time.
 
 Backthoughts (`recall.semantic`, `recall.episodic`, `topics`) feed this pipeline with the current conversation's **ambience** instead of a user query. That is how dark matter is reached. The fast path still never waits ([`12-cognition.md`](12-cognition.md) §4).
 
@@ -237,38 +268,29 @@ Backthoughts (`recall.semantic`, `recall.episodic`, `topics`) feed this pipeline
 | Element | Status | Tracked as |
 |---------|--------|------------|
 | Catalogue, FTS5, cosine RRF | Shipped | Phase 2 (existing) |
-| `memorome_search` subject filter (`donor` / `kodama`) | **Shipped** | this pass |
+| `memorome_search` subject filter (`donor` / `kodama`) | **Shipped** | 1.1 |
 | Interaction ingest → the listener's own folder only; donation cannot write `compiled/kodama/` | **Shipped** (2 Nov) | OD-016 |
 | Per-listener compiled memory and briefing | **Shipped** (2 Nov) | OD-016 reopened and closed |
 | Listener media upload | Not in scope | — |
-| `links:` / `revisions:` / importance / bi-temporal / `superseded` in SCHEMA.md | **Schema-only** | W-009 |
-| `compiled/voids/` conventions + Elias fixture page | **Schema-only** | W-009 |
+| `links:` / `revisions:` / importance / bi-temporal / `superseded` in SCHEMA.md | **Prompted** | W-009 |
+| `compiled/voids/` conventions + fixture pages | **Prompted** | W-009 |
 | `onboarding/voids.yaml` template | **Schema-only** | engine does not load it |
-| Frontmatter parser in indexer | Roadmap | W-004 + W-009 |
-| `memorome_links`, `memorome_cues`, `memorome_revisions`, `memorome_voids` | Roadmap | W-009 / Phase 2 |
-| Metadata filters + graph expansion in `memorome_search` | Roadmap | W-009 / Phase 2 |
-| `memorome_neighbors` | Roadmap | W-009 / Phase 2 |
-| Revision handling in ingest/lint (no silent overwrite) | Prompted now; enforcement | W-004 + Phase 6 |
-| Void scaffold, `voids` contribution, `on_request` growth | Roadmap | W-009 / Phase 6 |
-| `listener_miss` from `abstain` | Rule written; files under the listener's `voids/` | Phase 6; OD-015 |
-| Graph-aware `recall.*` / `topics` | Roadmap | W-003 + Phase 7 |
-| `kodama-recall` eval pack (Circumstances) | Roadmap | not written yet |
-
-Open decisions: OD-012 (kind taxonomy), OD-013 (importance assignment/decay), OD-014 (revision compaction), OD-015 (`listener_miss` privacy). OD-016 (per-listener Kodama compiled) is **closed**: one shared corpus.
-| `links:` / `revisions:` / importance / bi-temporal / `superseded` in SCHEMA.md | **Schema-only** | this pass |
-| `compiled/voids/` conventions + Elias fixture page | **Schema-only** | this pass |
-| `onboarding/voids.yaml` template | **Schema-only** | this pass; engine does not load it |
-| Frontmatter parser in indexer | Roadmap | W-004 + W-009 |
-| `memorome_links`, `memorome_cues`, `memorome_revisions`, `memorome_voids` | Roadmap | W-009 / Phase 2 |
-| Metadata filters + graph expansion in `memorome_search` | Roadmap | W-009 / Phase 2 |
-| `memorome_neighbors` | Roadmap | W-009 / Phase 2 |
+| Frontmatter derivation on every write (facets, derived tables) | **Shipped** (26 Nov) | W-009 / Phase 2 |
+| `memorome_links`, `memorome_cues`, `memorome_revisions`, `memorome_voids` | **Shipped** (26 Nov) | W-009 / Phase 2 |
+| Superseded + validity filters in `memorome_search` | **Shipped** (26 Nov) | W-009 / Phase 2 |
+| Cue seed + one-link expansion (recall level 1) | **Shipped** (26 Nov) | W-009 / Phase 2 |
+| `memorome_neighbors` | **Built** (26 Nov); not yet in the friend's tool list | W-009 / Phase 2 |
+| Recall levels 0–2, `recall-bench` | **Built** (26 Nov); level 2 has a stub reader only | W-009 |
+| Embedding provenance, re-embed, snapshots | **Shipped** (26 Nov) | W-009 |
+| Tag / folder / importance filters in search | Roadmap | W-009 |
+| Typed pack policy into WM slots | Roadmap | W-003 + W-009 |
 | Revision handling in ingest/lint (no silent overwrite) | Prompted now; enforcement | W-004 + Phase 6 |
 | Void scaffold, `voids` contribution, `on_request` growth | Roadmap | W-009 / Phase 6 |
 | `listener_miss` from `abstain` | Rule written; not enforced | Phase 6; OD-015 |
 | Graph-aware `recall.*` / `topics` | Roadmap | W-003 + Phase 7 |
 | `kodama-recall` eval pack (Circumstances) | Roadmap | not written yet |
 
-Open decisions: OD-012 (kind taxonomy), OD-013 (importance assignment/decay), OD-014 (revision compaction), OD-015 (`listener_miss` privacy).
+Open decisions: OD-012 (kind taxonomy), OD-013 (importance assignment/decay), OD-014 (revision compaction), OD-015 (`listener_miss` privacy). OD-016 (per-listener Kodama compiled) is **closed**.
 
 ---
 
