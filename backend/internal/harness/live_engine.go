@@ -918,6 +918,17 @@ type liveSpeaker struct {
 	muteFor    func(time.Duration)
 	extendMute func(time.Duration)
 	muteUntil  time.Time
+	// clock is the speaker's time: when a clip was sent and how much of
+	// the answer is left to play. Nil is time.Now; tests set a fixed clock
+	// so that what they assert does not depend on how fast clips are sent.
+	clock func() time.Time
+}
+
+func (s *liveSpeaker) now() time.Time {
+	if s.clock != nil {
+		return s.clock()
+	}
+	return time.Now()
 }
 
 // playing reports whether the app is still playing an answer at now.
@@ -934,11 +945,12 @@ func (s *liveSpeaker) playing(now time.Time) bool {
 // app has played it, the listener interrupted, ctx ends, or max passes.
 func (s *liveSpeaker) waitPlayed(ctx context.Context, max time.Duration) {
 	gen := s.gen.Load()
+	// The cap is real time, whatever the speaker's clock says.
 	deadline := time.Now().Add(max)
 	for {
-		now := time.Now()
+		now := s.now()
 		if s.track != nil {
-			if (len(s.in) == 0 && !s.track.busy(now)) || s.gen.Load() != gen || now.After(deadline) {
+			if (len(s.in) == 0 && !s.track.busy(now)) || s.gen.Load() != gen || time.Now().After(deadline) {
 				return
 			}
 			select {
@@ -952,7 +964,7 @@ func (s *liveSpeaker) waitPlayed(ctx context.Context, max time.Duration) {
 		busy := s.sending || len(s.in) > 0
 		left := s.playedUntil.Sub(now)
 		s.mu.Unlock()
-		if (!busy && left <= 0) || s.gen.Load() != gen || now.After(deadline) {
+		if (!busy && left <= 0) || s.gen.Load() != gen || time.Now().After(deadline) {
 			return
 		}
 		wait := 50 * time.Millisecond
@@ -1021,7 +1033,7 @@ func (s *liveSpeaker) run(ctx context.Context) {
 		if s.track != nil {
 			if len(item.pcm) > 0 {
 				s.track.add(item.pcm)
-				s.holdMute(time.Now())
+				s.holdMute(s.now())
 			}
 			if item.flush {
 				s.track.endAnswer()
@@ -1095,8 +1107,14 @@ func (s *liveSpeaker) send(ctx context.Context, pcm []byte, gen int64) {
 	if s.vs.sendTtsAudio(clipCtx, wrapWAV(pcm, liveOutRate)) {
 		return // interrupted: not played
 	}
-	now := time.Now()
+	now := s.now()
 	s.mu.Lock()
+	if gen != s.gen.Load() {
+		// The listener interrupted after the last chunk went out:
+		// interrupt has cleared what is playing, and this clip is not.
+		s.mu.Unlock()
+		return
+	}
 	start := now
 	if s.playedUntil.After(now) {
 		start = s.playedUntil
