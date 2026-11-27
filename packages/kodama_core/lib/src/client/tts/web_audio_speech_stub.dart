@@ -16,3 +16,5 @@ Future<bool> playWebAudioSpeech(
 }) async => false;
 
 void stopWebAudioSpeech() {}
+
+void setVoiceTrackBlocked(bool blocked) {}

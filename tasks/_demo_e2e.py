@@ -17,6 +17,7 @@ with the device token the passkey sign-in stored in the page.
 from __future__ import annotations
 
 import base64
+import itertools
 import json
 import re
 import time
@@ -101,7 +102,9 @@ PAGE_PROBE = """
   }
   const play = HTMLMediaElement.prototype.play;
   HTMLMediaElement.prototype.play = function (...a) {
-    const rec = { t: Date.now(), ok: null, err: null, dur: null, ended: false };
+    // stream: a live MediaStream (the agent's voice track), which never
+    // ends, rather than a clip.
+    const rec = { t: Date.now(), ok: null, err: null, dur: null, ended: false, stream: !!this.srcObject };
     K.plays.push(rec);
     this.addEventListener('loadedmetadata', () => { rec.dur = this.duration; }, { once: true });
     this.addEventListener('ended', () => { rec.ended = true; }, { once: true });
@@ -132,6 +135,37 @@ PAGE_PROBE = """
       }
       K.mic.push({ t: Date.now(), packets });
       if (Date.now() < end) setTimeout(tick, 100);
+    };
+    tick();
+  };
+  // The agent's voice track (Gemini Live), sampled every 50 ms until ms
+  // from the latest call: the mean power of the incoming audio since the
+  // sample before (0 for the silence the agent sends between answers), and
+  // the audio WebRTC concealed for packets that came late or never.
+  K.inAudio = [];
+  K.sampleIn = (ms) => {
+    K.inEnd = Math.max(K.inEnd || 0, Date.now() + ms);
+    if (K.inRunning) return;
+    K.inRunning = true;
+    let prev = null;
+    const tick = async () => {
+      let energy = 0, dur = 0, concealed = 0;
+      for (const pc of K.pcs) {
+        if (pc.connectionState === 'closed') continue;
+        (await pc.getStats()).forEach((s) => {
+          if (s.kind !== 'audio' || s.type !== 'inbound-rtp') return;
+          energy += s.totalAudioEnergy || 0;
+          dur += s.totalSamplesDuration || 0;
+          concealed += (s.concealedSamples || 0) - (s.silentConcealedSamples || 0);
+        });
+      }
+      const now = Date.now();
+      if (prev) {
+        const d = dur - prev.dur;
+        K.inAudio.push({ t: now, power: d > 0 ? (energy - prev.energy) / d : 0, concealed: concealed - prev.concealed });
+      }
+      prev = { energy, dur, concealed };
+      if (now < K.inEnd) setTimeout(tick, 50); else K.inRunning = false;
     };
     tick();
   };
@@ -379,7 +413,51 @@ def events(dev: Device, since: int = 0) -> list[dict]:
 
 
 def plays(dev: Device) -> list[dict]:
-    return dev.page.evaluate("() => window.__kodama?.plays || []") or []
+    """Every clip the page has started playing (not the agent's voice track)."""
+    return (
+        dev.page.evaluate(
+            "() => (window.__kodama?.plays || []).filter((p) => !p.stream)"
+        )
+        or []
+    )
+
+
+# Mean power of the voice track above which a 50 ms sample counts as sound
+# (an RMS of 0.01 of full scale); the agent sends digital silence between
+# answers.
+TRACK_SOUND = 1e-4
+# The longest quiet stretch inside a spoken answer that is not a stutter.
+# The clip stutter of 24 Nov 2026 left gaps of 0.6–1.2 s.
+TRACK_GAP_S = 0.6
+
+
+def track_sound(dev: Device, since_ms: float) -> dict:
+    """The agent's voice track (Gemini Live) from since_ms on the page clock:
+    when its sound first and last came, and the quiet stretches between,
+    longer than a sample or two, in seconds. Empty when nothing sounded."""
+    rows = (
+        dev.page.evaluate(
+            "(t) => (window.__kodama?.inAudio || []).filter((r) => r.t >= t)",
+            since_ms,
+        )
+        or []
+    )
+    loud = [r["t"] for r in rows if r["power"] > TRACK_SOUND]
+    if not loud:
+        return {}
+    gaps = [
+        round((b - a - 50) / 1000, 2)
+        for a, b in itertools.pairwise(loud)
+        if b - a > 150
+    ]
+    concealed = sum(r["concealed"] for r in rows if loud[0] <= r["t"] <= loud[-1])
+    return {
+        "first": loud[0],
+        "last": loud[-1],
+        "gaps": gaps,
+        # WebRTC fills a lost or late packet; 48 kHz samples.
+        "concealed_s": round(concealed / 48000, 2),
+    }
 
 
 def said(evts: list[dict], role: str = "agent") -> list[str]:
@@ -535,6 +613,7 @@ def greeting(
     if not doc.get("ready"):
         raise StepFailed("ready")
     n0, p0 = dev.mark
+    dev.page.evaluate("() => window.__kodama?.sampleIn(60000)")
     evts = _wait(lambda: events(dev, n0), lambda e: said(e) or _errors(e), 45)
     text = (said(evts) or [""])[0]
     rep.add(
@@ -543,18 +622,28 @@ def greeting(
         _clip(text) or f"no greeting; errors: {_errors(evts) or 'none'}",
         time.time() - started,
     )
-    played = _wait(
-        lambda: plays(dev)[p0:], lambda p: any(x.get("ok") is not None for x in p), 20
+    played, voice = _wait(
+        lambda: (plays(dev)[p0:], track_sound(dev, started * 1000)),
+        lambda v: any(x.get("ok") is not None for x in v[0]) or v[1],
+        20,
     )
     first = next((x for x in played if x.get("ok") is not None), {})
-    rep.add(
-        f"{dev.name}: greeting audio plays ({label})",
-        first.get("ok") is True,
-        f"{first.get('dur') and round(first['dur'], 1)} s of audio"
-        if first.get("ok")
-        else f"play() {first.get('err') or 'never called'}",
-        (first.get("t", 0) / 1000 - started) if first.get("t") else 0,
-    )
+    if not first and voice:
+        rep.add(
+            f"{dev.name}: greeting audio plays ({label})",
+            True,
+            "voice track",
+            voice["first"] / 1000 - started,
+        )
+    else:
+        rep.add(
+            f"{dev.name}: greeting audio plays ({label})",
+            first.get("ok") is True,
+            f"{first.get('dur') and round(first['dur'], 1)} s of audio"
+            if first.get("ok")
+            else f"play() {first.get('err') or 'never called'}",
+            (first.get("t", 0) / 1000 - started) if first.get("t") else 0,
+        )
     if text and label == "greeting":
         rep.add(
             f"{dev.name}: greeting says it is an AI, not her",
@@ -596,6 +685,7 @@ def ask(
     said_at, seconds = dev.page.evaluate(
         """async (b) => {
           window.__kodama?.sampleMic(45000);
+          window.__kodama?.sampleIn(60000);
           const d = await window.__kodamaSay(b);
           return [Date.now(), d];
         }""",
@@ -605,15 +695,22 @@ def ask(
     dev.page.wait_for_timeout(int(seconds * 1000) + 800)
     sent = audio(dev).get("outBytes", 0) - sent0
     turn = _demo_web._wait_for_turn(http, API, token, sid, before, timeout=120)
-    new_plays = _wait(
-        lambda: plays(dev)[p0:], lambda p: any(x.get("ok") is not None for x in p), 20
+    # Clips (the cascade) or the voice track (Gemini Live).
+    new_plays, voice = _wait(
+        lambda: (plays(dev)[p0:], track_sound(dev, asked * 1000)),
+        lambda v: any(x.get("ok") is not None for x in v[0]) or v[1],
+        20,
     )
     started_play = next((x for x in new_plays if x.get("ok") is not None), {})
-    took = (
-        (started_play["t"] / 1000 - asked)
-        if started_play.get("t")
-        else time.time() - asked
-    )
+    on_track = not started_play and bool(voice)
+    if on_track:
+        took = voice["first"] / 1000 - asked
+    else:
+        took = (
+            (started_play["t"] / 1000 - asked)
+            if started_play.get("t")
+            else time.time() - asked
+        )
     held = [e for e in events(dev, n0) if e.get("type") == "agent.held"]
     reply = (turn.get("reply") or "").strip()
     heard = (
@@ -647,14 +744,21 @@ def ask(
         f"heard “{_clip(heard, 90)}” → “{_clip(reply)}”",
         took,
     )
-    rep.add(
-        f"{dev.name}: {name}: answer audio plays",
-        started_play.get("ok") is True,
-        f"{started_play.get('dur') and round(started_play['dur'], 1)} s, starts {round(took, 1)} s after the question"
-        if started_play.get("ok")
-        else f"play() {started_play.get('err') or 'never called'}"
-        + (f"; speech held: {held[0]}" if held else ""),
-    )
+    if on_track:
+        rep.add(
+            f"{dev.name}: {name}: answer audio plays",
+            True,
+            f"voice track, starts {round(took, 1)} s after the question",
+        )
+    else:
+        rep.add(
+            f"{dev.name}: {name}: answer audio plays",
+            started_play.get("ok") is True,
+            f"{started_play.get('dur') and round(started_play['dur'], 1)} s, starts {round(took, 1)} s after the question"
+            if started_play.get("ok")
+            else f"play() {started_play.get('err') or 'never called'}"
+            + (f"; speech held: {held[0]}" if held else ""),
+        )
     cited = sorted(set(turn.get("cite_paths") or []))
     entry = {
         "check": f"{dev.name} {name}",
@@ -720,19 +824,37 @@ def ask(
             f"turn {played or 'no beat'}; sent {sent or 'none'}; screen {card[:1] or 'none'}",
         )
     page_wait_for_quiet(dev)
-    # A turn can be several clips (a filler, then the reply sentence by
-    # sentence), so the first clip playing no longer shows the reply did:
-    # every clip that started arriving should have played to its end.
-    clips = sum(
-        1 for e in events(dev, n0) if e.get("type") == "tts.chunk" and e.get("off") == 0
-    )
-    done = [x for x in plays(dev)[p0:] if x.get("ok") and x.get("ended")]
-    rep.add(
-        f"{dev.name}: {name}: every clip played",
-        clips > 0 and len(done) >= clips,
-        f"{len(done)} of {clips} clips played to the end",
-        soft=True,
-    )
+    if on_track:
+        # The voice track streams the answer as Live speaks it. A gap in the
+        # stream sounds like a stutter. Live's own pauses (between
+        # sentences, or while a lookup runs) also count, so the check only
+        # warns; the server's live.voice log has the gaps it caused.
+        voice = track_sound(dev, asked * 1000)
+        gaps = voice.get("gaps") or []
+        rep.add(
+            f"{dev.name}: {name}: voice track without long gaps",
+            bool(voice) and max(gaps, default=0) <= TRACK_GAP_S,
+            f"{round((voice.get('last', 0) - voice.get('first', 0)) / 1000, 1)} s from first to last sound; "
+            f"pauses over 0.1 s: {gaps or 'none'}; {voice.get('concealed_s', 0)} s concealed",
+            soft=True,
+        )
+        entry["voice_track"] = voice
+    else:
+        # A turn can be several clips (a filler, then the reply sentence by
+        # sentence), so the first clip playing no longer shows the reply did:
+        # every clip that started arriving should have played to its end.
+        clips = sum(
+            1
+            for e in events(dev, n0)
+            if e.get("type") == "tts.chunk" and e.get("off") == 0
+        )
+        done = [x for x in plays(dev)[p0:] if x.get("ok") and x.get("ended")]
+        rep.add(
+            f"{dev.name}: {name}: every clip played",
+            clips > 0 and len(done) >= clips,
+            f"{len(done)} of {clips} clips played to the end",
+            soft=True,
+        )
     entry["timeline"] = _timeline(dev, n0, p0, m0, said_at, seconds)
     shot(dev, out, name)
     return turn
@@ -770,6 +892,10 @@ def _timeline(
                 "what": f"play() ok={p.get('ok')} ended={p.get('ended')}",
             }
         )
+    voice = track_sound(dev, end)
+    if voice:
+        rows.append({"ms": voice["first"] - end, "what": "voice track sound starts"})
+        rows.append({"ms": voice["last"] - end, "what": "voice track sound ends"})
     rows.sort(key=lambda r: r["ms"])
     mic = dev.page.evaluate("(n) => (window.__kodama?.mic || []).slice(n)", m0) or []
     # Packets sent in each whole second, counted from the question's end

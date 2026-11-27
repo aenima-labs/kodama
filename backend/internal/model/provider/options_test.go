@@ -361,3 +361,27 @@ func TestFallbackDefault(t *testing.T) {
 		t.Errorf("fallbackDefault with none available = %q, want unchanged %q", got, "local")
 	}
 }
+
+// Gemini Live replaces the voice cascade, so only the realtime slot offers
+// it; the memorizer writes pages and needs a text model.
+func TestOptions_GeminiLiveIsRealtimeOnly(t *testing.T) {
+	cfg := baseConfig()
+	cfg.Env = "gcp"
+	cfg.Models.GeminiProject = "p"
+	opts := Options(context.Background(), cfg)
+	live := findProvider(t, opts.LLM.Providers, ProviderGeminiLive)
+	if !live.Available || live.DefaultModel != GeminiLiveModel || len(live.Models) != 1 {
+		t.Fatalf("gemini-live option %+v", live)
+	}
+	for _, p := range opts.Memorizer.Providers {
+		if p.ID == ProviderGeminiLive {
+			t.Fatal("memorizer catalog offers gemini-live")
+		}
+	}
+	if !IsGeminiLive(LLMSettings{Provider: ProviderGeminiLive}) || CascadeRealtime(LLMSettings{Provider: ProviderGeminiLive, Model: GeminiLiveModel}) != (LLMSettings{}) {
+		t.Fatal("a Live selection must give the cascade the deployment default")
+	}
+	if s := (LLMSettings{Provider: "anthropic", Model: "claude-sonnet-5"}); CascadeRealtime(s) != s {
+		t.Fatal("CascadeRealtime changed a cascade selection")
+	}
+}
