@@ -10,7 +10,7 @@ import (
 // Ollama drops a tool call its parser cannot read: the reply simply lacks it,
 // and only the server's log says so. The generated tokens still show that the
 // call was opened, so the adapter asks for them (logprobs) and counts. It does
-// this for requests with tools that are not streamed.
+// this for requests with tools whose caller does not stream.
 
 // droppedToolCallsKey is the LLMResponse.CustomMetadata key that carries the
 // number of tool calls a reply lost.
@@ -26,18 +26,23 @@ func DroppedToolCalls(resp adkmodel.LLMResponse) int {
 	return n
 }
 
-func droppedToolCalls(resp api.ChatResponse) int {
-	opened := 0
-	for _, token := range resp.Logprobs {
-		for _, opener := range toolCallOpeners {
+// callCounter adds up a reply, which may arrive in several chunks.
+type callCounter struct {
+	opened, returned int
+	// quoted counts openers the parser passed on as text: not lost calls.
+	quoted int
+}
+
+func (c *callCounter) add(chunk api.ChatResponse) {
+	c.returned += len(chunk.Message.ToolCalls)
+	for _, opener := range toolCallOpeners {
+		for _, token := range chunk.Logprobs {
 			if token.Token == opener {
-				opened++
+				c.opened++
 			}
 		}
+		c.quoted += strings.Count(chunk.Message.Content, opener) + strings.Count(chunk.Message.Thinking, opener)
 	}
-	// An opener the parser passed on as text is not a lost call.
-	for _, opener := range toolCallOpeners {
-		opened -= strings.Count(resp.Message.Content, opener) + strings.Count(resp.Message.Thinking, opener)
-	}
-	return max(0, opened-len(resp.Message.ToolCalls))
 }
+
+func (c callCounter) dropped() int { return max(0, c.opened-c.quoted-c.returned) }

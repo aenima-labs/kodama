@@ -60,11 +60,17 @@ func (m *Ollama) GenerateContent(ctx context.Context, req *adkmodel.LLMRequest, 
 			return
 		}
 
+		// Counted here, from the caller's stream flag, so that it holds
+		// however the request itself is streamed.
+		chatReq.Logprobs = !stream && len(chatReq.Tools) > 0
+		var count callCounter
+
 		var last api.ChatResponse
 		var saw bool
 		err = m.client.Chat(ctx, chatReq, func(resp api.ChatResponse) error {
 			saw = true
 			last = resp
+			count.add(resp)
 			if !stream {
 				return nil
 			}
@@ -111,9 +117,9 @@ func (m *Ollama) GenerateContent(ctx context.Context, req *adkmodel.LLMRequest, 
 			TurnComplete:  true,
 			UsageMetadata: usageFromMetrics(last.Metrics),
 		}
-		if n := droppedToolCalls(last); n > 0 {
-			slog.Warn("ollama dropped tool calls it could not parse; its log says why",
-				"model", m.modelName, "dropped", n, "returned", len(last.Message.ToolCalls))
+		if n := count.dropped(); n > 0 {
+			slog.Warn("ollama dropped tool calls it could not parse; its log may say why",
+				"model", m.modelName, "dropped", n, "returned", count.returned)
 			out.CustomMetadata = map[string]any{droppedToolCallsKey: n}
 		}
 		yield(out, nil)
@@ -151,7 +157,6 @@ func (m *Ollama) chatRequest(req *adkmodel.LLMRequest, stream bool) (*api.ChatRe
 		Tools:    tools,
 		Options:  opts,
 	}
-	chatReq.Logprobs = !stream && len(tools) > 0
 	switch m.think {
 	case "on":
 		chatReq.Think = &api.ThinkValue{Value: true}
