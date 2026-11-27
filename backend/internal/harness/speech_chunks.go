@@ -209,6 +209,17 @@ func (vs *VoiceSession) speakReply(ctx context.Context, sp *turnSpeaker, speechT
 		}
 	}()
 
+	// Where each chunk starts in speechText, for the playback cursor.
+	at := make([]int, len(chunks))
+	for i, pos := 0, 0; i < len(chunks); i++ {
+		if j := strings.Index(speechText[pos:], chunks[i]); j >= 0 {
+			pos += j
+		}
+		at[i] = pos
+		pos = min(pos+len(chunks[i]), len(speechText))
+	}
+	defer sp.endSpeech()
+
 	var first time.Time
 	for r := range results {
 		if r.err != nil {
@@ -220,7 +231,10 @@ func (vs *VoiceSession) speakReply(ctx context.Context, sp *turnSpeaker, speechT
 			vs.publishAgentNotice(shortAgentError(fmt.Sprintf("TTS failed on part %d of the reply", r.index+1), r.err))
 			return first, nil
 		}
-		if !sp.play(r.audio, fmt.Sprintf("reply-%d", r.index), true) {
+		if !sp.speak(speechClip{
+			audio: r.audio, label: fmt.Sprintf("reply-%d", r.index), reply: true,
+			chunk: r.index, text: r.text, textAt: at[r.index], textOf: len(speechText),
+		}) {
 			return first, nil
 		}
 		if r.index == 0 {

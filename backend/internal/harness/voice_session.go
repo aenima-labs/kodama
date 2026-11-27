@@ -98,6 +98,14 @@ type VoiceSessionDeps struct {
 	// engine instead of the cascade (see live_engine.go).
 	Live *LiveDeps
 
+	// VoiceTrack, when set, publishes the agent's voice track in the room
+	// (voice.audio: track). The cascade's speech then goes out on it, not
+	// as tts.audio clips (track_speech.go). When it fails, clips.
+	VoiceTrack func() (VoiceTrack, error)
+	// ExtendMute moves the end of the VAD mute that AudioMuteFor started
+	// without resetting its barge-in count. Used with VoiceTrack.
+	ExtendMute func(time.Duration)
+
 	JS        jetstream.JetStream
 	AudioMute func(bool) // called with true while agent is speaking, false when done
 
@@ -355,6 +363,9 @@ type VoiceSession struct {
 	early *earlyFillers
 	// ttsPace paces every tts.audio chunk the session sends.
 	ttsPace ttsPacer
+	// track, when set, carries the session's speech instead of tts.audio
+	// (track_speech.go). Set once in Run, before any speech.
+	track *trackSpeech
 
 	// packetSink, when set, receives every data packet instead of the room.
 	// Tests use it to see what the client would hear.
@@ -480,9 +491,19 @@ func NewVoiceSession(sessionID, presenceID, listenerID, role string, deps VoiceS
 	}
 }
 
+// LastReplyCut is how much of a reply the listener heard the last time they
+// talked over one on the voice track, or nil.
+func (vs *VoiceSession) LastReplyCut() *ReplyCut {
+	if vs.track == nil {
+		return nil
+	}
+	return vs.track.lastReplyCut()
+}
+
 // clientQueuesTTS reports whether the client plays tts.audio clips one after
 // another instead of replacing the playing clip.
-func (vs *VoiceSession) clientQueuesTTS() bool { return vs.ttsQueue.Load() }
+// The voice track plays clips back to back for any client.
+func (vs *VoiceSession) clientQueuesTTS() bool { return vs.track != nil || vs.ttsQueue.Load() }
 
 // warmFillers synthesizes the filler phrases with the session's current TTS.
 func (vs *VoiceSession) warmFillers(ctx context.Context) {
@@ -869,6 +890,15 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 	if err := vs.loadSystemPrompt(); err != nil {
 		return err
 	}
+	if vs.deps.VoiceTrack != nil && !vs.textMode {
+		if tr, err := startVoiceTrack(ctx, vs.sessionID, vs.deps.VoiceTrack); err != nil {
+			slog.Warn("no voice track, sending tts.audio clips", "session", vs.sessionID, "err", err)
+		} else {
+			vs.track = newTrackSpeech(vs, tr)
+			defer tr.close()
+			slog.Info("speech on the voice track", "session", vs.sessionID)
+		}
+	}
 	vs.startRecall(ctx)
 	vs.warmFillers(ctx)
 	if vs.deps.Sessions != nil {
@@ -960,6 +990,9 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 			}
 			vs.SetPaused(pause)
 			if pause {
+				if vs.track != nil {
+					vs.track.cut("pause", 0)
+				}
 				if !idleTimer.Stop() {
 					select {
 					case <-idleTimer.C:
@@ -1033,6 +1066,9 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 
 		case <-vs.deps.BargeInCh:
 			slog.Info("barge-in detected during trailing TTS playback — stopping", "session", vs.sessionID)
+			if vs.track != nil {
+				vs.track.cut("barge-in", 0)
+			}
 			vs.publishTtsStop()
 			if !idleTimer.Stop() {
 				select {
@@ -1910,6 +1946,7 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 		} else if replyReady {
 			fillers.replyReady()
 		}
+		sp.setTurn(turnID)
 		defer sp.close()
 		defer fillers.stop()
 	}
@@ -2098,6 +2135,9 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 	fillersPlayed := fillers.stop()
 	_, fillerAt := sp.spoke()
 	if sp.wasInterrupted() {
+		// Nothing of the reply was heard.
+		timing.Interrupted = true
+		timing.Heard = &ReplyCut{TurnID: turnID, Reason: "barge-in", At: time.Now(), Chunk: -1, SpeechChars: len(speechText)}
 		vs.finishTurnTrace(turnSpan, &out, turnID)
 		slog.Info("reply dropped — barge-in during a filler", "session", vs.sessionID)
 		return nil
@@ -2105,6 +2145,9 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 
 	speakStart := time.Now()
 	firstAudio, err := vs.speakReply(turnCtx, sp, speechText)
+	// On the voice track the turn lasts until its reply has been heard,
+	// so a barge-in anywhere in it is this turn's, with its cursor.
+	sp.waitPlayed(turnCtx)
 	if err != nil {
 		vs.finishTurnTrace(turnSpan, &out, turnID)
 		slog.Error("tts synthesis failed", "err", err)
@@ -2133,6 +2176,7 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 
 	if sp.close() {
 		timing.Interrupted = true
+		timing.Heard = sp.replyCut()
 		vs.finishTurnTrace(turnSpan, &out, turnID)
 		slog.Info("reply interrupted by barge-in — stopping",
 			"session", vs.sessionID, "speak_ms", speakMs)
@@ -2777,7 +2821,14 @@ func (vs *VoiceSession) publishJSON(v any) {
 	}
 }
 
+// publishAgentState sends the agent state to the client. On the voice
+// track, "listening" waits until the listener has heard what is queued: the
+// client shows Kodama speaking while it speaks, and the e2e waits for
+// "listening" before it asks the next question.
 func (vs *VoiceSession) publishAgentState(state string) {
+	if vs.track != nil && vs.track.stateChanged(state) {
+		return
+	}
 	vs.publishJSON(map[string]string{
 		"type":  "agent.state",
 		"state": state,
