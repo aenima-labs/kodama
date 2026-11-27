@@ -15,11 +15,14 @@ class FakeVoiceRoom implements VoiceRoom {
   bool capturing = false;
   bool disconnected = false;
 
+  /// Whether the agent is in the room when asked.
+  bool remote = false;
+
   @override
   Stream<VoiceRoomEvent> get events => _events.stream;
 
   @override
-  bool get hasRemoteParticipants => false;
+  bool get hasRemoteParticipants => remote;
 
   void emit(VoiceRoomEvent event) => _events.add(event);
 
@@ -71,6 +74,7 @@ void main() {
     bool failMicRelease = false,
     int maxReconnectAttempts = 3,
     Duration reconnectDelay = Duration.zero,
+    Duration rejoinTimeout = const Duration(seconds: 60),
   }) {
     late VoiceSessionController c;
     c = VoiceSessionController(
@@ -89,6 +93,7 @@ void main() {
       },
       maxReconnectAttempts: maxReconnectAttempts,
       reconnectDelay: reconnectDelay,
+      rejoinTimeout: rejoinTimeout,
     );
     return c;
   }
@@ -199,6 +204,132 @@ void main() {
     await settle();
     expect(rooms, hasLength(2));
     expect(c.phase, VoicePhase.live);
+  });
+
+  /// What the room reports as a full reconnect starts: every participant,
+  /// the agent included, is gone until it has rejoined.
+  Future<void> startFullReconnect(FakeVoiceRoom room) async {
+    room.emit(const VoiceRoomReconnecting());
+    room.emit(const VoiceParticipantLeft('agent-1234'));
+    await settle();
+  }
+
+  test('a full reconnect keeps the room and its session', () async {
+    final c = controller();
+    await c.start(credentials);
+    calls.clear();
+
+    await startFullReconnect(rooms.single);
+    expect(c.phase, VoicePhase.reconnecting);
+    expect(rooms.single.disconnected, isFalse);
+
+    rooms.single.remote = true;
+    rooms.single.emit(const VoiceRoomReconnected());
+    await settle();
+
+    expect(c.phase, VoicePhase.live);
+    expect(c.agentPresent, isTrue);
+    expect(c.micCapturing, isTrue);
+    expect(rooms, hasLength(1));
+    expect(reconnectFlags, [false], reason: 'no second backend session');
+    expect(calls, ['publish session.resume']);
+  });
+
+  test('the agent leaving after a full reconnect is a drop again', () async {
+    final c = controller();
+    await c.start(credentials);
+    await startFullReconnect(rooms.single);
+    rooms.single.remote = true;
+    rooms.single.emit(const VoiceRoomReconnected());
+    await settle();
+
+    rooms.single.emit(const VoiceParticipantLeft('agent-1234'));
+    await settle();
+    expect(rooms, hasLength(2));
+  });
+
+  test('a full reconnect that finds no agent replaces the room', () async {
+    final c = controller();
+    await c.start(credentials);
+    await startFullReconnect(rooms.single);
+    calls.clear();
+
+    rooms.single.emit(const VoiceRoomReconnected());
+    await settle();
+
+    expect(rooms, hasLength(2));
+    expect(c.phase, VoicePhase.live);
+    expect(calls, ['disconnect', 'connect t2', 'mic on']);
+  });
+
+  test('a full reconnect that never finishes replaces the room', () async {
+    final c = controller(rejoinTimeout: const Duration(milliseconds: 40));
+    await c.start(credentials);
+    await startFullReconnect(rooms.single);
+    expect(rooms, hasLength(1));
+
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    await settle();
+
+    expect(rooms.first.disconnected, isTrue);
+    expect(rooms, hasLength(2));
+    expect(c.phase, VoicePhase.live);
+  });
+
+  test('further attempts do not extend the time to rejoin', () async {
+    final c = controller(rejoinTimeout: const Duration(milliseconds: 100));
+    await c.start(credentials);
+    await startFullReconnect(rooms.single);
+
+    await Future<void>.delayed(const Duration(milliseconds: 70));
+    await startFullReconnect(rooms.single);
+    await Future<void>.delayed(const Duration(milliseconds: 70));
+    await settle();
+
+    expect(rooms, hasLength(2));
+  });
+
+  test('leaving the app during a full reconnect replaces the room', () async {
+    final c = controller();
+    await c.start(credentials);
+    await startFullReconnect(rooms.single);
+
+    c.setForeground(false);
+    await settle();
+    expect(rooms.single.disconnected, isTrue);
+    expect(c.phase, VoicePhase.paused);
+    expect(c.micCapturing, isFalse);
+
+    c.setForeground(true);
+    await settle();
+    expect(rooms, hasLength(2));
+    expect(c.phase, VoicePhase.live);
+  });
+
+  test('a full reconnect while paused replaces the room', () async {
+    final c = controller();
+    await c.start(credentials);
+    c.setForeground(false);
+    await settle();
+
+    await startFullReconnect(rooms.single);
+
+    expect(rooms.single.disconnected, isTrue);
+    expect(rooms, hasLength(1), reason: 'reconnect waits for foreground');
+    expect(c.phase, VoicePhase.paused);
+  });
+
+  test('stop during a full reconnect ends the session', () async {
+    final c = controller(rejoinTimeout: const Duration(milliseconds: 40));
+    await c.start(credentials);
+    await startFullReconnect(rooms.single);
+
+    await c.stop();
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+
+    expect(rooms.single.disconnected, isTrue);
+    expect(rooms, hasLength(1));
+    expect(c.phase, VoicePhase.idle);
   });
 
   test('mic loss while live is reflected and re-opened', () async {
