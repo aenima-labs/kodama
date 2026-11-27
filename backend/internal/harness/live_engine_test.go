@@ -401,25 +401,44 @@ func TestLive_KodamaActivityMarksTheTurn(t *testing.T) {
 }
 
 // While the app plays, Kodama's VAD is held muted for what is left to play.
+// The speaker's clock stands still, so sending the clips takes no time on it:
+// after each clip the mute covers everything sent so far, and after the last
+// one the whole answer. With the wall clock, a slow send under load shortened
+// every mute by the time it took, and the test failed now and then.
 func TestLive_MutesTheVADWhilePlaying(t *testing.T) {
 	t.Parallel()
 	ls, conn, client, ctx := newLiveTestSession(t, true)
 	var mu sync.Mutex
-	var longest time.Duration
+	var mutes []time.Duration
+	t0 := time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC)
 	ls.speaker.mu.Lock()
+	ls.speaker.clock = func() time.Time { return t0 }
 	ls.speaker.muteFor = func(d time.Duration) {
 		mu.Lock()
-		longest = max(longest, d)
+		mutes = append(mutes, d)
 		mu.Unlock()
 	}
 	ls.speaker.mu.Unlock()
 	ls.handle(ctx, conn, audioMsg(tone(2*time.Second)))
 	ls.handle(ctx, conn, &genai.LiveServerMessage{ServerContent: &genai.LiveServerContent{TurnComplete: true}})
-	waitFor(t, "the answer sent", func() bool { c, _ := client.snapshot(); return clipSeconds(c) >= 1.999 })
+	waitFor(t, "a mute for every clip", func() bool {
+		c, _ := client.snapshot()
+		mu.Lock()
+		defer mu.Unlock()
+		return clipSeconds(c) >= 1.999 && len(mutes) == len(c)
+	})
+	clips, _ := client.snapshot()
 	mu.Lock()
 	defer mu.Unlock()
-	if longest < 1500*time.Millisecond {
-		t.Fatalf("muted for at most %v of a 2 s answer", longest)
+	var sent time.Duration
+	for i, c := range clips {
+		sent += time.Duration(len(c)-44) * time.Second / (liveOutRate * 2)
+		if mutes[i] != sent {
+			t.Fatalf("mute after clip %d is %v, want the %v sent so far (mutes %v)", i+1, mutes[i], sent, mutes)
+		}
+	}
+	if sent != 2*time.Second {
+		t.Fatalf("clips hold %v, want the 2 s answer", sent)
 	}
 }
 
