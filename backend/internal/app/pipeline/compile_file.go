@@ -19,6 +19,7 @@ import (
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/internal/memorome"
 	"github.com/aenimalabs/kodama/internal/model"
+	"github.com/aenimalabs/kodama/internal/model/adapt"
 	"github.com/aenimalabs/kodama/internal/model/provider"
 	"github.com/aenimalabs/kodama/internal/usage"
 )
@@ -83,6 +84,10 @@ type CompileFileResult struct {
 	Calls           []CompileCall `json:"calls"`
 
 	ToolCalls []CompileToolCall `json:"tool_calls"`
+	// DroppedToolCalls counts the calls Ollama could not parse, over the whole
+	// pass. The model is asked for them again, and the pass fails if calls are
+	// still lost after that.
+	DroppedToolCalls int `json:"dropped_tool_calls"`
 	// TextReplies are the model's replies that carried text and no tool
 	// call. A small model sometimes writes its tool call there as text.
 	TextReplies []string `json:"text_replies,omitempty"`
@@ -391,6 +396,7 @@ func pageHashes(ctx context.Context, presenceID string, repo *data.MemoromePageR
 }
 
 func recordEvent(res *CompileFileResult, pending map[string]int, ev *adksession.Event) {
+	res.DroppedToolCalls += adapt.DroppedToolCalls(ev.LLMResponse)
 	if ev.Content == nil || ev.Partial {
 		return
 	}

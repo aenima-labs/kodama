@@ -31,8 +31,8 @@ memorizer-owned compiled memorome, one schema.)
 
 ```
 compiled/
-  index.md               — master catalog of the *donor* subject
-  log.md                 — append-only changelog for donor pages
+  index.md               — master catalog of the *donor* subject (engine-owned)
+  log.md                 — append-only changelog for donor pages (engine-owned)
   open-questions.md      — contradictions and stale claims found during lint;
                             not auto-resolved. Coverage gaps live in voids/, not here.
   entities/               — named people, places, organisations {{.DonorName}} mentions (semantic)
@@ -149,9 +149,9 @@ hyperlink so a human (and the donor reader) can hop:
 `[Aino](../entities/aino-karvonen.md)`. That is navigation, distinct from
 `links:`.
 
-The engine rebuilds `compiled/index.md` (and `compiled/kodama/index.md`)
-after every ingest so every compiled page is listed. Still mention new
-pages in the index if you create them — a missed row cannot hide a page.
+The engine owns every `index.md` and `log.md`: it rebuilds the index after
+every ingest so every compiled page is listed, and it logs each page you
+write. Never write either file; the write tools refuse them.
 
 ### `revisions:`
 
@@ -204,10 +204,6 @@ may still read superseded pages and must date them.
    "I never knew", and entities mentioned without a page.
 5. Update `compiled/synthesis/life-overview.md` if the overall narrative shifted,
    and always refresh `compiled/synthesis/current.md` (rewrite it, don't append).
-6. Update `compiled/index.md` to reflect any page you created (including voids).
-   The engine also rebuilds the catalog after this pass, so a missed row
-   cannot hide a page.
-7. Append one line to `compiled/log.md`.
 
 ### Lint (runs periodically, independent of any single session)
 
@@ -264,9 +260,7 @@ updated: YYYY-MM-DD
    abstained, file `compiled/kodama/voids/<slug>.md` with `origin: listener_miss`
    (do not invent an answer). Do not file that void on the donor subject until
    product decides (OD-015).
-4. Refresh `compiled/kodama/synthesis/current.md` and `compiled/kodama/index.md`;
-   append to `compiled/kodama/log.md`. The engine rebuilds the kodama index
-   after this pass.
+4. Refresh `compiled/kodama/synthesis/current.md`.
 
 ### New session in **donation mode** ({{.DonorName}} tells their own stories)
 
@@ -274,7 +268,7 @@ updated: YYYY-MM-DD
    `voice/` pages. Create new pages per the new-page-vs-edit heuristic above.
    Do not write under `compiled/kodama/`.
 2. Update `compiled/synthesis/life-overview.md` if the narrative shifted.
-3. Refresh `compiled/synthesis/current.md` and `compiled/index.md`; append to `compiled/log.md`.
+3. Refresh `compiled/synthesis/current.md`.
 
 ### Kodama compiled page shape
 
