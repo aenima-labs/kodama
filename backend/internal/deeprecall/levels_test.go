@@ -8,33 +8,54 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
-	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/internal/recall"
 )
 
-func TestLevelZeroIsTodaysSearch(t *testing.T) {
+func TestLevelZeroIsTheReplyPathsLevelZero(t *testing.T) {
 	repo, presenceID := ainaStore(t)
 	ctx := context.Background()
+	// The session brief carries synthesis pages; no level returns them.
+	id, err := repo.Upsert(ctx, presenceID, "compiled/synthesis/life-overview.md", "The mill, the family, the offer.", `{"title":"Overview"}`, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.UpdateEmbedding(ctx, id, "bag-of-words", bag("The mill, the family, the offer.")); err != nil {
+		t.Fatal(err)
+	}
 	r := &Recaller{Store: repo, Embedder: bagEmbedder{}}
 	tail := say("Tell me about the mill.", "It has been in the family a long time.", "Why did she not sell it?")
 	got, err := r.Recall(ctx, Query{PresenceID: presenceID, Tail: tail, Level: LevelFused})
 	if err != nil {
 		t.Fatal(err)
 	}
-	text := QueryText(tail)
-	hits, err := repo.Search(ctx, presenceID, text, bag(text), "bag-of-words", DefaultK, data.PageFilter{Superseded: data.SupersededIncluded})
+	conv := make([]recall.Utterance, len(tail))
+	for i, u := range tail {
+		conv[i] = recall.Utterance{Role: u.Role, Text: u.Text}
+	}
+	want, err := recall.Fused{Pages: repo, Embedder: bagEmbedder{}}.Recall(ctx, recall.Query{PresenceID: presenceID, Tail: conv, K: DefaultK})
 	if err != nil {
 		t.Fatal(err)
 	}
-	var want []string
-	for _, h := range hits {
-		want = append(want, h.Path)
+	var wantPaths []string
+	for _, p := range want {
+		wantPaths = append(wantPaths, p.Path)
 	}
-	if !reflect.DeepEqual(paths(got), want) {
-		t.Fatalf("level 0 = %v, search = %v", paths(got), want)
+	if !reflect.DeepEqual(paths(got), wantPaths) || len(got) != DefaultK {
+		t.Fatalf("level 0 = %v, the reply path's level 0 = %v", paths(got), wantPaths)
 	}
-	if !has(got, "compiled/themes/mill-old-view.md") {
-		t.Fatalf("level 0 should keep superseded pages, as search did: %v", paths(got))
+	for _, level := range []int{LevelFused, LevelExpanded} {
+		pages, err := r.Recall(ctx, Query{PresenceID: presenceID, Tail: tail, Level: level, K: 20})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if has(pages, "compiled/synthesis/life-overview.md") {
+			t.Fatalf("level %d returned a synthesis page", level)
+		}
+		if has(pages, "compiled/themes/mill-old-view.md") {
+			t.Fatalf("level %d returned a superseded page for a plain question", level)
+		}
 	}
 }
 
@@ -42,22 +63,23 @@ func TestLevelOne(t *testing.T) {
 	repo, presenceID := ainaStore(t)
 	ctx := context.Background()
 	r := &Recaller{Store: repo, Embedder: bagEmbedder{}}
-	recall := func(level int, texts ...string) []Page {
+	recallK := func(level, k int, texts ...string) []Page {
 		t.Helper()
-		got, err := r.Recall(ctx, Query{PresenceID: presenceID, Tail: say(texts...), Level: level, K: 6})
+		got, err := r.Recall(ctx, Query{PresenceID: presenceID, Tail: say(texts...), Level: level, K: k})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return got
 	}
+	recall := func(level int, texts ...string) []Page { return recallK(level, 6, texts...) }
 
 	// A cue reaches a page no search leg can: the radio shares no word
 	// with the first meeting.
 	q := []string{"Was there music at home?", "Some.", "There was always the kitchen radio on."}
-	if has(recall(LevelFused, q...), "compiled/events/first-meeting.md") {
+	if has(recallK(LevelFused, DefaultK, q...), "compiled/events/first-meeting.md") {
 		t.Fatal("the fixture is wrong: search alone finds the first meeting")
 	}
-	got := recall(LevelExpanded, q...)
+	got := recallK(LevelExpanded, DefaultK, q...)
 	if !has(got, "compiled/events/first-meeting.md") {
 		t.Fatalf("level 1 missed the cued page: %v", paths(got))
 	}
@@ -148,7 +170,15 @@ func TestLevelTwo(t *testing.T) {
 		t.Fatalf("level 7: %v", err)
 	}
 	boom := errors.New("embedder is away")
-	if _, err := (&Recaller{Store: repo, Embedder: bagEmbedder{fail: boom}}).Recall(ctx, Query{PresenceID: presenceID, Tail: tail, Level: LevelFused}); !errors.Is(err, boom) {
-		t.Fatalf("an embedding error must fail the call: %v", err)
+	for _, level := range []int{LevelFused, LevelExpanded} {
+		strict := &Recaller{Store: repo, Embedder: bagEmbedder{fail: boom}, StrictEmbedding: true}
+		if _, err := strict.Recall(ctx, Query{PresenceID: presenceID, Tail: tail, Level: level}); !errors.Is(err, boom) {
+			t.Fatalf("level %d, strict: an embedding error must fail the call: %v", level, err)
+		}
+		// On the reply path it falls back to keywords, as level 0 does.
+		got, err := (&Recaller{Store: repo, Embedder: bagEmbedder{fail: boom}}).Recall(ctx, Query{PresenceID: presenceID, Tail: tail, Level: level})
+		if err != nil || !has(got, "compiled/events/offer-2009.md") {
+			t.Fatalf("level %d, fallback: %v, %v", level, paths(got), err)
+		}
 	}
 }
