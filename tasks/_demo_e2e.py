@@ -652,7 +652,16 @@ def greeting(
             _clip(text),
             soft=True,
         )
-    page_wait_for_quiet(dev)
+    quiet = page_wait_for_quiet(dev)
+    if not first and voice:
+        # On the voice track the guide holds "listening" back until the
+        # greeting has played out.
+        rep.add(
+            f"{dev.name}: greeting heard to the end ({label})",
+            quiet == "listening",
+            f"wait ended: {quiet}",
+            soft=True,
+        )
     shot(dev, out, label)
     return text
 
@@ -824,8 +833,16 @@ def ask(
             and any(t.startswith(f"Layer {tour_layer}") for t in card),
             f"turn {played or 'no beat'}; sent {sent or 'none'}; screen {card[:1] or 'none'}",
         )
-    page_wait_for_quiet(dev)
+    quiet = page_wait_for_quiet(dev)
     if on_track:
+        # The guide holds "listening" back until the answer has played out,
+        # so a wait that ends any other way left it unheard or cut.
+        rep.add(
+            f"{dev.name}: {name}: answer heard to the end",
+            quiet == "listening",
+            f"wait ended: {quiet}",
+            soft=True,
+        )
         # The voice track streams the answer as it is spoken. A gap in the
         # stream sounds like a stutter. Pauses in the speech itself (between
         # sentences, or while a lookup runs) also count, so the check only
@@ -954,24 +971,47 @@ def lock(dev: Device, http, sid: str, rep: Report, out: Path) -> None:
         )
 
 
-def page_wait_for_quiet(dev: Device, limit: float = 60) -> None:
-    """Wait until the guide has finished speaking, so the next line is not barge-in."""
+# The voice track counts as still speaking while it has sounded this
+# recently: longer than any pause inside an answer (0.63 s at most on
+# 28 Nov 2026).
+TRACK_QUIET_MS = 1500
+
+
+def page_wait_for_quiet(dev: Device, limit: float = 60) -> str:
+    """Wait until the guide has finished speaking, so the next line is not
+    barge-in. Returns how the wait ended: "listening" (the guide said so),
+    "stale" (no message for 8 s) or "timeout"."""
     end = time.time() + limit
+
+    def sounding() -> bool:
+        return bool(track_sound(dev, time.time() * 1000 - TRACK_QUIET_MS))
+
     while time.time() < end:
         dev.page.wait_for_timeout(1000)
+        # Keep sampling the voice track for as long as the wait lasts.
+        dev.page.evaluate("() => window.__kodama?.sampleIn(5000)")
         evts = events(dev)
         state = [e.get("state") for e in evts if e.get("type") == "agent.state"]
         busy = [x for x in plays(dev) if x.get("ok") and not x.get("ended")]
         # Nothing new for 8 s with nothing playing: the guide is done, or
-        # its messages stopped arriving (which other checks report).
+        # its messages stopped arriving (which other checks report). The
+        # voice track sends no messages while it plays, so it must also
+        # have gone quiet.
         stale = not evts or time.time() * 1000 - evts[-1].get("t", 0) > 8000
-        if not busy and (not state or state[-1] == "listening" or stale):
-            # The guide sends "listening" once the last clip is sent, while
-            # the page still plays the queue clip by clip, and one poll can
-            # land between two clips. Quiet only if it holds a second later.
+        listening = bool(state) and state[-1] == "listening"
+        if not busy and not sounding() and (not state or listening or stale):
+            # With clips the guide sends "listening" once the last clip is
+            # sent, while the page still plays the queue clip by clip, and
+            # one poll can land between two clips. On the voice track it
+            # sends "listening" once the answer has played out. Quiet only
+            # if it holds a second later.
             dev.page.wait_for_timeout(1000)
-            if not [x for x in plays(dev) if x.get("ok") and not x.get("ended")]:
-                return
+            if (
+                not [x for x in plays(dev) if x.get("ok") and not x.get("ended")]
+                and not sounding()
+            ):
+                return "listening" if listening or not state else "stale"
+    return "timeout"
 
 
 def _errors(evts: list[dict]) -> list[str]:
