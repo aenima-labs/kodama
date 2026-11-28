@@ -93,7 +93,7 @@ func Main(ctx context.Context, args []string, deps Deps) error {
 		return err
 	}
 
-	r := &deeprecall.Recaller{Store: pages}
+	r := &deeprecall.Recaller{Store: pages, StrictEmbedding: true}
 	describe := map[string]any{"database": *dbPath, "pages": stats.Pages}
 	switch *embed {
 	case "configured":

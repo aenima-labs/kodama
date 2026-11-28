@@ -244,7 +244,7 @@ Built in `backend/internal/deeprecall` as three levels behind one function, `Rec
 
 | Level | What it does |
 |-------|--------------|
-| 0 | Today's fused search (FTS5 BM25 + cosine, RRF k=60) on the newest three utterances; superseded pages included, no time filter. |
+| 0 | The reply path's fused search (`recall.Fused`: FTS5 BM25 + cosine, RRF k=60) on the newest three utterances; superseded pages left out as in `memorome_search`, no time filter. |
 | 1 | The same text, with the facet filters below, the cue-match leg fused in as a third RRF leg, and a one-link expansion of the best 8 of 20 seeds. |
 | 2 | Level 1's best 12, then a reader (`deeprecall.Reader`, a model call; only a stub exists) keeps what the reply needs, at most 4. |
 
@@ -256,6 +256,7 @@ Choices made where this contract was silent:
 - **Cue match.** A cue fires when every word of three letters or more in it is in the query (a word with up to three more letters counts, "waltzes" for "waltz"), so "a waltz" does not fire on "a radio". The target of the n-th firing cue gains 1/(n + 60), as a search leg's hit does.
 - **Expansion.** From the best 8 seeds after fusion, every link in either direction gives its neighbour 0.5 × the seed's score × the link's weight: high 1, medium 2/3, low 1/3, and the neighbour page's own importance when the link states none (low when neither does). A page reached several ways adds them up. Expansion is added to the fused score, not fused as another rank, so a neighbour ranks below the seed that brought it unless several seeds agree. A neighbour's excerpt is the head of its body.
 - **Equal scores** break by path, and equal cosine scores keep row order, so one query has one answer.
+- **Every level skips the same pages** as the reply path's level 0 (synthesis pages, which the session brief carries, the catalog and the log), and on the reply path falls back to keywords when embedding fails. `recall-bench` fails instead, so a measured level never silently loses its cosine leg.
 
 `cmd/recall-bench` (`uv run inv memorome.recall-bench`) measures the levels on labelled queries: for each level, the share of queries with a needed page among the 4 loaded and the median and 90th percentile time.
 
