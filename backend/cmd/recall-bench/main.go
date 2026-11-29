@@ -4,7 +4,9 @@
 //	go run -tags sqlite_fts5 ./cmd/recall-bench --db ../data/kodama.db --presence aina-full --queries queries.jsonl --out report.json
 //
 // The configured embedding model (config/*.yaml, models.embed_provider)
-// embeds each query; --embed none searches by keywords only.
+// embeds each query; --embed none searches by keywords only. --reader model
+// runs level 2 with the recall reader model (--reader-provider,
+// --reader-model; default the deployment's models.recall_reader default).
 package main
 
 import (
@@ -18,15 +20,17 @@ import (
 	"github.com/aenimalabs/kodama/internal/deeprecall"
 	"github.com/aenimalabs/kodama/internal/deeprecall/bench"
 	"github.com/aenimalabs/kodama/internal/model/provider"
+	adkmodel "google.golang.org/adk/v2/model"
 )
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	err := bench.Main(ctx, os.Args[1:], bench.Deps{
-		Embedder: configuredEmbedder,
-		Out:      os.Stdout,
-		Err:      os.Stderr,
+		Embedder:    configuredEmbedder,
+		ReaderModel: readerModel,
+		Out:         os.Stdout,
+		Err:         os.Stderr,
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "recall-bench:", err)
@@ -35,6 +39,30 @@ func main() {
 }
 
 func configuredEmbedder() (deeprecall.QueryEmbedder, error) {
+	cfg, err := loadConfig()
+	if err != nil {
+		return nil, err
+	}
+	return provider.BuildEmbedder(cfg)
+}
+
+// readerModel builds the reader model the way a session's
+// models.recall_reader slot is resolved: an empty provider is the
+// deployment's LLM provider, an empty model that provider's reader default.
+func readerModel(providerID, modelID string) (adkmodel.LLM, string, error) {
+	cfg, err := loadConfig()
+	if err != nil {
+		return nil, "", err
+	}
+	s := provider.DefaultRecallReader(cfg, providerID, modelID)
+	llm, err := provider.BuildLLM(cfg, s)
+	if err != nil {
+		return nil, "", err
+	}
+	return llm, s.Provider + " " + s.Model, nil
+}
+
+func loadConfig() (*config.Config, error) {
 	dir := os.Getenv("KODAMA_CONFIG_DIR")
 	if dir == "" {
 		for _, c := range []string{"config", "../config", "../../config"} {
@@ -47,9 +75,5 @@ func configuredEmbedder() (deeprecall.QueryEmbedder, error) {
 	if dir == "" {
 		return nil, fmt.Errorf("no config directory: set KODAMA_CONFIG_DIR")
 	}
-	cfg, err := config.Load(dir)
-	if err != nil {
-		return nil, err
-	}
-	return provider.BuildEmbedder(cfg)
+	return config.Load(dir)
 }

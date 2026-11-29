@@ -68,7 +68,11 @@ def bootstrap(c, donor="donor-elias", force=False, url=""):
         "k": "Pages loaded per query",
         "repeat": "Timed runs of every query per level",
         "embed": "configured (the configured embedding model) or none (keywords only)",
+        "reader": "Level 2's reader: stub (no model) or model (the recall reader model)",
         "reader_ms": "Level 2's stub reader waits this long, standing in for the model",
+        "reader_provider": "--reader model: provider id (default the deployment's LLM provider)",
+        "reader_model": "--reader model: model id (default the provider's recall_reader default)",
+        "reader_prompt": "--reader model: factory or a prompt file",
         "out": "Also save the report as JSON to this file",
         "per_query": "Include every query's result in the JSON",
     }
@@ -82,7 +86,11 @@ def recall_bench(
     k=4,
     repeat=1,
     embed="configured",
+    reader="stub",
     reader_ms=0,
+    reader_provider="",
+    reader_model="",
+    reader_prompt="factory",
     out="",
     per_query=False,
 ):
@@ -103,8 +111,16 @@ def recall_bench(
         f"--k={k}",
         f"--repeat={repeat}",
         f"--embed={embed}",
-        f"--reader-ms={reader_ms}",
+        f"--reader={reader}",
     ]
+    if reader == "model":
+        args.append(f"--reader-prompt={reader_prompt if reader_prompt == 'factory' else os.path.abspath(reader_prompt)}")
+        if reader_provider:
+            args.append(f"--reader-provider={reader_provider}")
+        if reader_model:
+            args.append(f"--reader-model={reader_model}")
+    else:
+        args.append(f"--reader-ms={reader_ms}")
     if out:
         args.append(f"--out={os.path.abspath(out)}")
     if per_query:
