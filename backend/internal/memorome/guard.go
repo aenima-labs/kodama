@@ -50,7 +50,7 @@ var enginePages = []string{data.CompiledPrefix + "voice/identity.md", data.Compi
 
 // keptFields carry a page's provenance, associations and history. A rewrite
 // may change them but may not drop or empty one the page has.
-var keptFields = []string{"status", "sources", "links", "revisions", "origin", "lifecycle"}
+var keptFields = []string{"status", "sources", "links", "revisions", "origin", "lifecycle", "asked"}
 
 var (
 	slugName  = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
@@ -142,6 +142,9 @@ func CheckWrite(relPath, content string, existing *ExistingPage) error {
 		return errors.New("frontmatter outside the --- lines: the page's fields must sit in one block that starts with a line --- on the first byte and ends with a line ---")
 	}
 	if err := checkLinkKinds(meta); err != nil {
+		return err
+	}
+	if err := checkListenerMissOrigin(relPath, meta); err != nil {
 		return err
 	}
 	if existing == nil {
@@ -332,7 +335,7 @@ func checkRewrite(relPath string, meta map[string]any, body string, hasBlock boo
 	if was >= shrinkGuardWords && now*2 < was {
 		return fmt.Errorf("this rewrite would shrink %s to %d words and lose what it says. Keep what the page already holds, in at least %d words. %s", relPath, now, (was+1)/2, advice)
 	}
-	return nil
+	return checkRevisions(relPath, meta, body, existing)
 }
 
 func isBrief(relPath string) bool {
