@@ -174,11 +174,11 @@ func (j *recallJob) trace() RecallJobTrace {
 // of the conversation, and the board of background jobs. Every method is
 // safe to call from any goroutine; a speculation reads it off the Run loop.
 type recallSession struct {
-	recaller       recall.Recaller
-	presenceID     string
+	recaller   recall.Recaller
+	presenceID string
 	// slug is the presence's memorome directory, for a level that reads
 	// its deployed prompt.
-	slug string
+	slug           string
 	conversationID string
 	now            func() time.Time
 
@@ -190,11 +190,11 @@ type recallSession struct {
 	mu       sync.Mutex
 	settings provider.RecallSettings
 	// reader is the recall-reader model slot (models.recall_reader).
-	reader provider.LLMSettings
-	tail     []recall.Utterance
-	seq      int
-	nextJob  int
-	running  map[int]*recallJob
+	reader  provider.LLMSettings
+	tail    []recall.Utterance
+	seq     int
+	nextJob int
+	running map[int]*recallJob
 	// finished are the jobs that ended after the read of the last decided
 	// reply (committed), in the order they ended. A read does not consume
 	// them: a speculation that is then dropped also reads the board, and the
