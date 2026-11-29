@@ -129,6 +129,16 @@ revisions:
     why: "if she said why"
 ```
 
+The write tool refuses a rewrite of a donor page (not `synthesis/`, `voids/`,
+`implications/`, `open-questions.md`) that changes a claim without a new entry.
+A claim changed when a sentence of the old body no longer appears, its words in
+the same order, in one sentence of the new body (or two neighbouring ones), or
+gained a negation. Re-wrapping, formatting, moving paragraphs and added words
+or sentences are free; headings are not checked. A new entry needs `date`,
+`session`, `from`, `to` (and `why` if she said why); keep every old entry.
+When she only added detail, keep the old sentences and write around them,
+or use `memorome_append`, and add no revision.
+
 When a whole page is replaced: old page `status: superseded`, new page
 `links` entry `kind: supersedes`.
 
@@ -153,7 +163,9 @@ When a whole page is replaced: old page `status: superseded`, new page
    `recalled_with` / `reminds_of` links with `cues`. If a stated belief
    changes, append a `revisions:` entry and rewrite the body.
 5. Create or close voids on deferrals, "I don't know" / "I never knew", and
-   entities with no page. Listener-session abstains become `origin: listener_miss`.
+   entities with no page. A listener-session abstain is filed by the engine as a
+   `origin: listener_miss` void in that listener's own `voids/` folder; do not
+   create one, and never under `compiled/voids/`.
 6. Update `compiled/synthesis/life-overview.md` if the overall narrative shifts,
    and always rewrite `compiled/synthesis/current.md`.
 
