@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/aenimalabs/kodama/internal/harness"
+	"github.com/aenimalabs/kodama/internal/onboarding"
 	"github.com/aenimalabs/kodama/internal/prompts"
 )
 
@@ -18,6 +19,8 @@ import (
 // a presence's first session somewhere to file into. Idempotent: existing
 // files are overwritten only if they are the engine-owned starters written
 // here, so calling it twice for the same slug is safe before any session.
+// voids are onboarding/voids.yaml's entries; TemplateVoids writes them into
+// compiled/voids/ last, also into a memorome that already has content.
 //
 // Structure created:
 //
@@ -32,7 +35,15 @@ import (
 //	  raw/
 //	    transcripts/
 //	    media/             — donor uploads only
-func Memorome(memoromeRoot, slug, displayName string) error {
+func Memorome(memoromeRoot, slug, displayName string, voids []onboarding.VoidTemplate) error {
+	if err := starters(memoromeRoot, slug, displayName); err != nil {
+		return err
+	}
+	_, err := TemplateVoids(memoromeRoot, slug, displayName, voids, time.Now())
+	return err
+}
+
+func starters(memoromeRoot, slug, displayName string) error {
 	slugDir := filepath.Join(memoromeRoot, slug)
 
 	dirs := []string{

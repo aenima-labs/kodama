@@ -1,7 +1,7 @@
 # Kodama — Cognition
 
 > **Status:** Active contract
-> **Last updated:** 2026-11-26
+> **Last updated:** 2026-11-29
 
 This is the architecture for how Kodama thinks, remembers, and what it puts in front of the realtime model. Implementation status is called out per section; do not treat planned kinds as shipped.
 
@@ -50,7 +50,7 @@ A listener turn's reply may start before the turn is dispatched: a **speculation
 
 Working memory is a **per-turn snapshot**, not a string frozen into ADK history.
 
-1. Collectors fill structured views (session brief, onboarding frontier). They do not format prompt sentences.
+1. Collectors fill structured views (session brief, onboarding frontier, offered voids). They do not format prompt sentences.
 2. `promptctx` renders those views from embedded `text/template` files on every model call: the user message at the start of the turn, and the system instruction plus the working-memory document inside the before-model callback.
 3. The working-memory document is YAML (sentinel `# kodama-working-memory`) with named slots (`control`, `brief`, later `now` / `episodic` / `semantic` / `implied` / `topics`). The assembler budgets the rendered slot text (`Reserved` floors, then equal share of leftover) and truncates from the end of a slot.
 4. A later model call in the same turn, including a tool loop, renders the role file and the working-memory document again. Neither string is stored in the ADK session. The next turn collects views again.
@@ -58,7 +58,14 @@ Working memory is a **per-turn snapshot**, not a string frozen into ADK history.
 
 `Assemble` receives a `Request` (role, turn text, conversation/presence/listener ids, delivered onboarding node) so future recall contributions can be conversation-conditioned. Today's collectors (session brief, onboarding) still ignore most of that.
 
-**Today's slots:** `brief` (deterministic `compiled/synthesis/current.md` + recent turns), `control` (onboarding state, donor role only) and `semantic` (recalled pages, listener turns of a presence whose recall placement is not `tool`; §4). `recall.episodic`, `topics`, `guardrail` are not built.
+**Today's slots:** `brief` (deterministic `compiled/synthesis/current.md` + recent turns), `control` (donor role only: the onboarding state, then the `voids` contribution below) and `semantic` (recalled pages, listener turns of a presence whose recall placement is not `tool`; §4). `recall.episodic`, `topics`, `guardrail` are not built.
+
+**The `control` slot.** Two contributions, in this order, both donor-only; a listener session's `control` slot is empty and its floors return to the pool.
+
+- `onboarding_state` (priority 90, floor `OnboardingReservedBudget` 1200): the frontier's one current step — node id, the tool line, known profile facts, goal, `must_cover`, skippable, the graph's `on_request` digressions. Truncated from the end, so node id and the tool line survive.
+- `voids` (priority 85, floor `VoidsReservedBudget` 300, capped at `VoidsBudget` 1000 characters ≈ 250 tokens and `VoidsMaxItems` 5): the donor's open and scheduled voids ([`14-memorome.md`](14-memorome.md) §5), highest priority first, scheduled before open at equal priority, each with its node id `void.<id>`, any cue, and the template's elicitation as a way in, under one guidance line. Whole lines are packed into the budget; a void that does not fit is left out, never cut. Declined, `unknown_to_donor` and filled voids are never listed. The block is offered in the sections `onboarding/voids.yaml` names under `offer_in` (today `interview`) and always once onboarding is complete; it is left out while the donor is busy with an on-screen form or media, or while the step is an L1 instrument. Collector: `collectVoids` in `harness/context_contributions.go`, from `onboarding.Engine.OfferedVoids`; template `templates/voids.tmpl`.
+
+Each offered void is also an `on_request` growth node. When the donor asks for one, the interviewer calls `onboarding_enter_node` (`Engine.EnterOnRequest`): the engine pushes `void.<id>` as a digression frame, the onboarding state then shows it as the current step (type `void`, goal from the title and elicitation, `must_cover` from `covers`), and `onboarding_complete_node` or `onboarding_skip_node` pops back to where the conversation was. A void entered after onboarding is complete does not reopen it (`Frontier.JourneyComplete`, `Status.Complete`). Entering and closing a void record node visits only: the void page changes through the memorizer's ordinary page writes, never from the engine.
 
 System templates `friend`, `interviewer`, and `schema_default` are versioned in the Postgres catalog (`prompt_versions`). A presence settings document cites three version numbers; deploy writes `{slug}/prompts/friend.md`, `{slug}/prompts/interviewer.md`, and `{slug}/SCHEMA.md` (`schema_default` fills `{{.DonorName}}` at write). Session start reads the role file from disk and records the settings id plus the cited prompt version. A missing pin fails session start. A `BeforeModelCallback` copies the loaded file onto `SystemInstruction` on every model call, replacing the ADK identity sentence, because the shared runners cannot bake a per-presence Instruction. `PromptRef.Version` is that catalog integer. In-flight sessions keep the body they loaded; a deploy is visible on the next session. Turn blobs cite name + version only (no prompt bodies).
 
@@ -200,7 +207,7 @@ Do not introduce a second JSON document format for new internal state.
 
 Operational floors (`control`, later `guardrail`) outrank optional richness (`brief`, recall excerpts, topics). Guardrail at high severity may shrink retrieval slots rather than compete as an equal peer.
 
-Numeric split among `recall.*` / `topics` / `guardrail` is still open. Defaults land with the first extra contribution; do not add a third reserved floor that cannot fit in `turnAssemblerBudget` (3200) without revisiting the table.
+Floors today: `brief` 600, `control` onboarding state 1200, `control` voids 300, `semantic` recall 1000 — 3100 of `TurnAssemblerBudget` 3200. Numeric split among `recall.*` / `topics` / `guardrail` is still open; do not add a floor that cannot fit in the 3200 without revisiting this table.
 
 ---
 
