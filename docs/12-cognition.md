@@ -1,7 +1,7 @@
 # Kodama — Cognition
 
 > **Status:** Active contract
-> **Last updated:** 2026-11-26
+> **Last updated:** 2026-11-29
 
 This is the architecture for how Kodama thinks, remembers, and what it puts in front of the realtime model. Implementation status is called out per section; do not treat planned kinds as shipped.
 
@@ -103,7 +103,9 @@ A presence chooses where memorome recall sits on a **listener's** reply path: `m
 - Background jobs run in the agent process, one goroutine each, on a board the session keeps in memory (`harness/recall_placement.go`). A job never blocks a reply. When an older job ends after a newer one, the newer result stays the one read. `recall.max_turn_lag=N` drops a result more than N utterances old; unset, the newest finished result is read however old it is. Jobs end with the session.
 - A scripted exchange (an eval's lead-in) counts as two utterances and its reply starts a job, like a spoken reply.
 
-**Recall interface** (`internal/recall`). `Recaller.Recall(ctx, Query{PresenceID, Tail, Level, K})` returns pages (`ID`, `Path`, `Title`, `Score`, `Excerpt`). `Tail` is the end of the conversation, oldest first, each utterance marked listener or agent. Level 0 is `recall.Fused`: the FTS5 + cosine RRF search `memorome_search` runs, over donor compiled pages, with the newest three utterances as the query, synthesis, catalog and log pages left out. Deeper levels are registered at start-up through `harness.Deps.RecallLevels`. `recall.wait_level` and `recall.background_level` pick one each. A level nothing registered gives the turn no pages and an error in its record; no other level is used in its place.
+**Recall interface** (`internal/recall`). `Recaller.Recall(ctx, Query{PresenceID, Tail, Level, K, Slug, Reader})` returns pages (`ID`, `Path`, `Title`, `Score`, `Excerpt`). `Tail` is the end of the conversation, oldest first, each utterance marked listener or agent. Level 0 is `recall.Fused`: the FTS5 + cosine RRF search `memorome_search` runs, over donor compiled pages, with the newest three utterances as the query, synthesis, catalog and log pages left out. Deeper levels are registered at start-up through `harness.Deps.RecallLevels`. `recall.wait_level` and `recall.background_level` pick one each. A level nothing registered gives the turn no pages and an error in its record; no other level is used in its place.
+
+**Levels on the reply path** (`internal/app/agent/recall_levels.go`, from `internal/deeprecall`; [`14-memorome.md`](14-memorome.md) §7). Level 1 adds the facet filters, the cue-match leg and a one-link expansion to level 0. Level 2 takes level 1's best 12 and asks the **recall reader**, one model call, which of them the reply needs: it answers `{"keep": [i, …]}`, at most K, most needed first, and any other answer fails the level (the turn records `recall reader answer: …` and gets no pages, not level 1's). The reader's model is the presence's `models.recall_reader` slot (`kdctl … recall_reader.provider=… recall_reader.model=…`; each provider defaults to its fast model, Ollama to the deployment's `ollama.model`), carried on the query as `Reader`; its system prompt is the presence's deployed `recall_reader` prompt (`prompts/recall_reader.md` under `Slug`), pinned with `prompts.recall_reader` like `friend`. A waiting recall at level 2 spends the reply's time on that call, under the reply's context; a background job at level 2 has the job's 60 s. Settings deployed before the prompt existed have no pin, and level 2 fails on them until settings that pin it are deployed (a clone pins the newest version).
 
 **Record of every listener turn.** On the turn document (`recall`, `timing`) and, complete, on the turn's trace as the output of span `kodama.turn.record` (`GET /v1/sessions/{id}/traces`):
 
