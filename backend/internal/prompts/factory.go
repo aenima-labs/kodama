@@ -16,6 +16,9 @@ var factoryInterviewer string
 //go:embed schema_default.md
 var factorySchemaDefault string
 
+//go:embed recall_reader.md
+var factoryRecallReader string
+
 // Factory returns the trimmed factory markdown for a known name, or "".
 func Factory(name string) string {
 	switch name {
@@ -25,6 +28,8 @@ func Factory(name string) string {
 		return strings.TrimSpace(factoryInterviewer)
 	case SchemaDefault:
 		return strings.TrimSpace(factorySchemaDefault)
+	case RecallReader:
+		return strings.TrimSpace(factoryRecallReader)
 	default:
 		return ""
 	}

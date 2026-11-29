@@ -24,6 +24,9 @@ var settingKeys = map[string][]string{
 	"voice":              {"models", "tts", "voice"},
 	"memorizer.provider": {"models", "memorizer", "provider"},
 	"memorizer.model":    {"models", "memorizer", "model"},
+	// recall_reader.* is recall level 2's reader model (models.recall_reader).
+	"recall_reader.provider": {"models", "recall_reader", "provider"},
+	"recall_reader.model":    {"models", "recall_reader", "model"},
 	// listener.memory=session makes every listener session a first meeting
 	// (a shared demo sign-in); remember is the default.
 	"listener.memory": {"models", "listener_memory"},
@@ -47,6 +50,7 @@ var settingKeys = map[string][]string{
 	"prompts.friend":         {"prompts", "friend"},
 	"prompts.interviewer":    {"prompts", "interviewer"},
 	"prompts.schema_default": {"prompts", "schema_default"},
+	"prompts.recall_reader":  {"prompts", "recall_reader"},
 }
 
 // settingInts are keys whose value is a positive integer in the document.
@@ -55,6 +59,7 @@ var settingInts = map[string]bool{
 	"prompts.friend":         true,
 	"prompts.interviewer":    true,
 	"prompts.schema_default": true,
+	"prompts.recall_reader":  true,
 }
 
 // settingCounts are keys whose value is a whole number, zero included.
