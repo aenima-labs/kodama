@@ -2,13 +2,14 @@
 
 > **Status:** Active contract (design + schema; subject isolation, derived tables, filters, expansion and recall levels are built)
 > **Owner:** Anton Chernov
-> **Last updated:** 2026-11-26
-> **Version:** 1.4
+> **Last updated:** 2026-11-29
+> **Version:** 1.5
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 1.5     | 2026-11-29 | Anton  | Voids wired into the engine (W-009 phase 6): the scaffold writes `onboarding/voids.yaml` into `compiled/voids/`, the interviewer's `control` slot lists open and scheduled voids, and each is an `on_request` growth node. Choices where this contract was silent are listed in §5. |
 | 1.4     | 2026-11-26 | Anton  | Phase 2 retrieval built: facet columns and the four derived tables, superseded and validity filters, cue-match seed, one-link expansion weighted by importance, `memorome_neighbors`, recall levels 0–2 (`internal/deeprecall`). Store at scale: cached cosine matrix, embedding provenance, snapshots. Choices where this contract was silent are listed in §6–§7. |
 | 1.3     | 2026-11-25 | Anton  | Link kinds follow Schema.org where it has one: `involves` is now `mentions`, `chapter_of` is now `part_of`, and `about` / `mentions` / `same_as` / `part_of` mean Schema.org's `about` / `mentions` / `sameAs` / `isPartOf`. Type tags use Schema.org's type names (`organization`, not `organisation`). |
 | 1.2     | 2026-11-02 | Anton  | Kodama compiled is one folder per named listener, `compiled/kodama/listeners/<listener>/`: search, reads, the briefing and interaction ingest stay inside it (OD-016 reopened and closed). |
@@ -67,7 +68,7 @@ Donor pages stay at `compiled/events/…` (not `compiled/donor/`) so eval cases'
 
 ## 2. Retrieval instruments
 
-Pages stay the unit of storage. Retrieval is a **hybrid** over one compiled **subject**, not a second database. Typing (episodic / semantic / associative / voids) is a filter and packing policy ([`12-cognition.md`](12-cognition.md) §3). Default search is the donor subject; Kodama compiled is a separate query (`subject=kodama`).
+Pages stay the unit of storage. Retrieval is a **hybrid** over one compiled **subject**, not a second database. Typing (episodic / semantic / associative / voids) is a filter and packing policy ([`12-cognition.md`](12-cognition.md) §2). Default search is the donor subject; Kodama compiled is a separate query (`subject=kodama`).
 
 | Instrument | What it is | Status |
 |----------|------------|--------|
@@ -177,7 +178,7 @@ Ingest rule: **never silently overwrite** a stated belief. If the donor updates 
 
 A **void** is a named area the memorome is expected to cover but does not (or covers thinly). Stored as pages under `compiled/voids/` so they are one store: searchable, memorizer-writable, and citable ("Elias never spoke about siblings").
 
-The onboarding graph is a **template** that seeds voids at presence scaffold time (`onboarding/voids.yaml`). The real memorome grows as voids are created, filled, declined, or marked unknown. Engine wiring (scaffold → files, `voids` contribution in the `control` slot, `on_request` growth nodes) is W-009 / Phase 6; the YAML exists now.
+The onboarding graph is a **template** that seeds voids at presence scaffold time (`onboarding/voids.yaml`, loaded and validated with the rest of `onboarding/`). The real memorome grows as voids are created, filled, declined, or marked unknown.
 
 ### Origins
 
@@ -202,7 +203,23 @@ The onboarding graph is a **template** that seeds voids at presence scaffold tim
 
 Ingest: create/close voids on deferrals, "I don't know", and orphan mentions. Listener-mode `abstain` creating a `listener_miss` void is a SCHEMA rule now; **enforcement is roadmap** (the `abstain` tool does not write pages).
 
-The interviewer (when wiring lands) receives open voids through the `control` slot as proactive elicitation — the same slot that already injects the onboarding frontier.
+### In the engine
+
+- **Scaffold.** Creating a presence (kodama-api `POST /v1/presences`, kodama-platform registration) and seeding a fixture memorome (`PUT /v1/eval/fixtures/{slug}`) write `compiled/voids/<id>.md` for every `voids.yaml` entry: `origin: template`, `lifecycle: open`, the entry's `title`, `covers`, `priority`, empty `cues` / `filled_by` / `sources`, and a body that says nothing is recorded yet, with the elicitation as a way in (`scaffold.TemplateVoids`). Each page written gets a `create` line in `compiled/log.md`, and the donor index is refreshed. The indexer derives the `memorome_voids` row as for any other page.
+- **Interviewer.** The `voids` contribution in the `control` slot lists open and scheduled voids, highest priority first ([`12-cognition.md`](12-cognition.md) §2). Listener sessions get nothing from it.
+- **Growth nodes.** Each offered void is an `on_request` node `void.<id>`. The donor asks ("can we do the siblings now?"); the interviewer calls `onboarding_enter_node`; the void is the current step until `onboarding_complete_node` or `onboarding_skip_node` returns to where the conversation was.
+- **One write path.** The engine never writes a void page. The lifecycle moves (`scheduled`, `filled`, …) only when the memorizer writes the page after the session, as for every other page.
+
+Choices made where this contract was silent:
+
+- **Identity is the path.** A template void is `compiled/voids/<id>.md`, and `id` is its file name. A page already at that path is kept as it is, whoever wrote it (a fixture's deferral void under the same id stays a deferral). The scaffold creates each file with `O_EXCL`, so a concurrent writer wins.
+- **No resurrection.** A template void whose path appears anywhere in `compiled/log.md` existed once; if the memorizer has since moved or removed it, the scaffold does not write it again. That log line is also what makes a second scaffold a no-op.
+- **Fixtures.** A seeded starter gets the template voids it does not ship, written only when the starter was copied (a seed that finds the fixture in place writes none). Snapshot fixtures are not seeded this way and get none. Existing presences get none until something scaffolds them; nothing runs it at boot.
+- **Where voids are offered.** `voids.yaml` `offer_in` lists the sections (today `interview`); after onboarding is complete voids are always offered. Not during the introduction (consent comes first) or the L1 questionnaire (the donor answers on screen), and not while the donor is on an on-screen form or media.
+- **Order.** Priority (high, medium, low, unset), then `scheduled` before `open`, then id. The block shows at most 5, within 1000 characters.
+- **Elicitation** comes from the template with the same id. A void the memorizer created (deferral, orphan) has none and is offered by title, with its cues.
+- **Entering** is a digression frame on the onboarding call stack. A void entered after onboarding is complete leaves onboarding complete for the donor app. A void the memorizer fills or removes while it is entered still resolves as the current step until the interviewer closes it.
+- **Only donor voids** (`compiled/voids/`) are offered; a listener's `compiled/kodama/voids/` never are.
 
 ---
 
@@ -275,7 +292,7 @@ Backthoughts (`recall.semantic`, `recall.episodic`, `topics`) feed this pipeline
 | Listener media upload | Not in scope | — |
 | `links:` / `revisions:` / importance / bi-temporal / `superseded` in SCHEMA.md | **Prompted** | W-009 |
 | `compiled/voids/` conventions + fixture pages | **Prompted** | W-009 |
-| `onboarding/voids.yaml` template | **Schema-only** | engine does not load it |
+| `onboarding/voids.yaml` template | **Built** (29 Nov); loaded and validated with `onboarding/` | W-009 / Phase 6 |
 | Frontmatter derivation on every write (facets, derived tables) | **Shipped** (26 Nov) | W-009 / Phase 2 |
 | `memorome_links`, `memorome_cues`, `memorome_revisions`, `memorome_voids` | **Shipped** (26 Nov) | W-009 / Phase 2 |
 | Superseded + validity filters in `memorome_search` | **Shipped** (26 Nov) | W-009 / Phase 2 |
@@ -286,7 +303,7 @@ Backthoughts (`recall.semantic`, `recall.episodic`, `topics`) feed this pipeline
 | Tag / folder / importance filters in search | Roadmap | W-009 |
 | Typed pack policy into WM slots | Roadmap | W-003 + W-009 |
 | Revision handling in ingest/lint (no silent overwrite) | Prompted now; enforcement | W-004 + Phase 6 |
-| Void scaffold, `voids` contribution, `on_request` growth | Roadmap | W-009 / Phase 6 |
+| Void scaffold, `voids` contribution, `on_request` growth | **Built** (29 Nov); existing presences not back-filled | W-009 / Phase 6 |
 | `listener_miss` from `abstain` | Rule written; not enforced | Phase 6; OD-015 |
 | Graph-aware `recall.*` / `topics` | Roadmap | W-003 + Phase 7 |
 | `kodama-recall` eval pack (Circumstances) | Roadmap | not written yet |

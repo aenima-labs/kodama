@@ -102,12 +102,14 @@ func (e *Engine) Status(ctx context.Context, presenceID string) (Status, error) 
 	}
 
 	out := Status{GraphVersion: st.GraphVersion}
-	if len(stack) == 0 {
+	// A void the donor entered after finishing (only growth frames on the
+	// stack) does not reopen onboarding.
+	if journeyComplete(stack) {
 		out.Complete = true
 		out.Tasks = e.buildTasks(ctx, presenceID, facts, "", "")
 		return out, nil
 	}
-	fr, err := computeFrontier(e.def, st.Section, stack)
+	fr, err := e.frontier(ctx, presenceID, st, stack)
 	if err != nil {
 		return Status{}, err
 	}

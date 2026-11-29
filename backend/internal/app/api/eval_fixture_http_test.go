@@ -31,7 +31,7 @@ func TestEvalFixtureHTTP(t *testing.T) {
 		Memorome: config.MemoromeConfig{StarterRoot: starter},
 	}
 	mux := http.NewServeMux()
-	registerEvalRoutes(mux, cfg, db, data.NewPresenceRepo(db), nil, nil)
+	registerEvalRoutes(mux, cfg, db, data.NewPresenceRepo(db), nil, nil, nil)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 

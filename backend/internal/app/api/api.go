@@ -59,14 +59,8 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 
 	mux := http.NewServeMux()
 
-	// Memorome + media routes (tree, file serve, media upload/list).
-	registerMemoromeRoutes(mux, cfg, db, presenceRepo, mediaStore, stagingStore, js)
-
-	// Presences list + create routes (M4).
-	registerPresenceRoutes(mux, cfg, presenceRepo, nc)
-	registerPresencePromptRoutes(mux, cfg, presenceRepo)
-	registerPhotoRoutes(mux, cfg, db, presenceRepo, config.MemoromeRoot())
-
+	// The onboarding definitions load first: presence create and fixture
+	// seeding write their template voids (onboarding/voids.yaml).
 	onboardingRoot := onboarding.DefaultRoot()
 	onboardingDef, err := onboarding.Load(onboardingRoot)
 	if err != nil {
@@ -75,6 +69,15 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 	if err := onboarding.Validate(onboardingDef); err != nil {
 		return fmt.Errorf("api: onboarding definitions failed validation: %w", err)
 	}
+
+	// Memorome + media routes (tree, file serve, media upload/list).
+	registerMemoromeRoutes(mux, cfg, db, presenceRepo, mediaStore, stagingStore, js)
+
+	// Presences list + create routes (M4).
+	registerPresenceRoutes(mux, cfg, presenceRepo, nc, onboardingDef.Voids)
+	registerPresencePromptRoutes(mux, cfg, presenceRepo)
+	registerPhotoRoutes(mux, cfg, db, presenceRepo, config.MemoromeRoot())
+
 	onboardingEngine := onboarding.NewEngine(onboardingDef,
 		data.NewOnboardingStateRepo(db), data.NewOnboardingStackRepo(db),
 		data.NewOnboardingFactRepo(db), data.NewOnboardingVisitRepo(db), data.NewOnboardingResponseRepo(db))
@@ -82,6 +85,7 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 		MemoromeRoot: config.MemoromeRoot(),
 		ResolveSlug:  presenceRepo.GetSlug,
 	})
+	onboardingEngine.SetVoidSource(data.NewMemoromePageRepo(db))
 	if err := materializePresencePrompts(ctx, cat, presenceRepo, config.MemoromeRoot()); err != nil {
 		return fmt.Errorf("api: materialize prompts: %w", err)
 	}
@@ -89,7 +93,7 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 	registerFixtureRoutes(mux, cfg, presenceRepo, onboardingEngine, onboardingRoot, config.MemoromeRoot())
 	slog.Info("onboarding api ready", "root", onboardingRoot, "version", onboardingDef.Version)
 
-	registerEvalRoutes(mux, cfg, db, presenceRepo, js, nc)
+	registerEvalRoutes(mux, cfg, db, presenceRepo, js, nc, onboardingDef.Voids)
 
 	registerHandoffRoutes(mux, cfg, db)
 	if cat != nil {

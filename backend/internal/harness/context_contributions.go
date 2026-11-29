@@ -47,6 +47,10 @@ func (o onboardingContribution) collect(ctx context.Context, req promptctx.Reque
 		view.SimpleSuccessFact = fact
 	}
 	for _, n := range fr.OnRequest {
+		// Void growth nodes are listed by the voids contribution.
+		if onboarding.IsVoidNode(n.ID) {
+			continue
+		}
 		view.OnRequest = append(view.OnRequest, promptctx.OnRequestView{
 			ID:   n.ID,
 			Goal: strings.TrimSpace(n.Goal),
@@ -122,6 +126,49 @@ func trimStrings(in []string) []string {
 	return out
 }
 
+// collectVoids reads the voids the interviewer may elicit this turn
+// (docs/14-memorome.md §5). Listener sessions get none. Neither does a turn
+// in which the interviewer must stay silent: the donor is busy with an
+// on-screen form or media, or the step is an L1 instrument on the form.
+func collectVoids(ctx context.Context, sc tools.SessionContext, req promptctx.Request, ob promptctx.OnboardingView) (promptctx.VoidsView, error) {
+	if req.Role != "donor" || sc.Onboarding == nil {
+		return promptctx.VoidsView{}, nil
+	}
+	if req.ClientFocusActive || (ob.HasFrontier && ob.Type == "form" && ob.Bank == "instrument") {
+		return promptctx.VoidsView{}, nil
+	}
+	offers, err := sc.Onboarding.OfferedVoids(ctx, sc.PresenceID)
+	if err != nil {
+		return promptctx.VoidsView{}, fmt.Errorf("voids contribution: %w", err)
+	}
+	var view promptctx.VoidsView
+	for _, o := range offers {
+		view.Offered = append(view.Offered, promptctx.VoidView{
+			NodeID:      o.NodeID,
+			Title:       strings.TrimSpace(o.Title),
+			Priority:    priorityWord(o.Priority),
+			Lifecycle:   o.Lifecycle,
+			Elicitation: strings.TrimSpace(o.Elicitation),
+			Cues:        trimStrings(o.Cues),
+		})
+	}
+	return view, nil
+}
+
+// priorityWord is the importance scale's word (data.ImportanceRank).
+func priorityWord(rank int) string {
+	switch rank {
+	case 3:
+		return "high"
+	case 2:
+		return "medium"
+	case 1:
+		return "low"
+	default:
+		return "unset"
+	}
+}
+
 // collectTurnViews reads the brief and onboarding slots. A store error fails
 // the turn. A missing page is an empty field.
 func collectTurnViews(ctx context.Context, sc tools.SessionContext, req promptctx.Request) (promptctx.Turn, error) {
@@ -133,11 +180,16 @@ func collectTurnViews(ctx context.Context, sc tools.SessionContext, req promptct
 	if err != nil {
 		return promptctx.Turn{}, err
 	}
+	voids, err := collectVoids(ctx, sc, req, onboarding)
+	if err != nil {
+		return promptctx.Turn{}, err
+	}
 	return promptctx.Turn{
 		Role:       req.Role,
 		UserText:   req.TurnText,
 		Brief:      brief,
 		Onboarding: onboarding,
+		Voids:      voids,
 	}, nil
 }
 
