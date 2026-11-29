@@ -17,17 +17,34 @@ const CompiledPrefix = "compiled/"
 const KodamaCompiledPrefix = "compiled/kodama/"
 
 // PageFilter scopes MemoromePageStore.Search to one compiled subject, and
-// filters on the page facets (page_facets.go).
+// filters on the page facets (page_facets.go). Every filter narrows the
+// subject; none widens it.
 //
 // Zero prefixes are treated as DonorCompiledFilter (donor pages only). The
 // zero Superseded leaves superseded pages out. A non-zero During keeps only
 // pages whose validity (valid_from..valid_to, an unknown end open) overlaps
 // it; a page that states no validity is kept.
+//
+// Tags keeps pages whose metadata tags: hold every listed tag, ignoring case
+// and extra white space. Folder keeps pages under one compiled folder
+// (compiled/events/), matched as written. MinImportance keeps pages of at
+// least that importance (1 low, 2 medium, 3 high); a page that states none is
+// kept only when it is 0.
 type PageFilter struct {
 	IncludePrefix string
 	ExcludePrefix string
 	Superseded    SupersededPolicy
 	During        Period
+	Tags          []string
+	Folder        string
+	MinImportance int
+}
+
+// IsDonorSubject reports whether f searches the donor subject, whatever its
+// facet filters.
+func (f PageFilter) IsDonorSubject() bool {
+	r, donor := ResolvePageFilter(f), DonorCompiledFilter()
+	return r.IncludePrefix == donor.IncludePrefix && r.ExcludePrefix == donor.ExcludePrefix
 }
 
 // DonorCompiledFilter is default recall: the donor's life, never
