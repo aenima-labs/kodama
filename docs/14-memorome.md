@@ -2,13 +2,14 @@
 
 > **Status:** Active contract (design + schema; subject isolation, derived tables, filters, expansion and recall levels are built)
 > **Owner:** Anton Chernov
-> **Last updated:** 2026-11-26
-> **Version:** 1.4
+> **Last updated:** 2026-11-29
+> **Version:** 1.5
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 1.5     | 2026-11-29 | Anton  | Recall level 2 has its real reader: one model call (`deeprecall.ModelReader`) with its own model slot `models.recall_reader` and a versioned prompt `recall_reader`. Level 2 is offered on the reply path; `recall-bench --reader model` measures it. |
 | 1.4     | 2026-11-26 | Anton  | Phase 2 retrieval built: facet columns and the four derived tables, superseded and validity filters, cue-match seed, one-link expansion weighted by importance, `memorome_neighbors`, recall levels 0–2 (`internal/deeprecall`). Store at scale: cached cosine matrix, embedding provenance, snapshots. Choices where this contract was silent are listed in §6–§7. |
 | 1.3     | 2026-11-25 | Anton  | Link kinds follow Schema.org where it has one: `involves` is now `mentions`, `chapter_of` is now `part_of`, and `about` / `mentions` / `same_as` / `part_of` mean Schema.org's `about` / `mentions` / `sameAs` / `isPartOf`. Type tags use Schema.org's type names (`organization`, not `organisation`). |
 | 1.2     | 2026-11-02 | Anton  | Kodama compiled is one folder per named listener, `compiled/kodama/listeners/<listener>/`: search, reads, the briefing and interaction ingest stay inside it (OD-016 reopened and closed). |
@@ -246,7 +247,7 @@ Built in `backend/internal/deeprecall` as three levels behind one function, `Rec
 |-------|--------------|
 | 0 | The reply path's fused search (`recall.Fused`: FTS5 BM25 + cosine, RRF k=60) on the newest three utterances; superseded pages left out as in `memorome_search`, no time filter. |
 | 1 | The same text, with the facet filters below, the cue-match leg fused in as a third RRF leg, and a one-link expansion of the best 8 of 20 seeds. |
-| 2 | Level 1's best 12, then a reader (`deeprecall.Reader`, a model call; only a stub exists) keeps what the reply needs, at most 4. |
+| 2 | Level 1's best 12, then a reader keeps what the reply needs, at most 4, most needed first: one model call (`deeprecall.ModelReader`). |
 
 Choices made where this contract was silent:
 
@@ -256,9 +257,10 @@ Choices made where this contract was silent:
 - **Cue match.** A cue fires when every word of three letters or more in it is in the query (a word with up to three more letters counts, "waltzes" for "waltz"), so "a waltz" does not fire on "a radio". The target of the n-th firing cue gains 1/(n + 60), as a search leg's hit does.
 - **Expansion.** From the best 8 seeds after fusion, every link in either direction gives its neighbour 0.5 × the seed's score × the link's weight: high 1, medium 2/3, low 1/3, and the neighbour page's own importance when the link states none (low when neither does). A page reached several ways adds them up. Expansion is added to the fused score, not fused as another rank, so a neighbour ranks below the seed that brought it unless several seeds agree. A neighbour's excerpt is the head of its body.
 - **Equal scores** break by path, and equal cosine scores keep row order, so one query has one answer.
+- **The reader.** Level 2's reader sends the newest 8 utterances and the 12 candidates, each as its index, path, title and the first 600 characters of its excerpt, and asks for `{"keep": [i, …]}`: at most K indexes, most needed first. The answer is also asked for as a JSON response schema where the provider takes one. It is parsed strictly: anything but exactly one such object, an index that is not a candidate, an index kept twice or more than K indexes is `deeprecall.ErrReaderAnswer`, and the level fails; it never falls back to level 1's order. An empty list is a valid answer (no candidate bears on the question). The call runs under the caller's context, so a waiting recall is bounded by the reply's deadline, and it records nothing of its own. Its model is the presence setting `models.recall_reader` (each provider defaults to its fast model: `gpt-5.6-luna`, `claude-haiku-4-5`, `gemini-3.5-flash-lite`; on Ollama the deployment's `ollama.model`, so the laptop does not load a second model, falling back to `gemma4:e4b`). Its system prompt is the versioned prompt `recall_reader`, pinned with `prompts.recall_reader` and deployed to `prompts/recall_reader.md` like `friend`; a presence whose deployed settings predate the prompt gets a level-2 error until settings that pin it are deployed (any clone or edit pins the newest version).
 - **Every level skips the same pages** as the reply path's level 0 (synthesis pages, which the session brief carries, the catalog and the log), and on the reply path falls back to keywords when embedding fails. `recall-bench` fails instead, so a measured level never silently loses its cosine leg.
 
-`cmd/recall-bench` (`uv run inv memorome.recall-bench`) measures the levels on labelled queries: for each level, the share of queries with a needed page among the 4 loaded and the median and 90th percentile time.
+`cmd/recall-bench` (`uv run inv memorome.recall-bench`) measures the levels on labelled queries: for each level, the share of queries with a needed page among the 4 loaded and the median and 90th percentile time. `--reader stub` (the default) runs level 2 with a reader that keeps level 1's first 4 after `--reader-ms`; `--reader model` runs the model reader (`--reader-provider`, `--reader-model`, default the deployment's `models.recall_reader` default; `--reader-prompt factory` or a prompt file), and a bad reader answer counts as that query's error.
 
 Backthoughts (`recall.semantic`, `recall.episodic`, `topics`) feed this pipeline with the current conversation's **ambience** instead of a user query. That is how dark matter is reached. The fast path still never waits ([`12-cognition.md`](12-cognition.md) §4).
 
@@ -281,7 +283,8 @@ Backthoughts (`recall.semantic`, `recall.episodic`, `topics`) feed this pipeline
 | Superseded + validity filters in `memorome_search` | **Shipped** (26 Nov) | W-009 / Phase 2 |
 | Cue seed + one-link expansion (recall level 1) | **Shipped** (26 Nov) | W-009 / Phase 2 |
 | `memorome_neighbors` | **Built** (26 Nov); not yet in the friend's tool list | W-009 / Phase 2 |
-| Recall levels 0–2, `recall-bench` | **Built** (26 Nov); level 2 has a stub reader only | W-009 |
+| Recall levels 0–2, `recall-bench` | **Built** (26 Nov) | W-009 |
+| Level 2's model reader, `models.recall_reader`, prompt `recall_reader`; levels 1 and 2 on the reply path (`recall.wait_level`, `recall.background_level`) | **Built** (29 Nov); not yet measured on a presence | W-009 |
 | Embedding provenance, re-embed, snapshots | **Shipped** (26 Nov) | W-009 |
 | Tag / folder / importance filters in search | Roadmap | W-009 |
 | Typed pack policy into WM slots | Roadmap | W-003 + W-009 |
