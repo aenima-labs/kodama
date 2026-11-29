@@ -157,3 +157,31 @@ func TestFillRoleFor_OldBodyIgnoresRecallSwitches(t *testing.T) {
 		t.Fatal("an old body must not pass for one that follows the recall switches")
 	}
 }
+
+func TestRecallReaderIsAVersionedTemplate(t *testing.T) {
+	t.Parallel()
+	if err := CheckName(RecallReader); err != nil {
+		t.Fatal(err)
+	}
+	body := Factory(RecallReader)
+	for _, want := range []string{`{"keep": [`, "most needed first", "at most K"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("factory recall_reader lacks %q", want)
+		}
+	}
+	rel, err := RelPath(RecallReader)
+	if err != nil || rel != "prompts/recall_reader.md" {
+		t.Fatalf("RelPath = %q, %v", rel, err)
+	}
+	root := t.TempDir()
+	if err := WriteFactory(root, "donor-aina", "Aina", WriteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Read(root, "donor-aina", RecallReader)
+	if err != nil || got != body {
+		t.Fatalf("deployed recall_reader = %q, %v", got, err)
+	}
+	if live, err := ReadLive(root, "donor-aina"); err != nil || live[RecallReader] != body {
+		t.Fatalf("ReadLive lacks recall_reader: %v", err)
+	}
+}

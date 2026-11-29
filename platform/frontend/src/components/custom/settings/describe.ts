@@ -10,6 +10,7 @@ export const GROUPS = {
   realtime: "Thinking",
   tts: "Speaking",
   memorizer: "Memorizer",
+  recall_reader: "Recall reader",
   vad: "Turn-taking",
   fillers: "Fillers",
   prompts: "Prompts",
@@ -58,7 +59,7 @@ function num(value: number | undefined, unit = ""): string {
 }
 
 function llmFields(
-  key: "realtime" | "memorizer",
+  key: "realtime" | "memorizer" | "recall_reader",
   stage: StageOptions | undefined,
   s: SettingsDocument["models"]["realtime"],
 ): Field[] {
@@ -101,6 +102,7 @@ export function describe(doc: SettingsDocument, options: ModelOptions | null): F
       value: !fallback ? "deployment default" : fallback === "off" ? "off" : fallback,
     },
     ...llmFields("memorizer", options?.memorizer, m.memorizer ?? {}),
+    ...llmFields("recall_reader", options?.recall_reader, m.recall_reader ?? {}),
     {
       key: "vad.end_silence",
       group: GROUPS.vad,
@@ -118,6 +120,12 @@ export function describe(doc: SettingsDocument, options: ModelOptions | null): F
     { key: "prompts.friend", group: GROUPS.prompts, label: "Friend", value: `v${doc.prompts.friend}` },
     { key: "prompts.interviewer", group: GROUPS.prompts, label: "Interviewer", value: `v${doc.prompts.interviewer}` },
     { key: "prompts.schema_default", group: GROUPS.prompts, label: "Schema", value: `v${doc.prompts.schema_default}` },
+    {
+      key: "prompts.recall_reader",
+      group: GROUPS.prompts,
+      label: "Recall reader",
+      value: doc.prompts.recall_reader ? `v${doc.prompts.recall_reader}` : "latest when saved",
+    },
   ];
 }
 

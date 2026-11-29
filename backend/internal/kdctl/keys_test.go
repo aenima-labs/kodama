@@ -73,3 +73,20 @@ func TestApplyKeysRecallPlacement(t *testing.T) {
 		}
 	}
 }
+
+func TestApplyKeysRecallReader(t *testing.T) {
+	doc := map[string]any{}
+	if err := applyKeys(doc, []string{"recall_reader.provider=anthropic", "recall_reader.model=claude-haiku-4-5", "prompts.recall_reader=2"}); err != nil {
+		t.Fatal(err)
+	}
+	reader, _ := doc["models"].(map[string]any)["recall_reader"].(map[string]any)
+	if reader["provider"] != "anthropic" || reader["model"] != "claude-haiku-4-5" {
+		t.Fatalf("models.recall_reader = %v", reader)
+	}
+	if pin := doc["prompts"].(map[string]any)["recall_reader"]; pin != 2 {
+		t.Fatalf("prompts.recall_reader = %#v, want the number 2", pin)
+	}
+	if err := applyKeys(doc, []string{"prompts.recall_reader=0"}); err == nil {
+		t.Fatal("prompts.recall_reader=0 accepted")
+	}
+}
