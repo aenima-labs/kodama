@@ -46,7 +46,7 @@ func (f *fakeVoiceTrack) voicedAfter(from time.Time) (first, last time.Time, gap
 		}
 		if first.IsZero() {
 			first = at
-		} else if gap := at.Sub(last) - liveFrame; gap >= 100*time.Millisecond {
+		} else if gap := at.Sub(last) - voiceFrame; gap >= 100*time.Millisecond {
 			gaps = append(gaps, gap)
 		}
 		last = at
@@ -69,16 +69,16 @@ func (f *fakeVoiceTrack) frames() (all, voiced int) {
 // An answer starts once 100 ms of it has arrived. Running dry in the middle
 // is a gap, which resumes after 60 ms; the silence after the last word,
 // before Live says it has finished, is not.
-func TestLiveTrack_PrebuffersAndCountsGaps(t *testing.T) {
+func TestVoiceTrack_PrebuffersAndCountsGaps(t *testing.T) {
 	t.Parallel()
-	tr := &liveTrack{session: "s"}
+	tr := &voiceTrack{session: "s"}
 	now := time.Now()
 	take := func(n int) (voiced int) {
 		for range n {
 			if _, v := tr.take(now); v {
 				voiced++
 			}
-			now = now.Add(liveFrame)
+			now = now.Add(voiceFrame)
 		}
 		return voiced
 	}
@@ -118,9 +118,9 @@ func TestLiveTrack_PrebuffersAndCountsGaps(t *testing.T) {
 }
 
 // An answer shorter than the prebuffer still plays once Live has finished it.
-func TestLiveTrack_ShortAnswerPlaysWhenEnded(t *testing.T) {
+func TestVoiceTrack_ShortAnswerPlaysWhenEnded(t *testing.T) {
 	t.Parallel()
-	tr := &liveTrack{session: "s"}
+	tr := &voiceTrack{session: "s"}
 	tr.add(tone(50 * time.Millisecond))
 	if _, v := tr.take(time.Now()); v {
 		t.Fatal("sent before the prebuffer or the end")
@@ -139,9 +139,9 @@ func TestLiveTrack_ShortAnswerPlaysWhenEnded(t *testing.T) {
 
 // Clearing drops what is queued; the listener only hears what was already
 // on its way.
-func TestLiveTrack_ClearDropsWhatIsQueued(t *testing.T) {
+func TestVoiceTrack_ClearDropsWhatIsQueued(t *testing.T) {
 	t.Parallel()
-	tr := &liveTrack{session: "s"}
+	tr := &voiceTrack{session: "s"}
 	now := time.Now()
 	tr.add(tone(500 * time.Millisecond))
 	if got := tr.remaining(now); got < 690*time.Millisecond {
@@ -151,20 +151,20 @@ func TestLiveTrack_ClearDropsWhatIsQueued(t *testing.T) {
 		t.Fatal("first frame not sent")
 	}
 	tr.clear()
-	if _, v := tr.take(now.Add(liveFrame)); v {
+	if _, v := tr.take(now.Add(voiceFrame)); v {
 		t.Fatal("sent a frame after clear")
 	}
-	if !tr.busy(now.Add(100*time.Millisecond)) || tr.busy(now.Add(liveTrackDelay+time.Millisecond)) {
+	if !tr.busy(now.Add(100*time.Millisecond)) || tr.busy(now.Add(voiceTrackDelay+time.Millisecond)) {
 		t.Fatal("busy should last only while the sent frame is on its way")
 	}
 }
 
 // The track sends one frame every 20 ms, Live's audio and then silence, and
 // stops when closed.
-func TestLiveTrack_SendsInRealTime(t *testing.T) {
+func TestVoiceTrack_SendsInRealTime(t *testing.T) {
 	t.Parallel()
 	out := &fakeVoiceTrack{}
-	tr, err := startLiveTrack(context.Background(), "s", func() (LiveVoiceTrack, error) { return out, nil })
+	tr, err := startVoiceTrack(context.Background(), "s", func() (VoiceTrack, error) { return out, nil })
 	if err != nil {
 		t.Skipf("no Opus encoder: %v", err)
 	}
@@ -198,7 +198,7 @@ func newLiveTrackSession(t *testing.T) (*liveSession, *fakeLiveConn, *liveClient
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	out := &fakeVoiceTrack{}
-	tr, err := startLiveTrack(ctx, vs.sessionID, func() (LiveVoiceTrack, error) { return out, nil })
+	tr, err := startVoiceTrack(ctx, vs.sessionID, func() (VoiceTrack, error) { return out, nil })
 	if err != nil {
 		t.Skipf("no Opus encoder: %v", err)
 	}
@@ -305,7 +305,7 @@ func TestLive_TrackHoldsTheMuteWithoutRestarting(t *testing.T) {
 	if starts != 1 || moves == 0 {
 		t.Fatalf("mute started %d times and moved %d, want one start and moves", starts, moves)
 	}
-	if lead := end.Sub(lastVoiced); lead < liveTrackDelay-50*time.Millisecond || lead > liveTrackDelay+liveMuteSlack+150*time.Millisecond {
+	if lead := end.Sub(lastVoiced); lead < voiceTrackDelay-50*time.Millisecond || lead > voiceTrackDelay+voiceMuteSlack+150*time.Millisecond {
 		t.Fatalf("mute ends %v after the last frame was sent", lead)
 	}
 }
