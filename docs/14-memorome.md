@@ -2,13 +2,14 @@
 
 > **Status:** Active contract (design + schema; subject isolation, derived tables, filters, expansion and recall levels are built)
 > **Owner:** Anton Chernov
-> **Last updated:** 2026-11-26
-> **Version:** 1.4
+> **Last updated:** 2026-11-29
+> **Version:** 1.5
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 1.5     | 2026-11-29 | Anton  | Ingest rules enforced: the memorizer's write tool refuses a rewrite of a donor page that changes a claim without a new `revisions:` entry (§4), and a listener-mode `abstain` files a `listener_miss` void in that listener's own `voids/` folder (§5). OD-015 closed. |
 | 1.4     | 2026-11-26 | Anton  | Phase 2 retrieval built: facet columns and the four derived tables, superseded and validity filters, cue-match seed, one-link expansion weighted by importance, `memorome_neighbors`, recall levels 0–2 (`internal/deeprecall`). Store at scale: cached cosine matrix, embedding provenance, snapshots. Choices where this contract was silent are listed in §6–§7. |
 | 1.3     | 2026-11-25 | Anton  | Link kinds follow Schema.org where it has one: `involves` is now `mentions`, `chapter_of` is now `part_of`, and `about` / `mentions` / `same_as` / `part_of` mean Schema.org's `about` / `mentions` / `sameAs` / `isPartOf`. Type tags use Schema.org's type names (`organization`, not `organisation`). |
 | 1.2     | 2026-11-02 | Anton  | Kodama compiled is one folder per named listener, `compiled/kodama/listeners/<listener>/`: search, reads, the briefing and interaction ingest stay inside it (OD-016 reopened and closed). |
@@ -17,7 +18,7 @@
 
 This is the **data** contract for one presence's memorome: how compiled pages store personalised associations, compact belief-change history, and coverage voids — for both the **donor** subject and Kodama's compiled memory of listener conversations. Runtime (fast path, backthoughts, working memory) stays in [`12-cognition.md`](12-cognition.md). Vocabulary: [`13-glossary.md`](13-glossary.md). Workstream: W-009 in [`11-worklog.md`](11-worklog.md).
 
-Implementation status is called out per section. Frontmatter conventions in this document are **prompted** in `SCHEMA.md`; since 1.4 every page write derives the fields search uses (§6) from the page's metadata.
+Implementation status is called out per section. Frontmatter conventions in this document are **prompted** in `SCHEMA.md`; since 1.4 every page write derives the fields search uses (§6) from the page's metadata, and since 1.5 the write tool enforces no silent overwrite (§4) and the engine files listener misses (§5).
 
 ---
 
@@ -171,6 +172,29 @@ When a whole page is replaced: old page `status: superseded`, link `kind: supers
 
 Ingest rule: **never silently overwrite** a stated belief. If the donor updates it, append a `revisions:` entry and rewrite the body to the new claim. Contradictions the lint pass cannot resolve become revision *candidates* in `open-questions.md`, not automatic `contradicts` links.
 
+### Enforcement (since 1.5)
+
+The memorizer's `memorome_write` refuses a rewrite that would overwrite silently, and the error tells it what to send instead (`memorome.checkRevisions`, `backend/internal/memorome/guard_revisions.go`). It is a word comparison, with no model call.
+
+**Which pages.** An existing page in the donor subject. Not `compiled/synthesis/` (rewritten each pass by design), `compiled/voids/` and `compiled/implications/` (not stated beliefs), `open-questions.md` (a work list), or Kodama's compiled memory of listeners (not the donor's word). `memorome_append` only adds, so it is never checked.
+
+**What counts as a changed claim.** Both bodies are cut into sentences: at `.` `!` `?`, and at blank lines, headings, list items, quotes and table rows. Each sentence becomes its words: lower case, letters and digits only, markdown marks dropped, a link kept as its text. A sentence of the old body **survives** when its words appear in the same order inside one sentence of the new body, or across two neighbouring ones, and that span holds no more negations (`not`, `no`, `never`, `n't`, `without`, …) than the old sentence did. Other words may come between. A claim changed when some old sentence does not survive. Headings are titles, not claims, and are not checked.
+
+| Rewrite | Changed claim? |
+|---------|----------------|
+| Re-wrapping lines, bold, bullets, a link around a name, moving paragraphs | No |
+| A new sentence, or new words inside one ("from 1967" → "from 1967 until he retired in 2001") | No |
+| One sentence split in two | No |
+| A heading renamed | No |
+| A sentence deleted | Yes |
+| A word changed or dropped: a year, a name, a "not" removed | Yes |
+| A negation added ("Born in Tampere" → "Not born in Tampere") | Yes |
+| A sentence reworded with the same meaning | Yes: keep the old wording, or record a revision |
+
+**What the write must then carry.** At least one `revisions:` entry the page did not have (matched on date, from and to; dates compare as days), with `date`, `session`, `from` and `to` filled; `why` stays optional. Entries already on the page are history: a rewrite of a guarded page may not leave fewer of them, whether or not a claim changed (how to compact them later is OD-014).
+
+The rule errs on the side of a revision: rewording a sentence for style is refused until the memorizer keeps the old words or records the change. The memorizer is told so in `SCHEMA.md` (factory `schema_default.md`, `revisions:`) and in the write tool's description, so a presence pinned to an older schema version still learns it from the tool and from the refusal. Detail the donor only added belongs around the old sentences or in `memorome_append`, with no revision.
+
 ---
 
 ## 5. Voids
@@ -186,7 +210,7 @@ The onboarding graph is a **template** that seeds voids at presence scaffold tim
 | `template` | Seeded from `onboarding/voids.yaml` |
 | `orphan` | Entity mentioned in a transcript or page, no page (today's lint finding) |
 | `deferral` | Donor: "I'll tell you another time" |
-| `listener_miss` | A listener asked; Kodama abstained. Privacy: OD-015 (KDL-08/09) |
+| `listener_miss` | A listener asked; Kodama abstained. Filed by the engine in that listener's own `voids/` only (OD-015, KDL-08/09) |
 | `donor_unknown` | Donor said they never knew / never cared — **negative knowledge**. Kept so world knowledge cannot fill the hole (KDL-03; KDL-23) |
 
 ### Lifecycle
@@ -200,7 +224,17 @@ The onboarding graph is a **template** that seeds voids at presence scaffold tim
 
 `open-questions.md` keeps contradictions and stale claims. **Coverage gaps live in voids**, not in that file.
 
-Ingest: create/close voids on deferrals, "I don't know", and orphan mentions. Listener-mode `abstain` creating a `listener_miss` void is a SCHEMA rule now; **enforcement is roadmap** (the `abstain` tool does not write pages).
+Ingest: create/close voids on deferrals, "I don't know", and orphan mentions.
+
+### Listener misses (since 1.5; OD-015 closed)
+
+When a listener-mode reply calls `abstain`, the engine files the question as a void in **that listener's own folder**: `compiled/kodama/listeners/<listener>/voids/asked-<words>.md` (`harness.noteListenerMiss` → `memorome.RecordListenerMiss`). The memorizer does not write these.
+
+- **What the page holds.** `origin: listener_miss`, `lifecycle: open`, `priority: low`, `tags: [void, listener_miss]`, `sources:` the session transcripts, and `asked:` one entry per miss with `date`, `session`, `question` (the last sentence of the listener's turn that ends in `?`, or the whole turn) and `reason` (the abstain tool's, when given). The body says who asked and that Kodama had nothing to answer from. The page is stored, written to disk under the presence's folder, logged in the listener's own `log.md`, and derives its `memorome_voids` row like any other void; the embedding comes from the backfill scanner.
+- **One page per question.** The file name is the question's first eight words after dropping fillers ("so", "um", "tell me about", "did", "the", …), so "So, where did Aina go to school?" and "Where did Aina go to school" land on one page. A repeat adds an `asked:` entry (none when the same session asks the same words again, as a retry does) and sets `lifecycle: open` again: Kodama abstaining means whatever was meant to cover it did not.
+- **When.** Only from the reply the session keeps, after the turn is stored: a speculative reply that is dropped files nothing, since the abstain tool itself writes nothing. Only for a session whose listener memory is kept: a named listener (an anonymous or eval listener's folder is never read again), a presence without `listener_memory=session` (`SessionOnlyMemory`), a spoken session (text sessions are not compiled either), and not `memorizer_jobs=off` (an evaluation run leaves the memorome as it was).
+- **Privacy (OD-015, KDL-08/09).** A listener's question never enters the donor subject. Donor search and read never see `compiled/kodama/`; another listener's session filters to its own folder (§1a), so neither a donor session nor another listener can search, read, list or be briefed from the void. The memorizer's write tools refuse `origin: listener_miss` anywhere but a listener's own `voids/` folder, so a donation pass cannot file one under `compiled/voids/` either. The listener's own later sessions may find it with `subject=kodama`.
+- **Not done.** Nothing turns a listener miss into an interview question for the donor. Doing that would show the donor what a listener asked, which OD-015 leaves to a future decision with donor consent.
 
 The interviewer (when wiring lands) receives open voids through the `control` slot as proactive elicitation — the same slot that already injects the onboarding frontier.
 
@@ -285,13 +319,15 @@ Backthoughts (`recall.semantic`, `recall.episodic`, `topics`) feed this pipeline
 | Embedding provenance, re-embed, snapshots | **Shipped** (26 Nov) | W-009 |
 | Tag / folder / importance filters in search | Roadmap | W-009 |
 | Typed pack policy into WM slots | Roadmap | W-003 + W-009 |
-| Revision handling in ingest/lint (no silent overwrite) | Prompted now; enforcement | W-004 + Phase 6 |
+| No silent overwrite in ingest (`revisions:` required when a claim changes) | **Shipped** (29 Nov): write-tool guard, §4 | W-009 |
+| Revision candidates from the lint pass in `open-questions.md` | Prompted | W-004 + Phase 6 |
 | Void scaffold, `voids` contribution, `on_request` growth | Roadmap | W-009 / Phase 6 |
-| `listener_miss` from `abstain` | Rule written; not enforced | Phase 6; OD-015 |
+| `listener_miss` from `abstain` | **Shipped** (29 Nov): the listener's own `voids/`, §5 | W-009; OD-015 closed |
+| Listener misses as donor elicitation | Not planned: needs a decision with donor consent | OD-015 |
 | Graph-aware `recall.*` / `topics` | Roadmap | W-003 + Phase 7 |
 | `kodama-recall` eval pack (Circumstances) | Roadmap | not written yet |
 
-Open decisions: OD-012 (kind taxonomy), OD-013 (importance assignment/decay), OD-014 (revision compaction), OD-015 (`listener_miss` privacy). OD-016 (per-listener Kodama compiled) is **closed**.
+Open decisions: OD-012 (kind taxonomy), OD-013 (importance assignment/decay), OD-014 (revision compaction). OD-015 (`listener_miss` privacy) and OD-016 (per-listener Kodama compiled) are **closed**.
 
 ---
 

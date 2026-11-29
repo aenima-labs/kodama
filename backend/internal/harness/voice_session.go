@@ -2055,6 +2055,7 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 	}
 	vs.revealPhoto(photo)
 	vs.publishTurnCompleted(turnID, out)
+	vs.noteListenerMiss(ctx, sc, turnText, out)
 
 	agentConvID := vs.saveAndPublishEmbed(ctx, data.Turn{
 		SessionID:   vs.sessionID,

@@ -168,6 +168,21 @@ revisions:
     why: "if they said why"
 ```
 
+The write tool enforces this on donor pages (not `synthesis/`, `voids/`,
+`implications/` or `open-questions.md`). A `memorome_write` that rewrites an
+existing page is refused unless every sentence of the old body survives: its
+words still appear in the same order in one sentence of the new body (or
+across two neighbouring ones), with nothing turned into a negation. Re-wrapping,
+re-formatting, moving paragraphs, adding sentences and adding words inside a
+sentence are free; headings are not checked. Deleting a sentence, or changing
+or dropping any of its words (a year, a name, a "not"), means a claim changed,
+and the rewrite must add a `revisions:` entry with `date`, `session`, `from`,
+`to` (and `why` when they said why). Keep every entry the page already has.
+So: when {{.DonorName}} only added detail, keep the old sentences word for
+word and write around them, or use `memorome_append`, and add no revision;
+when they changed or corrected what they said, rewrite the body and add the
+entry. Never add a revision for added detail.
+
 When a whole page is replaced: set the old page `status: superseded`, add
 `kind: supersedes` from the new page to the old, and a `supersedes` /
 `to:` reverse is not required — a `links` entry `kind: supersedes` on the
@@ -199,7 +214,8 @@ may still read superseded pages and must date them.
 3. Record associations {{.DonorName}} makes ("that reminds me of", unrelated
    co-mentions, "whenever I…") as `recalled_with` / `reminds_of` links with
    `cues`. If a stated belief or fact changes, append a `revisions:` entry
-   and rewrite the body — never a silent overwrite.
+   and rewrite the body — never a silent overwrite (see `revisions:` for
+   what the write tool refuses).
 4. Create or close voids (see voids section) on deferrals, "I don't know" /
    "I never knew", and entities mentioned without a page.
 5. Update `compiled/synthesis/life-overview.md` if the overall narrative shifted,
@@ -250,17 +266,19 @@ updated: YYYY-MM-DD
 
 ### New session in **interaction mode** (a listener talks to Kodama about {{.DonorName}})
 
-1. Write only under `compiled/kodama/` (entities, events, themes, voids, synthesis).
-   Same page shape as the donor subject: frontmatter, `links:`, `revisions:`, voids.
-   One corpus for all listeners — do not create `compiled/listeners/<uuid>.md`.
+1. Write only under this listener's folder, `compiled/kodama/listeners/<listener>/`
+   (entities, events, themes, voids, synthesis). Same page shape as the donor
+   subject: frontmatter, `links:`, `revisions:`, voids. Do not create
+   `compiled/listeners/<uuid>.md`.
 2. You may read donor compiled pages to know what is already known about
    {{.DonorName}}. Never copy listener-said facts into donor compiled as if
    {{.DonorName}} said them. Never write under `compiled/entities/` etc.
-3. If the listener asked something with no coverage and the session
-   abstained, file `compiled/kodama/voids/<slug>.md` with `origin: listener_miss`
-   (do not invent an answer). Do not file that void on the donor subject until
-   product decides (OD-015).
-4. Refresh `compiled/kodama/synthesis/current.md`.
+3. When the listener asked something with no coverage and Kodama abstained,
+   the engine has already filed it as a void with `origin: listener_miss` in
+   this listener's own `voids/` folder. Do not file another, and never put a
+   listener's question in the donor subject: the write tools refuse
+   `origin: listener_miss` anywhere but a listener's `voids/` (OD-015).
+4. Refresh this listener's `synthesis/current.md`.
 
 ### New session in **donation mode** ({{.DonorName}} tells their own stories)
 
@@ -309,7 +327,9 @@ thinly). Citeable: "that was never a subject they spoke about." Origins:
 - `template` — seeded from the onboarding template (you do not create these)
 - `orphan` — mentioned, no page
 - `deferral` — "{{.DonorName}} said they would tell this another time"
-- `listener_miss` — a listener asked; there was nothing to cite
+- `listener_miss` — a listener asked; there was nothing to cite. The engine
+  files these in the listener's own `voids/` folder; you do not create them,
+  and they never go under `compiled/voids/`
 - `donor_unknown` — they said they never knew / never cared (**negative
   knowledge**). Keep the void so world knowledge cannot fill the hole.
 

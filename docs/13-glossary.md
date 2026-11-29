@@ -2,13 +2,14 @@
 
 > **Status:** Active
 > **Owner:** Anton Chernov
-> **Last updated:** 2026-11-25
-> **Version:** 1.21
+> **Last updated:** 2026-11-29
+> **Version:** 1.22
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 1.22    | 2026-11-29 | Anton  | **Void**: a `listener_miss` lives only in the listener's own folder (OD-015 closed). |
 | 1.21    | 2026-11-25 | Anton  | Checked against Schema.org. **Ænima Labs** is the written name again (Ænima is not deprecated). New entries **heir / designated heir** and **guide**; listener, presence and Kodama point to them. Renamed to Schema.org's terms: onboarding fact `locale` → `home_location` (`Person.homeLocation`), link kinds `involves` → `mentions` and `chapter_of` → `part_of`, type tag `organisation` → `organization`. |
 | 1.20    | 2026-11-15 | Anton  | The per-run `GEARS_*` env vars are gone: the run travels in `CIRCUMSTANCES_PROVIDER_REQUEST`, model overrides in `CIRCUMSTANCES_JUDGE_MODEL` / `CIRCUMSTANCES_SIMULATOR_MODEL`. `platform.max_sequential_case_errors` is removed (Circumstances has no crash-streak abort). Current entries no longer describe gears behaviour; trial clean-up follows the run's `retention`. |
 | 1.19    | 2026-11-15 | Anton  | gears is archived: **Circumstances** is the eval runner (`circumstances-run` job, `circumstances-catalog` service, image built from `evals/`). Packs live in `kodama/evals/packs`. gears is now a deprecated synonym. |
@@ -274,7 +275,7 @@ A page `status` meaning a later page replaced this one (`links` kind `supersedes
 
 ### void
 
-A named area the memorome is expected to cover but does not (or covers thinly). Origins: `template`, `orphan`, `deferral`, `listener_miss`, `donor_unknown`. Pages under `compiled/voids/`. The onboarding graph is a template (`onboarding/voids.yaml`) that seeds voids; the real memorome grows as they are filled. [`14-memorome.md`](14-memorome.md) §5.
+A named area the memorome is expected to cover but does not (or covers thinly). Origins: `template`, `orphan`, `deferral`, `listener_miss`, `donor_unknown`. Pages under `compiled/voids/`; a `listener_miss` (a listener asked, Kodama abstained) only under that listener's own `compiled/kodama/listeners/<listener>/voids/`. The onboarding graph is a template (`onboarding/voids.yaml`) that seeds voids; the real memorome grows as they are filled. [`14-memorome.md`](14-memorome.md) §5.
 
 - **Not:** a missing file in `raw/`; not `open-questions.md` (that file is contradictions and stale claims).
 - **Identifiers:** `compiled/voids/`, `onboarding/voids.yaml`; planned `memorome_voids`.
