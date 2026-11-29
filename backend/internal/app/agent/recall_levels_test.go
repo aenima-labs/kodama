@@ -3,15 +3,43 @@ package agent
 import (
 	"context"
 	"errors"
+	"iter"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	adkmodel "google.golang.org/adk/v2/model"
+	"google.golang.org/genai"
+
 	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/internal/deeprecall"
+	"github.com/aenimalabs/kodama/internal/model/provider"
+	"github.com/aenimalabs/kodama/internal/prompts"
 	"github.com/aenimalabs/kodama/internal/recall"
 )
 
+// readerLLM answers every call with answer and remembers the system prompt.
+type readerLLM struct {
+	answer string
+	mu     sync.Mutex
+	system []string
+}
+
+func (f *readerLLM) Name() string { return "fake-reader" }
+
+func (f *readerLLM) GenerateContent(_ context.Context, req *adkmodel.LLMRequest, _ bool) iter.Seq2[*adkmodel.LLMResponse, error] {
+	f.mu.Lock()
+	f.system = append(f.system, req.Config.SystemInstruction.Parts[0].Text)
+	f.mu.Unlock()
+	return func(yield func(*adkmodel.LLMResponse, error) bool) {
+		yield(&adkmodel.LLMResponse{Content: genai.NewContentFromText(f.answer, genai.RoleModel)}, nil)
+	}
+}
+
 // Level 1 reaches a page that only a link from the searched page leads to,
-// which level 0 does not, and level 2 stays unavailable.
+// which level 0 does not. Level 2 reads level 1's candidates with the
+// session's reader model and the presence's deployed recall_reader prompt.
 func TestRecallLevels(t *testing.T) {
 	db, err := data.OpenSQLite(":memory:")
 	if err != nil {
@@ -35,9 +63,19 @@ func TestRecallLevels(t *testing.T) {
 		}
 	}
 
+	root := t.TempDir()
+	llm := &readerLLM{answer: `{"keep": [1]}`}
+	var built []provider.LLMSettings
+	build := func(s provider.LLMSettings) (adkmodel.LLM, error) {
+		built = append(built, s)
+		return llm, nil
+	}
 	levels := recall.NewLevels(recall.Fused{Pages: repo})
-	for level, r := range recallLevels(repo, nil) {
+	for level, r := range recallLevels(repo, nil, root, build) {
 		levels.Register(level, r)
+	}
+	if got := levels.Available(); len(got) != 3 {
+		t.Fatalf("available levels = %v, want 0, 1 and 2", got)
 	}
 	q := recall.Query{PresenceID: presenceID, Tail: []recall.Utterance{{Role: recall.RoleListener, Text: "Why did you refuse the offer for the mill?"}}}
 
@@ -55,7 +93,39 @@ func TestRecallLevels(t *testing.T) {
 	}
 
 	q.Level = 2
-	if _, err := levels.Recall(ctx, q); !errors.Is(err, recall.ErrLevelUnavailable) {
-		t.Errorf("level 2 err = %v, want ErrLevelUnavailable", err)
+	q.Slug = "aina-full"
+	q.Reader = provider.LLMSettings{Provider: "ollama-local", Model: "gemma4:e4b"}
+	if _, err := levels.Recall(ctx, q); err == nil || !strings.Contains(err.Error(), "recall_reader prompt is not deployed") {
+		t.Fatalf("level 2 without a deployed prompt: err = %v", err)
+	}
+	if err := prompts.Write(root, "aina-full", prompts.RecallReader, "Keep what the reply needs.", "", prompts.WriteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	// Level 1 ranks the offer first and the linked page second; the
+	// reader keeps only the second.
+	pages, err = levels.Recall(ctx, q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pages) != 1 || pages[0].Path != "compiled/entities/kaisa.md" {
+		t.Fatalf("level 2 pages = %v, want the page the reader kept", pages)
+	}
+	if len(llm.system) != 1 || llm.system[0] != "Keep what the reply needs." {
+		t.Fatalf("reader system prompts = %q", llm.system)
+	}
+	if _, err := levels.Recall(ctx, q); err != nil {
+		t.Fatal(err)
+	}
+	if len(built) != 1 || built[0] != q.Reader {
+		t.Fatalf("built readers = %+v, want one for the session's slot", built)
+	}
+
+	llm.answer = `{"keep": [7]}`
+	if pages, err := levels.Recall(ctx, q); !errors.Is(err, deeprecall.ErrReaderAnswer) || pages != nil {
+		t.Fatalf("bad reader answer: pages %v, err %v", pages, err)
+	}
+	q.Slug = ""
+	if _, err := levels.Recall(ctx, q); err == nil {
+		t.Fatal("level 2 without a slug succeeded")
 	}
 }

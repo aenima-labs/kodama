@@ -10,6 +10,7 @@ import (
 
 	lksdk "github.com/livekit/server-sdk-go/v2"
 	"golang.org/x/sync/errgroup"
+	adkmodel "google.golang.org/adk/v2/model"
 
 	"github.com/aenimalabs/kodama/internal/audio"
 	"github.com/aenimalabs/kodama/internal/config"
@@ -83,7 +84,9 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, js
 		Presences:     presenceRepo,
 		Embedder:      embedder,
 		Onboarding:    onboardingEngine,
-		RecallLevels:  recallLevels(memoromeRepo, embedder),
+		RecallLevels: recallLevels(memoromeRepo, embedder, memoromeRoot, func(s provider.LLMSettings) (adkmodel.LLM, error) {
+			return provider.BuildLLM(cfg, s)
+		}),
 	})
 	if err != nil {
 		return err
@@ -409,6 +412,7 @@ func startVoiceSession(
 			SessionOnlyMemory:    payload.ModelSettings.SessionOnlyListenerMemory(),
 			Fillers:              payload.ModelSettings.Fillers,
 			Recall:               payload.ModelSettings.Recall,
+			RecallReader:         payload.ModelSettings.RecallReader,
 			MemorizerJobsOff:     payload.ModelSettings.MemorizerJobsOff(),
 			PromptVersion:        payload.PromptVersion,
 			ControlCh:            controlCh,

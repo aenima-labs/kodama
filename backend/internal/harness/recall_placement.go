@@ -176,6 +176,9 @@ func (j *recallJob) trace() RecallJobTrace {
 type recallSession struct {
 	recaller       recall.Recaller
 	presenceID     string
+	// slug is the presence's memorome directory, for a level that reads
+	// its deployed prompt.
+	slug string
 	conversationID string
 	now            func() time.Time
 
@@ -186,6 +189,8 @@ type recallSession struct {
 
 	mu       sync.Mutex
 	settings provider.RecallSettings
+	// reader is the recall-reader model slot (models.recall_reader).
+	reader provider.LLMSettings
 	tail     []recall.Utterance
 	seq      int
 	nextJob  int
@@ -219,15 +224,31 @@ func newRecallSession(settings provider.RecallSettings, recaller recall.Recaller
 	}
 }
 
-// setSettings swaps the recall settings for the next turn. Jobs already
-// running finish at the level they started with.
-func (r *recallSession) setSettings(s provider.RecallSettings) {
+// withReader sets what a level that reads with a model needs: the
+// presence's memorome directory and the reader model slot.
+func (r *recallSession) withReader(slug string, reader provider.LLMSettings) *recallSession {
+	r.slug = slug
+	r.reader = reader
+	return r
+}
+
+// setSettings swaps the recall settings and the reader model for the next
+// turn. Jobs already running finish at the level and with the reader they
+// started with.
+func (r *recallSession) setSettings(s provider.RecallSettings, reader provider.LLMSettings) {
 	if r == nil {
 		return
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.settings = s
+	r.reader = reader
+}
+
+// queryLocked is a recall request at level for the given tail. Call with r.mu
+// held.
+func (r *recallSession) queryLocked(tail []recall.Utterance, level, k int) recall.Query {
+	return recall.Query{PresenceID: r.presenceID, Slug: r.slug, Reader: r.reader, Tail: tail, Level: level, K: k}
 }
 
 func (r *recallSession) currentSettings() provider.RecallSettings {
@@ -321,9 +342,10 @@ func (r *recallSession) noteReply(reply string) *RecallJobTrace {
 	r.running[job.id] = job
 	r.wg.Add(1)
 	started := job.trace()
+	q := r.queryLocked(tail, job.level, settings.TopK)
 	r.mu.Unlock()
 
-	go r.runJob(job, recall.Query{PresenceID: r.presenceID, Tail: tail, Level: job.level, K: settings.TopK})
+	go r.runJob(job, q)
 	return &started
 }
 
@@ -423,6 +445,7 @@ func (r *recallSession) collect(ctx context.Context, incoming string) (promptctx
 	r.mu.Lock()
 	settings := r.settings
 	tail, seq := r.snapshotLocked(incoming)
+	waitQuery := r.queryLocked(tail, settings.WaitLevel, settings.TopK)
 	r.mu.Unlock()
 
 	trace := &RecallTrace{
@@ -452,7 +475,7 @@ func (r *recallSession) collect(ctx context.Context, incoming string) (promptctx
 		}
 	}
 	if settings.Waits() {
-		pages, wt := r.wait(ctx, settings, tail, seq)
+		pages, wt := r.wait(ctx, waitQuery, seq)
 		trace.Wait = wt
 		add(pages)
 	}
@@ -471,20 +494,18 @@ func (r *recallSession) collect(ctx context.Context, incoming string) (promptctx
 }
 
 // wait runs recall on the reply path.
-func (r *recallSession) wait(ctx context.Context, settings provider.RecallSettings, tail []recall.Utterance, seq int) ([]recall.Page, *RecallJobTrace) {
-	trace := &RecallJobTrace{Level: settings.WaitLevel, BasedOnSeq: seq, StartedAt: r.now(), Pages: []string{}}
+func (r *recallSession) wait(ctx context.Context, q recall.Query, seq int) ([]recall.Page, *RecallJobTrace) {
+	trace := &RecallJobTrace{Level: q.Level, BasedOnSeq: seq, StartedAt: r.now(), Pages: []string{}}
 	var pages []recall.Page
 	err := errors.New("no recaller is wired")
 	if r.recaller != nil {
-		pages, err = r.recaller.Recall(ctx, recall.Query{
-			PresenceID: r.presenceID, Tail: tail, Level: settings.WaitLevel, K: settings.TopK,
-		})
+		pages, err = r.recaller.Recall(ctx, q)
 	}
 	trace.FinishedAt = r.now()
 	trace.Ms = trace.FinishedAt.Sub(trace.StartedAt).Milliseconds()
 	if err != nil {
 		trace.Error = err.Error()
-		slog.Warn("waiting recall failed", "conversation", r.conversationID, "level", settings.WaitLevel, "err", err)
+		slog.Warn("waiting recall failed", "conversation", r.conversationID, "level", q.Level, "err", err)
 		return nil, trace
 	}
 	trace.Pages = pagePaths(pages)
