@@ -114,12 +114,12 @@ func TestLiveEngineLive(t *testing.T) {
 	var track *fakeVoiceTrack
 	if os.Getenv("KODAMA_LIVE_AUDIO") != "clips" {
 		track = &fakeVoiceTrack{}
-		vs.deps.Live.VoiceTrack = func() (LiveVoiceTrack, error) { return track, nil }
+		vs.deps.Live.VoiceTrack = func() (VoiceTrack, error) { return track, nil }
 	}
 	heardUntil := func() time.Time {
 		if track != nil {
 			_, last, _ := track.voicedAfter(time.Time{})
-			return last.Add(liveTrackDelay)
+			return last.Add(voiceTrackDelay)
 		}
 		return client.playedUntil()
 	}
@@ -180,7 +180,7 @@ func TestLiveEngineLive(t *testing.T) {
 			ms := int64(-1)
 			if !first.IsZero() {
 				// When the listener would hear it: the frame plus the way to them.
-				ms = first.Add(liveTrackDelay).Sub(end).Milliseconds()
+				ms = first.Add(voiceTrackDelay).Sub(end).Milliseconds()
 			}
 			t.Logf("%s: voice heard %d ms after the question, %.1f s of it, gaps %v; heard %q; said %q; %s",
 				filepath.Base(path), ms, last.Sub(first).Seconds(), gaps, client.lastUser(), client.lastAgent(), turns.last())
