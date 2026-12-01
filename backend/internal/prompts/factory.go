@@ -16,6 +16,9 @@ var factoryInterviewer string
 //go:embed schema_default.md
 var factorySchemaDefault string
 
+//go:embed recall_reader.md
+var factoryRecallReader string
+
 // Factory returns the trimmed factory markdown for a known name, or "".
 func Factory(name string) string {
 	switch name {
@@ -25,6 +28,8 @@ func Factory(name string) string {
 		return strings.TrimSpace(factoryInterviewer)
 	case SchemaDefault:
 		return strings.TrimSpace(factorySchemaDefault)
+	case RecallReader:
+		return strings.TrimSpace(factoryRecallReader)
 	default:
 		return ""
 	}
@@ -60,6 +65,9 @@ type RoleData struct {
 	// default of those modes). The role file must then not tell the model
 	// to call them.
 	NoMemoromeTools bool
+	// Neighbors is true when memorome_neighbors is offered to the model
+	// (presence setting recall.neighbors=on).
+	Neighbors bool
 }
 
 // KnowsRecall reports whether a role-file body follows the recall switches.

@@ -1,10 +1,12 @@
 # Build context for backend/Dockerfile.platform (context = repo root):
-# the Go module, config/, and the platform. BuildKit reads this file instead of a
+# the Go module, config/, onboarding/ (template voids for presence
+# registration), and the platform. BuildKit reads this file instead of a
 # repo-root .dockerignore, which does not exist, so everything else (apps/,
 # research/, data/, ...) stays out of the context.
 *
 !backend
 !config
+!onboarding
 !platform/frontend
 
 # Local build output: built binaries, installed deps, Next build.

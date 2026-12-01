@@ -24,6 +24,7 @@ presences:
     facts:
       preferred_name: Aina
       pronouns: she/her
+      birth_year: "1953"
       consent.data_donorship: true
       safety_contact.name: Kaisa Kaarnisto
       safety_contact.method: phone, her daughter

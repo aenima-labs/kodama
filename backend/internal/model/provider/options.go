@@ -209,7 +209,12 @@ type ModelOptions struct {
 	// and so the two catalogs can diverge later (e.g. the memorizer offering
 	// larger/slower models not worth the latency for realtime voice).
 	Memorizer StageOptions `json:"memorizer"`
-	VAD       struct {
+	// RecallReader is recall level 2's reader catalog (see
+	// ProfileSettings.RecallReader). Same providers and models as
+	// Memorizer, but each provider's default is its fast model
+	// (recallReaderDefaults): the reader runs inside the reply's deadline.
+	RecallReader StageOptions `json:"recall_reader"`
+	VAD          struct {
 		EndSilenceFramesDefault int     `json:"end_silence_frames_default"`
 		SpeechThresholdDefault  float64 `json:"speech_threshold_default"`
 	} `json:"vad"`
@@ -456,6 +461,10 @@ func Options(ctx context.Context, cfg *config.Config) ModelOptions {
 			Default:   fallbackDefault(llmDefault, llmProviders),
 			Providers: llmProviders,
 		},
+		RecallReader: StageOptions{
+			Default:   fallbackDefault(llmDefault, llmProviders),
+			Providers: recallReaderProviders(cfg, llmProviders),
+		},
 		VAD: struct {
 			EndSilenceFramesDefault int     `json:"end_silence_frames_default"`
 			SpeechThresholdDefault  float64 `json:"speech_threshold_default"`
@@ -470,6 +479,52 @@ func Options(ctx context.Context, cfg *config.Config) ModelOptions {
 			Enabled:        cfg.Voice.Fillers,
 		},
 	}
+}
+
+// recallReaderDefaults is each provider's default model for recall level
+// 2's reader: its fastest catalog model, since a waiting recall at level 2
+// spends the reply's time on this call. Ollama is the exception: the
+// laptop serves one model at a time, so the reader defaults to the model
+// the deployment already runs (ollama.model) rather than loading a second.
+var recallReaderDefaults = map[string]string{
+	"ollama-local": "gemma4:e4b",
+	"openai":       "gpt-5.6-luna",
+	"anthropic":    "claude-haiku-4-5",
+	"gemini":       "gemini-3.5-flash-lite",
+}
+
+// DefaultRecallReader is the reader slot with its empty fields filled as a
+// settings document would be, without probing providers: an empty provider
+// is the deployment's LLM provider (ollama-local when unset), an empty model
+// that provider's reader default. For tools that build the reader outside a
+// session (recall-bench).
+func DefaultRecallReader(cfg *config.Config, providerID, modelID string) LLMSettings {
+	if providerID == "" {
+		providerID = firstNonEmpty(cfg.Models.LLMProvider, "ollama-local")
+	}
+	if modelID == "" {
+		modelID = recallReaderDefault(cfg, providerID)
+	}
+	return LLMSettings{Provider: providerID, Model: modelID}
+}
+
+func recallReaderDefault(cfg *config.Config, providerID string) string {
+	def := recallReaderDefaults[providerID]
+	if providerID == "ollama-local" {
+		def = firstNonEmpty(cfg.Ollama.Model, def)
+	}
+	return def
+}
+
+// recallReaderProviders is the LLM catalog with the reader's defaults.
+func recallReaderProviders(cfg *config.Config, llm []ProviderOption) []ProviderOption {
+	out := slices.Clone(llm)
+	for i := range out {
+		if def := recallReaderDefault(cfg, out[i].ID); def != "" {
+			out[i].DefaultModel = def
+		}
+	}
+	return out
 }
 
 // DefaultFillerAfterMs is the wait before the first filler at the normal

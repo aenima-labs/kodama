@@ -187,12 +187,20 @@ services:
     restart: unless-stopped
 
   # ---- Prometheus (usage charts for the platform) -------------------
+  # Its data lives in a volume so `dev.down` keeps the usage history; the
+  # presence page queries 30 days, so keep a little more than that.
+  # `dev.reset` (down -v) wipes it with the rest.
   prometheus:
     image: prom/prometheus:v2.55.1
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=35d
     ports:
       - "9090:9090"
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - kodama_prometheus:/prometheus
     restart: unless-stopped
 
 volumes:
@@ -201,3 +209,4 @@ volumes:
   kodama_data:
   kodama_nats:
   kodama_postgres:
+  kodama_prometheus:

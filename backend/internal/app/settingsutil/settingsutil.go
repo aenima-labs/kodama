@@ -13,7 +13,14 @@ import (
 
 // Complete resolves empty model fields, then validates. Prompt versions must
 // exist in the catalog when cat is non-nil; otherwise only factory v1 is allowed.
+//
+// A document written before a prompt existed (recall_reader) has no pin for
+// it; Complete pins that prompt's newest version, or factory v1 without a
+// catalog, so cloning an old document brings the new prompt along.
 func Complete(ctx context.Context, cfg *config.Config, cat *catalog.Store, doc provider.SettingsDocument) (provider.SettingsDocument, error) {
+	if err := pinAddedPrompts(ctx, cat, &doc.Prompts); err != nil {
+		return doc, err
+	}
 	opts := provider.Options(ctx, cfg)
 	doc = provider.ResolveDocument(cfg, opts, doc)
 	if err := provider.ValidateComplete(doc, opts); err != nil {
@@ -36,10 +43,37 @@ func Complete(ctx context.Context, cfg *config.Config, cat *catalog.Store, doc p
 	return doc, nil
 }
 
+// addedPrompts are the prompts a stored settings document may predate.
+var addedPrompts = []string{prompts.RecallReader}
+
+func pinAddedPrompts(ctx context.Context, cat *catalog.Store, pins *provider.PromptPins) error {
+	m := pins.Map()
+	changed := false
+	for _, name := range addedPrompts {
+		if m[name] > 0 {
+			continue
+		}
+		version := 1
+		if cat != nil {
+			latest, err := cat.LatestPrompt(ctx, name)
+			if err != nil {
+				return fmt.Errorf("pin %s: %w", name, err)
+			}
+			version = latest.Version
+		}
+		m[name] = version
+		changed = true
+	}
+	if changed {
+		*pins = provider.PinsFromMap(m)
+	}
+	return nil
+}
+
 // DefaultDocument fills deployment defaults and the latest (or factory) prompt pins.
 func DefaultDocument(ctx context.Context, cfg *config.Config, cat *catalog.Store) (provider.SettingsDocument, error) {
 	pins := map[string]int{
-		prompts.Friend: 1, prompts.Interviewer: 1, prompts.SchemaDefault: 1,
+		prompts.Friend: 1, prompts.Interviewer: 1, prompts.SchemaDefault: 1, prompts.RecallReader: 1,
 	}
 	if cat != nil {
 		latest, err := cat.LatestPromptPins(ctx)
