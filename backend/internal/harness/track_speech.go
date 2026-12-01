@@ -62,7 +62,8 @@ type trackClip struct {
 // the reply in the model's history back to the words heard (trimToHeard).
 type ReplyCut struct {
 	TurnID string `json:"turn_id,omitempty"`
-	// Reason is what cut the reply: "barge-in" or "pause".
+	// Reason is what cut the reply: "barge-in", "pause", or "speech" when
+	// the listener spoke again while the reply was prepared.
 	Reason string    `json:"reason"`
 	At     time.Time `json:"at"`
 	// PlayedMs is the reply's speech the listener's app plays: everything
