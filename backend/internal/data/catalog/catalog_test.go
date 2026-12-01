@@ -347,7 +347,7 @@ func TestPromptVersions(t *testing.T) {
 			t.Fatalf("no versions for %s", row.Name)
 		}
 	}
-	for _, name := range []string{"friend", "interviewer", "schema_default"} {
+	for _, name := range []string{"friend", "interviewer", "schema_default", "recall_reader"} {
 		if !found[name] {
 			t.Fatalf("factory seed missing %s", name)
 		}

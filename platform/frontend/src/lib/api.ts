@@ -489,6 +489,8 @@ export type ModelSettings = {
   realtime: LlmSettings;
   tts: TtsSettings;
   memorizer: LlmSettings;
+  /** Recall level 2's reader. Absent from a document written before it existed. */
+  recall_reader?: LlmSettings;
   vad: VadSettings;
   /** Omitted when the presence uses the deployment default. */
   fillers?: FillerSettings;
@@ -524,6 +526,8 @@ export type ModelOptions = {
   llm: StageOptions;
   tts: StageOptions;
   memorizer: StageOptions;
+  /** Absent from an older kodama-api. */
+  recall_reader?: StageOptions;
   tts_fallback_default?: string;
   vad: { end_silence_frames_default: number; speech_threshold_default: number };
   /** Absent from an older kodama-api. `enabled` is the deployment switch voice.fillers. */
@@ -536,6 +540,8 @@ export type SettingsDocument = {
     friend: number;
     interviewer: number;
     schema_default: number;
+    /** Absent from a document written before the recall reader existed. */
+    recall_reader?: number;
   };
 };
 

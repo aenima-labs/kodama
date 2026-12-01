@@ -92,6 +92,12 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, _ *nats.Conn, js 
 			convRepo, memoromeRepo, memoromeLogRepo, presenceRepo, embedder, js)
 	})
 
+	// The contradiction pass: a periodic look over recently changed donor
+	// pages for claims that cannot both be true, filed as contradiction voids.
+	g.Go(func() error {
+		return runContradictionScanner(ctx, cfg, memoromeRoot, db, presenceRepo, embedder, js)
+	})
+
 	g.Go(func() error {
 		return RunMediaAnalyzeConsumer(ctx, js, cfg, db, memoromeRoot)
 	})
@@ -635,6 +641,15 @@ type memorizerPass struct {
 	embedPage func(ctx context.Context, pageID string) error
 	// onEvent, when set, sees every event of the agent run.
 	onEvent func(*adksession.Event)
+	// task, when set, replaces the text after "## Your task": a pass that is
+	// not a session ingest (the contradiction pass) says what it is for.
+	task string
+	// userMessage, when set, is the whole first user message, and the turns
+	// are not formatted into it.
+	userMessage string
+	// allowWrite, when set, is asked about every path memorome_write and
+	// memorome_append are given; an error refuses the call.
+	allowWrite func(path string) error
 }
 
 // runMemorizerAgent builds the memorizer from SCHEMA.md and the six memorome
@@ -661,7 +676,11 @@ func runMemorizerAgent(
 		mode, listenerID = turns[0].Mode, turns[0].ListenerID
 	}
 
-	systemPrompt := string(schemaBytes) + "\n\n## Your task\n\nYou have just received a session transcript. Read it, then update the appropriate compiled memorome pages.\n\n" + IngestTaskForMode(mode, listenerID)
+	task := "You have just received a session transcript. Read it, then update the appropriate compiled memorome pages.\n\n" + IngestTaskForMode(mode, listenerID)
+	if pass.task != "" {
+		task = pass.task
+	}
+	systemPrompt := string(schemaBytes) + "\n\n## Your task\n\n" + task
 
 	sc := tools.SessionContext{
 		PresenceID:    presenceID,
@@ -678,7 +697,7 @@ func runMemorizerAgent(
 		written.Add(1) // called once for every page a tool has written
 		return pass.embedPage(ctx, pageID)
 	}
-	toolset, err := buildMemorizerTools(ctx, sc, donorMemoromeRoot, presenceID, sessionID, mode, listenerID, memoromeRepo, memoromeLogRepo, embedPage)
+	toolset, err := buildMemorizerTools(ctx, sc, donorMemoromeRoot, presenceID, sessionID, mode, listenerID, memoromeRepo, memoromeLogRepo, embedPage, pass.allowWrite)
 	if err != nil {
 		return fmt.Errorf("build memorizer tools: %w", err)
 	}
@@ -689,6 +708,9 @@ func runMemorizerAgent(
 	}
 
 	prompt := pass.promptPreamble + formatTranscriptPrompt(sessionID, turns)
+	if pass.userMessage != "" {
+		prompt = pass.userMessage
+	}
 	agentCtx := tools.WithSessionContext(ctx, sc)
 
 	// One run of the agent, then, while calls Ollama dropped are still owed,
@@ -782,6 +804,7 @@ func buildMemorizerTools(
 	memoromeRepo *data.MemoromePageRepo,
 	memoromeLogRepo *data.MemoromeLogRepo,
 	embedPage func(ctx context.Context, pageID string) error,
+	allowWrite func(path string) error, // nil: any path the mode allows
 ) ([]adktool.Tool, error) {
 	memoromeSearchTool, err := tools.New(tools.Config{
 		Name:        "memorome_search",
@@ -813,13 +836,18 @@ func buildMemorizerTools(
 
 	memoromeWriteTool, err := tools.New(tools.Config{
 		Name:        "memorome_write",
-		Description: "Create or overwrite a compiled memorome page. Prefix path with compiled/ (donor pages) or compiled/kodama/listeners/<listener>/ (this listener's conversation memory). Do not mix subjects. content is the whole page: one frontmatter block as SCHEMA.md shows, then the page's text. A new file name is a lower-case-hyphen slug ending in .md. An existing page keeps its fields and what it says. A new link must point at a page that exists, so write that page first. index.md, log.md, voice/identity.md and voice/persona-spec.md are refused.",
+		Description: "Create or overwrite a compiled memorome page. Prefix path with compiled/ (donor pages) or compiled/kodama/listeners/<listener>/ (this listener's conversation memory). Do not mix subjects. content is the whole page: one frontmatter block as SCHEMA.md shows, then the page's text. A new file name is a lower-case-hyphen slug ending in .md. An existing page keeps its fields and what it says: a rewrite of a donor page that removes or rewords a sentence of its body, or adds a \"not\" to one, must add a revisions: entry (date, session, from, to, why) and keep the old entries, and is refused otherwise; new detail goes around the old sentences or in memorome_append. A new link must point at a page that exists, so write that page first. index.md, log.md, voice/identity.md and voice/persona-spec.md are refused.",
 	}, func(ctx adkagent.Context, args struct {
 		Path    string `json:"path"`
 		Content string `json:"content"`
 	}) (map[string]string, error) {
 		if err := memorome.AssertWriteForMode(args.Path, sessionMode, listenerID); err != nil {
 			return nil, err
+		}
+		if allowWrite != nil {
+			if err := allowWrite(args.Path); err != nil {
+				return nil, err
+			}
 		}
 		writing.Lock()
 		defer writing.Unlock()
@@ -865,6 +893,11 @@ func buildMemorizerTools(
 	}) (map[string]string, error) {
 		if err := memorome.AssertWriteForMode(args.Path, sessionMode, listenerID); err != nil {
 			return nil, err
+		}
+		if allowWrite != nil {
+			if err := allowWrite(args.Path); err != nil {
+				return nil, err
+			}
 		}
 		writing.Lock()
 		defer writing.Unlock()

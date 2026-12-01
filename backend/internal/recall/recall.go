@@ -13,6 +13,8 @@ import (
 	"fmt"
 	"sort"
 	"sync"
+
+	"github.com/aenimalabs/kodama/internal/model/provider"
 )
 
 // Roles of an Utterance.
@@ -40,6 +42,13 @@ type Query struct {
 	Level int
 	// K is how many pages to return at most. Zero means DefaultK.
 	K int
+	// Slug is the presence's directory on the memorome volume. A level that
+	// calls a model reads its deployed prompt there.
+	Slug string
+	// Reader is the session's recall-reader model (models.recall_reader)
+	// for a level that reads with a model (level 2). Zero is the
+	// deployment's default LLM. Levels that only search ignore it.
+	Reader provider.LLMSettings
 }
 
 // DefaultK is how many pages one recall returns when Query.K is zero.

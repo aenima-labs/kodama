@@ -1,7 +1,7 @@
 // Package deeprecall is recall from the memorome at three depths, behind one
 // function that takes a presence, the end of a conversation and a level:
 //
-//	level 0  today's fused search (FTS5 + cosine, reciprocal rank fusion)
+//	level 0  the reply path's fused search (recall.Fused: FTS5 + cosine RRF)
 //	level 1  level 0 with the facet filters and the link expansion (W-009)
 //	level 2  level 1, then a reader model keeps what the reply needs
 //

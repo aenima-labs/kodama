@@ -310,7 +310,7 @@ func (p *fillerPlan) onTool(name string) {
 		return
 	}
 	switch name {
-	case "memorome_search", "memorome_read", "memorome_list", "recall_listener":
+	case "memorome_search", "memorome_read", "memorome_list", memoromeNeighborsTool, "recall_listener":
 	default:
 		return
 	}

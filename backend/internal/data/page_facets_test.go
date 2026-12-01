@@ -26,6 +26,9 @@ func TestFacetsOf(t *testing.T) {
 		{map[string]any{"valid_from": float64(1972), "valid_to": "1975-03"}, data.PageFacets{ValidFrom: 19720101, ValidTo: 19750331}},
 		{map[string]any{"valid_from": "1990s", "valid_to": "1990s"}, data.PageFacets{ValidFrom: 19900101, ValidTo: 19991231}},
 		{map[string]any{"valid_from": "<YYYY-MM-DD>", "importance": "medium   "}, data.PageFacets{Importance: 2}},
+		{map[string]any{"tags": []any{"Work", " family  life", "work", "", float64(1975), true}}, data.PageFacets{Tags: "\nwork\nfamily life\n1975\n"}},
+		{map[string]any{"tags": "Loom"}, data.PageFacets{Tags: "\nloom\n"}},
+		{map[string]any{"tags": []any{}}, data.PageFacets{}},
 	}
 	for _, c := range cases {
 		if got := data.FacetsOf(c.meta); got != c.want {
