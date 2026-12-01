@@ -76,6 +76,9 @@ type RecallView struct {
 	// Active is true when the presence recalls pages for the reply (recall
 	// mode wait, background or both), whether or not a page was found.
 	Active bool
+	// Neighbors is true when memorome_neighbors is offered to the model
+	// (presence setting recall.neighbors=on). False withholds it.
+	Neighbors bool
 	// NoSearch is true when the memorome lookup tools are withheld from the
 	// model. The slot then tells the model to abstain when the recalled
 	// pages do not answer, instead of telling it to search.
