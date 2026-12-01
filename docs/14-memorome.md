@@ -3,13 +3,14 @@
 > **Status:** Active contract (design + schema; subject isolation, derived tables, filters, expansion and recall levels are built)
 > **Owner:** Anton Chernov
 > **Last updated:** 2026-12-01
-> **Version:** 1.11
+> **Version:** 1.12
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
-| 1.11    | 2026-12-01 | Anton  | Pages are embedded in chunks (§2 "Chunks"): a versioned, structure-aware chunker (`md1`) whose every chunk provably fits the smallest embedder context; one vector a chunk in `memorome_chunks`; the cosine leg rolls chunks up to their page by max, and a hit names its best chunk. Re-embedding resumes mid-page; snapshots (version 2) carry chunk vectors. Pages stay the unit search returns. |
+| 1.12    | 2026-12-01 | Anton  | Pages are embedded in chunks (§2 "Chunks"): a versioned, structure-aware chunker (`md1`) whose every chunk provably fits the smallest embedder context; one vector a chunk in `memorome_chunks`; the cosine leg rolls chunks up to their page by max, and a hit names its best chunk. Re-embedding resumes mid-page; snapshots (version 2) carry chunk vectors. Pages stay the unit search returns. |
+| 1.11    | 2026-12-01 | Anton  | A session whose bearer names no listener cannot take a named listener's id, or an id that shares another folder: `POST /v1/sessions` vets the `identity` a client sends (§1a). |
 | 1.10    | 2026-12-01 | Anton  | Contradiction queue: two donor claims that cannot both be true become a `contradiction` void in `compiled/voids/` (filed at ingest or by a scheduled contradiction pass), it reaches the interviewer through the voids contribution like any other donor void, and the memorizer closes it from the answer (§4, §5). Replaces the lint pass's revision candidates in `open-questions.md`. |
 | 1.9     | 2026-11-29 | Anton  | Ingest rules enforced: the memorizer's write tool refuses a rewrite of a donor page that changes a claim without a new `revisions:` entry (§4), and a listener-mode `abstain` files a `listener_miss` void in that listener's own `voids/` folder (§5). OD-015 closed. |
 | 1.8     | 2026-12-01 | Anton  | Voids wired into the engine (W-009 phase 6): the scaffold writes `onboarding/voids.yaml` into `compiled/voids/`, the interviewer's `control` slot lists open and scheduled voids, and each is an `on_request` growth node. Choices where this contract was silent are listed in §5. |
@@ -70,6 +71,8 @@ Donor pages stay at `compiled/events/…` (not `compiled/donor/`) so eval cases'
 
 `compiled/listeners/` is deprecated. `recall_listener` remains the raw-turn lookup for *this* listener; their Kodama compiled folder is the compressed memory across their conversations. Sessions without a named listener (anonymous, eval) get a folder by their session listener id, so nothing carries over.
 
+**Which listener a session is.** A device token minted for a named listener carries that listener's id, which wins over anything the client sends. Any other bearer (a static token, an invite without `listener_id`, a donor passkey, a QR handoff, an admin passkey away from its own presence, the eval token) joins under the `identity` it sends, or under an id the server makes up. A sent `identity` is 1 to 64 of `a-z`, `0-9`, `-` and `_`, so it is spelled as its folder is and no two share one; it does not start with `anonymous-`; and it is not the id of a catalog listener, on any presence, revoked or not. Otherwise `POST /v1/sessions` answers 400 (spelling) or 403 (a listener's id), and 500 when the catalog cannot say. An unnamed listener's id is still self-asserted: whoever knows it can join under it.
+
 ---
 
 ## 2. Retrieval instruments
@@ -80,7 +83,7 @@ Pages stay the unit of storage. Retrieval is a **hybrid** over one compiled **su
 |----------|------------|--------|
 | Catalogue traversal | `compiled/index.md` (clickable in the donor reader; engine-refreshed after ingest so every compiled page is listed) | **Shipped** |
 | Lexical (FTS5 / BM25) | `memorome_pages_fts`; one RRF leg | **Shipped** |
-| Semantic (dense) | One vector per **chunk** of the body (front matter excluded; title and heading path as context), rolled up to the page by max; cosine; other RRF leg | **Shipped** (OD-004 model mixing); chunks since 1.11 |
+| Semantic (dense) | One vector per **chunk** of the body (front matter excluded; title and heading path as context), rolled up to the page by max; cosine; other RRF leg | **Shipped** (OD-004 model mixing); chunks since 1.12 |
 | Metadata filtering | subject prefix, `status: superseded`, `valid_from` / `valid_to`; tags, compiled folder, minimum importance | **Shipped** (1.4); tags, folder and importance (1.5) |
 | Knowledge graph | Typed `links:` on pages → `memorome_links` | **Shipped** (1.4); `memorome_neighbors` walks it |
 | Cue index | FTS over link `cues` → page | **Shipped** (1.4): `memorome_cues` + `memorome_cues_fts` |
@@ -103,12 +106,12 @@ Superseded pages are **excluded from default recall** (every `memorome_search` s
 
 **Embeddings at scale.** Each chunk records the model and dimension that wrote its vector, and its page records them (with the chunker) once every chunk has one (`embedding_model`, `embedding_dim`, `embedding_chunker`). A search whose query vector is from another model or dimension than the rows in scope is refused (`ErrEmbeddingMismatch`), not silently skipped. The cosine leg scores an in-memory copy of a presence's chunk vectors (one copy per presence; subject and path filters are applied while scoring), reloaded whenever `memorome_generations` (bumped by trigger on every page or chunk write, from any process) moves. A memorome compiled with one embedding model is moved to another with `kdctl memorome reembed`; `kdctl memorome export|import` moves a whole memorome (folder, and optionally vectors with their model) between stacks as one snapshot.
 
-**Chunks (1.11).** A page is embedded as chunks; search still returns pages.
+**Chunks (1.12).** A page is embedded as chunks; search still returns pages.
 
 - **Cut.** `internal/memorome/chunk`, version `md1`, a pure function of the page title and body: markdown blocks (ATX headings, fenced code, runs of non-blank lines), packed to a target of 500 units (about 130–150 tokens of English or Finnish) with a maximum of 1,400; a heading starts a new chunk unless the chunk so far is under a quarter of the target, and never ends one (it moves on with the text it heads); a block over the maximum is split at sentence ends, then line ends, then white space, then code points. Chunks partition the body (byte spans, contiguous, covering it). Each chunk's embedded text is its context — the page title and heading path, at most 160 units — then its span without surrounding white space. A body with no text is one chunk of the title, or none.
 - **Fit.** A unit is a code point of a rune's NFKD decomposition. bge-m3's tokenizer (XLM-R SentencePiece unigram) emits non-empty pieces of the NFKC text, so tokens ≤ units + 3; checked against the pinned llama.cpp server on every assigned code point below U+30000. A chunk is at most 1,560 units (≤ 1,563 tokens against the laptop's 2,048) and 2,800 bytes (inside the client's 3,000-character cap, in bytes or characters), so no page, turn or query sends an over-long request and the client cap never cuts one. Search queries keep their newest end within the same bound.
 - **Storage.** `memorome_chunks`: page, ordinal, count, byte span, context, SHA-256 of the embedded text, modality (`text` for the body), source (a media file, empty for the body), vector space (`text`), chunker, model, dimension, vector. The text is not stored; it is rebuilt from the page. A page is **complete** when every chunk of its current chunking has a vector from one model; its row then carries model, dimension and chunker, and only complete pages are searched. A change of body or title clears that; other metadata does not. A page's delete deletes its chunks.
-- **Embedding.** One path (`memorome.EmbedPage`) for the embed worker, re-embed, `memorome-compile` and the contradiction pass. Each chunk is stored when it is embedded, and a stored chunk whose text, model and chunker match is reused, so a cut-short call resumes mid-page and an edit near the end of a long page re-embeds only the end. A chunk write is refused once the page's body or title has changed. Changing the chunker is treated as changing the model: `ClearStaleEmbeddings` clears both and the backfill refills. Opening a database drops the whole-page vectors stored before 1.11.
+- **Embedding.** One path (`memorome.EmbedPage`) for the embed worker, re-embed, `memorome-compile` and the contradiction pass. Each chunk is stored when it is embedded, and a stored chunk whose text, model and chunker match is reused, so a cut-short call resumes mid-page and an edit near the end of a long page re-embeds only the end. A chunk write is refused once the page's body or title has changed. Changing the chunker is treated as changing the model: `ClearStaleEmbeddings` clears both and the backfill refills. Opening a database drops the whole-page vectors stored before 1.12.
 - **Recall.** The cosine leg scores every chunk in scope; a page takes its best chunk's score (max) and enters RRF with the keyword leg as before. Levels 0–2, filters, cue match and expansion are unchanged.
 - **Conversation turns** use the same cutter without a title: a turn of one chunk is embedded as it is; a longer one per chunk, stored as the normalised mean of its chunk vectors.
 - **Media.** A media memory becomes text chunks of the page that holds it — a caption card (caption, people, place, time), and a transcript or OCR text cut like a body — with `modality` and `source` naming the file; vectors of another modality (an image embedding) would be rows in their own `space` with their own model, scored only against queries in that space. Schema only; nothing writes media chunks yet.
