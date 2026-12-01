@@ -53,7 +53,30 @@ func Text(body string) []Chunk { return Page("", body) }
 // sentence ends, then line ends, then white space, then code points. A body
 // with no text gives one chunk holding the title, or none without a title.
 func Page(title, body string) []Chunk {
-	chunks, _ := page(title, body)
+	chunks, _ := page(title, body, Options{})
+	return chunks
+}
+
+// Options changes the chunking for measurement. Stored vectors always come
+// from Page, whose rules are Version; another option set is another
+// chunking.
+type Options struct {
+	// Target replaces Target when it is between 1 and Max.
+	Target int
+	// NoContext leaves the title and heading path out of the embedded text.
+	NoContext bool
+}
+
+func (o Options) target() int {
+	if o.Target > 0 && o.Target <= Max {
+		return o.Target
+	}
+	return Target
+}
+
+// PageWith is Page with options, for measuring the choices Version makes.
+func PageWith(title, body string, o Options) []Chunk {
+	chunks, _ := page(title, body, o)
 	return chunks
 }
 
@@ -61,7 +84,7 @@ func Page(title, body string) []Chunk {
 // The packing rules keep every chunk within the bounds, so the count is
 // always 0; the tests assert it, and the cut only keeps a bug in those rules
 // from becoming a failed embedding.
-func page(title, body string) ([]Chunk, int) {
+func page(title, body string, o Options) ([]Chunk, int) {
 	title = oneLine(title)
 	blocks := readBlocks(body)
 	if len(blocks) == 0 {
@@ -73,9 +96,9 @@ func page(title, body string) ([]Chunk, int) {
 	}
 	var pieces []piece
 	for _, b := range blocks {
-		pieces = append(pieces, b.pieces(body)...)
+		pieces = append(pieces, b.pieces(body, o.target())...)
 	}
-	chunks := pack(title, body, pieces)
+	chunks := pack(title, body, pieces, o)
 	cut := 0
 	for i := range chunks {
 		if !Fits(chunks[i].Text) {
@@ -258,18 +281,20 @@ func clone(s []string) []string { return append([]string(nil), s...) }
 // piece is a span no larger than Max units and MaxBodyBytes bytes, the
 // smallest thing the packer moves.
 type piece struct {
-	start, end int
-	units      int
-	path       []string
-	heading    bool // the piece starts with its section's heading
+	start, end  int
+	units       int
+	path        []string
+	heading     bool // the piece starts with its section's heading
+	fromHeading bool // the piece is part of a heading line
 }
 
-func (b block) pieces(body string) []piece {
+func (b block) pieces(body string, target int) []piece {
 	var spans [][2]int
-	splitSpan(body, b.start, b.end, b.levels(), &spans)
+	splitSpan(body, b.start, b.end, b.levels(), target, &spans)
 	out := make([]piece, len(spans))
 	for i, s := range spans {
-		out[i] = piece{start: s[0], end: s[1], units: Units(body[s[0]:s[1]]), path: b.path, heading: b.kind == kindHeading && i == 0}
+		out[i] = piece{start: s[0], end: s[1], units: Units(body[s[0]:s[1]]), path: b.path,
+			heading: b.kind == kindHeading && i == 0, fromHeading: b.kind == kindHeading}
 	}
 	return out
 }
@@ -295,7 +320,7 @@ func fitsPiece(s string) bool { return len(s) <= MaxBodyBytes && Units(s) <= Max
 // splitSpan appends spans covering body[start:end], each within the piece
 // bounds, cutting at the first level that applies and going finer only for
 // a part still too large.
-func splitSpan(body string, start, end int, levels []splitLevel, out *[][2]int) {
+func splitSpan(body string, start, end int, levels []splitLevel, target int, out *[][2]int) {
 	if fitsPiece(body[start:end]) {
 		*out = append(*out, [2]int{start, end})
 		return
@@ -306,23 +331,23 @@ func splitSpan(body string, start, end int, levels []splitLevel, out *[][2]int) 
 	}
 	cuts := cutPoints(body, start, end, levels[0])
 	if len(cuts) == 0 {
-		splitSpan(body, start, end, levels[1:], out)
+		splitSpan(body, start, end, levels[1:], target, out)
 		return
 	}
 	// Pack the parts between cuts up to Target, so an oversized paragraph
 	// becomes chunks of the usual size; a part still too large goes finer.
 	from, prev := start, start
 	for _, b := range append(cuts, end) {
-		if prev > from && !fitsTarget(body[from:b]) {
-			splitSpan(body, from, prev, levels[1:], out)
+		if prev > from && !fitsTarget(body[from:b], target) {
+			splitSpan(body, from, prev, levels[1:], target, out)
 			from = prev
 		}
 		prev = b
 	}
-	splitSpan(body, from, end, levels[1:], out)
+	splitSpan(body, from, end, levels[1:], target, out)
 }
 
-func fitsTarget(s string) bool { return len(s) <= MaxBodyBytes && Units(s) <= Target }
+func fitsTarget(s string, target int) bool { return len(s) <= MaxBodyBytes && Units(s) <= target }
 
 // cutPoints returns the offsets inside (start, end) where level allows a cut.
 // A cut falls after the white space that ends a sentence, line or word, so
@@ -405,29 +430,54 @@ func runeAt(s string, i, end int) rune {
 // pack fills chunks with pieces in order. A piece of white space only joins
 // the chunk before it whatever its size: the chunk then closes, so the white
 // space ends it and is trimmed from what is embedded. A chunk is never only
-// white space.
-func pack(title, body string, pieces []piece) []Chunk {
+// white space. A section's heading is never left at the end of a chunk or
+// alone in one: when the chunk closes, its trailing headings move on to the
+// next chunk with the text they head, as long as together they are within
+// Max.
+func pack(title, body string, pieces []piece, o Options) []Chunk {
+	target := o.target()
 	var out []Chunk
 	var cur []piece
 	units, bytes, hasText := 0, 0, false
+	add := func(p piece) {
+		cur = append(cur, p)
+		units += p.units
+		bytes += p.end - p.start
+		hasText = hasText || !isBlank(body[p.start:p.end])
+	}
 	flush := func() {
-		out = append(out, makeChunk(len(out), title, body, cur))
+		out = append(out, makeChunk(len(out), title, body, cur, o.NoContext))
 		cur, units, bytes, hasText = nil, 0, 0, false
 	}
+	fits := func(p piece) bool { return units+p.units <= Max && bytes+p.end-p.start <= MaxBodyBytes }
 	for _, p := range pieces {
 		size := p.end - p.start
 		blank := isBlank(body[p.start:p.end])
-		switch {
-		case !hasText || blank:
-		case p.heading && units >= Target/4:
-			flush()
-		case units+p.units > Target || bytes+size > MaxBodyBytes:
+		closeNow := hasText && !blank &&
+			((p.heading && units >= target/4) || units+p.units > target || bytes+size > MaxBodyBytes)
+		if closeNow {
+			k := trailingHeadings(body, cur)
+			switch {
+			case k == 0 && fits(p):
+				// Only headings so far: they stay with their first text.
+				closeNow = false
+			case k > 0 && k < len(cur):
+				carry := append([]piece(nil), cur[k:]...)
+				cur = cur[:k]
+				flush()
+				for _, c := range carry {
+					add(c)
+				}
+				if !fits(p) {
+					flush()
+				}
+				closeNow = false
+			}
+		}
+		if closeNow {
 			flush()
 		}
-		cur = append(cur, p)
-		units += p.units
-		bytes += size
-		hasText = hasText || !blank
+		add(p)
 	}
 	if len(cur) > 0 {
 		if hasText || len(out) == 0 {
@@ -440,7 +490,24 @@ func pack(title, body string, pieces []piece) []Chunk {
 	return out
 }
 
-func makeChunk(ord int, title, body string, ps []piece) Chunk {
+// trailingHeadings returns the index in cur where its trailing run of
+// heading pieces (with any white space between and after them) starts, or
+// len(cur) when cur does not end in a heading.
+func trailingHeadings(body string, cur []piece) int {
+	k := len(cur)
+	for i := len(cur) - 1; i >= 0; i-- {
+		switch {
+		case cur[i].fromHeading:
+			k = i
+		case isBlank(body[cur[i].start:cur[i].end]):
+		default:
+			return k
+		}
+	}
+	return k
+}
+
+func makeChunk(ord int, title, body string, ps []piece, noContext bool) Chunk {
 	start, end := ps[0].start, ps[len(ps)-1].end
 	text := strings.TrimSpace(body[start:end])
 	path := ps[0].path
@@ -456,7 +523,10 @@ func makeChunk(ord int, title, body string, ps []piece) Chunk {
 	if ps[0].heading && len(ps[0].path) == 1 && strings.EqualFold(ps[0].path[0], title) {
 		t = ""
 	}
-	c := Chunk{Ord: ord, Start: start, End: end, Context: context(t, path)}
+	c := Chunk{Ord: ord, Start: start, End: end}
+	if !noContext {
+		c.Context = context(t, path)
+	}
 	c.Text = c.Context + text
 	return c
 }
