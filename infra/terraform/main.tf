@@ -161,20 +161,24 @@ resource "google_storage_bucket" "appdata" {
   force_destroy = false
 
   uniform_bucket_level_access = true
+
+  # Deleted and overwritten objects stay recoverable for 7 days: the only
+  # undo for a memorome file overwritten through the FUSE mount. This is the
+  # GCS default for new buckets; stated here so it cannot drift.
+  soft_delete_policy {
+    retention_duration_seconds = 604800
+  }
 }
 
 # Legacy media bucket (kept for backward compatibility; new uploads go to /memoromes).
+# No code reads it today (storage.bucket_media is config only). No age-based
+# delete: whatever is left in it stays until someone decides to remove it.
 resource "google_storage_bucket" "media" {
   name          = "${var.project_id}-media-${var.env}"
   location      = var.region
   force_destroy = false
 
   uniform_bucket_level_access = true
-
-  lifecycle_rule {
-    condition { age = 365 }
-    action { type = "Delete" }
-  }
 }
 
 # ---------------------------------------------------------------------------
