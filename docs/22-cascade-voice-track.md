@@ -2,8 +2,8 @@
 
 # Kodama — the cascade on the voice track
 
-> **Status:** On branch `cascade-voice-track`. Tested locally on 27 Nov 2026 and on dev on 28 Nov 2026. The default is now `voice.audio: track`; `clips` remains as the switch back.
-> **Last updated:** 2026-11-28
+> **Status:** Merged to main on 29 Nov 2026 (PR 52). Tested locally on 27 Nov 2026 and on dev on 28 Nov 2026. The default is now `voice.audio: track`; `clips` remains as the switch back. Trimming the reply to what was heard is on branch `reply-trim`, tested locally on 1 Dec 2026.
+> **Last updated:** 2026-12-01
 
 ---
 
@@ -44,7 +44,34 @@ The cut is recorded in three places:
 - In the log, as `reply.cut`.
 - From `VoiceSession.LastReplyCut()`.
 
-A barge-in during a filler records `heard_chars: 0`. Cuts of greetings and nudges are only logged and kept in `LastReplyCut`. Nothing trims the stored reply yet. Clips don't record a cursor, except in the filler case.
+A barge-in during a filler records `heard_chars: 0`. Cuts of greetings and nudges are logged and kept in `LastReplyCut`, but they aren't on a turn record. Clips don't record a cursor, except in the filler case. The turn then trims the reply in the model's history to what was heard (next section).
+
+## The reply as heard
+
+A cut trims the reply in the model's history to what the listener heard. The next turn's model then knows what it said, rather than believing it said the whole answer.
+
+- **Mapping.** `heard_chars` counts in the spoken text. `alignSpeech` places it in the reply. The sanitizer only deletes markup and link URLs, turns "…" into "...", and collapses whitespace, so a greedy match finds the place. The cut rounds down to the last word heard in full, as adk-python's `CascadeLive` does (`_played_prefix`). `heard_chars` is prorated by time within a chunk. Keeping too little costs a repeated word; keeping too much has the model believe it said something the listener never heard. Markup that closes the last word stays with it (`**`, `](url)`).
+- **History.** ADK's session services only append, and the runner has stored the whole reply before it is spoken. So the turn appends an event whose `StateDelta` records the cut under `kodama.heard.<event id>` (`StoreHeardReply`). A `BeforeModelCallback` runs before the history trim and puts the heard text in place of that reply in every later request. The stored event isn't changed, any session backend keeps the record, and a speculation's fork copies it. `CascadeLive` keeps its own history and appends a reply only as heard. Kodama's runner has already written the reply, so the edit happens when each request is built. (`StoreGuardedReply` still edits the event in place.)
+- **Mark.** The kept words end with an em dash, a script's mark for speech cut off: `I can't put words in their voice. —`. A reply cut before its first word, during a filler for example, becomes `—` alone, so the roles still alternate. A bracketed note would not be safe: the model could copy it into replies, which go to TTS.
+- **Rest of the session.** The recall tail gets the heard words. The speech and tour gates see the marked text as the last reply. Greetings and nudges are trimmed in their own ADK sessions the same way.
+- **Kept whole.** These still hold the whole reply:
+  - the turn document (`reply`);
+  - the conversation transcript, which the memorizer, briefs and listener recall read;
+  - the trace.
+
+  The turn record's `timing.heard.history` says what the model's history holds. Whether the transcript, which later sessions see, should hold the heard text is open.
+- **Citations stay.** `cite_paths` say which pages the model drew on. The photo and `turn.completed` used them before the reply played. The history keeps the turn's `memorome_search`, `memorome_read` and `cite` calls: the model did read those pages, and a call can't be dropped without its result. Only the words the listener didn't hear leave the history.
+- **Clips.** No cursor, so no trim. The exception is a barge-in during a filler, which is the same on both paths: none of the reply was sent.
+- **Gemini Live.** Not trimmed, only recorded. Live keeps the conversation on Google's server, and nothing can edit it there. Google's documentation says an interruption discards the generation in progress and keeps what was already sent to the client. Here the client is the backend, which receives audio ahead of playback. Kodama records the interruption on the turn (`interrupted by the listener`) with the transcript of what Live generated.
+
+**Local run, 1 Dec 2026.** Everything ran locally, with no paid calls:
+
+- **Models:** Ollama `gemma4:e4b` for the reply and `gemma3:4b` for the gates.
+- **Speech:** the Whisper/Piper sidecar.
+- **Transport:** a private LiveKit server.
+- **Listener:** a LiveKit Python bot.
+
+The listener asked about work and spoke over the answer 1.5 s in. The answer was "I can't put words in their voice. I can help you say it in your own." The cut came at `played_ms` 1,880 of 3,726, with `heard_chars` 34 of 68. A proxy in front of Ollama captured the next request to the reply model. After the turn's memorome search, read and cite, it held `I can't put words in their voice. —`.
 
 ## How the Live track ran on dev
 
@@ -87,7 +114,8 @@ Dev ran the branch with the track as the default (`kodama-api-dev-00171-n4h`, de
 
 ## Next
 
-- Trim the stored reply to `heard_chars`.
+- Decide whether the conversation transcript should hold the heard text. The memorizer, the next session's brief and listener recall read it.
+- Record a playback cursor for Gemini Live: `played_ms` of the answer on the track.
 - Find out why spoken starters cite nothing. On 29 Nov, starter1 on the laptop and starter2 on the phone both had empty `cite_paths`, while their typed versions cited correctly in the same run.
 - The listener's browser and the iOS app now have the agent's voice as an echo-cancellation reference. This may allow a lower barge-in threshold than `interrupt_threshold: 1800` over 8 frames.
 - `cmd/agent-worker`, which isn't deployed, is not wired for the track.
