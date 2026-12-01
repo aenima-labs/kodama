@@ -2,6 +2,7 @@
 
 > **Last updated:** 2026-12-01, second pass: three setups at 1, 10 and 100 presences. Replaces the 2 Nov sketch.
 > Calculator and inputs: [`research/cost-model/`](../research/cost-model/) (`costs.py`, `inputs.yaml`; measurements and queries in `usage.md`). Change an assumption in `inputs.yaml`, rerun `uv run python research/cost-model/costs.py`, and paste the tables back. `--section summary` prints the table below.
+> The sheet: [Kodama Presence Economics](https://claude.ai/artifact/2F8J9cweQFuaYcapMEP44z). It holds the same model with every input editable, our prices and margins, thresholds, timeframes and charts. It was built by `research/cost-model/sheet.py`, and its totals equal `costs.py`'s.
 
 This document covers:
 - what a presence costs in each of three setups, at 1, 10 and 100 presences (§1);
@@ -241,6 +242,62 @@ On our own GPU, the memorizer goes to DeepSeek-V4.1-Flash on Vertex, at about $0
   - how long the GPU takes to wake with the model loaded;
   - a real 10–20 minute session;
   - the quality test (§6).
+
+### 1.8 Margins at our prices
+
+The prices are from the INSEAD deck (v6, 10 Nov):
+- a capture fee of €9,999, against €4,550 to deliver it;
+- €999 a year, flat;
+- a 10% partner fee where the law permits;
+- a running cost the deck assumes at €180 a year per presence.
+
+That leaves:
+- **€74.93 a month per presence from the annual fee**, after the partner fee;
+- **€4,449 of margin on each capture**.
+
+The [sheet](https://claude.ai/artifact/2F8J9cweQFuaYcapMEP44z) works this out for every option. It converts dollars at 1.11 to the euro, the rate on the November GCP bill. The platform is scaled to zero.
+
+| Running cost / margin per presence a month (€) | 1 presence | 10 presences | 100 presences |
+|---|--:|--:|--:|
+| Sonnet 5 (today) | 64.76 / 10.17 | 19.23 / 55.69 | 10.10 / 64.82 |
+| Haiku 5.5 + OpenAI TTS | 41.34 / 33.59 | 6.71 / 68.21 | 3.81 / 71.11 |
+| Open models on Vertex | 39.93 / 34.99 | 5.31 / 69.62 | 4.09 / 70.83 |
+| Own GPU, scaled to zero | 55.26 / 19.66 | 19.72 / 55.21 | 10.64 / 64.28 |
+| Own GPU, always on | 2,288 / −2,214 | 229.59 / −154.66 | 24.26 / 50.67 |
+| GX10 at home | 205.93 / −131.01 | 162.64 / −87.72 | 158.31 / −83.39 |
+| Mac Studio at home | 217.11 / −142.19 | 173.82 / −98.90 | 169.49 / −94.57 |
+
+- **Every hosted option except an always-on GPU earns a running margin from the first presence.** The deck's €180 a year holds:
+  - from 20 presences on today's stack;
+  - from 3–5 on open models, or on Haiku with OpenAI's voice.
+- **An always-on GPU pays for itself from about 50 presences.** It meets the deck's €180 a year from about 200.
+- **A home box never pays for itself from the annual fee.** It costs €158–169 a month against €75. Two ways out:
+  - put the box in the capture fee, which would then be about €16,000–16,600 to keep today's capture margin;
+  - or have the family buy the box.
+- **On the deck's plan (15 to 1,200 new donors a year):**
+  - Every hosted option keeps a gross margin of 45–49%, against the deck's 50–52%.
+  - The model reproduces the deck's revenue. With the deck's own €180 a year it gives 46–47%, so the gap lies in how the partner fee and the €400 reserve are counted, not in running costs.
+  - Home boxes take the margin down to 29–39%, falling as the fleet grows.
+- **Five years at 10 presences** costs in total:
+  - €3.2k on open models on Vertex;
+  - €11.5k on today's stack;
+  - €11.8k on our own GPU scaled to zero;
+  - €116k for GX10 boxes, two per family over five years;
+  - €138k for an always-on GPU.
+
+**Thresholds** (presences; Thresholds sheet):
+- **ElevenLabs:**
+  - the Creator plan is full at 7.6 presences;
+  - the Pro plan at 34;
+  - the Scale plan at 103.
+- **LiveKit:** the Build plan is full at 21.
+- **Google TTS:** the free characters run out at 14.
+- **Cloud Run:** the free tier of a scaled-to-zero kodama-api runs out at about 6.
+- **Own GPU scaled to zero:** cheaper than today's stack from 150.
+- **Own GPU always on:**
+  - cheaper than today's stack from 300;
+  - never cheaper than a scaled-to-zero GPU below 2,000, because a scaled-to-zero GPU is up only within the 14 active hours a day;
+  - one GPU carries an estimated ~2,800 presences.
 
 ---
 
