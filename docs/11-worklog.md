@@ -2,13 +2,14 @@
 
 > **Status:** Active
 > **Owner:** Anton Chernov
-> **Last updated:** 2026-11-29
-> **Version:** 2.13
+> **Last updated:** 2026-12-01
+> **Version:** 2.14
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 2.14    | 2026-12-01 | Anton  | W-009: `memorome_neighbors` is registered in the friend's tools, offered per presence with `recall.neighbors=on` (default `off`). `cmd/agent-worker` passes the recall settings to its sessions and registers recall levels 1 and 2; the Live engine withholds the lookup tools the recall settings withhold. |
 | 2.13    | 2026-11-29 | Anton  | W-009: recall level 2 has a real reader, one model call with its own slot `models.recall_reader` and versioned prompt `recall_reader`; levels 1 and 2 are offered on the reply path; `recall-bench --reader model`. |
 | 2.12    | 2026-11-26 | Anton  | W-009 phase 2 built: derived tables, cue seed, importance-weighted expansion, `memorome_neighbors`, superseded/validity filters, recall levels 0–2 and their benchmark. The store scales to a few thousand pages: cached cosine matrix, embedding provenance with re-embed, snapshots between stacks, `aina-full`. |
 | 2.11    | 2026-11-26 | Anton  | W-003: recall placement per presence (`recall=tool|wait|background|both`), one recall interface with levels, background recall jobs in process, a recall and timing record per listener turn, `memorizer_jobs=off` for evaluation runs, `evals/recall/` on the new setting. Durable blackboard still to do. |
@@ -222,11 +223,11 @@ Architecture: [`docs/12-cognition.md`](12-cognition.md). Memorome data: [`14-mem
 ### W-009 — Memorome associations, revisions, voids
 
 - **Roadmap phases:** Phase 2 (derived tables, `memorome_search` expansion, `memorome_neighbors`); Phase 6 (revision ingest, void lifecycle, listener-miss, interviewer elicitation); Phase 7 (graph-aware `recall.*` / `topics`). Depends on W-004 frontmatter enforcement for a real parser, and on W-003 for ambient consumers.
-- **Status:** Design + schema **landed** (2026-09-09). Two compiled subjects + search/ingest isolation **landed** (2026-09-10). Phase 2 retrieval **landed** (2026-11-26): derived tables, cue seed, one-link expansion, `memorome_neighbors`, filters, recall levels. Level-2 model reader **built** (2026-11-29), not yet measured. Engine void wiring and ingest enforcement **not started**.
+- **Status:** Design + schema **landed** (2026-09-09). Two compiled subjects + search/ingest isolation **landed** (2026-09-10). Phase 2 retrieval **landed** (2026-11-26): derived tables, cue seed, one-link expansion, `memorome_neighbors`, filters, recall levels. Level-2 model reader **built** (2026-11-29), not yet measured. `memorome_neighbors` **registered** for the friend behind `recall.neighbors` (2026-12-01), off by default. Engine void wiring and ingest enforcement **not started**.
 - **Landed:** Data contract [`14-memorome.md`](14-memorome.md) v1.1 (two subjects). SCHEMA.md (`links:`, `revisions:`, `compiled/kodama/`). Elias fixture includes an empty Kodama compiled tree. `PageFilter` / `memorome.Subject`; default search excludes Kodama compiled; interaction ingest writes only `compiled/kodama/`. Glossary v1.2; OD-012–015 open; OD-016 closed.
 - **Landed 2026-11-26 (phase 2):**
   - Every page write derives, from the page's metadata, facet columns on `memorome_pages` (`status`, `valid_from`, `valid_to`, `importance`) and the tables `memorome_links`, `memorome_cues` (with FTS5), `memorome_revisions`, `memorome_voids`, keyed by page row; `derived_v` re-derives older rows at open ([`14-memorome.md`](14-memorome.md) §6).
-  - Search leaves superseded pages out by default and filters on validity (`PageFilter.Superseded`, `During`). `memorome_neighbors` walks one link both ways (`tools.MemoromeNeighbors`; registration in the friend's tool list waits for the recall-placement merge).
+  - Search leaves superseded pages out by default and filters on validity (`PageFilter.Superseded`, `During`). `memorome_neighbors` walks one link both ways (`tools.MemoromeNeighbors`; registered for the friend on 2026-12-01, below).
   - `internal/deeprecall`: one `Recall(presence, tail, level)` with level 0 (today's fused search), level 1 (filters + cue seed + one-link expansion), level 2 (level 1, then a `Reader` keeps what the reply needs; stub only). `cmd/recall-bench` / `inv memorome.recall-bench` measures them on labelled queries.
   - Store at scale: the cosine leg scores a cached matrix (5,000 pages: 157 → 13 ms median); each embedding records model and dimension and search refuses to mix them; `kdctl memorome status|reembed|export|import`; forced re-seed leaves no stale rows; fixture `aina-full` arrives as a snapshot.
 - **Landed 2026-11-29 (level-2 reader):**
@@ -235,11 +236,14 @@ Architecture: [`docs/12-cognition.md`](12-cognition.md). Memorome data: [`14-mem
   - Versioned prompt `recall_reader` (`internal/prompts/recall_reader.md`), seeded into the Postgres registry, editable on the platform's prompt pages, pinned with `prompts.recall_reader`, deployed to `prompts/recall_reader.md`. Completing a settings document that predates it pins the newest version.
   - Levels 1 and 2 registered on the reply path (`internal/app/agent/recall_levels.go`); `recall.Query` carries the session's slug and reader slot.
   - `recall-bench --reader stub|model` (`--reader-provider`, `--reader-model`, `--reader-prompt`; `--reader-ms` stays the stub's wait).
+- **Landed 2026-12-01 (`memorome_neighbors` on the reply path):**
+  - The friend agent carries the tool, and each model request withholds it unless the presence sets `recall.neighbors=on`. Default `off`; refused while the lookup tools are withheld. The latest factory friend role file lists it only when offered. The interviewer and the Live engine do not offer it ([`12-cognition.md`](12-cognition.md) §4.1).
+  - `cmd/agent-worker` passes the presence's recall, recall-reader, listener-memory and `memorizer_jobs` settings to its sessions (`VoiceSessionDeps.SetPresenceSettings`, shared with `cmd/kodama`) and registers recall levels 1 and 2.
+  - The Live engine declares and runs only the lookup tools the recall settings offer.
 - **Still to do:**
-  1. Register `memorome_neighbors` in the friend's tools.
-  2. Measure level 2 with the model reader on `aina-full` (`inv memorome.recall-bench --reader=model`), locally on Ollama and on one hosted provider, and pin the reader prompt version the paper reports.
-  3. Void scaffold from `voids.yaml` at presence create; `voids` contribution in the `control` slot; `on_request` growth nodes.
-  4. Ingest/lint: no silent overwrites; listener `abstain` → `listener_miss` under `compiled/kodama/voids/` (OD-015 if that ever surfaces to the donor).
+  1. Measure level 2 with the model reader on `aina-full` (`inv memorome.recall-bench --reader=model`), locally on Ollama and on one hosted provider, and pin the reader prompt version the paper reports.
+  2. Void scaffold from `voids.yaml` at presence create; `voids` contribution in the `control` slot; `on_request` growth nodes.
+  3. Ingest/lint: no silent overwrites; listener `abstain` → `listener_miss` under `compiled/kodama/voids/` (OD-015 if that ever surfaces to the donor).
 - **Open decisions:** OD-012 (kind taxonomy), OD-013 (importance assignment/decay), OD-014 (revision compaction), OD-015 (`listener_miss` privacy). OD-016 closed (shared Kodama corpus, no per-listener profile).
 - **Key files:** `docs/14-memorome.md`, `backend/internal/deeprecall/reader.go`, `backend/internal/prompts/recall_reader.md`, `backend/internal/app/agent/recall_levels.go`, `backend/internal/memorome/subject.go`, `backend/internal/data/page_filter.go`, `backend/internal/data/{page_facets,page_derived,memorome_graph,memorome_search,embed_cache}.go`, `backend/internal/deeprecall/`, `backend/internal/memorome/{snapshot,reembed}.go`, `backend/cmd/recall-bench/`, `data/memorome-starter/donor-elias/`.
 

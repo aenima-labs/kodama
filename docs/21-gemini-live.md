@@ -3,7 +3,7 @@
 # Kodama — Gemini Live engine
 
 > **Status:** On branch `gemini-live-spike`. Measured on dev through LiveKit and the listener app: two runs with clips on 24 Nov 2026 and one with the voice track on 25 Nov. For each run, slush-aina was switched to Live and then back. Not merged.
-> **Last updated:** 2026-11-25
+> **Last updated:** 2026-12-01
 
 ---
 
@@ -71,6 +71,7 @@ Deployment config (`config/base.yaml`, `models.`):
 - **Tools.** `memorome_search` and `memorome_read` run Kodama's own code (`tools.SearchPages`, `tools.ReadPage`), blocking.
   - There is no `cite` or `abstain` tool. A non-blocking call answered `SILENT` ended Live's turn without speech. Blocking calls held the answer back by several seconds.
   - Searches and reads are recorded on the turn.
+  - The presence's recall settings apply as in the cascade ([`12-cognition.md`](12-cognition.md) §4.1): when they withhold the lookup tools (`recall.tool=off`, or `recall=wait|background|both` without `recall.tool=on`), Live declares neither, refuses a call to one, and the session note says there are no tools. `memorome_neighbors` is not offered.
 - **Audio out.** Live sends 24 kHz PCM at about real time (1.00–1.03×). By default the engine publishes an Opus audio track, `kodama-voice`, in the room and sends one 20 ms frame of it every 20 ms (`live_track.go`):
   - An answer starts once 100 ms of it has arrived. If it runs dry in the middle, it resumes once 60 ms has arrived. Between answers the track carries silence, so the stream never stops.
   - The listener's WebRTC stack plays the track as it arrives, with its own jitter buffer and echo cancellation. The web app and the iOS app play an agent's audio track without new code.
@@ -98,7 +99,7 @@ Deployment config (`config/base.yaml`, `models.`):
 - The output checks and token-level provenance.
 - Fillers, the tour and photos.
 - A cloned voice. The donor-voice presences cannot use Live yet.
-- Per-turn working memory.
+- Per-turn working memory, and with it recall placement: nothing is recalled for a turn. A Live presence that needs its memories needs the lookup tools (`recall=tool`, or `recall.tool=on`).
 - Conversation embeddings of each turn.
 - Settings hot swap mid-session.
 
