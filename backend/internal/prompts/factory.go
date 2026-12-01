@@ -65,6 +65,9 @@ type RoleData struct {
 	// default of those modes). The role file must then not tell the model
 	// to call them.
 	NoMemoromeTools bool
+	// Neighbors is true when memorome_neighbors is offered to the model
+	// (presence setting recall.neighbors=on).
+	Neighbors bool
 }
 
 // KnowsRecall reports whether a role-file body follows the recall switches.

@@ -138,6 +138,41 @@ func TestFriendRoleFollowsRecallSwitches(t *testing.T) {
 	}
 }
 
+// The factory friend file names memorome_neighbors only when it is offered,
+// and is otherwise the same text.
+func TestFriendRoleNamesNeighborsOnlyWhenOffered(t *testing.T) {
+	t.Parallel()
+	body := Factory(Friend)
+	render := func(data RoleData) string {
+		t.Helper()
+		out, err := FillRoleFor(body, data)
+		if err != nil {
+			t.Fatalf("FillRoleFor: %v", err)
+		}
+		return out
+	}
+	off := render(RoleData{DonorName: "Tessaly"})
+	if strings.Contains(off, "memorome_neighbors") {
+		t.Fatal("the role names memorome_neighbors although it is not offered")
+	}
+	on := render(RoleData{DonorName: "Tessaly", Neighbors: true})
+	start := strings.Index(on, "## memorome_neighbors(path, kind)")
+	end := strings.Index(on, "## cite(path)")
+	if start < 0 || end < start {
+		t.Fatalf("memorome_neighbors is not listed among the tools before cite:\n%s", on)
+	}
+	if on[:start]+on[end:] != off {
+		t.Fatal("offering memorome_neighbors changed more than its own section")
+	}
+	if strings.Contains(on, "\n\n\n") {
+		t.Fatal("the switch left a run of blank lines")
+	}
+	noTools := render(RoleData{DonorName: "Tessaly", Recall: true, NoMemoromeTools: true, Neighbors: true})
+	if strings.Contains(noTools, "memorome_neighbors") {
+		t.Fatal("the role names memorome_neighbors with the lookup tools withheld")
+	}
+}
+
 // A stored prompt version written before the recall fields existed renders
 // the same whatever the switches say, and is recognised as such.
 func TestFillRoleFor_OldBodyIgnoresRecallSwitches(t *testing.T) {
