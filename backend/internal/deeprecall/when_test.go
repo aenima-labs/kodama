@@ -41,7 +41,7 @@ func TestAboutWhen(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			w := AboutWhen(c.tail)
+			w := AboutWhen(c.tail, 0)
 			if w.During != c.during || w.Historical != c.historical {
 				t.Fatalf("AboutWhen = %+v, want during %+v historical %v", w, c.during, c.historical)
 			}

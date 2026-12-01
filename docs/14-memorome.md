@@ -252,7 +252,18 @@ Built in `backend/internal/deeprecall` as three levels behind one function, `Rec
 
 Choices made where this contract was silent:
 
-- **About a time.** A question is about a time when its newest utterance names one: a year from 1800 to 2099, a month and year, or a decade ("the 1990s", "the '90s", "the nineties"); several make one span. When the newest utterance only points back ("that year", "back then", "at the time", "then"), the time is taken from the newest earlier utterance that names one. Ages ("in her twenties") are not read: they need a birth year.
+- **About a time.** A question is about a time when its newest utterance names one: a year from 1800 to 2099, a month and year, a decade ("the 1990s", "the '90s", "the nineties"), or an age (next item); several make one span. When the newest utterance only points back ("that year", "back then", "at the time", "then"), the time is taken from the newest earlier utterance that names one.
+- **Ages.** An age is turned into years with the donor's birth year, the onboarding fact `birth_year` (four digits, 1800 to 2099). Without the fact, or with any other value, an age names no time. Age N is the two calendar years birth + N and birth + N + 1, and a span of ages runs from the first age's first year to the last age's second. The recaller caches a presence's birth year, or its absence, for 5 minutes. No onboarding step asks for it yet, and no fixture sets it.
+
+  | Words | Ages |
+  |-------|------|
+  | "in her / his / their twenties" to "nineties", "20s" to "90s", with or without "early", "mid", "late" | the whole decade (20–29) |
+  | "in her teens", "as a teenager", "as a teen" | 13–19 |
+  | "as a child", "as a kid", "as a young child" | 0–12 |
+  | "at age N", "at the age of N", "when she / he / they was N" or "turned N" | N |
+  | "at N", "at N years old" | N; without "years old", only from 13, since a smaller number is more often a time of day |
+
+  A number is an age only up to 110, and, except after "age", only when what follows it is the end, punctuation, "years old" or one of a list of function words, so "at 40 metres", "at 7 o'clock", "at 17:30" and "as a child psychologist" are not ages. A bare number that ends a phrase is still read ("the count stood at 40"). Every age is read as the donor's, even when "she" or "he" means someone else. "My" and "your" decades and numbers spelled out ("at seventeen") are not read.
 - **Historical.** Phrases such as "used to", "at first", "originally", "no longer", "anymore", "changed her mind", "once thought" make a question historical.
 - **Filters.** A question about a time keeps pages whose validity overlaps it, and pages that state no validity. A historical question keeps every superseded page; a question about a time keeps a superseded page only when it states a validity that overlaps; any other question leaves superseded pages out.
 - **Cue match.** A cue fires when every word of three letters or more in it is in the query (a word with up to three more letters counts, "waltzes" for "waltz"), so "a waltz" does not fire on "a radio". The target of the n-th firing cue gains 1/(n + 60), as a search leg's hit does.
