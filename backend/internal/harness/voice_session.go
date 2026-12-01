@@ -118,6 +118,9 @@ type VoiceSessionDeps struct {
 	// Recall is the presence setting models.recall: where memorome recall
 	// sits on a listener's reply path (recall_placement.go).
 	Recall provider.RecallSettings
+	// RecallReader is the presence setting models.recall_reader: the model
+	// recall level 2 reads its candidates with.
+	RecallReader provider.LLMSettings
 	// MemorizerJobsOff is the presence setting memorizer_jobs=off: the
 	// session starts no memorizer job when it ends.
 	MemorizerJobsOff bool
@@ -437,7 +440,7 @@ func (vs *VoiceSession) ApplySettings(cfg *config.Config, settings provider.Prof
 	vs.deps.MemorizerJobsOff = settings.MemorizerJobsOff()
 	sessionCtx := vs.sessionCtx
 	vs.mu.Unlock()
-	vs.recall.setSettings(settings.Recall)
+	vs.recall.setSettings(settings.Recall, settings.RecallReader)
 	if sessionCtx != nil {
 		// The voice may have changed; fillers must not speak in the old
 		// one. A presence that just turned fillers on needs them too.
@@ -468,7 +471,7 @@ func NewVoiceSession(sessionID, presenceID, listenerID, role string, deps VoiceS
 		recaller = deps.Handler.recaller
 	}
 	return &VoiceSession{
-		recall:       newRecallSession(deps.Recall, recaller, presenceID, sessionID),
+		recall:       newRecallSession(deps.Recall, recaller, presenceID, sessionID).withReader(deps.PresenceSlug, deps.RecallReader),
 		deps:         deps,
 		sessionID:    sessionID,
 		presenceID:   presenceID,

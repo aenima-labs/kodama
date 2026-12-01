@@ -210,10 +210,10 @@ Which compiled tree a page belongs to: **donor** or **kodama**. One presence has
 
 ### contradiction
 
-Two things the donor said that cannot both be true, kept as a void with `origin: contradiction` at `compiled/voids/conflict-<topic>.md`, with a `question:` and the `claims:` (page, words, session). Filed by the memorizer at ingest or by the scheduled contradiction pass; the donor interviewer raises the top open one; the memorizer closes it from the answer. [`14-memorome.md`](14-memorome.md) §5.
+Two things the donor said that cannot both be true, kept as a void with `origin: contradiction` at `compiled/voids/conflict-<topic>.md`, with a `question:` and the `claims:` (page, words, session). Filed by the memorizer at ingest or by the scheduled contradiction pass; offered to the donor interviewer through the `voids` contribution like any donor void, by its question; the memorizer closes it from the answer. [`14-memorome.md`](14-memorome.md) §5.
 
 - **Not:** a correction (the donor says they are putting something right, and the page is revised with a `revisions:` entry); not the `contradicts` link kind; not a line in `open-questions.md`.
-- **Identifiers:** `origin: contradiction`, `memorome.Contradiction`, `memorome.OpenContradictions`, `contradictionContribution`, OPEN CONTRADICTION block, `pipeline.contradiction_interval_ms`, `memorome-compile --contradictions`, `memorome_log` op `contradiction_pass`.
+- **Identifiers:** `origin: contradiction`, `memorome.Contradiction`, `memorome.ReadContradiction`, growth node `void.conflict-<topic>`, `pipeline.contradiction_interval_ms`, `memorome-compile --contradictions`, `memorome_log` op `contradiction_pass`.
 - **Deprecated:** revision candidates in `open-questions.md`.
 
 ### Kodama compiled
@@ -287,7 +287,7 @@ A page `status` meaning a later page replaced this one (`links` kind `supersedes
 A named area the memorome is expected to cover but does not (or covers thinly). Origins: `template`, `orphan`, `deferral`, `listener_miss`, `contradiction`, `donor_unknown`. Pages under `compiled/voids/`; a `listener_miss` (a listener asked, Kodama abstained) only under that listener's own `compiled/kodama/listeners/<listener>/voids/`. The onboarding graph is a template (`onboarding/voids.yaml`) that seeds voids; the real memorome grows as they are filled. [`14-memorome.md`](14-memorome.md) §5.
 
 - **Not:** a missing file in `raw/`; not `open-questions.md` (that file is stale claims; contradictions are voids).
-- **Identifiers:** `compiled/voids/`, `onboarding/voids.yaml`; planned `memorome_voids`.
+- **Identifiers:** `compiled/voids/`, `onboarding/voids.yaml`, `memorome_voids`, growth node `void.<id>`.
 - **Deprecated:** `TopicCoverage` in the stale OpenAPI sketch.
 
 ### negative knowledge

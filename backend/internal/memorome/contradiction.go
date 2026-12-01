@@ -14,8 +14,10 @@ import (
 // two things the donor said that cannot both be true, which only the donor can
 // settle. The memorizer files one when a session disagrees with a page and the
 // donor did not say they were correcting it, and the contradiction pass files
-// the ones ingest missed. The interviewer raises the open ones with the donor;
-// the memorizer closes one when it compiles the answer.
+// the ones ingest missed. Like every donor void it reaches the interviewer
+// through the onboarding engine's voids contribution, which shows its question
+// and claims (ReadContradiction); the memorizer closes it when it compiles
+// the answer.
 //
 //	origin: contradiction
 //	lifecycle: open
@@ -41,7 +43,7 @@ type Claim struct {
 	Session string `json:"session,omitempty"`
 }
 
-// Contradiction is an open contradiction as the interviewer sees it.
+// Contradiction is a contradiction as the interviewer sees it.
 type Contradiction struct {
 	Path      string
 	Title     string
@@ -147,47 +149,32 @@ func CheckClaimPages(ctx context.Context, pages data.MemoromePageStore, presence
 	return fmt.Errorf("a contradiction points at a missing page: %s. Each claim's page: and each filled_by entry is the full path of a page that exists; memorome_list shows them", strings.Join(missing, ", "))
 }
 
-// voidLister is the part of the page repo OpenContradictions reads.
-type voidLister interface {
-	Voids(ctx context.Context, presenceID, prefix, lifecycle string) ([]data.Void, error)
-	Get(ctx context.Context, presenceID, path string) (*data.MemoromePage, error)
-}
-
-// OpenContradictions returns the donor's unsettled contradictions, open or
-// scheduled, highest priority first, at most limit (0: all). A page that no
-// longer has two claims is skipped: there is nothing to ask.
-func OpenContradictions(ctx context.Context, pages voidLister, presenceID string, limit int) ([]Contradiction, error) {
-	voids, err := pages.Voids(ctx, presenceID, ContradictionsFolder, "")
+// ReadContradiction reads the contradiction at path, for the interviewer's
+// void line. ok is false when the page is gone, is not a contradiction, or no
+// longer has two claims: there is nothing to ask.
+func ReadContradiction(ctx context.Context, pages data.MemoromePageStore, presenceID, path string) (c Contradiction, ok bool, err error) {
+	page, err := pages.Get(ctx, presenceID, path)
+	if errors.Is(err, data.ErrPageNotFound) {
+		return Contradiction{}, false, nil
+	}
 	if err != nil {
-		return nil, err
+		return Contradiction{}, false, err
 	}
-	var out []Contradiction
-	for _, v := range voids {
-		if v.Origin != OriginContradiction || (v.Lifecycle != "open" && v.Lifecycle != "scheduled") {
-			continue
-		}
-		page, err := pages.Get(ctx, presenceID, v.Path)
-		if errors.Is(err, data.ErrPageNotFound) {
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		meta, err := data.ParsePageMetadata(page.Metadata)
-		if err != nil {
-			continue
-		}
-		claims := parseClaims(meta)
-		if len(claims) < 2 {
-			continue
-		}
-		question, _ := meta["question"].(string)
-		out = append(out, Contradiction{Path: v.Path, Title: v.Title, Question: strings.TrimSpace(question), Lifecycle: v.Lifecycle, Claims: claims})
-		if limit > 0 && len(out) == limit {
-			break
-		}
+	meta, err := data.ParsePageMetadata(page.Metadata)
+	if err != nil {
+		return Contradiction{}, false, nil
 	}
-	return out, nil
+	if origin, _ := meta["origin"].(string); origin != OriginContradiction {
+		return Contradiction{}, false, nil
+	}
+	claims := parseClaims(meta)
+	if len(claims) < 2 {
+		return Contradiction{}, false, nil
+	}
+	title, _ := meta["title"].(string)
+	question, _ := meta["question"].(string)
+	lifecycle, _ := meta["lifecycle"].(string)
+	return Contradiction{Path: path, Title: strings.TrimSpace(title), Question: strings.TrimSpace(question), Lifecycle: strings.TrimSpace(lifecycle), Claims: claims}, true, nil
 }
 
 // metaStrings reads a list of strings, or one string, from a field.

@@ -139,6 +139,14 @@ const liveSessionNote = `
 
 You hear the listener's voice and answer in speech. The working-memory block is below, at the end of these instructions, instead of in each turn. Your tools are memorome_search and memorome_read. There is no cite or abstain tool in this session: ground what you say in what you read, and when the memories do not hold the answer, say so plainly.`
 
+// assembleLiveTurn is assembleTurn for the Live engine. Live declares its
+// own tools (liveToolDeclarations), so the role file must not name an opt-in
+// tool of the cascade agent.
+func assembleLiveTurn(turn promptctx.Turn) (assembled, error) {
+	turn.Recall.Neighbors = false
+	return assembleTurn(turn)
+}
+
 // runLive is Run for a session on the Live engine.
 func (vs *VoiceSession) runLive(ctx context.Context) error {
 	live := vs.deps.Live
@@ -180,7 +188,7 @@ func (vs *VoiceSession) runLive(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("live: working memory: %w", err)
 	}
-	asm, err := assembleTurn(mat.Turn())
+	asm, err := assembleLiveTurn(mat.Turn())
 	if err != nil {
 		return fmt.Errorf("live: system instruction: %w", err)
 	}

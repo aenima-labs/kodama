@@ -24,9 +24,8 @@ type Turn struct {
 	System     SystemSource
 	Brief      BriefView
 	Onboarding OnboardingView
-	// Contradiction is the open contradiction a donor session may raise.
-	Contradiction ContradictionView
-	Recall        RecallView
+	Voids      VoidsView
+	Recall     RecallView
 	// WithholdTools names tools removed from every model request of this
 	// turn (a recall mode with the lookup tools off). Empty offers every tool.
 	WithholdTools []string
@@ -78,6 +77,9 @@ type RecallView struct {
 	// Active is true when the presence recalls pages for the reply (recall
 	// mode wait, background or both), whether or not a page was found.
 	Active bool
+	// Neighbors is true when memorome_neighbors is offered to the model
+	// (presence setting recall.neighbors=on). False withholds it.
+	Neighbors bool
 	// NoSearch is true when the memorome lookup tools are withheld from the
 	// model. The slot then tells the model to abstain when the recalled
 	// pages do not answer, instead of telling it to search.
@@ -109,6 +111,28 @@ type NextItemView struct {
 	ScaleLabels  []string
 }
 
+// VoidView is one void the interviewer may elicit (docs/14-memorome.md §5).
+type VoidView struct {
+	NodeID      string
+	Title       string
+	Priority    string // low | medium | high | unset
+	Lifecycle   string // open | scheduled
+	Elicitation string
+	Cues        []string
+	// Contradiction marks two things the donor said that cannot both be
+	// true (origin contradiction); Question and Claims are what to find
+	// out and what they said.
+	Contradiction bool
+	Question      string
+	Claims        []string
+}
+
+// VoidsView is the voids contribution to the control slot before rendering:
+// offered voids, highest priority first. Empty in listener sessions.
+type VoidsView struct {
+	Offered []VoidView
+}
+
 // OnboardingView is the control slot before rendering.
 type OnboardingView struct {
 	HasFrontier         bool
@@ -129,23 +153,6 @@ type OnboardingView struct {
 	ClientFocusAnalysis string
 	NextItem            *NextItemView
 	Known               []FactView
-}
-
-// ClaimView is one side of a contradiction: what the donor said.
-type ClaimView struct {
-	Said string
-}
-
-// ContradictionView is the open contradiction the interviewer may put to the
-// donor (docs/14-memorome.md §5): two things they said that cannot both be
-// true. Present is false when there is none, or while a form or the donor's
-// own material is on screen.
-type ContradictionView struct {
-	Present  bool
-	Path     string
-	Title    string
-	Question string
-	Claims   []ClaimView
 }
 
 // Materialize carries a Turn across every model call of one agent run.

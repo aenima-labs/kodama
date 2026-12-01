@@ -26,6 +26,7 @@ type Engine struct {
 	visits    VisitStore
 	responses ResponseStore
 	identity  IdentityHooks
+	voids     VoidSource
 }
 
 // NewEngine constructs an Engine. def should already have passed Validate
@@ -136,11 +137,71 @@ func (e *Engine) Frontier(ctx context.Context, presenceID string) (Frontier, Fac
 	if err != nil {
 		return Frontier{}, nil, false, fmt.Errorf("onboarding: get facts: %w", err)
 	}
-	fr, err := computeFrontier(e.def, st.Section, stack)
+	fr, err := e.frontier(ctx, presenceID, st, stack)
 	if err != nil {
 		return Frontier{}, nil, false, err
 	}
 	return fr, facts, true, nil
+}
+
+// frontier resolves the frontier with the presence's void growth nodes.
+func (e *Engine) frontier(ctx context.Context, presenceID string, st State, stack []string) (Frontier, error) {
+	offers, byID, err := e.voidNodes(ctx, presenceID, st, stack)
+	if err != nil {
+		return Frontier{}, err
+	}
+	growth := growthNodes{byID: byID}
+	for _, o := range offers {
+		growth.offered = append(growth.offered, byID[o.NodeID])
+	}
+	return computeFrontierWith(e.def, st.Section, stack, growth)
+}
+
+// EnterOnRequest makes the on_request node nodeID the current step: it
+// pushes a digression frame over whatever the donor was doing, so the
+// control slot shows that node until CompleteNode pops it again. It is how
+// a donor's "can we do the siblings now?" enters a void growth node
+// (void.<id>); a graph on_request node can be entered the same way.
+// Entering the node that is already the top is a no-op. After the journey
+// is complete only void growth nodes can be entered.
+func (e *Engine) EnterOnRequest(ctx context.Context, presenceID, sessionID, nodeID string) (Transition, error) {
+	st, stack, err := e.ensureInitialized(ctx, presenceID)
+	if err != nil {
+		return Transition{}, err
+	}
+	tr := Transition{PresenceID: presenceID, SessionID: sessionID, Section: st.Section, NodeID: nodeID, NextNodeID: nodeID}
+	if len(stack) == 0 {
+		offers, _, err := e.voidNodes(ctx, presenceID, st, stack)
+		if err != nil {
+			return Transition{}, err
+		}
+		found := false
+		for _, o := range offers {
+			found = found || o.NodeID == nodeID
+		}
+		if !found {
+			return Transition{}, fmt.Errorf("onboarding: node %q is not in the current frontier for presence %s (onboarding complete; only open voids can be entered)", nodeID, presenceID)
+		}
+	} else {
+		fr, err := e.frontier(ctx, presenceID, st, stack)
+		if err != nil {
+			return Transition{}, err
+		}
+		if fr.Top.ID == nodeID {
+			return tr, nil
+		}
+		n, ok := fr.node(nodeID)
+		if !ok || !n.OnRequest {
+			return Transition{}, fmt.Errorf("onboarding: node %q is not in the current frontier for presence %s (section %s)", nodeID, presenceID, st.Section)
+		}
+	}
+	if err := e.stack.SetStack(ctx, presenceID, pushFrame(stack, nodeID)); err != nil {
+		return Transition{}, fmt.Errorf("onboarding: push digression frame: %w", err)
+	}
+	if err := e.visits.EnterNode(ctx, presenceID, sessionID, nodeID, st.Section); err != nil {
+		return Transition{}, fmt.Errorf("onboarding: enter digression node: %w", err)
+	}
+	return tr, nil
 }
 
 // RecordFact validates key against the declared fact schema (defensive —
@@ -423,7 +484,7 @@ func (e *Engine) settleNode(ctx context.Context, presenceID, sessionID, nodeID s
 	if len(stack) == 0 {
 		return Transition{}, fmt.Errorf("onboarding: presence %s has already completed onboarding", presenceID)
 	}
-	fr, err := computeFrontier(e.def, st.Section, stack)
+	fr, err := e.frontier(ctx, presenceID, st, stack)
 	if err != nil {
 		return Transition{}, err
 	}
@@ -444,8 +505,7 @@ func (e *Engine) settleNode(ctx context.Context, presenceID, sessionID, nodeID s
 		return Transition{}, fmt.Errorf("onboarding: node %q is not in the current frontier for presence %s (section %s)", nodeID, presenceID, st.Section)
 	}
 
-	g := e.def.Sections[st.Section]
-	node, _ := g.NodeByID(nodeID) // presence guaranteed by inFrontier
+	node, _ := fr.node(nodeID) // presence guaranteed by inFrontier
 
 	if requireSkippable && !node.Skippable {
 		return Transition{}, fmt.Errorf("onboarding: node %q is not skippable", nodeID)

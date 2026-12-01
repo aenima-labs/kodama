@@ -44,8 +44,8 @@ func run(args []string) error {
 		if err := onboarding.Validate(def); err != nil {
 			return err
 		}
-		fmt.Printf("onboarding: OK — %d section(s), %d instrument(s), %d module(s), %d fact(s)\n",
-			len(def.SectionIDs), len(def.Instruments), len(def.Modules), len(def.Facts))
+		fmt.Printf("onboarding: OK — %d section(s), %d instrument(s), %d module(s), %d fact(s), %d template void(s)\n",
+			len(def.SectionIDs), len(def.Instruments), len(def.Modules), len(def.Facts), len(def.Voids))
 		return nil
 	case "graph":
 		if err := onboarding.Validate(def); err != nil {

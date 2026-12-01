@@ -100,7 +100,7 @@ func (s *Server) registerAdminRoutes(mux *http.ServeMux) {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		if err := scaffold.Memorome(s.memoromeRoot, req.Slug, req.DisplayName); err != nil {
+		if err := scaffold.Memorome(s.memoromeRoot, req.Slug, req.DisplayName, s.templateVoids); err != nil {
 			slog.Warn("scaffold memorome failed", "slug", req.Slug, "root", s.memoromeRoot, "err", err)
 		}
 		s.autoDeployLatest(r.Context(), created, operatorFrom(r).Email)
