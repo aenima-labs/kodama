@@ -190,8 +190,8 @@ func (r *MemoromePageRepo) Revisions(ctx context.Context, presenceID, path strin
 // highest priority first. lifecycle, when set, keeps that state only.
 func (r *MemoromePageRepo) Voids(ctx context.Context, presenceID, prefix, lifecycle string) ([]Void, error) {
 	q := `SELECT path, title, origin, lifecycle, priority, covers, filled_by, cues
-		FROM memorome_voids WHERE presence_id = ? AND path LIKE ?`
-	args := []any{presenceID, prefix + "%"}
+		FROM memorome_voids WHERE presence_id = ? AND ` + hasPrefixSQL("path")
+	args := []any{presenceID, prefix}
 	if lifecycle != "" {
 		q += ` AND lifecycle = ?`
 		args = append(args, lifecycle)
