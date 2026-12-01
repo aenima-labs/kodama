@@ -55,6 +55,8 @@ func Validate(def *Definition) error {
 		}
 	}
 
+	errs = append(errs, validateVoids(def)...)
+
 	if len(errs) == 0 {
 		return nil
 	}
@@ -91,6 +93,9 @@ func validateSection(def *Definition, g *SectionGraph, referencedInstruments, re
 	for _, n := range g.Nodes {
 		if !validNodeTypes[n.Type] {
 			errs = append(errs, prefix("node %q: unknown type %q", n.ID, n.Type))
+		}
+		if IsVoidNode(n.ID) {
+			errs = append(errs, prefix("node %q: ids starting with %q are reserved for void growth nodes", n.ID, VoidNodePrefix))
 		}
 
 		if n.Type == "form" {

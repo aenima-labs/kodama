@@ -26,12 +26,16 @@ type embedKey struct {
 
 // embedRow is one embedded page. vec aliases the entry's matrix.
 type embedRow struct {
-	id       string
-	model    string
-	vec      []float32
-	norm2    float64 // sum of squares, accumulated in index order as cosine does
-	status   string
-	from, to int // valid_from, valid_to
+	id    string
+	model string
+	vec   []float32
+	norm2 float64 // sum of squares, accumulated in index order as cosine does
+	// What the facet filters read (page_facets.go).
+	path       string
+	status     string
+	from, to   int // valid_from, valid_to
+	importance int
+	tags       string
 }
 
 // embedIndex is every embedded page of one presence under one path filter,
@@ -120,7 +124,7 @@ func (d *DB) embedIndexFor(ctx context.Context, presenceID string, filter PageFi
 	pathClause, filterArgs := PathFilterSQL(filter, "path")
 	args := append([]any{presenceID}, filterArgs...)
 	rows, err := d.Query(ctx, `
-		SELECT id, embedding_model, embedding, status, valid_from, valid_to
+		SELECT id, embedding_model, embedding, path, status, valid_from, valid_to, importance, tags
 		FROM memorome_pages
 		WHERE presence_id = ? AND embedding IS NOT NULL`+pathClause+`
 		ORDER BY rowid`,
@@ -134,7 +138,8 @@ func (d *DB) embedIndexFor(ctx context.Context, presenceID string, filter PageFi
 	for rows.Next() {
 		var row embedRow
 		var blob []byte
-		if err := rows.Scan(&row.id, &row.model, &blob, &row.status, &row.from, &row.to); err != nil {
+		if err := rows.Scan(&row.id, &row.model, &blob, &row.path, &row.status, &row.from, &row.to,
+			&row.importance, &row.tags); err != nil {
 			return nil, fmt.Errorf("memorome search cosine: %w", err)
 		}
 		row.vec = decodeVec(blob)
@@ -166,9 +171,9 @@ func (e *embedIndex) score(queryVec []float32, filter PageFilter) []cosineCandid
 		qNorm2 += float64(f) * float64(f)
 	}
 	out := make([]cosineCandidate, 0, len(e.rows))
+	keep := filter.rowMatcher()
 	for i := range e.rows {
-		row := &e.rows[i]
-		if filter.keepFacets(row.status, row.from, row.to) {
+		if keep(&e.rows[i]) {
 			out = append(out, cosineCandidate{row: i})
 		}
 	}

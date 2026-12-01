@@ -205,6 +205,7 @@ func migrateAddColumns(db *sql.DB) error {
 		{"valid_from", "INTEGER NOT NULL DEFAULT 0"},
 		{"valid_to", "INTEGER NOT NULL DEFAULT 0"},
 		{"importance", "INTEGER NOT NULL DEFAULT 0"},
+		{"tags", "TEXT NOT NULL DEFAULT ''"},
 		{"derived_v", "INTEGER NOT NULL DEFAULT 0"},
 	} {
 		if err := addColumnIfMissing(db, "memorome_pages", col.name, col.typ); err != nil {

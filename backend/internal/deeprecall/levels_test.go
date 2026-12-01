@@ -182,3 +182,30 @@ func TestLevelTwo(t *testing.T) {
 		}
 	}
 }
+
+func TestLevelTwoWithTheModelReader(t *testing.T) {
+	repo, presenceID := ainaStore(t)
+	ctx := context.Background()
+	tail := say("Why did she turn down the offer to buy the mill?")
+	one, err := (&Recaller{Store: repo, Embedder: bagEmbedder{}}).Recall(ctx, Query{PresenceID: presenceID, Tail: tail, Level: LevelExpanded, K: ReadPool})
+	if err != nil || len(one) < 3 {
+		t.Fatalf("level 1 = %v, %v", paths(one), err)
+	}
+	read := func(answer string) ([]Page, error) {
+		r := &Recaller{Store: repo, Embedder: bagEmbedder{}, Reader: ModelReader{LLM: &fakeLLM{text: answer}, Prompt: "keep what the reply needs"}}
+		return r.Recall(ctx, Query{PresenceID: presenceID, Tail: tail, Level: LevelRead})
+	}
+	got, err := read(`{"keep": [2, 0]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{one[2].Path, one[0].Path}; !reflect.DeepEqual(paths(got), want) {
+		t.Fatalf("level 2 = %v, want the reader's order %v", paths(got), want)
+	}
+	// A bad answer fails the level; it does not return level 1's pages.
+	for _, answer := range []string{"the mill page", `{"keep": [99]}`} {
+		if got, err := read(answer); !errors.Is(err, ErrReaderAnswer) || got != nil {
+			t.Fatalf("answer %q: pages %v, err %v", answer, paths(got), err)
+		}
+	}
+}

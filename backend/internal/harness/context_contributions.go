@@ -9,6 +9,7 @@ import (
 
 	promptctx "github.com/aenimalabs/kodama/internal/harness/context"
 	"github.com/aenimalabs/kodama/internal/harness/tools"
+	"github.com/aenimalabs/kodama/internal/memorome"
 	"github.com/aenimalabs/kodama/internal/onboarding"
 )
 
@@ -48,6 +49,10 @@ func (o onboardingContribution) collect(ctx context.Context, req promptctx.Reque
 		view.SimpleSuccessFact = fact
 	}
 	for _, n := range fr.OnRequest {
+		// Void growth nodes are listed by the voids contribution.
+		if onboarding.IsVoidNode(n.ID) {
+			continue
+		}
 		view.OnRequest = append(view.OnRequest, promptctx.OnRequestView{
 			ID:   n.ID,
 			Goal: strings.TrimSpace(n.Goal),
@@ -123,9 +128,81 @@ func trimStrings(in []string) []string {
 	return out
 }
 
-// collectTurnViews reads the brief, onboarding and contradiction slots. A
-// store error fails the turn, except for the contradiction, which can wait for
-// a later turn. A missing page is an empty field.
+// collectVoids reads the voids the interviewer may elicit this turn
+// (docs/14-memorome.md §5). Listener sessions get none. Neither does a turn
+// in which the interviewer must stay silent: the donor is busy with an
+// on-screen form or media, or the step is an L1 instrument on the form.
+func collectVoids(ctx context.Context, sc tools.SessionContext, req promptctx.Request, ob promptctx.OnboardingView) (promptctx.VoidsView, error) {
+	if req.Role != "donor" || sc.Onboarding == nil {
+		return promptctx.VoidsView{}, nil
+	}
+	if req.ClientFocusActive || (ob.HasFrontier && ob.Type == "form" && ob.Bank == "instrument") {
+		return promptctx.VoidsView{}, nil
+	}
+	offers, err := sc.Onboarding.OfferedVoids(ctx, sc.PresenceID)
+	if err != nil {
+		return promptctx.VoidsView{}, fmt.Errorf("voids contribution: %w", err)
+	}
+	var view promptctx.VoidsView
+	for _, o := range offers {
+		v := promptctx.VoidView{
+			NodeID:      o.NodeID,
+			Title:       strings.TrimSpace(o.Title),
+			Priority:    priorityWord(o.Priority),
+			Lifecycle:   o.Lifecycle,
+			Elicitation: strings.TrimSpace(o.Elicitation),
+			Cues:        trimStrings(o.Cues),
+		}
+		if o.Origin == memorome.OriginContradiction {
+			if !contradictionLine(ctx, sc, o.Path, &v) {
+				continue
+			}
+		}
+		view.Offered = append(view.Offered, v)
+	}
+	return view, nil
+}
+
+// contradictionLine fills a contradiction's question and claims from its page
+// (docs/14-memorome.md §5), so the interviewer can ask which is right. It
+// reports false when there is nothing to ask: the page has gone or no longer
+// holds two claims. A store error is logged and leaves the void out this
+// turn rather than failing it.
+func contradictionLine(ctx context.Context, sc tools.SessionContext, path string, v *promptctx.VoidView) bool {
+	if sc.MemoromePages == nil {
+		return false
+	}
+	c, ok, err := memorome.ReadContradiction(ctx, sc.MemoromePages, sc.PresenceID, path)
+	if err != nil {
+		slog.Warn("voids contribution: contradiction left out this turn", "path", path, "err", err)
+		return false
+	}
+	if !ok {
+		return false
+	}
+	v.Contradiction, v.Question = true, c.Question
+	for _, claim := range c.Claims {
+		v.Claims = append(v.Claims, claim.Said)
+	}
+	return true
+}
+
+// priorityWord is the importance scale's word (data.ImportanceRank).
+func priorityWord(rank int) string {
+	switch rank {
+	case 3:
+		return "high"
+	case 2:
+		return "medium"
+	case 1:
+		return "low"
+	default:
+		return "unset"
+	}
+}
+
+// collectTurnViews reads the brief and onboarding slots. A store error fails
+// the turn. A missing page is an empty field.
 func collectTurnViews(ctx context.Context, sc tools.SessionContext, req promptctx.Request) (promptctx.Turn, error) {
 	brief, err := collectBrief(ctx, sc, req.Role, req.DonorName, req.OpenTurnID)
 	if err != nil {
@@ -135,16 +212,16 @@ func collectTurnViews(ctx context.Context, sc tools.SessionContext, req promptct
 	if err != nil {
 		return promptctx.Turn{}, err
 	}
-	contradiction, err := (contradictionContribution{sc: sc}).collect(ctx, req, onboarding)
+	voids, err := collectVoids(ctx, sc, req, onboarding)
 	if err != nil {
-		slog.Warn("working memory: no contradiction this turn", "presence", sc.PresenceID, "err", err)
+		return promptctx.Turn{}, err
 	}
 	return promptctx.Turn{
-		Role:          req.Role,
-		UserText:      req.TurnText,
-		Brief:         brief,
-		Onboarding:    onboarding,
-		Contradiction: contradiction,
+		Role:       req.Role,
+		UserText:   req.TurnText,
+		Brief:      brief,
+		Onboarding: onboarding,
+		Voids:      voids,
 	}, nil
 }
 

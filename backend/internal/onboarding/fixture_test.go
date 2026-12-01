@@ -28,6 +28,10 @@ func TestLoadPresenceFixture_DemoAino(t *testing.T) {
 	if pf.DisplayName == "" || pf.Facts["preferred_name"] == "" {
 		t.Fatalf("fixture missing persona values: %+v", pf)
 	}
+	// Recall reads ages ("in her twenties") from it.
+	if pf.Facts["birth_year"] != "1953" {
+		t.Fatalf("birth_year = %q, want 1953", pf.Facts["birth_year"])
+	}
 	if pf.Facts["consent.data_donorship"] != "true" {
 		t.Fatalf("YAML bool should load as \"true\", got %q", pf.Facts["consent.data_donorship"])
 	}

@@ -1,7 +1,7 @@
 # Kodama — Cognition
 
 > **Status:** Active contract
-> **Last updated:** 2026-11-26
+> **Last updated:** 2026-12-01
 
 This is the architecture for how Kodama thinks, remembers, and what it puts in front of the realtime model. Implementation status is called out per section; do not treat planned kinds as shipped.
 
@@ -50,7 +50,7 @@ A listener turn's reply may start before the turn is dispatched: a **speculation
 
 Working memory is a **per-turn snapshot**, not a string frozen into ADK history.
 
-1. Collectors fill structured views (session brief, onboarding frontier). They do not format prompt sentences.
+1. Collectors fill structured views (session brief, onboarding frontier, offered voids). They do not format prompt sentences.
 2. `promptctx` renders those views from embedded `text/template` files on every model call: the user message at the start of the turn, and the system instruction plus the working-memory document inside the before-model callback.
 3. The working-memory document is YAML (sentinel `# kodama-working-memory`) with named slots (`control`, `brief`, later `now` / `episodic` / `semantic` / `implied` / `topics`). The assembler budgets the rendered slot text (`Reserved` floors, then equal share of leftover) and truncates from the end of a slot.
 4. A later model call in the same turn, including a tool loop, renders the role file and the working-memory document again. Neither string is stored in the ADK session. The next turn collects views again.
@@ -58,7 +58,14 @@ Working memory is a **per-turn snapshot**, not a string frozen into ADK history.
 
 `Assemble` receives a `Request` (role, turn text, conversation/presence/listener ids, delivered onboarding node) so future recall contributions can be conversation-conditioned. Today's collectors (session brief, onboarding) still ignore most of that.
 
-**Today's slots:** `brief` (deterministic `compiled/synthesis/current.md` + recent turns), `control` (onboarding state, donor role only) and `semantic` (recalled pages, listener turns of a presence whose recall placement is not `tool`; §4). `recall.episodic`, `topics`, `guardrail` are not built.
+**Today's slots:** `brief` (deterministic `compiled/synthesis/current.md` + recent turns), `control` (donor role only: the onboarding state, then the `voids` contribution below) and `semantic` (recalled pages, listener turns of a presence whose recall placement is not `tool`; §4). `recall.episodic`, `topics`, `guardrail` are not built.
+
+**The `control` slot.** Two contributions, in this order, both donor-only; a listener session's `control` slot is empty and its floors return to the pool.
+
+- `onboarding_state` (priority 90, floor `OnboardingReservedBudget` 1200): the frontier's one current step — node id, the tool line, known profile facts, goal, `must_cover`, skippable, the graph's `on_request` digressions. Truncated from the end, so node id and the tool line survive.
+- `voids` (priority 85, floor `VoidsReservedBudget` 300, capped at `VoidsBudget` 1000 characters ≈ 250 tokens and `VoidsMaxItems` 5): the donor's open and scheduled voids ([`14-memorome.md`](14-memorome.md) §5), highest priority first, scheduled before open at equal priority, each with its node id `void.<id>`, any cue, and the template's elicitation as a way in, under one guidance line. Whole lines are packed into the budget; a void that does not fit is left out, never cut. Declined, `unknown_to_donor` and filled voids are never listed. The block is offered in the sections `onboarding/voids.yaml` names under `offer_in` (today `interview`) and always once onboarding is complete; it is left out while the donor is busy with an on-screen form or media, or while the step is an L1 instrument. Collector: `collectVoids` in `harness/context_contributions.go`, from `onboarding.Engine.OfferedVoids`; template `templates/voids.tmpl`.
+
+Each offered void is also an `on_request` growth node. When the donor asks for one, the interviewer calls `onboarding_enter_node` (`Engine.EnterOnRequest`): the engine pushes `void.<id>` as a digression frame, the onboarding state then shows it as the current step (type `void`, goal from the title and elicitation, `must_cover` from `covers`), and `onboarding_complete_node` or `onboarding_skip_node` pops back to where the conversation was. A void entered after onboarding is complete does not reopen it (`Frontier.JourneyComplete`, `Status.Complete`). Entering and closing a void record node visits only: the void page changes through the memorizer's ordinary page writes, never from the engine.
 
 System templates `friend`, `interviewer`, and `schema_default` are versioned in the Postgres catalog (`prompt_versions`). A presence settings document cites three version numbers; deploy writes `{slug}/prompts/friend.md`, `{slug}/prompts/interviewer.md`, and `{slug}/SCHEMA.md` (`schema_default` fills `{{.DonorName}}` at write). Session start reads the role file from disk and records the settings id plus the cited prompt version. A missing pin fails session start. A `BeforeModelCallback` copies the loaded file onto `SystemInstruction` on every model call, replacing the ADK identity sentence, because the shared runners cannot bake a per-presence Instruction. `PromptRef.Version` is that catalog integer. In-flight sessions keep the body they loaded; a deploy is visible on the next session. Turn blobs cite name + version only (no prompt bodies).
 
@@ -98,12 +105,15 @@ A presence chooses where memorome recall sits on a **listener's** reply path: `m
 | `both` | The waiting recall of `wait`, plus the newest finished background result | Only for the waiting recall |
 
 - `recall.tool=on|off` offers or withholds `memorome_search`, `memorome_read` and `memorome_list`. Unset, they are offered in `tool` and withheld in the other modes. `cite` and `abstain` are always offered. Withholding edits each model request; the shared agent keeps its tools.
-- The factory friend role file follows both switches (`{{.Recall}}`, `{{.NoMemoromeTools}}`; `prompts.RoleData`). With the defaults it renders byte for byte as before. A presence pinned to an older friend version keeps telling the model to search; session start logs a warning when the tools are withheld from such a version.
+- `recall.neighbors=on|off` offers `memorome_neighbors`, the walk along a page's links ([`14-memorome.md`](14-memorome.md) §6), to the friend. Unset is `off`: the friend agent carries the tool and every request withholds it, so a presence that has not turned it on is offered the same tools as before. It goes with the lookup tools, because a walk returns paths and links but no page body: settings with `neighbors=on` and the lookup tools withheld are refused. The interviewer does not get it: donor sessions have no recall placement, and nothing has asked to change the interviewer's replies. The Live engine declares its own tools and offers no walk.
+- The factory friend role file follows the switches (`{{.Recall}}`, `{{.NoMemoromeTools}}`, `{{.Neighbors}}`; `prompts.RoleData`). With the defaults it renders byte for byte as before; with `neighbors=on` it lists `memorome_neighbors` among the tools. A presence pinned to an older friend version keeps telling the model to search; session start logs a warning when the tools are withheld from such a version. With `neighbors=on`, such a version does not name the walk, and the model has only the tool's description: pin the latest version to get the line.
 - Recalled pages fill the `semantic` slot (`RecallReservedBudget` 1000 characters, priority below `brief` and `control`). They count as evidence for the uncited-claim gate, as a search hit does. A citation the model writes as text (`cite(path)` on its own line) binds a page only if the slot carried it or the model read it.
 - Background jobs run in the agent process, one goroutine each, on a board the session keeps in memory (`harness/recall_placement.go`). A job never blocks a reply. When an older job ends after a newer one, the newer result stays the one read. `recall.max_turn_lag=N` drops a result more than N utterances old; unset, the newest finished result is read however old it is. Jobs end with the session.
 - A scripted exchange (an eval's lead-in) counts as two utterances and its reply starts a job, like a spoken reply.
 
-**Recall interface** (`internal/recall`). `Recaller.Recall(ctx, Query{PresenceID, Tail, Level, K})` returns pages (`ID`, `Path`, `Title`, `Score`, `Excerpt`). `Tail` is the end of the conversation, oldest first, each utterance marked listener or agent. Level 0 is `recall.Fused`: the FTS5 + cosine RRF search `memorome_search` runs, over donor compiled pages, with the newest three utterances as the query, synthesis, catalog and log pages left out. Deeper levels are registered at start-up through `harness.Deps.RecallLevels`. `recall.wait_level` and `recall.background_level` pick one each. A level nothing registered gives the turn no pages and an error in its record; no other level is used in its place.
+**Recall interface** (`internal/recall`). `Recaller.Recall(ctx, Query{PresenceID, Tail, Level, K, Slug, Reader})` returns pages (`ID`, `Path`, `Title`, `Score`, `Excerpt`). `Tail` is the end of the conversation, oldest first, each utterance marked listener or agent. Level 0 is `recall.Fused`: the FTS5 + cosine RRF search `memorome_search` runs, over donor compiled pages, with the newest three utterances as the query, synthesis, catalog and log pages left out. Deeper levels are registered at start-up through `harness.Deps.RecallLevels`. `recall.wait_level` and `recall.background_level` pick one each. A level nothing registered gives the turn no pages and an error in its record; no other level is used in its place.
+
+**Levels on the reply path** (`internal/app/agent/recall_levels.go`, from `internal/deeprecall`; [`14-memorome.md`](14-memorome.md) §7). Level 1 adds the facet filters, the cue-match leg and a one-link expansion to level 0. Level 2 takes level 1's best 12 and asks the **recall reader**, one model call, which of them the reply needs: it answers `{"keep": [i, …]}`, at most K, most needed first, and any other answer fails the level (the turn records `recall reader answer: …` and gets no pages, not level 1's). The reader's model is the presence's `models.recall_reader` slot (`kdctl … recall_reader.provider=… recall_reader.model=… recall_reader.temperature=…`; each provider defaults to its fast model, Ollama to the deployment's `ollama.model`), carried on the query as `Reader`; its system prompt is the presence's deployed `recall_reader` prompt (`prompts/recall_reader.md` under `Slug`), pinned with `prompts.recall_reader` like `friend`. A waiting recall at level 2 spends the reply's time on that call, under the reply's context; a background job at level 2 has the job's 60 s and runs under the session's context. Each reader call is traced as its own span, `kodama.recall.reader`, and billed as `recall_reader`. Settings deployed before the prompt existed have no pin, and level 2 fails on them until settings that pin it are deployed (a clone pins the newest version).
 
 **Record of every listener turn.** On the turn document (`recall`, `timing`) and, complete, on the turn's trace as the output of span `kodama.turn.record` (`GET /v1/sessions/{id}/traces`):
 
@@ -200,7 +210,7 @@ Do not introduce a second JSON document format for new internal state.
 
 Operational floors (`control`, later `guardrail`) outrank optional richness (`brief`, recall excerpts, topics). Guardrail at high severity may shrink retrieval slots rather than compete as an equal peer.
 
-Numeric split among `recall.*` / `topics` / `guardrail` is still open. Defaults land with the first extra contribution; do not add a third reserved floor that cannot fit in `turnAssemblerBudget` (3200) without revisiting the table.
+Floors today: `brief` 600, `control` onboarding state 1200, `control` voids 300, `semantic` recall 1000 — 3100 of `TurnAssemblerBudget` 3200. Numeric split among `recall.*` / `topics` / `guardrail` is still open; do not add a floor that cannot fit in the 3200 without revisiting this table.
 
 ---
 

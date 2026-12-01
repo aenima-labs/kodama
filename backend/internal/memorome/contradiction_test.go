@@ -83,15 +83,16 @@ func TestContradictionsInTheStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	store("compiled/voids/conflict-loom-count.md", raw)
-	store("compiled/voids/conflict-settled.md", strings.Replace(strings.Replace(raw, "lifecycle: open", "lifecycle: filled\nfilled_by: [compiled/events/founding-1986.md]", 1), "Looms at", "Settled looms at", 1))
 	store("compiled/voids/siblings.md", pageWith("title: Siblings\norigin: deferral\nlifecycle: open\npriority: high", "Later."))
 
-	open, err := OpenContradictions(ctx, pages, presenceID, 0)
-	if err != nil {
-		t.Fatal(err)
+	c, ok, err := ReadContradiction(ctx, pages, presenceID, "compiled/voids/conflict-loom-count.md")
+	if err != nil || !ok || c.Question != "Two looms or three?" || len(c.Claims) != 2 || c.Claims[1].Said != "she bought three" {
+		t.Fatalf("contradiction = %+v, %v, %v", c, ok, err)
 	}
-	if len(open) != 1 || open[0].Path != "compiled/voids/conflict-loom-count.md" || open[0].Question != "Two looms or three?" || len(open[0].Claims) != 2 || open[0].Claims[1].Said != "she bought three" {
-		t.Fatalf("open contradictions = %+v", open)
+	for _, p := range []string{"compiled/voids/siblings.md", "compiled/voids/missing.md", "compiled/events/founding-1986.md"} {
+		if _, ok, err := ReadContradiction(ctx, pages, presenceID, p); ok || err != nil {
+			t.Errorf("%s read as a contradiction (%v)", p, err)
+		}
 	}
 	// Donor search never sees a contradiction as a listener's page, and the
 	// void is the donor's: it is in the donor compiled filter.
