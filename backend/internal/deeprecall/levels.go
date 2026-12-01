@@ -76,6 +76,9 @@ type Recaller struct {
 	Reader Reader
 	// Filter is the subject to search; zero is the donor's compiled pages.
 	Filter data.PageFilter
+	// BirthYears gives the donor's birth year, which level 1 and above need
+	// to read an age ("in her twenties") as a time. Nil reads no ages.
+	BirthYears *BirthYears
 }
 
 // QueryText is the search text of a conversation tail: the reply path's
@@ -201,7 +204,11 @@ func (r *Recaller) expanded(ctx context.Context, q Query) ([]Candidate, error) {
 	if err != nil {
 		return nil, err
 	}
-	filter := AboutWhen(q.Tail).Filter(r.Filter)
+	birthYear, err := r.BirthYears.Of(ctx, q.PresenceID)
+	if err != nil {
+		return nil, err
+	}
+	filter := AboutWhen(q.Tail, birthYear).Filter(r.Filter)
 	hits, err := r.Store.Search(ctx, q.PresenceID, text, vec, model, SeedPool, filter)
 	if err != nil {
 		return nil, err

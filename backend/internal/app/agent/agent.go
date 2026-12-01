@@ -31,6 +31,7 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, js
 	memoromeRepo := data.NewMemoromePageRepo(db)
 	memoromeLogRepo := data.NewMemoromeLogRepo(db)
 	presenceRepo := data.NewPresenceRepo(db)
+	factRepo := data.NewOnboardingFactRepo(db)
 
 	embedder, err := provider.BuildEmbedder(cfg)
 	if err != nil {
@@ -55,7 +56,7 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, js
 	}
 	onboardingEngine := onboarding.NewEngine(onboardingDef,
 		data.NewOnboardingStateRepo(db), data.NewOnboardingStackRepo(db),
-		data.NewOnboardingFactRepo(db), data.NewOnboardingVisitRepo(db), data.NewOnboardingResponseRepo(db))
+		factRepo, data.NewOnboardingVisitRepo(db), data.NewOnboardingResponseRepo(db))
 	onboardingEngine.SetIdentityHooks(onboarding.IdentityHooks{
 		MemoromeRoot: memoromeRoot,
 		ResolveSlug:  presenceRepo.GetSlug,
@@ -84,7 +85,7 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, js
 		Presences:     presenceRepo,
 		Embedder:      embedder,
 		Onboarding:    onboardingEngine,
-		RecallLevels: recallLevels(memoromeRepo, embedder, memoromeRoot, func(s provider.LLMSettings) (adkmodel.LLM, error) {
+		RecallLevels: recallLevels(memoromeRepo, factRepo, embedder, memoromeRoot, func(s provider.LLMSettings) (adkmodel.LLM, error) {
 			return provider.BuildLLM(cfg, s)
 		}),
 	})

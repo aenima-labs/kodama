@@ -22,14 +22,17 @@ import (
 //	level 2  level 1's best deeprecall.ReadPool, then one model call (the
 //	         recall reader) keeps the pages the reply needs
 //
+// Both levels read an age in the question ("in her twenties") as years,
+// from the presence's birth_year onboarding fact.
+//
 // Level 2's model is the session's models.recall_reader slot and its system
 // prompt the presence's deployed recall_reader prompt (prompts/
 // recall_reader.md under the memorome root, written when settings that pin
 // prompts.recall_reader are deployed). A reader that fails, answers badly
 // or runs past the reply's deadline fails the level: the turn records the
 // error and gets no pages, never level 1's.
-func recallLevels(pages *data.MemoromePageRepo, embedder model.Embedder, root string, buildLLM func(provider.LLMSettings) (adkmodel.LLM, error)) map[int]recall.Recaller {
-	r := &deeprecall.Recaller{Store: pages}
+func recallLevels(pages *data.MemoromePageRepo, facts deeprecall.FactStore, embedder model.Embedder, root string, buildLLM func(provider.LLMSettings) (adkmodel.LLM, error)) map[int]recall.Recaller {
+	r := &deeprecall.Recaller{Store: pages, BirthYears: deeprecall.NewBirthYears(facts)}
 	if embedder != nil {
 		r.Embedder = embedder
 	}
