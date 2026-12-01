@@ -136,20 +136,30 @@ func ResolvePageFilter(filter PageFilter) PageFilter {
 	return filter
 }
 
+// hasPrefixSQL is the condition that col starts with the bound argument, as
+// strings.HasPrefix would have it: literal text, matched with case, and every
+// value when the argument is "". Every prefix query over memorome paths uses
+// it. LIKE would read "_" and "%" in a listener id or a folder as wildcards
+// and ignore ASCII case, and so reach another listener's folder.
+func hasPrefixSQL(col string) string {
+	return "instr(" + col + ", ?) = 1"
+}
+
 // PathFilterSQL returns a parameterized AND clause on col (e.g. "path" or
 // "w.path") and the bind args. A zero filter still applies the donor default.
+// Prefixes are matched as hasPrefixSQL matches them.
 func PathFilterSQL(filter PageFilter, col string) (clause string, args []any) {
 	if col == "" {
 		col = "path"
 	}
 	f := ResolvePageFilter(filter)
 	if f.IncludePrefix != "" {
-		clause += " AND " + col + " LIKE ?"
-		args = append(args, f.IncludePrefix+"%")
+		clause += " AND " + hasPrefixSQL(col)
+		args = append(args, f.IncludePrefix)
 	}
 	if f.ExcludePrefix != "" {
-		clause += " AND " + col + " NOT LIKE ?"
-		args = append(args, f.ExcludePrefix+"%")
+		clause += " AND NOT " + hasPrefixSQL(col)
+		args = append(args, f.ExcludePrefix)
 	}
 	return clause, args
 }
