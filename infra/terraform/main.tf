@@ -238,6 +238,8 @@ locals {
     "kodama-openai-api-key"     = "placeholder-set-via-deploy.set-secret"
     "kodama-elevenlabs-api-key" = "placeholder-set-via-deploy.set-secret"
     "kodama-anthropic-api-key"  = "placeholder-set-via-deploy.set-secret"
+    # bge-m3 embeddings on OpenRouter (the laptop runs the same model locally).
+    "kodama-openrouter-api-key" = "placeholder-set-via-deploy.set-secret"
   }
 }
 
@@ -476,6 +478,16 @@ resource "google_cloud_run_v2_service" "kodama" {
         value_source {
           secret_key_ref {
             secret  = google_secret_manager_secret.secrets["kodama-anthropic-api-key"].secret_id
+            version = "latest"
+          }
+        }
+      }
+      # Read once embed_provider is openrouter; until then the backend ignores it.
+      env {
+        name = "KODAMA_MODELS__OPENROUTER_API_KEY"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.secrets["kodama-openrouter-api-key"].secret_id
             version = "latest"
           }
         }
