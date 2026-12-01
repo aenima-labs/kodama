@@ -20,6 +20,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/genai"
 
+	"github.com/aenimalabs/kodama/internal/data"
 	promptctx "github.com/aenimalabs/kodama/internal/harness/context"
 	"github.com/aenimalabs/kodama/internal/harness/tools"
 	"github.com/aenimalabs/kodama/internal/model/provider"
@@ -138,7 +139,33 @@ const liveSessionNote = `
 
 # This session
 
-You hear the listener's voice and answer in speech. The working-memory block is below, at the end of these instructions, instead of in each turn. Your tools are memorome_search and memorome_read. There is no cite or abstain tool in this session: ground what you say in what you read, and when the memories do not hold the answer, say so plainly.`
+You hear the listener's voice and answer in speech. The working-memory block is below, at the end of these instructions, instead of in each turn. Your tools are memorome_search and memorome_read. There is no cite or abstain tool in this session: ground what you say in what you read, and when the memories do not hold the answer, say so plainly. When a search returns a void page (under voids/) that matches the question, read it before you answer and follow what it says.`
+
+// liveVoidNote goes on each void page in Live's search results. On 1 Dec 2026
+// Live declined starter1 from the void's search excerpt without reading the
+// page, so the decline cited nothing; a page Live reads is cited.
+const liveVoidNote = "A void page: a topic the donor declined or never covered. If it matches the question, read it with memorome_read before you answer, and follow what it says."
+
+// liveSearchHit is a memorome_search result as Live sees it.
+type liveSearchHit struct {
+	tools.MemoromeSearchResult
+	Note string `json:"note,omitempty"`
+}
+
+// liveSearchResult adds liveVoidNote to the void pages in a search result.
+func liveSearchResult(found tools.MemoromeSearchOutput) any {
+	hits := make([]liveSearchHit, 0, len(found.Results))
+	for _, r := range found.Results {
+		h := liveSearchHit{MemoromeSearchResult: r}
+		if data.IsVoidPath(r.Path) {
+			h.Note = liveVoidNote
+		}
+		hits = append(hits, h)
+	}
+	return struct {
+		Results []liveSearchHit `json:"results"`
+	}{hits}
+}
 
 // assembleLiveTurn is assembleTurn for the Live engine. Live declares its
 // own tools (liveToolDeclarations), so the role file must not name an opt-in
@@ -855,7 +882,9 @@ func (ls *liveSession) runTool(ctx context.Context, t *liveTurn, fc *genai.Funct
 		case "memorome_search":
 			var in tools.MemoromeSearchInput
 			if err = decodeArgs(fc.Args, &in); err == nil {
-				out, err = tools.SearchPages(spanCtx, in)
+				var found tools.MemoromeSearchOutput
+				found, err = tools.SearchPages(spanCtx, in)
+				out = liveSearchResult(found)
 				ls.mu.Lock()
 				t.out.Searched = true
 				t.out.SearchQueries = append(t.out.SearchQueries, in.Query)
