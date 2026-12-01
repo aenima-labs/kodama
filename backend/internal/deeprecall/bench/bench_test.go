@@ -207,10 +207,12 @@ func TestBenchReaderModel(t *testing.T) {
 	}
 	var out, errOut strings.Builder
 	var asked [2]string
+	var askedTemp float64
 	deps := func(m keepFirst) Deps {
 		return Deps{
-			ReaderModel: func(providerID, modelID string) (adkmodel.LLM, string, error) {
+			ReaderModel: func(providerID, modelID string, temperature float64) (adkmodel.LLM, string, error) {
 				asked = [2]string{providerID, modelID}
+				askedTemp = temperature
 				return m, "fake keep-first", nil
 			},
 			Out: &out, Err: &errOut,
@@ -227,12 +229,12 @@ func TestBenchReaderModel(t *testing.T) {
 		return rep, err
 	}
 
-	rep, err := run(keepFirst{}, "--reader", "model", "--reader-provider", "anthropic", "--reader-model", "claude-haiku-4-5")
+	rep, err := run(keepFirst{}, "--reader", "model", "--reader-provider", "anthropic", "--reader-model", "claude-haiku-4-5", "--reader-temperature", "0.2")
 	if err != nil {
 		t.Fatalf("--reader model: %v\n%s", err, errOut.String())
 	}
-	if asked != [2]string{"anthropic", "claude-haiku-4-5"} {
-		t.Fatalf("reader built for %v", asked)
+	if asked != [2]string{"anthropic", "claude-haiku-4-5"} || askedTemp != 0.2 {
+		t.Fatalf("reader built for %v at temperature %g", asked, askedTemp)
 	}
 	if rep.Describe["reader"] != "model: fake keep-first" || !strings.HasPrefix(rep.Describe["reader_prompt"].(string), "factory (sha256 ") {
 		t.Fatalf("describe = %v", rep.Describe)
@@ -263,6 +265,9 @@ func TestBenchReaderModel(t *testing.T) {
 		{"--reader", "oracle"},
 		{"--reader", "model", "--reader-ms", "200"},
 		{"--reader-model", "gpt-5.6-luna"},
+		{"--reader-temperature", "0.2"},
+		{"--reader", "model", "--reader-temperature", "2.5"},
+		{"--reader", "model", "--reader-temperature", "-1"},
 		{"--reader", "model", "--reader-prompt", filepath.Join(dir, "missing.md")},
 	} {
 		if _, err := run(keepFirst{}, bad...); err == nil {

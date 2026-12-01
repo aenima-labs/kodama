@@ -49,17 +49,22 @@ func configuredEmbedder() (deeprecall.QueryEmbedder, error) {
 // readerModel builds the reader model the way a session's
 // models.recall_reader slot is resolved: an empty provider is the
 // deployment's LLM provider, an empty model that provider's reader default.
-func readerModel(providerID, modelID string) (adkmodel.LLM, string, error) {
+func readerModel(providerID, modelID string, temperature float64) (adkmodel.LLM, string, error) {
 	cfg, err := loadConfig()
 	if err != nil {
 		return nil, "", err
 	}
 	s := provider.DefaultRecallReader(cfg, providerID, modelID)
+	s.Temperature = temperature
 	llm, err := provider.BuildLLM(cfg, s)
 	if err != nil {
 		return nil, "", err
 	}
-	return llm, s.Provider + " " + s.Model, nil
+	name := s.Provider + " " + s.Model
+	if temperature != 0 {
+		name += fmt.Sprintf(" temperature %g", temperature)
+	}
+	return llm, name, nil
 }
 
 func loadConfig() (*config.Config, error) {

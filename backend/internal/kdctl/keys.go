@@ -27,6 +27,10 @@ var settingKeys = map[string][]string{
 	// recall_reader.* is recall level 2's reader model (models.recall_reader).
 	"recall_reader.provider": {"models", "recall_reader", "provider"},
 	"recall_reader.model":    {"models", "recall_reader", "model"},
+	// recall_reader.temperature=T is the reader's sampling temperature;
+	// 0 leaves it to the provider. A model with a fixed temperature (Claude
+	// Haiku 4.5, GPT-5.6 Luna) does not take it.
+	"recall_reader.temperature": {"models", "recall_reader", "temperature"},
 	// listener.memory=session makes every listener session a first meeting
 	// (a shared demo sign-in); remember is the default.
 	"listener.memory": {"models", "listener_memory"},
@@ -70,6 +74,16 @@ var settingCounts = map[string]bool{
 	"recall.max_turn_lag":     true,
 }
 
+// settingTemperatures are keys whose value is a sampling temperature from 0
+// to MaxTemperature; 0 is the provider's default.
+var settingTemperatures = map[string]bool{
+	"recall_reader.temperature": true,
+}
+
+// MaxTemperature is the highest temperature a key takes, the top of the
+// providers' common range.
+const MaxTemperature = 2.0
+
 // settingValues limits keys that take one of a few values.
 var settingValues = map[string][]string{
 	"listener.memory": {"remember", "session"},
@@ -107,6 +121,14 @@ func applyKeys(doc map[string]any, pairs []string) error {
 				return fail(ExitUsage, "%s must be at most %d", key, provider.MaxRecallTopK)
 			}
 			setPath(doc, path, n)
+			continue
+		}
+		if settingTemperatures[key] {
+			f, err := strconv.ParseFloat(val, 64)
+			if err != nil || f < 0 || f > MaxTemperature {
+				return fail(ExitUsage, "%s must be a number from 0 to %g", key, MaxTemperature)
+			}
+			setPath(doc, path, f)
 			continue
 		}
 		if settingInts[key] {

@@ -89,4 +89,15 @@ func TestApplyKeysRecallReader(t *testing.T) {
 	if err := applyKeys(doc, []string{"prompts.recall_reader=0"}); err == nil {
 		t.Fatal("prompts.recall_reader=0 accepted")
 	}
+	if err := applyKeys(doc, []string{"recall_reader.temperature=0.2"}); err != nil {
+		t.Fatal(err)
+	}
+	if temp := reader["temperature"]; temp != 0.2 {
+		t.Fatalf("models.recall_reader.temperature = %#v, want the number 0.2", temp)
+	}
+	for _, bad := range []string{"recall_reader.temperature=hot", "recall_reader.temperature=-0.1", "recall_reader.temperature=2.5"} {
+		if err := applyKeys(doc, []string{bad}); err == nil {
+			t.Fatalf("%s accepted", bad)
+		}
+	}
 }
