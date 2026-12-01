@@ -17,11 +17,12 @@ import (
 //	valid_from  first day metadata.valid_from can mean, as YYYYMMDD; 0 = unknown
 //	valid_to    last day metadata.valid_to can mean, as YYYYMMDD; 0 = unknown
 //	importance  metadata.importance: 0 none, 1 low, 2 medium, 3 high
+//	tags        metadata.tags, normalised (see tagColumn)
 //
 // derived_v is the version of this derivation (and of the derived tables in
 // page_derived.go) the row was written with. OpenSQLite derives again every
 // row with an older version, so a change here reaches existing stores.
-const derivedVersion = 2
+const derivedVersion = 3
 
 // StatusSuperseded marks a page replaced by a newer one (docs/14-memorome.md §4).
 const StatusSuperseded = "superseded"
@@ -29,9 +30,10 @@ const StatusSuperseded = "superseded"
 // PageFacets are the derived fields of one page.
 type PageFacets struct {
 	Status     string
-	ValidFrom  int // YYYYMMDD, 0 = unknown
-	ValidTo    int // YYYYMMDD, 0 = unknown
-	Importance int // 0..3
+	ValidFrom  int    // YYYYMMDD, 0 = unknown
+	ValidTo    int    // YYYYMMDD, 0 = unknown
+	Importance int    // 0..3
+	Tags       string // normalised tags, each between newlines (tagColumn)
 }
 
 // Period is a span of days, both ends included, as YYYYMMDD. A zero Period
@@ -73,7 +75,74 @@ func FacetsOf(meta map[string]any) PageFacets {
 	f.ValidFrom = dateBound(meta["valid_from"], false)
 	f.ValidTo = dateBound(meta["valid_to"], true)
 	f.Importance = ImportanceRank(meta["importance"])
+	f.Tags = tagColumn(metadataTags(meta["tags"]))
 	return f
+}
+
+// metadataTags reads metadata.tags: a list, or one tag on its own. A number
+// (a year written without quotes) is a tag as written.
+func metadataTags(v any) []string {
+	list, ok := v.([]any)
+	if !ok {
+		list = []any{v}
+	}
+	var out []string
+	for _, item := range list {
+		switch x := item.(type) {
+		case string:
+			out = append(out, x)
+		case float64:
+			out = append(out, strconv.FormatFloat(x, 'f', -1, 64))
+		}
+	}
+	return out
+}
+
+// normalizeTag is the form a tag is stored and matched in: lower case, with
+// every run of white space as one space, so it holds no newline. "" is not a
+// tag.
+func normalizeTag(tag string) string {
+	return strings.ToLower(strings.Join(strings.Fields(tag), " "))
+}
+
+// tagColumn is memorome_pages.tags: each tag normalised, once, between
+// newlines ("\nfamily\nwork\n"), or "" for none. A page carries tag t when
+// the column contains "\n"+t+"\n", one substring test in SQL and in Go.
+func tagColumn(tags []string) string {
+	var b strings.Builder
+	for _, tag := range tags {
+		t := normalizeTag(tag)
+		if t == "" || strings.Contains(b.String(), "\n"+t+"\n") {
+			continue
+		}
+		if b.Len() == 0 {
+			b.WriteByte('\n')
+		}
+		b.WriteString(t)
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
+
+// tagNeedles is what the tags column of a page must contain to pass f.Tags.
+func (f PageFilter) tagNeedles() []string {
+	var out []string
+	for _, tag := range f.Tags {
+		if t := normalizeTag(tag); t != "" {
+			out = append(out, "\n"+t+"\n")
+		}
+	}
+	return out
+}
+
+// folderPrefix is f.Folder as a literal path prefix that ends in "/", so
+// compiled/events does not take in compiled/events-old/. "" is no folder.
+func (f PageFilter) folderPrefix() string {
+	p := strings.Trim(strings.ReplaceAll(strings.TrimSpace(f.Folder), "\\", "/"), "/")
+	if p == "" {
+		return ""
+	}
+	return p + "/"
 }
 
 // ImportanceRank maps low | medium | high to 1 | 2 | 3, anything else to 0.
@@ -185,6 +254,25 @@ func (f PageFilter) keepFacets(status string, from, to int) bool {
 	}
 }
 
+// rowMatcher returns the test of the facet filters on a cached row. It keeps
+// the pages FacetFilterSQL keeps.
+func (f PageFilter) rowMatcher() func(*embedRow) bool {
+	folder, tags := f.folderPrefix(), f.tagNeedles()
+	return func(row *embedRow) bool {
+		if !f.keepFacets(row.status, row.from, row.to) ||
+			(f.MinImportance > 0 && row.importance < f.MinImportance) ||
+			!strings.HasPrefix(row.path, folder) {
+			return false
+		}
+		for _, tag := range tags {
+			if !strings.Contains(row.tags, tag) {
+				return false
+			}
+		}
+		return true
+	}
+}
+
 // FacetFilterSQL is the AND clause of the facet filters on the columns of the
 // table alias (e.g. "w" or ""), with its bind args.
 func FacetFilterSQL(f PageFilter, alias string) (string, []any) {
@@ -220,6 +308,20 @@ func FacetFilterSQL(f PageFilter, alias string) (string, []any) {
 		clause += " AND " + col("status") + " != ?"
 		args = append(args, StatusSuperseded)
 	}
+	// instr, not LIKE: a folder and a tag are literal text, matched with case,
+	// as rowMatcher matches them.
+	if folder := f.folderPrefix(); folder != "" {
+		clause += " AND instr(" + col("path") + ", ?) = 1"
+		args = append(args, folder)
+	}
+	for _, tag := range f.tagNeedles() {
+		clause += " AND instr(" + col("tags") + ", ?) > 0"
+		args = append(args, tag)
+	}
+	if f.MinImportance > 0 {
+		clause += " AND " + col("importance") + " >= ?"
+		args = append(args, f.MinImportance)
+	}
 	return clause, args
 }
 
@@ -238,9 +340,9 @@ func writeDerived(ctx context.Context, ex execer, id, presenceID, path, canon st
 	f := FacetsOf(meta)
 	if _, err := ex.ExecContext(ctx, `
 		UPDATE memorome_pages
-		SET status = ?, valid_from = ?, valid_to = ?, importance = ?, derived_v = ?
+		SET status = ?, valid_from = ?, valid_to = ?, importance = ?, tags = ?, derived_v = ?
 		WHERE id = ?`,
-		f.Status, f.ValidFrom, f.ValidTo, f.Importance, derivedVersion, id,
+		f.Status, f.ValidFrom, f.ValidTo, f.Importance, f.Tags, derivedVersion, id,
 	); err != nil {
 		return fmt.Errorf("page facets: %w", err)
 	}
