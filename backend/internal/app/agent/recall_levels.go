@@ -15,7 +15,7 @@ import (
 	adkmodel "google.golang.org/adk/v2/model"
 )
 
-// RecallLevels are the recall levels beyond level 0 that the reply path can
+// recallLevels are the recall levels beyond level 0 that the reply path can
 // be set to (recall.wait_level, recall.background_level), from deeprecall:
 //
 //	level 1  level 0 plus facet filters, the cue seed and link expansion
@@ -28,7 +28,7 @@ import (
 // prompts.recall_reader are deployed). A reader that fails, answers badly
 // or runs past the reply's deadline fails the level: the turn records the
 // error and gets no pages, never level 1's.
-func RecallLevels(pages *data.MemoromePageRepo, embedder model.Embedder, root string, buildLLM func(provider.LLMSettings) (adkmodel.LLM, error)) map[int]recall.Recaller {
+func recallLevels(pages *data.MemoromePageRepo, embedder model.Embedder, root string, buildLLM func(provider.LLMSettings) (adkmodel.LLM, error)) map[int]recall.Recaller {
 	r := &deeprecall.Recaller{Store: pages}
 	if embedder != nil {
 		r.Embedder = embedder

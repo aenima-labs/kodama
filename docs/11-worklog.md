@@ -9,7 +9,7 @@
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
-| 2.14    | 2026-12-01 | Anton  | W-009: `memorome_neighbors` is registered in the friend's tools, offered per presence with `recall.neighbors=on` (default `off`). `cmd/agent-worker` passes the recall settings to its sessions and registers recall levels 1 and 2; the Live engine withholds the lookup tools the recall settings withhold. |
+| 2.14    | 2026-12-01 | Anton  | W-009: `memorome_neighbors` is registered in the friend's tools, offered per presence with `recall.neighbors=on` (default `off`). `cmd/agent-worker` is deleted (it lagged `cmd/kodama`, and only its own Dockerfile built it); the Live engine withholds the lookup tools the recall settings withhold. |
 | 2.13    | 2026-11-29 | Anton  | W-009: recall level 2 has a real reader, one model call with its own slot `models.recall_reader` and versioned prompt `recall_reader`; levels 1 and 2 are offered on the reply path; `recall-bench --reader model`. |
 | 2.12    | 2026-11-26 | Anton  | W-009 phase 2 built: derived tables, cue seed, importance-weighted expansion, `memorome_neighbors`, superseded/validity filters, recall levels 0–2 and their benchmark. The store scales to a few thousand pages: cached cosine matrix, embedding provenance with re-embed, snapshots between stacks, `aina-full`. |
 | 2.11    | 2026-11-26 | Anton  | W-003: recall placement per presence (`recall=tool|wait|background|both`), one recall interface with levels, background recall jobs in process, a recall and timing record per listener turn, `memorizer_jobs=off` for evaluation runs, `evals/recall/` on the new setting. Durable blackboard still to do. |
@@ -238,7 +238,7 @@ Architecture: [`docs/12-cognition.md`](12-cognition.md). Memorome data: [`14-mem
   - `recall-bench --reader stub|model` (`--reader-provider`, `--reader-model`, `--reader-prompt`; `--reader-ms` stays the stub's wait).
 - **Landed 2026-12-01 (`memorome_neighbors` on the reply path):**
   - The friend agent carries the tool, and each model request withholds it unless the presence sets `recall.neighbors=on`. Default `off`; refused while the lookup tools are withheld. The latest factory friend role file lists it only when offered. The interviewer and the Live engine do not offer it ([`12-cognition.md`](12-cognition.md) §4.1).
-  - `cmd/agent-worker` passes the presence's recall, recall-reader, listener-memory and `memorizer_jobs` settings to its sessions (`VoiceSessionDeps.SetPresenceSettings`, shared with `cmd/kodama`) and registers recall levels 1 and 2.
+  - `VoiceSessionDeps.SetPresenceSettings` copies the presence's recall, recall-reader, listener-memory, fillers and `memorizer_jobs` settings onto a session's deps. `cmd/agent-worker` was first wired to it, then deleted with `backend/Dockerfile.agent-worker`: it had no voice config, Live engine or settings swap, and nothing but its own Dockerfile built it.
   - The Live engine declares and runs only the lookup tools the recall settings offer.
 - **Still to do:**
   1. Measure level 2 with the model reader on `aina-full` (`inv memorome.recall-bench --reader=model`), locally on Ollama and on one hosted provider, and pin the reader prompt version the paper reports.

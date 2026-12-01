@@ -71,7 +71,7 @@ func TestRecallLevels(t *testing.T) {
 		return llm, nil
 	}
 	levels := recall.NewLevels(recall.Fused{Pages: repo})
-	for level, r := range RecallLevels(repo, nil, root, build) {
+	for level, r := range recallLevels(repo, nil, root, build) {
 		levels.Register(level, r)
 	}
 	if got := levels.Available(); len(got) != 3 {
