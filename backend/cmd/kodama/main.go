@@ -15,12 +15,14 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"syscall"
+	"time"
 
 	"golang.org/x/sync/errgroup"
 
@@ -30,6 +32,7 @@ import (
 	"github.com/aenimalabs/kodama/internal/app/pipeline"
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/internal/handoff"
 	"github.com/aenimalabs/kodama/internal/queue"
 	"github.com/aenimalabs/kodama/internal/telemetry"
 	natsserver "github.com/nats-io/nats-server/v2/server"
@@ -37,6 +40,9 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "handoff" {
+		os.Exit(runHandoff(os.Args[2:]))
+	}
 	if err := run(context.Background()); err != nil {
 		fmt.Fprintf(os.Stderr, "fatal: %s\n", err)
 		os.Exit(1)
@@ -104,8 +110,32 @@ func run(ctx context.Context) error {
 	}
 	defer db.Close()
 
+	// ---- Database handoff (hosted only) ----
+	// When a new instance claims the database, appCtx is cancelled so every
+	// writer stops; see internal/handoff.
+	appCtx, stopApp := context.WithCancel(ctx)
+	defer stopApp()
+	hs, ho, handoffOn, err := handoffFromEnv(ctx)
+	if err != nil {
+		return fmt.Errorf("handoff: %w", err)
+	}
+	var watcher *handoff.Watcher
+	watchDone := make(chan error, 1)
+	if handoffOn {
+		watcher = handoff.NewWatcher(hs, ho)
+		go func() { watchDone <- watcher.Run(ctx) }()
+		go func() {
+			select {
+			case <-watcher.Fenced():
+				stopApp()
+			case <-ctx.Done():
+			}
+		}()
+		slog.Info("handoff: watching database ownership", "instance", ho.Instance, "revision", ho.Revision)
+	}
+
 	// ---- Launch all subsystems via errgroup ----
-	g, gCtx := errgroup.WithContext(ctx)
+	g, gCtx := errgroup.WithContext(appCtx)
 
 	g.Go(func() error {
 		slog.Info("starting api")
@@ -131,7 +161,42 @@ func run(ctx context.Context) error {
 		})
 	}
 
-	return g.Wait()
+	err = g.Wait()
+	if watcher == nil || ctx.Err() != nil {
+		return err
+	}
+	select {
+	case <-watcher.Fenced():
+	default:
+		return err
+	}
+
+	// Fenced: every subsystem has stopped. Close the database, give
+	// Litestream time to sync the last frames, then tell the new instance it
+	// may restore. Stay up answering 503 rather than exit: an exit would make
+	// Cloud Run restart this revision, and the restart would claim again.
+	if err != nil && !errors.Is(err, context.Canceled) {
+		slog.Warn("subsystem error while handing over", "err", err)
+	}
+	db.Close()
+	if err := sleepCtx(ctx, handoffSyncWait); err != nil {
+		return nil
+	}
+	if err := handoff.Release(ctx, hs, ho); err != nil {
+		slog.Error("handoff: release failed; the new instance will start after its wait", "err", err)
+	}
+	return serveFenced(ctx, cfg.HTTP.Port, watchDone)
+}
+
+func sleepCtx(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
 }
 
 // loadConfig resolves the config directory and loads the merged config.
