@@ -82,6 +82,11 @@ facts:
   - key: pronouns
     type: string
     profile: true
+  - key: birth_year
+    type: string
+    # Four digits ("1953"). Recall levels 1 and 2 turn an age in a question
+    # ("in her twenties") into years with it (docs/14-memorome.md §7). No
+    # graph node asks for it yet.
   - key: intro.greeted
     type: bool
   - key: intro.explained_kodama
