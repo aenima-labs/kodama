@@ -151,19 +151,16 @@ resource "google_artifact_registry_repository" "kodama" {
 # GCS buckets
 # ---------------------------------------------------------------------------
 
-# App-data bucket: holds the Litestream SQLite replica (db/) and any
-# overflow media that doesn't fit in the memorome FUSE volume.
+# App-data bucket: the memorome files (markdown + media, mounted at
+# /memoromes by GCS FUSE) and the Litestream SQLite replica (db/).
+# No age-based lifecycle rule: it would delete memorome files nobody has
+# rewritten for that long. Litestream prunes its own old snapshots and WAL.
 resource "google_storage_bucket" "appdata" {
   name          = "${var.project_id}-appdata-${var.env}"
   location      = var.region
   force_destroy = false
 
   uniform_bucket_level_access = true
-
-  lifecycle_rule {
-    condition { age = 365 }
-    action { type = "Delete" }
-  }
 }
 
 # Legacy media bucket (kept for backward compatibility; new uploads go to /memoromes).
