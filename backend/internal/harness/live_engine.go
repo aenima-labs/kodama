@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -133,11 +134,21 @@ const (
 
 // liveSessionNote replaces what the friend prompt says about tools the Live
 // engine does not have.
-const liveSessionNote = `
+func liveSessionNote(declared []*genai.FunctionDeclaration) string {
+	const intro = `
 
 # This session
 
-You hear the listener's voice and answer in speech. The working-memory block is below, at the end of these instructions, instead of in each turn. Your tools are memorome_search and memorome_read. There is no cite or abstain tool in this session: ground what you say in what you read, and when the memories do not hold the answer, say so plainly.`
+You hear the listener's voice and answer in speech. The working-memory block is below, at the end of these instructions, instead of in each turn. `
+	if len(declared) == 0 {
+		return intro + "You have no tools in this session: you cannot search or read memories, and there is no cite or abstain tool. Ground what you say in the working-memory block, and when it does not hold the answer, say so plainly."
+	}
+	names := make([]string, len(declared))
+	for i, d := range declared {
+		names[i] = d.Name
+	}
+	return intro + "Your tools are " + strings.Join(names, " and ") + ". There is no cite or abstain tool in this session: ground what you say in what you read, and when the memories do not hold the answer, say so plainly."
+}
 
 // assembleLiveTurn is assembleTurn for the Live engine. Live declares its
 // own tools (liveToolDeclarations), so the role file must not name an opt-in
@@ -196,11 +207,19 @@ func (vs *VoiceSession) runLive(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("live: greeting: %w", err)
 	}
+	withheld := mat.Turn().WithholdTools
+	if len(withheld) > 0 {
+		// Live recalls nothing per turn, so without the lookup tools the
+		// session has only what the working memory held at connect.
+		slog.Warn("live: the presence withholds the memorome lookup tools, and the Live engine runs no recall placement; replies can ground only in the working memory",
+			"session", vs.sessionID, "recall", vs.recall.currentSettings().EffectiveMode())
+	}
 	ls := &liveSession{
-		vs:      vs,
-		deps:    live,
-		cfg:     vs.liveConnectConfig(asm),
-		pending: map[string]bool{},
+		vs:       vs,
+		deps:     live,
+		cfg:      vs.liveConnectConfig(asm, withheld),
+		withheld: withheld,
+		pending:  map[string]bool{},
 	}
 	ls.speaker = newLiveSpeaker(vs)
 	if live.Activity != nil {
@@ -321,11 +340,17 @@ func (vs *VoiceSession) runLive(ctx context.Context) error {
 }
 
 // liveConnectConfig is the Live session setup: Kodama's filled role file,
-// the working-memory document, the memorome tools, transcription both ways,
-// Live's own end-of-speech detection, compression and resumption.
-func (vs *VoiceSession) liveConnectConfig(asm assembled) *genai.LiveConnectConfig {
+// the working-memory document, the memorome tools the presence does not
+// withhold, transcription both ways, Live's own end-of-speech detection,
+// compression and resumption.
+func (vs *VoiceSession) liveConnectConfig(asm assembled, withheld []string) *genai.LiveConnectConfig {
 	live := vs.deps.Live
-	system := asm.system + liveSessionNote
+	declared := liveToolDeclarations(withheld)
+	var offered []*genai.Tool
+	if len(declared) > 0 {
+		offered = []*genai.Tool{{FunctionDeclarations: declared}}
+	}
+	system := asm.system + liveSessionNote(declared)
 	if asm.wm != "" {
 		system += "\n\n" + asm.wm
 	}
@@ -336,7 +361,7 @@ func (vs *VoiceSession) liveConnectConfig(asm assembled) *genai.LiveConnectConfi
 			PrebuiltVoiceConfig: &genai.PrebuiltVoiceConfig{VoiceName: live.Voice},
 		}},
 		SystemInstruction:        genai.NewContentFromText(system, genai.RoleUser),
-		Tools:                    []*genai.Tool{{FunctionDeclarations: liveToolDeclarations()}},
+		Tools:                    offered,
 		InputAudioTranscription:  &genai.AudioTranscriptionConfig{CustomVocabulary: vocab},
 		OutputAudioTranscription: &genai.AudioTranscriptionConfig{},
 		RealtimeInputConfig:      liveRealtimeInput(live),
@@ -387,13 +412,15 @@ func liveRealtimeInput(live *LiveDeps) *genai.RealtimeInputConfig {
 	}}
 }
 
-func liveToolDeclarations() []*genai.FunctionDeclaration {
+// liveToolDeclarations are the Live engine's tools without the withheld
+// ones: the presence's recall settings, as for the cascade.
+func liveToolDeclarations(withheld []string) []*genai.FunctionDeclaration {
 	schema := func(raw []byte) any {
 		var v any
 		_ = json.Unmarshal(raw, &v)
 		return v
 	}
-	return []*genai.FunctionDeclaration{
+	all := []*genai.FunctionDeclaration{
 		{
 			Name:                 "memorome_search",
 			Description:          "Search compiled memorome pages about the person's life. Returns path, metadata, a matched excerpt and a relevance score. Always call this before making a factual claim about the person's life.",
@@ -407,6 +434,9 @@ func liveToolDeclarations() []*genai.FunctionDeclaration {
 			Behavior:             genai.BehaviorBlocking,
 		},
 	}
+	return slices.DeleteFunc(all, func(d *genai.FunctionDeclaration) bool {
+		return slices.Contains(withheld, d.Name)
+	})
 }
 
 // liveSession is one Live engine session: the connection (replaced on a
@@ -423,6 +453,9 @@ type liveSession struct {
 	ended   chan error
 	turn    *liveTurn
 	pending map[string]bool
+	// withheld are the tools this session does not offer. A call to one is
+	// refused, as in the cascade.
+	withheld []string
 	// speechEnd is when the listener's last speech ended, by Kodama's VAD
 	// or Live's report, and endSeq the activity it closed.
 	speechEnd time.Time
@@ -850,6 +883,10 @@ func (ls *liveSession) runTool(ctx context.Context, t *liveTurn, fc *genai.Funct
 	var out any
 	var err error
 	_ = telemetry.Run(toolCtx, "kodama.tool."+fc.Name, func(spanCtx context.Context) error {
+		if slices.Contains(ls.withheld, fc.Name) {
+			err = fmt.Errorf("tool %q not found", fc.Name)
+			return err
+		}
 		switch fc.Name {
 		case "memorome_search":
 			var in tools.MemoromeSearchInput
