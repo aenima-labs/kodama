@@ -11,6 +11,7 @@ import (
 
 	"github.com/aenimalabs/kodama/internal/app/settingsutil"
 	"github.com/aenimalabs/kodama/internal/buildinfo"
+	"github.com/aenimalabs/kodama/internal/busy"
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/internal/model/provider"
@@ -123,6 +124,10 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 		})
 	})
 	registerAdminPresenceRoutes(mux, cfg, db, presenceRepo, onboardingEngine)
+
+	// The instance's own keep-alive while it works outside a request
+	// (internal/busy). Without this process's secret it is a 404.
+	mux.Handle("GET "+busy.Path, busy.Handler())
 
 	mux.HandleFunc("GET /health", healthHandler)
 	mux.HandleFunc("GET /healthz", healthHandler)

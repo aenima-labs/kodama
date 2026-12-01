@@ -12,6 +12,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/aenimalabs/kodama/internal/audio"
+	"github.com/aenimalabs/kodama/internal/busy"
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/internal/harness"
@@ -122,7 +123,12 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, js
 	reg := newSessionRegistry()
 
 	sub, err := nc.Subscribe("sessions.start", func(msg *nats.Msg) {
-		go startVoiceSession(ctx, msg.Data, sessionHandler, cfg, lkCfg, js, vadCfg, reg, nc)
+		// A session sends no HTTP while it runs; hold the instance until it ends.
+		release := busy.Hold("voice session")
+		go func() {
+			defer release()
+			startVoiceSession(ctx, msg.Data, sessionHandler, cfg, lkCfg, js, vadCfg, reg, nc)
+		}()
 	})
 	if err != nil {
 		return err

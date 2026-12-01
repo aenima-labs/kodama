@@ -22,6 +22,7 @@ import (
 	"google.golang.org/genai"
 
 	"github.com/aenimalabs/kodama/internal/app/settingsutil"
+	"github.com/aenimalabs/kodama/internal/busy"
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/internal/harness"
@@ -292,12 +293,14 @@ func runMemorizerScanner(
 				continue
 			}
 			for _, id := range ids {
+				release := busy.Hold("memorizer scan")
 				scanCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 				if err := memorizerIngest(scanCtx, id, cfg, memoromeRoot,
 					convRepo, memoromeRepo, memoromeLogRepo, presenceRepo, embedder, js); err != nil {
 					slog.Warn("maintenance scanner: session error", "session_id", id, "err", err)
 				}
 				cancel()
+				release()
 			}
 		}
 	}
