@@ -1,6 +1,7 @@
 package prompts
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -87,10 +88,17 @@ func Write(root, slug, name, body, donorName string, opts WriteOptions) error {
 	if body == "" {
 		return fmt.Errorf("write prompt %s: empty body", name)
 	}
+	data := []byte(body + "\n")
+	// Hosted, /memoromes is GCS FUSE: every write is an object upload, and
+	// kodama-api rewrites every presence's prompts at boot. Skip a file that
+	// already holds this text, so a cold start does not wait on the uploads.
+	if cur, err := os.ReadFile(abs); err == nil && bytes.Equal(cur, data) {
+		return nil
+	}
 	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
 		return fmt.Errorf("write prompt %s mkdir: %w", name, err)
 	}
-	if err := os.WriteFile(abs, []byte(body+"\n"), 0o644); err != nil {
+	if err := os.WriteFile(abs, data, 0o644); err != nil {
 		return fmt.Errorf("write prompt %s: %w", name, err)
 	}
 	return nil

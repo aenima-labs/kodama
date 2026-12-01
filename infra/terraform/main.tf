@@ -144,7 +144,29 @@ resource "google_artifact_registry_repository" "kodama" {
   location      = var.region
   format        = "DOCKER"
   description   = "Kodama container images"
-  depends_on    = [google_project_service.apis]
+
+  # Every push to main adds a backend image (and often platform and
+  # Circumstances ones); by 1 Dec 2026 that was 860 images, 12.8 GB. Keep
+  # the newest 10 of each image, enough to roll back, and delete the rest
+  # once a day old. A serving revision's image is always among the newest.
+  cleanup_policy_dry_run = false
+  cleanup_policies {
+    id     = "keep-newest-10"
+    action = "KEEP"
+    most_recent_versions {
+      keep_count = 10
+    }
+  }
+  cleanup_policies {
+    id     = "delete-the-rest"
+    action = "DELETE"
+    condition {
+      tag_state  = "ANY"
+      older_than = "86400s"
+    }
+  }
+
+  depends_on = [google_project_service.apis]
 }
 
 # ---------------------------------------------------------------------------
@@ -583,11 +605,17 @@ resource "google_cloud_run_v2_service" "kodama" {
         mount_path = "/cloudsql"
       }
 
+      # Two vCPUs for voice headroom (the busiest minute in Nov 2026 used
+      # 0.76). Memory peaked at 205 MiB, the database file included.
+      # CPU stays allocated while the instance lives (instance-based
+      # billing): voice sessions and the memorizer run outside requests.
       resources {
         limits = {
           cpu    = "2"
-          memory = "2Gi"
+          memory = "1Gi"
         }
+        cpu_idle          = false
+        startup_cpu_boost = true
       }
 
       # NOTE: Cloud Run's own startup/liveness probes are internal-only and
@@ -597,13 +625,15 @@ resource "google_cloud_run_v2_service" "kodama" {
       # this path would fail against whatever image is currently running).
       # /health (not /healthz) is used for all *external* checks, since GFE
       # reserves and intercepts paths ending in "z" for public traffic.
+      # Checked every second from the start: kodama-api scales to zero, and
+      # a request that wakes it waits for this probe. Two minutes in all.
       startup_probe {
         http_get {
           path = "/healthz"
         }
-        initial_delay_seconds = 5
-        failure_threshold     = 12
-        period_seconds        = 5
+        initial_delay_seconds = 0
+        failure_threshold     = 120
+        period_seconds        = 1
       }
 
       liveness_probe {
@@ -615,9 +645,18 @@ resource "google_cloud_run_v2_service" "kodama" {
     }
 
     # Managed Prometheus sidecar. Scrapes the app's /metrics on localhost.
+    # It defaulted to a whole vCPU, a third of the instance's bill; scraping
+    # one target a minute needs a fraction of that.
     containers {
       name  = "collector"
       image = "us-docker.pkg.dev/cloud-ops-agents-artifacts/cloud-run-gmp-sidecar/cloud-run-gmp-sidecar:1.2.0"
+      resources {
+        limits = {
+          cpu    = "250m"
+          memory = "256Mi"
+        }
+        cpu_idle = false
+      }
     }
 
     # GCS FUSE volume — memorome markdown + media files.
@@ -635,9 +674,14 @@ resource "google_cloud_run_v2_service" "kodama" {
       }
     }
 
-    # Single instance: SQLite is a single-writer database.
+    # At most one instance: SQLite is a single-writer database.
+    # None when idle: Cloud Run starts one on the first request. Work
+    # outside requests (voice sessions, memorizer) keeps it running through
+    # internal/busy, which holds a request open to the instance itself.
+    # Before a demo, `uv run inv deploy.warm` keeps one instance up
+    # (service-level minimum, which this file ignores; see lifecycle).
     scaling {
-      min_instance_count = 1
+      min_instance_count = 0
       max_instance_count = 1
     }
   }

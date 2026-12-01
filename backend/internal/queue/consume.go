@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/nats-io/nats.go/jetstream"
+
+	"github.com/aenimalabs/kodama/internal/busy"
 )
 
 // Messages pulls from one of Kodama's consumers and keeps pulling when the
@@ -22,6 +24,10 @@ type Messages struct {
 	spec  consumerSpec
 	label string
 	it    jetstream.MessagesContext
+	// release ends the instance hold for the message handed out last: a
+	// message counts as work (internal/busy) until the caller asks for the
+	// next one or stops.
+	release func()
 }
 
 // Consume starts pulling from the named consumer. label prefixes its log
@@ -58,7 +64,10 @@ func (m *Messages) start(ctx context.Context) error {
 }
 
 // Next returns the next message. It returns an error only once ctx is done.
+// The instance stays held (internal/busy) while the caller handles the
+// message, until it calls Next again or Stop.
 func (m *Messages) Next(ctx context.Context) (jetstream.Msg, error) {
+	m.done()
 	wait := time.Second
 	for {
 		if err := ctx.Err(); err != nil {
@@ -79,6 +88,7 @@ func (m *Messages) Next(ctx context.Context) (jetstream.Msg, error) {
 		}
 		msg, err := m.it.Next(jetstream.NextContext(ctx))
 		if err == nil {
+			m.release = busy.Hold(m.label)
 			return msg, nil
 		}
 		if ctx.Err() != nil {
@@ -91,8 +101,17 @@ func (m *Messages) Next(ctx context.Context) (jetstream.Msg, error) {
 	}
 }
 
+// done releases the hold for the last message handed out.
+func (m *Messages) done() {
+	if m.release != nil {
+		m.release()
+		m.release = nil
+	}
+}
+
 // Stop stops the current iterator.
 func (m *Messages) Stop() {
+	m.done()
 	if m.it != nil {
 		m.it.Stop()
 		m.it = nil

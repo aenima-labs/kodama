@@ -28,6 +28,7 @@ import (
 	"github.com/aenimalabs/kodama/internal/app/api"
 	"github.com/aenimalabs/kodama/internal/app/discovery"
 	"github.com/aenimalabs/kodama/internal/app/pipeline"
+	"github.com/aenimalabs/kodama/internal/busy"
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/internal/queue"
@@ -121,6 +122,19 @@ func run(ctx context.Context) error {
 		slog.Info("starting pipeline worker")
 		return pipeline.Run(gCtx, cfg, db, nc, js)
 	})
+
+	// On Cloud Run, keep the instance while it works outside a request
+	// (voice sessions, memorizer and embed jobs); kodama-api scales to zero.
+	holdURL, err := busy.SelfURL(ctx)
+	if err != nil {
+		slog.Warn("busy: no self URL; the instance may stop during a voice session", "err", err)
+	}
+	if holdURL != "" {
+		g.Go(func() error {
+			busy.Run(gCtx, holdURL)
+			return nil
+		})
+	}
 
 	// In-process beacon is for host `go run` only. Docker Compose sets
 	// discovery.enabled=false; LAN ads come from host discoveryd.

@@ -6,6 +6,9 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"time"
+
+	"golang.org/x/sync/errgroup"
 
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
@@ -76,26 +79,39 @@ func registerPresencePromptRoutes(mux *http.ServeMux, cfg *config.Config, presen
 	})
 }
 
+// materializeParallel bounds the presences written at once at boot. Each
+// presence is a few catalog reads and a few files on GCS FUSE, where a
+// write is an object upload: one by one, 27 presences took 10 s of a cold
+// start.
+const materializeParallel = 8
+
 func materializePresencePrompts(ctx context.Context, cat *catalog.Store, presenceRepo data.PresenceStore, root string) error {
 	if cat != nil {
+		start := time.Now()
 		rows, err := cat.ListActiveSettings(ctx)
 		if err != nil {
 			return err
 		}
+		g, gCtx := errgroup.WithContext(ctx)
+		g.SetLimit(materializeParallel)
 		for _, row := range rows {
-			p, err := cat.GetPresence(ctx, row.PresenceID)
-			if err != nil {
-				return err
-			}
-			if p.Slug == "" {
-				continue
-			}
-			if err := writeSettingsFiles(ctx, presenceRepo, p.Slug, p.DisplayName, row, true); err != nil {
-				return err
-			}
+			g.Go(func() error {
+				p, err := cat.GetPresence(gCtx, row.PresenceID)
+				if err != nil {
+					return err
+				}
+				if p.Slug == "" {
+					return nil
+				}
+				return writeSettingsFiles(gCtx, presenceRepo, p.Slug, p.DisplayName, row, true)
+			})
+		}
+		if err := g.Wait(); err != nil {
+			return err
 		}
 		if len(rows) > 0 {
-			slog.Info("materialized active settings prompts", "presences", len(rows))
+			slog.Info("materialized active settings prompts", "presences", len(rows),
+				"elapsed_ms", time.Since(start).Milliseconds())
 		}
 		return nil
 	}
