@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/internal/data/catalog"
 	"github.com/google/uuid"
 	"github.com/livekit/protocol/auth"
 	"github.com/nats-io/nats.go"
@@ -54,6 +56,17 @@ func run(ctx context.Context) error {
 	}
 	defer db.Close()
 	presenceRepo := data.NewPresenceRepo(db)
+
+	// Platform catalog, for the named listeners a client may not pose as.
+	var listeners data.NamedListeners
+	if cfg.DB.URL != "" {
+		cat, err := catalog.Open(ctx, cfg.DB.URL)
+		if err != nil {
+			return fmt.Errorf("catalog open: %w", err)
+		}
+		defer cat.Close()
+		listeners = cat
+	}
 
 	// NATS
 	nc, err := nats.Connect(cfg.NATS.URL)
@@ -137,9 +150,22 @@ func run(ctx context.Context) error {
 			return
 		}
 
+		// Static tokens name no listener, so the client's identity cannot be
+		// a named listener's.
 		listenerID := req.Identity
 		if listenerID == "" {
-			listenerID = "anonymous-" + uuid.NewString()[:8]
+			listenerID = data.AnonymousListenerPrefix + uuid.NewString()[:8]
+		} else if err := data.CheckClientListenerID(r.Context(), listeners, listenerID); err != nil {
+			switch {
+			case errors.Is(err, data.ErrListenerIDFormat):
+				http.Error(w, err.Error(), http.StatusBadRequest)
+			case errors.Is(err, data.ErrListenerIDNamed):
+				http.Error(w, err.Error(), http.StatusForbidden)
+			default:
+				slog.Error("create session", "err", err)
+				http.Error(w, "internal error", http.StatusInternalServerError)
+			}
+			return
 		}
 
 		sessionID := uuid.NewString()
