@@ -194,7 +194,7 @@ type VoiceSessionDeps struct {
 
 // SetPresenceSettings copies the presence settings that change how a session
 // behaves onto d. Every process that starts a voice session calls it, so a
-// setting works the same under cmd/kodama and cmd/agent-worker. The STT and
+// setting works the same wherever a session starts. The STT and
 // TTS clients and the runners are built by the caller.
 func (d *VoiceSessionDeps) SetPresenceSettings(s provider.ProfileSettings) {
 	d.Fillers = s.Fillers

@@ -84,7 +84,7 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, js
 		Presences:     presenceRepo,
 		Embedder:      embedder,
 		Onboarding:    onboardingEngine,
-		RecallLevels: RecallLevels(memoromeRepo, embedder, memoromeRoot, func(s provider.LLMSettings) (adkmodel.LLM, error) {
+		RecallLevels: recallLevels(memoromeRepo, embedder, memoromeRoot, func(s provider.LLMSettings) (adkmodel.LLM, error) {
 			return provider.BuildLLM(cfg, s)
 		}),
 	})
@@ -283,7 +283,7 @@ func startVoiceSession(
 		// audioMuteFor holds capture muted for the client's playback, not
 		// just until the bytes are sent; speechStartCh and bargeInCh let a
 		// turn drop work the user has already talked over. All three come
-		// from the AudioSession, as in cmd/agent-worker.
+		// from the AudioSession.
 		audioMuteFor  func(time.Duration)
 		speechStartCh <-chan struct{}
 		bargeInCh     <-chan struct{}

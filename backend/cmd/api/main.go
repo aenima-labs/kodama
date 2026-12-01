@@ -169,7 +169,7 @@ func run(ctx context.Context) error {
 			sessionID, presenceID, roomName, listenerID,
 		)
 
-		// Notify agent-worker — includes role so the worker picks the right prompt.
+		// Notify the agent — includes role so the worker picks the right prompt.
 		startPayload, _ := json.Marshal(map[string]string{
 			"session_id":    sessionID,
 			"room":          roomName,
