@@ -70,8 +70,8 @@ Deployment config (`config/base.yaml`, `models.`):
 - **Prompt.** The friend role file, the working-memory document and a short note on the session's tools go into the system instruction once, at connect. Live has no per-turn injection.
 - **Tools.** `memorome_search` and `memorome_read` run Kodama's own code (`tools.SearchPages`, `tools.ReadPage`), blocking.
   - There is no `cite` or `abstain` tool. A non-blocking call answered `SILENT` ended Live's turn without speech. Blocking calls held the answer back by several seconds.
-  - Searches and reads are recorded on the turn.
-- **Audio out.** Live sends 24 kHz PCM at about real time (1.00–1.03×). By default the engine publishes an Opus audio track, `kodama-voice`, in the room and sends one 20 ms frame of it every 20 ms (`live_track.go`):
+  - Searches and reads are recorded on the turn. A page Live read is the turn's citation (`cite_paths`), as a read is on the cascade. A turn that only searched cites nothing.
+- **Audio out.** Live sends 24 kHz PCM at about real time (1.00–1.03×). By default the engine publishes an Opus audio track, `kodama-voice`, in the room and sends one 20 ms frame of it every 20 ms (`voice_track.go`, which the cascade also uses with `voice.audio: track`, `docs/22-cascade-voice-track.md`):
   - An answer starts once 100 ms of it has arrived. If it runs dry in the middle, it resumes once 60 ms has arrived. Between answers the track carries silence, so the stream never stops.
   - The listener's WebRTC stack plays the track as it arrives, with its own jitter buffer and echo cancellation. The web app and the iOS app play an agent's audio track without new code.
   - Safari starts the track's `<audio>` element only from a tap. The app shows "Tap to hear Kodama" while it waits, and plays the element from the next tap (`setVoiceTrackBlocked`).

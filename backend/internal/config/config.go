@@ -551,9 +551,19 @@ type VoiceConfig struct {
 	FillerAfterMs int `mapstructure:"filler_after_ms"`
 	// ChunkedTTS speaks a reply sentence by sentence, synthesizing the next
 	// chunk while the client plays the current one. Needs a client that
-	// queues tts.audio clips; older clients get one whole clip.
+	// queues tts.audio clips, or the voice track; older clients get one
+	// whole clip.
 	ChunkedTTS bool `mapstructure:"chunked_tts"`
+	// Audio is how the cascade's speech reaches the client: "track" (the
+	// agent's Opus voice track in the room, played as it is sent) or
+	// "clips" (tts.audio clips on the data channel, which the 13–14 Nov
+	// 2026 incidents came from). Empty means clips. The Gemini Live engine
+	// has its own switch, models.gemini_live_audio.
+	Audio string `mapstructure:"audio"`
 }
+
+// VoiceTrack reports whether the cascade speaks on the agent's voice track.
+func (v VoiceConfig) VoiceTrack() bool { return v.Audio == "track" }
 
 // VADConfig controls energy-based voice activity detection in the agent-worker.
 type VADConfig struct {

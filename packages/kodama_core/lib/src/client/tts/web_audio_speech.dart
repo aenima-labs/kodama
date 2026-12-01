@@ -49,7 +49,8 @@ Future<bool> playWebAudioSpeech(
 void stopWebAudioSpeech() => impl.stopWebAudioSpeech();
 
 /// Whether the browser refused to start the agent's voice track, the audio
-/// track Kodama streams Gemini Live's voice on. WebKit starts an `<audio>`
-/// element only from a tap, as with clips. While blocked, the "tap to hear"
-/// cue shows and the next tap anywhere starts the track. No-op off the web.
+/// track Kodama speaks on (Gemini Live, and the cascade with voice.audio:
+/// track). WebKit starts an `<audio>` element only from a tap, as with clips.
+/// While blocked, the "tap to hear" cue shows and the next tap anywhere
+/// starts the track. No-op off the web.
 void setVoiceTrackBlocked(bool blocked) => impl.setVoiceTrackBlocked(blocked);

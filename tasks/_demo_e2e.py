@@ -31,9 +31,10 @@ API = "https://dev.api.kodama.house"
 
 # Watches what the page receives and plays, so checks see what a visitor
 # would hear: the guide's data-channel messages (transcripts, agent state,
-# photos, errors; the TTS audio itself arrives as `tts.audio` chunks), every
-# <audio> playback the app starts (and whether the browser allowed it), and
-# the microphone audio sent over WebRTC.
+# photos, errors; with voice.audio: clips the TTS audio itself arrives as
+# `tts.audio` chunks), every <audio> playback the app starts (and whether the
+# browser allowed it), the agent's voice track (Gemini Live, and the cascade
+# with voice.audio: track), and the microphone audio sent over WebRTC.
 PAGE_PROBE = """
 (() => {
   if (window.__kodama) return;
@@ -138,7 +139,7 @@ PAGE_PROBE = """
     };
     tick();
   };
-  // The agent's voice track (Gemini Live), sampled every 50 ms until ms
+  // The agent's voice track (Live or the cascade), sampled every 50 ms until ms
   // from the latest call: the mean power of the incoming audio since the
   // sample before (0 for the silence the agent sends between answers), and
   // the audio WebRTC concealed for packets that came late or never.
@@ -356,8 +357,27 @@ def labels(dev: Device) -> list[str]:
     )
 
 
-def hold(dev: Device, x: float, y: float, ms: int = 2400) -> None:
-    """Press and hold like a finger (touch devices) or a mouse."""
+# The tree's ring fills in 1.6 s (KMotion.draw), but here the frame that
+# completes it comes late: a lone laptop page took the hold after 2.0–2.3 s
+# on 29 Nov 2026. A release before that undoes the hold. A fixed 2.4 s hold
+# was undone like this when a second page was open (the two-device unlock,
+# both dev runs on 28 Nov) and once on a lone page (15 Nov). So the harness
+# holds as a person does: until the app logs that the hold took.
+HOLD_MAX_MS = 8000
+UNLOCKING = "[listener] Unlocking with"
+LOCKING = "[listener] Locking."
+
+
+def hold(dev: Device, x: float, y: float, until: str) -> None:
+    """Press and hold like a finger (touch devices) or a mouse, until the
+    page logs a line containing `until` (at most HOLD_MAX_MS)."""
+    seen = len(dev.log)
+
+    def wait() -> None:
+        end = time.time() + HOLD_MAX_MS / 1000
+        while time.time() < end and not any(until in m for m in dev.log[seen:]):
+            dev.page.wait_for_timeout(100)
+
     if dev.touch:
         # The authenticator's own CDP session: a second session per hold,
         # detached afterwards, left Chrome without the virtual authenticator.
@@ -366,12 +386,12 @@ def hold(dev: Device, x: float, y: float, ms: int = 2400) -> None:
             "Input.dispatchTouchEvent",
             {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]},
         )
-        dev.page.wait_for_timeout(ms)
+        wait()
         cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
     else:
         dev.page.mouse.move(x, y)
         dev.page.mouse.down()
-        dev.page.wait_for_timeout(ms)
+        wait()
         dev.page.mouse.up()
 
 
@@ -432,7 +452,7 @@ TRACK_GAP_S = 0.6
 
 
 def track_sound(dev: Device, since_ms: float) -> dict:
-    """The agent's voice track (Gemini Live) from since_ms on the page clock:
+    """The agent's voice track (Live or the cascade) from since_ms on the page clock:
     when its sound first and last came, and the quiet stretches between,
     longer than a sample or two, in seconds. Empty when nothing sounded."""
     rows = (
@@ -540,7 +560,7 @@ def unlock(
                 ),
                 timeout=45000,
             ) as created:
-                hold(dev, x, y)
+                hold(dev, x, y, UNLOCKING)
             signed = _json(fin.value)
     except Exception as e:
         shot(dev, out, f"{label}-failed")
@@ -581,7 +601,7 @@ def sign_in_only(dev: Device, rep: Report) -> str:
     with dev.page.expect_response(
         lambda r: r.url.endswith("/v1/passkeys/login/finish"), timeout=20000
     ) as fin:
-        hold(dev, *tree_point(dev))
+        hold(dev, *tree_point(dev), UNLOCKING)
     body = _json(fin.value)
     rep.add(
         f"{dev.name}: passkey sign-in",
@@ -651,7 +671,16 @@ def greeting(
             _clip(text),
             soft=True,
         )
-    page_wait_for_quiet(dev)
+    quiet = page_wait_for_quiet(dev)
+    if not first and voice:
+        # On the voice track the guide holds "listening" back until the
+        # greeting has played out.
+        rep.add(
+            f"{dev.name}: greeting heard to the end ({label})",
+            quiet == "listening",
+            f"wait ended: {quiet}",
+            soft=True,
+        )
     shot(dev, out, label)
     return text
 
@@ -695,7 +724,7 @@ def ask(
     dev.page.wait_for_timeout(int(seconds * 1000) + 800)
     sent = audio(dev).get("outBytes", 0) - sent0
     turn = _demo_web._wait_for_turn(http, API, token, sid, before, timeout=120)
-    # Clips (the cascade) or the voice track (Gemini Live).
+    # Clips (the cascade with voice.audio: clips) or the voice track.
     new_plays, voice = _wait(
         lambda: (plays(dev)[p0:], track_sound(dev, asked * 1000)),
         lambda v: any(x.get("ok") is not None for x in v[0]) or v[1],
@@ -823,13 +852,28 @@ def ask(
             and any(t.startswith(f"Layer {tour_layer}") for t in card),
             f"turn {played or 'no beat'}; sent {sent or 'none'}; screen {card[:1] or 'none'}",
         )
-    page_wait_for_quiet(dev)
+    quiet = page_wait_for_quiet(dev)
     if on_track:
-        # The voice track streams the answer as Live speaks it. A gap in the
-        # stream sounds like a stutter. Live's own pauses (between
+        # The guide holds "listening" back until the answer has played out,
+        # so a wait that ends any other way left it unheard or cut.
+        rep.add(
+            f"{dev.name}: {name}: answer heard to the end",
+            quiet == "listening",
+            f"wait ended: {quiet}",
+            soft=True,
+        )
+        # The voice track streams the answer as it is spoken. A gap in the
+        # stream sounds like a stutter. Pauses in the speech itself (between
         # sentences, or while a lookup runs) also count, so the check only
-        # warns; the server's live.voice log has the gaps it caused.
-        voice = track_sound(dev, asked * 1000)
+        # warns; the server's live.voice / cascade.voice log has the gaps it
+        # caused. The cascade's fillers come before the reply, so its gaps
+        # count from "speaking", which the agent sends as the reply starts.
+        speaking = [
+            e.get("t", 0)
+            for e in events(dev, n0)
+            if e.get("type") == "agent.state" and e.get("state") == "speaking"
+        ]
+        voice = track_sound(dev, (speaking or [asked * 1000])[0])
         gaps = voice.get("gaps") or []
         rep.add(
             f"{dev.name}: {name}: voice track without long gaps",
@@ -921,7 +965,7 @@ def lock(dev: Device, http, sid: str, rep: Report, out: Path) -> None:
     token = device_token(dev)
     x, y = lock_point(dev)
     started = time.time()
-    hold(dev, x, y)
+    hold(dev, x, y, LOCKING)
     dev.page.wait_for_timeout(2500)
     after = labels(dev)
     gone = not any(t.startswith("Family photo") for t in after)
@@ -937,33 +981,58 @@ def lock(dev: Device, http, sid: str, rep: Report, out: Path) -> None:
     )
     shot(dev, out, "locked")
     if token:
-        doc = _get(http, sid, token)
+        # Locking sends a LiveKit leave, which ends the session at once. The
+        # wait is far below the 90 s grace that a lost connection gets.
+        doc = _wait(lambda: _get(http, sid, token), _ended, 20)
         rep.add(
             f"{dev.name}: session {sid[:8]} ended on the server",
             _ended(doc),
             _session_state(doc),
-            soft=True,
+            time.time() - started,
         )
 
 
-def page_wait_for_quiet(dev: Device, limit: float = 60) -> None:
-    """Wait until the guide has finished speaking, so the next line is not barge-in."""
+# The voice track counts as still speaking while it has sounded this
+# recently: longer than any pause inside an answer (0.63 s at most on
+# 28 Nov 2026).
+TRACK_QUIET_MS = 1500
+
+
+def page_wait_for_quiet(dev: Device, limit: float = 60) -> str:
+    """Wait until the guide has finished speaking, so the next line is not
+    barge-in. Returns how the wait ended: "listening" (the guide said so),
+    "stale" (no message for 8 s) or "timeout"."""
     end = time.time() + limit
+
+    def sounding() -> bool:
+        return bool(track_sound(dev, time.time() * 1000 - TRACK_QUIET_MS))
+
     while time.time() < end:
         dev.page.wait_for_timeout(1000)
+        # Keep sampling the voice track for as long as the wait lasts.
+        dev.page.evaluate("() => window.__kodama?.sampleIn(5000)")
         evts = events(dev)
         state = [e.get("state") for e in evts if e.get("type") == "agent.state"]
         busy = [x for x in plays(dev) if x.get("ok") and not x.get("ended")]
         # Nothing new for 8 s with nothing playing: the guide is done, or
-        # its messages stopped arriving (which other checks report).
+        # its messages stopped arriving (which other checks report). The
+        # voice track sends no messages while it plays, so it must also
+        # have gone quiet.
         stale = not evts or time.time() * 1000 - evts[-1].get("t", 0) > 8000
-        if not busy and (not state or state[-1] == "listening" or stale):
-            # The guide sends "listening" once the last clip is sent, while
-            # the page still plays the queue clip by clip, and one poll can
-            # land between two clips. Quiet only if it holds a second later.
+        listening = bool(state) and state[-1] == "listening"
+        if not busy and not sounding() and (not state or listening or stale):
+            # With clips the guide sends "listening" once the last clip is
+            # sent, while the page still plays the queue clip by clip, and
+            # one poll can land between two clips. On the voice track it
+            # sends "listening" once the answer has played out. Quiet only
+            # if it holds a second later.
             dev.page.wait_for_timeout(1000)
-            if not [x for x in plays(dev) if x.get("ok") and not x.get("ended")]:
-                return
+            if (
+                not [x for x in plays(dev) if x.get("ok") and not x.get("ended")]
+                and not sounding()
+            ):
+                return "listening" if listening or not state else "stale"
+    return "timeout"
 
 
 def _errors(evts: list[dict]) -> list[str]:
@@ -1307,8 +1376,9 @@ def both(pw, browser, names, cred, presence, http, rep, out, vid) -> None:
         lock(b, http, sid_b, rep, out)
         lock(a, http, sid_a, rep, out)
     finally:
-        a.context.close()
-        b.context.close()
+        for d in (a, b):
+            (out / f"{d.name}-both-console.log").write_text("\n".join(d.log) + "\n")
+            d.context.close()
 
 
 # --- the guide's answers, typed (no voice transport) ---------------------------
