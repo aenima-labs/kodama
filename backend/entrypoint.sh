@@ -19,7 +19,14 @@ fi
 DB_PATH="${KODAMA_DATABASE__PATH:-/data/kodama.db}"
 
 echo "Restoring database from gs://${LITESTREAM_GCS_BUCKET}/db (if replica exists)..."
-litestream restore -if-replica-exists -config /etc/litestream.yml "${DB_PATH}" || true
+# -if-replica-exists already covers the first boot. Any other failure must
+# stop the container: starting on an empty database would replicate that
+# empty database over the real one. A failing container fails Cloud Run's
+# startup probe, so a deploy keeps the old revision serving.
+if ! litestream restore -if-replica-exists -config /etc/litestream.yml "${DB_PATH}"; then
+    echo "Database restore failed; refusing to start on an empty database." >&2
+    exit 1
+fi
 
 echo "Starting Litestream replication and kodama..."
 exec litestream replicate -config /etc/litestream.yml -exec "/kodama"
