@@ -54,9 +54,9 @@ const (
 	piperTimeout = 45 * time.Second
 
 	// ttsChunkSize is the audio per tts.audio data-channel message: the
-	// 8-byte framing header plus the chunk must fit maxDataMessage, so a
-	// reply goes out as many single-packet messages (see data_limit.go).
-	ttsChunkSize = maxDataMessage - 8
+	// 8-byte framing header plus the chunk make one ttsMessageSize message
+	// (see data_limit.go).
+	ttsChunkSize = ttsMessageSize - 8
 
 	// dataPublishTimeout bounds each PublishDataPacket call. The livekit SDK
 	// call has no context/deadline of its own, and on a degraded network path
