@@ -2,13 +2,14 @@
 
 > **Status:** Active
 > **Owner:** Anton Chernov
-> **Last updated:** 2026-11-29
-> **Version:** 2.13
+> **Last updated:** 2026-12-01
+> **Version:** 2.14
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 2.14    | 2026-12-01 | Anton  | W-009 contradiction queue: two donor claims that cannot both be true become a `contradiction` void, filed at ingest or by a scheduled contradiction pass, raised by the donor interviewer and closed by the memorizer from the answer. |
 | 2.13    | 2026-11-29 | Anton  | W-009 ingest rules enforced: no silent overwrite of a donor page (a changed claim needs a `revisions:` entry, decided on words), and a listener-mode `abstain` files a `listener_miss` void in that listener's own folder. OD-015 closed. |
 | 2.12    | 2026-11-26 | Anton  | W-009 phase 2 built: derived tables, cue seed, importance-weighted expansion, `memorome_neighbors`, superseded/validity filters, recall levels 0–2 and their benchmark. The store scales to a few thousand pages: cached cosine matrix, embedding provenance with re-embed, snapshots between stacks, `aina-full`. |
 | 2.11    | 2026-11-26 | Anton  | W-003: recall placement per presence (`recall=tool|wait|background|both`), one recall interface with levels, background recall jobs in process, a recall and timing record per listener turn, `memorizer_jobs=off` for evaluation runs, `evals/recall/` on the new setting. Durable blackboard still to do. |
@@ -225,7 +226,7 @@ Architecture: [`docs/12-cognition.md`](12-cognition.md). Memorome data: [`14-mem
 ### W-009 — Memorome associations, revisions, voids
 
 - **Roadmap phases:** Phase 2 (derived tables, `memorome_search` expansion, `memorome_neighbors`); Phase 6 (revision ingest, void lifecycle, listener-miss, interviewer elicitation); Phase 7 (graph-aware `recall.*` / `topics`). Depends on W-004 frontmatter enforcement for a real parser, and on W-003 for ambient consumers.
-- **Status:** Design + schema **landed** (2026-09-09). Two compiled subjects + search/ingest isolation **landed** (2026-09-10). Phase 2 retrieval **landed** (2026-11-26): derived tables, cue seed, one-link expansion, `memorome_neighbors`, filters, recall levels. Ingest enforcement **landed** (2026-11-29): no silent overwrite, listener misses. Engine void wiring (scaffold, `voids` contribution) in progress elsewhere.
+- **Status:** Design + schema **landed** (2026-09-09). Two compiled subjects + search/ingest isolation **landed** (2026-09-10). Phase 2 retrieval **landed** (2026-11-26): derived tables, cue seed, one-link expansion, `memorome_neighbors`, filters, recall levels. Ingest enforcement **landed** (2026-11-29): no silent overwrite, listener misses. Contradiction queue **built** (2026-12-01). Engine void wiring (scaffold, `voids` contribution) in progress elsewhere.
 - **Landed:** Data contract [`14-memorome.md`](14-memorome.md) v1.1 (two subjects). SCHEMA.md (`links:`, `revisions:`, `compiled/kodama/`). Elias fixture includes an empty Kodama compiled tree. `PageFilter` / `memorome.Subject`; default search excludes Kodama compiled; interaction ingest writes only `compiled/kodama/`. Glossary v1.2; OD-012–015 open; OD-016 closed.
 - **Landed 2026-11-26 (phase 2):**
   - Every page write derives, from the page's metadata, facet columns on `memorome_pages` (`status`, `valid_from`, `valid_to`, `importance`) and the tables `memorome_links`, `memorome_cues` (with FTS5), `memorome_revisions`, `memorome_voids`, keyed by page row; `derived_v` re-derives older rows at open ([`14-memorome.md`](14-memorome.md) §6).
@@ -236,9 +237,10 @@ Architecture: [`docs/12-cognition.md`](12-cognition.md). Memorome data: [`14-mem
   1. Register `memorome_neighbors` in the friend's tools and the levels in `harness.Deps.RecallLevels` (after the recall-placement branch merges).
   2. A real level-2 reader (a model call behind `deeprecall.Reader`).
   3. Void scaffold from `voids.yaml` at presence create; `voids` contribution in the `control` slot; `on_request` growth nodes.
-  4. ~~Ingest: no silent overwrites; listener `abstain` → `listener_miss`.~~ Done 2026-11-29. Left: the lint pass's revision candidates in `open-questions.md` are still only prompted; a listener miss is never offered to the donor's interviewer (that needs a new decision with donor consent, OD-015).
+  4. ~~Ingest: no silent overwrites; listener `abstain` → `listener_miss`.~~ Done 2026-11-29. A listener miss is never offered to the donor's interviewer (that needs a new decision with donor consent, OD-015).
+  5. ~~Contradictions between donor claims resolved with the donor.~~ Built 2026-12-01 ([`14-memorome.md`](14-memorome.md) §5): `contradiction` voids filed at ingest and by a scheduled contradiction pass (`pipeline.contradiction_interval_ms`, `memorome-compile --contradictions`), the donor interviewer's OPEN CONTRADICTION block, and closing from the answer. Left: no pass measured on a hosted memorizer. Locally, gemma4:e4b filed a correction as a new page instead of revising (what the pass exists to catch), and in the pass it read all 25 pages at once and filed nothing for two planted clashes (two looms or three, 1973 or 1974); giving the model a few pages and their nearest neighbours per call is the next step. Nothing ages an unanswered contradiction. Prompt edits reach a presence only through new `prompts.interviewer` and `prompts.schema_default` pins.
 - **Open decisions:** OD-012 (kind taxonomy), OD-013 (importance assignment/decay), OD-014 (revision compaction). OD-015 closed (listener misses stay in the listener's own folder). OD-016 closed (one Kodama memory per listener).
-- **Key files:** `docs/14-memorome.md`, `backend/internal/memorome/subject.go`, `backend/internal/data/page_filter.go`, `backend/internal/data/{page_facets,page_derived,memorome_graph,memorome_search,embed_cache}.go`, `backend/internal/deeprecall/`, `backend/internal/memorome/{snapshot,reembed}.go`, `backend/internal/memorome/{guard_revisions,listener_miss}.go`, `backend/internal/harness/listener_miss.go`, `backend/cmd/recall-bench/`, `data/memorome-starter/donor-elias/`.
+- **Key files:** `docs/14-memorome.md`, `backend/internal/memorome/subject.go`, `backend/internal/data/page_filter.go`, `backend/internal/data/{page_facets,page_derived,memorome_graph,memorome_search,embed_cache}.go`, `backend/internal/deeprecall/`, `backend/internal/memorome/{snapshot,reembed}.go`, `backend/internal/memorome/{guard_revisions,listener_miss,contradiction}.go`, `backend/internal/harness/{listener_miss,contradiction_contribution}.go`, `backend/internal/app/pipeline/contradiction_pass.go`, `backend/cmd/recall-bench/`, `data/memorome-starter/donor-elias/`.
 
 ### W-010 — Kodama platform (platform, catalog, evals)
 

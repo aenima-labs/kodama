@@ -3,6 +3,7 @@ package harness
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"sort"
 	"strings"
 
@@ -122,8 +123,9 @@ func trimStrings(in []string) []string {
 	return out
 }
 
-// collectTurnViews reads the brief and onboarding slots. A store error fails
-// the turn. A missing page is an empty field.
+// collectTurnViews reads the brief, onboarding and contradiction slots. A
+// store error fails the turn, except for the contradiction, which can wait for
+// a later turn. A missing page is an empty field.
 func collectTurnViews(ctx context.Context, sc tools.SessionContext, req promptctx.Request) (promptctx.Turn, error) {
 	brief, err := collectBrief(ctx, sc, req.Role, req.DonorName, req.OpenTurnID)
 	if err != nil {
@@ -133,11 +135,16 @@ func collectTurnViews(ctx context.Context, sc tools.SessionContext, req promptct
 	if err != nil {
 		return promptctx.Turn{}, err
 	}
+	contradiction, err := (contradictionContribution{sc: sc}).collect(ctx, req, onboarding)
+	if err != nil {
+		slog.Warn("working memory: no contradiction this turn", "presence", sc.PresenceID, "err", err)
+	}
 	return promptctx.Turn{
-		Role:       req.Role,
-		UserText:   req.TurnText,
-		Brief:      brief,
-		Onboarding: onboarding,
+		Role:          req.Role,
+		UserText:      req.TurnText,
+		Brief:         brief,
+		Onboarding:    onboarding,
+		Contradiction: contradiction,
 	}, nil
 }
 

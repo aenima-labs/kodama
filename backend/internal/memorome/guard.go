@@ -50,14 +50,14 @@ var enginePages = []string{data.CompiledPrefix + "voice/identity.md", data.Compi
 
 // keptFields carry a page's provenance, associations and history. A rewrite
 // may change them but may not drop or empty one the page has.
-var keptFields = []string{"status", "sources", "links", "revisions", "origin", "lifecycle", "asked"}
+var keptFields = []string{"status", "sources", "links", "revisions", "origin", "lifecycle", "asked", "claims"}
 
 var (
 	slugName  = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 	fieldName = regexp.MustCompile(`^[a-z]+(_[a-z]+)*$`)
 	// Top-level frontmatter keys SCHEMA.md uses. In a body they mean the
 	// frontmatter ended up in the wrong place.
-	frontmatterKeys = `(?:title|tags|status|importance|importance_context|asserted|valid_from|valid_to|sources|links|revisions|updated|origin|lifecycle|priority|covers|filled_by|cues|confidence)`
+	frontmatterKeys = `(?:title|tags|status|importance|importance_context|asserted|valid_from|valid_to|sources|links|revisions|updated|origin|lifecycle|priority|covers|filled_by|cues|confidence|claims)`
 	// A second "---" block anywhere in a body.
 	fencedKeys = regexp.MustCompile(`(?m)^[ \t]*---[ \t]*\r?\n(?:[ \t]*\r?\n)*` + frontmatterKeys + `:`)
 	// Fields at the top of a body with no "---" line before them.
@@ -145,6 +145,9 @@ func CheckWrite(relPath, content string, existing *ExistingPage) error {
 		return err
 	}
 	if err := checkListenerMissOrigin(relPath, meta); err != nil {
+		return err
+	}
+	if err := checkContradiction(relPath, meta); err != nil {
 		return err
 	}
 	if existing == nil {
