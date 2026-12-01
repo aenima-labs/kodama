@@ -84,7 +84,7 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, js
 		Presences:     presenceRepo,
 		Embedder:      embedder,
 		Onboarding:    onboardingEngine,
-		RecallLevels: recallLevels(memoromeRepo, embedder, memoromeRoot, func(s provider.LLMSettings) (adkmodel.LLM, error) {
+		RecallLevels: RecallLevels(memoromeRepo, embedder, memoromeRoot, func(s provider.LLMSettings) (adkmodel.LLM, error) {
 			return provider.BuildLLM(cfg, s)
 		}),
 	})
@@ -385,45 +385,40 @@ func startVoiceSession(
 		}
 	}
 
-	vs := harness.NewVoiceSession(payload.SessionID, payload.PresenceID, payload.ListenerID, role,
-		harness.VoiceSessionDeps{
-			Room:                 room,
-			AudioCh:              audioCh,
-			TextCh:               textCh,
-			STT:                  sttClient,
-			TTS:                  ttsClient,
-			STTModel:             payload.ModelSettings.STT.Model,
-			STTProvider:          payload.ModelSettings.STT.Provider,
-			TTSModel:             ttsModelName(payload.ModelSettings),
-			TTSProvider:          payload.ModelSettings.TTS.Provider,
-			Handler:              handler,
-			InterviewerRunner:    interviewerRunner,
-			FriendRunner:         friendRunner,
-			JS:                   js,
-			AudioMute:            audioMute,
-			AudioMuteFor:         audioMuteFor,
-			SpeechStartCh:        speechStartCh,
-			BargeInCh:            bargeInCh,
-			Voice:                cfg.Voice,
-			PresenceSlug:         payload.PresenceSlug,
-			ListenerName:         payload.ListenerName,
-			ListenerRelationship: payload.ListenerRelationship,
-			Live:                 live,
-			SessionOnlyMemory:    payload.ModelSettings.SessionOnlyListenerMemory(),
-			Fillers:              payload.ModelSettings.Fillers,
-			Recall:               payload.ModelSettings.Recall,
-			RecallReader:         payload.ModelSettings.RecallReader,
-			MemorizerJobsOff:     payload.ModelSettings.MemorizerJobsOff(),
-			PromptVersion:        payload.PromptVersion,
-			ControlCh:            controlCh,
-			FocusCh:              focusCh,
-			DeviceCh:             deviceCh,
-			ListenerMic:          micCh,
-			Sessions:             handler.Sessions(),
-			Traces:               handler.Traces(),
-			NATS:                 nc,
-		},
-	)
+	deps := harness.VoiceSessionDeps{
+		Room:                 room,
+		AudioCh:              audioCh,
+		TextCh:               textCh,
+		STT:                  sttClient,
+		TTS:                  ttsClient,
+		STTModel:             payload.ModelSettings.STT.Model,
+		STTProvider:          payload.ModelSettings.STT.Provider,
+		TTSModel:             ttsModelName(payload.ModelSettings),
+		TTSProvider:          payload.ModelSettings.TTS.Provider,
+		Handler:              handler,
+		InterviewerRunner:    interviewerRunner,
+		FriendRunner:         friendRunner,
+		JS:                   js,
+		AudioMute:            audioMute,
+		AudioMuteFor:         audioMuteFor,
+		SpeechStartCh:        speechStartCh,
+		BargeInCh:            bargeInCh,
+		Voice:                cfg.Voice,
+		PresenceSlug:         payload.PresenceSlug,
+		ListenerName:         payload.ListenerName,
+		ListenerRelationship: payload.ListenerRelationship,
+		Live:                 live,
+		PromptVersion:        payload.PromptVersion,
+		ControlCh:            controlCh,
+		FocusCh:              focusCh,
+		DeviceCh:             deviceCh,
+		ListenerMic:          micCh,
+		Sessions:             handler.Sessions(),
+		Traces:               handler.Traces(),
+		NATS:                 nc,
+	}
+	deps.SetPresenceSettings(payload.ModelSettings)
+	vs := harness.NewVoiceSession(payload.SessionID, payload.PresenceID, payload.ListenerID, role, deps)
 	vs.SetTextMode(payload.TextMode)
 	vs.SetQuiet(payload.Quiet)
 

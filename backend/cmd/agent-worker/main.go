@@ -14,6 +14,7 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
+	"github.com/aenimalabs/kodama/internal/app/agent"
 	"github.com/aenimalabs/kodama/internal/audio"
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
@@ -28,6 +29,7 @@ import (
 	lksdk "github.com/livekit/server-sdk-go/v2"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
+	adkmodel "google.golang.org/adk/v2/model"
 )
 
 func main() {
@@ -127,6 +129,9 @@ func run(ctx context.Context) error {
 		MemoromePages: memoromeRepo,
 		MemoromeLog:   memoromeLogRepo,
 		Embedder:      embedder,
+		RecallLevels: agent.RecallLevels(memoromeRepo, embedder, memoromeRoot, func(s provider.LLMSettings) (adkmodel.LLM, error) {
+			return provider.BuildLLM(cfg, s)
+		}),
 	})
 	if err != nil {
 		return fmt.Errorf("building session handler: %w", err)
@@ -290,34 +295,33 @@ func startVoiceSession(
 		}
 	}
 
-	vs := harness.NewVoiceSession(payload.SessionID, payload.PresenceID, payload.ListenerID, role,
-		harness.VoiceSessionDeps{
-			Room:              room,
-			AudioCh:           audioCh,
-			TextCh:            textCh,
-			STT:               whisperClient,
-			TTS:               piperClient,
-			Fillers:           payload.ModelSettings.Fillers,
-			STTModel:          payload.ModelSettings.STT.Model,
-			STTProvider:       payload.ModelSettings.STT.Provider,
-			TTSModel:          ttsModelName(payload.ModelSettings),
-			TTSProvider:       payload.ModelSettings.TTS.Provider,
-			Handler:           handler,
-			InterviewerRunner: interviewerRunner,
-			FriendRunner:      friendRunner,
-			JS:                js,
-			AudioMute:         audioMute,
-			AudioMuteFor:      audioMuteFor,
-			SpeechStartCh:     speechStartCh,
-			BargeInCh:         bargeInCh,
-			DeviceCh:          deviceCh,
-			PresenceSlug:      payload.PresenceSlug,
-			PromptVersion:     payload.PromptVersion,
-			Sessions:          handler.Sessions(),
-			Traces:            handler.Traces(),
-			NATS:              nc,
-		},
-	)
+	deps := harness.VoiceSessionDeps{
+		Room:              room,
+		AudioCh:           audioCh,
+		TextCh:            textCh,
+		STT:               whisperClient,
+		TTS:               piperClient,
+		STTModel:          payload.ModelSettings.STT.Model,
+		STTProvider:       payload.ModelSettings.STT.Provider,
+		TTSModel:          ttsModelName(payload.ModelSettings),
+		TTSProvider:       payload.ModelSettings.TTS.Provider,
+		Handler:           handler,
+		InterviewerRunner: interviewerRunner,
+		FriendRunner:      friendRunner,
+		JS:                js,
+		AudioMute:         audioMute,
+		AudioMuteFor:      audioMuteFor,
+		SpeechStartCh:     speechStartCh,
+		BargeInCh:         bargeInCh,
+		DeviceCh:          deviceCh,
+		PresenceSlug:      payload.PresenceSlug,
+		PromptVersion:     payload.PromptVersion,
+		Sessions:          handler.Sessions(),
+		Traces:            handler.Traces(),
+		NATS:              nc,
+	}
+	deps.SetPresenceSettings(payload.ModelSettings)
+	vs := harness.NewVoiceSession(payload.SessionID, payload.PresenceID, payload.ListenerID, role, deps)
 	vs.SetTextMode(payload.TextMode)
 	vs.SetQuiet(payload.Quiet)
 
