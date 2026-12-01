@@ -37,6 +37,10 @@ import (
 // is licensed.
 var memoromeLookupTools = []string{"memorome_search", "memorome_read", "memorome_list"}
 
+// memoromeNeighborsTool is on the friend agent but withheld from every
+// request unless the presence turns it on (recall.neighbors=on).
+const memoromeNeighborsTool = "memorome_neighbors"
+
 const (
 	// recallTailKeep is how many of the newest utterances a session keeps
 	// for recall queries.
@@ -454,7 +458,7 @@ func (r *recallSession) collect(ctx context.Context, incoming string) (promptctx
 		Returned: []string{},
 		Loaded:   []string{},
 	}
-	view := promptctx.RecallView{Active: settings.Active(), NoSearch: !settings.ToolOn()}
+	view := recallSwitches(settings)
 	var withhold []string
 	if !settings.ToolOn() {
 		withhold = memoromeLookupTools
@@ -567,6 +571,12 @@ func settleRecallTrace(trace *RecallTrace, turn promptctx.Turn) {
 	trace.evidence = kept
 }
 
+// recallSwitches is the semantic slot of a turn before any page is in it:
+// what the presence's settings offer the reply model.
+func recallSwitches(s provider.RecallSettings) promptctx.RecallView {
+	return promptctx.RecallView{Active: s.Active(), NoSearch: !s.ToolOn(), Neighbors: s.NeighborsOn()}
+}
+
 // recallForTurn fills the recall part of a collected turn. Donor sessions
 // have no recall placement: the interviewer keeps its tools and speaks
 // freely. A synthetic turn (greeting, nudge) follows the session's tool
@@ -578,7 +588,7 @@ func recallForTurn(ctx context.Context, rc *recallSession, req promptctx.Request
 	}
 	if kind != promptctx.KindLive && kind != "" {
 		settings := rc.currentSettings()
-		turn.Recall = promptctx.RecallView{Active: settings.Active(), NoSearch: !settings.ToolOn()}
+		turn.Recall = recallSwitches(settings)
 		if !settings.ToolOn() {
 			turn.WithholdTools = memoromeLookupTools
 		}

@@ -37,8 +37,10 @@ var settingKeys = map[string][]string{
 	// recall=tool|wait|background|both is where memorome recall sits on a
 	// listener's reply path (provider.RecallSettings). recall.tool=on|off
 	// offers or withholds the memorome lookup tools; unset follows the mode.
+	// recall.neighbors=on adds memorome_neighbors to them; unset is off.
 	"recall":                  {"models", "recall", "mode"},
 	"recall.tool":             {"models", "recall", "tool"},
+	"recall.neighbors":        {"models", "recall", "neighbors"},
 	"recall.wait_level":       {"models", "recall", "wait_level"},
 	"recall.background_level": {"models", "recall", "background_level"},
 	"recall.top_k":            {"models", "recall", "top_k"},
@@ -72,11 +74,12 @@ var settingCounts = map[string]bool{
 
 // settingValues limits keys that take one of a few values.
 var settingValues = map[string][]string{
-	"listener.memory": {"remember", "session"},
-	"fillers":         provider.FillerLevels,
-	"recall":          provider.RecallModes,
-	"recall.tool":     {provider.RecallOn, provider.RecallOff},
-	"memorizer.jobs":  {provider.RecallOn, provider.RecallOff},
+	"listener.memory":  {"remember", "session"},
+	"fillers":          provider.FillerLevels,
+	"recall":           provider.RecallModes,
+	"recall.tool":      {provider.RecallOn, provider.RecallOff},
+	"recall.neighbors": {provider.RecallOn, provider.RecallOff},
+	"memorizer.jobs":   {provider.RecallOn, provider.RecallOff},
 }
 
 func applyKeys(doc map[string]any, pairs []string) error {

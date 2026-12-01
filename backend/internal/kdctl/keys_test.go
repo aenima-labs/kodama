@@ -74,6 +74,23 @@ func TestApplyKeysRecallPlacement(t *testing.T) {
 	}
 }
 
+func TestApplyKeysRecallNeighbors(t *testing.T) {
+	t.Parallel()
+	for _, val := range []string{"on", "off"} {
+		doc := map[string]any{}
+		if err := applyKeys(doc, []string{"recall.neighbors=" + val}); err != nil {
+			t.Fatal(err)
+		}
+		recall, _ := doc["models"].(map[string]any)["recall"].(map[string]any)
+		if recall["neighbors"] != val {
+			t.Fatalf("models.recall = %#v, want neighbors %q", recall, val)
+		}
+	}
+	if err := applyKeys(map[string]any{}, []string{"recall.neighbors=maybe"}); err == nil {
+		t.Fatal("recall.neighbors=maybe was accepted")
+	}
+}
+
 func TestApplyKeysRecallReader(t *testing.T) {
 	doc := map[string]any{}
 	if err := applyKeys(doc, []string{"recall_reader.provider=anthropic", "recall_reader.model=claude-haiku-4-5", "prompts.recall_reader=2"}); err != nil {

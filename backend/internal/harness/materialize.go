@@ -28,6 +28,7 @@ func assembleTurn(turn promptctx.Turn) (assembled, error) {
 			DonorName:       turn.Brief.DonorName,
 			Recall:          turn.Recall.Active,
 			NoMemoromeTools: len(turn.WithholdTools) > 0,
+			Neighbors:       turn.Recall.Neighbors,
 		})
 		if err != nil {
 			return assembled{}, fmt.Errorf("system instruction: %w", err)
@@ -53,9 +54,11 @@ func materializeRequest(ctx context.Context, label string, req *adkmodel.LLMRequ
 	}
 	m := promptctx.MaterializeFrom(ctx)
 	if m == nil {
+		withholdOptInTools(req, promptctx.Turn{})
 		return assembled{}, nil
 	}
-	out, err := assembleTurn(m.Turn())
+	turn := m.Turn()
+	out, err := assembleTurn(turn)
 	if err != nil {
 		return assembled{}, err
 	}
@@ -66,7 +69,8 @@ func materializeRequest(ctx context.Context, label string, req *adkmodel.LLMRequ
 		req.Config.SystemInstruction = genai.NewContentFromText(out.system, genai.RoleUser)
 	}
 	injectWorkingMemory(req, out.wm)
-	withholdTools(req, m.Turn().WithholdTools)
+	withholdTools(req, turn.WithholdTools)
+	withholdOptInTools(req, turn)
 	trimHistoryContents(label, req)
 	return out, nil
 }
@@ -109,6 +113,14 @@ func withholdTools(req *adkmodel.LLMRequest, names []string) {
 		tools = append(tools, &copied)
 	}
 	req.Config.Tools = tools
+}
+
+// withholdOptInTools removes the tools the shared agent carries that a
+// presence has to turn on. A request with no turn has none turned on.
+func withholdOptInTools(req *adkmodel.LLMRequest, turn promptctx.Turn) {
+	if !turn.Recall.Neighbors {
+		withholdTools(req, []string{memoromeNeighborsTool})
+	}
 }
 
 // materializeBeforeModel is the before-model callback. It materializes the
