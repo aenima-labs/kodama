@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/internal/memorome/chunk"
 )
 
 type snapStack struct {
@@ -98,8 +99,8 @@ func (s *snapStack) rows(t *testing.T) map[string]string {
 		t.Fatal(err)
 	}
 	vectors := map[string]string{}
-	if err := s.pages.EachEmbedding(ctx, s.p.ID, func(e data.PageEmbedding) error {
-		vectors[e.Path] = fmt.Sprintf("%s %v", e.Model, e.Vector)
+	if err := s.pages.EachEmbedding(ctx, s.p.ID, func(e data.ChunkEmbedding) error {
+		vectors[e.Path] += fmt.Sprintf("%d %d..%d %s %s %v;", e.Ord, e.Start, e.End, e.Hash, e.Model, e.Vector)
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -129,8 +130,12 @@ func TestSnapshotRoundTripBetweenStacks(t *testing.T) {
 	local.file(t, "raw/media/photo.bin", "\x00\x01\x02binary")
 	local.file(t, "staging/batch-1/upload.bin", "not part of a memorome")
 	for id, vec := range map[string][]float32{idA: {0.5, -1.25, 3}, idB: {1, 0, 0}} {
-		if err := local.pages.UpdateEmbedding(ctx, id, "nomic-embed-text", vec); err != nil {
+		page, err := local.pages.PageToEmbed(ctx, id)
+		if err != nil {
 			t.Fatal(err)
+		}
+		if r, err := EmbedPage(ctx, local.pages, fixedEmbedder{"nomic-embed-text", vec}, page, false); err != nil || !r.Complete {
+			t.Fatalf("embed: %+v %v", r, err)
 		}
 	}
 	// The row is the record: a file edited by hand is not what is exported.
@@ -141,7 +146,7 @@ func TestSnapshotRoundTripBetweenStacks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
-	if man.Pages != 4 || man.Files != 8 || len(man.Embeddings) != 1 || man.Embeddings[0] != (data.EmbeddingGroup{Model: "nomic-embed-text", Dim: 3, Pages: 2}) {
+	if man.Pages != 4 || man.Files != 8 || len(man.Embeddings) != 1 || man.Embeddings[0] != (data.EmbeddingGroup{Model: "nomic-embed-text", Dim: 3, Chunker: chunk.Version, Pages: 2, Chunks: 2}) {
 		t.Fatalf("manifest = %+v", man)
 	}
 
@@ -224,9 +229,15 @@ func TestSnapshotOfAFewThousandPages(t *testing.T) {
 			vec[j] = float32(rng.NormFloat64())
 		}
 		rel := fmt.Sprintf("compiled/events/sitting-%04d.md", i)
+		title, content := fmt.Sprintf("Sitting %d", i), fmt.Sprintf("%s page %d\n", body, i)
+		var vecs []data.ChunkVector
+		chunks := chunk.Page(title, content)
+		for _, c := range chunks {
+			vecs = append(vecs, data.ChunkVector{Ord: c.Ord, N: len(chunks), Start: c.Start, End: c.End, Context: c.Context,
+				Hash: c.Hash(), Chunker: chunk.Version, Model: "nomic-embed-text", Vector: vec})
+		}
 		batch = append(batch, data.PageImport{
-			Path: rel, Content: fmt.Sprintf("%s page %d\n", body, i),
-			Metadata: fmt.Sprintf(`{"title":"Sitting %d"}`, i), Mtime: time.Now(), Embedding: vec, Model: "nomic-embed-text",
+			Path: rel, Content: content, Metadata: fmt.Sprintf(`{"title":%q}`, title), Mtime: time.Now(), Chunks: vecs,
 		})
 	}
 	if _, err := src.pages.ReplacePresencePages(ctx, src.p.ID, batch); err != nil {
@@ -248,7 +259,7 @@ func TestSnapshotOfAFewThousandPages(t *testing.T) {
 	}
 	t.Logf("%d pages, %d dimensions: snapshot %.1f MB, export %s, import %s",
 		pages, dim, float64(snap.Len())/(1<<20), exportTook.Round(time.Millisecond), time.Since(start).Round(time.Millisecond))
-	if res.Pages != pages || res.Embeddings != pages || res.Stats.Missing != 0 {
+	if res.Pages != pages || res.Embeddings != res.Stats.Chunks || res.Skipped != 0 || res.Stats.Missing != 0 {
 		t.Fatalf("import = %+v", res)
 	}
 	if !reflect.DeepEqual(dst.rows(t), src.rows(t)) {
@@ -420,4 +431,54 @@ func keys(m map[string]string) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// fixedEmbedder returns one vector for every text.
+type fixedEmbedder struct {
+	model string
+	vec   []float32
+}
+
+func (f fixedEmbedder) Model() string { return f.model }
+
+func (f fixedEmbedder) EmbedDocument(context.Context, string) ([]float32, error) { return f.vec, nil }
+
+// A version 1 snapshot's whole-page vectors, and vectors from another
+// chunker, are not chunk vectors of this build: the pages import as text and
+// are left for the embed worker.
+func TestImportSnapshotSkipsVectorsOfAnotherChunking(t *testing.T) {
+	ctx := context.Background()
+	vec := encodeVector([]float32{1, 0, 0})
+	page := "---\ntitle: A\n---\nbody\n"
+	c := chunk.Page("A", "body\n")[0]
+	cases := map[string]struct {
+		version int
+		line    string
+		want    int
+	}{
+		"version 1 whole-page vector": {1, `{"path":"compiled/a.md","model":"m","dim":3,"vector":"` + vec + `"}`, 0},
+		"another chunker": {2, fmt.Sprintf(`{"path":"compiled/a.md","ord":0,"n":1,"start":0,"end":%d,"context":%q,"hash":%q,"chunker":"md0","model":"m","dim":3,"vector":%q}`,
+			c.End, c.Context, c.Hash(), vec), 0},
+		"another text": {2, fmt.Sprintf(`{"path":"compiled/a.md","ord":0,"n":1,"start":0,"end":%d,"context":%q,"hash":"00","chunker":%q,"model":"m","dim":3,"vector":%q}`,
+			c.End, c.Context, chunk.Version, vec), 0},
+		"this chunking": {2, fmt.Sprintf(`{"path":"compiled/a.md","ord":0,"n":1,"start":0,"end":%d,"context":%q,"hash":%q,"chunker":%q,"model":"m","dim":3,"vector":%q}`,
+			c.End, c.Context, c.Hash(), chunk.Version, vec), 1},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			s := newSnapStack(t, "aina-full")
+			manifest := fmt.Sprintf(`{"format":%q,"version":%d,"slug":"aina-full"}`, SnapshotFormat, tc.version)
+			res, err := ImportSnapshot(ctx, bytes.NewReader(tarGz(t, []tarEntry{
+				{name: "manifest.json", body: manifest},
+				{name: "folder/compiled/a.md", body: page},
+				{name: "embeddings.jsonl", body: tc.line + "\n"},
+			})), s.pages, s.p, ImportOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.Embeddings != tc.want || res.Skipped != 1-tc.want || res.Stats.Embedded != tc.want {
+				t.Fatalf("import = %+v", res)
+			}
+		})
+	}
 }

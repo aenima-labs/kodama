@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/internal/memorome/chunk"
 )
 
 // A snapshot is one presence's memorome as one gzipped tar file, so a
@@ -30,13 +31,14 @@ import (
 //	folder/<path>      every file of the presence folder (compiled/, raw/,
 //	                   SCHEMA.md, …) except staging/; a compiled page is
 //	                   written from its row, which is the record
-//	embeddings.jsonl   optional: one line per embedded page, with the model
-//	                   that wrote the vector
+//	embeddings.jsonl   optional: one line per chunk vector of a complete
+//	                   page, with its chunk, chunker and model (version 2;
+//	                   version 1 held one whole-page vector per page)
 //
 // Row ids are not in a snapshot. A page is known by its path on every stack.
 const (
 	SnapshotFormat  = "kodama-memorome-snapshot"
-	SnapshotVersion = 1
+	SnapshotVersion = 2
 
 	snapshotManifestName   = "manifest.json"
 	snapshotFolderPrefix   = "folder/"
@@ -68,7 +70,7 @@ type SnapshotStore interface {
 	List(ctx context.Context, presenceID, folderPrefix string) ([]string, error)
 	Get(ctx context.Context, presenceID, path string) (*data.MemoromePage, error)
 	EmbeddingStats(ctx context.Context, presenceID string) (data.EmbeddingStats, error)
-	EachEmbedding(ctx context.Context, presenceID string, fn func(data.PageEmbedding) error) error
+	EachEmbedding(ctx context.Context, presenceID string, fn func(data.ChunkEmbedding) error) error
 	ReplacePresencePages(ctx context.Context, presenceID string, pages []data.PageImport) (map[string]string, error)
 	PagesMissingEmbedding(ctx context.Context, presenceID string) ([]string, error)
 }
@@ -83,10 +85,22 @@ type SnapshotPresence struct {
 }
 
 type snapshotEmbedding struct {
-	Path   string `json:"path"`
-	Model  string `json:"model"`
-	Dim    int    `json:"dim"`
-	Vector string `json:"vector"` // base64 of little-endian float32
+	Path string `json:"path"`
+	// The chunk (version 2). A version 1 line has none of these and is a
+	// whole-page vector, which is not imported.
+	Ord      int    `json:"ord"`
+	N        int    `json:"n"`
+	Start    int    `json:"start"`
+	End      int    `json:"end"`
+	Context  string `json:"context,omitempty"`
+	Hash     string `json:"hash,omitempty"`
+	Modality string `json:"modality,omitempty"`
+	Source   string `json:"source,omitempty"`
+	Space    string `json:"space,omitempty"`
+	Chunker  string `json:"chunker,omitempty"`
+	Model    string `json:"model"`
+	Dim      int    `json:"dim"`
+	Vector   string `json:"vector"` // base64 of little-endian float32
 }
 
 // isIndexedPage reports whether a path relative to the presence folder is a
@@ -215,9 +229,11 @@ func ExportSnapshot(ctx context.Context, w io.Writer, store SnapshotStore, p Sna
 		// The size of a tar entry is written before its bytes, so the lines
 		// are gathered first. 5,000 vectors of 1,536 dimensions are 41 MB.
 		var lines []byte
-		err := store.EachEmbedding(ctx, p.ID, func(e data.PageEmbedding) error {
+		err := store.EachEmbedding(ctx, p.ID, func(e data.ChunkEmbedding) error {
 			line, err := json.Marshal(snapshotEmbedding{
-				Path: e.Path, Model: e.Model, Dim: len(e.Vector), Vector: encodeVector(e.Vector),
+				Path: e.Path, Ord: e.Ord, N: e.N, Start: e.Start, End: e.End, Context: e.Context, Hash: e.Hash,
+				Modality: e.Modality, Source: e.Source, Space: e.Space, Chunker: e.Chunker,
+				Model: e.Model, Dim: len(e.Vector), Vector: encodeVector(e.Vector),
 			})
 			if err != nil {
 				return err
@@ -297,8 +313,13 @@ type ImportResult struct {
 	Manifest SnapshotManifest `json:"manifest"`
 	Files    int              `json:"files"`
 	Pages    int              `json:"pages"`
-	// Embeddings is how many vectors of the snapshot were stored.
+	// Embeddings is how many chunk vectors of the snapshot were stored.
+	// Skipped is how many were not: a page's vectors are kept only when they
+	// are every chunk of the page as this build cuts it, so a snapshot from
+	// another chunker version or a version 1 snapshot's whole-page vectors
+	// leave their pages to the embed worker.
 	Embeddings int `json:"embeddings"`
+	Skipped    int `json:"skipped_embeddings"`
 	// Removed is how many page rows the presence had before.
 	Removed int                 `json:"removed"`
 	Stats   data.EmbeddingStats `json:"stats"`
@@ -328,6 +349,7 @@ func ImportSnapshot(ctx context.Context, r io.Reader, store SnapshotStore, p Sna
 
 	staged := filepath.Join(work, "folder")
 	var pages []data.PageImport
+	var titles []string
 	index := map[string]int{}
 	for _, rel := range files {
 		if !isIndexedPage(rel) {
@@ -359,19 +381,32 @@ func ImportSnapshot(ctx context.Context, r io.Reader, store SnapshotStore, p Sna
 		}
 		index[rel] = len(pages)
 		pages = append(pages, data.PageImport{Path: rel, Content: body, Metadata: string(blob), Mtime: man.CreatedAt})
+		title, _ := meta["title"].(string)
+		titles = append(titles, title)
 	}
 	res.Pages = len(pages)
 
 	if !opts.SkipEmbeddings {
-		_, err := readSnapshotEmbeddings(filepath.Join(work, snapshotEmbeddingsName), func(e snapshotEmbedding, vec []float32) {
-			if i, ok := index[e.Path]; ok {
-				pages[i].Embedding, pages[i].Model = vec, e.Model
-				res.Embeddings++
+		byPage := map[int][]data.ChunkVector{}
+		n, err := readSnapshotEmbeddings(filepath.Join(work, snapshotEmbeddingsName), func(e snapshotEmbedding, vec []float32) {
+			if i, ok := index[e.Path]; ok && e.Chunker != "" {
+				byPage[i] = append(byPage[i], data.ChunkVector{
+					Ord: e.Ord, N: e.N, Start: e.Start, End: e.End, Context: e.Context, Hash: e.Hash,
+					Modality: e.Modality, Source: e.Source, Space: e.Space, Chunker: e.Chunker,
+					Model: e.Model, Vector: vec,
+				})
 			}
 		})
 		if err != nil {
 			return res, fmt.Errorf("import snapshot: %w", err)
 		}
+		for i, vecs := range byPage {
+			if matchesChunking(titles[i], pages[i].Content, vecs) {
+				pages[i].Chunks = vecs
+				res.Embeddings += len(vecs)
+			}
+		}
+		res.Skipped = n - res.Embeddings
 	}
 
 	before, err := store.List(ctx, p.ID, "")
@@ -486,7 +521,7 @@ func unpackSnapshot(ctx context.Context, r io.Reader, work string) (SnapshotMani
 	if man.Format != SnapshotFormat {
 		return man, nil, fmt.Errorf("format is %q, want %q", man.Format, SnapshotFormat)
 	}
-	if man.Version != SnapshotVersion {
+	if man.Version != SnapshotVersion && man.Version != 1 {
 		return man, nil, fmt.Errorf("snapshot version %d is not supported (this build reads version %d)", man.Version, SnapshotVersion)
 	}
 	if err := os.MkdirAll(filepath.Join(work, "folder"), 0o755); err != nil {
@@ -540,4 +575,24 @@ func readSnapshotEmbeddings(file string, fn func(snapshotEmbedding, []float32)) 
 		fn(e, vec)
 	}
 	return n, sc.Err()
+}
+
+// matchesChunking reports whether vecs are every chunk of the page as this
+// build cuts it, in order, with the same spans and texts, from one model and
+// dimension.
+func matchesChunking(title, body string, vecs []data.ChunkVector) bool {
+	want := chunk.Page(title, body)
+	if len(vecs) != len(want) || len(want) == 0 {
+		return false
+	}
+	sort.Slice(vecs, func(i, j int) bool { return vecs[i].Ord < vecs[j].Ord })
+	for i, c := range want {
+		v := vecs[i]
+		if v.Chunker != chunk.Version || v.Ord != c.Ord || v.N != len(want) || v.Start != c.Start ||
+			v.End != c.End || v.Context != c.Context || v.Hash != c.Hash() ||
+			v.Model != vecs[0].Model || len(v.Vector) != len(vecs[0].Vector) {
+			return false
+		}
+	}
+	return true
 }

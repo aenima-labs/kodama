@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/internal/memorome/chunk"
 )
 
 // Window is how many of the newest utterances form the level-0 search query.
@@ -78,7 +79,7 @@ func (f Fused) Recall(ctx context.Context, q Query) ([]Page, error) {
 	var vec []float32
 	var model string
 	if f.Embedder != nil {
-		v, err := f.Embedder.EmbedQuery(ctx, query)
+		v, err := f.Embedder.EmbedQuery(ctx, chunk.FitTail(query))
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()

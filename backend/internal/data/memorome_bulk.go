@@ -8,15 +8,15 @@ import (
 	"github.com/google/uuid"
 )
 
-// PageImport is one page to store in bulk. Embedding is optional; when it is
-// set, Model names the model that wrote it.
+// PageImport is one page to store in bulk. Chunks is optional: when set it
+// holds every chunk vector of the page, from one model and one chunker, and
+// the page is stored complete.
 type PageImport struct {
-	Path      string
-	Content   string
-	Metadata  string // JSON object
-	Mtime     time.Time
-	Embedding []float32
-	Model     string
+	Path     string
+	Content  string
+	Metadata string // JSON object
+	Mtime    time.Time
+	Chunks   []ChunkVector
 }
 
 // DeleteByPresence removes every page row of a presence and returns how many
@@ -48,8 +48,8 @@ func (r *MemoromePageRepo) ReplacePresencePages(ctx context.Context, presenceID 
 		if err != nil {
 			return nil, fmt.Errorf("replace presence pages: %s: %w", p.Path, err)
 		}
-		if len(p.Embedding) > 0 && p.Model == "" {
-			return nil, fmt.Errorf("replace presence pages: %s has an embedding and no model", p.Path)
+		if err := validateImportChunks(p.Chunks); err != nil {
+			return nil, fmt.Errorf("replace presence pages: %s: %w", p.Path, err)
 		}
 		rows = append(rows, prepared{PageImport: p, canon: canon, title: title})
 	}
@@ -65,26 +65,35 @@ func (r *MemoromePageRepo) ReplacePresencePages(ctx context.Context, presenceID 
 	stmt, err := tx.PrepareContext(ctx, `
 		INSERT INTO memorome_pages
 		    (id, presence_id, path, title, content, metadata, file_mtime, indexed_at,
-		     embedding, embedding_model, embedding_dim)
+		     embedding_model, embedding_dim, embedding_chunker)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return nil, fmt.Errorf("replace presence pages: %w", err)
 	}
 	defer stmt.Close()
+	chunkStmt, err := tx.PrepareContext(ctx, insertChunkSQL)
+	if err != nil {
+		return nil, fmt.Errorf("replace presence pages: %w", err)
+	}
+	defer chunkStmt.Close()
 	now := timeToUnix(time.Now())
 	ids := make(map[string]string, len(rows))
 	for _, p := range rows {
 		id := uuid.NewString()
-		var blob any
-		model := ""
-		if len(p.Embedding) > 0 {
-			blob, model = encodeVec(p.Embedding), p.Model
+		model, dim, chunker := "", 0, ""
+		if len(p.Chunks) > 0 {
+			model, dim, chunker = p.Chunks[0].Model, len(p.Chunks[0].Vector), p.Chunks[0].Chunker
 		}
 		if _, err := stmt.ExecContext(ctx,
 			id, presenceID, p.Path, p.title, p.Content, p.canon, timeToUnix(p.Mtime), now,
-			blob, model, len(p.Embedding),
+			model, dim, chunker,
 		); err != nil {
 			return nil, fmt.Errorf("replace presence pages: %s: %w", p.Path, err)
+		}
+		for _, c := range p.Chunks {
+			if _, err := chunkStmt.ExecContext(ctx, append(chunkArgs(c), id, p.Content, p.title)...); err != nil {
+				return nil, fmt.Errorf("replace presence pages: %s chunk %d: %w", p.Path, c.Ord, err)
+			}
 		}
 		if err := writeDerived(ctx, tx, id, presenceID, p.Path, p.canon); err != nil {
 			return nil, fmt.Errorf("replace presence pages: %s: %w", p.Path, err)
@@ -97,59 +106,23 @@ func (r *MemoromePageRepo) ReplacePresencePages(ctx context.Context, presenceID 
 	return ids, nil
 }
 
-// PageEmbedding is one stored vector with its provenance.
-type PageEmbedding struct {
-	Path   string
-	Model  string
-	Vector []float32
-}
-
-// EachEmbedding calls fn for every embedded page of a presence, in path
-// order. fn must not use the database: the read holds its one connection.
-func (r *MemoromePageRepo) EachEmbedding(ctx context.Context, presenceID string, fn func(PageEmbedding) error) error {
-	rows, err := r.d.Query(ctx, `
-		SELECT path, embedding_model, embedding
-		FROM memorome_pages
-		WHERE presence_id = ? AND embedding IS NOT NULL
-		ORDER BY path`,
-		presenceID,
-	)
-	if err != nil {
-		return fmt.Errorf("read embeddings: %w", err)
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var e PageEmbedding
-		var blob []byte
-		if err := rows.Scan(&e.Path, &e.Model, &blob); err != nil {
-			return fmt.Errorf("read embeddings: %w", err)
-		}
-		e.Vector = decodeVec(blob)
-		if len(e.Vector) == 0 {
-			continue
-		}
-		if err := fn(e); err != nil {
+// validateImportChunks checks that chunks are every chunk of one chunking,
+// in order, from one model, dimension and chunker.
+func validateImportChunks(chunks []ChunkVector) error {
+	for i := range chunks {
+		c := &chunks[i]
+		c.defaults()
+		if err := c.validate(); err != nil {
 			return err
 		}
-	}
-	return rows.Err()
-}
-
-// PagesMissingEmbedding returns the ids of a presence's pages without one.
-func (r *MemoromePageRepo) PagesMissingEmbedding(ctx context.Context, presenceID string) ([]string, error) {
-	rows, err := r.d.Query(ctx,
-		`SELECT id FROM memorome_pages WHERE presence_id = ? AND embedding IS NULL ORDER BY path`, presenceID)
-	if err != nil {
-		return nil, fmt.Errorf("pages missing embedding: %w", err)
-	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
+		first := chunks[0]
+		if c.Ord != i || c.N != len(chunks) {
+			return fmt.Errorf("chunk %d of %d is listed as %d of %d", i, len(chunks), c.Ord, c.N)
 		}
-		out = append(out, id)
+		if c.Model != first.Model || c.Chunker != first.Chunker || len(c.Vector) != len(first.Vector) {
+			return fmt.Errorf("chunk %d is %s/%d/%s, chunk 0 is %s/%d/%s", i,
+				c.Model, len(c.Vector), c.Chunker, first.Model, len(first.Vector), first.Chunker)
+		}
 	}
-	return out, rows.Err()
+	return nil
 }

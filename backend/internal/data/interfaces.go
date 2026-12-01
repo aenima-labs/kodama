@@ -40,6 +40,18 @@ type MemoromeHit struct {
 	ExcerptEnd   int    // byte offset, exclusive
 	Metadata     string // JSON object; the page's only metadata record
 	RRFScore     float64
+	// Chunk is the page's best chunk in the cosine leg, nil when that leg
+	// did not rank the page. A hit only the cosine leg found has its
+	// excerpt at this chunk.
+	Chunk *ChunkMatch
+}
+
+// ChunkMatch is the chunk of a page that a query vector matched best.
+type ChunkMatch struct {
+	Ord    int     `json:"ord"`
+	Start  int     `json:"start"` // byte span in the page body
+	End    int     `json:"end"`
+	Cosine float64 `json:"cosine"`
 }
 
 // MemoromePage is a compiled page row. Content is the body. Metadata is the
@@ -101,10 +113,9 @@ type MemoromePageStore interface {
 	// Upsert inserts or updates a compiled page. content is the body.
 	// metadata is a JSON object; the title column is set from metadata.title
 	// in the same write. An unchanged body and metadata is a no-op. A changed
-	// body clears the embedding.
+	// body or title clears the page's complete marker, so its vectors are not
+	// searched until it is embedded again.
 	Upsert(ctx context.Context, presenceID, path, content, metadata string, mtime time.Time) (string, error)
-	// UpdateEmbedding sets the embedding for a given page ID (idempotent).
-	UpdateEmbedding(ctx context.Context, id, model string, vec []float32) error
 	// DeleteByPath removes a page by path.
 	DeleteByPath(ctx context.Context, presenceID, path string) error
 	// Search performs hybrid BM25 + ANN search, merged with RRF.

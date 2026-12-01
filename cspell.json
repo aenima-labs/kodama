@@ -439,6 +439,10 @@
     "unigram",
     "jamo",
     "NFKD",
-    "NFKC"
+    "NFKC",
+    "chunker",
+    "chunkers",
+    "vecs",
+    "cctx"
   ]
 }
