@@ -45,10 +45,61 @@ func TestRecallSettings_ValidateRejects(t *testing.T) {
 		"top_k too large":     {Mode: RecallModeWait, TopK: MaxRecallTopK + 1},
 		"negative top_k":      {Mode: RecallModeWait, TopK: -1},
 		"negative max lag":    {Mode: RecallModeBackground, MaxTurnLag: -1},
+
+		"unknown neighbors value":      {Neighbors: "yes"},
+		"neighbors, tools off by mode": {Mode: RecallModeWait, Neighbors: RecallOn},
+		"neighbors, tool off":          {Mode: RecallModeBoth, Tool: RecallOff, Neighbors: RecallOn},
 	} {
 		if err := s.Validate(); err == nil {
 			t.Errorf("%s: %+v was accepted", name, s)
 		}
+	}
+}
+
+// memorome_neighbors is off unless a presence turns it on, and is never
+// offered without the lookup tools.
+func TestRecallSettings_Neighbors(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		settings RecallSettings
+		want     bool
+	}{
+		"default":                  {},
+		"off":                      {settings: RecallSettings{Neighbors: RecallOff}},
+		"off without lookup tools": {settings: RecallSettings{Mode: RecallModeWait, Neighbors: RecallOff}},
+		"on":                       {settings: RecallSettings{Neighbors: RecallOn}, want: true},
+		"on, wait with tools":      {settings: RecallSettings{Mode: RecallModeWait, Tool: RecallOn, Neighbors: RecallOn}, want: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if err := tc.settings.Validate(); err != nil {
+				t.Fatalf("Validate: %v", err)
+			}
+			if got := tc.settings.NeighborsOn(); got != tc.want {
+				t.Fatalf("NeighborsOn = %v, want %v", got, tc.want)
+			}
+		})
+	}
+	// A stored document that skipped validation still offers no walk
+	// without a tool to read what it finds.
+	if (RecallSettings{Mode: RecallModeWait, Neighbors: RecallOn}).NeighborsOn() {
+		t.Fatal("neighbors offered with the lookup tools withheld")
+	}
+
+	raw, err := json.Marshal(ProfileSettings{Recall: RecallSettings{Neighbors: RecallOn}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"recall":{"neighbors":"on"}`) {
+		t.Fatalf("marshalled = %s", raw)
+	}
+	var back ProfileSettings
+	if err := json.Unmarshal(raw, &back); err != nil {
+		t.Fatal(err)
+	}
+	// A block that names only neighbors is a named block: it overlays.
+	if got := (ProfileSettings{}).Overlay(back).Recall; got != (RecallSettings{Neighbors: RecallOn}) {
+		t.Fatalf("overlay = %+v", got)
 	}
 }
 

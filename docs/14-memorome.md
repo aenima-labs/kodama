@@ -2,13 +2,14 @@
 
 > **Status:** Active contract (design + schema; subject isolation, derived tables, filters, expansion and recall levels are built)
 > **Owner:** Anton Chernov
-> **Last updated:** 2026-11-29
-> **Version:** 1.5
+> **Last updated:** 2026-12-01
+> **Version:** 1.6
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 1.6     | 2026-12-01 | Anton  | The friend can be offered `memorome_neighbors`: presence setting `recall.neighbors=on\|off`, default off. |
 | 1.5     | 2026-11-29 | Anton  | Recall level 2 has its real reader: one model call (`deeprecall.ModelReader`) with its own model slot `models.recall_reader` and a versioned prompt `recall_reader`. Level 2 is offered on the reply path; `recall-bench --reader model` measures it. |
 | 1.4     | 2026-11-26 | Anton  | Phase 2 retrieval built: facet columns and the four derived tables, superseded and validity filters, cue-match seed, one-link expansion weighted by importance, `memorome_neighbors`, recall levels 0–2 (`internal/deeprecall`). Store at scale: cached cosine matrix, embedding provenance, snapshots. Choices where this contract was silent are listed in §6–§7. |
 | 1.3     | 2026-11-25 | Anton  | Link kinds follow Schema.org where it has one: `involves` is now `mentions`, `chapter_of` is now `part_of`, and `about` / `mentions` / `same_as` / `part_of` mean Schema.org's `about` / `mentions` / `sameAs` / `isPartOf`. Type tags use Schema.org's type names (`organization`, not `organisation`). |
@@ -227,7 +228,7 @@ Choices made where this contract was silent:
 - **A void** is any page in a `voids/` folder (the donor's `compiled/voids/` or a listener's). Its state is the `lifecycle` field, `open` when absent; `priority` uses the importance scale.
 - **Subject isolation holds in the graph.** A neighbour is returned only when its page passes the walk's filter, and a cue seeds a search only when both the page that carries the link and its target are in the search's subject: a listener's link or cue never reaches a donor search.
 
-`memorome_neighbors(path, kind?, historical?)` returns the pages one link away in both directions (`out`: this page links to it; `in`: it links to this page), strongest link first, superseded pages only when `historical`. The handler is `tools.MemoromeNeighbors`; it joins the friend's tool list with the recall-placement merge.
+`memorome_neighbors(path, kind?, historical?)` returns the pages one link away in both directions (`out`: this page links to it; `in`: it links to this page), strongest link first, superseded pages only when `historical`. The handler is `tools.MemoromeNeighbors`. It is in the friend's tool list when the presence sets `recall.neighbors=on` (default off; [`12-cognition.md`](12-cognition.md) §4.1), and not in the interviewer's. It returns no page body, so the friend reads a page it found before citing it, and its results do not count as evidence for the uncited-claim gate.
 
 ---
 
@@ -282,7 +283,7 @@ Backthoughts (`recall.semantic`, `recall.episodic`, `topics`) feed this pipeline
 | `memorome_links`, `memorome_cues`, `memorome_revisions`, `memorome_voids` | **Shipped** (26 Nov) | W-009 / Phase 2 |
 | Superseded + validity filters in `memorome_search` | **Shipped** (26 Nov) | W-009 / Phase 2 |
 | Cue seed + one-link expansion (recall level 1) | **Shipped** (26 Nov) | W-009 / Phase 2 |
-| `memorome_neighbors` | **Built** (26 Nov); not yet in the friend's tool list | W-009 / Phase 2 |
+| `memorome_neighbors` | **Built** (26 Nov); offered to the friend with `recall.neighbors=on` (1 Dec), default off; not yet measured on a presence | W-009 / Phase 2 |
 | Recall levels 0–2, `recall-bench` | **Built** (26 Nov) | W-009 |
 | Level 2's model reader, `models.recall_reader`, prompt `recall_reader`; levels 1 and 2 on the reply path (`recall.wait_level`, `recall.background_level`) | **Built** (29 Nov); not yet measured on a presence | W-009 |
 | Embedding provenance, re-embed, snapshots | **Shipped** (26 Nov) | W-009 |

@@ -152,6 +152,17 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 		return nil, fmt.Errorf("building memorome_list tool: %w", err)
 	}
 
+	memoromeNeighborsAdkTool, err := tools.New(
+		tools.Config{
+			Name:        memoromeNeighborsTool,
+			Description: tools.MemoromeNeighborsDescription,
+		},
+		tools.MemoromeNeighbors,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("building %s tool: %w", memoromeNeighborsTool, err)
+	}
+
 	recallListenerTool, err := tools.New(
 		tools.Config{
 			Name:        "recall_listener",
@@ -280,8 +291,10 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 		// --- Friend role (listener) ---
 		// Kodama acts as a warm friend who knew the person well.
 		// Speaks ABOUT the donor in third person — never as the donor.
+		// memorome_neighbors reaches a request only when the presence turns
+		// it on (withholdOptInTools). The interviewer does not get it.
 		friendTools: []adktool.Tool{
-			memoromeSearchTool, memoromeReadTool, memoromeListTool,
+			memoromeSearchTool, memoromeReadTool, memoromeListTool, memoromeNeighborsAdkTool,
 			recallListenerTool, recentTurnsTool,
 			citeTool, abstainTool,
 		},
