@@ -6,11 +6,11 @@
 # See docs/11-worklog.md (workstream W-001) for the design rationale, and
 # docs/reference/ for the source documents this content is transcribed from.
 #
-# Coverage voids (named gaps the memorome is expected to fill) live in
-# voids.yaml — a template the onboarding graph seeds at presence scaffold
-# time. The engine does not load that file yet (W-009 / Phase 6). Do not
-# add a `voids:` key here until the loader has a typed field for it;
-# unknown manifest keys are silently ignored and would not be validated.
+# Coverage voids (named gaps the memorome is expected to fill) live in the
+# file named by `voids:` below — a template the scaffold writes into a new
+# presence's compiled/voids/, and whose open and scheduled voids the engine
+# offers the interviewer (docs/14-memorome.md §5, W-009 phase 6). Validated
+# with the rest of this directory.
 #
 # Versioning: `version` below is the graph version pinned per-donor in the
 # onboarding_state table (see backend/internal/data/schema.sql). Bump it on any
@@ -23,6 +23,8 @@ version: 1
 # is an independent graph file with its own entry node; the engine transitions
 # from one section's terminal `checkpoint` node to the next section's entry
 # node. A donor's current section + node is persisted in onboarding_state.
+voids: voids.yaml
+
 sections:
   - id: introduction
     file: graph/introduction.yaml

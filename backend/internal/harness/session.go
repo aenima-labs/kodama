@@ -249,6 +249,17 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 		return nil, fmt.Errorf("building onboarding_complete_node tool: %w", err)
 	}
 
+	onboardingEnterTool, err := tools.New(
+		tools.Config{
+			Name:        "onboarding_enter_node",
+			Description: "Start an on-request step the donor asked for, such as a part of their life listed in the VOIDS briefing (node_id \"void.<id>\"). It becomes the current step until onboarding_complete_node or onboarding_skip_node closes it.",
+		},
+		tools.OnboardingEnterNode,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("building onboarding_enter_node tool: %w", err)
+	}
+
 	onboardingSkipTool, err := tools.New(
 		tools.Config{
 			Name:        "onboarding_skip_node",
@@ -286,7 +297,7 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 		js:  deps.JS,
 		interviewerTools: []adktool.Tool{
 			memoromeSearchTool, memoromeReadTool, memoromeListTool,
-			onboardingRecordTool, onboardingCompleteTool, onboardingSkipTool, onboardingAnswerTool,
+			onboardingRecordTool, onboardingEnterTool, onboardingCompleteTool, onboardingSkipTool, onboardingAnswerTool,
 		},
 		// --- Friend role (listener) ---
 		// Kodama acts as a warm friend who knew the person well.

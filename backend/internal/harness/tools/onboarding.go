@@ -7,7 +7,7 @@ import (
 	adkagent "google.golang.org/adk/v2/agent"
 )
 
-// These four tools are the interviewer role's only interface to the
+// These tools are the interviewer role's only interface to the
 // onboarding graph engine (backend/internal/onboarding) — every call is
 // validated against that presence's current frontier, so the model can
 // never advance to, skip, or fabricate progress on a node that isn't
@@ -74,6 +74,29 @@ func OnboardingCompleteNode(ctx adkagent.Context, input OnboardingNodeInput) (On
 	return OnboardingTransitionOutput{
 		Status: "completed", NodeID: tr.NodeID, NextNodeID: tr.NextNodeID, NextSection: tr.NextSection,
 	}, nil
+}
+
+// ---- onboarding_enter_node --------------------------------------------------
+
+// OnboardingEnterNode makes an on_request node (a void growth node
+// "void.<id>", or a graph on_request step) the current step, so the
+// ONBOARDING STATE block follows it until onboarding_complete_node or
+// onboarding_skip_node closes it and the conversation returns to where it
+// was. It changes no memorome page: a void moves on only when the memorizer
+// writes its page.
+func OnboardingEnterNode(ctx adkagent.Context, input OnboardingNodeInput) (OnboardingTransitionOutput, error) {
+	sc, ok := FromContext(ctx)
+	if !ok || sc.Onboarding == nil {
+		return OnboardingTransitionOutput{}, fmt.Errorf("onboarding_enter_node: onboarding is not active for this session")
+	}
+	tr, err := sc.Onboarding.EnterOnRequest(ctx, sc.PresenceID, sc.SessionID, input.NodeID)
+	if err != nil {
+		return OnboardingTransitionOutput{}, fmt.Errorf("onboarding_enter_node: %w", err)
+	}
+	slog.Info("onboarding.transition",
+		"presence_id", sc.PresenceID, "session_id", sc.SessionID,
+		"node_id", tr.NodeID, "outcome", "entered")
+	return OnboardingTransitionOutput{Status: "entered", NodeID: tr.NodeID, NextNodeID: tr.NextNodeID}, nil
 }
 
 // ---- onboarding_skip_node ----------------------------------------------------

@@ -277,7 +277,7 @@ A page `status` meaning a later page replaced this one (`links` kind `supersedes
 A named area the memorome is expected to cover but does not (or covers thinly). Origins: `template`, `orphan`, `deferral`, `listener_miss`, `donor_unknown`. Pages under `compiled/voids/`. The onboarding graph is a template (`onboarding/voids.yaml`) that seeds voids; the real memorome grows as they are filled. [`14-memorome.md`](14-memorome.md) §5.
 
 - **Not:** a missing file in `raw/`; not `open-questions.md` (that file is contradictions and stale claims).
-- **Identifiers:** `compiled/voids/`, `onboarding/voids.yaml`; planned `memorome_voids`.
+- **Identifiers:** `compiled/voids/`, `onboarding/voids.yaml`, `memorome_voids`, growth node `void.<id>`.
 - **Deprecated:** `TopicCoverage` in the stale OpenAPI sketch.
 
 ### negative knowledge

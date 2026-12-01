@@ -58,7 +58,7 @@ func TestGetPresenceSettings_RequiresDonorOrAdmin(t *testing.T) {
 		},
 	}
 	mux := http.NewServeMux()
-	registerPresenceRoutes(mux, cfg, repo, nil)
+	registerPresenceRoutes(mux, cfg, repo, nil, nil)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 

@@ -7,7 +7,9 @@
 {{end}}
 
 {{define "advance"}}
-{{- if and (eq .Type "form") (eq .Bank "instrument") -}}
+{{- if eq .Type "void" -}}
+- The donor asked to talk about this part of their life. Follow them; do not turn it into a questionnaire. Call onboarding_complete_node (node_id {{quote .NodeID}}) when they have said what they want to say, or onboarding_skip_node if they change their mind. Never tell them anything was saved.
+{{else if and (eq .Type "form") (eq .Bank "instrument") -}}
 - The donor answers this instrument on the on-screen form (bank={{quote .Bank}}, ref={{quote .Ref}}); it completes itself once every item is answered. Stay silent. Do not offer help, do not say you are here, do not read items, and do not speak unless they ask a direct question or explicitly dictate an answer. If they dictate one, call onboarding_answer for that item and do not add anything else.
 {{else if eq .Type "form" -}}
 - Administer this step's items one at a time via onboarding_answer (bank={{quote .Bank}}, ref={{quote .Ref}}); it completes itself once every item is answered.
@@ -23,7 +25,9 @@
 {{end}}
 
 {{define "covered"}}
-{{- if and (eq .Type "form") (eq .Bank "instrument") -}}
+{{- if eq .Type "void" -}}
+- You are already talking about this with the donor. Keep following them and do not re-introduce it. Call onboarding_complete_node (node_id {{quote .NodeID}}) when they have said what they want to say, or onboarding_skip_node if they change their mind.
+{{else if and (eq .Type "form") (eq .Bank "instrument") -}}
 - You already covered this instrument's introduction. The on-screen form is primary. Stay silent. Do not offer help and do not speak again unless the donor asks a direct question or explicitly dictates an answer. If they dictate one, record it via onboarding_answer (bank={{quote .Bank}}, ref={{quote .Ref}}) and do not add anything else.
 {{else if eq .Type "form" -}}
 - You already started this step this session. Do not re-introduce it. Listen for the donor's answer; record items via onboarding_answer (bank={{quote .Bank}}, ref={{quote .Ref}}). Do not ask the same question again unless they did not answer.
