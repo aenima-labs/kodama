@@ -13,6 +13,7 @@ import (
 	promptctx "github.com/aenimalabs/kodama/internal/harness/context"
 	"github.com/aenimalabs/kodama/internal/model/provider"
 	"github.com/aenimalabs/kodama/internal/recall"
+	"github.com/aenimalabs/kodama/internal/usage"
 )
 
 // fakeRecaller answers each query with pages named after its level and its
@@ -598,5 +599,41 @@ func TestRecall_QueriesCarryTheReader(t *testing.T) {
 		if q.Slug != "donor-aina" || q.Reader != want || q.Level != 2 || q.PresenceID != "p1" {
 			t.Fatalf("query %d = slug %q reader %+v level %d", i, q.Slug, q.Reader, q.Level)
 		}
+	}
+}
+
+// ctxRecaller remembers the usage meta of the context each call gets.
+type ctxRecaller struct {
+	mu    sync.Mutex
+	metas []usage.Meta
+}
+
+func (c *ctxRecaller) Recall(ctx context.Context, _ recall.Query) ([]recall.Page, error) {
+	c.mu.Lock()
+	c.metas = append(c.metas, usage.MetaFrom(ctx))
+	c.mu.Unlock()
+	return nil, nil
+}
+
+// A background job runs under the session's context, so the reader it may
+// call is billed to the session, and close still ends the jobs.
+func TestRecall_BackgroundJobsRunUnderTheSession(t *testing.T) {
+	t.Parallel()
+	fake := &ctxRecaller{}
+	r := recallIn(provider.RecallModeBackground, fake, nil)
+	r.bind(usage.WithMeta(context.Background(), usage.Meta{PresenceID: "p1", SessionID: "s1"}))
+	r.note(recall.RoleListener, "One")
+	r.noteReply("Reply one.")
+	r.waitJobs()
+	fake.mu.Lock()
+	metas := append([]usage.Meta(nil), fake.metas...)
+	fake.mu.Unlock()
+	if len(metas) != 1 || metas[0].SessionID != "s1" {
+		t.Fatalf("job contexts = %+v, want the session's", metas)
+	}
+	r.close()
+	r.bind(context.Background())
+	if r.noteReply("Reply two.") != nil {
+		t.Fatal("a job started after close")
 	}
 }
