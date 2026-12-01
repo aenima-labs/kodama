@@ -1,6 +1,6 @@
 # Kodama — Open Decisions
 
-> **Last updated:** 2026-11-29
+> **Last updated:** 2026-12-01
 
 Architectural decisions still open. Closed items stay here so the history is searchable.
 
@@ -126,3 +126,21 @@ Architectural decisions still open. Closed items stay here so the history is sea
 - **Context:** The product's unlock is an NFC pad that identifies the donor–presence or listener–presence pair. Pads exist in the catalog (`nfc_keys`) but bind a presence, not a person, and the demo needs a named listener now.
 - **Resolution:** WebAuthn passkeys on the relying party `kodama.house` stand in for the pad. A platform enrollment link (a one-use invite that names the listener, or the donor) creates the passkey in the person's browser or password manager; signing in with it mints a device token that carries the presence, role, listener and passkey, so revoking the passkey or the listener revokes its tokens. With no passkey, the app keeps the presence chooser. Web apps first; the iOS apps follow when `kodama.house` serves the `webcredentials` association. A later NFC pad maps to the same listener record.
 - **Impact if delayed:** None — closed.
+
+## OD-018 — Where presences run, and what we promise about privacy
+
+- **Status:** Open (2026-12-01)
+- **Context:** Today a presence runs hosted, on models and speech from US companies. A stronger privacy promise needs models we run ourselves, or a box in the family's home. [`07-cost-model.md`](07-cost-model.md) §1 prices three setups at 1, 10 and 100 presences:
+  - With the platform scaled to zero, every hosted option except an always-on GPU costs $44–220 a month in total at 1–10 presences.
+  - A box per family costs ~$170–230 a presence a month. If families buy the boxes, it costs ~$53 a month in all.
+- **Options:**
+  1. **A box in each family's home**, with no sharing: a Mac Studio M5 Ultra or a DGX Spark-class box such as the ASUS GX10.
+  2. **Hosted, with third-party models:** today's setup. Haiku 5.5 with OpenAI TTS is the cheapest.
+  3. **Hosted, with only models we run:**
+     - open models on Vertex per token (global endpoints, not the EU);
+     - our GPU on Cloud Run, scaled to zero;
+     - an always-on GPU, from ~$2.5k a month.
+- **What decides:**
+  - Whether open models pass Kodama's grounding, safety and compile packs. This is untested; the pilot's 4–8B models failed the memorizer.
+  - How long a scaled-to-zero GPU takes to wake with the model loaded.
+- **Impact if delayed:** Little on cost below ~100 presences once the platform scales to zero. Until then, the privacy promise stays "not used for training, stored in the EU".
