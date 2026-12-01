@@ -58,8 +58,8 @@ type trackClip struct {
 
 // ReplyCut is how much of a reply the listener heard before they talked
 // over it: the playback cursor at a barge-in. Characters count in the
-// reply's spoken text (sanitizeForSpeech of the reply). A later change
-// trims the stored reply to what was heard; this only records it.
+// reply's spoken text (sanitizeForSpeech of the reply). The turn then cuts
+// the reply in the model's history back to the words heard (trimToHeard).
 type ReplyCut struct {
 	TurnID string `json:"turn_id,omitempty"`
 	// Reason is what cut the reply: "barge-in" or "pause".
@@ -81,6 +81,10 @@ type ReplyCut struct {
 	// time. SpeechChars is the length of the whole spoken text.
 	HeardChars  int `json:"heard_chars"`
 	SpeechChars int `json:"speech_chars"`
+	// History is the reply as the model's history now holds it: the words
+	// heard in full and cutMark. Empty when nothing was trimmed. The turn
+	// document keeps the whole reply.
+	History string `json:"history,omitempty"`
 
 	seq int64
 }

@@ -1396,6 +1396,7 @@ func (vs *VoiceSession) runSyntheticTurn(ctx context.Context, prov *provenance.S
 	}
 	if sp.close() {
 		slog.Info("synthetic turn interrupted by barge-in", "session", vs.sessionID, "label", label)
+		vs.trimToHeard(ctx, adkSessionKey, replyText, speechText, sp.replyCut())
 		return nil
 	}
 	slog.Info("synthetic turn complete", "session", vs.sessionID, "label", label)
@@ -2142,6 +2143,7 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 		// Nothing of the reply was heard.
 		timing.Interrupted = true
 		timing.Heard = &ReplyCut{TurnID: turnID, Reason: "barge-in", At: time.Now(), Chunk: -1, SpeechChars: len(speechText)}
+		vs.trimToHeard(ctx, vs.sessionID, out.Reply, speechText, timing.Heard)
 		vs.finishTurnTrace(turnSpan, &out, turnID)
 		slog.Info("reply dropped — barge-in during a filler", "session", vs.sessionID)
 		return nil
@@ -2181,6 +2183,7 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 	if sp.close() {
 		timing.Interrupted = true
 		timing.Heard = sp.replyCut()
+		vs.trimToHeard(ctx, vs.sessionID, out.Reply, speechText, timing.Heard)
 		vs.finishTurnTrace(turnSpan, &out, turnID)
 		slog.Info("reply interrupted by barge-in — stopping",
 			"session", vs.sessionID, "speak_ms", speakMs)
