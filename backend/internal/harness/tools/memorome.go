@@ -106,6 +106,10 @@ type MemoromeSearchResult struct {
 	ExcerptEnd   int            `json:"excerpt_end"`
 	Score        float64        `json:"score"`
 	Metadata     map[string]any `json:"metadata"`
+	// ChunkStart and ChunkEnd are the byte span of the page's chunk that
+	// matched the query best by meaning; absent when only keywords found it.
+	ChunkStart *int `json:"chunk_start,omitempty"`
+	ChunkEnd   *int `json:"chunk_end,omitempty"`
 }
 
 func MemoromeSearch(ctx adkagent.Context, input MemoromeSearchInput) (MemoromeSearchOutput, error) {
@@ -158,14 +162,19 @@ func SearchPages(ctx context.Context, input MemoromeSearchInput) (MemoromeSearch
 		if err != nil {
 			return MemoromeSearchOutput{}, fmt.Errorf("memorome_search: %s: %w", h.Path, err)
 		}
-		out.Results = append(out.Results, MemoromeSearchResult{
+		r := MemoromeSearchResult{
 			Path:         h.Path,
 			Excerpt:      h.Excerpt,
 			ExcerptStart: h.ExcerptStart,
 			ExcerptEnd:   h.ExcerptEnd,
 			Score:        h.RRFScore,
 			Metadata:     meta,
-		})
+		}
+		if h.Chunk != nil {
+			start, end := h.Chunk.Start, h.Chunk.End
+			r.ChunkStart, r.ChunkEnd = &start, &end
+		}
+		out.Results = append(out.Results, r)
 	}
 	slog.Debug("memorome_search", "query", input.Query, "results", len(out.Results))
 	return out, nil
