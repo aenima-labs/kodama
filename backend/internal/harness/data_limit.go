@@ -10,19 +10,24 @@ import (
 // maxDataMessage is the most bytes the agent puts in one LiveKit data
 // message.
 //
-// On hosted dev (kodama-api on Cloud Run, LiveKit Cloud) agent messages of
-// up to 1,130 bytes arrived on 13 Nov 2026 and none of 1,194 bytes or more,
-// whatever the client. The first is one 1,186-byte SCTP packet; the second
-// is split at 1,200 bytes, so its first packet is a full 1,228. A packet
-// that size never reached the room, and because the reliable channel is
-// ordered, nothing the agent sent after it arrived either: the guide went
-// quiet after "speaking" in every session. Client messages of 6 KB reached
-// the agent in the same rooms and a local livekit-server forwards 16 KB, so
-// the limit is on the agent's network path, not in LiveKit.
+// From 13 Nov to 1 Dec 2026 it was 800. kodama-api on Cloud Run reaches
+// LiveKit Cloud over IPv6, and that path drops IP packets over 1,280 bytes.
+// pion/webrtc v4.2.12 split messages into 1,200-byte SCTP packets, 1,285 as
+// IPv6, so no agent message of 1,194 bytes or more arrived, and the ordered
+// reliable channel held back everything after it. server-sdk-go v2.20.1
+// (PR #55) brought Pion packets of at most 1,188 bytes, and
+// TestDataChannelFitsIPv6MinimumMTU in internal/livekit keeps them under the
+// limit. With it, lk-data-probe delivered messages of up to 16 KB from
+// Cloud Run.
 //
-// 800 bytes keeps each message in one packet, with room left for the small
-// messages Pion may bundle into the same packet.
-const maxDataMessage = 800
+// 15,000 bytes is the chunk size LiveKit's own data streams use.
+const maxDataMessage = 15_000
+
+// ttsMessageSize is the size of each tts.audio message, framing included.
+// Clips stay in the small messages the pacing (ttsSendRate) and the client's
+// partial playback were tuned with on 14 Nov; lifting maxDataMessage left
+// them alone.
+const ttsMessageSize = 800
 
 // droppedFirst are the fields an oversized message loses first: eval
 // diagnostics that no voice client reads.
@@ -135,10 +140,10 @@ func (vs *VoiceSession) fitForSend(v any) ([]byte, bool) {
 	payload, trimmed, ok := fitDataMessage(v)
 	switch {
 	case !ok:
-		slog.Warn("data message too large for one packet; not sent",
+		slog.Warn("data message too large; not sent",
 			"session", vs.sessionID, "type", dataMessageType(v), "bytes", len(payload), "max", maxDataMessage)
 	case trimmed:
-		slog.Info("data message trimmed to fit one packet",
+		slog.Info("data message trimmed to fit",
 			"session", vs.sessionID, "type", dataMessageType(v), "bytes", len(payload))
 	}
 	return payload, ok
