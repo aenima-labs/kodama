@@ -1,6 +1,6 @@
 # Kodama — Open Decisions
 
-> **Last updated:** 2026-11-02
+> **Last updated:** 2026-11-29
 
 Architectural decisions still open. Closed items stay here so the history is searchable.
 
@@ -108,10 +108,11 @@ Architectural decisions still open. Closed items stay here so the history is sea
 
 ## OD-015 — `listener_miss` voids and privacy
 
-- **Status:** Open
-- **Context:** When a listener asks something with no coverage and Kodama abstains, SCHEMA.md says ingest should file `compiled/voids/` with `origin: listener_miss` so the interviewer can later elicit it. That makes a listener's question visible on the donor side. KDL-08 (third-party privacy) and KDL-09 (consent/sealing) apply: the question may itself be sensitive, and the donor may not want to be prompted from a listener's curiosity.
-- **How to close:** Product + Ethics: (a) file the void with no listener identity, (b) require donor opt-in before elicitation, (c) do not file listener_miss at all and keep abstention stats only. The `abstain` tool must not write pages until this is decided.
-- **Impact if delayed:** The SCHEMA rule is documentation-only; no runtime leak until void wiring (W-009, 2027).
+- **Status:** Closed (2026-11-29)
+- **Context:** When a listener asks something with no coverage and Kodama abstains, the 2026-09 SCHEMA.md said ingest should file `compiled/voids/` with `origin: listener_miss` so the interviewer could later elicit it. That would make a listener's question visible on the donor side. KDL-08 (third-party privacy) and KDL-09 (consent/sealing) apply: the question may itself be sensitive, and the donor may not want to be prompted from a listener's curiosity.
+- **Resolution:** Neither (a) nor (b) below: the void is filed, but only in **that listener's own folder**, `compiled/kodama/listeners/<listener>/voids/`, the one Kodama memory per listener of OD-016. The engine files it when a kept listener reply calls `abstain` (the tool itself still writes nothing); a donor session, the donor's search and every other listener's session filter that folder out, and the memorizer's write tools refuse `origin: listener_miss` anywhere else, so it cannot reach `compiled/voids/`. Nothing is filed for anonymous or eval listeners, `listener_memory=session` presences, text sessions or `memorizer_jobs=off` runs. A listener miss is never turned into a question for the donor: doing that would need its own decision, with donor opt-in (the old option b). Contract: [`14-memorome.md`](14-memorome.md) §5.
+- **Options weighed:** (a) file the void on the donor side with no listener identity; (b) require donor opt-in before elicitation; (c) do not file listener_miss at all and keep abstention stats only.
+- **Impact if delayed:** None — closed.
 
 ## OD-016 — Per-listener Kodama compiled vs one shared corpus
 

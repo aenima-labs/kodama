@@ -81,7 +81,7 @@ func TestFused_SearchesDonorPagesWithTheTail(t *testing.T) {
 	if pages.query != "Did she keep bees?" || pages.model != "embed-test" || len(pages.vec) != 2 {
 		t.Fatalf("search got query %q, model %q, vec %v", pages.query, pages.model, pages.vec)
 	}
-	if pages.filter != data.DonorCompiledFilter() {
+	if !reflect.DeepEqual(pages.filter, data.DonorCompiledFilter()) {
 		t.Fatalf("filter = %+v", pages.filter)
 	}
 	if pages.k < 2+2 {

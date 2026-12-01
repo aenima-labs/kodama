@@ -16,7 +16,8 @@ func onboardingProgressPayload(ctx context.Context, eng *onboarding.Engine, pres
 	if err != nil {
 		return nil, err
 	}
-	if !ok {
+	// A void entered after the journey ended keeps onboarding complete.
+	if !ok || fr.JourneyComplete {
 		return map[string]any{
 			"type":     "onboarding.progress",
 			"complete": true,

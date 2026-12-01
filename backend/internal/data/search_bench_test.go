@@ -110,24 +110,15 @@ func newSynthStore(tb testing.TB, pages int) *synthStore {
 	words := newSynthWords(rng)
 	mtime := time.Unix(1_700_000_000, 0)
 
-	const batch = 500
-	for start := 0; start < pages; start += batch {
-		if _, err := db.Exec(ctx, "BEGIN"); err != nil {
-			tb.Fatalf("begin: %v", err)
+	for i := 0; i < pages; i++ {
+		path := fmt.Sprintf("compiled/events/page-%05d.md", i)
+		meta := fmt.Sprintf(`{"title":%q,"tags":["event"]}`, words.text(4))
+		id, err := repo.Upsert(ctx, presenceID, path, words.text(benchBodyWords), meta, mtime)
+		if err != nil {
+			tb.Fatalf("upsert: %v", err)
 		}
-		for i := start; i < start+batch && i < pages; i++ {
-			path := fmt.Sprintf("compiled/events/page-%05d.md", i)
-			meta := fmt.Sprintf(`{"title":%q,"tags":["event"]}`, words.text(4))
-			id, err := repo.Upsert(ctx, presenceID, path, words.text(benchBodyWords), meta, mtime)
-			if err != nil {
-				tb.Fatalf("upsert: %v", err)
-			}
-			if err := repo.UpdateEmbedding(ctx, id, benchModel, synthVec(rng, benchDim)); err != nil {
-				tb.Fatalf("embedding: %v", err)
-			}
-		}
-		if _, err := db.Exec(ctx, "COMMIT"); err != nil {
-			tb.Fatalf("commit: %v", err)
+		if err := repo.UpdateEmbedding(ctx, id, benchModel, synthVec(rng, benchDim)); err != nil {
+			tb.Fatalf("embedding: %v", err)
 		}
 	}
 

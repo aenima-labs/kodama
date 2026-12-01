@@ -37,6 +37,10 @@ import (
 // is licensed.
 var memoromeLookupTools = []string{"memorome_search", "memorome_read", "memorome_list"}
 
+// memoromeNeighborsTool is on the friend agent but withheld from every
+// request unless the presence turns it on (recall.neighbors=on).
+const memoromeNeighborsTool = "memorome_neighbors"
+
 const (
 	// recallTailKeep is how many of the newest utterances a session keeps
 	// for recall queries.
@@ -174,8 +178,11 @@ func (j *recallJob) trace() RecallJobTrace {
 // of the conversation, and the board of background jobs. Every method is
 // safe to call from any goroutine; a speculation reads it off the Run loop.
 type recallSession struct {
-	recaller       recall.Recaller
-	presenceID     string
+	recaller   recall.Recaller
+	presenceID string
+	// slug is the presence's memorome directory, for a level that reads
+	// its deployed prompt.
+	slug           string
 	conversationID string
 	now            func() time.Time
 
@@ -186,10 +193,12 @@ type recallSession struct {
 
 	mu       sync.Mutex
 	settings provider.RecallSettings
-	tail     []recall.Utterance
-	seq      int
-	nextJob  int
-	running  map[int]*recallJob
+	// reader is the recall-reader model slot (models.recall_reader).
+	reader  provider.LLMSettings
+	tail    []recall.Utterance
+	seq     int
+	nextJob int
+	running map[int]*recallJob
 	// finished are the jobs that ended after the read of the last decided
 	// reply (committed), in the order they ended. A read does not consume
 	// them: a speculation that is then dropped also reads the board, and the
@@ -219,15 +228,48 @@ func newRecallSession(settings provider.RecallSettings, recaller recall.Recaller
 	}
 }
 
-// setSettings swaps the recall settings for the next turn. Jobs already
-// running finish at the level they started with.
-func (r *recallSession) setSettings(s provider.RecallSettings) {
+// bind runs the background jobs under the session's context from here on,
+// so a model call a job makes (recall level 2's reader) is billed to the
+// session and traced under its span. The session ending ends them, as close
+// does. Jobs carry no turn: they outlive the reply that started them.
+func (r *recallSession) bind(ctx context.Context) {
+	if r == nil || ctx == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.jobsCtx.Err() != nil {
+		return
+	}
+	r.cancel()
+	r.jobsCtx, r.cancel = context.WithCancel(ctx)
+}
+
+// withReader sets what a level that reads with a model needs: the
+// presence's memorome directory and the reader model slot.
+func (r *recallSession) withReader(slug string, reader provider.LLMSettings) *recallSession {
+	r.slug = slug
+	r.reader = reader
+	return r
+}
+
+// setSettings swaps the recall settings and the reader model for the next
+// turn. Jobs already running finish at the level and with the reader they
+// started with.
+func (r *recallSession) setSettings(s provider.RecallSettings, reader provider.LLMSettings) {
 	if r == nil {
 		return
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.settings = s
+	r.reader = reader
+}
+
+// queryLocked is a recall request at level for the given tail. Call with r.mu
+// held.
+func (r *recallSession) queryLocked(tail []recall.Utterance, level, k int) recall.Query {
+	return recall.Query{PresenceID: r.presenceID, Slug: r.slug, Reader: r.reader, Tail: tail, Level: level, K: k}
 }
 
 func (r *recallSession) currentSettings() provider.RecallSettings {
@@ -321,15 +363,17 @@ func (r *recallSession) noteReply(reply string) *RecallJobTrace {
 	r.running[job.id] = job
 	r.wg.Add(1)
 	started := job.trace()
+	q := r.queryLocked(tail, job.level, settings.TopK)
+	jobsCtx := r.jobsCtx
 	r.mu.Unlock()
 
-	go r.runJob(job, recall.Query{PresenceID: r.presenceID, Tail: tail, Level: job.level, K: settings.TopK})
+	go r.runJob(jobsCtx, job, q)
 	return &started
 }
 
-func (r *recallSession) runJob(job *recallJob, q recall.Query) {
+func (r *recallSession) runJob(jobsCtx context.Context, job *recallJob, q recall.Query) {
 	defer r.wg.Done()
-	ctx, cancel := context.WithTimeout(r.jobsCtx, backgroundRecallTimeout)
+	ctx, cancel := context.WithTimeout(jobsCtx, backgroundRecallTimeout)
 	defer cancel()
 	pages, err := r.recaller.Recall(ctx, q)
 
@@ -423,6 +467,7 @@ func (r *recallSession) collect(ctx context.Context, incoming string) (promptctx
 	r.mu.Lock()
 	settings := r.settings
 	tail, seq := r.snapshotLocked(incoming)
+	waitQuery := r.queryLocked(tail, settings.WaitLevel, settings.TopK)
 	r.mu.Unlock()
 
 	trace := &RecallTrace{
@@ -431,7 +476,7 @@ func (r *recallSession) collect(ctx context.Context, incoming string) (promptctx
 		Returned: []string{},
 		Loaded:   []string{},
 	}
-	view := promptctx.RecallView{Active: settings.Active(), NoSearch: !settings.ToolOn()}
+	view := recallSwitches(settings)
 	var withhold []string
 	if !settings.ToolOn() {
 		withhold = memoromeLookupTools
@@ -452,7 +497,7 @@ func (r *recallSession) collect(ctx context.Context, incoming string) (promptctx
 		}
 	}
 	if settings.Waits() {
-		pages, wt := r.wait(ctx, settings, tail, seq)
+		pages, wt := r.wait(ctx, waitQuery, seq)
 		trace.Wait = wt
 		add(pages)
 	}
@@ -471,20 +516,18 @@ func (r *recallSession) collect(ctx context.Context, incoming string) (promptctx
 }
 
 // wait runs recall on the reply path.
-func (r *recallSession) wait(ctx context.Context, settings provider.RecallSettings, tail []recall.Utterance, seq int) ([]recall.Page, *RecallJobTrace) {
-	trace := &RecallJobTrace{Level: settings.WaitLevel, BasedOnSeq: seq, StartedAt: r.now(), Pages: []string{}}
+func (r *recallSession) wait(ctx context.Context, q recall.Query, seq int) ([]recall.Page, *RecallJobTrace) {
+	trace := &RecallJobTrace{Level: q.Level, BasedOnSeq: seq, StartedAt: r.now(), Pages: []string{}}
 	var pages []recall.Page
 	err := errors.New("no recaller is wired")
 	if r.recaller != nil {
-		pages, err = r.recaller.Recall(ctx, recall.Query{
-			PresenceID: r.presenceID, Tail: tail, Level: settings.WaitLevel, K: settings.TopK,
-		})
+		pages, err = r.recaller.Recall(ctx, q)
 	}
 	trace.FinishedAt = r.now()
 	trace.Ms = trace.FinishedAt.Sub(trace.StartedAt).Milliseconds()
 	if err != nil {
 		trace.Error = err.Error()
-		slog.Warn("waiting recall failed", "conversation", r.conversationID, "level", settings.WaitLevel, "err", err)
+		slog.Warn("waiting recall failed", "conversation", r.conversationID, "level", q.Level, "err", err)
 		return nil, trace
 	}
 	trace.Pages = pagePaths(pages)
@@ -496,7 +539,10 @@ func (r *recallSession) close() {
 	if r == nil {
 		return
 	}
-	r.cancel()
+	r.mu.Lock()
+	cancel := r.cancel
+	r.mu.Unlock()
+	cancel()
 }
 
 // waitJobs blocks until every started background job has ended. Tests use
@@ -546,6 +592,12 @@ func settleRecallTrace(trace *RecallTrace, turn promptctx.Turn) {
 	trace.evidence = kept
 }
 
+// recallSwitches is the semantic slot of a turn before any page is in it:
+// what the presence's settings offer the reply model.
+func recallSwitches(s provider.RecallSettings) promptctx.RecallView {
+	return promptctx.RecallView{Active: s.Active(), NoSearch: !s.ToolOn(), Neighbors: s.NeighborsOn()}
+}
+
 // recallForTurn fills the recall part of a collected turn. Donor sessions
 // have no recall placement: the interviewer keeps its tools and speaks
 // freely. A synthetic turn (greeting, nudge) follows the session's tool
@@ -557,7 +609,7 @@ func recallForTurn(ctx context.Context, rc *recallSession, req promptctx.Request
 	}
 	if kind != promptctx.KindLive && kind != "" {
 		settings := rc.currentSettings()
-		turn.Recall = promptctx.RecallView{Active: settings.Active(), NoSearch: !settings.ToolOn()}
+		turn.Recall = recallSwitches(settings)
 		if !settings.ToolOn() {
 			turn.WithholdTools = memoromeLookupTools
 		}
@@ -577,6 +629,7 @@ func (vs *VoiceSession) startRecall(ctx context.Context) {
 	if vs.recall == nil || vs.role == "donor" {
 		return
 	}
+	vs.recall.bind(ctx)
 	settings := vs.recall.currentSettings()
 	if !settings.Active() {
 		return

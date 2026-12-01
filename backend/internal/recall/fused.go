@@ -32,6 +32,14 @@ type Fused struct {
 // not memories.
 var skipPrefixes = []string{"compiled/synthesis/", "compiled/index.md", "compiled/log.md"}
 
+// SkipCount is how many prefixes Skipped can drop; a search asks for this many
+// more pages so a skipped page does not shorten the list.
+var SkipCount = len(skipPrefixes)
+
+// Skipped reports whether recall never returns path (every level skips the
+// same pages).
+func Skipped(path string) bool { return skipped(path) }
+
 func skipped(path string) bool {
 	for _, prefix := range skipPrefixes {
 		if strings.HasPrefix(path, prefix) {

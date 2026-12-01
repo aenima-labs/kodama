@@ -22,9 +22,20 @@ const (
 	// session the control slot is empty and its floor returns to the pool,
 	// so recalled pages usually get far more than this.
 	RecallReservedBudget = 1000
+	// VoidsReservedBudget is the floor of the voids contribution to the
+	// control slot, enough for the guidance and the top void. With the
+	// floors above it sums to 3100, inside TurnAssemblerBudget.
+	VoidsReservedBudget = 300
+	// VoidsBudget caps the voids contribution (about 250 tokens), however
+	// much of the turn budget is left: a few voids to elicit, not a list
+	// to read out.
+	VoidsBudget = 1000
+	// VoidsMaxItems caps how many voids one turn offers.
+	VoidsMaxItems = 5
 	// Slot priorities. Control and the brief outrank recalled pages.
 	briefPriority      = 100
 	onboardingPriority = 90
+	voidsPriority      = 85
 	recallPriority     = 80
 )
 
@@ -80,6 +91,60 @@ func RenderOnboarding(view OnboardingView, budget int) (string, error) {
 	return truncateExcerpt(text, budget), nil
 }
 
+// RenderVoids renders the voids contribution within budget characters
+// (capped at VoidsBudget): the guidance, then whole void lines in the order
+// given, as many as fit, at most VoidsMaxItems. A void that does not fit is
+// left out, never cut, so a node_id the model sees is always complete. No
+// offered void, or no room for the guidance and one void, renders "".
+func RenderVoids(view VoidsView, budget int) (string, error) {
+	if budget > VoidsBudget {
+		budget = VoidsBudget
+	}
+	if budget <= 0 || len(view.Offered) == 0 {
+		return "", nil
+	}
+	head, err := execTemplate("voids_head", nil)
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	b.WriteString(head)
+	lines := 0
+	for _, v := range view.Offered {
+		if lines == VoidsMaxItems {
+			break
+		}
+		line, err := execTemplate("void_line", v)
+		if err != nil {
+			return "", err
+		}
+		if b.Len()+1+len(line) > budget {
+			continue
+		}
+		b.WriteString("\n")
+		b.WriteString(line)
+		lines++
+	}
+	if lines == 0 {
+		return "", nil
+	}
+	return b.String(), nil
+}
+
+// voidsContribution packs whole void lines into the budget the assembler
+// hands it, rather than cutting the text at the end.
+type voidsContribution struct {
+	view VoidsView
+}
+
+func (voidsContribution) Name() string  { return "voids" }
+func (voidsContribution) Slot() Slot    { return SlotControl }
+func (voidsContribution) Priority() int { return voidsPriority }
+func (voidsContribution) Reserved() int { return VoidsReservedBudget }
+func (v voidsContribution) Render(_ context.Context, _ Request, budget int) (string, error) {
+	return RenderVoids(v.view, budget)
+}
+
 // RenderWorkingMemory executes the slot templates, applies the turn budget,
 // and returns the YAML document. Call it when writing the request, not before.
 func RenderWorkingMemory(turn Turn) (string, error) {
@@ -99,6 +164,7 @@ func RenderWorkingMemory(turn Turn) (string, error) {
 	assembly, errs := asm.Assemble(context.Background(), Request{},
 		textContribution{name: "session_brief", slot: SlotBrief, priority: briefPriority, reserved: BriefReservedBudget, text: brief},
 		textContribution{name: "onboarding_state", slot: SlotControl, priority: onboardingPriority, reserved: OnboardingReservedBudget, text: onboarding},
+		voidsContribution{view: turn.Voids},
 		textContribution{name: "recall_semantic", slot: SlotSemantic, priority: recallPriority, reserved: RecallReservedBudget, text: recall},
 	)
 	if err := errors.Join(errs...); err != nil {

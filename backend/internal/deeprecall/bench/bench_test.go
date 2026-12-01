@@ -6,12 +6,16 @@ import (
 	"context"
 	"encoding/json"
 	"hash/fnv"
+	"iter"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 	"unicode"
+
+	adkmodel "google.golang.org/adk/v2/model"
+	"google.golang.org/genai"
 
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/internal/deeprecall"
@@ -175,5 +179,103 @@ func TestPercentile(t *testing.T) {
 	s := []float64{5, 1, 4, 2, 3, 10, 9, 8, 7, 6}
 	if Percentile(s, 0.5) != 5 || Percentile(s, 0.9) != 9 || Percentile(nil, 0.5) != 0 || Percentile([]float64{7}, 0.9) != 7 {
 		t.Fatal("Percentile")
+	}
+}
+
+// keepFirst is a made-up reader model: it keeps candidate 0, or answers
+// answer when set. No call leaves the process.
+type keepFirst struct{ answer string }
+
+func (keepFirst) Name() string { return "keep-first" }
+
+func (m keepFirst) GenerateContent(context.Context, *adkmodel.LLMRequest, bool) iter.Seq2[*adkmodel.LLMResponse, error] {
+	answer := m.answer
+	if answer == "" {
+		answer = `{"keep": [0]}`
+	}
+	return func(yield func(*adkmodel.LLMResponse, error) bool) {
+		yield(&adkmodel.LLMResponse{Content: genai.NewContentFromText(answer, genai.RoleModel)}, nil)
+	}
+}
+
+func TestBenchReaderModel(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := benchDB(t)
+	queries := filepath.Join(dir, "queries.jsonl")
+	if err := os.WriteFile(queries, []byte(queryFile), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out, errOut strings.Builder
+	var asked [2]string
+	var askedTemp float64
+	deps := func(m keepFirst) Deps {
+		return Deps{
+			ReaderModel: func(providerID, modelID string, temperature float64) (adkmodel.LLM, string, error) {
+				asked = [2]string{providerID, modelID}
+				askedTemp = temperature
+				return m, "fake keep-first", nil
+			},
+			Out: &out, Err: &errOut,
+		}
+	}
+	base := []string{"--db", dbPath, "--presence", "aina-full", "--queries", queries, "--embed", "none", "--levels", "2", "--json", "--per-query"}
+	run := func(m keepFirst, extra ...string) (Report, error) {
+		out.Reset()
+		err := Main(context.Background(), append(append([]string{}, base...), extra...), deps(m))
+		var rep Report
+		if err == nil {
+			err = json.Unmarshal([]byte(out.String()), &rep)
+		}
+		return rep, err
+	}
+
+	rep, err := run(keepFirst{}, "--reader", "model", "--reader-provider", "anthropic", "--reader-model", "claude-haiku-4-5", "--reader-temperature", "0.2")
+	if err != nil {
+		t.Fatalf("--reader model: %v\n%s", err, errOut.String())
+	}
+	if asked != [2]string{"anthropic", "claude-haiku-4-5"} || askedTemp != 0.2 {
+		t.Fatalf("reader built for %v at temperature %g", asked, askedTemp)
+	}
+	if rep.Describe["reader"] != "model: fake keep-first" || !strings.HasPrefix(rep.Describe["reader_prompt"].(string), "factory (sha256 ") {
+		t.Fatalf("describe = %v", rep.Describe)
+	}
+	for _, r := range rep.Results {
+		if len(r.Loaded) != 1 {
+			t.Fatalf("query %s loaded %v, want the one page the reader kept", r.ID, r.Loaded)
+		}
+	}
+
+	// A prompt file is read and named; a bad answer is an error per query.
+	promptFile := filepath.Join(dir, "recall_reader.md")
+	if err := os.WriteFile(promptFile, []byte("Keep pages."), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rep, err = run(keepFirst{answer: "page zero"}, "--reader", "model", "--reader-prompt", promptFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(rep.Describe["reader_prompt"].(string), promptFile+" (sha256 ") {
+		t.Fatalf("describe = %v", rep.Describe)
+	}
+	if rep.Levels[0].Errors != rep.Queries {
+		t.Fatalf("level 2 with a bad answer: %+v", rep.Levels[0])
+	}
+
+	for _, bad := range [][]string{
+		{"--reader", "oracle"},
+		{"--reader", "model", "--reader-ms", "200"},
+		{"--reader-model", "gpt-5.6-luna"},
+		{"--reader-temperature", "0.2"},
+		{"--reader", "model", "--reader-temperature", "2.5"},
+		{"--reader", "model", "--reader-temperature", "-1"},
+		{"--reader", "model", "--reader-prompt", filepath.Join(dir, "missing.md")},
+	} {
+		if _, err := run(keepFirst{}, bad...); err == nil {
+			t.Fatalf("%v accepted", bad)
+		}
+	}
+	out.Reset()
+	if err := Main(context.Background(), append(append([]string{}, base...), "--reader", "model"), Deps{Out: &out, Err: &errOut}); err == nil {
+		t.Fatal("--reader model without a reader model build accepted")
 	}
 }

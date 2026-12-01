@@ -30,6 +30,7 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, js
 	memoromeRepo := data.NewMemoromePageRepo(db)
 	memoromeLogRepo := data.NewMemoromeLogRepo(db)
 	presenceRepo := data.NewPresenceRepo(db)
+	factRepo := data.NewOnboardingFactRepo(db)
 
 	embedder, err := provider.BuildEmbedder(cfg)
 	if err != nil {
@@ -54,11 +55,12 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, js
 	}
 	onboardingEngine := onboarding.NewEngine(onboardingDef,
 		data.NewOnboardingStateRepo(db), data.NewOnboardingStackRepo(db),
-		data.NewOnboardingFactRepo(db), data.NewOnboardingVisitRepo(db), data.NewOnboardingResponseRepo(db))
+		factRepo, data.NewOnboardingVisitRepo(db), data.NewOnboardingResponseRepo(db))
 	onboardingEngine.SetIdentityHooks(onboarding.IdentityHooks{
 		MemoromeRoot: memoromeRoot,
 		ResolveSlug:  presenceRepo.GetSlug,
 	})
+	onboardingEngine.SetVoidSource(memoromeRepo)
 
 	slog.Info("agent worker starting",
 		"livekit", cfg.LK.URL,
@@ -83,7 +85,7 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, js
 		Presences:     presenceRepo,
 		Embedder:      embedder,
 		Onboarding:    onboardingEngine,
-		RecallLevels:  recallLevels(memoromeRepo, embedder),
+		RecallLevels:  recallLevels(memoromeRepo, factRepo, embedder, memoromeRoot, readerModel(cfg, provider.BuildLLM)),
 	})
 	if err != nil {
 		return err
@@ -445,6 +447,7 @@ func startVoiceSession(
 			SessionOnlyMemory:    payload.ModelSettings.SessionOnlyListenerMemory(),
 			Fillers:              payload.ModelSettings.Fillers,
 			Recall:               payload.ModelSettings.Recall,
+			RecallReader:         payload.ModelSettings.RecallReader,
 			MemorizerJobsOff:     payload.ModelSettings.MemorizerJobsOff(),
 			PromptVersion:        payload.PromptVersion,
 			ControlCh:            controlCh,

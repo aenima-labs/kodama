@@ -15,6 +15,7 @@ import (
 	"github.com/aenimalabs/kodama/internal/data/catalog"
 	"github.com/aenimalabs/kodama/internal/memorome/scaffold"
 	"github.com/aenimalabs/kodama/internal/model/provider"
+	"github.com/aenimalabs/kodama/internal/onboarding"
 	"github.com/aenimalabs/kodama/internal/prompts"
 	"github.com/nats-io/nats.go"
 )
@@ -29,7 +30,7 @@ import (
 //	DELETE /v1/presences/{slug}            — delete a presence profile
 //	GET    /v1/presences/{slug}/settings   — read a profile's model settings
 //	PUT    /v1/presences/{slug}/settings   — write a profile's model settings
-func registerPresenceRoutes(mux *http.ServeMux, cfg *config.Config, presenceRepo data.PresenceStore, nc *nats.Conn) {
+func registerPresenceRoutes(mux *http.ServeMux, cfg *config.Config, presenceRepo data.PresenceStore, nc *nats.Conn, templateVoids []onboarding.VoidTemplate) {
 	mux.HandleFunc("GET /v1/presences", func(w http.ResponseWriter, r *http.Request) {
 		list, err := presenceRepo.List(r.Context())
 		if err != nil {
@@ -115,9 +116,9 @@ func registerPresenceRoutes(mux *http.ServeMux, cfg *config.Config, presenceRepo
 			return
 		}
 
-		// Scaffold the memorome directory structure from the memorome-starter template.
-		// The template is embedded in the binary at compile time.
-		if err := scaffold.Memorome(config.MemoromeRoot(), req.Slug, req.DisplayName); err != nil {
+		// Scaffold the memorome directory structure and the template voids
+		// from onboarding/voids.yaml.
+		if err := scaffold.Memorome(config.MemoromeRoot(), req.Slug, req.DisplayName, templateVoids); err != nil {
 			slog.Warn("scaffold memorome failed", "slug", req.Slug, "err", err)
 		}
 

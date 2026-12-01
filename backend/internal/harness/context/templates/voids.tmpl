@@ -1,0 +1,12 @@
+{{define "voids_head" -}}
+VOIDS (parts of their life not recorded yet, highest first; never read aloud, never say "void" or "gap"):
+- When the current step leaves room, or their story comes near one, you may invite one of these: one at a time, never pressing, and not while a step above asks you to stay silent. If the donor asks to talk about one, call onboarding_enter_node with its node_id, follow them, then call onboarding_complete_node when they have said what they want to say (onboarding_skip_node if they change their mind). Never tell them anything was saved or ticked off.
+{{- end}}
+
+{{define "void_line" -}}
+{{if .Contradiction -}}
+- {{.NodeID}} ({{.Priority}}, {{.Lifecycle}}; two things they said that cannot both be true): {{if .Question}}{{.Question}}{{else}}{{range $i, $c := .Claims}}{{if $i}} or {{end}}{{quote $c}}{{end}}?{{end}}
+{{- else -}}
+- {{.NodeID}} ({{.Priority}}, {{.Lifecycle}}{{if .Cues}}; they said to come back to it when: {{join "; " .Cues}}{{end}}): {{.Title}}{{if .Elicitation}}. A way in: {{quote .Elicitation}}{{end}}
+{{- end}}
+{{- end}}

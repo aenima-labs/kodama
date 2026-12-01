@@ -320,6 +320,7 @@ const PROMPTS: { key: keyof SettingsDocument["prompts"]; label: string; descript
   { key: "friend", label: "Friend", description: "How Kodama talks with listeners" },
   { key: "interviewer", label: "Interviewer", description: "How Kodama interviews the donor" },
   { key: "schema_default", label: "Schema", description: "How memories are filed in the memorome" },
+  { key: "recall_reader", label: "Recall reader", description: "How recall level 2 picks the pages a reply needs" },
 ];
 
 /**
@@ -457,6 +458,16 @@ export function ModelEditor({
         onChange={(memorizer) => setModels({ memorizer })}
       />
 
+      <LlmSlot
+        id="recall_reader"
+        title={GROUPS.recall_reader}
+        description="Recall level 2: picks the pages a reply needs from the search's best twelve. Runs inside the reply's wait when recall.wait_level is 2. Favor speed."
+        stage={options?.recall_reader}
+        value={m.recall_reader ?? {}}
+        disabled={disabled}
+        onChange={(recall_reader) => setModels({ recall_reader })}
+      />
+
       <Slot title={GROUPS.vad} description="When Kodama decides the speaker has finished.">
         <div className="grid gap-3 sm:grid-cols-2">
           <NumberField
@@ -521,7 +532,7 @@ export function ModelEditor({
       </Slot>
 
       <Slot title={GROUPS.prompts} description="Which version of each system prompt this presence uses.">
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-2">
           {PROMPTS.map(({ key, label, description }) => {
             const versions = prompts.find((p) => p.name === key)?.versions ?? [];
             const latest = Math.max(0, ...versions);
@@ -530,7 +541,7 @@ export function ModelEditor({
                 key={key}
                 id={`prompt-${key}`}
                 label={label}
-                value={String(doc.prompts[key])}
+                value={doc.prompts[key] ? String(doc.prompts[key]) : ""}
                 items={versions.map((v) => ({ value: String(v), label: v === latest ? `v${v} (latest)` : `v${v}` }))}
                 disabled={disabled || versions.length === 0}
                 hint={description}
