@@ -2,7 +2,7 @@
 
 > GCP project: **`kodama-500509`**
 > Region: `europe-west1`
-> Last updated: 2026-11-15
+> Last updated: 2026-12-01
 
 There is no ParadeDB VM. The hosted backend is Cloud Run running the same `kodama` binary as local, with SQLite on the container disk replicated by Litestream to GCS, and memorome markdown on a GCS FUSE volume.
 
@@ -118,6 +118,14 @@ uv run inv deploy.set-secret --name=kodama-anthropic-api-key  --value='sk-ant-..
 Gemini is Vertex on project `kodama-500509` (`models.gemini_project` in `config/base.yaml`), not a Developer API key and not AI Studio Prepay. Cloud Run calls it as `kodama-run-{env}` (`roles/aiplatform.user`). A laptop stack uses the same project with the developer's Application Default Credentials. `terraform apply` removes the old `kodama-gemini` key, service account, and `kodama-gemini-api-key` secret.
 
 There is no `kodama-db-url-*` secret. SQLite is a file at `KODAMA_DATABASE__PATH=/data/kodama.db`; Litestream replicates it to `LITESTREAM_GCS_BUCKET`. Schema is applied by the binary on open (`internal/data/schema.sql` + `migrateAddColumns`).
+
+A deploy starts the new instance while the old one still runs, so the database is handed over (`internal/handoff`, record `db/handoff.json` in the app-data bucket):
+- **New instance:** before restoring, `entrypoint.sh` claims the database and waits until the old instance has stopped writing, at most 40 s.
+- **Old instance:** stops its sessions and workers, closes the database, waits for Litestream's last sync and marks itself released. It then answers 503, with `/healthz` still 200, until Cloud Run stops it.
+- **Cost:** writes pause for the length of the restore and boot. Live sessions on the old instance end at the handoff.
+- **Revisions:** an older revision never claims from a newer one.
+- **Failed restore:** the container exits rather than start on an empty database.
+- **Reading the record:** `gcloud storage cat gs://<app-data bucket>/db/handoff.json` shows who owns the database.
 
 No `deploy.yml` changes are needed to overlay existing secrets — that workflow only overlays the LiveKit secret and the donor/listener bearer tokens; every other secret's Cloud Run wiring lives in Terraform's `env {}` blocks and persists across deploys (`lifecycle.ignore_changes` on the image only). Adding a brand-new *pasted* provider key (OpenAI, Anthropic, ElevenLabs) requires a `terraform apply` followed by exactly one `deploy.set-secret` call. Gemini has no secret: grant `roles/aiplatform.user` with `deploy.apply`, then deploy the image that calls Vertex.
 

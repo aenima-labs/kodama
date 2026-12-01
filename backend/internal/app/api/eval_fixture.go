@@ -9,9 +9,12 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/internal/memorome"
+	"github.com/aenimalabs/kodama/internal/memorome/scaffold"
+	"github.com/aenimalabs/kodama/internal/onboarding"
 )
 
 // evalFixture is a git-shipped starter. ProbePath is a compiled page whose
@@ -111,7 +114,12 @@ func overlayStarter(starterRoot, memoromeRoot, slug string, force bool) error {
 	return copyDir(src, dst)
 }
 
-// seedEvalFixture overlays a starter onto a presence and indexes it. With
+// seedEvalFixture overlays a starter onto a presence, adds the template
+// voids the starter does not already have (scaffold.TemplateVoids: a page
+// the starter ships, such as a deferral or a declined void, is kept as it
+// is), and indexes it. Template voids are written only when the starter was
+// copied, so a re-seed that finds the fixture in place does not bring back
+// a void the memorizer has since moved. With
 // force the presence's page rows are deleted first, so the index holds the
 // starter and nothing else: the indexer imports a file only when it has no
 // row, and would otherwise keep the row of every page seeded before, changed
@@ -123,6 +131,7 @@ func seedEvalFixture(
 	indexer *memorome.Indexer,
 	starterRoot, memoromeRoot, slug, displayName string,
 	force bool,
+	templateVoids []onboarding.VoidTemplate,
 ) (presenceID string, already bool, err error) {
 	if snapshotFixture(slug) {
 		return "", false, errFixtureIsSnapshot
@@ -144,6 +153,8 @@ func seedEvalFixture(
 		already = true
 	} else if err != nil {
 		return "", false, err
+	} else if _, err := scaffold.TemplateVoids(memoromeRoot, slug, displayName, templateVoids, time.Now()); err != nil {
+		return "", false, fmt.Errorf("template voids: %w", err)
 	}
 	if force && pages != nil {
 		if _, err := pages.DeleteByPresence(ctx, presenceID); err != nil {

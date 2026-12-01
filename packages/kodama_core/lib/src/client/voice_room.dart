@@ -211,8 +211,8 @@ class LiveKitVoiceRoom implements VoiceRoom {
           _emit(VoiceUserSpeaking(userSpeaking));
         }
       })
-      // The agent's voice track (Gemini Live) on the web: WebKit refuses to
-      // start it without a tap.
+      // The agent's voice track (Live, or the cascade) on the web: WebKit
+      // refuses to start it without a tap.
       ..on<AudioPlaybackStatusChanged>(
         (e) => setVoiceTrackBlocked(!e.isPlaying),
       )

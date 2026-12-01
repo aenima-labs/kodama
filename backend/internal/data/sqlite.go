@@ -513,9 +513,9 @@ func (r *MemoromePageRepo) Get(ctx context.Context, presenceID, path string) (*M
 func (r *MemoromePageRepo) List(ctx context.Context, presenceID, folderPrefix string) ([]string, error) {
 	rows, err := r.d.Query(ctx, `
 		SELECT path FROM memorome_pages
-		WHERE presence_id = ? AND path LIKE ?
+		WHERE presence_id = ? AND `+hasPrefixSQL("path")+`
 		ORDER BY path`,
-		presenceID, folderPrefix+"%",
+		presenceID, folderPrefix,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("list memorome pages: %w", err)

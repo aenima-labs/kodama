@@ -58,7 +58,7 @@ type LiveDeps struct {
 	// VoiceTrack, when set, publishes the agent's voice track in the room,
 	// which then carries Live's audio instead of tts.audio clips. The
 	// engine falls back to clips when it fails.
-	VoiceTrack func() (LiveVoiceTrack, error)
+	VoiceTrack func() (VoiceTrack, error)
 	// ExtendMute moves the end of the VAD mute that AudioMuteFor started
 	// without resetting its barge-in count. Used with VoiceTrack.
 	ExtendMute func(time.Duration)
@@ -227,7 +227,7 @@ func (vs *VoiceSession) runLive(ctx context.Context) error {
 		ls.speaker.extendMute = live.ExtendMute
 	}
 	if live.VoiceTrack != nil {
-		if track, err := startLiveTrack(ctx, vs.sessionID, live.VoiceTrack); err != nil {
+		if track, err := startVoiceTrack(ctx, vs.sessionID, live.VoiceTrack); err != nil {
 			slog.Warn("live: no voice track, sending clips", "session", vs.sessionID, "err", err)
 		} else {
 			ls.speaker.track = track
@@ -903,6 +903,13 @@ func (ls *liveSession) runTool(ctx context.Context, t *liveTurn, fc *genai.Funct
 				out, err = tools.ReadPage(spanCtx, in)
 				ls.mu.Lock()
 				t.out.ReadPaths = append(t.out.ReadPaths, in.Path)
+				if err == nil && !slices.Contains(t.out.CitePaths, in.Path) {
+					// Live has no cite tool. A page it read is what the
+					// answer rests on, as a read is on the cascade
+					// (recordToolSideEffects); without this every Live turn
+					// had empty cite_paths.
+					t.out.CitePaths = append(t.out.CitePaths, in.Path)
+				}
 				ls.mu.Unlock()
 			}
 		default:
@@ -933,7 +940,7 @@ func decodeArgs(args map[string]any, into any) error {
 }
 
 // liveSpeaker passes Live's 24 kHz PCM stream on to the listener. With a
-// voice track it streams it in real time (liveTrack). Without one it sends
+// voice track it streams it in real time (voiceTrack). Without one it sends
 // tts.audio clips, which the listener app plays one after another: the first
 // clip of a turn is short (low latency) and later ones longer (fewer seams),
 // each cut at the quietest frame near its target length. Live delivers at
@@ -946,7 +953,7 @@ type liveSpeaker struct {
 	in  chan speakerItem
 	gen atomic.Int64
 	// track, when set, carries the voice instead of clips.
-	track *liveTrack
+	track *voiceTrack
 	// cancel stops the clip being sent when the listener interrupts.
 	mu     sync.Mutex
 	cancel context.CancelFunc
@@ -1114,7 +1121,7 @@ func (s *liveSpeaker) holdMute(now time.Time) {
 	if s.muteFor == nil {
 		return
 	}
-	rem := s.track.remaining(now) + liveMuteSlack
+	rem := s.track.remaining(now) + voiceMuteSlack
 	end := now.Add(rem)
 	s.mu.Lock()
 	fresh := !now.Before(s.muteUntil)
@@ -1131,9 +1138,9 @@ func (s *liveSpeaker) holdMute(now time.Time) {
 	}
 }
 
-// liveMuteSlack keeps the VAD muted a little past the end of the voice the
+// voiceMuteSlack keeps the VAD muted a little past the end of the voice the
 // listener hears: the tail of Kodama's voice in their room.
-const liveMuteSlack = 150 * time.Millisecond
+const voiceMuteSlack = 150 * time.Millisecond
 
 func (s *liveSpeaker) send(ctx context.Context, pcm []byte, gen int64) {
 	if gen != s.gen.Load() {
