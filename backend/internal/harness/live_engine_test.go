@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"math"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -456,5 +457,70 @@ func TestLive_ListeningWaitsForPlayback(t *testing.T) {
 	waitFor(t, "listening", func() bool { return client.has("agent.state", "state", "listening") })
 	if waited := time.Since(start); waited < time.Second {
 		t.Fatalf("listening after %v, before the 1.5 s answer could play", waited)
+	}
+}
+
+// lockedSessions is stubSessionStore for a turn recorded on another goroutine.
+type lockedSessions struct {
+	mu sync.Mutex
+	stubSessionStore
+}
+
+func (s *lockedSessions) AppendTurn(ctx context.Context, sessionID, turnID, userText, outcomeJSON string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.stubSessionStore.AppendTurn(ctx, sessionID, turnID, userText, outcomeJSON)
+}
+
+func (s *lockedSessions) turns() []appendedTurn {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]appendedTurn(nil), s.appended...)
+}
+
+// Live has no cite tool, so the page it read is the turn's citation, as a
+// read is on the cascade. Before this, every Live turn stored empty
+// cite_paths: on dev on 29 Nov 2026 the mill question searched, read and
+// answered correctly, and the e2e found "cited nothing". A read that fails
+// cites nothing.
+func TestLive_ReadPageIsCited(t *testing.T) {
+	t.Parallel()
+	const page = "compiled/events/declining-the-offer-2009.md"
+	ls, conn, _, ctx := newLiveTestSession(t, true)
+	store := &lockedSessions{}
+	ls.vs.deps.Sessions = store
+	ls.vs.deps.Handler = &SessionHandler{memoromePages: stubPages{pages: map[string]string{
+		page: "In 2009 she turned down the offer to buy the mill.",
+	}}}
+
+	ls.handle(ctx, conn, &genai.LiveServerMessage{ServerContent: &genai.LiveServerContent{
+		InputTranscription: &genai.Transcription{Text: "Someone wants to buy the mill. What would Mum do?"},
+	}})
+	calls := []*genai.FunctionCall{
+		{ID: "c1", Name: "memorome_search", Args: map[string]any{"query": "offer to buy the mill"}},
+		{ID: "c2", Name: "memorome_read", Args: map[string]any{"path": page}},
+		{ID: "c3", Name: "memorome_read", Args: map[string]any{"path": "compiled/events/no-such-page.md"}},
+		{ID: "c4", Name: "memorome_read", Args: map[string]any{"path": page}},
+	}
+	for i, fc := range calls {
+		ls.handle(ctx, conn, &genai.LiveServerMessage{ToolCall: &genai.LiveServerToolCall{FunctionCalls: []*genai.FunctionCall{fc}}})
+		waitFor(t, "the "+fc.ID+" response", func() bool { return len(conn.toolResponses()) == i+1 })
+	}
+	ls.handle(ctx, conn, audioMsg(tone(200*time.Millisecond)))
+	ls.handle(ctx, conn, &genai.LiveServerMessage{ServerContent: &genai.LiveServerContent{
+		OutputTranscription: &genai.Transcription{Text: "In 2009 she turned it down."},
+	}})
+	ls.handle(ctx, conn, &genai.LiveServerMessage{ServerContent: &genai.LiveServerContent{TurnComplete: true}})
+
+	waitFor(t, "the stored turn", func() bool { return len(store.turns()) == 1 })
+	var out TurnOutcome
+	if err := json.Unmarshal([]byte(store.turns()[0].outcome), &out); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(out.CitePaths, []string{page}) {
+		t.Fatalf("cite_paths %v, want [%s]", out.CitePaths, page)
+	}
+	if len(out.ReadPaths) != 3 || !out.Searched {
+		t.Fatalf("read_paths %v, searched %v", out.ReadPaths, out.Searched)
 	}
 }
