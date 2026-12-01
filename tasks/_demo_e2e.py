@@ -695,6 +695,7 @@ def ask(
     name: str,
     *,
     cites: list[str] | None = None,
+    also_cites: list[str] | None = None,
     photo: str | None = None,
     no_photo: bool = False,
     reply_must: str | None = None,
@@ -799,9 +800,16 @@ def ask(
     rep.turns.append(entry)
     if cites:
         rep.add(
-            f"{dev.name}: {name}: cites {', '.join(cites)}",
+            f"{dev.name}: {name}: cites {' or '.join(cites)}",
             _cites(cites, cited),
             f"cited {cited or 'nothing'}",
+        )
+    for page in also_cites or ():
+        rep.add(
+            f"{dev.name}: {name}: also cites {page}",
+            _cites([page], cited),
+            f"cited {cited or 'nothing'}",
+            soft=True,
         )
     if reply_must:
         rep.add(
@@ -1107,7 +1115,11 @@ def _clip(text: str, n: int = 160) -> str:
 STARTERS = {
     "starter1": {
         "question": "Mum wasn't sure about the man I'm with. How would she feel about that?",
-        "cites": ["themes/approval.md"],
+        # Her view of him is a declined void, so a decline that cites the void
+        # passes. The page the void offers instead, her view of approval, is a
+        # soft check.
+        "cites": ["voids/kaisas-partner.md", "themes/approval.md"],
+        "also_cites": ["themes/approval.md"],
         "photo": "sunday-table-1986.jpg",
     },
     "starter2": {
@@ -1446,11 +1458,19 @@ def text_checks(http, token: str, presence: str, rep: Report) -> None:
                 },
             }
         )
+        cited = sorted(t.get("cite_paths") or [])
         if spec.get("cites"):
             rep.add(
-                f"typed {key}: cites {spec['cites'][0]}",
-                _cites(spec["cites"], t.get("cite_paths") or []),
-                f"cited {sorted(t.get('cite_paths') or []) or 'nothing'}",
+                f"typed {key}: cites {' or '.join(spec['cites'])}",
+                _cites(spec["cites"], cited),
+                f"cited {cited or 'nothing'}",
+                soft=True,
+            )
+        for page in spec.get("also_cites") or ():
+            rep.add(
+                f"typed {key}: also cites {page}",
+                _cites([page], cited),
+                f"cited {cited or 'nothing'}",
                 soft=True,
             )
         if spec.get("photo"):
