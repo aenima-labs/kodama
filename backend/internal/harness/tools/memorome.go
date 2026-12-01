@@ -12,6 +12,7 @@ import (
 
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/internal/memorome"
+	"github.com/aenimalabs/kodama/internal/memorome/chunk"
 	"github.com/aenimalabs/kodama/internal/onboarding"
 	adkagent "google.golang.org/adk/v2/agent"
 )
@@ -132,7 +133,7 @@ func SearchPages(ctx context.Context, input MemoromeSearchInput) (MemoromeSearch
 	var queryVec []float32
 	var embedModel string
 	if sc.Embedder != nil && input.Query != "" {
-		v, err := sc.Embedder.EmbedQuery(ctx, input.Query)
+		v, err := sc.Embedder.EmbedQuery(ctx, chunk.FitTail(input.Query))
 		if err != nil {
 			slog.Warn("memorome_search: embedding failed, using BM25 only", "err", err)
 		} else {
@@ -324,7 +325,7 @@ func RecallListener(ctx adkagent.Context, input RecallListenerInput) (RecallList
 	var queryVec []float32
 	var embedModel string
 	if sc.Embedder != nil && input.Query != "" {
-		v, err := sc.Embedder.EmbedQuery(ctx, input.Query)
+		v, err := sc.Embedder.EmbedQuery(ctx, chunk.FitTail(input.Query))
 		if err != nil {
 			slog.Warn("recall_listener: embedding failed, using FTS", "err", err)
 		} else {

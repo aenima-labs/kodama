@@ -14,6 +14,7 @@ const rrfK = 60
 type searchRow struct {
 	id, path, title, body, meta string
 	excerpt                     storedExcerpt
+	chunk                       *ChunkMatch // the cosine leg's best chunk
 }
 
 type storedExcerpt struct {
@@ -50,9 +51,7 @@ func (r *MemoromePageRepo) Search(
 	}
 	for rank, row := range semantic {
 		rrfScores[row.id] += 1.0 / float64(int64(rank)+rrfK)
-		if _, ok := found[row.id]; !ok {
-			found[row.id] = row
-		}
+		found[row.id] = row
 	}
 
 	type scored struct {
@@ -88,6 +87,7 @@ func (r *MemoromePageRepo) Search(
 			ExcerptEnd:   row.excerpt.end,
 			Metadata:     row.meta,
 			RRFScore:     m.score,
+			Chunk:        row.chunk,
 		})
 	}
 	return hits, nil
@@ -192,8 +192,12 @@ func (r *MemoromePageRepo) ftsOffsets(ctx context.Context, match string, rowids 
 	return out, nil
 }
 
-// semanticLeg returns the best limit pages by cosine, best first. known holds
-// rows another leg already read, so their bodies are not read again.
+// semanticLeg returns the best limit pages by cosine, best first. A page
+// scores its best chunk's cosine (max roll-up) and carries that chunk;
+// pages with equal scores keep row order. known holds rows another leg
+// already read, so their bodies are not read again; their excerpts stay
+// the keyword match. A page only this leg found has its excerpt at its best
+// chunk.
 func (r *MemoromePageRepo) semanticLeg(
 	ctx context.Context, presenceID string, queryVec []float32, embedModel string, limit int, filter PageFilter,
 	known map[string]searchRow,
@@ -201,24 +205,16 @@ func (r *MemoromePageRepo) semanticLeg(
 	if len(queryVec) == 0 {
 		return nil, nil
 	}
-	index, err := r.d.embedIndexFor(ctx, presenceID, filter)
+	index, err := r.d.embedIndexFor(ctx, presenceID)
 	if err != nil {
 		return nil, err
 	}
-	if err := index.mismatch(presenceID, queryVec, embedModel); err != nil {
+	if err := index.mismatch(presenceID, queryVec, embedModel, filter); err != nil {
 		return nil, err
 	}
-	candidates := index.score(queryVec, filter)
-	// Stable: pages with equal cosine keep row order, so one query has one
-	// answer. The old sort left their order to chance.
-	sort.SliceStable(candidates, func(i, j int) bool {
-		return candidates[i].score > candidates[j].score
-	})
-	if len(candidates) > limit {
-		candidates = candidates[:limit]
-	}
-	ids := make([]string, 0, len(candidates))
-	for _, c := range candidates {
+	best := rollUp(index, index.score(queryVec, filter), limit)
+	ids := make([]string, 0, len(best))
+	for _, c := range best {
 		id := index.rows[c.row].id
 		if _, ok := known[id]; !ok {
 			ids = append(ids, id)
@@ -228,19 +224,69 @@ func (r *MemoromePageRepo) semanticLeg(
 	if err != nil {
 		return nil, err
 	}
-	out := make([]searchRow, 0, len(candidates))
-	for _, c := range candidates {
-		id := index.rows[c.row].id
-		if row, ok := known[id]; ok {
+	out := make([]searchRow, 0, len(best))
+	for _, c := range best {
+		er := &index.rows[c.row]
+		match := &ChunkMatch{Ord: er.ord, Start: er.start, End: er.end, Cosine: c.score}
+		if row, ok := known[er.id]; ok {
+			row.chunk = match
 			out = append(out, row)
 			continue
 		}
 		// A page deleted since the index was loaded has no row to return.
-		if row, ok := fetched[id]; ok {
-			out = append(out, row)
+		row, ok := fetched[er.id]
+		if !ok {
+			continue
 		}
+		row.chunk = match
+		if text, start, end, ok := chunkExcerpt(row.body, er.start, er.end); ok {
+			row.excerpt = storedExcerpt{text: text, start: start, end: end}
+		}
+		out = append(out, row)
 	}
 	return out, nil
+}
+
+// rollUp keeps each page's best chunk and returns the best limit pages,
+// best first. Rows are in page order, so a stable sort keeps row order for
+// equal scores, and the first row of a page in that order is its best.
+func rollUp(index *embedIndex, candidates []cosineCandidate, limit int) []cosineCandidate {
+	sort.SliceStable(candidates, func(i, j int) bool {
+		return candidates[i].score > candidates[j].score
+	})
+	seen := make(map[string]struct{}, limit)
+	out := make([]cosineCandidate, 0, limit)
+	for _, c := range candidates {
+		if len(out) == limit {
+			break
+		}
+		id := index.rows[c.row].id
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		out = append(out, c)
+	}
+	return out
+}
+
+// chunkExcerpt is the excerpt window at the start of a chunk's text: the
+// span [start, end) of body without its leading white space, cut to
+// ExcerptWindow bytes on a rune boundary. It reports false for a span that
+// is not in body, which a page rewritten since the index was loaded can have.
+func chunkExcerpt(body string, start, end int) (string, int, int, bool) {
+	if start < 0 || end > len(body) || start > end {
+		return "", 0, 0, false
+	}
+	span := body[start:end]
+	lead := len(span) - len(strings.TrimLeft(span, " \t\r\n"))
+	from := start + lead
+	to := from + ExcerptWindow
+	if to > end {
+		to = end
+	}
+	from, to = snapRuneBounds(body, from, to)
+	return body[from:to], from, to, true
 }
 
 // rowsByID reads pages by id. The excerpt is the leading window of the body.

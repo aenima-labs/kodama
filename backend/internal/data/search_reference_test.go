@@ -92,18 +92,20 @@ func (r *MemoromePageRepo) searchReference(
 		}
 	}
 
-	// ANN leg: brute-force cosine over rows with embeddings from this model.
+	// ANN leg: brute-force cosine over the chunks of complete pages from
+	// this model, each page scoring its best chunk.
 	if len(queryVec) > 0 {
 		annSQL := `
-			SELECT id, path, title, content, COALESCE(metadata,''), embedding
-			FROM memorome_pages
-			WHERE presence_id = ? AND embedding IS NOT NULL`
+			SELECT p.id, p.path, p.title, p.content, COALESCE(p.metadata,''), c.embedding
+			FROM memorome_pages p JOIN memorome_chunks c ON c.page_id = p.id
+			WHERE p.presence_id = ? AND p.embedding_model != ''
+			  AND c.embedding_model = p.embedding_model AND c.chunker = p.embedding_chunker AND c.ord < c.n`
 		annArgs := []any{presenceID}
 		if embedModel != "" {
-			annSQL += ` AND embedding_model = ?`
+			annSQL += ` AND p.embedding_model = ?`
 			annArgs = append(annArgs, embedModel)
 		}
-		annSQL += pathClause
+		annSQL += strings.ReplaceAll(pathClause, "path", "p.path") + ` ORDER BY p.rowid, c.ord`
 		annArgs = append(annArgs, filterArgs...)
 		rows, err := r.d.Query(ctx, annSQL, annArgs...)
 		if err != nil {
@@ -115,6 +117,7 @@ func (r *MemoromePageRepo) searchReference(
 			score                           float64
 		}
 		var candidates []annCandidate
+		at := map[string]int{}
 		for rows.Next() {
 			var id, path, title, body, meta string
 			var embBytes []byte
@@ -125,7 +128,15 @@ func (r *MemoromePageRepo) searchReference(
 			if len(vec) != len(queryVec) {
 				continue
 			}
-			candidates = append(candidates, annCandidate{id, path, title, body, meta, cosine(queryVec, vec)})
+			score := cosine(queryVec, vec)
+			if i, ok := at[id]; ok {
+				if score > candidates[i].score {
+					candidates[i].score = score
+				}
+				continue
+			}
+			at[id] = len(candidates)
+			candidates = append(candidates, annCandidate{id, path, title, body, meta, score})
 		}
 		if err := rows.Err(); err != nil {
 			return nil, fmt.Errorf("memorome search cosine: %w", err)
@@ -261,7 +272,10 @@ func sameResults(t *testing.T, label string, got, want []MemoromeHit) {
 		if want[i].RRFScore == last {
 			continue
 		}
-		if got[i] != want[i] {
+		// The reference does not report the matched chunk.
+		g := got[i]
+		g.Chunk = nil
+		if g != want[i] {
 			t.Fatalf("%s: rank %d\n got %+v\nwant %+v", label, i, got[i], want[i])
 		}
 	}
@@ -431,7 +445,7 @@ func TestSearchSeesEveryWrite(t *testing.T) {
 	}
 
 	// A write that does not go through the repo.
-	if _, err := db.Exec(ctx, `UPDATE memorome_pages SET embedding = ?, embedding_model = 'm1' WHERE id = ?`,
+	if _, err := db.Exec(ctx, `UPDATE memorome_chunks SET embedding = ? WHERE page_id = ?`,
 		encodeVec(vec), ids["compiled/events/e03.md"]); err != nil {
 		t.Fatalf("raw update: %v", err)
 	}
@@ -446,11 +460,11 @@ func TestSearchSeesEveryWrite(t *testing.T) {
 		t.Fatalf("OpenSQLite (second): %v", err)
 	}
 	defer other.Close()
-	if _, err := other.Exec(ctx, `UPDATE memorome_pages SET embedding = ?, embedding_model = 'm1' WHERE id = ?`,
+	if _, err := other.Exec(ctx, `UPDATE memorome_chunks SET embedding = ? WHERE page_id = ?`,
 		encodeVec(vec), ids["compiled/events/e07.md"]); err != nil {
 		t.Fatalf("second connection update: %v", err)
 	}
-	if _, err := other.Exec(ctx, `UPDATE memorome_pages SET embedding = NULL WHERE id = ?`,
+	if _, err := other.Exec(ctx, `UPDATE memorome_pages SET embedding_model = '' WHERE id = ?`,
 		ids["compiled/events/e03.md"]); err != nil {
 		t.Fatalf("second connection update: %v", err)
 	}
