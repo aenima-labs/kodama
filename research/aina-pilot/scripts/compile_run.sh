@@ -27,8 +27,9 @@ if [ $# -eq 0 ]; then
 fi
 thinkflag=""; [ "$think" != default ] && thinkflag="--think $think"
 cd "$here/backend" || exit 1
+# --embed local: the pilot's runs were embedded with Ollama; keep them so.
 KODAMA__LOG__LEVEL=debug "$bin" --root "$root" --presence aina-scratch --display-name "Aina Kaarnisto" \
-  --model "$model" $thinkflag ${COMPILE_FLAGS:-} --log "$root/runs.jsonl" "$@" >>"$root/compile.log" 2>&1
+  --embed local --model "$model" $thinkflag ${COMPILE_FLAGS:-} --log "$root/runs.jsonl" "$@" >>"$root/compile.log" 2>&1
 status=$?
 grep -E '^(compiled|failed|skipped) ' "$root/compile.log" | tail -n $#
 exit $status

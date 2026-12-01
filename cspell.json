@@ -435,6 +435,12 @@
     "Corwin",
     "logprob",
     "logprobs",
-    "qwen"
+    "qwen",
+    "bgem",
+    "llamacpp",
+    "openrouter",
+    "deepinfra",
+    "baai",
+    "gguf"
   ]
 }

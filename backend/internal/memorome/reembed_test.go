@@ -18,6 +18,7 @@ type stubEmbedder struct {
 	dim   int
 	calls int
 	fail  error
+	delay time.Duration
 }
 
 func (e *stubEmbedder) Model() string { return e.model }
@@ -27,6 +28,9 @@ func (e *stubEmbedder) EmbedDocument(_ context.Context, text string) ([]float32,
 		return nil, e.fail
 	}
 	e.calls++
+	if e.delay > 0 {
+		time.Sleep(e.delay)
+	}
 	v := make([]float32, e.dim)
 	for i := range v {
 		v[i] = float32(len(text)%7+i) + 1
@@ -125,6 +129,57 @@ func TestReembedMovesAPresenceToTheConfiguredModel(t *testing.T) {
 	res, err = Reembed(ctx, repo, presenceID, hosted, ReembedOptions{All: true, Limit: 100, After: res.Next})
 	if err != nil || res.Embedded != 20 || !res.Done {
 		t.Fatalf("all, second step = %+v, %v", res, err)
+	}
+}
+
+func TestReembedStopsAtMaxDurationAndResumes(t *testing.T) {
+	ctx := context.Background()
+	repo, presenceID := newReembedStore(t, 10)
+	slow := &stubEmbedder{model: "bge-m3", dim: 4, delay: 20 * time.Millisecond}
+
+	// Missing pages: each short call embeds some, the last says done.
+	calls := 0
+	for {
+		res, err := Reembed(ctx, repo, presenceID, slow, ReembedOptions{Limit: 100, MaxDuration: 50 * time.Millisecond})
+		if err != nil {
+			t.Fatal(err)
+		}
+		calls++
+		if res.Embedded == 0 && !res.Done {
+			t.Fatalf("call %d embedded nothing: %+v", calls, res)
+		}
+		if res.Done {
+			break
+		}
+		if res.Embedded >= 10 {
+			t.Fatalf("a bounded call embedded all %d pages", res.Embedded)
+		}
+		if calls > 20 {
+			t.Fatal("does not finish")
+		}
+	}
+	if calls < 2 || slow.calls != 10 {
+		t.Fatalf("%d calls, %d embeddings", calls, slow.calls)
+	}
+
+	// All: the walk resumes from Next and visits every page once.
+	slow.calls = 0
+	next := ""
+	for i := 0; ; i++ {
+		res, err := Reembed(ctx, repo, presenceID, slow, ReembedOptions{All: true, After: next, MaxDuration: 50 * time.Millisecond})
+		if err != nil {
+			t.Fatal(err)
+		}
+		next = res.Next
+		if res.Done {
+			break
+		}
+		if i > 20 {
+			t.Fatal("all does not finish")
+		}
+	}
+	if slow.calls != 10 {
+		t.Fatalf("all embedded %d pages, want 10", slow.calls)
 	}
 }
 
