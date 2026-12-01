@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"iter"
 	"log/slog"
 	"strings"
 	"unicode"
@@ -21,7 +22,10 @@ import (
 // turn's model knows what was said rather than believing it said all of
 // it. adk-python's CascadeLive does the same: its history holds a reply only
 // as the listener heard it, whole words, the word in progress dropped
-// (_cascade_live_connection.py, _record_spoken and _played_prefix).
+// (_cascade_live_connection.py, _record_spoken and _played_prefix). A reply
+// they heard none of, because they spoke while it was prepared or before
+// its first word played, is cut to the mark alone; CascadeLive records
+// nothing for it, but the mark keeps the roles alternating.
 //
 // Kodama's runner has stored the whole reply by the time it is spoken, and
 // ADK's session services only append. So the cut is recorded in the session
@@ -45,6 +49,9 @@ type heardReply struct {
 	Text string `json:"text"`
 	// History replaces it: the words heard and cutMark.
 	History string `json:"history"`
+	// Drop, instead of History, removes the text and keeps the event's tool
+	// calls: text said before a tool call in a reply nobody heard.
+	Drop bool `json:"drop,omitempty"`
 	// Nth is the event's place among the session's model events that have
 	// text, from 0. It tells two replies with the same text apart.
 	Nth    int    `json:"nth"`
@@ -166,28 +173,14 @@ func isModelRole(role string) bool { return role == genai.RoleModel || role == "
 // is the reply that was spoken, to check the last model text is that reply;
 // when it is not, nothing is recorded and stored is false.
 func (h *SessionHandler) StoreHeardReply(ctx context.Context, role, sessionID, spoken, history, turnID string) (stored bool, err error) {
-	if h == nil || h.sessionSvc == nil || sessionID == "" {
-		return false, nil
-	}
-	app, author := adkAppForRole(role), "kodama-friend"
-	if role == "donor" {
-		author = "kodama-interviewer"
-	}
-	resp, err := h.sessionSvc.Get(ctx, &adksession.GetRequest{AppName: app, UserID: "recipient", SessionID: sessionID})
-	if err != nil {
-		return false, fmt.Errorf("heard reply: %w", err)
-	}
-	if resp == nil || resp.Session == nil || resp.Session.Events() == nil {
-		return false, nil
+	sess, author, err := h.heardSession(ctx, role, sessionID)
+	if err != nil || sess == nil {
+		return false, err
 	}
 	var target *adksession.Event
 	nth := -1
-	for ev := range resp.Session.Events().All() {
-		if ev == nil || ev.Content == nil || !isModelRole(ev.Content.Role) || modelText(ev.Content) == "" {
-			continue
-		}
-		target = ev
-		nth++
+	for ev, i := range modelTextEvents(sess) {
+		target, nth = ev, i
 	}
 	if target == nil || target.ID == "" {
 		return false, nil
@@ -196,12 +189,89 @@ func (h *SessionHandler) StoreHeardReply(ctx context.Context, role, sessionID, s
 	if strings.TrimSpace(text) != strings.TrimSpace(spoken) {
 		return false, nil
 	}
+	return h.appendHeard(ctx, sess, author, map[string]heardReply{
+		target.ID: {Text: text, History: history, Nth: nth, TurnID: turnID},
+	})
+}
+
+// StoreUnheardReply records that the listener heard none of the reply ADK
+// invocation produced: later requests carry cutMark in place of its last
+// text, and none of its earlier text (said before a tool call), its tool
+// calls staying. The invocation, not the text, finds the reply: the run may
+// have stopped before its last text, and the gates may have changed it.
+// stored is false when the invocation left no model text in the session, as
+// when the run was cancelled before the model answered.
+func (h *SessionHandler) StoreUnheardReply(ctx context.Context, role, sessionID, invocationID, turnID string) (stored bool, err error) {
+	if invocationID == "" {
+		return false, nil
+	}
+	sess, author, err := h.heardSession(ctx, role, sessionID)
+	if err != nil || sess == nil {
+		return false, err
+	}
+	recs := map[string]heardReply{}
+	last := ""
+	for ev, nth := range modelTextEvents(sess) {
+		if ev.InvocationID != invocationID || ev.ID == "" {
+			continue
+		}
+		recs[ev.ID] = heardReply{Text: modelText(ev.Content), Drop: true, Nth: nth, TurnID: turnID}
+		last = ev.ID
+	}
+	if last == "" {
+		return false, nil
+	}
+	rec := recs[last]
+	rec.Drop, rec.History = false, cutMark
+	recs[last] = rec
+	return h.appendHeard(ctx, sess, author, recs)
+}
+
+// heardSession is the ADK session a cut reply is recorded in, and the author
+// of the record. Nil when there is none.
+func (h *SessionHandler) heardSession(ctx context.Context, role, sessionID string) (adksession.Session, string, error) {
+	if h == nil || h.sessionSvc == nil || sessionID == "" {
+		return nil, "", nil
+	}
+	author := "kodama-friend"
+	if role == "donor" {
+		author = "kodama-interviewer"
+	}
+	resp, err := h.sessionSvc.Get(ctx, &adksession.GetRequest{AppName: adkAppForRole(role), UserID: "recipient", SessionID: sessionID})
+	if err != nil {
+		return nil, "", fmt.Errorf("heard reply: %w", err)
+	}
+	if resp == nil || resp.Session == nil || resp.Session.Events() == nil {
+		return nil, "", nil
+	}
+	return resp.Session, author, nil
+}
+
+// modelTextEvents yields a session's model events that have text, each with
+// its place among them, from 0.
+func modelTextEvents(sess adksession.Session) iter.Seq2[*adksession.Event, int] {
+	return func(yield func(*adksession.Event, int) bool) {
+		nth := -1
+		for ev := range sess.Events().All() {
+			if ev == nil || ev.Content == nil || !isModelRole(ev.Content.Role) || modelText(ev.Content) == "" {
+				continue
+			}
+			nth++
+			if !yield(ev, nth) {
+				return
+			}
+		}
+	}
+}
+
+// appendHeard records cut replies, keyed by their events' IDs, in one event.
+func (h *SessionHandler) appendHeard(ctx context.Context, sess adksession.Session, author string, recs map[string]heardReply) (bool, error) {
 	ev := adksession.NewEvent(ctx, "reply-cut-"+uuid.NewString())
 	ev.Author = author
-	ev.Actions.StateDelta[heardStatePrefix+target.ID] = heardReply{
-		Text: text, History: history, Nth: nth, TurnID: turnID,
+	for id, rec := range recs {
+		ev.Actions.StateDelta[heardStatePrefix+id] = rec
 	}
-	if err := h.sessionSvc.AppendEvent(ctx, resp.Session, ev); err != nil {
+	if err := h.sessionSvc.AppendEvent(ctx, sess, ev); err != nil {
 		return false, fmt.Errorf("heard reply: %w", err)
 	}
 	return true, nil
@@ -237,7 +307,7 @@ func heardRepliesIn(state adksession.ReadonlyState) []heardReply {
 				continue
 			}
 		}
-		if rec.Text != "" && rec.History != "" {
+		if rec.Text != "" && (rec.History != "" || rec.Drop) {
 			out = append(out, rec)
 		}
 	}
@@ -281,17 +351,23 @@ func applyHeardReplies(req *adkmodel.LLMRequest, recs []heardReply) int {
 		if idx < 0 {
 			continue
 		}
-		req.Contents[idx] = withModelText(req.Contents[idx], rec.History)
+		if rec.Drop {
+			req.Contents[idx] = withModelText(req.Contents[idx], "")
+		} else {
+			req.Contents[idx] = withModelText(req.Contents[idx], rec.History)
+		}
 		replaced++
 	}
 	return replaced
 }
 
 // withModelText is a copy of c whose text is text: the first text part
-// carries it, later ones go, and tool calls and thoughts stay.
+// carries it, later ones go, and tool calls and thoughts stay. An empty text
+// removes every text part; a content left with no parts gets cutMark, as an
+// empty one is not a valid turn.
 func withModelText(c *genai.Content, text string) *genai.Content {
 	out := &genai.Content{Role: c.Role, Parts: make([]*genai.Part, 0, len(c.Parts))}
-	placed := false
+	placed := text == ""
 	for _, p := range c.Parts {
 		if p == nil {
 			continue
@@ -308,36 +384,57 @@ func withModelText(c *genai.Content, text string) *genai.Content {
 		}
 		out.Parts = append(out.Parts, p)
 	}
+	if len(out.Parts) == 0 {
+		out.Parts = []*genai.Part{genai.NewPartFromText(cutMark)}
+	}
 	return out
 }
 
 // trimToHeard cuts a reply the listener talked over back to what they heard,
 // wherever the session keeps it for later turns: the model's history (ADK
 // session adkKey), the recall tail, and the last exchange the gates read.
-// reply is the reply as stored and spoken, speech its sanitizeForSpeech.
-// The cut gets the history text, for the turn record; the turn document and
-// the conversation transcript keep the whole reply.
-func (vs *VoiceSession) trimToHeard(ctx context.Context, adkKey, reply, speech string, cut *ReplyCut) {
-	if vs == nil || cut == nil || strings.TrimSpace(reply) == "" {
+// reply is the reply as stored and spoken, speech its sanitizeForSpeech,
+// invocation the ADK invocation that produced it (TurnOutcome.InvocationID).
+// A reply heard in part is found in the history by its text; one heard not
+// at all by its invocation, so a run stopped before its last text is cut
+// too. The cut gets the history text, for the turn record; the turn
+// document and the conversation transcript keep the whole reply.
+func (vs *VoiceSession) trimToHeard(ctx context.Context, adkKey, invocation, reply, speech string, cut *ReplyCut) {
+	if vs == nil || cut == nil {
 		return
 	}
-	heard, whole, ok := heardPrefix(reply, speech, cut.HeardChars)
-	if !ok {
-		slog.Warn("reply.trim: spoken text not found in the reply — history keeps all of it",
-			"session", vs.sessionID, "turn_id", cut.TurnID, "heard_chars", cut.HeardChars)
-		return
+	if cut.SpeechChars == 0 {
+		cut.SpeechChars = len(speech)
 	}
-	if whole {
-		return
+	heard := ""
+	if cut.HeardChars > 0 {
+		var whole, ok bool
+		heard, whole, ok = heardPrefix(reply, speech, cut.HeardChars)
+		if !ok {
+			slog.Warn("reply.trim: spoken text not found in the reply — history keeps all of it",
+				"session", vs.sessionID, "turn_id", cut.TurnID, "heard_chars", cut.HeardChars)
+			return
+		}
+		if whole {
+			return
+		}
 	}
 	history := markCut(heard)
 	stored := false
-	if vs.deps.Handler != nil {
+	if h := vs.deps.Handler; h != nil {
 		var err error
-		stored, err = vs.deps.Handler.StoreHeardReply(ctx, vs.role, adkKey, reply, history, cut.TurnID)
+		switch {
+		case heard == "" && invocation != "":
+			stored, err = h.StoreUnheardReply(ctx, vs.role, adkKey, invocation, cut.TurnID)
+		case strings.TrimSpace(reply) != "":
+			stored, err = h.StoreHeardReply(ctx, vs.role, adkKey, reply, history, cut.TurnID)
+		}
 		if err != nil {
 			slog.Warn("reply.trim: history not trimmed", "session", vs.sessionID, "turn_id", cut.TurnID, "err", err)
 		}
+	}
+	if strings.TrimSpace(reply) == "" && !stored {
+		return
 	}
 	cut.History = history
 	vs.recall.replaceReply(reply, heard)
@@ -346,7 +443,7 @@ func (vs *VoiceSession) trimToHeard(ctx context.Context, adkKey, reply, speech s
 		vs.lastExchange.Reply = history
 	}
 	vs.mu.Unlock()
-	slog.Info("reply.trim", "session", vs.sessionID, "turn_id", cut.TurnID,
+	slog.Info("reply.trim", "session", vs.sessionID, "turn_id", cut.TurnID, "reason", cut.Reason,
 		"heard_chars", cut.HeardChars, "speech_chars", cut.SpeechChars,
 		"reply_chars", len(reply), "kept_chars", len(heard), "history_stored", stored)
 }
