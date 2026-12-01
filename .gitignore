@@ -14,6 +14,7 @@ dist/
 backend/bin/
 backend/vendor/
 backend/kodama
+backend/memorome-compile
 *.test
 *.out
 

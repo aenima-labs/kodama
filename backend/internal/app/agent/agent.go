@@ -10,7 +10,6 @@ import (
 
 	lksdk "github.com/livekit/server-sdk-go/v2"
 	"golang.org/x/sync/errgroup"
-	adkmodel "google.golang.org/adk/v2/model"
 
 	"github.com/aenimalabs/kodama/internal/audio"
 	"github.com/aenimalabs/kodama/internal/config"
@@ -31,6 +30,7 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, js
 	memoromeRepo := data.NewMemoromePageRepo(db)
 	memoromeLogRepo := data.NewMemoromeLogRepo(db)
 	presenceRepo := data.NewPresenceRepo(db)
+	factRepo := data.NewOnboardingFactRepo(db)
 
 	embedder, err := provider.BuildEmbedder(cfg)
 	if err != nil {
@@ -55,11 +55,12 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, js
 	}
 	onboardingEngine := onboarding.NewEngine(onboardingDef,
 		data.NewOnboardingStateRepo(db), data.NewOnboardingStackRepo(db),
-		data.NewOnboardingFactRepo(db), data.NewOnboardingVisitRepo(db), data.NewOnboardingResponseRepo(db))
+		factRepo, data.NewOnboardingVisitRepo(db), data.NewOnboardingResponseRepo(db))
 	onboardingEngine.SetIdentityHooks(onboarding.IdentityHooks{
 		MemoromeRoot: memoromeRoot,
 		ResolveSlug:  presenceRepo.GetSlug,
 	})
+	onboardingEngine.SetVoidSource(memoromeRepo)
 
 	slog.Info("agent worker starting",
 		"livekit", cfg.LK.URL,
@@ -84,9 +85,7 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, js
 		Presences:     presenceRepo,
 		Embedder:      embedder,
 		Onboarding:    onboardingEngine,
-		RecallLevels: recallLevels(memoromeRepo, embedder, memoromeRoot, func(s provider.LLMSettings) (adkmodel.LLM, error) {
-			return provider.BuildLLM(cfg, s)
-		}),
+		RecallLevels:  recallLevels(memoromeRepo, factRepo, embedder, memoromeRoot, readerModel(cfg, provider.BuildLLM)),
 	})
 	if err != nil {
 		return err
@@ -124,8 +123,17 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, js
 
 	reg := newSessionRegistry()
 
+	// Sessions run on their own goroutines; track them so Run returns only
+	// after they have ended and written their last rows.
+	var sessions sessionTracker
+	defer sessions.closeAndWait(sessionDrain)
+
 	sub, err := nc.Subscribe("sessions.start", func(msg *nats.Msg) {
-		go startVoiceSession(ctx, msg.Data, sessionHandler, cfg, lkCfg, js, vadCfg, reg, nc)
+		if !sessions.start(func() {
+			startVoiceSession(ctx, msg.Data, sessionHandler, cfg, lkCfg, js, vadCfg, reg, nc)
+		}) {
+			slog.Warn("agent: shutting down; session start dropped")
+		}
 	})
 	if err != nil {
 		return err
@@ -246,8 +254,9 @@ func startVoiceSession(
 		sessionVadCfg.SpeechThreshold = payload.ModelSettings.VAD.SpeechThreshold
 	}
 
-	// Voice sessions cancel when the LiveKit participant leaves (grace) or
-	// the agent disconnects. Text-mode eval has no room; DELETE /v1/eval/trials
+	// Voice sessions cancel when the LiveKit participant leaves (at once on a
+	// hang-up or lock, after a grace period otherwise) or the agent
+	// disconnects. Text-mode eval has no room; DELETE /v1/eval/trials
 	// publishes sessions.{id}.stop so Run exits instead of leaking until
 	// process shutdown.
 	sessionCtx, cancel := context.WithCancel(ctx)
@@ -287,6 +296,10 @@ func startVoiceSession(
 		audioMuteFor  func(time.Duration)
 		speechStartCh <-chan struct{}
 		bargeInCh     <-chan struct{}
+		// voiceTrack publishes the agent's voice track for the cascade's
+		// speech (voice.audio: track); extendMute goes with it.
+		voiceTrack func() (harness.VoiceTrack, error)
+		extendMute func(time.Duration)
 	)
 
 	if payload.TextMode {
@@ -343,11 +356,18 @@ func startVoiceSession(
 			if origOnParticipantDisconnected != nil {
 				origOnParticipantDisconnected(rp)
 			}
-			// Don't tear down immediately: a phone call often drops the LiveKit
-			// participant for a few seconds. Freeze the session and wait for
-			// reconnect (or the grace period).
-			sendControl(true)
-			grace.onDisconnected()
+			// A hang-up or lock ends the session at once. Anything else may be
+			// transient (a phone call often drops the LiveKit participant for a
+			// few seconds): freeze the session and wait for reconnect (or the
+			// grace period).
+			reason := rp.DisconnectReason()
+			slog.Info("participant left", "session_id", payload.SessionID,
+				"participant", rp.Identity(), "reason", reason.String(),
+				"ends_session", leftOnPurpose(reason))
+			if !leftOnPurpose(reason) {
+				sendControl(true)
+			}
+			grace.onDisconnected(reason)
 		}
 
 		room, err = kodamalivekit.JoinRoom(lkCfg, payload.Room, "agent-"+payload.SessionID[:8], cb)
@@ -362,7 +382,7 @@ func startVoiceSession(
 		}
 		defer room.Disconnect()
 		if live != nil && provider.GeminiLiveVoiceTrack(cfg) {
-			live.VoiceTrack = func() (harness.LiveVoiceTrack, error) {
+			live.VoiceTrack = func() (harness.VoiceTrack, error) {
 				v, err := kodamalivekit.PublishAgentVoice(room)
 				if err != nil {
 					return nil, err
@@ -371,6 +391,19 @@ func startVoiceSession(
 			}
 			if as != nil {
 				live.ExtendMute = as.ExtendMute
+			}
+		}
+
+		if live == nil && cfg.Voice.VoiceTrack() {
+			voiceTrack = func() (harness.VoiceTrack, error) {
+				v, err := kodamalivekit.PublishAgentVoice(room)
+				if err != nil {
+					return nil, err
+				}
+				return v, nil
+			}
+			if as != nil {
+				extendMute = as.ExtendMute
 			}
 		}
 
@@ -408,6 +441,8 @@ func startVoiceSession(
 		ListenerName:         payload.ListenerName,
 		ListenerRelationship: payload.ListenerRelationship,
 		Live:                 live,
+		VoiceTrack:           voiceTrack,
+		ExtendMute:           extendMute,
 		PromptVersion:        payload.PromptVersion,
 		ControlCh:            controlCh,
 		FocusCh:              focusCh,

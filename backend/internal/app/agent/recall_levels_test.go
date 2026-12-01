@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"iter"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	adkmodel "google.golang.org/adk/v2/model"
 	"google.golang.org/genai"
 
+	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/internal/deeprecall"
 	"github.com/aenimalabs/kodama/internal/model/provider"
@@ -63,6 +65,15 @@ func TestRecallLevels(t *testing.T) {
 		}
 	}
 
+	facts := data.NewOnboardingFactRepo(db)
+	if err := facts.RecordFact(ctx, presenceID, "", deeprecall.BirthYearFact, "1953", "test"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.Upsert(ctx, presenceID, "compiled/events/move-1995.md", "The mill moved.",
+		`{"title":"The move","valid_from":"1995","valid_to":"1995"}`, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+
 	root := t.TempDir()
 	llm := &readerLLM{answer: `{"keep": [1]}`}
 	var built []provider.LLMSettings
@@ -71,7 +82,7 @@ func TestRecallLevels(t *testing.T) {
 		return llm, nil
 	}
 	levels := recall.NewLevels(recall.Fused{Pages: repo})
-	for level, r := range recallLevels(repo, nil, root, build) {
+	for level, r := range recallLevels(repo, facts, nil, root, build) {
 		levels.Register(level, r)
 	}
 	if got := levels.Available(); len(got) != 3 {
@@ -90,6 +101,28 @@ func TestRecallLevels(t *testing.T) {
 	}
 	if !found["compiled/events/offer-2009.md"] || !found["compiled/entities/kaisa.md"] {
 		t.Errorf("level 1 pages = %v, want the offer and the page it links to", pages)
+	}
+
+	// The age reaches the level as years (1986-1987), from the birth_year
+	// fact, so the page valid only in 1995 is left out.
+	aged := q
+	aged.Tail = []recall.Utterance{{Role: recall.RoleListener, Text: "What happened to the mill when she was 33?"}}
+	pages, err = levels.Recall(ctx, aged)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range pages {
+		if p.Path == "compiled/events/move-1995.md" {
+			t.Errorf("level 1 pages at 33 = %v, want none from 1995", pages)
+		}
+	}
+	aged.Tail = []recall.Utterance{{Role: recall.RoleListener, Text: "What happened to the mill?"}}
+	pages, err = levels.Recall(ctx, aged)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(pages, func(p recall.Page) bool { return p.Path == "compiled/events/move-1995.md" }) {
+		t.Errorf("level 1 pages without an age = %v, want the 1995 page among them", pages)
 	}
 
 	q.Level = 2
@@ -127,5 +160,46 @@ func TestRecallLevels(t *testing.T) {
 	q.Slug = ""
 	if _, err := levels.Recall(ctx, q); err == nil {
 		t.Fatal("level 2 without a slug succeeded")
+	}
+}
+
+// The reader is built for the session's slot and its calls pass through
+// the side-call tracing unchanged.
+func TestReaderModel(t *testing.T) {
+	cfg := &config.Config{}
+	cfg.Models.LLMProvider = "gemini"
+	inner := &readerLLM{answer: `{"keep": [0]}`}
+	var got provider.LLMSettings
+	build := readerModel(cfg, func(c *config.Config, s provider.LLMSettings) (adkmodel.LLM, error) {
+		if c != cfg {
+			t.Fatal("the reader was not built with the deployment config")
+		}
+		got = s
+		return inner, nil
+	})
+	slot := provider.LLMSettings{Provider: "ollama-local", Model: "gemma4:e4b", Temperature: 0.2}
+	llm, err := build(slot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != slot || llm == adkmodel.LLM(inner) || llm.Name() != "fake-reader" {
+		t.Fatalf("built %+v as %T", got, llm)
+	}
+	keep, err := deeprecall.ModelReader{LLM: llm, Prompt: "p"}.Keep(context.Background(), deeprecall.ReadRequest{
+		Candidates: []deeprecall.Candidate{{Path: "compiled/a.md"}}, K: 1,
+	})
+	if err != nil || len(keep) != 1 || keep[0] != 0 {
+		t.Fatalf("keep = %v, %v", keep, err)
+	}
+	if _, err := readerModel(cfg, func(*config.Config, provider.LLMSettings) (adkmodel.LLM, error) {
+		return nil, errors.New("no key")
+	})(slot); err == nil {
+		t.Fatal("a build error was dropped")
+	}
+	if p := readerProvider(cfg, provider.LLMSettings{}); p != "gemini" {
+		t.Fatalf("empty slot provider = %q, want the deployment's", p)
+	}
+	if p := readerProvider(nil, provider.LLMSettings{}); p != "ollama-local" {
+		t.Fatalf("no config provider = %q", p)
 	}
 }

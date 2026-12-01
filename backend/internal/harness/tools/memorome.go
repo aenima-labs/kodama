@@ -85,6 +85,13 @@ type MemoromeSearchInput struct {
 	// Subject is "donor" (default) or "kodama". Donor-role sessions ignore
 	// "kodama" so listener compiled never leaks into an interview.
 	Subject string `json:"subject,omitempty"`
+	// Tags keeps pages that carry every one of these tags.
+	Tags []string `json:"tags,omitempty"`
+	// Folder keeps pages under one compiled folder of the subject searched.
+	Folder string `json:"folder,omitempty"`
+	// MinImportance keeps pages of at least this importance: 1 low, 2 medium,
+	// 3 high. 0 is no filter.
+	MinImportance int `json:"min_importance,omitempty"`
 }
 
 type MemoromeSearchOutput struct {
@@ -114,6 +121,13 @@ func SearchPages(ctx context.Context, input MemoromeSearchInput) (MemoromeSearch
 	if input.K == 0 {
 		input.K = 5
 	}
+	folder, err := searchFolder(sc, input.Folder)
+	if err != nil {
+		return MemoromeSearchOutput{}, fmt.Errorf("memorome_search: %w", err)
+	}
+	if input.MinImportance < 0 || input.MinImportance > 3 {
+		return MemoromeSearchOutput{}, fmt.Errorf("memorome_search: min_importance must be 1 (low), 2 (medium) or 3 (high)")
+	}
 
 	var queryVec []float32
 	var embedModel string
@@ -128,9 +142,10 @@ func SearchPages(ctx context.Context, input MemoromeSearchInput) (MemoromeSearch
 	}
 
 	filter := memorome.SearchFilter(sc.Role, input.Subject, sc.SearchSubject, sc.ListenerID)
-	if sc.SessionOnlyMemory && filter != data.DonorCompiledFilter() {
+	if sc.SessionOnlyMemory && !filter.IsDonorSubject() {
 		return MemoromeSearchOutput{Results: []MemoromeSearchResult{}}, nil
 	}
+	filter.Tags, filter.Folder, filter.MinImportance = input.Tags, folder, input.MinImportance
 	hits, err := sc.MemoromePages.Search(ctx, sc.PresenceID, input.Query, queryVec, embedModel, input.K, filter)
 	if err != nil {
 		return MemoromeSearchOutput{}, fmt.Errorf("memorome_search: %w", err)
@@ -153,6 +168,27 @@ func SearchPages(ctx context.Context, input MemoromeSearchInput) (MemoromeSearch
 	}
 	slog.Debug("memorome_search", "query", input.Query, "results", len(out.Results))
 	return out, nil
+}
+
+// searchFolder checks the folder a search is narrowed to: a folder under
+// compiled/ that the session may read. "" is no folder. The subject filter
+// still applies, so a folder never adds pages to a search.
+func searchFolder(sc SessionContext, folder string) (string, error) {
+	if strings.TrimSpace(folder) == "" {
+		return "", nil
+	}
+	p, err := data.NormalizeCompiledPath(folder)
+	if err != nil {
+		return "", err
+	}
+	p = strings.TrimRight(p, "/") + "/"
+	if !strings.HasPrefix(p, data.CompiledPrefix) {
+		return "", fmt.Errorf("folder must be a compiled folder, such as compiled/events/")
+	}
+	if err := denyKodamaAccess(sc, p); err != nil {
+		return "", err
+	}
+	return p, nil
 }
 
 // ---- memorome_read -------------------------------------------------------------
@@ -384,9 +420,12 @@ func MemoromeSearchSchema() []byte {
 		"type":     "object",
 		"required": []string{"query"},
 		"properties": map[string]any{
-			"query":   map[string]any{"type": "string"},
-			"k":       map[string]any{"type": "integer", "default": 5, "minimum": 1, "maximum": 10},
-			"subject": map[string]any{"type": "string", "enum": []string{"donor", "kodama"}, "description": "donor (default): the person's compiled life. kodama: Kodama's compiled memory of listener conversations."},
+			"query":          map[string]any{"type": "string"},
+			"k":              map[string]any{"type": "integer", "default": 5, "minimum": 1, "maximum": 10},
+			"subject":        map[string]any{"type": "string", "enum": []string{"donor", "kodama"}, "description": "donor (default): the person's compiled life. kodama: Kodama's compiled memory of listener conversations."},
+			"tags":           map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Only pages that carry every one of these tags in their metadata."},
+			"folder":         map[string]any{"type": "string", "description": "Only pages under this compiled folder of the subject searched, e.g. compiled/events/."},
+			"min_importance": map[string]any{"type": "integer", "minimum": 1, "maximum": 3, "description": "Only pages of at least this importance: 1 low, 2 medium, 3 high. Pages that state none are left out."},
 		},
 	})
 }

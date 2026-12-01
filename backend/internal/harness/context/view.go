@@ -24,6 +24,7 @@ type Turn struct {
 	System     SystemSource
 	Brief      BriefView
 	Onboarding OnboardingView
+	Voids      VoidsView
 	Recall     RecallView
 	// WithholdTools names tools removed from every model request of this
 	// turn (a recall mode with the lookup tools off). Empty offers every tool.
@@ -108,6 +109,28 @@ type NextItemView struct {
 	ScaleMin     int
 	ScaleMax     int
 	ScaleLabels  []string
+}
+
+// VoidView is one void the interviewer may elicit (docs/14-memorome.md §5).
+type VoidView struct {
+	NodeID      string
+	Title       string
+	Priority    string // low | medium | high | unset
+	Lifecycle   string // open | scheduled
+	Elicitation string
+	Cues        []string
+	// Contradiction marks two things the donor said that cannot both be
+	// true (origin contradiction); Question and Claims are what to find
+	// out and what they said.
+	Contradiction bool
+	Question      string
+	Claims        []string
+}
+
+// VoidsView is the voids contribution to the control slot before rendering:
+// offered voids, highest priority first. Empty in listener sessions.
+type VoidsView struct {
+	Offered []VoidView
 }
 
 // OnboardingView is the control slot before rendering.

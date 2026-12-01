@@ -43,7 +43,7 @@ func CheckLinkTargets(ctx context.Context, pages data.MemoromePageStore, presenc
 		}
 	}
 	if len(missing) == 0 {
-		return nil
+		return CheckClaimPages(ctx, pages, presenceID, donorRoot, content, existing)
 	}
 	return fmt.Errorf("link to a missing page: %s. A link's to: is the full path of a page that exists, such as compiled/entities/some-name.md; memorome_list shows them. If you are writing that page too, write it first and then send this one again. If two new pages link to each other, send one without the link and add it with memorome_write once both exist. Otherwise leave the link out", strings.Join(missing, ", "))
 }

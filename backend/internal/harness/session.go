@@ -122,7 +122,7 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 	memoromeSearchTool, err := tools.New(
 		tools.Config{
 			Name:        "memorome_search",
-			Description: "Search compiled memorome pages. Default subject is the donor's life (never compiled/kodama/). Pass subject=kodama to search Kodama's compiled memory of listener conversations. Returns path, metadata, a matched excerpt with byte offsets into the page body, and a relevance score. Always call this (donor subject) before making a factual claim about the person's life.",
+			Description: "Search compiled memorome pages. Default subject is the donor's life (never compiled/kodama/). Pass subject=kodama to search Kodama's compiled memory of listener conversations. Optional filters narrow the search, so leave them out unless the question calls for one: tags (a page must carry all of them), folder (such as compiled/events/) and min_importance (1 low, 2 medium, 3 high). Returns path, metadata, a matched excerpt with byte offsets into the page body, and a relevance score. Always call this (donor subject) before making a factual claim about the person's life.",
 		},
 		tools.MemoromeSearch,
 	)
@@ -249,6 +249,17 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 		return nil, fmt.Errorf("building onboarding_complete_node tool: %w", err)
 	}
 
+	onboardingEnterTool, err := tools.New(
+		tools.Config{
+			Name:        "onboarding_enter_node",
+			Description: "Start an on-request step the donor asked for, such as a part of their life listed in the VOIDS briefing (node_id \"void.<id>\"). It becomes the current step until onboarding_complete_node or onboarding_skip_node closes it.",
+		},
+		tools.OnboardingEnterNode,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("building onboarding_enter_node tool: %w", err)
+	}
+
 	onboardingSkipTool, err := tools.New(
 		tools.Config{
 			Name:        "onboarding_skip_node",
@@ -286,7 +297,7 @@ func NewSessionHandler(_ context.Context, deps Deps) (*SessionHandler, error) {
 		js:  deps.JS,
 		interviewerTools: []adktool.Tool{
 			memoromeSearchTool, memoromeReadTool, memoromeListTool,
-			onboardingRecordTool, onboardingCompleteTool, onboardingSkipTool, onboardingAnswerTool,
+			onboardingRecordTool, onboardingEnterTool, onboardingCompleteTool, onboardingSkipTool, onboardingAnswerTool,
 		},
 		// --- Friend role (listener) ---
 		// Kodama acts as a warm friend who knew the person well.

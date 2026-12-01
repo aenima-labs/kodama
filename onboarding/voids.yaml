@@ -1,14 +1,29 @@
 # Template voids for a new presence's compiled memorome.
 #
-# This is DATA, not loaded by the onboarding engine yet. Scaffold →
-# compiled/voids/, the `voids` contribution in the control slot, and
-# on_request growth nodes are worklog W-009 / Product Roadmap Phase 6.
-# See docs/14-memorome.md and onboarding.yaml's header comment.
+# This is DATA, loaded and validated with the onboarding definitions
+# (onboarding.yaml `voids:`; docs/14-memorome.md §5). Three uses:
+#
+#   - Scaffold: creating a presence (or seeding a fixture memorome) writes
+#     compiled/voids/<id>.md for every entry, origin: template,
+#     lifecycle: open, unless that page exists or the presence's
+#     compiled/log.md shows it existed before. The memorizer owns the page
+#     from then on; nothing here overwrites it.
+#   - The `voids` contribution to the interviewer's control slot: open and
+#     scheduled voids, highest priority first, with `elicitation` as the
+#     way in. Declined, unknown_to_donor and filled voids are never offered.
+#   - Growth nodes: each offered void is an on_request node `void.<id>` the
+#     donor can ask for (onboarding_enter_node).
+#
+# `offer_in` lists the sections in which voids are offered; they are always
+# offered once onboarding is complete. Not during the introduction (consent
+# first) or the L1 questionnaire (the donor answers on screen).
 #
 # One seed per L2 module plus cross-cutting gaps the Wisdom Protocol cannot
 # anticipate. `module` matches onboarding.yaml `modules[].id`. `covers` are
 # tags the memorizer can match to pages. `elicitation` is what the interviewer
-# should ask when this void is open.
+# should ask when this void is open. `id` is the page's file name.
+offer_in: [interview]
+
 voids:
   - id: childhood-rooms
     title: Childhood rooms and sensory texture

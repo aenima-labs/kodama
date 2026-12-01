@@ -44,11 +44,15 @@ RUN pnpm build
 FROM alpine:3.20 AS catalog
 RUN apk add --no-cache ca-certificates
 COPY config/ /config/
+# onboarding/voids.yaml (with the definitions it is validated against):
+# registering a presence writes its template voids into the memorome.
+COPY onboarding/ /onboarding/
 COPY --from=go-build /bin/platform /platform
 # /memoromes is the shared memorome volume (GCS FUSE on Cloud Run) so
 # registering a presence can scaffold its directory.
 RUN mkdir -p /memoromes
 ENV KODAMA_CONFIG_DIR=/config \
+    KODAMA_ONBOARDING_ROOT=/onboarding \
     KODAMA_PLATFORM__PORT=8090
 EXPOSE 8090
 ENTRYPOINT ["/platform"]
@@ -66,10 +70,12 @@ COPY --from=frontend-build /app/.next/standalone ./
 COPY --from=frontend-build /app/.next/static ./.next/static
 COPY --from=frontend-build /app/public ./public
 COPY config/ /config/
+COPY onboarding/ /onboarding/
 COPY --from=go-build /bin/platform /platform
 COPY backend/platform-entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh && mkdir -p /memoromes
 ENV KODAMA_CONFIG_DIR=/config \
+    KODAMA_ONBOARDING_ROOT=/onboarding \
     KODAMA_PLATFORM__PORT=8090 \
     BACKEND_URL=http://127.0.0.1:8090 \
     PORT=3000

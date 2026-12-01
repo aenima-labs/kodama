@@ -15,6 +15,18 @@ type Frontier struct {
 	Stack     []string // bottom-to-top; Stack[len(Stack)-1] == Top.ID
 	Top       Node
 	OnRequest []Node
+	// JourneyComplete is true when the linear journey has ended and only
+	// void growth frames the donor entered afterwards are on the stack.
+	// Callers that report "onboarding complete" check it alongside ok.
+	JourneyComplete bool
+}
+
+// growthNodes are nodes that are not in any section graph: one per void
+// page (docs/14-memorome.md §5). byID resolves a growth frame on the stack;
+// offered are reachable as on_request digressions right now.
+type growthNodes struct {
+	byID    map[string]Node
+	offered []Node
 }
 
 // computeFrontier resolves the Frontier for the given section and call
@@ -25,6 +37,14 @@ type Frontier struct {
 // popFrame/replaceTop below, all of which operate on already-resolved node
 // ids.
 func computeFrontier(def *Definition, sectionID string, stack []string) (Frontier, error) {
+	return computeFrontierWith(def, sectionID, stack, growthNodes{})
+}
+
+// computeFrontierWith is computeFrontier with void growth nodes: a growth
+// frame on the stack resolves through growth.byID (a frame whose void is
+// gone resolves to missingVoidNode), and growth.offered joins the section's
+// on_request nodes.
+func computeFrontierWith(def *Definition, sectionID string, stack []string, growth growthNodes) (Frontier, error) {
 	g, ok := def.Sections[sectionID]
 	if !ok {
 		return Frontier{}, fmt.Errorf("onboarding: unknown section %q", sectionID)
@@ -34,6 +54,12 @@ func computeFrontier(def *Definition, sectionID string, stack []string) (Frontie
 	}
 	topID := stack[len(stack)-1]
 	top, ok := g.NodeByID(topID)
+	if !ok && IsVoidNode(topID) {
+		top, ok = growth.byID[topID]
+		if !ok {
+			top, ok = missingVoidNode(topID), true
+		}
+	}
 	if !ok {
 		return Frontier{}, fmt.Errorf("onboarding: section %q: stack top %q is not a node in this section", sectionID, topID)
 	}
@@ -48,8 +74,27 @@ func computeFrontier(def *Definition, sectionID string, stack []string) (Frontie
 			onRequest = append(onRequest, n)
 		}
 	}
+	for _, n := range growth.offered {
+		if !onStack[n.ID] {
+			onRequest = append(onRequest, n)
+		}
+	}
 
-	return Frontier{Section: sectionID, Stack: stack, Top: top, OnRequest: onRequest}, nil
+	return Frontier{Section: sectionID, Stack: stack, Top: top, OnRequest: onRequest, JourneyComplete: journeyComplete(stack)}, nil
+}
+
+// node returns the frontier node with id nodeID: the top or an on_request
+// digression.
+func (f Frontier) node(nodeID string) (Node, bool) {
+	if f.Top.ID == nodeID {
+		return f.Top, true
+	}
+	for _, n := range f.OnRequest {
+		if n.ID == nodeID {
+			return n, true
+		}
+	}
+	return Node{}, false
 }
 
 // inFrontier reports whether nodeID is legally completable/skippable right

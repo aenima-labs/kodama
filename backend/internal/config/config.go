@@ -491,6 +491,22 @@ type PipelineConfig struct {
 	// quiet before the scanner will pick it up, so an in-progress
 	// conversation is never grabbed mid-session. Default (if 0): 30000 (30s).
 	MaintainSettleMS int `mapstructure:"maintain_settle_ms"`
+	// ContradictionIntervalMS is how often a presence's recently changed donor
+	// pages are checked for claims that cannot both be true (the contradiction
+	// pass). Default (if 0): 21600000 (6h). A negative value turns it off.
+	ContradictionIntervalMS int `mapstructure:"contradiction_interval_ms"`
+}
+
+// ContradictionInterval returns the contradiction pass interval: the default
+// when unset, zero when disabled (negative).
+func (p PipelineConfig) ContradictionInterval() time.Duration {
+	switch {
+	case p.ContradictionIntervalMS < 0:
+		return 0
+	case p.ContradictionIntervalMS == 0:
+		return 6 * time.Hour
+	}
+	return time.Duration(p.ContradictionIntervalMS) * time.Millisecond
 }
 
 // MaintainInterval returns the configured maintenance scan interval,
@@ -535,9 +551,19 @@ type VoiceConfig struct {
 	FillerAfterMs int `mapstructure:"filler_after_ms"`
 	// ChunkedTTS speaks a reply sentence by sentence, synthesizing the next
 	// chunk while the client plays the current one. Needs a client that
-	// queues tts.audio clips; older clients get one whole clip.
+	// queues tts.audio clips, or the voice track; older clients get one
+	// whole clip.
 	ChunkedTTS bool `mapstructure:"chunked_tts"`
+	// Audio is how the cascade's speech reaches the client: "track" (the
+	// agent's Opus voice track in the room, played as it is sent) or
+	// "clips" (tts.audio clips on the data channel, which the 13–14 Nov
+	// 2026 incidents came from). Empty means clips. The Gemini Live engine
+	// has its own switch, models.gemini_live_audio.
+	Audio string `mapstructure:"audio"`
 }
+
+// VoiceTrack reports whether the cascade speaks on the agent's voice track.
+func (v VoiceConfig) VoiceTrack() bool { return v.Audio == "track" }
 
 // VADConfig controls energy-based voice activity detection in the agent-worker.
 type VADConfig struct {

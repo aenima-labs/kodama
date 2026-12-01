@@ -25,10 +25,11 @@ import (
 // reader model, built only when --reader model asks for it.
 type Deps struct {
 	Embedder func() (deeprecall.QueryEmbedder, error)
-	// ReaderModel builds the reader's model from --reader-provider and
+	// ReaderModel builds the reader's model from --reader-provider,
 	// --reader-model (empty: the deployment's models.recall_reader
-	// default) and names it for the report.
-	ReaderModel func(providerID, modelID string) (llm adkmodel.LLM, name string, err error)
+	// default) and --reader-temperature (0: the provider's default), and
+	// names it for the report.
+	ReaderModel func(providerID, modelID string, temperature float64) (llm adkmodel.LLM, name string, err error)
 	Out, Err    io.Writer
 }
 
@@ -65,6 +66,7 @@ func Main(ctx context.Context, args []string, deps Deps) error {
 	readerMS := fs.Int("reader-ms", 0, "level 2's stub reader waits this long, standing in for the model call")
 	readerProvider := fs.String("reader-provider", "", "--reader model: provider id (default: the deployment's LLM provider)")
 	readerModel := fs.String("reader-model", "", "--reader model: model id (default: the provider's models.recall_reader default)")
+	readerTemp := fs.Float64("reader-temperature", 0, "--reader model: sampling temperature, 0 to 2 (0: the provider's default, as an unset models.recall_reader.temperature)")
 	readerPrompt := fs.String("reader-prompt", "factory", "--reader model: the system prompt, factory (the shipped recall_reader) or a file, such as a presence's deployed prompts/recall_reader.md")
 	asJSON := fs.Bool("json", false, "print the report as JSON instead of a table")
 	out := fs.String("out", "", "also save the report as JSON to this file")
@@ -107,8 +109,18 @@ func Main(ctx context.Context, args []string, deps Deps) error {
 		return err
 	}
 
-	r := &deeprecall.Recaller{Store: pages, StrictEmbedding: true}
+	birthYears := deeprecall.NewBirthYears(data.NewOnboardingFactRepo(db))
+	birthYear, err := birthYears.Of(ctx, presenceID)
+	if err != nil {
+		return err
+	}
+	r := &deeprecall.Recaller{Store: pages, StrictEmbedding: true, BirthYears: birthYears}
 	describe := map[string]any{"database": *dbPath, "pages": stats.Pages}
+	if birthYear == 0 {
+		describe["birth_year"] = "unknown (ages are not read as times)"
+	} else {
+		describe["birth_year"] = birthYear
+	}
 	switch *embed {
 	case "configured":
 		if deps.Embedder == nil {
@@ -127,14 +139,17 @@ func Main(ctx context.Context, args []string, deps Deps) error {
 	}
 	switch *reader {
 	case "stub":
-		if *readerProvider != "" || *readerModel != "" || *readerPrompt != "factory" {
-			return errors.New("--reader-provider, --reader-model and --reader-prompt need --reader model")
+		if *readerProvider != "" || *readerModel != "" || *readerPrompt != "factory" || *readerTemp != 0 {
+			return errors.New("--reader-provider, --reader-model, --reader-temperature and --reader-prompt need --reader model")
 		}
 		r.Reader = stubReader(*readerMS)
 		describe["reader"] = fmt.Sprintf("stub: keeps level 1's first %d after %d ms (no model)", *k, *readerMS)
 	case "model":
 		if *readerMS != 0 {
 			return errors.New("--reader-ms is the stub's wait; --reader model measures the model call itself")
+		}
+		if *readerTemp < 0 || *readerTemp > 2 {
+			return errors.New("--reader-temperature must be from 0 to 2")
 		}
 		if deps.ReaderModel == nil {
 			return errors.New("no reader model in this build; use --reader stub")
@@ -143,7 +158,7 @@ func Main(ctx context.Context, args []string, deps Deps) error {
 		if err != nil {
 			return err
 		}
-		llm, name, err := deps.ReaderModel(*readerProvider, *readerModel)
+		llm, name, err := deps.ReaderModel(*readerProvider, *readerModel, *readerTemp)
 		if err != nil {
 			return fmt.Errorf("reader model: %w", err)
 		}
