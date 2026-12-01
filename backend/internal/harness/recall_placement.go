@@ -224,6 +224,23 @@ func newRecallSession(settings provider.RecallSettings, recaller recall.Recaller
 	}
 }
 
+// bind runs the background jobs under the session's context from here on,
+// so a model call a job makes (recall level 2's reader) is billed to the
+// session and traced under its span. The session ending ends them, as close
+// does. Jobs carry no turn: they outlive the reply that started them.
+func (r *recallSession) bind(ctx context.Context) {
+	if r == nil || ctx == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.jobsCtx.Err() != nil {
+		return
+	}
+	r.cancel()
+	r.jobsCtx, r.cancel = context.WithCancel(ctx)
+}
+
 // withReader sets what a level that reads with a model needs: the
 // presence's memorome directory and the reader model slot.
 func (r *recallSession) withReader(slug string, reader provider.LLMSettings) *recallSession {
@@ -343,15 +360,16 @@ func (r *recallSession) noteReply(reply string) *RecallJobTrace {
 	r.wg.Add(1)
 	started := job.trace()
 	q := r.queryLocked(tail, job.level, settings.TopK)
+	jobsCtx := r.jobsCtx
 	r.mu.Unlock()
 
-	go r.runJob(job, q)
+	go r.runJob(jobsCtx, job, q)
 	return &started
 }
 
-func (r *recallSession) runJob(job *recallJob, q recall.Query) {
+func (r *recallSession) runJob(jobsCtx context.Context, job *recallJob, q recall.Query) {
 	defer r.wg.Done()
-	ctx, cancel := context.WithTimeout(r.jobsCtx, backgroundRecallTimeout)
+	ctx, cancel := context.WithTimeout(jobsCtx, backgroundRecallTimeout)
 	defer cancel()
 	pages, err := r.recaller.Recall(ctx, q)
 
@@ -517,7 +535,10 @@ func (r *recallSession) close() {
 	if r == nil {
 		return
 	}
-	r.cancel()
+	r.mu.Lock()
+	cancel := r.cancel
+	r.mu.Unlock()
+	cancel()
 }
 
 // waitJobs blocks until every started background job has ended. Tests use
@@ -598,6 +619,7 @@ func (vs *VoiceSession) startRecall(ctx context.Context) {
 	if vs.recall == nil || vs.role == "donor" {
 		return
 	}
+	vs.recall.bind(ctx)
 	settings := vs.recall.currentSettings()
 	if !settings.Active() {
 		return

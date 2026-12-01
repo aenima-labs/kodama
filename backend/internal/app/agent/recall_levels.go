@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"sync"
 
+	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/internal/deeprecall"
+	"github.com/aenimalabs/kodama/internal/harness"
 	"github.com/aenimalabs/kodama/internal/model"
 	"github.com/aenimalabs/kodama/internal/model/provider"
 	"github.com/aenimalabs/kodama/internal/prompts"
@@ -25,7 +27,10 @@ import (
 // Level 2's model is the session's models.recall_reader slot and its system
 // prompt the presence's deployed recall_reader prompt (prompts/
 // recall_reader.md under the memorome root, written when settings that pin
-// prompts.recall_reader are deployed). A reader that fails, answers badly
+// prompts.recall_reader are deployed). Each reader call is a span of its own,
+// kodama.recall.reader (readerModel), under the turn it waits for or the
+// session a background job runs in, and is billed as recall_reader. A
+// reader that fails, answers badly
 // or runs past the reply's deadline fails the level: the turn records the
 // error and gets no pages, never level 1's.
 func recallLevels(pages *data.MemoromePageRepo, embedder model.Embedder, root string, buildLLM func(provider.LLMSettings) (adkmodel.LLM, error)) map[int]recall.Recaller {
@@ -37,6 +42,36 @@ func recallLevels(pages *data.MemoromePageRepo, embedder model.Embedder, root st
 		deeprecall.LevelExpanded: deepLevel{r: r, level: deeprecall.LevelExpanded},
 		deeprecall.LevelRead:     &readLevel{r: r, root: root, build: buildLLM},
 	}
+}
+
+// readerModel builds the reader for a slot with build (provider.BuildLLM)
+// and traces each call as a side call of the reply: its own span with the
+// provider, model, temperature and prompt name, and a usage event under
+// the recall_reader component. The prompt version is not known here: the
+// deployed file carries only the body.
+func readerModel(cfg *config.Config, build func(*config.Config, provider.LLMSettings) (adkmodel.LLM, error)) func(provider.LLMSettings) (adkmodel.LLM, error) {
+	return func(s provider.LLMSettings) (adkmodel.LLM, error) {
+		llm, err := build(cfg, s)
+		if err != nil {
+			return nil, err
+		}
+		return harness.InstrumentSideLLM(llm, readerProvider(cfg, s), s.Temperature, harness.SideCall{
+			Span:      "kodama.recall.reader",
+			Component: "recall_reader",
+			Prompt:    harness.PromptRef{Name: prompts.RecallReader, Part: "system"},
+		}), nil
+	}
+}
+
+// readerProvider is the provider the slot runs on, as BuildLLM picks it.
+func readerProvider(cfg *config.Config, s provider.LLMSettings) string {
+	if s.Provider != "" {
+		return s.Provider
+	}
+	if cfg != nil && cfg.Models.LLMProvider != "" {
+		return cfg.Models.LLMProvider
+	}
+	return "ollama-local"
 }
 
 // deepLevel runs one deeprecall level behind the reply path's interface.

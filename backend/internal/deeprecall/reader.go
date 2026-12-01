@@ -28,7 +28,8 @@ var ErrReaderAnswer = errors.New("recall reader answer")
 // the conversation and the numbered candidates, and the model answers
 // {"keep": [i, ...]}: the candidates the reply needs, most needed first, at
 // most K. The call honours ctx, so a waiting recall is bounded by the
-// reply's deadline. It records nothing.
+// reply's deadline. It records nothing itself: tracing and usage are the
+// LLM's (the reply path wraps it with harness.InstrumentSideLLM).
 type ModelReader struct {
 	LLM adkmodel.LLM
 	// Prompt is the system prompt: the presence's deployed recall_reader
