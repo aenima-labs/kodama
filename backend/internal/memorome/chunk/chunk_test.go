@@ -110,7 +110,7 @@ func worstCases() map[string]string {
 // check asserts every property a chunking must have.
 func check(t *testing.T, name, title, body string) []Chunk {
 	t.Helper()
-	chunks, cut := page(title, body)
+	chunks, cut := page(title, body, Options{})
 	if cut != 0 {
 		t.Fatalf("%s: the last-resort cut shortened %d chunks", name, cut)
 	}
@@ -156,12 +156,15 @@ func check(t *testing.T, name, title, body string) []Chunk {
 				t.Fatalf("%s: chunk %d is white space only", name, i)
 			}
 		}
+		if i < len(chunks)-1 && endsInHeading(body, c.Start, c.End) {
+			t.Fatalf("%s: chunk %d ends in a heading: %q", name, i, tail(body[c.Start:c.End]))
+		}
 		pos = c.End
 	}
 	if len(chunks) > 0 && pos != len(body) {
 		t.Fatalf("%s: chunks end at %d of %d", name, pos, len(body))
 	}
-	again, _ := page(title, strings.Clone(body))
+	again, _ := page(title, strings.Clone(body), Options{})
 	if !reflect.DeepEqual(chunks, again) {
 		t.Fatalf("%s: the same page gave different chunks", name)
 	}
@@ -257,12 +260,16 @@ func TestStructure(t *testing.T) {
 		"### The lake\n\n" + section + "\n\n" +
 		"## Work\n\n" + section + "\n"
 	chunks := check(t, "structure", "Aina Kaarnisto", body)
-	if len(chunks) != 3 {
-		for _, c := range chunks {
-			t.Logf("%d %q", c.Ord, c.Text[:min(80, len(c.Text))])
-		}
-		t.Fatalf("got %d chunks, want 3 (the short opening merges with Childhood, then The lake, then Work)", len(chunks))
+	for _, c := range chunks {
+		t.Logf("%d %q", c.Ord, c.Text[:min(80, len(c.Text))])
 	}
+	// Each section is over the target, so each is a chunk, and the short
+	// opening is one too: a heading goes with its section, not with the
+	// text before it.
+	if len(chunks) != 4 {
+		t.Fatalf("got %d chunks, want 4", len(chunks))
+	}
+	chunks = chunks[1:]
 	for i, c := range chunks {
 		if !strings.HasPrefix(c.Text, "Aina Kaarnisto\n") {
 			t.Fatalf("chunk %d does not carry the title: %q", i, c.Text[:40])
@@ -293,7 +300,9 @@ func TestTinySectionsMerge(t *testing.T) {
 		fmt.Fprintf(&b, "## Fact %d\n\nOne short line.\n\n", i)
 	}
 	chunks := check(t, "tiny", "Facts", b.String())
-	if len(chunks) > 6 {
+	// A section joins the chunk before it until that holds a quarter of the
+	// target, so 40 sections of about 30 units make about ten chunks.
+	if len(chunks) > 12 {
 		t.Fatalf("40 one-line sections gave %d chunks; small sections should merge", len(chunks))
 	}
 }
@@ -311,4 +320,35 @@ func BenchmarkPage(b *testing.B) {
 	for i := 0; i < b.N; i++ {
 		Page("Aina", body)
 	}
+}
+
+// endsInHeading reports whether the chunk [start, end) of body holds some
+// text that is not a heading and ends in a heading block, by the chunker's
+// own reading of the body (so a heading-like line in code is not one).
+func endsInHeading(body string, start, end int) bool {
+	span := strings.TrimRight(body[start:end], " \t\r\n")
+	if span == "" {
+		return false
+	}
+	last := start + len(span) - 1
+	text, endsHeading := false, false
+	for _, b := range readBlocks(body) {
+		if b.end <= start || b.start >= end {
+			continue
+		}
+		if b.kind != kindHeading {
+			text = true
+		}
+		if b.start <= last && last < b.end {
+			endsHeading = b.kind == kindHeading
+		}
+	}
+	return text && endsHeading
+}
+
+func tail(s string) string {
+	if len(s) > 80 {
+		return s[len(s)-80:]
+	}
+	return s
 }

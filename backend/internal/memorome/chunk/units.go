@@ -37,7 +37,7 @@ const (
 	MaxBytes = 3000
 
 	// Target is the size, in units, the packer fills a chunk to.
-	Target = 900
+	Target = 500
 	// Max is the most units of body text in one chunk.
 	Max = 1400
 	// MaxBodyBytes is the most bytes of body text in one chunk.

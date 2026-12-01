@@ -3,12 +3,13 @@
 > **Status:** Active contract (design + schema; subject isolation, derived tables, filters, expansion and recall levels are built)
 > **Owner:** Anton Chernov
 > **Last updated:** 2026-12-01
-> **Version:** 1.10
+> **Version:** 1.11
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 1.11    | 2026-12-01 | Anton  | Pages are embedded in chunks (§2 "Chunks"): a versioned, structure-aware chunker (`md1`) whose every chunk provably fits the smallest embedder context; one vector a chunk in `memorome_chunks`; the cosine leg rolls chunks up to their page by max, and a hit names its best chunk. Re-embedding resumes mid-page; snapshots (version 2) carry chunk vectors. Pages stay the unit search returns. |
 | 1.10    | 2026-12-01 | Anton  | Contradiction queue: two donor claims that cannot both be true become a `contradiction` void in `compiled/voids/` (filed at ingest or by a scheduled contradiction pass), it reaches the interviewer through the voids contribution like any other donor void, and the memorizer closes it from the answer (§4, §5). Replaces the lint pass's revision candidates in `open-questions.md`. |
 | 1.9     | 2026-11-29 | Anton  | Ingest rules enforced: the memorizer's write tool refuses a rewrite of a donor page that changes a claim without a new `revisions:` entry (§4), and a listener-mode `abstain` files a `listener_miss` void in that listener's own `voids/` folder (§5). OD-015 closed. |
 | 1.8     | 2026-12-01 | Anton  | Voids wired into the engine (W-009 phase 6): the scaffold writes `onboarding/voids.yaml` into `compiled/voids/`, the interviewer's `control` slot lists open and scheduled voids, and each is an `on_request` growth node. Choices where this contract was silent are listed in §5. |
@@ -79,14 +80,14 @@ Pages stay the unit of storage. Retrieval is a **hybrid** over one compiled **su
 |----------|------------|--------|
 | Catalogue traversal | `compiled/index.md` (clickable in the donor reader; engine-refreshed after ingest so every compiled page is listed) | **Shipped** |
 | Lexical (FTS5 / BM25) | `memorome_pages_fts`; one RRF leg | **Shipped** |
-| Semantic (dense) | Whole-page **body** embedding BLOB (front matter excluded); cosine; other RRF leg | **Shipped** (OD-004 model mixing) |
+| Semantic (dense) | One vector per **chunk** of the body (front matter excluded; title and heading path as context), rolled up to the page by max; cosine; other RRF leg | **Shipped** (OD-004 model mixing); chunks since 1.11 |
 | Metadata filtering | subject prefix, `status: superseded`, `valid_from` / `valid_to`; tags, compiled folder, minimum importance | **Shipped** (1.4); tags, folder and importance (1.5) |
 | Knowledge graph | Typed `links:` on pages → `memorome_links` | **Shipped** (1.4); `memorome_neighbors` walks it |
 | Cue index | FTS over link `cues` → page | **Shipped** (1.4): `memorome_cues` + `memorome_cues_fts` |
 | Graph expansion | 1-hop from seed hits, weighted by link `importance` | **Shipped** (1.4) in recall level 1 |
 | Ambient recall | Same pipeline, ambience instead of a query | **Shipped, level 0** (W-003 recall placement: the fused search over the newest three utterances, `internal/recall`); level 1 is `deeprecall` behind the same interface (W-009) |
 
-`memorome_search` is hybrid FTS5 + cosine RRF over the page body. The row is the record: `content` is the body, `metadata` is the only copy of the page fields (title, tags, status, links, and the rest). The markdown file is an export of that row; its YAML front matter is not indexed and is not embedded. A keyword hit returns the matched span (`excerpt`, `excerpt_start`, `excerpt_end`, byte offsets into the body). A title-only or embedding-only hit returns the leading window of the body. The embedding is that body, not the raw file. Since 1.4 the keyword leg and the cosine leg both apply the facet filters, a cue-match leg and a 1-hop expansion exist in recall level 1 (§7), and `memorome_neighbors` walks links without a query (catalogue-shaped, not search-shaped). The typed pack policy is still roadmap.
+`memorome_search` is hybrid FTS5 + cosine RRF over the page body. The row is the record: `content` is the body, `metadata` is the only copy of the page fields (title, tags, status, links, and the rest). The markdown file is an export of that row; its YAML front matter is not indexed and is not embedded. A keyword hit returns the matched span (`excerpt`, `excerpt_start`, `excerpt_end`, byte offsets into the body). An embedding-only hit returns the window at the start of the chunk that matched best, and every hit the cosine leg ranked carries that chunk's span (`chunk_start`, `chunk_end`); a title-only hit returns the leading window of the body. What is embedded is the body in chunks, not the raw file. Since 1.4 the keyword leg and the cosine leg both apply the facet filters, a cue-match leg and a 1-hop expansion exist in recall level 1 (§7), and `memorome_neighbors` walks links without a query (catalogue-shaped, not search-shaped). The typed pack policy is still roadmap.
 
 **Search filters (1.5).** `memorome_search` takes three optional filters, applied together with each other and with the facet filters above, identically in the keyword leg (SQL) and the cosine leg (the cached rows). Each narrows the subject searched; none widens it.
 
@@ -100,7 +101,20 @@ The cue-match leg and the 1-hop expansion take the same filter type, so a filter
 
 Superseded pages are **excluded from default recall** (every `memorome_search` since 1.4) and included when the question is historical ("what did you used to think") — KDL-02's dated positions with attribution fall out of this. How a question is read as historical or about a time is in §7.
 
-**Embeddings at scale.** Each row records the model and dimension that wrote its vector (`embedding_model`, `embedding_dim`). A search whose query vector is from another model or dimension than the rows in scope is refused (`ErrEmbeddingMismatch`), not silently skipped. The cosine leg scores an in-memory copy of a presence's vectors, reloaded whenever `memorome_generations` (bumped by trigger on every page write, from any process) moves. A memorome compiled with one embedding model is moved to another with `kdctl memorome reembed`; `kdctl memorome export|import` moves a whole memorome (folder, and optionally vectors with their model) between stacks as one snapshot.
+**Embeddings at scale.** Each chunk records the model and dimension that wrote its vector, and its page records them (with the chunker) once every chunk has one (`embedding_model`, `embedding_dim`, `embedding_chunker`). A search whose query vector is from another model or dimension than the rows in scope is refused (`ErrEmbeddingMismatch`), not silently skipped. The cosine leg scores an in-memory copy of a presence's chunk vectors (one copy per presence; subject and path filters are applied while scoring), reloaded whenever `memorome_generations` (bumped by trigger on every page or chunk write, from any process) moves. A memorome compiled with one embedding model is moved to another with `kdctl memorome reembed`; `kdctl memorome export|import` moves a whole memorome (folder, and optionally vectors with their model) between stacks as one snapshot.
+
+**Chunks (1.11).** A page is embedded as chunks; search still returns pages.
+
+- **Cut.** `internal/memorome/chunk`, version `md1`, a pure function of the page title and body: markdown blocks (ATX headings, fenced code, runs of non-blank lines), packed to a target of 500 units (about 130–150 tokens of English or Finnish) with a maximum of 1,400; a heading starts a new chunk unless the chunk so far is under a quarter of the target, and never ends one (it moves on with the text it heads); a block over the maximum is split at sentence ends, then line ends, then white space, then code points. Chunks partition the body (byte spans, contiguous, covering it). Each chunk's embedded text is its context — the page title and heading path, at most 160 units — then its span without surrounding white space. A body with no text is one chunk of the title, or none.
+- **Fit.** A unit is a code point of a rune's NFKD decomposition. bge-m3's tokenizer (XLM-R SentencePiece unigram) emits non-empty pieces of the NFKC text, so tokens ≤ units + 3; checked against the pinned llama.cpp server on every assigned code point below U+30000. A chunk is at most 1,560 units (≤ 1,563 tokens against the laptop's 2,048) and 2,800 bytes (inside the client's 3,000-character cap, in bytes or characters), so no page, turn or query sends an over-long request and the client cap never cuts one. Search queries keep their newest end within the same bound.
+- **Storage.** `memorome_chunks`: page, ordinal, count, byte span, context, SHA-256 of the embedded text, modality (`text` for the body), source (a media file, empty for the body), vector space (`text`), chunker, model, dimension, vector. The text is not stored; it is rebuilt from the page. A page is **complete** when every chunk of its current chunking has a vector from one model; its row then carries model, dimension and chunker, and only complete pages are searched. A change of body or title clears that; other metadata does not. A page's delete deletes its chunks.
+- **Embedding.** One path (`memorome.EmbedPage`) for the embed worker, re-embed, `memorome-compile` and the contradiction pass. Each chunk is stored when it is embedded, and a stored chunk whose text, model and chunker match is reused, so a cut-short call resumes mid-page and an edit near the end of a long page re-embeds only the end. A chunk write is refused once the page's body or title has changed. Changing the chunker is treated as changing the model: `ClearStaleEmbeddings` clears both and the backfill refills. Opening a database drops the whole-page vectors stored before 1.11.
+- **Recall.** The cosine leg scores every chunk in scope; a page takes its best chunk's score (max) and enters RRF with the keyword leg as before. Levels 0–2, filters, cue match and expansion are unchanged.
+- **Conversation turns** use the same cutter without a title: a turn of one chunk is embedded as it is; a longer one per chunk, stored as the normalised mean of its chunk vectors.
+- **Media.** A media memory becomes text chunks of the page that holds it — a caption card (caption, people, place, time), and a transcript or OCR text cut like a body — with `modality` and `source` naming the file; vectors of another modality (an image embedding) would be rows in their own `space` with their own model, scored only against queries in that space. Schema only; nothing writes media chunks yet.
+- **Snapshots** (version 2) carry chunk vectors with span, hash and chunker. Import keeps a page's vectors only when they are every chunk of the page as the importing build cuts it; version 1 whole-page vectors import as text only.
+
+Measured on the embedding spike's 71 English and 71 Finnish questions, over the 28-page starter memorome and over long pages that hide each answer behind 4–5 KB of other text ([`research/page-chunking/`](../research/page-chunking/README.md), `chunkbench_test.go`): on the starter pages chunks match whole pages (vector leg, first place 51 and 54 of 71 against 50 and 50; no difference significant); when the answer is the last section of a long page, the whole-page vector cut at 3,000 characters finds it first 0 and 1 times, chunks 45 and 49. The target of 500 and the context prefix were chosen on the same measurements.
 
 ---
 
@@ -376,6 +390,8 @@ Backthoughts (`recall.semantic`, `recall.episodic`, `topics`) feed this pipeline
 | Recall levels 0–2, `recall-bench` | **Built** (26 Nov) | W-009 |
 | Level 2's model reader, `models.recall_reader`, prompt `recall_reader`; levels 1 and 2 on the reply path (`recall.wait_level`, `recall.background_level`) | **Built** (29 Nov); not yet measured on a presence | W-009 |
 | Embedding provenance, re-embed, snapshots | **Shipped** (26 Nov) | W-009 |
+| Chunked embeddings (`md1`), max roll-up, resumable re-embed, snapshot version 2 | **Built** (1 Dec), §2 | page chunking |
+| Media chunks (caption card, transcript, OCR) and non-text vector spaces | Schema only (`modality`, `source`, `space`) | not planned yet |
 | Tag / folder / importance filters in search | **Shipped** (29 Nov) | W-009 |
 | Typed pack policy into WM slots | Roadmap | W-003 + W-009 |
 | No silent overwrite in ingest (`revisions:` required when a claim changes) | **Shipped** (29 Nov): write-tool guard, §4 | W-009 |
@@ -394,5 +410,5 @@ Open decisions: OD-012 (kind taxonomy), OD-013 (importance assignment/decay), OD
 
 - Fast path, blackboard, memorizer pass *runtime*: [`12-cognition.md`](12-cognition.md).
 - L0 / KDL prose: `docs/reference/l0-guardrail-spec.md`.
-- Chunking granularity (still whole-page): archived Drive Product Roadmap v1.9 §8.
+- Chunk sizes and the measurements behind them: the page-chunking design note; the rules are §2 "Chunks".
 - Embedding-model mixing: OD-004.
