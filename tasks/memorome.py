@@ -73,6 +73,7 @@ def bootstrap(c, donor="donor-elias", force=False, url=""):
         "reader_provider": "--reader model: provider id (default the deployment's LLM provider)",
         "reader_model": "--reader model: model id (default the provider's recall_reader default)",
         "reader_prompt": "--reader model: factory or a prompt file",
+        "reader_temperature": "--reader model: sampling temperature, 0 to 2 (0 the provider's default)",
         "out": "Also save the report as JSON to this file",
         "per_query": "Include every query's result in the JSON",
     }
@@ -91,6 +92,7 @@ def recall_bench(
     reader_provider="",
     reader_model="",
     reader_prompt="factory",
+    reader_temperature=0.0,
     out="",
     per_query=False,
 ):
@@ -119,6 +121,8 @@ def recall_bench(
             args.append(f"--reader-provider={reader_provider}")
         if reader_model:
             args.append(f"--reader-model={reader_model}")
+        if float(reader_temperature):
+            args.append(f"--reader-temperature={reader_temperature}")
     else:
         args.append(f"--reader-ms={reader_ms}")
     if out:
