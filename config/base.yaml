@@ -116,6 +116,7 @@ log:
 pipeline:
   maintain_interval_ms: 60000   # how often the scanner looks for unmaintained sessions
   maintain_settle_ms: 30000     # how long a session must be quiet before it's eligible
+  contradiction_interval_ms: 21600000  # 6h: how often changed donor pages are checked for claims that cannot both be true (0: default, negative: off)
 
 # Model provider selection.
 # Change stt_provider / tts_provider / llm_provider / embed_provider to switch backends.

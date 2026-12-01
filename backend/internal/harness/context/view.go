@@ -24,7 +24,9 @@ type Turn struct {
 	System     SystemSource
 	Brief      BriefView
 	Onboarding OnboardingView
-	Recall     RecallView
+	// Contradiction is the open contradiction a donor session may raise.
+	Contradiction ContradictionView
+	Recall        RecallView
 	// WithholdTools names tools removed from every model request of this
 	// turn (a recall mode with the lookup tools off). Empty offers every tool.
 	WithholdTools []string
@@ -127,6 +129,23 @@ type OnboardingView struct {
 	ClientFocusAnalysis string
 	NextItem            *NextItemView
 	Known               []FactView
+}
+
+// ClaimView is one side of a contradiction: what the donor said.
+type ClaimView struct {
+	Said string
+}
+
+// ContradictionView is the open contradiction the interviewer may put to the
+// donor (docs/14-memorome.md §5): two things they said that cannot both be
+// true. Present is false when there is none, or while a form or the donor's
+// own material is on screen.
+type ContradictionView struct {
+	Present  bool
+	Path     string
+	Title    string
+	Question string
+	Claims   []ClaimView
 }
 
 // Materialize carries a Turn across every model call of one agent run.

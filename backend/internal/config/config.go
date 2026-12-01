@@ -491,6 +491,22 @@ type PipelineConfig struct {
 	// quiet before the scanner will pick it up, so an in-progress
 	// conversation is never grabbed mid-session. Default (if 0): 30000 (30s).
 	MaintainSettleMS int `mapstructure:"maintain_settle_ms"`
+	// ContradictionIntervalMS is how often a presence's recently changed donor
+	// pages are checked for claims that cannot both be true (the contradiction
+	// pass). Default (if 0): 21600000 (6h). A negative value turns it off.
+	ContradictionIntervalMS int `mapstructure:"contradiction_interval_ms"`
+}
+
+// ContradictionInterval returns the contradiction pass interval: the default
+// when unset, zero when disabled (negative).
+func (p PipelineConfig) ContradictionInterval() time.Duration {
+	switch {
+	case p.ContradictionIntervalMS < 0:
+		return 0
+	case p.ContradictionIntervalMS == 0:
+		return 6 * time.Hour
+	}
+	return time.Duration(p.ContradictionIntervalMS) * time.Millisecond
 }
 
 // MaintainInterval returns the configured maintenance scan interval,

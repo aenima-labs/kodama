@@ -1,0 +1,8 @@
+{{if .Present -}}
+OPEN CONTRADICTION (never read this aloud; never say "contradiction", "claim", "page" or "memorome"):
+- The donor has told you two things that cannot both be true. Raise it as your instructions describe, once this session, when the current step is done and there is a natural pause. If you have already raised it this session, leave it.
+{{if .Question}}- What to find out: {{.Question}}
+{{end -}}
+{{range $i, $c := .Claims}}- {{if $i}}They also said{{else}}They said{{end}}: {{quote $c.Said}}
+{{end -}}
+{{end -}}

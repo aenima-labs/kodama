@@ -2,13 +2,14 @@
 
 > **Status:** Active contract (design + schema; subject isolation, derived tables, filters, expansion and recall levels are built)
 > **Owner:** Anton Chernov
-> **Last updated:** 2026-11-29
-> **Version:** 1.5
+> **Last updated:** 2026-12-01
+> **Version:** 1.6
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 1.6     | 2026-12-01 | Anton  | Contradiction queue: two donor claims that cannot both be true become a `contradiction` void in `compiled/voids/` (filed at ingest or by a scheduled contradiction pass), the donor interviewer raises the top open one, and the memorizer closes it from the answer (§4, §5). Replaces the lint pass's revision candidates in `open-questions.md`. |
 | 1.5     | 2026-11-29 | Anton  | Ingest rules enforced: the memorizer's write tool refuses a rewrite of a donor page that changes a claim without a new `revisions:` entry (§4), and a listener-mode `abstain` files a `listener_miss` void in that listener's own `voids/` folder (§5). OD-015 closed. |
 | 1.4     | 2026-11-26 | Anton  | Phase 2 retrieval built: facet columns and the four derived tables, superseded and validity filters, cue-match seed, one-link expansion weighted by importance, `memorome_neighbors`, recall levels 0–2 (`internal/deeprecall`). Store at scale: cached cosine matrix, embedding provenance, snapshots. Choices where this contract was silent are listed in §6–§7. |
 | 1.3     | 2026-11-25 | Anton  | Link kinds follow Schema.org where it has one: `involves` is now `mentions`, `chapter_of` is now `part_of`, and `about` / `mentions` / `same_as` / `part_of` mean Schema.org's `about` / `mentions` / `sameAs` / `isPartOf`. Type tags use Schema.org's type names (`organization`, not `organisation`). |
@@ -170,7 +171,9 @@ revisions:
 
 When a whole page is replaced: old page `status: superseded`, link `kind: supersedes` from the new page (and `superseded_by` on the old). Default recall skips `superseded`; historical questions include them and must attribute the date (KDL-02). Retention of superseded pages vs folding into `life-overview.md` is OD-014.
 
-Ingest rule: **never silently overwrite** a stated belief. If the donor updates it, append a `revisions:` entry and rewrite the body to the new claim. Contradictions the lint pass cannot resolve become revision *candidates* in `open-questions.md`, not automatic `contradicts` links.
+Ingest rule: **never silently overwrite** a stated belief. If the donor updates it, append a `revisions:` entry and rewrite the body to the new claim.
+
+**A correction is not a contradiction (since 1.6).** When the donor says they are putting something right ("I said two looms, it was three"), they have settled it, and the memorizer revises the page. When a session only says something different from a page, the memorizer cannot know which is true. It leaves the page as it is and files a `contradiction` void (§5), which the interviewer puts to the donor. It never files the new version as a second page beside the old one. Contradictions no longer go to `open-questions.md`, which keeps stale claims only.
 
 ### Enforcement (since 1.5)
 
@@ -211,6 +214,7 @@ The onboarding graph is a **template** that seeds voids at presence scaffold tim
 | `orphan` | Entity mentioned in a transcript or page, no page (today's lint finding) |
 | `deferral` | Donor: "I'll tell you another time" |
 | `listener_miss` | A listener asked; Kodama abstained. Filed by the engine in that listener's own `voids/` only (OD-015, KDL-08/09) |
+| `contradiction` | Two things the donor said cannot both be true; only the donor can settle it. Filed by the memorizer at ingest or by the contradiction pass, in `compiled/voids/` only (since 1.6) |
 | `donor_unknown` | Donor said they never knew / never cared — **negative knowledge**. Kept so world knowledge cannot fill the hole (KDL-03; KDL-23) |
 
 ### Lifecycle
@@ -222,7 +226,7 @@ The onboarding graph is a **template** that seeds voids at presence scaffold tim
 - `cues` if the donor named a trigger for "ask me later"
 - `covers:` tags aligning with template / L2 modules
 
-`open-questions.md` keeps contradictions and stale claims. **Coverage gaps live in voids**, not in that file.
+`open-questions.md` keeps stale claims. **Coverage gaps and contradictions live in voids**, not in that file.
 
 Ingest: create/close voids on deferrals, "I don't know", and orphan mentions.
 
@@ -235,6 +239,17 @@ When a listener-mode reply calls `abstain`, the engine files the question as a v
 - **When.** Only from the reply the session keeps, after the turn is stored: a speculative reply that is dropped files nothing, since the abstain tool itself writes nothing. Only for a session whose listener memory is kept: a named listener (an anonymous or eval listener's folder is never read again), a presence without `listener_memory=session` (`SessionOnlyMemory`), a spoken session (text sessions are not compiled either), and not `memorizer_jobs=off` (an evaluation run leaves the memorome as it was).
 - **Privacy (OD-015, KDL-08/09).** A listener's question never enters the donor subject. Donor search and read never see `compiled/kodama/`; another listener's session filters to its own folder (§1a), so neither a donor session nor another listener can search, read, list or be briefed from the void. The memorizer's write tools refuse `origin: listener_miss` anywhere but a listener's own `voids/` folder, so a donation pass cannot file one under `compiled/voids/` either. The listener's own later sessions may find it with `subject=kodama`.
 - **Not done.** Nothing turns a listener miss into an interview question for the donor. Doing that would show the donor what a listener asked, which OD-015 leaves to a future decision with donor consent.
+
+### Contradictions (since 1.6)
+
+A contradiction is the donor's own queue of things to put right. It is a void, so it is stored, searched, logged and derived like any other (`memorome_voids`), and it has the same lifecycle.
+
+- **The page.** `compiled/voids/conflict-<topic>.md` with `origin: contradiction`, `lifecycle: open`, `priority` (`medium`, or `high` for someone's life events), a one-line `question:` (what to find out) and `claims:`, one entry per thing the donor said: `page:` (the donor page that holds it), `said:` (their words, short), `session:` (the transcript). `memorome.Contradiction`, `backend/internal/memorome/contradiction.go`.
+- **What the write tool checks** (no model call). Only under `compiled/voids/`, never in Kodama's memory of listeners. At least two claims, each with a `page:` under `compiled/` but not `compiled/kodama/`, and words in `said:`. No two claims that say the same thing. Each new claim's page and each `filled_by` entry must exist (`CheckClaimPages`, called with the link check). `lifecycle: filled` needs a non-empty `filled_by`. `claims:` is a kept field, so closing a void cannot drop it.
+- **Who files them.** At ingest, the memorizer, when a session disagrees with a page and the donor did not say they were correcting it (§4). The **contradiction pass** catches the ones ingest missed. A small memorizer model tends to file a correction as a new page and leave the old claim standing, so the clash sits across two pages and no single session sees it (measured 2026-12-01 with gemma4:e4b on Aina). On an interval (`pipeline.contradiction_interval_ms`, default 6 h, negative turns it off), the pipeline worker gives the memorizer the donor pages changed since the presence's last pass (at most 25; synthesis, voids, implications and Kodama's memory excluded). The memorizer compares each with related pages and may write only `compiled/voids/conflict-*.md`: the pass never changes a donor page. The last pass is a `contradiction_pass` entry in `memorome_log`. A presence with `memorizer.jobs=off` is skipped. `memorome-compile --contradictions` runs the same pass on a laptop, so the local and hosted runtimes behave alike. `backend/internal/app/pipeline/contradiction_pass.go`.
+- **How the donor is asked.** In a donor session the harness adds the top open (or `scheduled`) contradiction to the `control` slot of working memory, as an OPEN CONTRADICTION block below the onboarding state (`contradictionContribution`, `backend/internal/harness/contradiction_contribution.go`). It holds the question and what was said, with no page paths. It is left out while a form step or the donor's own material is on screen, and it is never offered in a listener session. How to raise it is in the interviewer's role file (`interviewer.md`), so it can be edited through the platform. Raise it once per session at a natural pause after the current step, as a wish to get it right rather than catching them out, and leave room for both claims to have been true at different times. The interviewer writes nothing.
+- **How it is settled.** The memorizer compiles the session with the answer. It revises the page that was wrong (or dates both claims), then closes the void: `filled` with `filled_by`, `declined` if the donor would not say, `unknown_to_donor` if they do not remember. A closed contradiction stays as the record and is no longer raised.
+- **Not done.** Which contradiction comes first is only priority, then path. On a laptop model the pass is too weak to rely on: gemma4:e4b read all 25 pages in one call and filed nothing for two planted clashes (2026-12-01); batching a few pages with their nearest neighbours per call is the next step, and no hosted memorizer has run it yet. Nothing ages a void the donor has been asked about and did not answer, and nothing marks one `scheduled`.
 
 The interviewer (when wiring lands) receives open voids through the `control` slot as proactive elicitation — the same slot that already injects the onboarding frontier.
 
@@ -320,7 +335,7 @@ Backthoughts (`recall.semantic`, `recall.episodic`, `topics`) feed this pipeline
 | Tag / folder / importance filters in search | Roadmap | W-009 |
 | Typed pack policy into WM slots | Roadmap | W-003 + W-009 |
 | No silent overwrite in ingest (`revisions:` required when a claim changes) | **Shipped** (29 Nov): write-tool guard, §4 | W-009 |
-| Revision candidates from the lint pass in `open-questions.md` | Prompted | W-004 + Phase 6 |
+| Contradiction queue: `contradiction` voids, write-tool checks, the scheduled contradiction pass, the interviewer's OPEN CONTRADICTION block | **Built** (1 Dec), §5; replaces the lint pass's candidates in `open-questions.md` | W-009 |
 | Void scaffold, `voids` contribution, `on_request` growth | Roadmap | W-009 / Phase 6 |
 | `listener_miss` from `abstain` | **Shipped** (29 Nov): the listener's own `voids/`, §5 | W-009; OD-015 closed |
 | Listener misses as donor elicitation | Not planned: needs a decision with donor consent | OD-015 |

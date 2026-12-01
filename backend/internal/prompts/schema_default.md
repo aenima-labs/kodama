@@ -33,8 +33,9 @@ memorizer-owned compiled memorome, one schema.)
 compiled/
   index.md               — master catalog of the *donor* subject (engine-owned)
   log.md                 — append-only changelog for donor pages (engine-owned)
-  open-questions.md      — contradictions and stale claims found during lint;
-                            not auto-resolved. Coverage gaps live in voids/, not here.
+  open-questions.md      — stale claims found during lint; not auto-resolved.
+                            Contradictions are voids (voids/conflict-*.md), and
+                            coverage gaps live in voids/ too, not here.
   entities/               — named people, places, organisations {{.DonorName}} mentions (semantic)
   events/                 — specific life events (slug filenames, e.g. meeting-aino.md) (episodic)
   themes/                 — recurring values, beliefs, ways of life (semantic)
@@ -183,6 +184,15 @@ word and write around them, or use `memorome_append`, and add no revision;
 when they changed or corrected what they said, rewrite the body and add the
 entry. Never add a revision for added detail.
 
+A correction is not a contradiction. When {{.DonorName}} says they are
+putting something right ("I said two looms, it was three"), they have settled
+it: revise the page. When a session only says something different from a page
+("three looms", with no word about the earlier "two"), you cannot tell which is
+true, so do not choose: leave the page as it is and file a contradiction void
+(see `compiled/voids/`), which the interviewer will put to them. Never file
+the new version as a separate page beside the old one: that leaves both
+standing.
+
 When a whole page is replaced: set the old page `status: superseded`, add
 `kind: supersedes` from the new page to the old, and a `supersedes` /
 `to:` reverse is not required — a `links` entry `kind: supersedes` on the
@@ -215,22 +225,41 @@ may still read superseded pages and must date them.
    co-mentions, "whenever I…") as `recalled_with` / `reminds_of` links with
    `cues`. If a stated belief or fact changes, append a `revisions:` entry
    and rewrite the body — never a silent overwrite (see `revisions:` for
-   what the write tool refuses).
+   what the write tool refuses). If the session disagrees with a page and
+   {{.DonorName}} did not say they were correcting it, file a contradiction
+   void instead. If the session answers an open contradiction
+   (`memorome_list compiled/voids/`), settle it: revise the page that was
+   wrong, or date both claims if both were true at different times, then set
+   the void's `lifecycle: filled` and `filled_by` to the page you changed
+   (`declined` if they would not say, `unknown_to_donor` if they do not
+   remember).
 4. Create or close voids (see voids section) on deferrals, "I don't know" /
    "I never knew", and entities mentioned without a page.
 5. Update `compiled/synthesis/life-overview.md` if the overall narrative shifted,
    and always refresh `compiled/synthesis/current.md` (rewrite it, don't append).
 
+### Contradiction pass (runs periodically, independent of any single session)
+
+The engine gives you the donor pages changed since the last pass. For each,
+read it, search for pages about the same people, places, events and years, and
+compare what {{.DonorName}} said. Where two pages state things that cannot both
+be true and no `revisions:` entry already settles it, file a contradiction void
+— unless an open one under `compiled/voids/` already covers it. Differences of
+detail, emphasis or wording are not contradictions: "about 1974" and "1974"
+agree, and so do a short and a long account of one day. In this pass you write
+only `compiled/voids/conflict-*.md`; never change the pages themselves. If
+nothing clashes, write nothing.
+
 ### Lint (runs periodically, independent of any single session)
 
 When asked to lint: look for contradictions between pages (those become
-revision candidates in `open-questions.md`, not automatic overwrites),
+contradiction voids, as in the pass above, not automatic overwrites),
 `unverified` pages that later sessions should have corroborated but didn't,
 orphan pages with no inbound `links`, and entities mentioned in transcripts
 but missing their own page (those become `compiled/voids/` pages with
-`origin: orphan`, not only a line in `open-questions.md`). Write unresolved
-contradictions and stale claims to `open-questions.md` rather than silently
-guessing. Coverage gaps live in `voids/`.
+`origin: orphan`, not only a line in `open-questions.md`). Write stale claims
+to `open-questions.md` rather than silently guessing. Contradictions and
+coverage gaps live in `voids/`.
 
 ## `compiled/synthesis/current.md` — the session-start brief
 
@@ -332,6 +361,11 @@ thinly). Citeable: "that was never a subject they spoke about." Origins:
   and they never go under `compiled/voids/`
 - `donor_unknown` — they said they never knew / never cared (**negative
   knowledge**). Keep the void so world knowledge cannot fill the hole.
+- `contradiction` — two things {{.DonorName}} said cannot both be true, and
+  only they can say which is right. Filed as `compiled/voids/conflict-<topic>.md`
+  with `priority: medium` (or `high` if it is about someone's life events), a
+  `question:` and `claims:` (below). The interviewer asks them about it; when a
+  later session answers, revise the page that was wrong and close the void.
 
 Lifecycle: `open` → `scheduled` → `filled` | `declined` | `unknown_to_donor`.
 When filled, set `filled_by` to the new page paths and leave the void in place
@@ -342,13 +376,43 @@ as a record.
 title: <short gap, e.g. Siblings>
 tags: [void]
 status: unverified
-origin: deferral              # template | orphan | deferral | listener_miss | donor_unknown
+origin: deferral              # template | orphan | deferral | listener_miss | donor_unknown | contradiction
 lifecycle: open               # open | scheduled | filled | declined | unknown_to_donor
 priority: medium              # low | medium | high
 covers: [family, childhood]
 filled_by: []
 cues: []
 sources: [<raw/transcripts/session-*.md if they deferred or declined>]
+updated: YYYY-MM-DD
+---
+```
+
+A contradiction adds a one-line `question:` (what to find out, in plain words)
+and `claims:`, one entry per thing they said: `page:` (the page that holds it),
+`said:` (their words, short) and `session:` (the transcript it came from). The
+write tool refuses one with fewer than two claims, a claim on a page that does
+not exist, two claims that say the same thing, or `lifecycle: filled` with an
+empty `filled_by`. Keep `claims:` when you close it: it is the record.
+
+```yaml
+---
+title: How many looms at the 1986 auction
+tags: [void, contradiction]
+status: unverified
+origin: contradiction
+lifecycle: open
+priority: medium
+question: Did she buy two looms at the 1986 auction, or three?
+claims:
+  - page: compiled/events/founding-1986.md
+    said: bought two second-hand looms at an auction
+    session: raw/transcripts/session-12.md
+  - page: compiled/events/first-winter.md
+    said: three looms came from that auction
+    session: raw/transcripts/session-31.md
+covers: [work]
+filled_by: []
+sources: [raw/transcripts/session-12.md, raw/transcripts/session-31.md]
 updated: YYYY-MM-DD
 ---
 ```

@@ -14,6 +14,11 @@
 // The model and the embedder default to local Ollama whatever the config
 // files say, so a call costs nothing unless a hosted provider is asked for.
 //
+// --contradictions runs the contradiction pass for the presence (the pipeline
+// worker's scheduled pass): the memorizer compares the donor pages changed
+// since the last pass and files contradiction voids. Files are then optional;
+// given, they are compiled first.
+//
 // Build with -tags sqlite_fts5. Thin main: the pass is
 // pipeline.CompileTranscriptFile.
 package main
@@ -33,6 +38,7 @@ import (
 	"github.com/aenimalabs/kodama/internal/app/pipeline"
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/internal/model"
 	"github.com/aenimalabs/kodama/internal/model/provider"
 )
 
@@ -59,12 +65,13 @@ func run(args []string) error {
 	callTimeout := fs.Duration("call-timeout", 0, "limit for one Ollama call (0: the config's ollama.timeout_ms)")
 	logPath := fs.String("log", "", "append one JSON line per file here")
 	force := fs.Bool("force", false, "compile a file again though an earlier pass finished")
+	contradictions := fs.Bool("contradictions", false, "run the contradiction pass over the pages changed since the last one (after any files)")
 	allowEmpty := fs.Bool("allow-empty", false, "count a pass that wrote no page as finished")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if *root == "" || *slug == "" || fs.NArg() == 0 {
-		return fmt.Errorf("usage: memorome-compile --root DIR --presence SLUG [flags] FILE...")
+	if *root == "" || *slug == "" || (fs.NArg() == 0 && !*contradictions) {
+		return fmt.Errorf("usage: memorome-compile --root DIR --presence SLUG [flags] FILE... (FILE optional with --contradictions)")
 	}
 
 	dir := *configDir
@@ -154,8 +161,70 @@ func run(args []string) error {
 		}
 		fmt.Println()
 	}
+	if *contradictions && ctx.Err() == nil {
+		if err := runContradictions(ctx, cfg, db, embedder, *root, *slug, *name, provider.LLMSettings{Provider: *llmProvider, Model: *modelName}, *timeout, logFile); err != nil {
+			fmt.Fprintln(os.Stderr, "memorome-compile: contradiction pass:", err)
+			failed++
+		}
+	}
 	if failed > 0 {
-		return fmt.Errorf("%d of %d file(s) failed", failed, fs.NArg())
+		return fmt.Errorf("%d pass(es) failed", failed)
 	}
 	return nil
+}
+
+// runContradictions runs the contradiction pass for the presence and prints
+// one line like the file passes do, then the tool calls that failed.
+func runContradictions(ctx context.Context, cfg *config.Config, db *data.DB, embedder model.Embedder, root, slug, name string, settings provider.LLMSettings, timeout time.Duration, logFile *os.File) error {
+	presences := data.NewPresenceRepo(db)
+	// A folder compiled elsewhere has no row in a new index yet; the sweep
+	// imports its pages, as a file pass would.
+	presenceID, err := presences.ResolveSlug(ctx, slug)
+	if err != nil {
+		if name == "" {
+			name = slug
+		}
+		if presenceID, err = presences.Create(ctx, name, slug); err != nil {
+			return fmt.Errorf("create presence %s: %w", slug, err)
+		}
+	}
+	displayName, _ := presences.GetDisplayName(ctx, presenceID)
+	if displayName == "" {
+		displayName = name
+	}
+	passCtx := ctx
+	if timeout > 0 {
+		var cancel context.CancelFunc
+		passCtx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
+	res, err := pipeline.RunContradictionPass(passCtx, cfg, db, embedder, pipeline.ContradictionPassOptions{
+		MemoromeRoot: root,
+		PresenceID:   presenceID,
+		Slug:         slug,
+		DisplayName:  displayName,
+		Settings:     settings,
+		SweepIndex:   true,
+	})
+	if logFile != nil && res.Status != "nothing_changed" {
+		line, _ := json.Marshal(res)
+		if _, writeErr := logFile.Write(append(line, '\n')); writeErr != nil {
+			return writeErr
+		}
+	}
+	fmt.Printf("%-9s contradictions  %.0fs  calls=%d  in=%d out=%d  pages=%d voids=%d",
+		res.Status, res.Seconds, res.ModelCalls, res.InputTokens, res.OutputTokens, len(res.Pages), len(res.VoidsWritten))
+	if res.Error != "" {
+		fmt.Printf("  error=%s", res.Error)
+	}
+	fmt.Println()
+	for _, v := range res.VoidsWritten {
+		fmt.Println("  filed", v)
+	}
+	for _, tc := range res.ToolCalls {
+		if tc.Error != "" {
+			fmt.Printf("  tool error: %s %s: %s\n", tc.Name, tc.Arg, tc.Error)
+		}
+	}
+	return err
 }
