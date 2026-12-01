@@ -598,12 +598,14 @@ resource "google_cloud_run_v2_service" "kodama" {
       # this path would fail against whatever image is currently running).
       # /health (not /healthz) is used for all *external* checks, since GFE
       # reserves and intercepts paths ending in "z" for public traffic.
+      # About two minutes: the entrypoint may wait up to 40 s for the old
+      # instance to hand the database over (internal/handoff), then restore.
       startup_probe {
         http_get {
           path = "/healthz"
         }
         initial_delay_seconds = 5
-        failure_threshold     = 12
+        failure_threshold     = 24
         period_seconds        = 5
       }
 
