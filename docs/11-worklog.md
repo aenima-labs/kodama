@@ -2,13 +2,14 @@
 
 > **Status:** Active
 > **Owner:** Anton Chernov
-> **Last updated:** 2026-11-29
-> **Version:** 2.13
+> **Last updated:** 2026-12-01
+> **Version:** 2.14
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 2.14    | 2026-12-01 | Anton  | W-009 phase 6 voids in the engine: template voids scaffolded from `onboarding/voids.yaml` at presence create and fixture seed, a `voids` contribution in the interviewer's `control` slot, `on_request` growth nodes with `onboarding_enter_node`. |
 | 2.13    | 2026-11-29 | Anton  | W-009: recall level 2 has a real reader, one model call with its own slot `models.recall_reader` and versioned prompt `recall_reader`; levels 1 and 2 are offered on the reply path; each reader call is traced as its own span and billed as `recall_reader`; `recall_reader.temperature`; `recall-bench --reader model`. |
 | 2.12    | 2026-11-26 | Anton  | W-009 phase 2 built: derived tables, cue seed, importance-weighted expansion, `memorome_neighbors`, superseded/validity filters, recall levels 0–2 and their benchmark. The store scales to a few thousand pages: cached cosine matrix, embedding provenance with re-embed, snapshots between stacks, `aina-full`. |
 | 2.11    | 2026-11-26 | Anton  | W-003: recall placement per presence (`recall=tool|wait|background|both`), one recall interface with levels, background recall jobs in process, a recall and timing record per listener turn, `memorizer_jobs=off` for evaluation runs, `evals/recall/` on the new setting. Durable blackboard still to do. |
@@ -222,7 +223,7 @@ Architecture: [`docs/12-cognition.md`](12-cognition.md). Memorome data: [`14-mem
 ### W-009 — Memorome associations, revisions, voids
 
 - **Roadmap phases:** Phase 2 (derived tables, `memorome_search` expansion, `memorome_neighbors`); Phase 6 (revision ingest, void lifecycle, listener-miss, interviewer elicitation); Phase 7 (graph-aware `recall.*` / `topics`). Depends on W-004 frontmatter enforcement for a real parser, and on W-003 for ambient consumers.
-- **Status:** Design + schema **landed** (2026-09-09). Two compiled subjects + search/ingest isolation **landed** (2026-09-10). Phase 2 retrieval **landed** (2026-11-26): derived tables, cue seed, one-link expansion, `memorome_neighbors`, filters, recall levels. Level-2 model reader **built** (2026-11-29), not yet measured. Engine void wiring and ingest enforcement **not started**.
+- **Status:** Design + schema **landed** (2026-09-09). Two compiled subjects + search/ingest isolation **landed** (2026-09-10). Phase 2 retrieval **landed** (2026-11-26): derived tables, cue seed, one-link expansion, `memorome_neighbors`, filters, recall levels. Level-2 model reader **built** (2026-11-29), not yet measured. Engine void wiring **built** (2026-11-29). Tag, folder and importance filters, `recall.neighbors`, and ages in time questions **built** (2026-12-01). Ingest enforcement in progress (branch `claude/ingest-enforcement-49e221`).
 - **Landed:** Data contract [`14-memorome.md`](14-memorome.md) v1.1 (two subjects). SCHEMA.md (`links:`, `revisions:`, `compiled/kodama/`). Elias fixture includes an empty Kodama compiled tree. `PageFilter` / `memorome.Subject`; default search excludes Kodama compiled; interaction ingest writes only `compiled/kodama/`. Glossary v1.2; OD-012–015 open; OD-016 closed.
 - **Landed 2026-11-26 (phase 2):**
   - Every page write derives, from the page's metadata, facet columns on `memorome_pages` (`status`, `valid_from`, `valid_to`, `importance`) and the tables `memorome_links`, `memorome_cues` (with FTS5), `memorome_revisions`, `memorome_voids`, keyed by page row; `derived_v` re-derives older rows at open ([`14-memorome.md`](14-memorome.md) §6).
@@ -235,13 +236,19 @@ Architecture: [`docs/12-cognition.md`](12-cognition.md). Memorome data: [`14-mem
   - Versioned prompt `recall_reader` (`internal/prompts/recall_reader.md`), seeded into the Postgres registry, editable on the platform's prompt pages, pinned with `prompts.recall_reader`, deployed to `prompts/recall_reader.md`. Completing a settings document that predates it pins the newest version.
   - Levels 1 and 2 registered on the reply path (`internal/app/agent/recall_levels.go`); `recall.Query` carries the session's slug and reader slot.
   - `recall-bench --reader stub|model` (`--reader-provider`, `--reader-model`, `--reader-temperature`, `--reader-prompt`; `--reader-ms` stays the stub's wait).
+- **Built 2026-11-29 (phase 6, voids in the engine; [`14-memorome.md`](14-memorome.md) §5, [`12-cognition.md`](12-cognition.md) §2):**
+  - `onboarding.yaml` names `voids: voids.yaml`; `Load` reads it into `Definition.Voids` / `VoidsOfferIn` and `Validate` checks ids (file-name safe, unique), title, priority, covers, elicitation, module and `offer_in` sections, and reserves `void.*` node ids. `inv onboarding.validate` counts template voids.
+  - `scaffold.TemplateVoids` writes `compiled/voids/<id>.md` (`origin: template`, `lifecycle: open`) at presence create (kodama-api and kodama-platform; the platform image now carries `onboarding/`) and fixture seed, never over an existing page and never again for a path `compiled/log.md` names; logs each page and refreshes the index.
+  - `Engine.SetVoidSource` (`data.MemoromePageRepo.DonorVoids`, from `memorome_voids`), `Engine.OfferedVoids`, void growth nodes in the frontier, `Engine.EnterOnRequest` and the interviewer tool `onboarding_enter_node`. A void entered after onboarding keeps onboarding complete (`Frontier.JourneyComplete`).
+  - The `voids` contribution to the `control` slot (`collectVoids`, `promptctx.RenderVoids`, `templates/voids.tmpl`), donor only; a `void` step's own lines in `onboarding_state.tmpl`; one bullet in the factory `interviewer.md`.
+- **Built 2026-12-01:** `PageFilter.Tags`, `Folder` and `MinImportance` in both search legs and as optional `memorome_search` inputs (`tags` is a derived column); presence setting `recall.neighbors=on|off` (default off) offers `memorome_neighbors` to the friend; recall level 1 reads ages ("in her twenties", "when she was 40") as years from the `birth_year` onboarding fact.
 - **Still to do:**
-  1. Register `memorome_neighbors` in the friend's tools.
-  2. Measure level 2 with the model reader on `aina-full` (`inv memorome.recall-bench --reader=model`), locally on Ollama and on one hosted provider, and pin the reader prompt version the paper reports.
-  3. Void scaffold from `voids.yaml` at presence create; `voids` contribution in the `control` slot; `on_request` growth nodes.
-  4. Ingest/lint: no silent overwrites; listener `abstain` → `listener_miss` under `compiled/kodama/voids/` (OD-015 if that ever surfaces to the donor).
+  1. Measure level 2 with the model reader on `aina-full` (`inv memorome.recall-bench --reader=model`), locally on Ollama and on one hosted provider, and pin the reader prompt version the paper reports.
+  2. Back-fill template voids into presences that existed before 2026-11-29 (an explicit operator step, not at boot), and a voice evaluation of void elicitation.
+  3. Ingest/lint: no silent overwrites; listener `abstain` → `listener_miss` in the listener's own `voids/` folder (branch `claude/ingest-enforcement-49e221`, in progress).
+  4. Set `birth_year` for presences that should read ages (Aina's fixture has none).
 - **Open decisions:** OD-012 (kind taxonomy), OD-013 (importance assignment/decay), OD-014 (revision compaction), OD-015 (`listener_miss` privacy). OD-016 closed (shared Kodama corpus, no per-listener profile).
-- **Key files:** `docs/14-memorome.md`, `backend/internal/deeprecall/reader.go`, `backend/internal/prompts/recall_reader.md`, `backend/internal/app/agent/recall_levels.go`, `backend/internal/memorome/subject.go`, `backend/internal/data/page_filter.go`, `backend/internal/data/{page_facets,page_derived,memorome_graph,memorome_search,embed_cache}.go`, `backend/internal/deeprecall/`, `backend/internal/memorome/{snapshot,reembed}.go`, `backend/cmd/recall-bench/`, `data/memorome-starter/donor-elias/`.
+- **Key files:** `docs/14-memorome.md`, `backend/internal/deeprecall/reader.go`, `backend/internal/prompts/recall_reader.md`, `backend/internal/app/agent/recall_levels.go`, `backend/internal/memorome/subject.go`, `backend/internal/data/page_filter.go`, `backend/internal/data/{page_facets,page_derived,memorome_graph,memorome_search,embed_cache}.go`, `backend/internal/deeprecall/`, `backend/internal/memorome/{snapshot,reembed}.go`, `backend/cmd/recall-bench/`, `data/memorome-starter/donor-elias/`, `onboarding/voids.yaml`, `backend/internal/onboarding/voids.go`, `backend/internal/memorome/scaffold/voids.go`, `backend/internal/harness/context/templates/voids.tmpl`.
 
 ### W-010 — Kodama platform (platform, catalog, evals)
 

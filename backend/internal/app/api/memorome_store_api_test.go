@@ -185,7 +185,7 @@ func TestForcedReseedLeavesNoStaleRows(t *testing.T) {
 	presences := data.NewPresenceRepo(db)
 	pages := data.NewMemoromePageRepo(db)
 	mux := http.NewServeMux()
-	registerEvalRoutes(mux, cfg, db, presences, nil, nil)
+	registerEvalRoutes(mux, cfg, db, presences, nil, nil, nil)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	put := func(path string) int {
