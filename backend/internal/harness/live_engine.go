@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -858,6 +859,13 @@ func (ls *liveSession) runTool(ctx context.Context, t *liveTurn, fc *genai.Funct
 				out, err = tools.ReadPage(spanCtx, in)
 				ls.mu.Lock()
 				t.out.ReadPaths = append(t.out.ReadPaths, in.Path)
+				if err == nil && !slices.Contains(t.out.CitePaths, in.Path) {
+					// Live has no cite tool. A page it read is what the
+					// answer rests on, as a read is on the cascade
+					// (recordToolSideEffects); without this every Live turn
+					// had empty cite_paths.
+					t.out.CitePaths = append(t.out.CitePaths, in.Path)
+				}
 				ls.mu.Unlock()
 			}
 		default:
