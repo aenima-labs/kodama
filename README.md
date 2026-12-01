@@ -56,7 +56,7 @@ Prerequisites: `docker`, `go` 1.22+, Flutter **3.44.9** (3.47 cannot compile `li
 uv run inv dev.setup                     # git hooks; once per clone
 cp config/secrets.example.yaml config/secrets.yaml   # fill in the LiveKit key and provider keys
 uv run inv llm.pull-all                  # Ollama models from config (gemma4:e4b, nomic-embed-text)
-uv run inv dev.up                        # LiveKit, audio sidecar, kodama, postgres, platform API
+uv run inv dev.up                        # LiveKit, audio sidecar, embedder, kodama, postgres, platform API
 uv run inv memorome.bootstrap --donor=donor-elias
 uv run inv listener.run --device=macos   # listener app against the laptop stack
 uv run inv donor.run                     # donor app; detects the Wi-Fi IP for a physical device

@@ -11,6 +11,8 @@
 #                `catalog` image target). In the cloud the Next frontend ships in the
 #                same container; locally the platform is host Next on :3000
 #                (`uv run inv platform.run`), proxying to :8090 the same way.
+#   embedder   — bge-m3 embeddings on llama.cpp, :8081 (infra/embedder). Nothing uses it yet;
+#                the backend switches to it from OpenAI embeddings in a later change.
 #   mailpit    — catches the platform's invite emails; read them at http://localhost:8025.
 #                The platform offers email only for invites with a link, so set
 #                KODAMA_PLATFORM__LISTENER_APP_URL / _DONOR_APP_URL to try it.
@@ -75,6 +77,23 @@ services:
       timeout: 10s
       retries: 20
       start_period: 60s    # model download on first run
+
+  # ---- Embedder (bge-m3 on llama.cpp, CPU) ---------------------------------
+  # About 0.9 GiB once loaded; the first build downloads the 635 MB weights.
+  embedder:
+    build:
+      context: ./embedder
+      dockerfile: Dockerfile
+    ports:
+      - "8081:8081"
+    cpus: 2
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8081/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    restart: unless-stopped
 
   # ---- Kodama single binary (API + workers + beacon + embedded NATS) -------
   kodama:
