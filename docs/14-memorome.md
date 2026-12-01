@@ -282,7 +282,7 @@ Built in `backend/internal/deeprecall` as three levels behind one function, `Rec
 Choices made where this contract was silent:
 
 - **About a time.** A question is about a time when its newest utterance names one: a year from 1800 to 2099, a month and year, a decade ("the 1990s", "the '90s", "the nineties"), or an age (next item); several make one span. When the newest utterance only points back ("that year", "back then", "at the time", "then"), the time is taken from the newest earlier utterance that names one.
-- **Ages.** An age is turned into years with the donor's birth year, the onboarding fact `birth_year` (four digits, 1800 to 2099). Without the fact, or with any other value, an age names no time. Age N is the two calendar years birth + N and birth + N + 1, and a span of ages runs from the first age's first year to the last age's second. The recaller caches a presence's birth year, or its absence, for 5 minutes. No onboarding step asks for it yet, and no fixture sets it.
+- **Ages.** An age is turned into years with the donor's birth year, the onboarding fact `birth_year` (four digits, 1800 to 2099). Without the fact, or with any other value, an age names no time. Age N is the two calendar years birth + N and birth + N + 1, and a span of ages runs from the first age's first year to the last age's second. The recaller caches a presence's birth year, or its absence, for 5 minutes. No onboarding step asks for it yet; the `demo` fixture sets Aina's (1953, as her memorome states).
 
   | Words | Ages |
   |-------|------|
