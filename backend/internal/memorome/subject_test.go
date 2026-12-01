@@ -1,6 +1,7 @@
 package memorome
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -46,19 +47,19 @@ func TestAssertWriteForMode(t *testing.T) {
 
 func TestSearchFilter(t *testing.T) {
 	donor := SearchFilter("donor", "kodama", "kodama", "l1")
-	if donor != data.DonorCompiledFilter() {
+	if !reflect.DeepEqual(donor, data.DonorCompiledFilter()) {
 		t.Fatal("donor role must ignore requested kodama subject")
 	}
 	listenerDefault := SearchFilter("listener", "", "", "l1")
-	if listenerDefault != data.DonorCompiledFilter() {
+	if !reflect.DeepEqual(listenerDefault, data.DonorCompiledFilter()) {
 		t.Fatal("listener default search is donor biography")
 	}
 	listenerKodama := SearchFilter("listener", "kodama", "", "l1")
-	if listenerKodama != data.ListenerCompiledFilter("l1") {
+	if !reflect.DeepEqual(listenerKodama, data.ListenerCompiledFilter("l1")) {
 		t.Fatal("listener kodama search is their own memory only")
 	}
 	ingest := SearchFilter("listener", "", "kodama", "l2")
-	if ingest != data.ListenerCompiledFilter("l2") {
+	if !reflect.DeepEqual(ingest, data.ListenerCompiledFilter("l2")) {
 		t.Fatal("interaction ingest searches that listener's memory")
 	}
 }
