@@ -357,8 +357,27 @@ def labels(dev: Device) -> list[str]:
     )
 
 
-def hold(dev: Device, x: float, y: float, ms: int = 2400) -> None:
-    """Press and hold like a finger (touch devices) or a mouse."""
+# The tree's ring fills in 1.6 s (KMotion.draw), but here the frame that
+# completes it comes late: a lone laptop page took the hold after 2.0–2.3 s
+# on 29 Nov 2026. A release before that undoes the hold. A fixed 2.4 s hold
+# was undone like this when a second page was open (the two-device unlock,
+# both dev runs on 28 Nov) and once on a lone page (15 Nov). So the harness
+# holds as a person does: until the app logs that the hold took.
+HOLD_MAX_MS = 8000
+UNLOCKING = "[listener] Unlocking with"
+LOCKING = "[listener] Locking."
+
+
+def hold(dev: Device, x: float, y: float, until: str) -> None:
+    """Press and hold like a finger (touch devices) or a mouse, until the
+    page logs a line containing `until` (at most HOLD_MAX_MS)."""
+    seen = len(dev.log)
+
+    def wait() -> None:
+        end = time.time() + HOLD_MAX_MS / 1000
+        while time.time() < end and not any(until in m for m in dev.log[seen:]):
+            dev.page.wait_for_timeout(100)
+
     if dev.touch:
         # The authenticator's own CDP session: a second session per hold,
         # detached afterwards, left Chrome without the virtual authenticator.
@@ -367,12 +386,12 @@ def hold(dev: Device, x: float, y: float, ms: int = 2400) -> None:
             "Input.dispatchTouchEvent",
             {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]},
         )
-        dev.page.wait_for_timeout(ms)
+        wait()
         cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
     else:
         dev.page.mouse.move(x, y)
         dev.page.mouse.down()
-        dev.page.wait_for_timeout(ms)
+        wait()
         dev.page.mouse.up()
 
 
@@ -541,7 +560,7 @@ def unlock(
                 ),
                 timeout=45000,
             ) as created:
-                hold(dev, x, y)
+                hold(dev, x, y, UNLOCKING)
             signed = _json(fin.value)
     except Exception as e:
         shot(dev, out, f"{label}-failed")
@@ -582,7 +601,7 @@ def sign_in_only(dev: Device, rep: Report) -> str:
     with dev.page.expect_response(
         lambda r: r.url.endswith("/v1/passkeys/login/finish"), timeout=20000
     ) as fin:
-        hold(dev, *tree_point(dev))
+        hold(dev, *tree_point(dev), UNLOCKING)
     body = _json(fin.value)
     rep.add(
         f"{dev.name}: passkey sign-in",
@@ -676,6 +695,7 @@ def ask(
     name: str,
     *,
     cites: list[str] | None = None,
+    also_cites: list[str] | None = None,
     photo: str | None = None,
     no_photo: bool = False,
     reply_must: str | None = None,
@@ -780,9 +800,16 @@ def ask(
     rep.turns.append(entry)
     if cites:
         rep.add(
-            f"{dev.name}: {name}: cites {', '.join(cites)}",
+            f"{dev.name}: {name}: cites {' or '.join(cites)}",
             _cites(cites, cited),
             f"cited {cited or 'nothing'}",
+        )
+    for page in also_cites or ():
+        rep.add(
+            f"{dev.name}: {name}: also cites {page}",
+            _cites([page], cited),
+            f"cited {cited or 'nothing'}",
+            soft=True,
         )
     if reply_must:
         rep.add(
@@ -946,7 +973,7 @@ def lock(dev: Device, http, sid: str, rep: Report, out: Path) -> None:
     token = device_token(dev)
     x, y = lock_point(dev)
     started = time.time()
-    hold(dev, x, y)
+    hold(dev, x, y, LOCKING)
     dev.page.wait_for_timeout(2500)
     after = labels(dev)
     gone = not any(t.startswith("Family photo") for t in after)
@@ -1088,7 +1115,11 @@ def _clip(text: str, n: int = 160) -> str:
 STARTERS = {
     "starter1": {
         "question": "Mum wasn't sure about the man I'm with. How would she feel about that?",
-        "cites": ["themes/approval.md"],
+        # Her view of him is a declined void, so a decline that cites the void
+        # passes. The page the void offers instead, her view of approval, is a
+        # soft check.
+        "cites": ["voids/kaisas-partner.md", "themes/approval.md"],
+        "also_cites": ["themes/approval.md"],
         "photo": "sunday-table-1986.jpg",
     },
     "starter2": {
@@ -1357,8 +1388,9 @@ def both(pw, browser, names, cred, presence, http, rep, out, vid) -> None:
         lock(b, http, sid_b, rep, out)
         lock(a, http, sid_a, rep, out)
     finally:
-        a.context.close()
-        b.context.close()
+        for d in (a, b):
+            (out / f"{d.name}-both-console.log").write_text("\n".join(d.log) + "\n")
+            d.context.close()
 
 
 # --- the guide's answers, typed (no voice transport) ---------------------------
@@ -1426,11 +1458,19 @@ def text_checks(http, token: str, presence: str, rep: Report) -> None:
                 },
             }
         )
+        cited = sorted(t.get("cite_paths") or [])
         if spec.get("cites"):
             rep.add(
-                f"typed {key}: cites {spec['cites'][0]}",
-                _cites(spec["cites"], t.get("cite_paths") or []),
-                f"cited {sorted(t.get('cite_paths') or []) or 'nothing'}",
+                f"typed {key}: cites {' or '.join(spec['cites'])}",
+                _cites(spec["cites"], cited),
+                f"cited {cited or 'nothing'}",
+                soft=True,
+            )
+        for page in spec.get("also_cites") or ():
+            rep.add(
+                f"typed {key}: also cites {page}",
+                _cites([page], cited),
+                f"cited {cited or 'nothing'}",
                 soft=True,
             )
         if spec.get("photo"):

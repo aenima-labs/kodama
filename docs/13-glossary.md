@@ -2,13 +2,15 @@
 
 > **Status:** Active
 > **Owner:** Anton Chernov
-> **Last updated:** 2026-11-25
-> **Version:** 1.21
+> **Last updated:** 2026-12-01
+> **Version:** 1.23
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 1.23    | 2026-12-01 | Anton  | **contradiction**: new entry. **Void**: `contradiction` origin; `open-questions.md` keeps stale claims only. |
+| 1.22    | 2026-11-29 | Anton  | **Void**: a `listener_miss` lives only in the listener's own folder (OD-015 closed). |
 | 1.21    | 2026-11-25 | Anton  | Checked against Schema.org. **Ænima Labs** is the written name again (Ænima is not deprecated). New entries **heir / designated heir** and **guide**; listener, presence and Kodama point to them. Renamed to Schema.org's terms: onboarding fact `locale` → `home_location` (`Person.homeLocation`), link kinds `involves` → `mentions` and `chapter_of` → `part_of`, type tag `organisation` → `organization`. |
 | 1.20    | 2026-11-15 | Anton  | The per-run `GEARS_*` env vars are gone: the run travels in `CIRCUMSTANCES_PROVIDER_REQUEST`, model overrides in `CIRCUMSTANCES_JUDGE_MODEL` / `CIRCUMSTANCES_SIMULATOR_MODEL`. `platform.max_sequential_case_errors` is removed (Circumstances has no crash-streak abort). Current entries no longer describe gears behaviour; trial clean-up follows the run's `retention`. |
 | 1.19    | 2026-11-15 | Anton  | gears is archived: **Circumstances** is the eval runner (`circumstances-run` job, `circumstances-catalog` service, image built from `evals/`). Packs live in `kodama/evals/packs`. gears is now a deprecated synonym. |
@@ -206,6 +208,14 @@ Which compiled tree a page belongs to: **donor** or **kodama**. One presence has
 - **Identifiers:** `data.DonorCompiledFilter`, `data.ListenerCompiledFilter`, `memorome.Subject`, tool arg `subject`.
 - **Deprecated:** none.
 
+### contradiction
+
+Two things the donor said that cannot both be true, kept as a void with `origin: contradiction` at `compiled/voids/conflict-<topic>.md`, with a `question:` and the `claims:` (page, words, session). Filed by the memorizer at ingest or by the scheduled contradiction pass; offered to the donor interviewer through the `voids` contribution like any donor void, by its question; the memorizer closes it from the answer. [`14-memorome.md`](14-memorome.md) §5.
+
+- **Not:** a correction (the donor says they are putting something right, and the page is revised with a `revisions:` entry); not the `contradicts` link kind; not a line in `open-questions.md`.
+- **Identifiers:** `origin: contradiction`, `memorome.Contradiction`, `memorome.ReadContradiction`, growth node `void.conflict-<topic>`, `pipeline.contradiction_interval_ms`, `memorome-compile --contradictions`, `memorome_log` op `contradiction_pass`.
+- **Deprecated:** revision candidates in `open-questions.md`.
+
 ### Kodama compiled
 
 Kodama's own compiled memory of listener conversations, one folder per listener under `compiled/kodama/listeners/<listener>/`, with the same inner taxonomy as donor compiled (entities, events, themes, voids, synthesis). Grown from that listener's `mode: interaction` transcripts; no listener ever reads another's folder. Not cite-able as the donor's biography.
@@ -274,10 +284,10 @@ A page `status` meaning a later page replaced this one (`links` kind `supersedes
 
 ### void
 
-A named area the memorome is expected to cover but does not (or covers thinly). Origins: `template`, `orphan`, `deferral`, `listener_miss`, `donor_unknown`. Pages under `compiled/voids/`. The onboarding graph is a template (`onboarding/voids.yaml`) that seeds voids; the real memorome grows as they are filled. [`14-memorome.md`](14-memorome.md) §5.
+A named area the memorome is expected to cover but does not (or covers thinly). Origins: `template`, `orphan`, `deferral`, `listener_miss`, `contradiction`, `donor_unknown`. Pages under `compiled/voids/`; a `listener_miss` (a listener asked, Kodama abstained) only under that listener's own `compiled/kodama/listeners/<listener>/voids/`. The onboarding graph is a template (`onboarding/voids.yaml`) that seeds voids; the real memorome grows as they are filled. [`14-memorome.md`](14-memorome.md) §5.
 
-- **Not:** a missing file in `raw/`; not `open-questions.md` (that file is contradictions and stale claims).
-- **Identifiers:** `compiled/voids/`, `onboarding/voids.yaml`; planned `memorome_voids`.
+- **Not:** a missing file in `raw/`; not `open-questions.md` (that file is stale claims; contradictions are voids).
+- **Identifiers:** `compiled/voids/`, `onboarding/voids.yaml`, `memorome_voids`, growth node `void.<id>`.
 - **Deprecated:** `TopicCoverage` in the stale OpenAPI sketch.
 
 ### negative knowledge

@@ -19,6 +19,7 @@ import (
 	"github.com/aenimalabs/kodama/internal/data/catalog"
 	"github.com/aenimalabs/kodama/internal/harness"
 	"github.com/aenimalabs/kodama/internal/memorome"
+	"github.com/aenimalabs/kodama/internal/onboarding"
 	"github.com/aenimalabs/kodama/internal/queue"
 	"github.com/google/uuid"
 	"github.com/nats-io/nats.go"
@@ -47,6 +48,7 @@ func registerEvalRoutes(
 	presenceRepo data.PresenceStore,
 	js jetstream.JetStream,
 	nc *nats.Conn,
+	templateVoids []onboarding.VoidTemplate,
 ) {
 	memoromeRoot := config.MemoromeRoot()
 	memoromeRepo := data.NewMemoromePageRepo(db)
@@ -217,6 +219,7 @@ func registerEvalRoutes(
 			slug,
 			displayName,
 			force,
+			templateVoids,
 		)
 		if err != nil {
 			http.Error(w, err.Error(), statusForSeedErr(err))
