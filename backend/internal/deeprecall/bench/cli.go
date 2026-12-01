@@ -109,8 +109,18 @@ func Main(ctx context.Context, args []string, deps Deps) error {
 		return err
 	}
 
-	r := &deeprecall.Recaller{Store: pages, StrictEmbedding: true}
+	birthYears := deeprecall.NewBirthYears(data.NewOnboardingFactRepo(db))
+	birthYear, err := birthYears.Of(ctx, presenceID)
+	if err != nil {
+		return err
+	}
+	r := &deeprecall.Recaller{Store: pages, StrictEmbedding: true, BirthYears: birthYears}
 	describe := map[string]any{"database": *dbPath, "pages": stats.Pages}
+	if birthYear == 0 {
+		describe["birth_year"] = "unknown (ages are not read as times)"
+	} else {
+		describe["birth_year"] = birthYear
+	}
 	switch *embed {
 	case "configured":
 		if deps.Embedder == nil {
