@@ -369,6 +369,11 @@ check:
   # Prices that change on a date: the key that applies up to and including `until`.
   dated_prices:
     gemini-3.8-flash: [{until: 2026-12-31, key: gemini-3.8-flash-2026}]
+  # What on a shared account is Kodama's. Lines elsewhere are listed apart and
+  # not compared; an empty list counts the whole account.
+  accounts:
+    anthropic_workspaces: [kodama]   # Console workspaces; the chernov-consulting one is not Kodama
+    openai_projects: []              # project names
   # Where the keys are: an environment variable (ANTHROPIC_ADMIN_KEY,
   # OPENAI_ADMIN_KEY, ELEVENLABS_API_KEY), else a macOS keychain item with
   # this service name, else a Secret Manager secret of this name (project
