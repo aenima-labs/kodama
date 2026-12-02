@@ -43,6 +43,11 @@ jobs:
   ci:
     name: CI
     uses: ./.github/workflows/ci.yml
+    # A called workflow gets at most what its caller grants; ci.yml's change
+    # detection asks for pull-requests: read.
+    permissions:
+      contents: read
+      pull-requests: read
 
   # ---- What, if anything, the running dev revision is missing ---------------
   # Compares each artifact to the commit that is actually serving, so a
