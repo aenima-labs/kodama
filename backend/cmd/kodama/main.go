@@ -21,6 +21,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"time"
 
@@ -154,29 +155,29 @@ func run(ctx context.Context) (err error) {
 
 	// ---- Launch all subsystems via errgroup ----
 	g, gCtx := errgroup.WithContext(appCtx)
+	// Each subsystem logs how long it took to stop: Cloud Run kills the
+	// container 10 s after SIGTERM (kodama#271).
+	stopAt := sync.OnceValue(time.Now)
+	go func() { <-gCtx.Done(); stopAt() }()
+	goTimed := func(name string, run func() error) {
+		g.Go(func() error {
+			slog.Info("starting " + name)
+			err := run()
+			if gCtx.Err() != nil {
+				slog.Info("stopped "+name, "after", time.Since(stopAt()).Round(time.Millisecond))
+			}
+			return err
+		})
+	}
 
-	g.Go(func() error {
-		slog.Info("starting api")
-		return api.Run(gCtx, cfg, db, nc, front.mount)
-	})
-
-	g.Go(func() error {
-		slog.Info("starting agent worker")
-		return agent.Run(gCtx, cfg, db, nc, js)
-	})
-
-	g.Go(func() error {
-		slog.Info("starting pipeline worker")
-		return pipeline.Run(gCtx, cfg, db, nc, js)
-	})
+	goTimed("api", func() error { return api.Run(gCtx, cfg, db, nc, front.mount) })
+	goTimed("agent worker", func() error { return agent.Run(gCtx, cfg, db, nc, js) })
+	goTimed("pipeline worker", func() error { return pipeline.Run(gCtx, cfg, db, nc, js) })
 
 	// In-process beacon is for host `go run` only. Docker Compose sets
 	// discovery.enabled=false; LAN ads come from host discoveryd.
 	if cfg.Discovery.Enabled {
-		g.Go(func() error {
-			slog.Info("starting discovery beacon")
-			return discovery.Run(gCtx, cfg)
-		})
+		goTimed("discovery beacon", func() error { return discovery.Run(gCtx, cfg) })
 	}
 
 	err = g.Wait()
