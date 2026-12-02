@@ -27,15 +27,21 @@ type Candidate struct {
 
 // Fusion and expansion constants. Level 1 fuses ranks: the search's i-th
 // hit (rank i+1) scores SearchWeight/(rank+FusionK), and a cue match is
-// another ranked leg worth 1/(rank+FusionK). A neighbour of a seed gets
-// ExpandWeight × the seed's score × the link's importance weight.
+// another ranked leg worth 1/(rank+FusionK). A neighbour of the seeds gets
+// ExpandWeight × the best score among the seeds that link it × that link's
+// importance weight.
 const (
-	FusionK = 60
-	// SearchWeight counts the search's order as two legs: the search fused
-	// its keyword and cosine legs by rank until kodama#259, and its scores
-	// were on this scale, so the cue leg and expansion keep their weight.
+	// FusionK is small so that the search's order survives fusion: its
+	// first hit scores 1, its second 2/3, its fifth 1/3. With the usual 60
+	// the first twenty hits scored within 0.008 of each other, and any cue
+	// or link outranked the search's best page (kodama#264).
+	FusionK = 1
+	// SearchWeight counts the search's order as two legs, keyword and
+	// cosine, against the cue leg's one.
 	SearchWeight = 2
-	ExpandWeight = 0.5
+	// ExpandWeight puts a high-importance neighbour of the first hit level
+	// with the search's seventh hit.
+	ExpandWeight = 0.25
 	// SeedPool is how many fused hits seed the expansion.
 	SeedPool = 20
 	// ExpandFrom is how many of the best seeds are expanded.
@@ -56,7 +62,8 @@ func ImportanceWeight(link, page int) float64 {
 }
 
 // cueSeed adds a cue-match leg to the fused candidates: the target of the
-// i-th cue hit (rank i+1) gets 1/(rank+FusionK), as a search leg gives.
+// i-th cue hit (rank i+1) gets 1/(rank+FusionK), half what the search's hit
+// at that rank gets.
 func cueSeed(ctx context.Context, store Store, presenceID, text string, filter data.PageFilter, candidates map[string]*Candidate) error {
 	hits, err := store.SearchCues(ctx, presenceID, text, SeedPool, filter)
 	if err != nil {
@@ -77,10 +84,11 @@ func cueSeed(ctx context.Context, store Store, presenceID, text string, filter d
 }
 
 // expand adds the pages one link away from the best seeds. Each link a seed
-// has, in either direction, gives its neighbour ExpandWeight × seed score ×
-// ImportanceWeight; a page reached from several seeds adds them up. Scores
-// are those of the seeds before expansion, so the order of expansion does
-// not matter.
+// has, in either direction, offers its neighbour ExpandWeight × seed score ×
+// ImportanceWeight, and the neighbour takes the best offer, not their sum:
+// a page many seeds link to, such as the donor's husband, would otherwise
+// outrank the page the question is about (kodama#264). Scores are those of
+// the seeds before expansion, so the order of expansion does not matter.
 func expand(ctx context.Context, store Store, presenceID string, filter data.PageFilter, candidates map[string]*Candidate) error {
 	seeds := ranked(candidates)
 	if len(seeds) > ExpandFrom {
@@ -100,6 +108,7 @@ func expand(ctx context.Context, store Store, presenceID string, filter data.Pag
 		return err
 	}
 	var missing []string
+	best := map[string]float64{}
 	for _, n := range links {
 		c, ok := candidates[n.Path]
 		if !ok {
@@ -107,12 +116,15 @@ func expand(ctx context.Context, store Store, presenceID string, filter data.Pag
 			candidates[n.Path] = c
 			missing = append(missing, n.Path)
 		}
-		c.Score += ExpandWeight * seedScore[n.Via] * ImportanceWeight(n.Importance, n.PageImportance)
+		best[n.Path] = max(best[n.Path], ExpandWeight*seedScore[n.Via]*ImportanceWeight(n.Importance, n.PageImportance))
 		dir := "from"
 		if n.Direction == data.LinkIn {
 			dir = "to"
 		}
 		c.Found = append(c.Found, "link "+n.Kind+" "+dir+" "+n.Via)
+	}
+	for path, gain := range best {
+		candidates[path].Score += gain
 	}
 	return fillHeads(ctx, store, presenceID, missing, candidates)
 }
