@@ -103,7 +103,7 @@ func TestMemoromePageRepo_UpsertKeepsOrClearsEmbedding(t *testing.T) {
 		t.Helper()
 		var r row
 		if err := db.QueryRow(ctx, `
-			SELECT title, content, metadata, file_mtime, embedding IS NOT NULL
+			SELECT title, content, metadata, file_mtime, embedding_model != ''
 			FROM memorome_pages WHERE id = ?`, id,
 		).Scan(&r.title, &r.content, &r.metadata, &r.mtime, &r.hasEmbedding); err != nil {
 			t.Fatalf("read row: %v", err)
@@ -127,15 +127,24 @@ func TestMemoromePageRepo_UpsertKeepsOrClearsEmbedding(t *testing.T) {
 		t.Fatalf("unchanged upsert wrote the row: %+v", r)
 	}
 
-	// Metadata only: title and metadata change, the embedding stays.
+	// Metadata only, the title unchanged: the embedding stays.
 	t1 := t0.Add(2 * time.Hour)
-	upsert("the lighthouse keeper", `{"kind":"place","title":"Old Harbour"}`, t1)
+	upsert("the lighthouse keeper", `{"kind":"place","title":"Harbour"}`, t1)
 	r := read()
-	if r.title != "Old Harbour" || r.metadata != `{"kind":"place","title":"Old Harbour"}` || r.mtime != t1.Unix() {
+	if r.title != "Harbour" || r.metadata != `{"kind":"place","title":"Harbour"}` || r.mtime != t1.Unix() {
 		t.Fatalf("metadata-only upsert: %+v", r)
 	}
 	if !r.hasEmbedding {
 		t.Fatal("metadata-only upsert cleared the embedding")
+	}
+
+	// A new title is part of every chunk's context: the embedding is cleared.
+	upsert("the lighthouse keeper", `{"kind":"place","title":"Old Harbour"}`, t1)
+	if r := read(); r.title != "Old Harbour" || r.hasEmbedding {
+		t.Fatalf("title change: %+v", r)
+	}
+	if err := repo.UpdateEmbedding(ctx, id, "test-embed", []float32{1, 0, 0}); err != nil {
+		t.Fatalf("UpdateEmbedding: %v", err)
 	}
 
 	// Body change: the embedding is cleared and search sees the new body.

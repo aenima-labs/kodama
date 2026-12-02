@@ -55,6 +55,9 @@ func (s *stubSessionStore) ListTracesBySession(context.Context, string) ([]data.
 func (s *stubSessionStore) ListRecent(context.Context, data.ListRecentFilter) ([]data.SessionSummary, error) {
 	return nil, nil
 }
+func (s *stubSessionStore) CountRecent(context.Context, data.ListRecentFilter) (int, error) {
+	return 0, nil
+}
 
 func TestPersistTurn_WritesOutcomeJSON(t *testing.T) {
 	t.Parallel()

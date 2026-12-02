@@ -295,12 +295,18 @@ func registerSessionRoutesJoinTimeout(
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
 		}
+		total, err := sessions.CountRecent(r.Context(), filter)
+		if err != nil {
+			slog.Error("count sessions", "err", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
 		views := make([]sessionSummaryView, 0, len(list))
 		for _, s := range list {
 			views = append(views, sessionSummaryViewFrom(s))
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(sessionListDocument{Sessions: views})
+		json.NewEncoder(w).Encode(sessionListDocument{Sessions: views, Total: total})
 	})
 
 	mux.HandleFunc("GET /v1/sessions/{id}", func(w http.ResponseWriter, r *http.Request) {
@@ -651,6 +657,8 @@ type sessionDocument struct {
 
 type sessionListDocument struct {
 	Sessions []sessionSummaryView `json:"sessions"`
+	// Total is how many sessions match, of which Sessions holds the newest.
+	Total int `json:"total"`
 }
 
 type sessionSummaryView struct {
@@ -675,6 +683,10 @@ type sessionSummaryView struct {
 	SettingsID     string  `json:"settings_id"`
 	BackendVersion string  `json:"backend_version"`
 	ClientVersion  string  `json:"client_version"`
+	ListenerID     string  `json:"listener_id"`
+	// ContentDeletedAt is set once `kdctl sessions delete` removed the
+	// session's turns, traces and transcript; the counts above stay.
+	ContentDeletedAt *string `json:"content_deleted_at,omitempty"`
 }
 
 func sessionSummaryViewFrom(s data.SessionSummary) sessionSummaryView {
@@ -697,6 +709,11 @@ func sessionSummaryViewFrom(s data.SessionSummary) sessionSummaryView {
 		SettingsID:     s.SettingsID,
 		BackendVersion: s.BackendVersion,
 		ClientVersion:  s.ClientVersion,
+		ListenerID:     s.ListenerID,
+	}
+	if s.ContentDeletedAt != nil {
+		deleted := s.ContentDeletedAt.UTC().Format(time.RFC3339)
+		v.ContentDeletedAt = &deleted
 	}
 	if s.ReadyAt != nil {
 		ready := s.ReadyAt.UTC().Format(time.RFC3339)

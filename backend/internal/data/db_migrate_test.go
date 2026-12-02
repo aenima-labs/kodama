@@ -132,8 +132,9 @@ func TestOpenSQLiteMigratesLegacyWikiPagesAndFTS(t *testing.T) {
 	if pathOut != "compiled/events/railway-career.md" {
 		t.Fatalf("path = %q", pathOut)
 	}
-	if string(emb) != "\x01\x02\x03\x04" {
-		t.Fatalf("embedding not preserved: %v", emb)
+	// Opening drops a whole-page vector: pages are embedded in chunks now.
+	if emb != nil {
+		t.Fatalf("whole-page vector kept: %v", emb)
 	}
 	hasLegacy, err := tableExists(reopened.db, "wiki_pages")
 	if err != nil || hasLegacy {
