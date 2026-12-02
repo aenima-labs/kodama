@@ -32,7 +32,7 @@ https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f.)
 compiled/
   index.md              — master catalog of the *donor* subject (engine-owned)
   log.md                — append-only changelog for donor pages (engine-owned)
-  open-questions.md      — contradictions and stale claims found during lint
+  open-questions.md      — stale claims found during lint (contradictions are voids/conflict-*.md)
   entities/             — named people, places, organisations (semantic)
   events/                — specific life events (named with slug, e.g. meeting-aino.md) (episodic)
   themes/                — recurring values, beliefs, ways of life (semantic)
@@ -123,6 +123,23 @@ revisions:
     why: "if he said why"
 ```
 
+The write tool refuses a rewrite of a donor page (not `synthesis/`, `voids/`,
+`implications/`, `open-questions.md`) that changes a claim without a new entry.
+A claim changed when a sentence of the old body no longer appears, its words in
+the same order, in one sentence of the new body (or two neighbouring ones), or
+gained a negation. Re-wrapping, formatting, moving paragraphs and added words
+or sentences are free; headings are not checked. A new entry needs `date`,
+`session`, `from`, `to` (and `why` if he said why); keep every old entry.
+When he only added detail, keep the old sentences and write around them,
+or use `memorome_append`, and add no revision.
+
+A correction is not a contradiction. When he says he is putting something
+right ("I said two looms, it was three"), he has settled it: revise the page.
+When a session only says something different from a page, with no word about
+the earlier version, do not choose and do not file the new version as a second
+page beside the old one: leave the page and file a contradiction void (below),
+which the interviewer will put to him.
+
 When a whole page is replaced: old page `status: superseded`, new page
 `links` entry `kind: supersedes`.
 
@@ -145,19 +162,35 @@ When a whole page is replaced: old page `status: superseded`, new page
 3. Create new pages if an entity or event is mentioned for the first time.
 4. Record associations Elias makes ("that reminds me of", "whenever I…") as
    `recalled_with` / `reminds_of` links with `cues`. If a stated belief
-   changes, append a `revisions:` entry and rewrite the body.
+   changes, append a `revisions:` entry and rewrite the body. If the session
+   disagrees with a page and Elias did not say he was correcting it, file a
+   contradiction void instead. If it answers an open contradiction
+   (`memorome_list compiled/voids/`), revise the page that was wrong (or date
+   both claims if both were true at different times) and close the void:
+   `lifecycle: filled` with `filled_by`, or `declined` / `unknown_to_donor`.
 5. Create or close voids on deferrals, "I don't know" / "I never knew", and
-   entities with no page. Listener-session abstains become `origin: listener_miss`.
+   entities with no page. A listener-session abstain is filed by the engine as a
+   `origin: listener_miss` void in that listener's own `voids/` folder; do not
+   create one, and never under `compiled/voids/`.
 6. Update `compiled/synthesis/life-overview.md` if the overall narrative shifts,
    and always rewrite `compiled/synthesis/current.md`.
 
+### Contradiction pass (runs periodically, independent of any single session)
+
+The engine gives you the donor pages changed since the last pass. Read each,
+search for pages about the same people, places, events and years, and file a
+contradiction void where two pages state things that cannot both be true and no
+`revisions:` entry or open void already covers it. Differences of detail or
+wording are not contradictions. Write only `compiled/voids/conflict-*.md`;
+never change the pages themselves. If nothing clashes, write nothing.
+
 ### Lint (runs periodically, independent of any single session)
 
-Look for contradictions between pages (revision candidates in
-`open-questions.md`, not automatic overwrites), `unverified` pages that should have
+Look for contradictions between pages (contradiction voids, as above, not
+automatic overwrites), `unverified` pages that should have
 been corroborated by now, orphan pages, and entities mentioned but missing a
 page (file as `compiled/voids/` with `origin: orphan`). Coverage gaps live in
-`voids/`; contradictions and stale claims in `open-questions.md`.
+`voids/`, and so do contradictions; stale claims go in `open-questions.md`.
 
 ## `compiled/synthesis/current.md` — the session-start brief
 
@@ -193,10 +226,17 @@ independent `sources` or `links`.
 ## `compiled/voids/` — expected coverage that is missing
 
 Named gaps, citeable ("Elias never spoke about that"). Origins: `template`
-(onboarding seed), `orphan`, `deferral`, `listener_miss`, `donor_unknown`
+(onboarding seed), `orphan`, `deferral`, `listener_miss`, `contradiction`, `donor_unknown`
 (negative knowledge — he said he never knew; do not fill from world
 knowledge). Lifecycle: `open` → `scheduled` → `filled` | `declined` |
 `unknown_to_donor`. When filled, set `filled_by` and leave the void.
+
+A contradiction lives at `compiled/voids/conflict-<topic>.md` with
+`origin: contradiction`, `lifecycle: open`, `priority: medium`, a one-line
+`question:` (what to find out) and `claims:`, one entry per thing he said,
+each with `page:`, `said:` (short) and `session:`. The write tool refuses fewer
+than two claims, a claim on a missing page, two claims that say the same thing,
+or `filled` with an empty `filled_by`. Keep `claims:` when you close it.
 
 ## Cite-or-abstain enforcement
 

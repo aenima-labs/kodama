@@ -24,6 +24,13 @@ var settingKeys = map[string][]string{
 	"voice":              {"models", "tts", "voice"},
 	"memorizer.provider": {"models", "memorizer", "provider"},
 	"memorizer.model":    {"models", "memorizer", "model"},
+	// recall_reader.* is recall level 2's reader model (models.recall_reader).
+	"recall_reader.provider": {"models", "recall_reader", "provider"},
+	"recall_reader.model":    {"models", "recall_reader", "model"},
+	// recall_reader.temperature=T is the reader's sampling temperature;
+	// 0 leaves it to the provider. A model with a fixed temperature (Claude
+	// Haiku 4.5, GPT-5.6 Luna) does not take it.
+	"recall_reader.temperature": {"models", "recall_reader", "temperature"},
 	// listener.memory=session makes every listener session a first meeting
 	// (a shared demo sign-in); remember is the default.
 	"listener.memory": {"models", "listener_memory"},
@@ -34,8 +41,10 @@ var settingKeys = map[string][]string{
 	// recall=tool|wait|background|both is where memorome recall sits on a
 	// listener's reply path (provider.RecallSettings). recall.tool=on|off
 	// offers or withholds the memorome lookup tools; unset follows the mode.
+	// recall.neighbors=on adds memorome_neighbors to them; unset is off.
 	"recall":                  {"models", "recall", "mode"},
 	"recall.tool":             {"models", "recall", "tool"},
+	"recall.neighbors":        {"models", "recall", "neighbors"},
 	"recall.wait_level":       {"models", "recall", "wait_level"},
 	"recall.background_level": {"models", "recall", "background_level"},
 	"recall.top_k":            {"models", "recall", "top_k"},
@@ -47,6 +56,7 @@ var settingKeys = map[string][]string{
 	"prompts.friend":         {"prompts", "friend"},
 	"prompts.interviewer":    {"prompts", "interviewer"},
 	"prompts.schema_default": {"prompts", "schema_default"},
+	"prompts.recall_reader":  {"prompts", "recall_reader"},
 }
 
 // settingInts are keys whose value is a positive integer in the document.
@@ -55,6 +65,7 @@ var settingInts = map[string]bool{
 	"prompts.friend":         true,
 	"prompts.interviewer":    true,
 	"prompts.schema_default": true,
+	"prompts.recall_reader":  true,
 }
 
 // settingCounts are keys whose value is a whole number, zero included.
@@ -65,13 +76,24 @@ var settingCounts = map[string]bool{
 	"recall.max_turn_lag":     true,
 }
 
+// settingTemperatures are keys whose value is a sampling temperature from 0
+// to MaxTemperature; 0 is the provider's default.
+var settingTemperatures = map[string]bool{
+	"recall_reader.temperature": true,
+}
+
+// MaxTemperature is the highest temperature a key takes, the top of the
+// providers' common range.
+const MaxTemperature = 2.0
+
 // settingValues limits keys that take one of a few values.
 var settingValues = map[string][]string{
-	"listener.memory": {"remember", "session"},
-	"fillers":         provider.FillerLevels,
-	"recall":          provider.RecallModes,
-	"recall.tool":     {provider.RecallOn, provider.RecallOff},
-	"memorizer.jobs":  {provider.RecallOn, provider.RecallOff},
+	"listener.memory":  {"remember", "session"},
+	"fillers":          provider.FillerLevels,
+	"recall":           provider.RecallModes,
+	"recall.tool":      {provider.RecallOn, provider.RecallOff},
+	"recall.neighbors": {provider.RecallOn, provider.RecallOff},
+	"memorizer.jobs":   {provider.RecallOn, provider.RecallOff},
 }
 
 func applyKeys(doc map[string]any, pairs []string) error {
@@ -102,6 +124,14 @@ func applyKeys(doc map[string]any, pairs []string) error {
 				return fail(ExitUsage, "%s must be at most %d", key, provider.MaxRecallTopK)
 			}
 			setPath(doc, path, n)
+			continue
+		}
+		if settingTemperatures[key] {
+			f, err := strconv.ParseFloat(val, 64)
+			if err != nil || f < 0 || f > MaxTemperature {
+				return fail(ExitUsage, "%s must be a number from 0 to %g", key, MaxTemperature)
+			}
+			setPath(doc, path, f)
 			continue
 		}
 		if settingInts[key] {

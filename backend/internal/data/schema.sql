@@ -181,6 +181,8 @@ CREATE TABLE IF NOT EXISTS memorome_pages (
     valid_from       INTEGER NOT NULL DEFAULT 0,
     valid_to         INTEGER NOT NULL DEFAULT 0,
     importance       INTEGER NOT NULL DEFAULT 0,
+    -- Normalised metadata tags, each between newlines.
+    tags             TEXT    NOT NULL DEFAULT '',
     derived_v        INTEGER NOT NULL DEFAULT 0,
     file_mtime       INTEGER NOT NULL DEFAULT (unixepoch('now')),
     indexed_at       INTEGER NOT NULL DEFAULT (unixepoch('now')),

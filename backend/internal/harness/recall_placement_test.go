@@ -13,6 +13,7 @@ import (
 	promptctx "github.com/aenimalabs/kodama/internal/harness/context"
 	"github.com/aenimalabs/kodama/internal/model/provider"
 	"github.com/aenimalabs/kodama/internal/recall"
+	"github.com/aenimalabs/kodama/internal/usage"
 )
 
 // fakeRecaller answers each query with pages named after its level and its
@@ -399,7 +400,7 @@ func TestRecall_MaxTurnLagDropsAStaleResult(t *testing.T) {
 		t.Fatalf("view %+v, background %+v", view, b)
 	}
 
-	r.setSettings(provider.RecallSettings{Mode: provider.RecallModeBackground})
+	r.setSettings(provider.RecallSettings{Mode: provider.RecallModeBackground}, provider.LLMSettings{})
 	view, _, trace = r.collect(context.Background(), "Three")
 	if len(view.Pages) != 1 || trace.Background.Used == nil || trace.Background.AgeUtterances != 3 {
 		t.Fatalf("without a bound: view %+v, background %+v", view, trace.Background)
@@ -566,4 +567,73 @@ func TestRecallForTurn_DonorAndSyntheticTurns(t *testing.T) {
 	none.note(recall.RoleListener, "Hi")
 	none.noteReply("Hello")
 	none.close()
+}
+
+// A level that reads with a model gets the presence's directory and the
+// session's reader model, on the waiting recall and on a background job,
+// and a settings change reaches the next query.
+func TestRecall_QueriesCarryTheReader(t *testing.T) {
+	t.Parallel()
+	fake := &fakeRecaller{}
+	reader := provider.LLMSettings{Provider: "anthropic", Model: "claude-haiku-4-5"}
+	r := recallIn(provider.RecallModeBoth, fake, func(s *provider.RecallSettings) { s.WaitLevel = 2; s.BackgroundLevel = 2 }).
+		withReader("donor-aina", reader)
+	r.note(recall.RoleListener, "One")
+	r.noteReply("Reply one.")
+	r.waitJobs()
+	r.collect(context.Background(), "Two")
+	next := provider.LLMSettings{Provider: "ollama-local", Model: "gemma4:e4b"}
+	r.setSettings(provider.RecallSettings{Mode: provider.RecallModeWait, WaitLevel: 2}, next)
+	r.collect(context.Background(), "Three")
+
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if len(fake.queries) != 3 {
+		t.Fatalf("queries = %d, want a job and two waits", len(fake.queries))
+	}
+	for i, q := range fake.queries {
+		want := reader
+		if i == 2 {
+			want = next
+		}
+		if q.Slug != "donor-aina" || q.Reader != want || q.Level != 2 || q.PresenceID != "p1" {
+			t.Fatalf("query %d = slug %q reader %+v level %d", i, q.Slug, q.Reader, q.Level)
+		}
+	}
+}
+
+// ctxRecaller remembers the usage meta of the context each call gets.
+type ctxRecaller struct {
+	mu    sync.Mutex
+	metas []usage.Meta
+}
+
+func (c *ctxRecaller) Recall(ctx context.Context, _ recall.Query) ([]recall.Page, error) {
+	c.mu.Lock()
+	c.metas = append(c.metas, usage.MetaFrom(ctx))
+	c.mu.Unlock()
+	return nil, nil
+}
+
+// A background job runs under the session's context, so the reader it may
+// call is billed to the session, and close still ends the jobs.
+func TestRecall_BackgroundJobsRunUnderTheSession(t *testing.T) {
+	t.Parallel()
+	fake := &ctxRecaller{}
+	r := recallIn(provider.RecallModeBackground, fake, nil)
+	r.bind(usage.WithMeta(context.Background(), usage.Meta{PresenceID: "p1", SessionID: "s1"}))
+	r.note(recall.RoleListener, "One")
+	r.noteReply("Reply one.")
+	r.waitJobs()
+	fake.mu.Lock()
+	metas := append([]usage.Meta(nil), fake.metas...)
+	fake.mu.Unlock()
+	if len(metas) != 1 || metas[0].SessionID != "s1" {
+		t.Fatalf("job contexts = %+v, want the session's", metas)
+	}
+	r.close()
+	r.bind(context.Background())
+	if r.noteReply("Reply two.") != nil {
+		t.Fatal("a job started after close")
+	}
 }

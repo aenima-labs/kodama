@@ -151,8 +151,10 @@ resource "google_artifact_registry_repository" "kodama" {
 # GCS buckets
 # ---------------------------------------------------------------------------
 
-# App-data bucket: holds the Litestream SQLite replica (db/) and any
-# overflow media that doesn't fit in the memorome FUSE volume.
+# App-data bucket: the memorome files (markdown + media, mounted at
+# /memoromes by GCS FUSE) and the Litestream SQLite replica (db/).
+# No age-based lifecycle rule: it would delete memorome files nobody has
+# rewritten for that long. Litestream prunes its own old snapshots and WAL.
 resource "google_storage_bucket" "appdata" {
   name          = "${var.project_id}-appdata-${var.env}"
   location      = var.region
@@ -160,24 +162,23 @@ resource "google_storage_bucket" "appdata" {
 
   uniform_bucket_level_access = true
 
-  lifecycle_rule {
-    condition { age = 365 }
-    action { type = "Delete" }
+  # Deleted and overwritten objects stay recoverable for 7 days: the only
+  # undo for a memorome file overwritten through the FUSE mount. This is the
+  # GCS default for new buckets; stated here so it cannot drift.
+  soft_delete_policy {
+    retention_duration_seconds = 604800
   }
 }
 
 # Legacy media bucket (kept for backward compatibility; new uploads go to /memoromes).
+# No code reads it today (storage.bucket_media is config only). No age-based
+# delete: whatever is left in it stays until someone decides to remove it.
 resource "google_storage_bucket" "media" {
   name          = "${var.project_id}-media-${var.env}"
   location      = var.region
   force_destroy = false
 
   uniform_bucket_level_access = true
-
-  lifecycle_rule {
-    condition { age = 365 }
-    action { type = "Delete" }
-  }
 }
 
 # ---------------------------------------------------------------------------
@@ -240,6 +241,9 @@ locals {
     "kodama-anthropic-api-key"  = "placeholder-set-via-deploy.set-secret"
     # bge-m3 embeddings on OpenRouter (the laptop runs the same model locally).
     "kodama-openrouter-api-key" = "placeholder-set-via-deploy.set-secret"
+    # Sentry organization token (org:ci) for deploy.yml's sentry-release job,
+    # read through WIF. While it holds this placeholder, that job skips.
+    "kodama-sentry-auth-token" = "placeholder-set-via-deploy.set-secret"
   }
 }
 
@@ -307,6 +311,11 @@ resource "google_storage_bucket_iam_member" "run_media_rw" {
 # Workload Identity Federation for GitHub Actions (keyless auth)
 # ---------------------------------------------------------------------------
 
+locals {
+  # aenima-labs/kodama: `gh api repos/aenima-labs/kodama --jq .id`
+  github_repository_id = "1219216298"
+}
+
 resource "google_iam_workload_identity_pool" "github" {
   workload_identity_pool_id = "github-actions"
   display_name              = "GitHub Actions"
@@ -323,12 +332,15 @@ resource "google_iam_workload_identity_pool_provider" "github" {
   }
 
   attribute_mapping = {
-    "google.subject"       = "assertion.sub"
-    "attribute.actor"      = "assertion.actor"
-    "attribute.repository" = "assertion.repository"
+    "google.subject"          = "assertion.sub"
+    "attribute.actor"         = "assertion.actor"
+    "attribute.repository"    = "assertion.repository"
+    "attribute.repository_id" = "assertion.repository_id"
   }
 
-  attribute_condition = "assertion.repository == 'chernov-consulting/kodama'"
+  # Trust the repository by its numeric id, which survives transfers and renames
+  # (it moved from chernov-consulting to aenima-labs on 1 Dec 2026).
+  attribute_condition = "assertion.repository_id == '${local.github_repository_id}'"
 }
 
 resource "google_service_account" "github_actions" {
@@ -339,7 +351,7 @@ resource "google_service_account" "github_actions" {
 resource "google_service_account_iam_member" "wif_binding" {
   service_account_id = google_service_account.github_actions.name
   role               = "roles/iam.workloadIdentityUser"
-  member             = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}/attribute.repository/chernov-consulting/kodama"
+  member             = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}/attribute.repository_id/${local.github_repository_id}"
 }
 
 # Permissions needed for GitHub Actions deployer:
@@ -609,12 +621,14 @@ resource "google_cloud_run_v2_service" "kodama" {
       # this path would fail against whatever image is currently running).
       # /health (not /healthz) is used for all *external* checks, since GFE
       # reserves and intercepts paths ending in "z" for public traffic.
+      # About two minutes: the entrypoint may wait up to 40 s for the old
+      # instance to hand the database over (internal/handoff), then restore.
       startup_probe {
         http_get {
           path = "/healthz"
         }
         initial_delay_seconds = 5
-        failure_threshold     = 12
+        failure_threshold     = 24
         period_seconds        = 5
       }
 

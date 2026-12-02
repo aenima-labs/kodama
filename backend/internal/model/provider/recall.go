@@ -16,6 +16,10 @@ type RecallSettings struct {
 	// are offered to the reply model: RecallOn or RecallOff. Empty follows
 	// the mode: offered in mode tool, withheld in the others.
 	Tool string `json:"tool,omitempty"`
+	// Neighbors says whether memorome_neighbors, the walk along a page's
+	// links, is offered to the listener's reply model with the lookup
+	// tools: RecallOn or RecallOff. Empty is off.
+	Neighbors string `json:"neighbors,omitempty"`
 	// WaitLevel is the recall level the reply waits for (modes wait and
 	// both). 0 is the fused search.
 	WaitLevel int `json:"wait_level,omitempty"`
@@ -95,7 +99,13 @@ func (r RecallSettings) ToolOn() bool {
 	return !r.Active()
 }
 
-// Validate rejects unknown values and combinations that recall nothing.
+// NeighborsOn reports whether memorome_neighbors is offered to the model.
+// A walk returns paths and links, not page bodies, so it is never offered
+// without the lookup tools that read a page.
+func (r RecallSettings) NeighborsOn() bool { return r.Neighbors == RecallOn && r.ToolOn() }
+
+// Validate rejects unknown values, combinations that recall nothing, and
+// neighbors without the lookup tools.
 func (r RecallSettings) Validate() error {
 	if r.Mode != "" && !slices.Contains(RecallModes, r.Mode) {
 		return fmt.Errorf("recall: mode must be one of %s", strings.Join(RecallModes, ", "))
@@ -103,8 +113,14 @@ func (r RecallSettings) Validate() error {
 	if r.Tool != "" && r.Tool != RecallOn && r.Tool != RecallOff {
 		return fmt.Errorf("recall: tool must be %q or %q", RecallOn, RecallOff)
 	}
+	if r.Neighbors != "" && r.Neighbors != RecallOn && r.Neighbors != RecallOff {
+		return fmt.Errorf("recall: neighbors must be %q or %q", RecallOn, RecallOff)
+	}
 	if !r.Active() && r.Tool == RecallOff {
 		return fmt.Errorf("recall: mode %s with tool off leaves the reply without any recall", RecallModeTool)
+	}
+	if r.Neighbors == RecallOn && !r.ToolOn() {
+		return fmt.Errorf("recall: neighbors on needs the lookup tools (tool %q)", RecallOn)
 	}
 	if r.WaitLevel < 0 || r.BackgroundLevel < 0 {
 		return fmt.Errorf("recall: levels must not be negative")
