@@ -239,6 +239,9 @@ locals {
     "kodama-openai-api-key"     = "placeholder-set-via-deploy.set-secret"
     "kodama-elevenlabs-api-key" = "placeholder-set-via-deploy.set-secret"
     "kodama-anthropic-api-key"  = "placeholder-set-via-deploy.set-secret"
+    # Sentry organization token (org:ci) for deploy.yml's sentry-release job,
+    # read through WIF. While it holds this placeholder, that job skips.
+    "kodama-sentry-auth-token" = "placeholder-set-via-deploy.set-secret"
   }
 }
 
