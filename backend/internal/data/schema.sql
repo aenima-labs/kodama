@@ -76,6 +76,9 @@ CREATE TABLE IF NOT EXISTS sessions (
     usage_breakdown  TEXT    NOT NULL DEFAULT '[]',
     backend_version  TEXT    NOT NULL DEFAULT '',
     client_version   TEXT    NOT NULL DEFAULT '',
+    -- Set when an operator deleted the session's turns, traces and transcript
+    -- (kdctl sessions delete); the row stays for its counts.
+    content_deleted_at INTEGER,
     created_at       INTEGER NOT NULL DEFAULT (unixepoch('now'))
 );
 -- idx_sessions_maintained is created in Go (migrateAddColumns in db.go),
