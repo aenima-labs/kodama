@@ -309,6 +309,14 @@ resource "google_storage_bucket_iam_member" "run_media_rw" {
 # Workload Identity Federation for GitHub Actions (keyless auth)
 # ---------------------------------------------------------------------------
 
+# Sentry DSNs, org aenima-labs (EU), projects from kodama#230. A DSN only lets
+# a client send events, so it is plain config, not a secret. dev and prod are
+# Sentry environments (KODAMA_SENTRY__ENVIRONMENT) within each project.
+locals {
+  sentry_dsn_api      = "https://1b123f18d84e3c100581f162d81dc56e@o4512531531104256.ingest.de.sentry.io/4512531538640976"
+  sentry_dsn_platform = "https://7c774ae7a11d8996e3e32e9011d0060c@o4512531531104256.ingest.de.sentry.io/4512531538706512"
+}
+
 locals {
   # aenima-labs/kodama: `gh api repos/aenima-labs/kodama --jq .id`
   github_repository_id = "1219216298"
@@ -526,6 +534,14 @@ resource "google_cloud_run_v2_service" "kodama" {
       env {
         name  = "KODAMA_ENV"
         value = "gcp"
+      }
+      env {
+        name  = "KODAMA_SENTRY__DSN"
+        value = local.sentry_dsn_api
+      }
+      env {
+        name  = "KODAMA_SENTRY__ENVIRONMENT"
+        value = var.env
       }
       env {
         name  = "KODAMA_DATABASE__PATH"
