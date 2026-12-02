@@ -1,4 +1,4 @@
-# Stack for the recall evaluation (W-003). Separate from the dev stack of
+# Stack for the recall evaluation (docs/12-cognition.md §4.1). Separate from the dev stack of
 # infra/docker-compose.yml: its own compose project, volumes and host port,
 # so both can run on one machine.
 #

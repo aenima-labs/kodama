@@ -90,8 +90,8 @@ def adk_update(c):
     """Bump google.golang.org/adk/v2 to the latest tagged release.
 
     Runs `go get` + `go mod tidy` in backend/. Review the diff and commit
-    manually — this is a major-version-sensitive dependency (see docs/08-risks.md
-    R-006).
+    manually — this is a major-version-sensitive dependency: read the release
+    notes before bumping, and fix problems upstream rather than forking.
 
     Usage:
         uv run inv backend.adk-update

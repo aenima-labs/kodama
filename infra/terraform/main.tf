@@ -239,6 +239,9 @@ locals {
     "kodama-openai-api-key"     = "placeholder-set-via-deploy.set-secret"
     "kodama-elevenlabs-api-key" = "placeholder-set-via-deploy.set-secret"
     "kodama-anthropic-api-key"  = "placeholder-set-via-deploy.set-secret"
+    # Sentry organization token (org:ci) for deploy.yml's sentry-release job,
+    # read through WIF. While it holds this placeholder, that job skips.
+    "kodama-sentry-auth-token" = "placeholder-set-via-deploy.set-secret"
   }
 }
 
@@ -306,6 +309,11 @@ resource "google_storage_bucket_iam_member" "run_media_rw" {
 # Workload Identity Federation for GitHub Actions (keyless auth)
 # ---------------------------------------------------------------------------
 
+locals {
+  # aenima-labs/kodama: `gh api repos/aenima-labs/kodama --jq .id`
+  github_repository_id = "1219216298"
+}
+
 resource "google_iam_workload_identity_pool" "github" {
   workload_identity_pool_id = "github-actions"
   display_name              = "GitHub Actions"
@@ -322,12 +330,15 @@ resource "google_iam_workload_identity_pool_provider" "github" {
   }
 
   attribute_mapping = {
-    "google.subject"       = "assertion.sub"
-    "attribute.actor"      = "assertion.actor"
-    "attribute.repository" = "assertion.repository"
+    "google.subject"          = "assertion.sub"
+    "attribute.actor"         = "assertion.actor"
+    "attribute.repository"    = "assertion.repository"
+    "attribute.repository_id" = "assertion.repository_id"
   }
 
-  attribute_condition = "assertion.repository == 'chernov-consulting/kodama'"
+  # Trust the repository by its numeric id, which survives transfers and renames
+  # (it moved from chernov-consulting to aenima-labs on 1 Dec 2026).
+  attribute_condition = "assertion.repository_id == '${local.github_repository_id}'"
 }
 
 resource "google_service_account" "github_actions" {
@@ -338,7 +349,7 @@ resource "google_service_account" "github_actions" {
 resource "google_service_account_iam_member" "wif_binding" {
   service_account_id = google_service_account.github_actions.name
   role               = "roles/iam.workloadIdentityUser"
-  member             = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}/attribute.repository/chernov-consulting/kodama"
+  member             = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}/attribute.repository_id/${local.github_repository_id}"
 }
 
 # Permissions needed for GitHub Actions deployer:
