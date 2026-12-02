@@ -92,6 +92,7 @@ func (a *app) sessionsList(args []string) error {
 			ListenerID   string  `json:"listener_id"`
 			Deleted      *string `json:"content_deleted_at"`
 		} `json:"sessions"`
+		Total int `json:"total"`
 	}
 	if err := a.client.JSON(a.ctx, http.MethodGet, a.client.Platform, "/v1/admin/sessions?"+q.Encode(), nil, &list); err != nil {
 		return err
@@ -108,7 +109,14 @@ func (a *app) sessionsList(args []string) error {
 		}
 		b.WriteString("\n")
 	}
-	return a.emit(list.Sessions, b.String())
+	if err := a.emit(list.Sessions, b.String()); err != nil {
+		return err
+	}
+	// On stderr, so --json output stays a plain list.
+	if n := len(list.Sessions); list.Total > n {
+		fmt.Fprintf(a.io.Err, "showing the newest %d of %d sessions (--limit goes up to 200)\n", n, list.Total)
+	}
+	return nil
 }
 
 // sessionsDelete deletes the content of a presence's listener sessions:

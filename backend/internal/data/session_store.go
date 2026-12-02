@@ -233,6 +233,25 @@ func listRecentLimit(n int) int {
 	return n
 }
 
+// CountRecent is how many sessions match filter, ignoring its limit, so a
+// caller can tell that ListRecent returned only part of them.
+func (r *SessionRepo) CountRecent(ctx context.Context, filter ListRecentFilter) (int, error) {
+	var n int
+	err := r.d.QueryRow(ctx, `
+		SELECT COUNT(*)
+		FROM sessions s
+		JOIN presences p ON p.id = s.presence_id
+		WHERE (? = '' OR s.presence_id = ?)
+		  AND (? = '' OR p.kind = ?)`,
+		filter.PresenceID, filter.PresenceID,
+		filter.Kind, filter.Kind,
+	).Scan(&n)
+	if err != nil {
+		return 0, fmt.Errorf("count recent sessions: %w", err)
+	}
+	return n, nil
+}
+
 func (r *SessionRepo) ListRecent(ctx context.Context, filter ListRecentFilter) ([]SessionSummary, error) {
 	rows, err := r.d.Query(ctx, `
 		SELECT s.id, s.presence_id, COALESCE(p.slug,''), COALESCE(p.kind,'real'),

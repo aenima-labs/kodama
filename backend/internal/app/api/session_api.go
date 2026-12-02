@@ -295,12 +295,18 @@ func registerSessionRoutesJoinTimeout(
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
 		}
+		total, err := sessions.CountRecent(r.Context(), filter)
+		if err != nil {
+			slog.Error("count sessions", "err", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
 		views := make([]sessionSummaryView, 0, len(list))
 		for _, s := range list {
 			views = append(views, sessionSummaryViewFrom(s))
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(sessionListDocument{Sessions: views})
+		json.NewEncoder(w).Encode(sessionListDocument{Sessions: views, Total: total})
 	})
 
 	mux.HandleFunc("GET /v1/sessions/{id}", func(w http.ResponseWriter, r *http.Request) {
@@ -651,6 +657,8 @@ type sessionDocument struct {
 
 type sessionListDocument struct {
 	Sessions []sessionSummaryView `json:"sessions"`
+	// Total is how many sessions match, of which Sessions holds the newest.
+	Total int `json:"total"`
 }
 
 type sessionSummaryView struct {
