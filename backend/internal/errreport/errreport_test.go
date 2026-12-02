@@ -187,6 +187,76 @@ func TestMiddlewareReportsPanicAndPanicsAgain(t *testing.T) {
 	}
 }
 
+// at stops the repeat cap's clock; the returned function moves it on.
+func at(t *testing.T) (advance func(time.Duration)) {
+	t.Helper()
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	clock = func() time.Time { return now }
+	t.Cleanup(func() { clock = time.Now })
+	return func(d time.Duration) { now = now.Add(d) }
+}
+
+func TestRepeatsAreSentOncePerHour(t *testing.T) {
+	advance := at(t)
+	rec, log, buf := setup(t)
+	embed := func(id string) {
+		log.Error("embed dropped", "session_id", id, "err", errors.New("too long"))
+	}
+
+	embed("a")
+	embed("b")
+	advance(repeatWindow - time.Second)
+	embed("c")
+	if first := rec.take(t, 1)[0]; first.Tags["session_id"] != "a" || first.Tags["repeats_held_back"] != "" {
+		t.Errorf("first event tags %v", first.Tags)
+	}
+	// Another error is not held back.
+	log.Error("persist turn", "err", errors.New("disk full"))
+	rec.take(t, 1)
+
+	advance(time.Second)
+	embed("d")
+	if ev := rec.take(t, 1)[0]; ev.Tags["session_id"] != "d" || ev.Tags["repeats_held_back"] != "2" {
+		t.Errorf("tags after an hour %v", ev.Tags)
+	}
+	// The local log still has every line.
+	if n := strings.Count(buf.String(), "embed dropped"); n != 4 {
+		t.Errorf("next handler got %d lines, want 4", n)
+	}
+}
+
+func TestRepeatedPanicsAreSentOncePerHour(t *testing.T) {
+	advance := at(t)
+	rec, _, _ := setup(t)
+	h := Middleware(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/text" {
+			panic("bad turn " + r.URL.RawQuery + strings.Repeat("x", 2*maxErrorText))
+		}
+		var m map[string]int
+		m[r.URL.RawQuery] = 1
+	}))
+	serve := func(target string) {
+		defer func() { _ = recover() }()
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", target, nil))
+	}
+
+	serve("/text?one")
+	serve("/text?two") // another text from the same line
+	ev := rec.take(t, 1)[0]
+	if exc := ev.Exception[0]; exc.Stacktrace == nil || !strings.HasPrefix(exc.Value, "bad turn one") || len(exc.Value) > maxErrorText+len("…") {
+		t.Errorf("panic text not sent truncated with a stack: %+v", exc)
+	}
+	serve("/map?one") // another line
+	serve("/map?two")
+	rec.take(t, 1)
+
+	advance(repeatWindow)
+	serve("/text?three")
+	if ev := rec.take(t, 1)[0]; ev.Tags["repeats_held_back"] != "1" {
+		t.Errorf("tags after an hour %v", ev.Tags)
+	}
+}
+
 func TestScrubDropsRequestDataAndUser(t *testing.T) {
 	ev := &sentry.Event{
 		Request: &sentry.Request{
