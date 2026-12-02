@@ -36,12 +36,14 @@ Usage that bypasses kodama-api is in the bills but not in the counters: Circumst
 |---|---|---|
 | Anthropic | Usage and Cost Analytics API: cost by API key and model, tokens by day | An Admin API key, in the keychain as `kodama-anthropic-admin-key` |
 | OpenAI | Organization costs API, by project and line item | An Admin key that can read usage, in the keychain as `kodama-openai-admin-key` |
-| GCP, incl. Vertex AI | The Cloud Billing export to BigQuery, by service | Standard usage cost export on the billing account, into a multi-region (EU) dataset, which is backfilled from the start of the previous month; its table in `check.gcp_billing_export` |
+| GCP, incl. Vertex AI | The Cloud Billing export to BigQuery, by service | The standard usage cost export of billing account 0188DE-B648CB-F7E3BE, into `kodama-500509.billing_export` (EU, so it holds the month before it was turned on as well); the table is `check.gcp_billing_export` |
 | ElevenLabs | The subscription and usage endpoints: plan, credits, characters | The app's key (`kodama-elevenlabs-api-key` in Secret Manager) with the `user_read` permission |
 | LiveKit Cloud | The dashboard only: the Analytics API needs the Scale plan and covers 7 days | — |
 | Apple, Google Workspace | Their invoices | — |
 
 A key is read from an environment variable (`ANTHROPIC_ADMIN_KEY`, `OPENAI_ADMIN_KEY`, `ELEVENLABS_API_KEY`), then the macOS keychain, then Secret Manager, and never printed. Admin keys belong in the keychain, not in Secret Manager: kodama-api's and the platform's service accounts can read every secret in the project. To add one, copy the key and run `security add-generic-password -U -a "$USER" -s kodama-openai-admin-key -w "$(pbpaste)"`, then clear the clipboard with `pbcopy </dev/null`. Pass the key this way, not at the prompt `-w` gives without a value: that prompt keeps only the first 128 characters, and OpenAI's admin keys are longer.
+
+The `billing_export` dataset is not in terraform: the deploy account has no BigQuery role, and the export covers every project on the billing account, not only Kodama's. So only project owners and the export's own account (`billing-export-bigquery@system.gserviceaccount.com`) can read it; the project's Editor and Viewer groups were taken off its access list. The check counts `kodama-500509` and lists the other projects apart.
 
 ElevenLabs' API does not list past invoices, so its bill is the plan's price from `inputs.yaml`; a plan without a price there goes in by hand. Its plan is counted in credits over a period from the 15th, not in characters per calendar month; the report converts at the month's credits per character.
 
