@@ -32,6 +32,7 @@ import (
 	"github.com/aenimalabs/kodama/internal/app/pipeline"
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/internal/errreport"
 	"github.com/aenimalabs/kodama/internal/handoff"
 	"github.com/aenimalabs/kodama/internal/queue"
 	"github.com/aenimalabs/kodama/internal/telemetry"
@@ -49,7 +50,7 @@ func main() {
 	}
 }
 
-func run(ctx context.Context) error {
+func run(ctx context.Context) (err error) {
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
@@ -59,7 +60,18 @@ func run(ctx context.Context) error {
 		return fmt.Errorf("loading config: %w", err)
 	}
 
-	slog.SetDefault(config.NewLogger(cfg.Log))
+	flushErrors, err := errreport.Init(cfg.Sentry, cfg.Env)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		// A signal (deploy, scale to zero) is a normal stop, not an error.
+		if ctx.Err() == nil {
+			errreport.CaptureError("kodama stopped", err)
+		}
+		flushErrors()
+	}()
+	slog.SetDefault(slog.New(errreport.Handler(config.NewLogger(cfg.Log).Handler())))
 	slog.Info("kodama starting",
 		"env", cfg.Env,
 		"nats_embed", cfg.NATS.Embed,
