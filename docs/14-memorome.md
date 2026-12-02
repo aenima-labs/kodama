@@ -3,12 +3,13 @@
 > **Status:** Active contract (design + schema; subject isolation, derived tables, filters, expansion and recall levels are built)
 > **Owner:** Anton Chernov
 > **Last updated:** 2026-12-01
-> **Version:** 1.10
+> **Version:** 1.11
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 1.11    | 2026-12-01 | Anton  | A session whose bearer names no listener cannot take a named listener's id, or an id that shares another folder: `POST /v1/sessions` vets the `identity` a client sends (§1a). |
 | 1.10    | 2026-12-01 | Anton  | Contradiction queue: two donor claims that cannot both be true become a `contradiction` void in `compiled/voids/` (filed at ingest or by a scheduled contradiction pass), it reaches the interviewer through the voids contribution like any other donor void, and the memorizer closes it from the answer (§4, §5). Replaces the lint pass's revision candidates in `open-questions.md`. |
 | 1.9     | 2026-11-29 | Anton  | Ingest rules enforced: the memorizer's write tool refuses a rewrite of a donor page that changes a claim without a new `revisions:` entry (§4), and a listener-mode `abstain` files a `listener_miss` void in that listener's own `voids/` folder (§5). OD-015 closed. |
 | 1.8     | 2026-12-01 | Anton  | Voids wired into the engine (W-009 phase 6): the scaffold writes `onboarding/voids.yaml` into `compiled/voids/`, the interviewer's `control` slot lists open and scheduled voids, and each is an `on_request` growth node. Choices where this contract was silent are listed in §5. |
@@ -68,6 +69,8 @@ Donor pages stay at `compiled/events/…` (not `compiled/donor/`) so eval cases'
 | Listeners | Named catalog records (name, relationship) bound to a presence by a passkey; no per-listener presence, no listener material uploads, no new `compiled/listeners/<uuid>.md` |
 
 `compiled/listeners/` is deprecated. `recall_listener` remains the raw-turn lookup for *this* listener; their Kodama compiled folder is the compressed memory across their conversations. Sessions without a named listener (anonymous, eval) get a folder by their session listener id, so nothing carries over.
+
+**Which listener a session is.** A device token minted for a named listener carries that listener's id, which wins over anything the client sends. Any other bearer (a static token, an invite without `listener_id`, a donor passkey, a QR handoff, an admin passkey away from its own presence, the eval token) joins under the `identity` it sends, or under an id the server makes up. A sent `identity` is 1 to 64 of `a-z`, `0-9`, `-` and `_`, so it is spelled as its folder is and no two share one; it does not start with `anonymous-`; and it is not the id of a catalog listener, on any presence, revoked or not. Otherwise `POST /v1/sessions` answers 400 (spelling) or 403 (a listener's id), and 500 when the catalog cannot say. An unnamed listener's id is still self-asserted: whoever knows it can join under it.
 
 ---
 
