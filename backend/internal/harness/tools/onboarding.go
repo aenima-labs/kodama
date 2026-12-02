@@ -13,7 +13,7 @@ import (
 // never advance to, skip, or fabricate progress on a node that isn't
 // actually eligible right now. This is what makes the graph a real
 // constraint on the agent rather than a set of suggestions in a prompt (see
-// docs/11-worklog.md workstream W-001 and the package doc comment on
+// docs/03-architecture.md "Onboarding graph" and the package doc comment on
 // internal/onboarding).
 
 // ---- onboarding_record ------------------------------------------------------

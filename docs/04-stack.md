@@ -120,7 +120,7 @@ Markdown remains the canonical compiled memorome; the indexer (`backend/internal
 
 ## Serialization
 
-Kodama-owned documents are YAML: `config/*.yaml`, compiled-page frontmatter, the working-memory snapshot injected each turn, and (when W-003 lands) thought-record bodies. See [`docs/12-cognition.md`](12-cognition.md) §7.
+Kodama-owned documents are YAML: `config/*.yaml`, compiled-page frontmatter, the working-memory snapshot injected each turn, and (once the thought blackboard exists, [kodama#201](https://github.com/aenima-labs/kodama/issues/201)) thought-record bodies. See [`docs/12-cognition.md`](12-cognition.md) §7.
 
 JSON is reserved for foreign contracts: HTTP REST, LiveKit data-channel events, third-party model APIs, and LLM tool JSON Schema.
 

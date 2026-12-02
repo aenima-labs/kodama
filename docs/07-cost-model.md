@@ -1,6 +1,6 @@
 # Kodama — Cost model
 
-> **Last updated:** 2026-12-01, second pass: three setups at 1, 10 and 100 presences. Replaces the 2 Nov sketch.
+> **Last updated:** 2026-12-01: three setups at 1, 10 and 100 presences (replaces the 2 Nov sketch). The decisions and measurements it leads to are issues, linked in §6.
 > Calculator and inputs: [`research/cost-model/`](../research/cost-model/) (`costs.py`, `inputs.yaml`; measurements and queries in `usage.md`). Change an assumption in `inputs.yaml`, rerun `uv run python research/cost-model/costs.py`, and paste the tables back. `--section summary` prints the table below.
 > The sheet: [Kodama Presence Economics](https://claude.ai/artifact/2F8J9cweQFuaYcapMEP44z). It holds the same model with every input editable, our prices and margins, thresholds, timeframes and charts. It was built by `research/cost-model/sheet.py`, and its totals equal `costs.py`'s.
 
@@ -27,7 +27,7 @@ All prices are USD unless marked €, and ex VAT. Each price carries its source 
 | 3. Our GPU on Compute Engine, RTX PRO 6000, always on, 1-year commitment | $2,539 ($2,539) | $2,548 ($255) | $2,692 ($26.92) |
 | Platform as deployed today instead (hosted rows) | +$168 | +$165 | +$125 |
 
-The platform is in every row, scaled to zero (§1.2). The work to get there started on 1 Dec. Until it lands, the hosted rows cost the last line's amount more.
+The platform is in every row, scaled to zero (§1.2). As deployed today it runs always on, which adds the last line's amount to the hosted rows ([kodama#131](https://github.com/aenima-labs/kodama/issues/131)).
 
 - **At 1–10 presences, the platform and the speech subscription are most of the bill, not the models.**
   - The platform costs $210 a month as deployed and about $42–45 scaled to zero.
@@ -241,7 +241,7 @@ On our own GPU, the memorizer goes to DeepSeek-V4.1-Flash on Vertex, at about $0
 - **Measure before deciding:**
   - how long the GPU takes to wake with the model loaded;
   - a real 10–20 minute session;
-  - the quality test (§6).
+  - the quality test ([kodama#173](https://github.com/aenima-labs/kodama/issues/173)).
 
 ### 1.8 Margins at our prices
 
@@ -322,7 +322,7 @@ The measurements come from the usage counters kodama-api already exports to Mana
 Measured on `slush-aina`, which ran the Sonnet 5 cascade with ElevenLabs Turbo v2.5, whisper-1 and the memorizer on Gemini 3.8 Flash:
 - A Sonnet 5 call reads **10,348 input tokens, 70% of them from cache**, and writes 131.
 - An answer takes **2.7 calls**: search, read, cite, and speculation that starts before the gates finish.
-- That makes the "27k Sonnet tokens a turn" of `18-slush-runbook.md`.
+- That makes the "27k Sonnet tokens a turn" of `archive/18-slush-runbook.md`.
 
 Gemini 3.8 Flash is priced at its 2027 list price ($1.50 / $0.15 / $7.50 per M tokens), because the introductory half price ends on 31 Dec 2026. Other reply models are priced on the same token shape, with 30% fewer tokens for non-Claude tokenizers.
 
@@ -577,40 +577,18 @@ The first pass's table, with the platform as deployed.
 
 ---
 
-## 6. What to decide, and what to measure first
+## 6. Decisions and measurements
 
-**Up to 100 presences, a hosted setup with the platform scaled to zero is the cheapest.**
-- Open models per token are cheapest: on Vertex if leaving the EU is acceptable, on Mistral EU if not.
-- Our own GPU scaled to zero costs about what today's stack costs.
-- A box in each home costs ~$180 a presence a month, unless the family buys it.
+Where presences run, and what Kodama promises about privacy, is the decision [kodama#174](https://github.com/aenima-labs/kodama/issues/174); §1 and §4 are its inputs. At 1–100 presences a hosted setup with the platform scaled to zero is the cheapest; among hosted setups the privacy promise and the open models' quality decide.
 
-**Scale the platform to zero now.** It saves $125–168 a month whatever else is decided (§1.2). The cost-optimization work started on 1 Dec.
+What this model still assumes, and the issues that measure it:
 
-**Test open-model quality before anything else.**
-- **Cheapest test:** the grounding and safety packs on `donor-aina` with an open reply model, plus the Aina compile with an open memorizer. It costs cents in tokens, but it is a full eval round, so it needs your yes (eval spend is watched).
-- **Routes into Kodama, today:**
-  - OpenRouter through the existing `openai` provider (stateless Responses API; not tried).
-  - Any machine running Ollama, through `ollama-local` (the pilot's route).
-- **Missing:** a chat-completions provider in `backend/internal/model/provider`, for Mistral's endpoint, Vertex's open models and vLLM.
-- The pilot's 4–8B models failed the memorizer. Nothing larger has been tried.
-
-**What to promise about privacy depends on that test.**
-- If the open models pass:
-  - Run them on our own GPU scaled to zero, or on Mistral EU.
-  - Move STT to an open model and TTS to an open model on a GPU of ours.
-  - The promise becomes "no AI company reads a conversation" (own GPU), or "no US AI company" (Mistral EU).
-- If they fail: pin today's providers to the EU (tier 1), drop Gemini Live, and move the gates off OpenAI. The promise becomes "processed in the EU, never used for training", and the bill stays about the same.
-
-**Measure next:**
-
-| What | Why | How |
-|---|---|---|
-| How fast a GPU wakes with the model loaded | Decides whether setup 3 can scale to zero | gpt-oss-120b on a Cloud Run RTX PRO 6000 in `europe-west4`, from cold to first token |
-| Voice sessions one kodama-api instance carries | It is pinned to one instance; this is the first wall | A load test with `demo.e2e`'s scripted voice, adding sessions until first-audio latency degrades |
-| A real 10–20 minute listener session | Every measured session was about one question. History growth and Live's re-billing are modelled, not measured | The guests on `guest-aina` (`20-slush-guests.md`), from the same counters |
-| A hosted donor sitting | The building cost is assumed | The next donor interview on dev |
-| The memorizer per session after the write guard | 43k–376k input tokens measured; the model uses 150k | The same counters, after a week of guest traffic |
-| The bills | Every figure here is list price × measured usage. The ElevenLabs and LiveKit plans in use were not checked | The provider dashboards, once a month against this model |
+- open models on Kodama's grounding, safety and compile packs: [kodama#173](https://github.com/aenima-labs/kodama/issues/173); serving them needs a chat-completions provider ([kodama#175](https://github.com/aenima-labs/kodama/issues/175));
+- how fast a GPU wakes with the model loaded: [kodama#189](https://github.com/aenima-labs/kodama/issues/189);
+- voice sessions per kodama-api instance: [kodama#188](https://github.com/aenima-labs/kodama/issues/188);
+- a real 10–20 minute listener session: [kodama#165](https://github.com/aenima-labs/kodama/issues/165);
+- a hosted donor sitting and the memorizer per session: [kodama#190](https://github.com/aenima-labs/kodama/issues/190);
+- the bills against this model, monthly: [kodama#143](https://github.com/aenima-labs/kodama/issues/143).
 
 ---
 
