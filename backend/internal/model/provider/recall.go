@@ -30,7 +30,7 @@ type RecallSettings struct {
 	// default (recall.DefaultK).
 	TopK int `json:"top_k,omitempty"`
 	// MaxTurnLag drops a background result that is more than this many
-	// utterances old when a reply reads it (OD-008). Zero means no bound:
+	// utterances old when a reply reads it (docs/12-cognition.md §4.1). Zero means no bound:
 	// the newest finished result is read however old it is.
 	MaxTurnLag int `json:"max_turn_lag,omitempty"`
 }

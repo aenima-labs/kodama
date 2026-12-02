@@ -3,12 +3,13 @@
 > **Status:** Active
 > **Owner:** Anton Chernov
 > **Last updated:** 2026-12-01
-> **Version:** 1.23
+> **Version:** 1.24
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 1.24    | 2026-12-01 | Anton  | Work is tracked on the Ænima Labs board, not in a worklog: **Tech & Product** points there. The worklog's terminology table is folded into **Deprecated terms** (Slow Thinker prefetcher, listener thought preparation, guardrail monitor, `ProfileSettings.Thinker`). |
 | 1.23    | 2026-12-01 | Anton  | **contradiction**: new entry. **Void**: `contradiction` origin; `open-questions.md` keeps stale claims only. |
 | 1.22    | 2026-11-29 | Anton  | **Void**: a `listener_miss` lives only in the listener's own folder (OD-015 closed). |
 | 1.21    | 2026-11-25 | Anton  | Checked against Schema.org. **Ænima Labs** is the written name again (Ænima is not deprecated). New entries **heir / designated heir** and **guide**; listener, presence and Kodama point to them. Renamed to Schema.org's terms: onboarding fact `locale` → `home_location` (`Person.homeLocation`), link kinds `involves` → `mentions` and `chapter_of` → `part_of`, type tag `organisation` → `organization`. |
@@ -66,7 +67,7 @@ The eval runner for model–harness pairs: Ænima Labs' open-source framework (g
 
 ### Tech & Product
 
-Workstream WS3 of the INSEAD 90-day plan: everything built in `kodama` (and, until it was archived on 10 Nov 2026, `gears`) (apps, core platform, platform UI, evals, hosting) plus the architecture and demo material that presents it. Its plan is the Drive Tech & Product Roadmap (v3.0) and the `Tech & Product` tab of the 90-day Gantt; execution is logged in [`11-worklog.md`](11-worklog.md).
+Workstream WS3 of the INSEAD 90-day plan: everything built in `kodama` (and, until it was archived on 10 Nov 2026, `gears`) (apps, core platform, platform UI, evals, hosting) plus the architecture and demo material that presents it. Its plan is the Drive Tech & Product Roadmap (v3.0) and the `Tech & Product` tab of the 90-day Gantt; execution is tracked as issues on the [Ænima Labs board](https://github.com/orgs/aenima-labs/projects/1).
 
 - **Not:** a product name; not the Tech & Product *tab* alone (the INSEAD tab's WS3 rows are the same workstream).
 - **Identifiers:** WS3, lanes `OPS` `COR` `DON` `LIS` `EVF` `EVP` `DOC`, milestones `TP1`–`TP7`.
@@ -156,7 +157,7 @@ A person or organisation the donor designates to receive their knowledge and dec
 
 ### passkey
 
-A WebAuthn credential on the relying party `kodama.house`, kept by the person's browser or password manager (LastPass included), that opens one presence in one role for the donor or a named listener. The stand-in for the NFC unlock (OD-017). Signing in with it mints a device token that carries the presence, role, listener and passkey; revoking the passkey revokes those tokens. Not a WebAuthn second factor on an account: there is no account and no password. In the listener app the passkey is asked for when the hold on the lock screen's tree completes. An **admin passkey** (set by an operator on the platform or with `kdctl passkeys admin <id> --on`) opens every presence: after unlock its app shows the presence picker instead of going straight to the passkey's own presence.
+A WebAuthn credential on the relying party `kodama.house`, kept by the person's browser or password manager (LastPass included), that opens one presence in one role for the donor or a named listener. The stand-in for the NFC unlock (decided 2 Nov 2026; [`03-architecture.md`](03-architecture.md) §1). Signing in with it mints a device token that carries the presence, role, listener and passkey; revoking the passkey revokes those tokens. Not a WebAuthn second factor on an account: there is no account and no password. In the listener app the passkey is asked for when the hold on the lock screen's tree completes. An **admin passkey** (set by an operator on the platform or with `kdctl passkeys admin <id> --on`) opens every presence: after unlock its app shows the presence picker instead of going straight to the passkey's own presence.
 
 - **Not:** a password; an invite code; an NFC pad (a pad will map to the same listener record later); an operator login.
 - **Identifiers:** catalog `passkeys` (`admin`), `POST /v1/passkeys/{register,login}/{begin,finish}`, `POST /v1/admin/passkeys/{id}/admin`, `auth.webauthn_rp_id`, `PasskeyService`, `PasskeyUnlocker`, `UnlockMethod`.
@@ -260,7 +261,7 @@ A donor-personal trigger for an association ("kitchen radio", "smell of tar"). S
 
 ### importance
 
-Donor-weighted salience of a page or a link (`low | medium | high`), with `importance_context` explaining why and `stated_by: donor | inferred`. Distinct from **relevance**, which is computed at query time from FTS/cosine (culturally shared similarity). Assignment and decay: OD-013.
+Donor-weighted salience of a page or a link (`low | medium | high`), with `importance_context` explaining why and `stated_by: donor | inferred`. Distinct from **relevance**, which is computed at query time from FTS/cosine (culturally shared similarity). Assignment and decay: [kodama#180](https://github.com/aenima-labs/kodama/issues/180).
 
 - **Not:** RRF rank; not recency.
 - **Identifiers:** page/link `importance`, `importance_context`.
@@ -352,7 +353,7 @@ The only LLM process that writes the compiled memorome. Passes: ingest, ruminate
 A background process that reviews live conversation state and writes a thought record the assembler can read without waiting. Kinds: `recall.episodic`, `recall.semantic`, `topics`, `guardrail`.
 
 - **Not:** a memorizer pass (those are presence-scoped and durable).
-- **Identifiers:** planned `thoughts` table; W-003.
+- **Identifiers:** planned `thoughts` table ([kodama#201](https://github.com/aenima-labs/kodama/issues/201)); recall jobs run in process today ([`12-cognition.md`](12-cognition.md) §4.1).
 - **Deprecated:** Slow Thinker prefetcher, listener thought preparation, guardrail monitor (as a separate runtime shape).
 
 ### working memory
@@ -393,7 +394,7 @@ Cloud Run environment `dev`: `kodama-api-dev` at `https://dev.api.kodama.house`.
 
 ### GCP-prod
 
-**Not planned.** There is no production environment: `api.kodama.house` has no DNS, and GCP-dev serves TestFlight, Slush and a possible Patient 0. The `prod` names survive only as Terraform defaults and the apps' dead "Prod" chip (removed by Slush item OPS2).
+There is no production environment: `api.kodama.house` has no DNS, and GCP-dev serves the web apps, TestFlight and the demos. The `prod` names survive only as Terraform defaults, `kdctl --env prod` and the apps' "Prod" chip. When to stand one up is [kodama#186](https://github.com/aenima-labs/kodama/issues/186).
 
 - **Identifiers:** `kodama-api-prod`, `api.kodama.house` (unused).
 
@@ -551,20 +552,24 @@ A named on-disk memorome (today: Elias) cloned into a `kind=eval` presence for a
 | `wiki_search` / `wiki_read` / `wiki_list` / `wiki_write` / `wiki_append` | `memorome_*` | none | tools |
 | `wiki_pages` / `wiki_log` | `memorome_pages` / `memorome_log` | none after SQLite migration | `schema.sql` |
 | `KODAMA_WIKI_MAINTAIN`, `wiki.maintain.session` | `KODAMA_MEMOROME_MAINTAIN`, `memorome.maintain.session` | old stream is not recreated | `queue/jetstream.go` |
-| Slow Thinker | memorizer | none | [`12-cognition.md`](12-cognition.md) |
-| Fast Talker | fast path | none | [`12-cognition.md`](12-cognition.md) |
+| Slow Thinker, Slow Thinker (wiki job) | memorizer | none | [`12-cognition.md`](12-cognition.md) |
+| Slow Thinker prefetcher | `recall.semantic` / `recall.episodic` backthoughts (`recall.semantic` runs in process as recall placement) | none | [`12-cognition.md`](12-cognition.md) §4 |
+| listener thought preparation | `topics` backthought | none | [`12-cognition.md`](12-cognition.md) §4.2 |
+| guardrail monitor / background thinker (as its own runtime) | `guardrail` backthought | none | [`12-cognition.md`](12-cognition.md) §4.2 |
+| `provider.ProfileSettings.Thinker` | `Memorizer` | JSON key `memorizer`; `thinker` still accepted on read | `provider.ProfileSettings` |
+| Fast Talker | fast path (`VoiceSession.processTurn`) | none | [`12-cognition.md`](12-cognition.md) |
 | recipient / service interactant | listener | none | this glossary |
 | Anima / The Ark | Ænima Labs / Kodama | Drive folder title "Codename The Ark" (historical) | Drive `02 - Naming/project-names.md` |
 | Labs / Aenima Labs app / admin app / kodama-labs | platform / `kodama-platform` | none (`inv admin.*` is now `inv platform.*`) | this glossary |
 | `apps/admin` (Flutter desk) | `platform/frontend` | none | this glossary |
 | desk / operator desk / platform desk / Next desk | platform (the Next code: platform frontend) | internal identifiers `desk-shell.tsx`, `TraceDesk`, `tasks/platform_desk.py` | this glossary |
-| `kodama-admin` (Cloud Run), `admin/frontend`, image `admin` | `kodama-platform` (one service), `platform/frontend`, image `platform` | historical entries in [`11-worklog.md`](11-worklog.md) | this glossary |
+| `kodama-admin` (Cloud Run), `admin/frontend`, image `admin` | `kodama-platform` (one service), `platform/frontend`, image `platform` | commit history before Nov 2026 | this glossary |
 | `labs.db` / per-presence SQLite files | Postgres catalog (`internal/data/catalog`) | `data.Plane` / `OpenPlane` scaffolding, unused | this glossary |
 | local hosted / hosted locally | laptop client against GCP-dev, or GCP-dev itself | `inv donor.run --hosted` | this glossary |
 | `Isolation.source_presence` | `Isolation.memorome` | none | gears |
 | `refs:` | `links:` | none after SCHEMA.md this version; old pages may still have `refs` until ingest rewrites them | [`14-memorome.md`](14-memorome.md) |
 | Product and Capture Architecture (WS3) | Tech & Product | none | this glossary |
-| swimlanes S1–S9, roadmap milestones M0–M4 | lanes `OPS` `COR` `DON` `LIS` `EVF` `EVP` `DOC`, milestones `TP1`–`TP7` | worklog entries before W-018 | this glossary |
+| swimlanes S1–S9, roadmap milestones M0–M4 | lanes `OPS` `COR` `DON` `LIS` `EVF` `EVP` `DOC`, milestones `TP1`–`TP7` | commit messages and Drive roadmaps before 29 Sep 2026 | this glossary |
 | onboarding fact `locale` (held a place, not a language) | `home_location` (Schema.org `Person.homeLocation`) | none; `renameFactKeys` rewrites stored facts on open | `onboarding/onboarding.yaml` |
 | link kinds `involves`, `chapter_of` | `mentions`, `part_of` (Schema.org `mentions`, `isPartOf`) | hosted pages written before 25 Nov 2026 until ingest rewrites them; `explainer/data/memorome-aina.json` (10 Nov export) | [`14-memorome.md`](14-memorome.md) |
 | type tag `organisation` | `organization` (Schema.org type name) | none | `prompts/schema_default.md` |
