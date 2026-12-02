@@ -22,8 +22,11 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 )
 
-// Run starts the HTTP API server. It blocks until ctx is cancelled.
-func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) error {
+// Run builds the HTTP API and hands it to mount, which serves it (the caller
+// owns the port, so a fenced instance can keep it open). Run blocks until ctx
+// is cancelled, then waits up to 10 s for open requests before it returns, so
+// the database outlives every handler.
+func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, mount func(http.Handler)) error {
 	// Presences come from the Postgres platform catalog when database.url is
 	// set (with a SQLite mirror for this file's foreign keys); otherwise from
 	// SQLite alone, which is how local dev without Compose and the tests run.
@@ -87,9 +90,6 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 		ResolveSlug:  presenceRepo.GetSlug,
 	})
 	onboardingEngine.SetVoidSource(data.NewMemoromePageRepo(db))
-	if err := materializePresencePrompts(ctx, cat, presenceRepo, config.MemoromeRoot()); err != nil {
-		return fmt.Errorf("api: materialize prompts: %w", err)
-	}
 	registerOnboardingRoutes(mux, cfg, presenceRepo, onboardingEngine, config.MemoromeRoot())
 	registerFixtureRoutes(mux, cfg, presenceRepo, onboardingEngine, onboardingRoot, config.MemoromeRoot())
 	registerSessionDeleteRoutes(mux, cfg, db, presenceRepo, config.MemoromeRoot())
@@ -142,27 +142,16 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 		json.NewEncoder(w).Encode(provider.Options(r.Context(), cfg))
 	})
 
-	addr := fmt.Sprintf(":%d", cfg.HTTP.Port)
-	srv := &http.Server{
-		Addr:         addr,
-		Handler:      errreport.Middleware(withCORS(withClientHeader(mux))),
-		ReadTimeout:  cfg.HTTP.ReadTimeout(),
-		WriteTimeout: cfg.HTTP.WriteTimeout(),
-	}
-
-	go func() {
-		slog.Info("api server starting", "addr", addr)
-		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			slog.Error("api server error", "err", err)
-		}
-	}()
+	open := &inflight{}
+	mount(open.wrap(errreport.Middleware(withCORS(withClientHeader(mux)))))
+	materializePresencePromptsInBackground(ctx, cat, presenceRepo, config.MemoromeRoot())
 
 	<-ctx.Done()
-	slog.Info("api server shutting down")
-
-	shutCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	return srv.Shutdown(shutCtx)
+	slog.Info("api shutting down; waiting for open requests")
+	if !open.drain(10 * time.Second) {
+		slog.Warn("api: requests still open after 10 s")
+	}
+	return nil
 }
 
 func issueJoinToken(apiKey, apiSecret, room, identity string) (string, error) {

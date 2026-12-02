@@ -276,7 +276,10 @@ func deployPresenceSettings(ctx context.Context, repo data.PresenceStore, p data
 	if err != nil {
 		return catalog.PresenceSettings{}, err
 	}
-	if err := writeSettingsFiles(ctx, repo, p.Slug, p.DisplayName, row, skipSchema); err != nil {
+	promptFilesMu.Lock()
+	err = writeSettingsFiles(ctx, repo, p.Slug, p.DisplayName, row, skipSchema)
+	promptFilesMu.Unlock()
+	if err != nil {
 		return catalog.PresenceSettings{}, err
 	}
 	doc, err := settingsutil.Unmarshal(row.Document)
