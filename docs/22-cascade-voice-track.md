@@ -2,14 +2,14 @@
 
 # Kodama — the cascade on the voice track
 
-> **Status:** Merged to main on 29 Nov 2026 (PR 52). Tested locally on 27 Nov 2026 and on dev on 28 Nov 2026. The default is now `voice.audio: track`; `clips` remains as the switch back. Trimming the reply to what was heard is on branch `reply-trim`, tested locally on 1 Dec 2026.
-> **Last updated:** 2026-12-01
+> **Status:** Active: on `main` and the default since 29 Nov 2026 (PR 52, [kodama#112](https://github.com/aenima-labs/kodama/issues/112)); `voice.audio: clips` switches back. Tested locally on 27 Nov 2026 and on dev on 28 Nov 2026. Trimming the reply to what was heard ([kodama#127](https://github.com/aenima-labs/kodama/issues/127)) was tested locally on 1 Dec 2026.
+> **Last updated:** 2026-12-02
 
 ---
 
 ## What changed
 
-With `voice.audio: track` the cascade (STT → text LLM → TTS) speaks on the agent's Opus voice track, `kodama-voice`, the track Gemini Live already uses (`docs/21-gemini-live.md`). It no longer sends `tts.audio` clips on the data channel, the path the 13–14 Nov Slush incidents came from (`docs/18-slush-runbook.md` §2.1). Replies chunk by chunk, fillers, greetings, nudges and settings confirmations all go on the track.
+With `voice.audio: track` the cascade (STT → text LLM → TTS) speaks on the agent's Opus voice track, `kodama-voice`, the track Gemini Live already uses (`docs/21-gemini-live.md`). It no longer sends `tts.audio` clips on the data channel, the path the 13–14 Nov Slush incidents came from (`docs/archive/18-slush-runbook.md` §2.1). Replies chunk by chunk, fillers, greetings, nudges and settings confirmations all go on the track.
 
 - **Decoding.** Each synthesised clip is decoded to 24 kHz mono PCM (`audio.SpeechPCM`): WAV from Piper, MP3 from ElevenLabs and OpenAI through the pure-Go `go-mp3`, then a windowed-sinc resampler. `voiceTrack` (formerly `liveTrack`) encodes it to Opus and sends one 20 ms frame every 20 ms.
 - **Why decode rather than ask for PCM.** One path covers every provider, the OpenAI fallback and the pre-synthesised fillers. Clips keep their small MP3. Decoding costs about 67 ms per 10 s of speech, and resampling 15 ms.
@@ -65,7 +65,7 @@ A cut trims the reply in the model's history to what the listener heard. The nex
   - the conversation transcript, which the memorizer, briefs and listener recall read;
   - the trace.
 
-  The turn record's `timing.heard.history` says what the model's history holds. Whether the transcript, which later sessions see, should hold the heard text is open.
+  The turn record's `timing.heard.history` says what the model's history holds.
 - **Citations stay.** `cite_paths` say which pages the model drew on. The photo and `turn.completed` used them before the reply played. The history keeps the turn's `memorome_search`, `memorome_read` and `cite` calls: the model did read those pages, and a call can't be dropped without its result. Only the words the listener didn't hear leave the history.
 - **Clips.** No cursor, so a reply heard in part is not trimmed. Nothing heard is known on clips too: speech while the reply is prepared, a barge-in during a filler, or one before the first reply clip was sent.
 - **Gemini Live.** Not trimmed, only recorded. Live keeps the conversation on Google's server, and nothing can edit it there. Google's documentation says an interruption discards the generation in progress and keeps what was already sent to the client. Here the client is the backend, which receives audio ahead of playback. So a reply interrupted before any of its audio reached the backend is not in Live's history at all. Kodama records the interruption on the turn (`interrupted by the listener`) with the transcript of what Live generated. A reply interrupted before its first audio usually has no transcript yet. The turn is then recorded as `live_silent`, which also stands for a turn that Live chose not to answer.
@@ -86,7 +86,7 @@ Later that evening, the same setup ran two cuts at or before the reply's start:
 
 ## How the Live track ran on dev
 
-`backend/Dockerfile.api` builds with `CGO_ENABLED=0`, but nothing deploys it: it builds the standalone `cmd/api`. Cloud Run's `kodama-api-<env>` runs `backend/Dockerfile` (`infra/terraform/main.tf`, `.github/workflows/deploy.yml`, `tasks/deploy.py`). That is `cmd/kodama`, which runs the API, the agent and the workers in one binary. It is built in `golang:alpine` with `gcc`, `musl-dev` and `opus-dev`, where cgo is on by default, and runs on `alpine` with `opus`. `go-mp3` is pure Go, so the image doesn't change.
+`backend/Dockerfile.api` builds with `CGO_ENABLED=0`, but nothing deploys it: it builds the standalone `cmd/api`. Cloud Run's `kodama-api-<env>` runs `backend/Dockerfile` (`infra/terraform/main.tf`, `.github/workflows/deploy.yml`, `tasks/deploy.py`). That is `cmd/kodama`, which runs the API, the agent and the workers in one binary. The standalone `cmd/agent-worker`, which isn't deployed, is not wired for the track. It is built in `golang:alpine` with `gcc`, `musl-dev` and `opus-dev`, where cgo is on by default, and runs on `alpine` with `opus`. `go-mp3` is pure Go, so the image doesn't change.
 
 ## Measured locally, 27 Nov 2026
 
@@ -122,11 +122,3 @@ Dev ran the branch with the track as the default (`kodama-api-dev-00171-n4h`, de
 - **Reply start.** The reply was audible 0.2–0.3 s after `speaking` on the laptop, and 0.25–0.67 s on the phone profile. The first sound, a filler, came 2.8–4.4 s after the question ended. The reply itself came 7.5–16.7 s after it, which is the model's time: the transport accounts for under a second of that. No earlier dev run timed clips per turn, so there is no same-day dev comparison. The local one is above.
 - **Barge-in on dev.** The first run's harness spoke its next line while Kodama was still talking. Each such barge-in flushed the track and recorded a cut: three in that run, one during a reply (`played_ms` 11,719 of 25,573, `heard_chars` 160 of 350, on the turn record) and two during greetings. The cause was the e2e's wait, which treated 8 s without a data message as "done". The track sends none while it plays. The wait now also listens to the track (see the table above).
 - **Hard failures, both not audio.** "starter1 cites themes/approval.md" fails on every run since 13 Nov; the guide abstains instead. That decline is right: her view of Kaisa's partner is a declined void. Since 1 Dec the check passes a reply that cites the void (`voids/kaisas-partner.md`) or the approval page, and citing the approval page is only a soft check. "unlock (laptop stays open)" failed in both runs: the passkey sign-in began (`login/begin` 200) but `login/finish` never came. It passed on 15, 24 and 25 Nov. The cause was the e2e, not the app or the wake lock (109d231): the harness released the tree after a fixed 2.4 s, while headless Chromium completes the 1.6 s hold only after 2.0–2.3 s for a lone page, and later with a second page painting beside it. A release that came first undid the hold, so the app never asked for the passkey. The e2e now holds until the app logs that the hold took. With that, a full dev run on 29 Nov (main 7bfeaf7, `demo/out/20261129T164004Z-e2e`) passed both two-device unlocks (4.7 and 4.9 s) and every other unlock and lock.
-
-## Next
-
-- Decide whether the conversation transcript should hold the heard text. The memorizer, the next session's brief and listener recall read it.
-- Record a playback cursor for Gemini Live: `played_ms` of the answer on the track.
-- Make a spoken decline on Live cite its void. On 29 Nov, spoken starter1 and starter2 both had empty `cite_paths`, because Live recorded no citations at all. Since PR 54, Live cites a page it reads, and spoken starter2 cites its page (dev, 1 Dec). Spoken starter1 still cites nothing: Live declines after a search alone and never opens the void.
-- The listener's browser and the iOS app now have the agent's voice as an echo-cancellation reference. This may allow a lower barge-in threshold than `interrupt_threshold: 1800` over 8 frames.
-- `cmd/agent-worker`, which isn't deployed, is not wired for the track.

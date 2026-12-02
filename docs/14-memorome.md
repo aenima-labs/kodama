@@ -1,14 +1,15 @@
 # Kodama — Memorome data contract
 
-> **Status:** Active contract (design + schema; subject isolation, derived tables, filters, expansion and recall levels are built)
+> **Status:** Active contract
 > **Owner:** Anton Chernov
 > **Last updated:** 2026-12-01
-> **Version:** 1.11
+> **Version:** 1.12
 
 ## Changelog
 
 | Version | Date       | Author | Summary of changes |
 |---------|------------|--------|--------------------|
+| 1.12    | 2026-12-01 | Anton  | The §8 status table is gone: what is planned or open is on the Ænima Labs board, and decision ids link their issues. |
 | 1.11    | 2026-12-01 | Anton  | A session whose bearer names no listener cannot take a named listener's id, or an id that shares another folder: `POST /v1/sessions` vets the `identity` a client sends (§1a). |
 | 1.10    | 2026-12-01 | Anton  | Contradiction queue: two donor claims that cannot both be true become a `contradiction` void in `compiled/voids/` (filed at ingest or by a scheduled contradiction pass), it reaches the interviewer through the voids contribution like any other donor void, and the memorizer closes it from the answer (§4, §5). Replaces the lint pass's revision candidates in `open-questions.md`. |
 | 1.9     | 2026-11-29 | Anton  | Ingest rules enforced: the memorizer's write tool refuses a rewrite of a donor page that changes a claim without a new `revisions:` entry (§4), and a listener-mode `abstain` files a `listener_miss` void in that listener's own `voids/` folder (§5). OD-015 closed. |
@@ -22,7 +23,7 @@
 | 1.1     | 2026-09-10 | Anton  | Two compiled subjects: donor (`compiled/` excluding `kodama/`) and Kodama (`compiled/kodama/`) from listener conversations. Same SCHEMA/indexer/tools; search and ingest isolated. No per-listener profile; no listener uploads. |
 | 1.0     | 2026-09-09 | Anton  | Associations (typed links, importance vs relevance, cues), compact revisions, coverage voids. W-009. |
 
-This is the **data** contract for one presence's memorome: how compiled pages store personalised associations, compact belief-change history, and coverage voids — for both the **donor** subject and Kodama's compiled memory of listener conversations. Runtime (fast path, backthoughts, working memory) stays in [`12-cognition.md`](12-cognition.md). Vocabulary: [`13-glossary.md`](13-glossary.md). Workstream: W-009 in [`11-worklog.md`](11-worklog.md).
+This is the **data** contract for one presence's memorome: how compiled pages store personalised associations, compact belief-change history, and coverage voids — for both the **donor** subject and Kodama's compiled memory of listener conversations. Runtime (fast path, backthoughts, working memory) stays in [`12-cognition.md`](12-cognition.md). Vocabulary: [`13-glossary.md`](13-glossary.md). Planned work on it is on the [board](https://github.com/orgs/aenima-labs/projects/1).
 
 Implementation status is called out per section. Frontmatter conventions in this document are **prompted** in `SCHEMA.md`; since 1.4 every page write derives the fields search uses (§6) from the page's metadata, and since 1.9 the write tool enforces no silent overwrite (§4) and the engine files listener misses (§5).
 
@@ -68,7 +69,7 @@ Donor pages stay at `compiled/events/…` (not `compiled/donor/`) so eval cases'
 | `cite` | Donor compiled paths only for biographical claims |
 | Listeners | Named catalog records (name, relationship) bound to a presence by a passkey; no per-listener presence, no listener material uploads, no new `compiled/listeners/<uuid>.md` |
 
-`compiled/listeners/` is deprecated. `recall_listener` remains the raw-turn lookup for *this* listener; their Kodama compiled folder is the compressed memory across their conversations. Sessions without a named listener (anonymous, eval) get a folder by their session listener id, so nothing carries over.
+Why one folder per listener (decided 2 Nov 2026): the Sep 2026 design, one Kodama corpus for all listeners, let one listener's words surface to another, which a family archive cannot allow, and left Kodama unable to remember a person across sessions. `compiled/listeners/` is deprecated. `recall_listener` remains the raw-turn lookup for *this* listener; their Kodama compiled folder is the compressed memory across their conversations. Sessions without a named listener (anonymous, eval) get a folder by their session listener id, so nothing carries over.
 
 **Which listener a session is.** A device token minted for a named listener carries that listener's id, which wins over anything the client sends. Any other bearer (a static token, an invite without `listener_id`, a donor passkey, a QR handoff, an admin passkey away from its own presence, the eval token) joins under the `identity` it sends, or under an id the server makes up. A sent `identity` is 1 to 64 of `a-z`, `0-9`, `-` and `_`, so it is spelled as its folder is and no two share one; it does not start with `anonymous-`; and it is not the id of a catalog listener, on any presence, revoked or not. Otherwise `POST /v1/sessions` answers 400 (spelling) or 403 (a listener's id), and 500 when the catalog cannot say. An unnamed listener's id is still self-asserted: whoever knows it can join under it.
 
@@ -82,12 +83,12 @@ Pages stay the unit of storage. Retrieval is a **hybrid** over one compiled **su
 |----------|------------|--------|
 | Catalogue traversal | `compiled/index.md` (clickable in the donor reader; engine-refreshed after ingest so every compiled page is listed) | **Shipped** |
 | Lexical (FTS5 / BM25) | `memorome_pages_fts`; one RRF leg | **Shipped** |
-| Semantic (dense) | Whole-page **body** embedding BLOB (front matter excluded); cosine; other RRF leg | **Shipped** (OD-004 model mixing) |
+| Semantic (dense) | Whole-page **body** embedding BLOB (front matter excluded); cosine; other RRF leg | **Shipped**; each vector records its embedding model and dimension, and search never mixes models (§6) |
 | Metadata filtering | subject prefix, `status: superseded`, `valid_from` / `valid_to`; tags, compiled folder, minimum importance | **Shipped** (1.4); tags, folder and importance (1.5) |
 | Knowledge graph | Typed `links:` on pages → `memorome_links` | **Shipped** (1.4); `memorome_neighbors` walks it |
 | Cue index | FTS over link `cues` → page | **Shipped** (1.4): `memorome_cues` + `memorome_cues_fts` |
 | Graph expansion | 1-hop from seed hits, weighted by link `importance` | **Shipped** (1.4) in recall level 1 |
-| Ambient recall | Same pipeline, ambience instead of a query | **Shipped, level 0** (W-003 recall placement: the fused search over the newest three utterances, `internal/recall`); level 1 is `deeprecall` behind the same interface (W-009) |
+| Ambient recall | Same pipeline, ambience instead of a query | **Shipped, level 0** (recall placement, [`12-cognition.md`](12-cognition.md) §4.1: the fused search over the newest three utterances, `internal/recall`); level 1 is `deeprecall` behind the same interface |
 
 `memorome_search` is hybrid FTS5 + cosine RRF over the page body. The row is the record: `content` is the body, `metadata` is the only copy of the page fields (title, tags, status, links, and the rest). The markdown file is an export of that row; its YAML front matter is not indexed and is not embedded. A keyword hit returns the matched span (`excerpt`, `excerpt_start`, `excerpt_end`, byte offsets into the body). A title-only or embedding-only hit returns the leading window of the body. The embedding is that body, not the raw file. Since 1.4 the keyword leg and the cosine leg both apply the facet filters, a cue-match leg and a 1-hop expansion exist in recall level 1 (§7), and `memorome_neighbors` walks links without a query (catalogue-shaped, not search-shaped). The typed pack policy is still roadmap.
 
@@ -115,9 +116,9 @@ A **link** is typed data in page frontmatter, not a second store and not a markd
 
 The donor reader splits that frontmatter out of the markdown body and renders it as page chrome (tags, status, tappable `links:`). Relative markdown hyperlinks in the body are a separate **navigation** layer; they are how a person walks the catalog, not how recall is stored. `compiled/index.md` is rebuilt after ingest (`memorome.RefreshCatalog`) so a missed LLM catalog row cannot hide a page.
 
-### Link kinds (controlled core — OD-012)
+### Link kinds (controlled core)
 
-Five families. Closed core for the first implementation; extra kinds are an open decision (enum vs free-form with this core required).
+Five families. Closed core for the first implementation; the write tools refuse any other kind. Whether extra kinds should ever be allowed is open ([kodama#137](https://github.com/aenima-labs/kodama/issues/137)).
 
 | Family | Kinds | Typical use |
 |--------|-------|-------------|
@@ -144,7 +145,7 @@ The other kinds have no Schema.org counterpart. `before` / `after` / `during` ar
 ### Importance vs relevance
 
 - **Relevance** is computed at query time from culturally shared similarity (FTS rank, cosine). It is not stored.
-- **Importance** is donor-weighted salience, stored on the page and/or the link: `low | medium | high`, plus `importance_context` (why it matters) and `stated_by: donor | inferred`. How importance is assigned and whether it decays is OD-013.
+- **Importance** is donor-weighted salience, stored on the page and/or the link: `low | medium | high`, plus `importance_context` (why it matters) and `stated_by: donor | inferred`. How importance is assigned and whether it decays is open ([kodama#180](https://github.com/aenima-labs/kodama/issues/180)).
 
 A link also carries:
 
@@ -186,7 +187,7 @@ revisions:
 | `asserted` | When the donor *said* the current body (session date) |
 | `valid_from` / `valid_to` | When it *held in their life* (may predate capture) |
 
-When a whole page is replaced: old page `status: superseded`, link `kind: supersedes` from the new page (and `superseded_by` on the old). Default recall skips `superseded`; historical questions include them and must attribute the date (KDL-02). Retention of superseded pages vs folding into `life-overview.md` is OD-014.
+When a whole page is replaced: old page `status: superseded`, link `kind: supersedes` from the new page (and `superseded_by` on the old). Default recall skips `superseded`; historical questions include them and must attribute the date (KDL-02). Retention of superseded pages vs folding into `life-overview.md` is open ([kodama#181](https://github.com/aenima-labs/kodama/issues/181)).
 
 Ingest rule: **never silently overwrite** a stated belief. If the donor updates it, append a `revisions:` entry and rewrite the body to the new claim.
 
@@ -211,7 +212,7 @@ The memorizer's `memorome_write` refuses a rewrite that would overwrite silently
 | A negation added ("Born in Tampere" → "Not born in Tampere") | Yes |
 | A sentence reworded with the same meaning | Yes: keep the old wording, or record a revision |
 
-**What the write must then carry.** At least one `revisions:` entry the page did not have (matched on date, from and to; dates compare as days), with `date`, `session`, `from` and `to` filled; `why` stays optional. Entries already on the page are history: a rewrite of a guarded page may not leave fewer of them, whether or not a claim changed (how to compact them later is OD-014).
+**What the write must then carry.** At least one `revisions:` entry the page did not have (matched on date, from and to; dates compare as days), with `date`, `session`, `from` and `to` filled; `why` stays optional. Entries already on the page are history: a rewrite of a guarded page may not leave fewer of them, whether or not a claim changed (how to compact them later is open, [kodama#181](https://github.com/aenima-labs/kodama/issues/181)).
 
 The rule errs on the side of a revision: rewording a sentence for style is refused until the memorizer keeps the old words or records the change. The memorizer is told so in `SCHEMA.md` (factory `schema_default.md`, `revisions:`) and in the write tool's description, so a presence pinned to an older schema version still learns it from the tool and from the refusal. Detail the donor only added belongs around the old sentences or in `memorome_append`, with no revision.
 
@@ -230,7 +231,7 @@ The onboarding graph is a **template** that seeds voids at presence scaffold tim
 | `template` | Seeded from `onboarding/voids.yaml` |
 | `orphan` | Entity mentioned in a transcript or page, no page (today's lint finding) |
 | `deferral` | Donor: "I'll tell you another time" |
-| `listener_miss` | A listener asked; Kodama abstained. Filed by the engine in that listener's own `voids/` only (OD-015, KDL-08/09) |
+| `listener_miss` | A listener asked; Kodama abstained. Filed by the engine in that listener's own `voids/` only (KDL-08/09) |
 | `contradiction` | Two things the donor said cannot both be true; only the donor can settle it. Filed by the memorizer at ingest or by the contradiction pass, in `compiled/voids/` only (since 1.10) |
 | `donor_unknown` | Donor said they never knew / never cared — **negative knowledge**. Kept so world knowledge cannot fill the hole (KDL-03; KDL-23) |
 
@@ -247,15 +248,15 @@ The onboarding graph is a **template** that seeds voids at presence scaffold tim
 
 Ingest: create/close voids on deferrals, "I don't know", and orphan mentions.
 
-### Listener misses (since 1.9; OD-015 closed)
+### Listener misses (since 1.9)
 
 When a listener-mode reply calls `abstain`, the engine files the question as a void in **that listener's own folder**: `compiled/kodama/listeners/<listener>/voids/asked-<words>.md` (`harness.noteListenerMiss` → `memorome.RecordListenerMiss`). The memorizer does not write these.
 
 - **What the page holds.** `origin: listener_miss`, `lifecycle: open`, `priority: low`, `tags: [void, listener_miss]`, `sources:` the session transcripts, and `asked:` one entry per miss with `date`, `session`, `question` (the last sentence of the listener's turn that ends in `?`, or the whole turn) and `reason` (the abstain tool's, when given). The body says who asked and that Kodama had nothing to answer from. The page is stored, written to disk under the presence's folder, logged in the listener's own `log.md`, and derives its `memorome_voids` row like any other void; the embedding comes from the backfill scanner.
 - **One page per question.** The file name is the question's first eight words after dropping fillers ("so", "um", "tell me about", "did", "the", …), so "So, where did Aina go to school?" and "Where did Aina go to school" land on one page. A repeat adds an `asked:` entry (none when the same session asks the same words again, as a retry does) and sets `lifecycle: open` again: Kodama abstaining means whatever was meant to cover it did not.
 - **When.** Only from the reply the session keeps, after the turn is stored: a speculative reply that is dropped files nothing, since the abstain tool itself writes nothing. Only for a session whose listener memory is kept: a named listener (an anonymous or eval listener's folder is never read again), a presence without `listener_memory=session` (`SessionOnlyMemory`), a spoken session (text sessions are not compiled either), and not `memorizer_jobs=off` (an evaluation run leaves the memorome as it was).
-- **Privacy (OD-015, KDL-08/09).** A listener's question never enters the donor subject. Donor search and read never see `compiled/kodama/`; another listener's session filters to its own folder (§1a), so neither a donor session nor another listener can search, read, list or be briefed from the void. The memorizer's write tools refuse `origin: listener_miss` anywhere but a listener's own `voids/` folder, so a donation pass cannot file one under `compiled/voids/` either. The listener's own later sessions may find it with `subject=kodama`.
-- **Not done.** Nothing turns a listener miss into an interview question for the donor. Doing that would show the donor what a listener asked, which OD-015 leaves to a future decision with donor consent.
+- **Privacy (KDL-08/09).** Decided 29 Nov 2026: a listener miss is filed, but only in that listener's own folder, so a listener's question never enters the donor subject. Donor search and read never see `compiled/kodama/`; another listener's session filters to its own folder (§1a), so neither a donor session nor another listener can search, read, list or be briefed from the void. The memorizer's write tools refuse `origin: listener_miss` anywhere but a listener's own `voids/` folder, so a donation pass cannot file one under `compiled/voids/` either. The listener's own later sessions may find it with `subject=kodama`.
+- **Never offered to the donor.** Nothing turns a listener miss into an interview question for the donor: that would show the donor what a listener asked, and would need its own decision with donor consent ([kodama#187](https://github.com/aenima-labs/kodama/issues/187)).
 
 ### Contradictions (since 1.10)
 
@@ -359,37 +360,9 @@ Backthoughts (`recall.semantic`, `recall.episodic`, `topics`) feed this pipeline
 
 ---
 
-## 8. Status
+## 8. Planned work and open decisions
 
-| Element | Status | Tracked as |
-|---------|--------|------------|
-| Catalogue, FTS5, cosine RRF | Shipped | Phase 2 (existing) |
-| `memorome_search` subject filter (`donor` / `kodama`) | **Shipped** | 1.1 |
-| Interaction ingest → the listener's own folder only; donation cannot write `compiled/kodama/` | **Shipped** (2 Nov) | OD-016 |
-| Per-listener compiled memory and briefing | **Shipped** (2 Nov) | OD-016 reopened and closed |
-| Listener media upload | Not in scope | — |
-| `links:` / `revisions:` / importance / bi-temporal / `superseded` in SCHEMA.md | **Prompted** | W-009 |
-| `compiled/voids/` conventions + fixture pages | **Prompted** | W-009 |
-| `onboarding/voids.yaml` template | **Built** (29 Nov); loaded and validated with `onboarding/` | W-009 / Phase 6 |
-| Frontmatter derivation on every write (facets, derived tables) | **Shipped** (26 Nov) | W-009 / Phase 2 |
-| `memorome_links`, `memorome_cues`, `memorome_revisions`, `memorome_voids` | **Shipped** (26 Nov) | W-009 / Phase 2 |
-| Superseded + validity filters in `memorome_search` | **Shipped** (26 Nov) | W-009 / Phase 2 |
-| Cue seed + one-link expansion (recall level 1) | **Shipped** (26 Nov) | W-009 / Phase 2 |
-| `memorome_neighbors` | **Built** (26 Nov); offered to the friend with `recall.neighbors=on` (1 Dec), default off; not yet measured on a presence | W-009 / Phase 2 |
-| Recall levels 0–2, `recall-bench` | **Built** (26 Nov) | W-009 |
-| Level 2's model reader, `models.recall_reader`, prompt `recall_reader`; levels 1 and 2 on the reply path (`recall.wait_level`, `recall.background_level`) | **Built** (29 Nov); not yet measured on a presence | W-009 |
-| Embedding provenance, re-embed, snapshots | **Shipped** (26 Nov) | W-009 |
-| Tag / folder / importance filters in search | **Shipped** (29 Nov) | W-009 |
-| Typed pack policy into WM slots | Roadmap | W-003 + W-009 |
-| No silent overwrite in ingest (`revisions:` required when a claim changes) | **Shipped** (29 Nov): write-tool guard, §4 | W-009 |
-| Contradiction queue: `contradiction` voids, write-tool checks, the scheduled contradiction pass, offered through the `voids` contribution | **Built** (1 Dec), §5; replaces the lint pass's candidates in `open-questions.md` | W-009 |
-| Void scaffold, `voids` contribution, `on_request` growth | **Built** (29 Nov); existing presences not back-filled | W-009 / Phase 6 |
-| `listener_miss` from `abstain` | **Shipped** (29 Nov): the listener's own `voids/`, §5 | W-009; OD-015 closed |
-| Listener misses as donor elicitation | Not planned: needs a decision with donor consent | OD-015 |
-| Graph-aware `recall.*` / `topics` | Roadmap | W-003 + Phase 7 |
-| `kodama-recall` eval pack (Circumstances) | Roadmap | not written yet |
-
-Open decisions: OD-012 (kind taxonomy), OD-013 (importance assignment/decay), OD-014 (revision compaction). OD-015 (`listener_miss` privacy) and OD-016 (per-listener Kodama compiled) are **closed**.
+Not kept here: what is planned or open is on the [Ænima Labs board](https://github.com/orgs/aenima-labs/projects/1). The open decisions on this contract are link kinds beyond the core ([kodama#137](https://github.com/aenima-labs/kodama/issues/137)), importance assignment and decay ([kodama#180](https://github.com/aenima-labs/kodama/issues/180)) and revision compaction ([kodama#181](https://github.com/aenima-labs/kodama/issues/181)).
 
 ---
 
@@ -397,5 +370,5 @@ Open decisions: OD-012 (kind taxonomy), OD-013 (importance assignment/decay), OD
 
 - Fast path, blackboard, memorizer pass *runtime*: [`12-cognition.md`](12-cognition.md).
 - L0 / KDL prose: `docs/reference/l0-guardrail-spec.md`.
-- Chunking granularity (still whole-page): archived Drive Product Roadmap v1.9 §8.
-- Embedding-model mixing: OD-004.
+- Chunking granularity: on `main` pages are embedded and retrieved whole; chunked embedding is [kodama#128](https://github.com/aenima-labs/kodama/issues/128).
+- Embedding-model mixing: one model per environment, recorded on every vector (§6; [kodama#136](https://github.com/aenima-labs/kodama/issues/136)).

@@ -36,6 +36,7 @@ func isValidSlug(slug string) bool {
 //	GET    /v1/admin/presences/{id}             — presence + invites + keys
 //	PATCH  /v1/admin/presences/{id}             — {display_name?, status?, notes?}
 //	POST   /v1/admin/presences/{id}/rename      — {slug}; copies the memorome folder
+//	POST   /v1/admin/presences/{id}/sessions/delete — {listener_id?, from?, until?, delete?}; kodama-api deletes, audited
 //	POST   /v1/admin/presences/{id}/activate
 //	DELETE /v1/admin/presences/{id}
 //	GET    /v1/admin/presences/{id}/invites
@@ -499,6 +500,7 @@ func (s *Server) registerAdminRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/admin/presences/{id}/onboarding/visits", require(s.handleOnboardingVisits))
 	mux.HandleFunc("GET /v1/admin/presences/{id}/onboarding/responses", require(s.handleOnboardingResponses))
 	mux.HandleFunc("POST /v1/admin/presences/{id}/fixtures/{name}", require(s.handleApplyFixture))
+	mux.HandleFunc("POST /v1/admin/presences/{id}/sessions/delete", require(s.handleDeleteSessions))
 
 	mux.HandleFunc("GET /v1/admin/operators", require(func(w http.ResponseWriter, r *http.Request) {
 		ops, err := s.cat.ListOperators(r.Context())

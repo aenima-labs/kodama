@@ -18,8 +18,8 @@ The peer-reviewed literature (Engramme / Kreiman-lab memory neuroscience, AI age
 - **What we add on top:** Kodama-specific harness layers in `backend/internal/harness/`:
   - `provenance/` — streaming validator that rejects uncited tokens (listener/friend role)
   - `context/` (`promptctx`) — budgeted, slotted merge of contributions into a YAML working-memory document, injected per turn (not stored in session history)
-  - `history_trim.go` — drop-oldest backstop (to be replaced by adk-go compaction in W-002)
-- **What we do not yet use from adk-go v2:** `workflowagent`, framework compaction, `IsolationScope`. Those are W-002.
+  - `history_trim.go` — drop-oldest backstop (to be replaced by adk-go compaction, [kodama#219](https://github.com/aenima-labs/kodama/issues/219))
+- **What we do not yet use from adk-go v2:** `workflowagent`, framework compaction, `IsolationScope` ([kodama#219](https://github.com/aenima-labs/kodama/issues/219), [kodama#214](https://github.com/aenima-labs/kodama/issues/214), [kodama#206](https://github.com/aenima-labs/kodama/issues/206)).
 - **Contribution policy:** If we improve adk-go (e.g. streaming tool-call grammar gate), we open a PR upstream rather than fork.
 
 ### pi.dev
@@ -68,7 +68,7 @@ The peer-reviewed literature (Engramme / Kreiman-lab memory neuroscience, AI age
 ### Karpathy LLM-wiki
 
 - **Link:** <https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f>
-- **What we adopt:** Markdown as the canonical store, a `SCHEMA.md` convention layer, ingest-then-lint passes. We call the compiled output the **compiled memorome** ([`13-glossary.md`](13-glossary.md)). The schema is the memorizer's system prompt today; enforcement (lint pass, frontmatter, listener pages) is W-004.
+- **What we adopt:** Markdown as the canonical store, a `SCHEMA.md` convention layer, ingest-then-lint passes. We call the compiled output the **compiled memorome** ([`13-glossary.md`](13-glossary.md)). The schema is the memorizer's system prompt today; enforcement beyond the write-tool guard (lint pass, frontmatter) is planned ([kodama#223](https://github.com/aenima-labs/kodama/issues/223), [kodama#226](https://github.com/aenima-labs/kodama/issues/226)).
 
 ---
 

@@ -148,7 +148,8 @@ const usage = `kdctl [--env dev|prod] [--json] [--platform URL] [--api URL] <com
   invites mint [--email <address> [--note <text>]]
   passkeys list|revoke|admin
   evals run|compare
-  sessions list
+  sessions list [--presence SLUG] [--limit N]
+  sessions delete --presence SLUG [--listener ID] [--from DATE] [--until DATE] [--yes]   (a dry run without --yes)
   traces show|open
   models
   fixtures apply <name> --presence SLUG
