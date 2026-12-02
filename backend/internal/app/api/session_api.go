@@ -675,6 +675,10 @@ type sessionSummaryView struct {
 	SettingsID     string  `json:"settings_id"`
 	BackendVersion string  `json:"backend_version"`
 	ClientVersion  string  `json:"client_version"`
+	ListenerID     string  `json:"listener_id"`
+	// ContentDeletedAt is set once `kdctl sessions delete` removed the
+	// session's turns, traces and transcript; the counts above stay.
+	ContentDeletedAt *string `json:"content_deleted_at,omitempty"`
 }
 
 func sessionSummaryViewFrom(s data.SessionSummary) sessionSummaryView {
@@ -697,6 +701,11 @@ func sessionSummaryViewFrom(s data.SessionSummary) sessionSummaryView {
 		SettingsID:     s.SettingsID,
 		BackendVersion: s.BackendVersion,
 		ClientVersion:  s.ClientVersion,
+		ListenerID:     s.ListenerID,
+	}
+	if s.ContentDeletedAt != nil {
+		deleted := s.ContentDeletedAt.UTC().Format(time.RFC3339)
+		v.ContentDeletedAt = &deleted
 	}
 	if s.ReadyAt != nil {
 		ready := s.ReadyAt.UTC().Format(time.RFC3339)
