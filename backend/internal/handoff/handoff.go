@@ -103,7 +103,7 @@ type Options struct {
 // is one GCS read; at 0.5 s an always-on owner makes ~173k a day (~$2/month).
 func (o Options) withDefaults() Options {
 	if o.Stale == 0 {
-		o.Stale = 60 * time.Second
+		o.Stale = 30 * time.Second
 	}
 	if o.WaitMax == 0 {
 		o.WaitMax = 40 * time.Second
