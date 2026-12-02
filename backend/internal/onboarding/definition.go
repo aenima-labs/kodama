@@ -2,7 +2,7 @@
 // statically-validated state machine (loaded from versioned YAML, never from
 // code) that drives a donor through introduction, questionnaire (L1), and
 // interview (L2) sections. See kodama/onboarding/ for the definitions this
-// package loads, and docs/11-worklog.md (workstream W-001) for the design
+// package loads, and docs/03-architecture.md ("Onboarding graph") for the design
 // rationale, including the explicit lessons taken from social-pro's
 // closures-in-a-PHP-array approach (kept here only as a cautionary reference,
 // not a dependency).

@@ -537,7 +537,7 @@ def cmd_ready(args: list[str]) -> None:
         f"Presence {PRESENCE}: {pres.get('display_name')}, {pres.get('status')}",
         "slush ready --fix"
         if pres
-        else f"{PRESENCE} is missing on {ENV}: see docs/17-slush-booth.md §3.2",
+        else f"{PRESENCE} is missing on {ENV}: see docs/archive/17-slush-booth.md §3.2",
     )
 
     active = next(

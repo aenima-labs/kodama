@@ -27,7 +27,7 @@ func (v ValidationErrors) Error() string {
 // package's engine relies on, so a malformed graph fails at build/CI time
 // (`inv onboarding.validate`) rather than mid-conversation with a donor —
 // the central lesson taken from social-pro's runtime-only failure mode (see
-// the package doc comment and docs/11-worklog.md workstream W-001). Returns
+// the package doc comment and docs/03-architecture.md "Onboarding graph"). Returns
 // nil if the definition is sound.
 func Validate(def *Definition) error {
 	var errs ValidationErrors
