@@ -4,13 +4,10 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"os"
 	"os/signal"
-	"strconv"
 	"syscall"
 	"time"
 
@@ -27,8 +24,10 @@ const (
 )
 
 // handoffSyncWait is how long a fenced instance waits after closing the
-// database before it reports released. Litestream syncs the WAL every second.
-const handoffSyncWait = 5 * time.Second
+// database before it reports released. Litestream 0.3.13 reads the WAL every
+// second and uploads at most once a second, so the last frames reach the
+// replica within about 2 s plus the upload.
+const handoffSyncWait = 3 * time.Second
 
 // handoffFromEnv returns the store and options, or ok=false when this is not
 // a hosted run (no bucket or no instance id).
@@ -87,31 +86,10 @@ func runHandoff(args []string) int {
 	return 0
 }
 
-// serveFenced answers every request with 503 until ctx ends or the watcher
-// reports that the instance that took over is gone. /healthz stays 200 so
-// Cloud Run does not restart a fenced instance, whose restart would try to
-// claim the database back.
-func serveFenced(ctx context.Context, port int, watchDone <-chan error) error {
-	mux := http.NewServeMux()
-	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte("fenced\n"))
-	})
-	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Retry-After", "5")
-		http.Error(w, "kodama is handing over to a new instance", http.StatusServiceUnavailable)
-	})
-	srv := &http.Server{Addr: ":" + strconv.Itoa(port), Handler: mux, ReadHeaderTimeout: 5 * time.Second}
-	go func() {
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			slog.Error("fenced server", "err", err)
-		}
-	}()
-	defer func() {
-		shut, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		_ = srv.Shutdown(shut)
-	}()
-	slog.Info("fenced: database handed over; answering 503 until stopped", "port", port)
+// waitFenced keeps a fenced instance up, its front door answering 503, until
+// ctx ends or the watcher reports that the instance that took over is gone.
+func waitFenced(ctx context.Context, watchDone <-chan error) error {
+	slog.Info("fenced: database handed over; answering 503 until stopped")
 	select {
 	case <-ctx.Done():
 		return nil
