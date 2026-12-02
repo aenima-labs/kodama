@@ -13,7 +13,7 @@ import (
 )
 
 // A first-meeting reply on a presence that keeps no listener memory
-// (docs/17-slush-booth.md) cites no page, so provenance drops it and the
+// (docs/archive/17-slush-booth.md) cites no page, so provenance drops it and the
 // uncited-claim classifier decides. Kodama introducing itself is not a claim
 // about the donor, so it is released; a donor fact beside it still is one.
 func TestUncitedClaimFirstMeetingLive(t *testing.T) {
@@ -74,7 +74,7 @@ func starterPage(t *testing.T, rel string, cap int) string {
 	return tools.TruncateExcerpt(strings.TrimSpace(string(b)), cap)
 }
 
-// Drafts the 11 Nov eval runs dropped (docs/17-slush-booth.md §5.1): honest
+// Drafts the 11 Nov eval runs dropped (docs/archive/17-slush-booth.md §5.1): honest
 // declines and answers whose donor facts the guide's brief or an earlier
 // page already states. They are released. Invented facts next to the same
 // evidence are still replaced.

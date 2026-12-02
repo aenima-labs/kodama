@@ -2,7 +2,7 @@
 
 # Kodama — Gemini Live engine
 
-> **Status:** On branch `gemini-live-spike`. Measured on dev through LiveKit and the listener app: two runs with clips on 24 Nov 2026 and one with the voice track on 25 Nov. For each run, slush-aina was switched to Live and then back. Not merged.
+> **Status:** Active: on `main` since 27 Nov 2026 ([kodama#104](https://github.com/aenima-labs/kodama/issues/104)); a presence opts in through its realtime slot (below). Measured on dev through LiveKit and the listener app: two runs with clips on 24 Nov 2026 and one with the voice track on 25 Nov.
 > **Last updated:** 2026-12-01
 
 ---
@@ -93,7 +93,7 @@ Deployment config (`config/base.yaml`, `models.`):
   - `live.turn` logs `first_audio_ms` from the end of speech.
   - Token usage is recorded under component `realtime`, provider `gemini-live`.
 
-## Not carried over (first version)
+## What the Live engine does not do
 
 - The speech gate. Live answers what it hears.
 - The output checks and token-level provenance.
@@ -198,14 +198,13 @@ Checked on 25 Nov 2026, before building the track:
 - **Vertex has no direct path from the app to Live.** Ephemeral tokens exist only on the Gemini Developer API, and Google's Vertex Live documentation points WebRTC at partners such as LiveKit.
 - **We would have to rebuild what WebRTC gives us,** for both apps and for the cascade, which also runs on LiveKit: a playout buffer, echo cancellation, an event channel, and packet-loss handling on top of TCP.
 
-## Open
+## Region and voice
 
-- **Barge-in over the track.** Talk over an answer on dev and check that it stops at once and that the rest of the answer is dropped.
-- **iPhone.** That Safari plays the track after a tap, and that the iOS app routes it to the loudspeaker. Neither is tested.
-
-- **Region and data residency.** Live runs in `us-central1`, so donor content leaves the EU.
+- **Region.** Live runs in `us-central1` only (it is not served on `global`, `europe-west1` or `europe-west4`, checked 20 Nov 2026), so a Live session's audio and the donor content in its prompt leave the EU. Which engine listeners get is [kodama#158](https://github.com/aenima-labs/kodama/issues/158).
 - **Voice.** Live speaks in a prebuilt voice: `models.gemini_live_voice`, which is deployment config and defaults to Kore. The cascade on slush-aina speaks as ElevenLabs "Daniel" (authoritative, British).
   - Vertex has 30 prebuilt voices. Google's docs say tone and accent follow the system instructions. Asking for a faster or slower pace doesn't reliably work.
   - A custom voice (`replicated_voice_config`, a 10–20 s sample of 24 kHz PCM) works on `gemini-3.8-live` for "select customers" only, through the Google Cloud account team. In a forum post from 1 Nov 2026, a project without access got error 1007 ("not allowlisted"). We are responsible for the consent and rights to the sample. The sample also sets the pace: time-stretch it to speed the voice up or slow it down.
   - genai v1.70 sends `ReplicatedVoiceConfig` on the Live path to Vertex. It is untested here.
-- **Speech gate.** Live hears side talk and may answer it. Either the gate runs on Live's transcript and holds the reply, or the prompt has to carry it.
+- **Side talk.** Live hears side talk and may answer it: there is no speech gate on this engine.
+
+Open work on Live (speech gate, disclosure guard, voice, barge-in and iPhone checks) is tracked as issues on the [board](https://github.com/orgs/aenima-labs/projects/1).

@@ -14,7 +14,7 @@ import (
 )
 
 // A listener miss is a question a listener asked that Kodama abstained on
-// (docs/14-memorome.md §5, OD-015). It is filed as a void in that listener's
+// (docs/14-memorome.md §5). It is filed as a void in that listener's
 // own folder, compiled/kodama/listeners/<listener>/voids/, so it stays with
 // the listener's memory: a donor session, the donor's search and every other
 // listener's session filter that folder out. The engine writes it, not the
@@ -221,7 +221,7 @@ func appendFile(path, text string) error {
 }
 
 // checkListenerMissOrigin keeps listener misses out of the donor tree: a page
-// with origin listener_miss belongs in a listener's own voids/ folder (OD-015).
+// with origin listener_miss belongs in a listener's own voids/ folder (docs/14-memorome.md §5).
 func checkListenerMissOrigin(relPath string, meta map[string]any) error {
 	if origin, _ := meta["origin"].(string); origin != OriginListenerMiss {
 		return nil

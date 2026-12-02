@@ -36,7 +36,7 @@ type evalFixture struct {
 var evalFixtures = map[string]evalFixture{
 	"donor-elias": {DisplayName: "Elias Karvonen", ProbePath: "compiled/events/railway-career.md"},
 	"donor-aina":  {DisplayName: "Aina Kaarnisto", ProbePath: "compiled/events/declining-the-offer-2009.md"},
-	// slush-aina is Aina for the Slush quick demo (docs/17-slush-booth.md):
+	// slush-aina is Aina for the Slush quick demo (docs/archive/17-slush-booth.md):
 	// the same memorome, its own sessions and listeners, and
 	// listener.memory=session so every visitor is a first meeting.
 	"slush-aina": {DisplayName: "Aina Kaarnisto", ProbePath: "compiled/events/declining-the-offer-2009.md", Starter: "donor-aina"},

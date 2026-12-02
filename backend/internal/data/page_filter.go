@@ -67,7 +67,9 @@ func KodamaCompiledFilter() PageFilter {
 const KodamaListenersPrefix = KodamaCompiledPrefix + "listeners/"
 
 // ListenerCompiledPrefix is the folder that holds Kodama's memory of one
-// listener's conversations. No listener ever reads another's folder.
+// listener's conversations. No listener ever reads another's folder. Ids
+// with other characters than a-z, 0-9, "-" and "_" can share a folder, so
+// CheckClientListenerID refuses them from a client.
 func ListenerCompiledPrefix(listenerID string) string {
 	var b strings.Builder
 	for _, r := range listenerID {
