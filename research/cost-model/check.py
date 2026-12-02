@@ -56,7 +56,7 @@ DASHBOARDS = {
     "openai": "https://platform.openai.com/usage (Usage, the month, Cost tab)",
     "gcp": "https://console.cloud.google.com/billing → Reports, the month, group by service",
     "elevenlabs": "https://elevenlabs.io/app/subscription (plan) and its Usage page (characters)",
-    "livekit": "https://cloud.livekit.io → project → Billing (plan, connection minutes, amount)",
+    "livekit": "https://cloud.livekit.io → project → Billing → Statements, the month (plan, WebRTC participant minutes, downstream GB, total)",
     "apple": "https://developer.apple.com/account (membership; $99 a year)",
     "workspace": "https://admin.google.com → Billing (the month's invoice)",
 }
@@ -594,15 +594,32 @@ def elevenlabs_bill(month: Month) -> Bill:
             facts[label] = int(sum(v[-1] for v in u.get("usage", {}).values() if v))
         except Unavailable as e:
             facts[label] = f"not read ({e})"
+    annual = "annual" in str(sub.get("billing_period"))   # monthly_period, annual_period
+    per = 12 if annual else 1
+    note = " (annual plan: a twelfth of the yearly charge)" if annual else ""
+    # Past invoices are not in the API, but the next one is: the plan's charge
+    # with tax and discounts, a period ahead. A month without a plan change
+    # costs the same.
+    inv = sub.get("next_invoice") or {}
+    if inv.get("amount_due_cents") is not None and str(sub.get("currency", "usd")).lower() == "usd":
+        due = inv["amount_due_cents"] / 100
+        when = dt.datetime.fromtimestamp(inv["next_payment_attempt_unix"], dt.timezone.utc).date().isoformat() \
+            if inv.get("next_payment_attempt_unix") else "?"
+        facts["next invoice"] = f"${due:,.2f} on {when}; tax {inv.get('tax_cents') or 0} ¢, " \
+                                f"discounts: {len(inv.get('discounts') or [])}"
+        if sub.get("open_invoices"):
+            facts["unpaid invoices"] = len(sub["open_invoices"])
+        if sub.get("pending_change"):
+            facts["pending plan change"] = json.dumps(sub["pending_change"])[:120]
+        return Bill(due / per, (due, "USD"), {f"{sub.get('tier')} plan, next invoice{note}": due / per}, facts,
+                    "API: ElevenLabs subscription, its next invoice (past invoices are not in the API)")
     plan = P["elevenlabs_plans"].get(str(sub.get("tier", "")).lower())
     if plan is None:
-        b = Bill(None, None, {}, facts, "API: ElevenLabs subscription",
-                 f"plan {sub.get('tier')!r} has no price in inputs.yaml; copy the invoice into the month's yaml")
-        return b
-    amount = plan["monthly"] * (12 if sub.get("billing_period") == "annual" else 1)
-    note = " (annual plan: the monthly price × 12 is billed once a year)" if sub.get("billing_period") == "annual" else ""
-    return Bill(plan["monthly"], (amount, "USD"), {f"{sub.get('tier')} plan{note}": plan["monthly"]}, facts,
-                "API: ElevenLabs subscription (plan price from inputs.yaml; past invoices are not in the API)")
+        return Bill(None, None, {}, facts, "API: ElevenLabs subscription",
+                    f"no next invoice, and plan {sub.get('tier')!r} has no price in inputs.yaml; "
+                    "copy the invoice into the month's yaml")
+    return Bill(plan["monthly"], (plan["monthly"] * per, "USD"), {f"{sub.get('tier')} plan{note}": plan["monthly"]},
+                facts, "API: ElevenLabs subscription (no next invoice; plan price from inputs.yaml)")
 
 
 def livekit_bill(month: Month) -> Bill:

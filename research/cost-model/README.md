@@ -47,7 +47,7 @@ The `billing_export` dataset is not in terraform: the deploy account has no BigQ
 
 A GCP invoice month runs on Pacific time, so November's runs to 1 Dec 08:00 UTC, while the meter counts UTC days. The export loads usage hourly, a few hours late, and a new export backfills the month before it at its own pace; the check reads the bill only once the table holds usage to within 3 hours of the invoice month's end, and otherwise says how far it got.
 
-ElevenLabs' API does not list past invoices, so its bill is the plan's price from `inputs.yaml`; a plan without a price there goes in by hand. Its plan is counted in credits over a period from the 15th, not in characters per calendar month; the report converts at the month's credits per character.
+ElevenLabs' API does not list past invoices, but its subscription carries the next one, with tax and discounts; that is the month's bill, since a month without a plan change costs the same. Without a next invoice the bill is the plan's price from `inputs.yaml`, and a plan without a price there goes in by hand. Its plan is counted in credits over a period from the 15th, not in characters per calendar month; the report converts at the month's credits per character.
 
 A month's yaml, with every field optional except `amount`:
 
@@ -60,7 +60,7 @@ bills:
     lines: {Vertex AI: 9.10}  # by service; Vertex AI is compared with the metered Gemini usage
     read_on: 2026-12-02
     source: "console Billing → Reports, by service"
-  livekit: {amount: 0, currency: USD, plan: build, connection minutes: 2900, read_on: 2026-12-02}
+  livekit: {amount: 0, currency: USD, plan: build, participant minutes: 1443, downstream GB: 1, read_on: 2026-12-02}
 notes: |
   Why each flagged line differs, or the ticket that will find out.
 ```
