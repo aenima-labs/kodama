@@ -1,4 +1,4 @@
-// cspell:ignore chunkbench unembedded mcnemar binom hier hierbench hcos hcost hquestion hrow hscored hvariant hvec
+// cspell:ignore chunkbench lqs qplace qplaces unembedded mcnemar binom hier hierbench hcos hcost hquestion hrow hscored hvariant hvec
 //go:build chunkbench && sqlite_fts5
 
 package memorome_test
@@ -23,6 +23,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -42,6 +43,72 @@ type benchQuestion struct {
 	Target string `json:"target"`
 	EN     string `json:"en"`
 	FI     string `json:"fi"`
+	// The long-page set (questions-long.json) also quotes the answer and says
+	// where in the target page it starts: start, middle or end third.
+	Answer   string  `json:"answer,omitempty"`
+	Position string  `json:"position,omitempty"`
+	Offset   float64 `json:"offset,omitempty"`
+}
+
+// benchPositions are the long-page set's answer places, in page order.
+var benchPositions = []string{"start", "middle", "end"}
+
+// longSet is the long-page set (kodama#258), chosen by KODAMA_BENCH_SET=long:
+// one synthetic donor's long pages and questions whose answers are spread
+// over the start, middle and end of their page. English only.
+func longSet() bool { return os.Getenv("KODAMA_BENCH_SET") == "long" }
+
+func loadQuestions(t *testing.T, root string, files ...string) []benchQuestion {
+	var qs []benchQuestion
+	for _, f := range files {
+		raw, err := os.ReadFile(filepath.Join(root, "research", "page-chunking", f))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var part []benchQuestion
+		if err := json.Unmarshal(raw, &part); err != nil {
+			t.Fatal(err)
+		}
+		qs = append(qs, part...)
+	}
+	return qs
+}
+
+// loadLongSet reads the long-page corpus and its questions, and checks every
+// answer is quoted from its target page at the place recorded.
+func loadLongSet(t *testing.T, root string) ([]benchPage, []benchQuestion) {
+	pages := loadPages(t, filepath.Join(root, "research", "page-chunking", "donor-ros", "compiled"))
+	qs := loadQuestions(t, root, "questions-long.json")
+	byPath := map[string]benchPage{}
+	for _, p := range pages {
+		byPath[p.path] = p
+	}
+	for _, q := range qs {
+		p, ok := byPath["compiled/"+q.Target]
+		if !ok {
+			t.Fatalf("%s: no page %s", q.ID, q.Target)
+		}
+		i := strings.Index(p.body, q.Answer)
+		if q.Answer == "" || i < 0 || strings.Count(p.body, q.Answer) != 1 {
+			t.Fatalf("%s: answer %q is not quoted once from %s", q.ID, q.Answer, q.Target)
+		}
+		frac := float64(utf8.RuneCountInString(p.body[:i])) / float64(utf8.RuneCountInString(p.body))
+		pos := benchPositions[min(int(frac*3), 2)]
+		if pos != q.Position {
+			t.Fatalf("%s: answer at %.3f is %s, recorded %s", q.ID, frac, pos, q.Position)
+		}
+	}
+	return pages, qs
+}
+
+// benchLangs are the languages the questions are asked in.
+func benchLangs(qs []benchQuestion) []string {
+	for _, q := range qs {
+		if q.FI != "" {
+			return []string{"en", "fi"}
+		}
+	}
+	return []string{"en"}
 }
 
 // cachedEmbedder remembers vectors by text, and counts what it sends.
@@ -268,7 +335,7 @@ func run(t *testing.T, ctx context.Context, emb *cachedEmbedder, corpus string, 
 	}
 	res.Chunks, res.Unembedded = st.Chunks, st.Missing
 	for _, mode := range []string{"vector", "hybrid"} {
-		for _, lang := range []string{"en", "fi"} {
+		for _, lang := range benchLangs(qs) {
 			sp := &split{}
 			for _, q := range qs {
 				text := q.EN
@@ -367,18 +434,7 @@ func TestChunkBench(t *testing.T) {
 			_ = json.Unmarshal(raw, &emb.cache)
 		}
 	}
-	var qs []benchQuestion
-	for _, f := range []string{"questions.json", "questions-b.json"} {
-		raw, err := os.ReadFile(filepath.Join(root, "research", "page-chunking", f))
-		if err != nil {
-			t.Fatal(err)
-		}
-		var part []benchQuestion
-		if err := json.Unmarshal(raw, &part); err != nil {
-			t.Fatal(err)
-		}
-		qs = append(qs, part...)
-	}
+	qs := loadQuestions(t, root, "questions.json", "questions-b.json")
 	aina := loadPages(t, filepath.Join(root, "data", "memorome-starter", "donor-aina", "compiled"))
 	pool := append(loadPages(t, filepath.Join(root, "data", "memorome-starter", "donor-elias", "compiled")),
 		loadPages(t, filepath.Join(root, "data", "memorome-starter", "donor-tessaly", "compiled"))...)
@@ -389,6 +445,15 @@ func TestChunkBench(t *testing.T) {
 		{"starter", aina},
 		{"tail", longPages(aina, pool, 4000, true)},
 		{"head", longPages(aina, pool, 4000, false)},
+	}
+	if longSet() {
+		var long []benchPage
+		long, qs = loadLongSet(t, root)
+		corpora = corpora[:0]
+		corpora = append(corpora, struct {
+			name  string
+			pages []benchPage
+		}{"long", long})
 	}
 	variants := []variant{
 		{"whole-capped-3000", wholePage(3000)},
@@ -418,8 +483,9 @@ func TestChunkBench(t *testing.T) {
 			results = append(results, r)
 			line := fmt.Sprintf("%-8s %-22s chunks %3d unembedded %2d |", c.name, v.name, r.Chunks, r.Unembedded)
 			for _, k := range []string{"vector-en", "vector-fi", "hybrid-en", "hybrid-fi"} {
-				s := r.Splits[k]
-				line += fmt.Sprintf(" %s %2d/%2d/%2d", k, s.Top1, s.Top4, s.Top5)
+				if s := r.Splits[k]; s != nil {
+					line += fmt.Sprintf(" %s %2d/%2d/%2d", k, s.Top1, s.Top4, s.Top5)
+				}
 			}
 			t.Log(line)
 		}
@@ -445,6 +511,9 @@ func TestChunkBench(t *testing.T) {
 		}
 		base, md1 := find("whole-capped-3000"), find("chunk-md1")
 		for _, k := range []string{"vector-en", "vector-fi", "hybrid-en", "hybrid-fi"} {
+			if md1.Ranks[k] == nil {
+				continue
+			}
 			a, b, p := mcnemar(base.Ranks[k], md1.Ranks[k])
 			tests = append(tests, test{c.name, k, base.Variant, md1.Variant, a, b, p})
 			t.Logf("McNemar top-1 %s %s: whole-capped only %d, md1 only %d, p = %.3f", c.name, k, a, b, p)
@@ -475,6 +544,10 @@ func TestChunkBench(t *testing.T) {
 //	KODAMA_BENCH_EMBED_URL=http://localhost:8081 KODAMA_BENCH_CACHE=/tmp/hier-cache.json \
 //	KODAMA_BENCH_OUT=/tmp/hierbench.json \
 //	go test -tags 'chunkbench sqlite_fts5' ./internal/memorome -run HierBench -v -timeout 120m
+//
+// KODAMA_BENCH_SET=long runs both benches on the long-page set (kodama#258)
+// instead: research/page-chunking/donor-ros and questions-long.json, English,
+// with results split by where the answer sits in its page.
 
 // hvec is one embedded vector of a page.
 type hvec struct {
@@ -794,6 +867,31 @@ func mcnemarAt(a, b []int, k int) (int, int, float64) {
 	return mcnemar(a1, b1)
 }
 
+// tally scores a list of ranks (0: not found).
+func tally(ranks []int) *split {
+	sp := &split{N: len(ranks)}
+	for _, r := range ranks {
+		if r == 0 {
+			sp.Missing++
+			continue
+		}
+		sp.MRR += 1 / float64(r)
+		if r == 1 {
+			sp.Top1++
+		}
+		if r <= 4 {
+			sp.Top4++
+		}
+		if r <= 5 {
+			sp.Top5++
+		}
+	}
+	if sp.N > 0 {
+		sp.MRR = math.Round(sp.MRR/float64(sp.N)*1000) / 1000
+	}
+	return sp
+}
+
 // distractor is one page above the target, or the target, in a ranking.
 type distractor struct {
 	Place   int     `json:"place"`
@@ -863,18 +961,7 @@ func TestHierBench(t *testing.T) {
 		}
 	}
 	defer saveCache()
-	var qs []benchQuestion
-	for _, f := range []string{"questions.json", "questions-b.json"} {
-		raw, err := os.ReadFile(filepath.Join(root, "research", "page-chunking", f))
-		if err != nil {
-			t.Fatal(err)
-		}
-		var part []benchQuestion
-		if err := json.Unmarshal(raw, &part); err != nil {
-			t.Fatal(err)
-		}
-		qs = append(qs, part...)
-	}
+	qs := loadQuestions(t, root, "questions.json", "questions-b.json")
 	aina := loadPages(t, filepath.Join(root, "data", "memorome-starter", "donor-aina", "compiled"))
 	pool := append(loadPages(t, filepath.Join(root, "data", "memorome-starter", "donor-elias", "compiled")),
 		loadPages(t, filepath.Join(root, "data", "memorome-starter", "donor-tessaly", "compiled"))...)
@@ -894,6 +981,13 @@ func TestHierBench(t *testing.T) {
 		{"tail", tail, tailSplits},
 		{"head", longPages(aina, pool, 4000, false), headSplits},
 	}
+	if longSet() {
+		long, lqs := loadLongSet(t, root)
+		qs = lqs
+		corpora = corpora[:1]
+		corpora[0].name, corpora[0].pages, corpora[0].splits = "long", long, make([]int, len(long))
+	}
+	langs := benchLangs(qs)
 	variants := hierVariants()
 	type hrow struct {
 		Corpus         string            `json:"corpus"`
@@ -909,15 +1003,54 @@ func TestHierBench(t *testing.T) {
 		SectionsFit    int               `json:"sections_fit,omitempty"`
 		SectionsTotal  int               `json:"sections_total,omitempty"`
 		PageVectorsFit int               `json:"page_vectors_fit,omitempty"`
+		// The long-page set only: the splits and the tests against md1 by
+		// the answer's place in its page (mode, then position).
+		ByPosition   map[string]map[string]*split    `json:"by_position,omitempty"`
+		McNemarByPos map[string]map[string][2][3]any `json:"mcnemar_by_position_vs_md1,omitempty"` // [top 1, top 4]
 	}
 	var rows []hrow
 	var breakdown []hquestion
 	costs := map[string]map[string]*hcost{}
-	modes := []string{"vector-en", "vector-fi", "hybrid-en", "hybrid-fi"}
+	var modes []string
+	for _, m := range []string{"vector", "hybrid"} {
+		for _, lang := range langs {
+			modes = append(modes, m+"-"+lang)
+		}
+	}
+	positioned := qs[0].Position != ""
+	type qplace struct {
+		ID       string  `json:"id"`
+		Target   string  `json:"target"`
+		Position string  `json:"position"`
+		Offset   float64 `json:"offset"`
+		InHead   bool    `json:"in_page_head"`
+		HeadCut  float64 `json:"page_head_cut"` // share of the body's bytes the page-head vector covers
+	}
+	var qplaces []qplace
+	placeGroups := []string{"start", "middle", "end", "in-head", "past-head",
+		"start/in-head", "start/past-head", "middle/in-head", "middle/past-head", "end/in-head", "end/past-head"}
 	for _, c := range corpora {
 		cost := map[string]*hcost{}
 		costs[c.name] = cost
 		hps := buildHPages(ctx, t, emb, c.pages, c.splits, cost)
+		// The long-page set's groups of a question: the answer's third of the
+		// page, whether its span lies inside the page-head vector's cut (the
+		// page's longest start that chunk.Fits), and the two together.
+		places := make([][]string, len(qs))
+		if positioned {
+			for qi, q := range qs {
+				hp := &hps[slices.IndexFunc(hps, func(h hpage) bool { return h.p.path == "compiled/"+q.Target })]
+				body := hp.p.body
+				lead := len(body) - len(strings.TrimLeft(body, " \t\r\n"))
+				cut := lead + len(fitPrefix(hp.p.title+"\n\n"+strings.TrimSpace(body))) - len(hp.p.title) - 2
+				head := "past-head"
+				if strings.Index(body, q.Answer)+len(q.Answer) <= cut {
+					head = "in-head"
+				}
+				places[qi] = []string{q.Position, head, q.Position + "/" + head}
+				qplaces = append(qplaces, qplace{q.ID, q.Target, q.Position, q.Offset, head == "in-head", float64(cut) / float64(len(body))})
+			}
+		}
 		saveCache()
 		pathIdx := map[string]int{}
 		for i, hp := range hps {
@@ -956,7 +1089,7 @@ func TestHierBench(t *testing.T) {
 			repoHyb []int
 		}
 		qvs := map[string][]qv{}
-		for _, lang := range []string{"en", "fi"} {
+		for _, lang := range langs {
 			for _, q := range qs {
 				text := q.EN
 				if lang == "fi" {
@@ -1065,6 +1198,36 @@ func TestHierBench(t *testing.T) {
 					r.McNemarTop4[mode] = [3]any{a, b, math.Round(p*1000) / 1000}
 				}
 			}
+			if positioned {
+				r.ByPosition, r.McNemarByPos = map[string]map[string]*split{}, map[string]map[string][2][3]any{}
+				for _, mode := range modes {
+					r.ByPosition[mode], r.McNemarByPos[mode] = map[string]*split{}, map[string][2][3]any{}
+					line := fmt.Sprintf("%-8s %-30s %-9s by place (top1/top4 of n):", c.name, v.name, mode)
+					for _, g := range placeGroups {
+						var mine, base []int
+						for qi := range qs {
+							if slices.Contains(places[qi], g) {
+								mine = append(mine, r.Ranks[mode][qi])
+								if md1Ranks != nil {
+									base = append(base, md1Ranks[mode][qi])
+								}
+							}
+						}
+						if len(mine) == 0 {
+							continue
+						}
+						s := tally(mine)
+						r.ByPosition[mode][g] = s
+						if md1Ranks != nil { // whole-capped-3000 runs before md1
+							a1, b1, p1 := mcnemar(base, mine)
+							a4, b4, p4 := mcnemarAt(base, mine, 4)
+							r.McNemarByPos[mode][g] = [2][3]any{{a1, b1, math.Round(p1*1000) / 1000}, {a4, b4, math.Round(p4*1000) / 1000}}
+						}
+						line += fmt.Sprintf(" %s %d/%d/%d", g, s.Top1, s.Top4, s.N)
+					}
+					t.Log(line)
+				}
+			}
 			rows = append(rows, r)
 			line := fmt.Sprintf("%-8s %-30s vec/page %5.2f |", c.name, v.name, float64(r.Vectors)/float64(r.Pages))
 			for _, m := range modes {
@@ -1081,7 +1244,7 @@ func TestHierBench(t *testing.T) {
 		if c.name != "starter" {
 			md1 := variants[1]
 			capped := variants[0]
-			for _, lang := range []string{"en", "fi"} {
+			for _, lang := range langs {
 				for qi, q := range qs {
 					target := pathIdx["compiled/"+q.Target]
 					vr := vectorRank(qvs[lang][qi].vec, hps, md1)
@@ -1116,7 +1279,7 @@ func TestHierBench(t *testing.T) {
 	}
 	if out := os.Getenv("KODAMA_BENCH_OUT"); out != "" {
 		raw, _ := json.MarshalIndent(map[string]any{"questions": len(qs), "results": rows, "costs": costs,
-			"distractors": breakdown}, "", " ")
+			"distractors": breakdown, "question_places": qplaces}, "", " ")
 		if err := os.WriteFile(out, raw, 0o644); err != nil {
 			t.Fatal(err)
 		}

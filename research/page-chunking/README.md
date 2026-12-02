@@ -372,3 +372,164 @@ Search time grows with the vectors (one cosine each), so the vectors-a-page colu
 - **What a decision needs.** A few hundred questions over one donor's real long pages, with answers at the start,
   middle and end. At that size the results would separate, and the corpus would not mix in other donors' near-twin
   pages.
+
+## A long-page question set for the roll-ups (2 Dec 2026, kodama#258)
+
+The question: with enough questions to separate them, do **max + 0.3 mean** or the **0.3 page-head blend** beat
+md1's max roll-up? Those are the two candidates #254 left open.
+
+### The set
+
+- **Corpus.** `donor-ros/compiled/` holds 54 long pages of one synthetic donor, Ros Achterberg (`donor-ros/SCHEMA.md`).
+  It mixes entities, events, themes and a voice page, in the compiled-page format of `data/memorome-starter/`.
+  - The bodies are 3,989–5,927 characters, about 4,700 on average. Each has 4–7 H2 sections.
+  - md1 cuts them into 708 chunks, 13.1 a page.
+  - It is one donor only, so no other donor's near-twin pages crowd the ranking. The near neighbours are the same
+    donor's other pages, which a presence really has: Ted's own page, the wedding, the marriage and his death.
+- **Questions.** `questions-long.json` holds 486 English questions, 9 for each page.
+  - The fields are those of `questions.json` without `fi`, plus `answer`, `position` and `offset`. `answer` is the
+    verbatim span that answers the question, and occurs once in the corpus. `offset` is where the span starts, as a
+    share of the body's characters. `position` is the third of the page it starts in.
+  - Positions are balanced: 162 start, 162 middle and 162 end, with 3 of each on every page.
+  - There is no Finnish. It could not be checked here, and a translation would not be an independent sample.
+- **How it was made.** Pages and questions were written by a model from the fixed biography in `SCHEMA.md` and the
+  brief in `donor-ros/BRIEF.md`, by six writers with nine pages each. The six part files were merged into
+  `questions-long.json`.
+  - `python3 research/page-chunking/donor-ros/check.py` checks every answer span (once in its page, in no other
+    page) and every position. It reports 0 errors.
+  - The bench checks the answer and position again when it loads the set.
+  - Nothing is pilot data, and the bench never needs `--allow-sensitive-data`.
+- **Its limits.** The questions are short and conversational, 9 words on average, and some lean on context the way
+  a follow-up does ("How did her brother turn up?"). 21 of the 486 are missed from the top 4 by every chunked variant
+  in both legs. Every variant misses them alike, so they do not move a paired test.
+
+### Rerun
+
+```bash
+cd backend
+KODAMA_BENCH_SET=long KODAMA_BENCH_EMBED_URL=http://localhost:8081 KODAMA_BENCH_CACHE=/tmp/long-cache.json \
+  KODAMA_BENCH_OUT=/tmp/hier-long.json \
+  go test -tags 'chunkbench sqlite_fts5' ./internal/memorome -run HierBench -v -timeout 120m
+```
+
+- **What the flag does.** `KODAMA_BENCH_SET=long` swaps the corpora and questions in `TestHierBench` and
+  `TestChunkBench`. Without it both benches run as before; the default `TestHierBench` reproduces #254's tables
+  exactly.
+- **What the long run adds.** The output also has `by_position` and `mcnemar_by_position_vs_md1` for each variant,
+  and `question_places`: each question's position, offset, whether its answer span lies inside the page-head
+  vector's cut, and that cut's share of the page.
+- **Checks.** md1 (max) matches `MemoromePageRepo.Search` in all 972 rankings (486 × vector and hybrid), with
+  0 mismatches. The embedder is bge-m3 Q8_0 on `kodama-embedder-chunking:spike` (llama.cpp, 2,048 context, 4 threads,
+  arm64). No request was refused.
+
+### Results
+
+First / in top 4 / in top 5, of 486:
+
+| Variant | vectors / page | vector EN | hybrid EN |
+|---|---|---|---|
+| whole-capped-3000 | 1.0 | 161 / 285 / 306 | 232 / 361 / 376 |
+| **md1 (max)** | 13.1 | **309 / 412 / 433** | **311 / 428 / 437** |
+| md1 + page vector | 13.1 | 309 / 412 / 433 | 311 / 428 / 437 |
+| md1 + page-head vector | 14.1 | 302 / 413 / 432 | 309 / 428 / 437 |
+| md1 + section vectors | 18.6 | 300 / 411 / 432 | 315 / 428 / 437 |
+| md1 + sections + page-head | 19.6 | 297 / 414 / 432 | 312 / 429 / 437 |
+| **md1 max + 0.3 mean** | 13.1 | 299 / 414 / 431 | 308 / 424 / 435 |
+| md1 sum of best two | 13.1 | 290 / 409 / 420 | 312 / 422 / 433 |
+| md1 0.5 page-head + 0.5 best | 14.1 | 266 / 387 / 413 | 295 / 415 / 428 |
+| **md1 0.3 page-head + 0.7 best** | 14.1 | 295 / 416 / 432 | 308 / 420 / 436 |
+| small-to-big 250 (max) | 14.5 | 318 / 417 / 433 | 320 / 429 / 439 |
+
+No page fits `chunk.Fits` whole, so "md1 + page vector" is md1 here.
+
+Exact McNemar against md1 (questions only md1 gets : only the variant gets, two-sided p), first place / top 4:
+
+| Variant | vector EN | hybrid EN |
+|---|---|---|
+| whole-capped-3000 | 171:23 (<0.01) / 145:18 (<0.01) | 105:26 (<0.01) / 75:8 (<0.01) |
+| md1 + page-head vector | 12:5 (0.14) / 3:4 (1.00) | 7:5 (0.77) / 2:2 (1.00) |
+| md1 + section vectors | 13:4 (0.05) / 7:6 (1.00) | 5:9 (0.42) / 3:3 (1.00) |
+| md1 + sections + page-head | 19:7 (0.03) / 7:9 (0.80) | 10:11 (1.00) / 3:4 (1.00) |
+| **md1 max + 0.3 mean** | 21:11 (0.11) / 8:10 (0.81) | 9:6 (0.61) / 6:2 (0.29) |
+| md1 sum of best two | 52:33 (0.05) / 24:21 (0.77) | 15:16 (1.00) / 11:5 (0.21) |
+| md1 0.5 page-head + 0.5 best | 73:30 (<0.01) / 44:19 (<0.01) | 32:16 (0.03) / 19:6 (0.01) |
+| **md1 0.3 page-head + 0.7 best** | 39:25 (0.10) / 13:17 (0.58) | 16:13 (0.71) / 12:4 (0.08) |
+| small-to-big 250 (max) | 2:11 (0.02) / 2:7 (0.18) | 2:11 (0.02) / 2:3 (1.00) |
+
+`TestChunkBench` on the same set (shipped storage path): whole-capped-3000 has vector EN 161 / 285 / 306 and hybrid EN
+232 / 361 / 376. md1 has 309 / 412 / 433 and 311 / 428 / 437, the same as above. md1 beats the capped whole page on
+first place 171:23 in vector and 105:26 in hybrid (both p < 0.01).
+
+### By where the answer sits
+
+The page-head vector is the page's longest start that `chunk.Fits`. On these pages that is 34–51 % of the body
+(median 44 %). It holds every start answer, 58 of the 162 middle answers, and no end answer.
+
+First / top 4 in each group, then McNemar against md1 (first place / top 4). md1's own counts are in its row.
+
+**vector EN**
+
+| Variant | start (162) | middle (162) | end (162) | in page head (220) | past page head (266) | middle, past head (104) |
+|---|---|---|---|---|---|---|
+| md1 (max) | 105 / 134 | 109 / 140 | 95 / 138 | 140 / 182 | 169 / 230 | 74 / 92 |
+| max + 0.3 mean | 104 / 136<br>5:4 (1.00) / 3:5 (0.73) | 105 / 140<br>7:3 (0.34) / 3:3 (1.00) | 90 / 138<br>9:4 (0.27) / 2:2 (1.00) | 140 / 185<br>5:5 (1.00) / 3:6 (0.51) | 159 / 229<br>16:6 (0.05) / 5:4 (1.00) | 69 / 91<br>7:2 (0.18) / 3:2 (1.00) |
+| 0.3 page-head + 0.7 best | 112 / 143<br>6:13 (0.17) / 2:11 (0.02) | 97 / 139<br>18:6 (0.02) / 5:4 (1.00) | 86 / 134<br>15:6 (0.08) / 6:2 (0.29) | 150 / 190<br>7:17 (0.06) / 3:11 (0.06) | 145 / 226<br>32:8 (<0.01) / 10:6 (0.45) | 59 / 92<br>17:2 (<0.01) / 4:4 (1.00) |
+
+**hybrid EN**
+
+| Variant | start (162) | middle (162) | end (162) | in page head (220) | past page head (266) | middle, past head (104) |
+|---|---|---|---|---|---|---|
+| md1 (max) | 105 / 143 | 109 / 142 | 97 / 143 | 141 / 191 | 170 / 237 | 73 / 94 |
+| max + 0.3 mean | 107 / 143<br>0:2 (0.50) / 1:1 (1.00) | 109 / 141<br>3:3 (1.00) / 2:1 (1.00) | 92 / 140<br>6:1 (0.12) / 3:0 (0.25) | 143 / 191<br>1:3 (0.62) / 2:2 (1.00) | 165 / 233<br>8:3 (0.23) / 4:0 (0.12) | 73 / 93<br>2:2 (1.00) / 1:0 (1.00) |
+| 0.3 page-head + 0.7 best | 108 / 143<br>4:7 (0.55) / 3:3 (1.00) | 107 / 139<br>4:2 (0.69) / 4:1 (0.38) | 93 / 138<br>8:4 (0.39) / 5:0 (0.06) | 145 / 192<br>5:9 (0.42) / 3:4 (1.00) | 163 / 228<br>11:4 (0.12) / 9:0 (<0.01) | 70 / 90<br>3:0 (0.25) / 4:0 (0.12) |
+
+- **md1 ranks about evenly wherever the answer sits.** First place is 105, 109 and 95 of 162 in vector EN; top 4 is
+  134, 140 and 138.
+- **max + 0.3 mean is neutral to slightly worse.** It never wins a group. It loses first place past the page head
+  in vector, 16:6 (p 0.05), and loses a little at the end of the page in both legs.
+- **The 0.3 page-head blend moves recall from the back of the page to the front.**
+  - Inside the head it gains: vector top 4 3:11 (p 0.06), and 2:11 on start answers (p 0.02).
+  - Past the head it loses more: vector first place 32:8 (p < 0.01), hybrid top 4 9:0 (p < 0.01).
+  - Middle answers split by the cut. Inside the head it is level, 1:4; past it, it loses 17:2 (p < 0.01). So the
+    blend's effect follows the head cut, not the page third.
+  - Overall it is level or worse: vector first place 39:25 (p 0.10), hybrid top 4 12:4 (p 0.08).
+  - #254's head-corpus gain is this mechanism: there, every answer sat in the page head.
+
+### Is 486 enough?
+
+How often a variant and md1 disagree (discordant share of the 486):
+- max + 0.3 mean: 3–7 % on first place, 2–4 % in top 4.
+- 0.3 page-head blend: 6–13 % on first place, 3–6 % in top 4.
+
+Power of exact two-sided McNemar at α 0.05, simulated:
+
+| discordant | power at n = 486, 2-point gain | power at n = 486, 4-point gain | n for 80 %, 2-point | n for 80 %, 4-point |
+|---|---|---|---|---|
+| 5 % | 0.43 | 0.99 | ~1,150 | ~250 |
+| 8 % | 0.28 | 0.85 | ~1,750 | ~440 |
+| 10 % | 0.24 | 0.76 | ~2,300 | ~580 |
+
+- **Large enough for a 4-point effect,** at the discordance these candidates show. A true 4-point gain in first
+  place or top 4 would very likely have shown, and neither candidate shows one.
+- **Too small for a 2-point effect,** which needs 1,000–2,000 questions. Effects that size are within the noise of
+  how the questions are written.
+- **The point estimates go the wrong way.** Both candidates are behind md1 on first place in both legs. Their only
+  gains are on answers inside the page head, paid for past it. A larger set would narrow the intervals around a
+  loss, not turn it into a gain.
+- **Many tests.** These tables hold about 40 overall tests and over 200 by place. Treat single p ≈ 0.02–0.05 cells
+  as leads, not findings.
+
+### Verdict
+
+**Keep md1 with max.**
+- **max + 0.3 mean: no.** It costs nothing extra, but it is not better anywhere and is slightly worse on first place
+  (vector 299 against 309).
+- **0.3 page-head blend: no.** It trades answers past the first ~44 % of a page for answers before it, and loses on
+  balance. It also adds a vector and about 40 % more embedded text.
+
+**A lead, not a change: small-to-big 250.**
+- Chunks packed to 250 units, still returning the page, beat md1 on first place here in both legs: 318 against 309
+  and 320 against 311, each 2:11 (p 0.02).
+- On #254's starter it lost (47 against 51), and it is one of many tests.
+- If it is worth pursuing, it is a chunk-size question for its own ticket, measured on this set and the starter
+  together.
