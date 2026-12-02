@@ -1,6 +1,6 @@
 import { Block, CARD_TONES, GRID, Stage, TYPE, colX, defineFigure, easeCubicOut, rise, seg, stagger, type CardTone, type FigureProps } from "@explainer/kit";
 
-/** Status from kodama/docs/06-mvp-scope.md and the tech and product roadmap (v3). */
+/** Status as of the final demo (Nov 2026), from the then scope doc and the tech and product roadmap (v3). */
 const COLUMNS: { heading: string; tagline: string; tone: CardTone; items: [string, string][] }[] = [
   {
     heading: "Running today",
