@@ -85,6 +85,8 @@ func Run(ctx context.Context, args []string, streams IO, store Store, open func(
 		return a.presences(rest[1:])
 	case "settings":
 		return a.settings(rest[1:])
+	case "prompts":
+		return a.prompts(rest[1:])
 	case "listeners":
 		return a.listeners(rest[1:])
 	case "invites":
@@ -144,6 +146,10 @@ const usage = `kdctl [--env dev|prod] [--json] [--platform URL] [--api URL] <com
   whoami
   presences list|get|set|rename
   settings list|show|clone|set|diff|deploy
+  prompts list [name]
+  prompts show <name> [--version N]
+  prompts diff <name> [--from N] [--to N]   (default: the latest against the one before)
+  prompts add <name> --file PATH            (- reads stdin; pins nothing)
   listeners add|list|revoke
   invites mint [--email <address> [--note <text>]]
   passkeys list|revoke|admin
