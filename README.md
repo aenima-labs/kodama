@@ -121,7 +121,7 @@ Run `uv run inv --list` for every task.
 | [04-stack](docs/04-stack.md) | Tool and model choices |
 | [05-open-decisions](docs/05-open-decisions.md) | Decisions still open |
 | [06-mvp-scope](docs/06-mvp-scope.md) | In and out of scope |
-| [07-cost-model](docs/07-cost-model.md) | What hosting and models cost |
+| [07-cost-model](docs/07-cost-model.md) | What a presence costs: a home box, hosted third-party models, or our own models, at 1–100 presences |
 | [08-risks](docs/08-risks.md) | Risk register |
 | [09-latency](docs/09-latency.md) | Where the time goes in a reply |
 | [10-gcp-setup](docs/10-gcp-setup.md) | Hosted dev: services, secrets, evals |
