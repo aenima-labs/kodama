@@ -13,6 +13,7 @@ import (
 	"github.com/aenimalabs/kodama/internal/buildinfo"
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/internal/errreport"
 	"github.com/aenimalabs/kodama/internal/model/provider"
 	"github.com/aenimalabs/kodama/internal/onboarding"
 	"github.com/aenimalabs/kodama/internal/telemetry"
@@ -91,6 +92,7 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 	}
 	registerOnboardingRoutes(mux, cfg, presenceRepo, onboardingEngine, config.MemoromeRoot())
 	registerFixtureRoutes(mux, cfg, presenceRepo, onboardingEngine, onboardingRoot, config.MemoromeRoot())
+	registerSessionDeleteRoutes(mux, cfg, db, presenceRepo, config.MemoromeRoot())
 	slog.Info("onboarding api ready", "root", onboardingRoot, "version", onboardingDef.Version)
 
 	registerEvalRoutes(mux, cfg, db, presenceRepo, js, nc, onboardingDef.Voids)
@@ -143,7 +145,7 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 	addr := fmt.Sprintf(":%d", cfg.HTTP.Port)
 	srv := &http.Server{
 		Addr:         addr,
-		Handler:      withCORS(withClientHeader(mux)),
+		Handler:      errreport.Middleware(withCORS(withClientHeader(mux))),
 		ReadTimeout:  cfg.HTTP.ReadTimeout(),
 		WriteTimeout: cfg.HTTP.WriteTimeout(),
 	}

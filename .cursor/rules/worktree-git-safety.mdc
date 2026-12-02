@@ -33,7 +33,8 @@ worktree's files look independent.
 
 ## Merge-conflict hot spots
 
-- [docs/11-worklog.md](../../docs/11-worklog.md): claim a unique `W-NNN` workstream id
-  before writing; never renumber or overwrite someone else's entry.
+- Work tracking is not a file: claim a GitHub issue on the Ænima Labs board
+  (`hq start kodama#N`, see `CLAUDE.md` "Work tracking") instead of writing status,
+  plans or to-dos into `docs/`.
 - `uv.lock` and `pubspec.lock`: expect churn from parallel dependency changes; re-run
   the relevant lock command rather than hand-editing after a conflict.

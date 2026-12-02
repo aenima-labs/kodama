@@ -777,3 +777,84 @@ jobs:
             KODAMA_AUTH__LISTENER_TOKEN=kodama-listener-token:latest
             KODAMA_AUTH__EVAL_TOKEN=kodama-eval-token-prod:latest
             KODAMA_DATABASE__URL=kodama-catalog-url-prod:latest
+
+  # ---- Sentry release --------------------------------------------------------
+  # Names a Sentry release after the deployed commit, attaches the commits
+  # since the previous release (through the Sentry GitHub integration on
+  # aenima-labs) and records a deploy for the environment. The SDKs report the
+  # same full SHA as their release. The token is a Sentry org token (org:ci)
+  # in Secret Manager, never a repository secret; while that secret still
+  # holds terraform's placeholder, this job skips.
+  sentry-release:
+    name: Sentry release
+    needs: [deploy-dev, deploy-prod, deploy-platform-dev]
+    if: >-
+      always() &&
+      (needs.deploy-dev.result == 'success' ||
+       needs.deploy-prod.result == 'success' ||
+       needs.deploy-platform-dev.result == 'success')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Authenticate to GCP via Workload Identity Federation
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
+
+      - uses: google-github-actions/setup-gcloud@v3
+
+      - name: Read the Sentry auth token
+        id: token
+        # An explicit `shell: bash` adds pipefail, so a failed read fails the
+        # job instead of looking like an empty token.
+        shell: bash
+        run: |
+          TOKEN=$(gcloud secrets versions access latest \
+            --secret=kodama-sentry-auth-token \
+            --project=${{ env.PROJECT_ID }} | tr -d '[:space:]')
+          case "$TOKEN" in
+            ""|placeholder-*)
+              echo "::notice::kodama-sentry-auth-token holds no Sentry token yet; skipping the Sentry release."
+              echo "ready=false" >> "$GITHUB_OUTPUT"
+              exit 0
+              ;;
+          esac
+          echo "::add-mask::$TOKEN"
+          echo "SENTRY_AUTH_TOKEN=$TOKEN" >> "$GITHUB_ENV"
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Pick the Sentry projects this run deployed
+        id: projects
+        env:
+          API: ${{ needs.deploy-dev.result == 'success' || needs.deploy-prod.result == 'success' }}
+          PLATFORM: ${{ needs.deploy-platform-dev.result == 'success' }}
+        run: |
+          projects=""
+          if [ "$API" = true ]; then projects="kodama-api"; fi
+          if [ "$PLATFORM" = true ]; then projects="$projects kodama-platform kodama-platform-web"; fi
+          echo "Sentry projects: ${projects# }"
+          echo "list=${projects# }" >> "$GITHUB_OUTPUT"
+
+      - name: Create the release, attach commits, record the deploy
+        if: steps.token.outputs.ready == 'true'
+        uses: getsentry/action-release@v3
+        env:
+          SENTRY_ORG: aenima-labs
+        with:
+          release: ${{ github.sha }}
+          projects: ${{ steps.projects.outputs.list }}
+          environment: ${{ github.event.inputs.environment || 'dev' }}
+          set_commits: auto
+          # The first release, or one whose previous commit is gone after a
+          # force-push, gets Sentry's default commit count instead of failing.
+          ignore_missing: true

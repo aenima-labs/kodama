@@ -185,8 +185,8 @@ func (r *OnboardingVisitRepo) ExitNode(ctx context.Context, presenceID, nodeID s
 
 // SectionDuration is one section's aggregated time-on-task for a presence,
 // derived entirely from onboarding_node_visits — no separate counter table,
-// per the design goal in docs/11-worklog.md workstream W-001 (traversal and
-// timing are first-class rows, not something reconstructed by an ETL job
+// per the design goal in docs/03-architecture.md "Onboarding graph" (traversal
+// and timing are first-class rows, not something reconstructed by an ETL job
 // from opaque history, as social-pro's onboarding funnel analytics were).
 type SectionDuration struct {
 	Section    string

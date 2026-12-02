@@ -1,4 +1,4 @@
-# Recall evaluation (W-003)
+# Recall evaluation (recall placement, docs/12-cognition.md §4.1)
 
 Runs the async-recall pack against a local Kodama once per recall condition
 and summarises the sealed bundles. The pack and its memorome are fictional and

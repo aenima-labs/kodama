@@ -76,6 +76,9 @@ CREATE TABLE IF NOT EXISTS sessions (
     usage_breakdown  TEXT    NOT NULL DEFAULT '[]',
     backend_version  TEXT    NOT NULL DEFAULT '',
     client_version   TEXT    NOT NULL DEFAULT '',
+    -- Set when an operator deleted the session's turns, traces and transcript
+    -- (kdctl sessions delete); the row stays for its counts.
+    content_deleted_at INTEGER,
     created_at       INTEGER NOT NULL DEFAULT (unixepoch('now'))
 );
 -- idx_sessions_maintained is created in Go (migrateAddColumns in db.go),
@@ -216,7 +219,7 @@ CREATE TRIGGER IF NOT EXISTS memorome_pages_au AFTER UPDATE ON memorome_pages BE
         VALUES (new.rowid, new.title, new.content);
 END;
 
--- ---- Memorome derived tables (W-009, docs/14-memorome.md §6) ----------------
+-- ---- Memorome derived tables (docs/14-memorome.md §6) -----------------------
 -- Rebuilt from a page's metadata on every write (page_derived.go), like the
 -- facet columns. Keyed by the page row id, so the delete trigger below takes
 -- them with the page.
@@ -357,7 +360,7 @@ CREATE INDEX IF NOT EXISTS idx_memorome_log_presence
 -- (the versioned YAML definitions it loads). graph_version is pinned per
 -- presence at onboarding start and never auto-advanced, so a later edit to
 -- the graph definitions can never invalidate an in-flight donor journey —
--- see docs/11-worklog.md workstream W-001 for why this matters.
+-- see docs/03-architecture.md "Onboarding graph" for why this matters.
 CREATE TABLE IF NOT EXISTS onboarding_state (
     presence_id   TEXT    NOT NULL PRIMARY KEY REFERENCES presences(id),
     graph_version INTEGER NOT NULL,
