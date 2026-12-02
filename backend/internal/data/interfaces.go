@@ -215,6 +215,7 @@ type SessionStore interface {
 	// ListRecent returns session summaries newest-first, without turn bodies.
 	// Limit 0 means 50; Limit above 200 is capped at 200.
 	ListRecent(ctx context.Context, filter ListRecentFilter) ([]SessionSummary, error)
+	CountRecent(ctx context.Context, filter ListRecentFilter) (int, error)
 }
 
 // ListRecentFilter selects rows for ListRecent. Empty PresenceID or Kind means all.

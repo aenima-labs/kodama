@@ -107,8 +107,20 @@ func TestSessionDeleteAPI(t *testing.T) {
 		}
 	}
 
+	// In the running service the memorome indexer drops a page's row as soon
+	// as its file is gone. The trigger does that before the delete reaches the
+	// pages: the report still counts them.
+	for _, q := range []string{
+		`INSERT INTO memorome_pages (id, presence_id, path, content) VALUES ('p1', '` + presenceID + `', 'compiled/kodama/listeners/kaisa/synthesis/current.md', 'text')`,
+		`CREATE TRIGGER indexer_first AFTER DELETE ON session_turns BEGIN DELETE FROM memorome_pages WHERE id = 'p1'; END`,
+	} {
+		if _, err := db.Exec(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+
 	code, done, body := post(t, "admin", `{"listener_id":"kaisa","delete":true}`)
-	if code != http.StatusOK || done.DryRun || done.Turns != 1 || done.Files != 3 || len(done.DeletedFolders()) != 1 {
+	if code != http.StatusOK || done.DryRun || done.Turns != 1 || done.Pages != 1 || done.Files != 3 || len(done.DeletedFolders()) != 1 {
 		t.Fatalf("delete: %d %s", code, body)
 	}
 	for _, f := range files[:3] {
