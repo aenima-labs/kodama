@@ -44,6 +44,9 @@ type benchQuestion struct {
 	Target string `json:"target"`
 	EN     string `json:"en"`
 	FI     string `json:"fi"`
+	// Companion is a page linked to the target that the reply also needs
+	// (research/recall-expansion/questions-link.json).
+	Companion string `json:"companion,omitempty"`
 }
 
 // cachedEmbedder remembers vectors by text, and counts what it sends.

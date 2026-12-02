@@ -185,6 +185,7 @@ targets):
 - **Level 1.** No change is significant. The largest is Finnish keyword top 4, 4:0, p 0.125. Level 1 seeds from
   the search's order by rank (`deeprecall.SearchWeight`), and link expansion dominates it either way: before the
   change, Elias's page was its first answer for 62 of 194 questions.
+  kodama#264 fixed that ([`research/recall-expansion/`](../recall-expansion/README.md)).
 
 ## Limits
 
