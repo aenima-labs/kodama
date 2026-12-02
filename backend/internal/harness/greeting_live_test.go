@@ -9,7 +9,7 @@ import (
 	"github.com/aenimalabs/kodama/internal/harness/classpack"
 )
 
-// The 11 Nov eval runs (docs/17-slush-booth.md §5.1) lost the D1 family story
+// The 11 Nov eval runs (docs/archive/17-slush-booth.md §5.1) lost the D1 family story
 // and "Did Mum like him?" to the greeting template. A turn that asks something
 // is not a greeting; a bare greeting still is, and a draft without the
 // disclosure keeps its words and gains the disclosure.

@@ -92,7 +92,7 @@ Copy `wif_provider` and `wif_service_account` — you'll need them as GitHub sec
 
 ### 4. Set GitHub secrets
 
-Go to: `github.com/chernov-consulting/kodama` → Settings → Secrets and variables → Actions
+Go to: `github.com/aenima-labs/kodama` → Settings → Secrets and variables → Actions
 
 | Secret name | Value |
 |---|---|
@@ -147,7 +147,7 @@ curl https://$(gcloud run services describe kodama-api-dev --region europe-west1
 # intercepts paths ending in "z" for its own internal use.
 ```
 
-Custom domain for the live Patient-0 / Terraform `env=dev` service: `https://dev.api.kodama.house` (Cloud Run domain mapping). `api.kodama.house` is reserved for a Horizon B prod env and currently has no DNS — do not document it as live.
+Custom domain for the Terraform `env=dev` service: `https://dev.api.kodama.house` (Cloud Run domain mapping). `api.kodama.house` is reserved for a prod environment and has no DNS — do not document it as live.
 
 ---
 
@@ -238,6 +238,16 @@ uv run inv deploy.logs
 
 `--hosted` pins the `gcp-dev` profile for that process (SharedPreferences still remembering "Here" from the laptop stack cannot win). Switch back to the laptop stack with plain `uv run inv donor.run` after `inv dev.up`.
 
+### Smoke test
+
+The same loop as the laptop stack ([`00-overview.md`](00-overview.md) "Quick start"), against hosted dev:
+
+- `GET https://dev.api.kodama.house/v1/version` shows which commit dev serves; `uv run inv deploy.check` checks health and LiveKit TLS.
+- **Listener:** on a presence seeded from a starter (`donor-elias` above, or `donor-aina`), hold the mic and ask where Elias worked. Expect a spoken answer from the railway page, cited. Ask what Elias thought about spaceflight: expect an abstention, not a guess.
+- **Donor:** start a session; Kodama greets from the onboarding graph (introduction), not from a blank interviewer.
+- Presences created at runtime with `POST /v1/presences` (Arnold, for example) start empty: they are not the eval fixture.
+- The automated version is `uv run --group demo inv demo.e2e` (`--level=smoke`, `text` or `full`), which signs in with a saved test passkey; run the full level after any change to the voice path.
+
 TestFlight donor builds bake the hosted URL and bearer token at build time. Manual config-gen for a release IPA:
 
 ```bash
@@ -251,7 +261,7 @@ uv run inv listener.config-gen --host=dev.api.kodama.house
 
 - **Cloud Run fails to start**: check logs via `uv run inv deploy.logs`. Common causes: secret not populated, Dockerfile build error, Litestream/FUSE misconfig.
 - **Empty memorome / unknown presence**: GCP-dev presences are created at runtime. Seed Elias with `uv run inv memorome.bootstrap --donor=donor-elias --url=https://dev.api.kodama.house` (eval token from Secret Manager). `POST /v1/presences` alone leaves an empty scaffold (Arnold).
-- **Memorome rename (W-008):** deploy the Terraform mount-path change (`/memoromes`, volume name `memoromes`, bucket unchanged) and the new image together. After deploy, `GET /v1/memoromes/arnold/tree` should list `compiled/` (migrated from `wiki/` on first indexer start). `/v1/wikis/...` aliases remain until the next TestFlight.
+- **Memorome rename ([kodama#74](https://github.com/aenima-labs/kodama/issues/74)):** deploy the Terraform mount-path change (`/memoromes`, volume name `memoromes`, bucket unchanged) and the new image together. After deploy, `GET /v1/memoromes/arnold/tree` should list `compiled/` (migrated from `wiki/` on first indexer start). `/v1/wikis/...` aliases remain until the next TestFlight.
 - **LiveKit connection fails**: verify `KODAMA_LIVEKIT__URL` is the LiveKit Cloud WSS URL (not `ws://`).
-- **Hosted search is FTS-only / embed jobs NAK**: after W-012 A3 the image must select `embed_provider=openai` (`config/gcp.yaml` plus Terraform `KODAMA_MODELS__EMBED_PROVIDER`). Apply terraform, deploy the new image, then confirm logs are not `memorome_search: embedding failed, using BM25 only`. The pipeline backfill scanner republishes rows with `embedding IS NULL`.
+- **Hosted search is FTS-only / embed jobs NAK**: since the Sep 2026 embedder change ([kodama#77](https://github.com/aenima-labs/kodama/issues/77)) the image must select `embed_provider=openai` (`config/gcp.yaml` plus Terraform `KODAMA_MODELS__EMBED_PROVIDER`). Apply terraform, deploy the new image, then confirm logs are not `memorome_search: embedding failed, using BM25 only`. The pipeline backfill scanner republishes rows with `embedding IS NULL`.
 - **Google sign-in “Couldn’t find this account” for `@aenimalabs.com` / `@kodama.house`**: that address is a Gmail send-as alias, not a Google identity. Google never calls `/auth/google/callback`. Sign in as the primary (`anton@chernov.io`); Kodama accepts it via `platform.allowed_emails`. Workspace directory aliases still pass after a successful primary login via the `hd` claim.

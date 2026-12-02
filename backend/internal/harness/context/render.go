@@ -17,7 +17,7 @@ const (
 	TurnAssemblerBudget      = 3200
 	OnboardingReservedBudget = 1200
 	BriefReservedBudget      = 600
-	// RecallReservedBudget is the floor of the semantic slot (OD-009). The
+	// RecallReservedBudget is the floor of the semantic slot (docs/12-cognition.md §8). The
 	// three floors sum to 2800, inside TurnAssemblerBudget. In a listener
 	// session the control slot is empty and its floor returns to the pool,
 	// so recalled pages usually get far more than this.
