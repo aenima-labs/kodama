@@ -437,6 +437,14 @@
     "Corwin",
     "logprob",
     "logprobs",
-    "qwen"
+    "qwen",
+    "unigram",
+    "jamo",
+    "NFKD",
+    "NFKC",
+    "chunker",
+    "chunkers",
+    "vecs",
+    "cctx"
   ]
 }

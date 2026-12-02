@@ -12,6 +12,7 @@ import (
 
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/internal/memorome"
+	"github.com/aenimalabs/kodama/internal/memorome/chunk"
 	"github.com/aenimalabs/kodama/internal/onboarding"
 	adkagent "google.golang.org/adk/v2/agent"
 )
@@ -105,6 +106,10 @@ type MemoromeSearchResult struct {
 	ExcerptEnd   int            `json:"excerpt_end"`
 	Score        float64        `json:"score"`
 	Metadata     map[string]any `json:"metadata"`
+	// ChunkStart and ChunkEnd are the byte span of the page's chunk that
+	// matched the query best by meaning; absent when only keywords found it.
+	ChunkStart *int `json:"chunk_start,omitempty"`
+	ChunkEnd   *int `json:"chunk_end,omitempty"`
 }
 
 func MemoromeSearch(ctx adkagent.Context, input MemoromeSearchInput) (MemoromeSearchOutput, error) {
@@ -132,7 +137,7 @@ func SearchPages(ctx context.Context, input MemoromeSearchInput) (MemoromeSearch
 	var queryVec []float32
 	var embedModel string
 	if sc.Embedder != nil && input.Query != "" {
-		v, err := sc.Embedder.EmbedQuery(ctx, input.Query)
+		v, err := sc.Embedder.EmbedQuery(ctx, chunk.FitTail(input.Query))
 		if err != nil {
 			slog.Warn("memorome_search: embedding failed, using BM25 only", "err", err)
 		} else {
@@ -157,14 +162,19 @@ func SearchPages(ctx context.Context, input MemoromeSearchInput) (MemoromeSearch
 		if err != nil {
 			return MemoromeSearchOutput{}, fmt.Errorf("memorome_search: %s: %w", h.Path, err)
 		}
-		out.Results = append(out.Results, MemoromeSearchResult{
+		r := MemoromeSearchResult{
 			Path:         h.Path,
 			Excerpt:      h.Excerpt,
 			ExcerptStart: h.ExcerptStart,
 			ExcerptEnd:   h.ExcerptEnd,
 			Score:        h.RRFScore,
 			Metadata:     meta,
-		})
+		}
+		if h.Chunk != nil {
+			start, end := h.Chunk.Start, h.Chunk.End
+			r.ChunkStart, r.ChunkEnd = &start, &end
+		}
+		out.Results = append(out.Results, r)
 	}
 	slog.Debug("memorome_search", "query", input.Query, "results", len(out.Results))
 	return out, nil
@@ -324,7 +334,7 @@ func RecallListener(ctx adkagent.Context, input RecallListenerInput) (RecallList
 	var queryVec []float32
 	var embedModel string
 	if sc.Embedder != nil && input.Query != "" {
-		v, err := sc.Embedder.EmbedQuery(ctx, input.Query)
+		v, err := sc.Embedder.EmbedQuery(ctx, chunk.FitTail(input.Query))
 		if err != nil {
 			slog.Warn("recall_listener: embedding failed, using FTS", "err", err)
 		} else {

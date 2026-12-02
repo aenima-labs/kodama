@@ -91,9 +91,9 @@ func OpenSQLite(path string) (*DB, error) {
 		return nil, fmt.Errorf("fts tokenizer: %w", err)
 	}
 
-	if err := backfillEmbeddingDim(db); err != nil {
+	if err := clearWholePageVectors(db); err != nil {
 		db.Close()
-		return nil, fmt.Errorf("backfill embedding dimension: %w", err)
+		return nil, fmt.Errorf("clear whole-page vectors: %w", err)
 	}
 	if err := deriveStale(db); err != nil {
 		db.Close()
@@ -204,6 +204,7 @@ func migrateAddColumns(db *sql.DB) error {
 	}
 	for _, col := range []struct{ name, typ string }{
 		{"embedding_dim", "INTEGER NOT NULL DEFAULT 0"},
+		{"embedding_chunker", "TEXT NOT NULL DEFAULT ''"},
 		{"status", "TEXT NOT NULL DEFAULT ''"},
 		{"valid_from", "INTEGER NOT NULL DEFAULT 0"},
 		{"valid_to", "INTEGER NOT NULL DEFAULT 0"},
@@ -218,14 +219,17 @@ func migrateAddColumns(db *sql.DB) error {
 	return addColumnIfMissing(db, "memorome_pages", "metadata", "TEXT NOT NULL DEFAULT ''")
 }
 
-// backfillEmbeddingDim records the dimension of vectors stored before the
-// embedding_dim column. Embeddings are float32, four bytes a dimension. It
-// runs after the search index is known to be whole, because the update fires
-// the index triggers.
-func backfillEmbeddingDim(db *sql.DB) error {
+// clearWholePageVectors drops the one vector per page stored before pages
+// were embedded in chunks (memorome_chunks). It is not a chunk vector, so it
+// cannot be searched with them; the page is left without a complete marker
+// and the embed backfill embeds it in chunks. It runs after the search index
+// is known to be whole, because the update fires the index triggers. Once no
+// page holds a whole-page vector it changes nothing.
+func clearWholePageVectors(db *sql.DB) error {
 	_, err := db.Exec(`
-		UPDATE memorome_pages SET embedding_dim = length(embedding) / 4
-		WHERE embedding IS NOT NULL AND embedding_dim = 0`)
+		UPDATE memorome_pages
+		SET embedding = NULL, embedding_model = '', embedding_dim = 0, embedding_chunker = ''
+		WHERE embedding IS NOT NULL`)
 	return err
 }
 
