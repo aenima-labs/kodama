@@ -39,10 +39,12 @@ type MemoromeHit struct {
 	ExcerptStart int    // byte offset of Excerpt in the page body
 	ExcerptEnd   int    // byte offset, exclusive
 	Metadata     string // JSON object; the page's only metadata record
-	RRFScore     float64
-	// Chunk is the page's best chunk in the cosine leg, nil when that leg
-	// did not rank the page. A hit only the cosine leg found has its
-	// excerpt at this chunk.
+	// Score is the fused search score: the best chunk's cosine plus
+	// KeywordWeight × BM25 over the query's best BM25 (Search).
+	Score float64
+	// Chunk is the page's best chunk for the query vector, nil when the
+	// search had no vector or the page has none from its model. A hit only
+	// the cosine leg found has its excerpt at this chunk.
 	Chunk *ChunkMatch
 }
 

@@ -109,18 +109,21 @@ func TestLevelOne(t *testing.T) {
 	}
 
 	// Superseded pages: out by default, in for a historical question, and
-	// in for a time they held.
-	if has(recall(LevelExpanded, "What does she think about the mill?"), "compiled/themes/mill-old-view.md") {
+	// in for a time they held. These read every page the filter lets
+	// through: they test the filter, not the order the bag-of-words vectors
+	// give.
+	every := func(texts ...string) []Page { return recallK(LevelExpanded, 20, texts...) }
+	if has(every("What does she think about the mill?"), "compiled/themes/mill-old-view.md") {
 		t.Fatal("level 1 kept a superseded page")
 	}
-	if !has(recall(LevelExpanded, "What did she used to think about the mill?"), "compiled/themes/mill-old-view.md") {
+	if !has(every("What did she used to think about the mill?"), "compiled/themes/mill-old-view.md") {
 		t.Fatal("a historical question lost the superseded page")
 	}
-	if !has(recall(LevelExpanded, "What did she think of the mill in 1985?"), "compiled/themes/mill-old-view.md") {
+	if !has(every("What did she think of the mill in 1985?"), "compiled/themes/mill-old-view.md") {
 		t.Fatal("a question about 1985 lost the page that held then")
 	}
 	// A page valid at another time is left out.
-	if has(recall(LevelExpanded, "What happened at the mill in 1985?"), "compiled/events/offer-2009.md") {
+	if has(every("What happened at the mill in 1985?"), "compiled/events/offer-2009.md") {
 		t.Fatal("a question about 1985 kept a page valid in 2009")
 	}
 }

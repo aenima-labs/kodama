@@ -14,18 +14,19 @@ import (
 	"time"
 )
 
-// searchReference is Search as it was before the embedding cache: the cosine
-// leg reads every row of the presence. The tests hold the fast path to it.
+// searchReference is Search without the embedding cache: the cosine leg
+// reads every row of the presence. The tests hold the fast path to it.
 func (r *MemoromePageRepo) searchReference(
 	ctx context.Context, presenceID, query string, queryVec []float32, embedModel string, k int, filter PageFilter,
 ) ([]MemoromeHit, error) {
-	rrfScores := make(map[string]float64)
+	inLegs := make(map[string]bool) // pages either leg returns
+	bm25s := make(map[string]float64)
+	cosines := make(map[string]float64)
 	excerpts := make(map[string]storedExcerpt)
 	titles := make(map[string]string)
 	paths := make(map[string]string)
 	metas := make(map[string]string)
 
-	const rrfK = 60
 	pathClauseW, filterArgs := PathFilterSQL(filter, "w.path")
 	pathClause, _ := PathFilterSQL(filter, "path")
 
@@ -40,7 +41,7 @@ func (r *MemoromePageRepo) searchReference(
 		bm25Args := append([]any{match, presenceID}, filterArgs...)
 		bm25Args = append(bm25Args, k*2)
 		rows, err := r.d.Query(ctx, `
-			SELECT w.id, w.path, w.title, w.content, COALESCE(w.metadata,''), w.rowid
+			SELECT w.id, w.path, w.title, w.content, COALESCE(w.metadata,''), w.rowid, fts.rank
 			FROM (
 			    SELECT rowid, rank
 			    FROM memorome_pages_fts
@@ -58,11 +59,12 @@ func (r *MemoromePageRepo) searchReference(
 		type bm25Hit struct {
 			id, path, title, body, meta string
 			rowid                       int64
+			rank                        float64
 		}
 		var bm25 []bm25Hit
 		for rows.Next() {
 			var hit bm25Hit
-			if err := rows.Scan(&hit.id, &hit.path, &hit.title, &hit.body, &hit.meta, &hit.rowid); err != nil {
+			if err := rows.Scan(&hit.id, &hit.path, &hit.title, &hit.body, &hit.meta, &hit.rowid, &hit.rank); err != nil {
 				rows.Close()
 				return nil, fmt.Errorf("memorome search keywords: %w", err)
 			}
@@ -81,10 +83,10 @@ func (r *MemoromePageRepo) searchReference(
 		if err != nil {
 			return nil, err
 		}
-		for i, hit := range bm25 {
+		for _, hit := range bm25 {
 			text, start, end := ExcerptSpan(hit.body, offsByRow[hit.rowid])
-			rank := int64(i + 1)
-			rrfScores[hit.id] += 1.0 / float64(rank+rrfK)
+			inLegs[hit.id] = true
+			bm25s[hit.id] = -hit.rank
 			paths[hit.id] = hit.path
 			titles[hit.id] = hit.title
 			metas[hit.id] = hit.meta
@@ -146,11 +148,12 @@ func (r *MemoromePageRepo) searchReference(
 		sort.SliceStable(candidates, func(i, j int) bool {
 			return candidates[i].score > candidates[j].score
 		})
-		if len(candidates) > k*2 {
-			candidates = candidates[:k*2]
-		}
-		for rank, c := range candidates {
-			rrfScores[c.id] += 1.0 / float64(int64(rank)+rrfK)
+		for i, c := range candidates {
+			cosines[c.id] = c.score
+			if i >= k*2 {
+				continue
+			}
+			inLegs[c.id] = true
 			if _, ok := paths[c.id]; !ok {
 				text, start, end := ExcerptSpan(c.body, "")
 				paths[c.id] = c.path
@@ -165,8 +168,16 @@ func (r *MemoromePageRepo) searchReference(
 		id    string
 		score float64
 	}
+	best := 0.0
+	for _, b := range bm25s {
+		best = math.Max(best, b)
+	}
 	var merged []scored
-	for id, s := range rrfScores {
+	for id := range inLegs {
+		s := cosines[id]
+		if b := bm25s[id]; b > KeywordFloor && best > KeywordFloor {
+			s += KeywordWeight * b / best
+		}
 		merged = append(merged, scored{id, s})
 	}
 	sort.Slice(merged, func(i, j int) bool { return merged[i].score > merged[j].score })
@@ -186,7 +197,7 @@ func (r *MemoromePageRepo) searchReference(
 			ExcerptStart: ex.start,
 			ExcerptEnd:   ex.end,
 			Metadata:     metas[m.id],
-			RRFScore:     m.score,
+			Score:        m.score,
 		})
 	}
 	return hits, nil
@@ -244,8 +255,8 @@ func refWords(rng *rand.Rand, n int) string {
 func rankedHits(hits []MemoromeHit) []MemoromeHit {
 	out := append([]MemoromeHit(nil), hits...)
 	sort.Slice(out, func(i, j int) bool {
-		if out[i].RRFScore != out[j].RRFScore {
-			return out[i].RRFScore > out[j].RRFScore
+		if out[i].Score != out[j].Score {
+			return out[i].Score > out[j].Score
 		}
 		return out[i].ID < out[j].ID
 	})
@@ -264,12 +275,12 @@ func sameResults(t *testing.T, label string, got, want []MemoromeHit) {
 		return
 	}
 	got, want = rankedHits(got), rankedHits(want)
-	last := want[len(want)-1].RRFScore
+	last := want[len(want)-1].Score
 	for i := range want {
-		if got[i].RRFScore != want[i].RRFScore {
-			t.Fatalf("%s: rank %d score %v, want %v", label, i, got[i].RRFScore, want[i].RRFScore)
+		if got[i].Score != want[i].Score {
+			t.Fatalf("%s: rank %d score %v, want %v", label, i, got[i].Score, want[i].Score)
 		}
-		if want[i].RRFScore == last {
+		if want[i].Score == last {
 			continue
 		}
 		// The reference does not report the matched chunk.
