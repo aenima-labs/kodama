@@ -91,6 +91,7 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn) er
 	}
 	registerOnboardingRoutes(mux, cfg, presenceRepo, onboardingEngine, config.MemoromeRoot())
 	registerFixtureRoutes(mux, cfg, presenceRepo, onboardingEngine, onboardingRoot, config.MemoromeRoot())
+	registerSessionDeleteRoutes(mux, cfg, db, presenceRepo, config.MemoromeRoot())
 	slog.Info("onboarding api ready", "root", onboardingRoot, "version", onboardingDef.Version)
 
 	registerEvalRoutes(mux, cfg, db, presenceRepo, js, nc, onboardingDef.Voids)

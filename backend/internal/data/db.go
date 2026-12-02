@@ -172,6 +172,9 @@ func migrateAddColumns(db *sql.DB) error {
 	if err := addColumnIfMissing(db, "sessions", "client_version", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		return err
 	}
+	if err := addColumnIfMissing(db, "sessions", "content_deleted_at", "INTEGER"); err != nil {
+		return err
+	}
 	if err := addColumnIfMissing(db, "presences", "source_presence_id", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		return err
 	}

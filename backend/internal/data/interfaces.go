@@ -247,6 +247,9 @@ type SessionSummary struct {
 	SettingsID     string
 	BackendVersion string
 	ClientVersion  string
+	ListenerID     string
+	// ContentDeletedAt is when an operator deleted the session's content.
+	ContentDeletedAt *time.Time
 }
 
 // Presence kinds — product vs isolated eval trial clones.
