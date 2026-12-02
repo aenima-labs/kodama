@@ -99,7 +99,8 @@ type Options struct {
 }
 
 // Defaults fit Cloud Run: the startup probe allows about two minutes, and an
-// old instance polls every 2 s and needs a few seconds to drain.
+// old instance polls every 0.5 s and needs a few seconds to drain. Each poll
+// is one GCS read; at 0.5 s an always-on owner makes ~173k a day (~$2/month).
 func (o Options) withDefaults() Options {
 	if o.Stale == 0 {
 		o.Stale = 60 * time.Second
@@ -108,7 +109,7 @@ func (o Options) withDefaults() Options {
 		o.WaitMax = 40 * time.Second
 	}
 	if o.Poll == 0 {
-		o.Poll = 2 * time.Second
+		o.Poll = 500 * time.Millisecond
 	}
 	if o.Heartbeat == 0 {
 		o.Heartbeat = 10 * time.Second

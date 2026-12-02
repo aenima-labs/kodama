@@ -6,6 +6,8 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"sync"
+	"time"
 
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
@@ -76,6 +78,31 @@ func registerPresencePromptRoutes(mux *http.ServeMux, cfg *config.Config, presen
 	})
 }
 
+// promptFilesMu serializes prompt file writes for active settings: the boot
+// materialization runs in the background and must not overwrite what a
+// settings deploy has just written. Hold it while reading the active row and
+// writing its files.
+var promptFilesMu sync.Mutex
+
+// materializePresencePromptsInBackground writes the active settings' prompt
+// files after the API is listening. The files are already on the memorome
+// mount from the last boot or deploy; this only repairs drift, and over GCS
+// FUSE it took ~9.5 s, so it must not delay serving (kodama#245).
+func materializePresencePromptsInBackground(ctx context.Context, cat *catalog.Store, presenceRepo data.PresenceStore, root string) {
+	go func() {
+		start := time.Now()
+		if err := materializePresencePrompts(ctx, cat, presenceRepo, root); err != nil {
+			if ctx.Err() == nil {
+				slog.Error("materialize prompts", "err", err)
+			}
+			return
+		}
+		slog.Info("materialized active settings prompts", "took", time.Since(start).Round(time.Millisecond))
+	}()
+}
+
+// materializePresencePrompts writes every presence's active settings prompts
+// to {root}/{slug}/; files whose content is unchanged are not rewritten.
 func materializePresencePrompts(ctx context.Context, cat *catalog.Store, presenceRepo data.PresenceStore, root string) error {
 	if cat != nil {
 		rows, err := cat.ListActiveSettings(ctx)
@@ -83,19 +110,9 @@ func materializePresencePrompts(ctx context.Context, cat *catalog.Store, presenc
 			return err
 		}
 		for _, row := range rows {
-			p, err := cat.GetPresence(ctx, row.PresenceID)
-			if err != nil {
+			if err := materializeCatalogPresence(ctx, cat, presenceRepo, row.PresenceID); err != nil {
 				return err
 			}
-			if p.Slug == "" {
-				continue
-			}
-			if err := writeSettingsFiles(ctx, presenceRepo, p.Slug, p.DisplayName, row, true); err != nil {
-				return err
-			}
-		}
-		if len(rows) > 0 {
-			slog.Info("materialized active settings prompts", "presences", len(rows))
 		}
 		return nil
 	}
@@ -107,19 +124,42 @@ func materializePresencePrompts(ctx context.Context, cat *catalog.Store, presenc
 		if p.Slug == "" {
 			continue
 		}
-		row, err := presenceRepo.GetActiveSettings(ctx, p.ID)
-		if errors.Is(err, catalog.ErrNotFound) {
-			if err := prompts.EnsureRoleFiles(root, p.Slug); err != nil {
-				return err
-			}
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		if err := writeSettingsFiles(ctx, presenceRepo, p.Slug, p.DisplayName, row, true); err != nil {
+		if err := materializeLocalPresence(ctx, presenceRepo, p, root); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func materializeCatalogPresence(ctx context.Context, cat *catalog.Store, presenceRepo data.PresenceStore, presenceID string) error {
+	promptFilesMu.Lock()
+	defer promptFilesMu.Unlock()
+	p, err := cat.GetPresence(ctx, presenceID)
+	if err != nil {
+		return err
+	}
+	if p.Slug == "" {
+		return nil
+	}
+	row, err := cat.GetActiveSettings(ctx, presenceID)
+	if errors.Is(err, catalog.ErrNotFound) {
+		return nil // no active settings any more
+	}
+	if err != nil {
+		return err
+	}
+	return writeSettingsFiles(ctx, presenceRepo, p.Slug, p.DisplayName, row, true)
+}
+
+func materializeLocalPresence(ctx context.Context, presenceRepo data.PresenceStore, p data.Presence, root string) error {
+	promptFilesMu.Lock()
+	defer promptFilesMu.Unlock()
+	row, err := presenceRepo.GetActiveSettings(ctx, p.ID)
+	if errors.Is(err, catalog.ErrNotFound) {
+		return prompts.EnsureRoleFiles(root, p.Slug)
+	}
+	if err != nil {
+		return err
+	}
+	return writeSettingsFiles(ctx, presenceRepo, p.Slug, p.DisplayName, row, true)
 }

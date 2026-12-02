@@ -631,9 +631,13 @@ resource "google_cloud_run_v2_service" "kodama" {
         http_get {
           path = "/healthz"
         }
-        initial_delay_seconds = 5
-        failure_threshold     = 24
-        period_seconds        = 5
+        # Polled every second from container start: a deploy's downtime
+        # ends at the first passing probe (kodama#245). 120 × 1 s keeps the
+        # two minutes the database handoff may need.
+        initial_delay_seconds = 0
+        failure_threshold     = 120
+        period_seconds        = 1
+        timeout_seconds       = 1
       }
 
       liveness_probe {
