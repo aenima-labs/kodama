@@ -26,6 +26,7 @@ import calendar
 import datetime as dt
 import json
 import os
+import re
 import subprocess
 import sys
 import urllib.error
@@ -110,6 +111,7 @@ def http_json(url: str, *, headers: dict | None = None, data: dict | None = None
             return json.loads(r.read())
     except urllib.error.HTTPError as e:
         detail = e.read()[:300].decode(errors="replace")
+        detail = " ".join(re.sub(r"\b(sk|xi)[-_][\w*-]{6,}", "[key]", detail).split())   # providers echo a masked key
         raise Unavailable(f"HTTP {e.code} from {urllib.parse.urlsplit(url).netloc}: {detail}") from None
     except urllib.error.URLError as e:
         raise Unavailable(f"{urllib.parse.urlsplit(url).netloc} unreachable: {e.reason}") from None
@@ -136,6 +138,9 @@ def secret(env: str, name: str) -> str:
     if sys.platform == "darwin":
         r = subprocess.run(["security", "find-generic-password", "-s", name, "-w"], capture_output=True, text=True)
         if r.returncode == 0 and r.stdout.strip():
+            if len(r.stdout.strip()) == 128:
+                print(f"warning: keychain item {name} is 128 characters, where the `security -w` prompt cuts a "
+                      "paste off; if the provider rejects it, store it again with -U -w \"$(pbpaste)\"", file=sys.stderr)
             return r.stdout.strip()
     r = subprocess.run(["gcloud", "secrets", "versions", "access", "latest", f"--secret={name}",
                         f"--project={PROJECT}"], capture_output=True, text=True)
@@ -207,6 +212,26 @@ def metered(month: Month) -> Metered:
                    sessions, minutes)
 
 
+def metered_days(month: Month, provider: str) -> dict[tuple[str, str], dict[str, float]]:
+    """(day, model) -> calls, input, cached and output for one provider, a
+    UTC day at a time, to set against a bill that has daily token counts."""
+    out: dict[tuple[str, str], dict[str, float]] = defaultdict(lambda: defaultdict(float))
+    day = dt.timedelta(days=1)
+    for name, by in (("kodama_model_tokens_total", "model, direction"), ("kodama_model_calls_total", "model")):
+        q = urllib.parse.urlencode({"query": f'sum by ({by}) (increase({name}{{provider="{provider}"}}[1d]))',
+                                    "start": int((month.start + day).timestamp()),
+                                    "end": int(month.end.timestamp()), "step": "86400"})
+        res = http_json(f"{PROM}_range?{q}", headers={"Authorization": f"Bearer {gcloud_token()}"})
+        if res.get("status") != "success":
+            raise Unavailable(f"Prometheus: {res.get('error', res)}")
+        for r in res["data"]["result"]:
+            field_ = r["metric"].get("direction", "calls")
+            for ts, v in r["values"]:
+                d = (dt.datetime.fromtimestamp(float(ts), dt.timezone.utc) - day).date().isoformat()
+                out[(d, r["metric"].get("model", ""))][field_] += float(v)
+    return {k: dict(v) for k, v in out.items()}
+
+
 # ------------------------------------------------------------------ pricing what was metered
 def price_key(model: str, day: dt.date) -> str:
     """The prices.tokens key for a counter's model name on a day."""
@@ -230,6 +255,11 @@ class Priced:
     usd: float
     how: str                  # the price applied, or why there is none
     unpriced: bool = False
+    low: float | None = None  # the least it can be, when the counters leave a price open
+
+    @property
+    def least(self) -> float:
+        return self.usd if self.low is None else self.low
 
 
 def price(u: Use, day: dt.date) -> Priced:
@@ -259,13 +289,16 @@ def price(u: Use, day: dt.date) -> Priced:
     p = P["tokens"].get(key)
     if p is None:
         return Priced(u, bill, 0.0, f"no price for {u.model!r} in inputs.yaml", unpriced=True)
-    # Anthropic: the counter's uncached input includes cache writes. Kodama marks
-    # its prompts for caching, so outside the gates the uncached tail is priced as
-    # 5-minute cache writes, as costs.py does.
-    writes = u.provider == "anthropic" and not u.component.startswith("classifier.") and "write" in p
-    inp = p["write"] if writes else p["input"]
-    usd = (u.uncached * inp + u.cached * p["cached"] + u.output * p["output"]) / 1e6
-    return Priced(u, bill, usd, key + (" (uncached as cache writes)" if writes else ""))
+    usd = (u.uncached * p["input"] + u.cached * p["cached"] + u.output * p["output"]) / 1e6
+    # Anthropic: the counter's uncached input includes cache writes, which cost
+    # more. Kodama marks its prompts for caching (costs.py prices the uncached
+    # tail as 5-minute writes), but a prompt that is never read again, or one
+    # sent before caching worked, is plain input. So it is a range: all plain
+    # input to all writes. The bill's token counts say where in it the month fell.
+    if u.provider == "anthropic" and not u.component.startswith("classifier.") and "write" in p:
+        hi = usd + u.uncached * (p["write"] - p["input"]) / 1e6
+        return Priced(u, bill, hi, key + " (uncached as plain input to cache writes)", low=usd)
+    return Priced(u, bill, usd, key)
 
 
 # ------------------------------------------------------------------ bills
@@ -277,6 +310,8 @@ class Bill:
     facts: dict[str, object] = field(default_factory=dict)  # plan, characters, minutes, ...
     source: str = ""
     error: str = ""            # why the API was not read
+    other: dict[str, float] = field(default_factory=dict)   # lines on the account that are not Kodama's, not in usd
+    tokens: dict[tuple[str, str], dict[str, float]] = field(default_factory=dict)  # (day, model) -> counts and usd
 
     @property
     def missing(self) -> bool:
@@ -297,41 +332,87 @@ def by_hand(entry: dict | None, eur_usd: float) -> Bill | None:
     return Bill(entry["amount"] * rate, (entry["amount"], cur), lines, facts, src)
 
 
+ANTHROPIC = "https://api.anthropic.com/v1/organizations"
+
+
+def bare_model(model: str) -> str:
+    """claude-haiku-4-5-20251001 -> claude-haiku-4-5, the name the counters use."""
+    return re.sub(r"-\d{8}$", "", model or "")
+
+
 def anthropic_bill(month: Month) -> Bill:
+    """The month's cost by API key and model, and the tokens per day and model,
+    from the Usage and Cost Analytics API. Lines on keys outside
+    `check.accounts.anthropic_workspaces` are listed apart and not compared."""
     key = secret("ANTHROPIC_ADMIN_KEY", CFG["secrets"]["anthropic_admin"])
     h = {"x-api-key": key, "anthropic-version": "2026-10-21",
          "anthropic-beta": "analytics-usage-cost-2026-08-24"}
-    names = {}
-    after = None
-    while True:   # API key names, so the bill can be split by key
-        q = {"limit": 100, **({"after_id": after} if after else {})}
-        page = http_json("https://api.anthropic.com/v1/organizations/api_keys?" + urllib.parse.urlencode(q), headers=h)
-        names.update({k["id"]: k.get("name") or k["id"] for k in page.get("data", [])})
-        if not page.get("has_more"):
-            break
-        after = page.get("last_id")
-    rows, nxt = [], None
-    while True:
-        q = [("starting_at", month.iso(month.start)), ("ending_at", month.iso(month.end)),
-             ("group_by[]", "model"), ("group_by[]", "api_key_id"), ("limit", 1000)]
-        if nxt:
-            q.append(("page", nxt))
-        page = http_json("https://api.anthropic.com/v1/organizations/analytics/cost?" + urllib.parse.urlencode(q),
-                         headers=h)
-        rows += page.get("data", [])
-        if not page.get("has_more"):
-            break
-        nxt = page["next_page"]
+
+    def listing(path: str) -> list[dict]:
+        out, after = [], None
+        while True:
+            q = {"limit": 100, **({"after_id": after} if after else {})}
+            page = http_json(f"{ANTHROPIC}/{path}?" + urllib.parse.urlencode(q), headers=h)
+            out += page.get("data", [])
+            if not page.get("has_more"):
+                return out
+            after = page.get("last_id")
+
+    def analytics(what: str, groups: list[str]) -> tuple[list[dict], str]:
+        rows, nxt = [], None
+        while True:
+            q = [("starting_at", month.iso(month.start)), ("ending_at", month.iso(month.end)),
+                 ("time_bucket_width", "1d"), ("limit", 1000)] + [("group_by[]", g) for g in groups]
+            if nxt:
+                q.append(("page", nxt))
+            page = http_json(f"{ANTHROPIC}/analytics/{what}?" + urllib.parse.urlencode(q), headers=h)
+            rows += page.get("data", [])
+            if not page.get("has_more"):
+                return rows, page.get("data_refreshed_at") or "no refresh time"
+            nxt = page["next_page"]
+
+    spaces = {w["id"]: w.get("name") or w["id"] for w in listing("workspaces")}
+    keys = {k["id"]: (k.get("name") or k["id"], spaces.get((k.get("scope") or {}).get("workspace_id"), "Default"))
+            for k in listing("api_keys")}
+    ours_ws = set(CFG["accounts"]["anthropic_workspaces"])
+
+    def ours(key_id: str | None) -> bool:
+        return not ours_ws or (key_id in keys and keys[key_id][1] in ours_ws)
+
+    def label(g: dict) -> str:
+        k = g.get("api_key_id")
+        name = f"{keys[k][0]} ({keys[k][1]})" if k in keys else (k or "no key: Console, Claude Code")
+        return f"{name} · {g.get('model') or 'other'}"
+
     lines: dict[str, float] = defaultdict(float)
+    other: dict[str, float] = defaultdict(float)
+    tokens: dict[tuple[str, str], dict[str, float]] = defaultdict(lambda: defaultdict(float))
     listed = 0.0
+    rows, refreshed = analytics("cost", ["model", "api_key_id"])
     for r in rows:
-        g, c = r["group"], r["cost"]
-        label = f"{names.get(g.get('api_key_id'), g.get('api_key_id') or 'no key (Console, Workbench)')} · {g.get('model') or 'other'}"
-        lines[label] += float(c["amount"]) / 100
-        listed += float(c.get("list_amount") or c["amount"]) / 100
+        g, amount = r["group"], float(r["cost"]["amount"]) / 100
+        if not ours(g.get("api_key_id")):
+            other[label(g)] += amount
+            continue
+        lines[label(g)] += amount
+        listed += float(r["cost"].get("list_amount") or r["cost"]["amount"]) / 100
+        tokens[(r["starting_at"][:10], bare_model(g.get("model")))]["usd"] += amount
+    for r in analytics("usage", ["model", "api_key_id"])[0]:
+        g, u = r["group"], r.get("usage") or {}
+        if not ours(g.get("api_key_id")):
+            continue
+        t = tokens[(r["starting_at"][:10], bare_model(g.get("model")))]
+        t["requests"] += u.get("requests") or 0
+        t["uncached"] += u.get("uncached_input_tokens") or 0
+        t["writes"] += sum((u.get("cache_creation") or {}).values())
+        t["reads"] += u.get("cache_read_input_tokens") or 0
+        t["output"] += u.get("output_tokens") or 0
     total = sum(lines.values())
-    return Bill(total, (total, "USD"), dict(lines), {"list price": listed},
-                f"API: Anthropic cost analytics ({page.get('data_refreshed_at') or 'no refresh time'})")
+    facts: dict[str, object] = {"list price": listed}
+    if other:
+        facts["not Kodama, not compared"] = sum(other.values())
+    return Bill(total, (total, "USD"), dict(lines), facts, f"API: Anthropic cost analytics ({refreshed})",
+                other=dict(other), tokens={k: dict(v) for k, v in tokens.items()})
 
 
 def openai_bill(month: Month) -> Bill:
@@ -345,7 +426,9 @@ def openai_bill(month: Month) -> Bill:
         if not page.get("has_more"):
             break
         after = page.get("last_id")
+    ours_p = set(CFG["accounts"]["openai_projects"])
     lines: dict[str, float] = defaultdict(float)
+    other: dict[str, float] = defaultdict(float)
     nxt = None
     while True:
         q = [("start_time", int(month.start.timestamp())), ("end_time", int(month.end.timestamp())),
@@ -358,13 +441,15 @@ def openai_bill(month: Month) -> Bill:
                 amt = r.get("amount") or {}
                 if (amt.get("currency") or "usd").lower() != "usd":
                     raise Unavailable(f"OpenAI billed in {amt.get('currency')}; only USD is handled")
-                label = f"{projects.get(r.get('project_id'), r.get('project_id') or 'no project')} · {r.get('line_item') or 'other'}"
-                lines[label] += float(amt.get("value") or 0)
+                proj = projects.get(r.get("project_id"), r.get("project_id") or "no project")
+                into = lines if not ours_p or proj in ours_p else other
+                into[f"{proj} · {r.get('line_item') or 'other'}"] += float(amt.get("value") or 0)
         if not page.get("has_more"):
             break
         nxt = page["next_page"]
     total = sum(lines.values())
-    return Bill(total, (total, "USD"), dict(lines), {}, "API: OpenAI organization costs")
+    facts = {"not Kodama, not compared": sum(other.values())} if other else {}
+    return Bill(total, (total, "USD"), dict(lines), facts, "API: OpenAI organization costs", other=dict(other))
 
 
 def gcp_bill(month: Month) -> Bill:
@@ -479,15 +564,27 @@ class Row:
     part: str | None = None        # a line of a bill (GCP's Vertex AI) or None for the whole bill
     detail: list[str] = field(default_factory=list)
     optional: bool = False         # a fixed contract: compared when its invoice is entered
+    low: float | None = None       # `expected` is then the top of a range from `low`
+
+    @property
+    def least(self) -> float:
+        return self.expected if self.low is None else self.low
+
+    def gap(self) -> float:
+        """Billed beyond the expected range: positive over, negative under, 0 within."""
+        if self.billed is None:
+            return 0.0
+        if self.billed > self.expected:
+            return self.billed - self.expected
+        return min(0.0, self.billed - self.least)
 
     def verdict(self) -> str:
         if self.billed is None:
             return "not entered" if self.optional else "no bill"
-        diff = self.billed - self.expected
         tol = max(CFG["tolerance"]["usd"], CFG["tolerance"]["share"] * abs(self.expected))
-        if abs(diff) <= tol:
+        if abs(self.gap()) <= tol:
             return "ok"
-        return "over" if diff > 0 else "under"
+        return "over" if self.gap() > 0 else "under"
 
 
 def gcp_platform_expected(state: str, sessions: float) -> tuple[float, str]:
@@ -506,11 +603,15 @@ def gcp_platform_expected(state: str, sessions: float) -> tuple[float, str]:
 
 def expectations(month: Month, priced: list[Priced], met: Metered, state: str) -> list[Row]:
     per_bill: dict[str, float] = defaultdict(float)
+    least: dict[str, float] = defaultdict(float)
     for p in priced:
         if p.bill:
             per_bill[p.bill] += p.usd
+            least[p.bill] += p.least
     rows = [
-        Row("Anthropic", "anthropic", per_bill["anthropic"], "metered tokens × list price"),
+        Row("Anthropic", "anthropic", per_bill["anthropic"],
+            "metered tokens × list price; uncached input from plain input to cache writes",
+            low=least["anthropic"] if least["anthropic"] < per_bill["anthropic"] else None),
         Row("OpenAI", "openai", per_bill["openai"], "metered tokens, audio and characters × list price"),
         Row("GCP: Vertex AI", "gcp", per_bill["vertex"], "metered Gemini tokens × list price", part="Vertex AI"),
     ]
@@ -609,8 +710,70 @@ def signed(x: float) -> str:
     return ("+" if x >= 0 else "−") + usd(abs(x))
 
 
+def span(lo: float, hi: float) -> str:
+    return usd(hi) if hi - lo < 0.005 else f"{usd(lo)}–{usd(hi)}"
+
+
+def difference(r: Row) -> str:
+    if r.billed is None:
+        return "—"
+    if r.low is not None and r.gap() == 0:
+        return "within"
+    return signed(r.gap())
+
+
+def pair(billed: float, metered: float) -> str:
+    return f"{billed:,.0f} / {metered:,.0f}"
+
+
+def token_check(b: Bill, met: dict[tuple[str, str], dict[str, float]]) -> str:
+    """The bill's tokens on Kodama's keys against kodama-api's counters: by
+    model for the month, then the days on which they part."""
+    if not b.tokens:
+        return ""
+
+    def inp(t: dict) -> float:
+        return t.get("uncached", 0) + t.get("writes", 0) + t.get("reads", 0)
+
+    def tot(src: dict, model: str, f) -> float:
+        return sum(f(v) if callable(f) else v.get(f, 0) for (_, m), v in src.items() if m == model)
+
+    out = ["## Anthropic: the bill's tokens against the meter\n",
+           "Each cell is billed / metered. The bill counts every request on Kodama's keys, the meter only those "
+           "kodama-api made; local runs, probes and judges on the same keys show as billed above metered. "
+           "The counter's input includes cache reads and writes.\n"]
+    rows = []
+    for m in sorted({m for _, m in b.tokens} | {m for _, m in met}):
+        bi, mi = tot(b.tokens, m, inp), tot(met, m, "input")
+        rows.append([m, pair(tot(b.tokens, m, "requests"), tot(met, m, "calls")), pair(bi, mi),
+                     pair(tot(b.tokens, m, "reads"), tot(met, m, "cached")), f"{tot(b.tokens, m, 'writes'):,.0f}",
+                     pair(tot(b.tokens, m, "output"), tot(met, m, "output")), usd(tot(b.tokens, m, "usd")),
+                     f"{(bi - mi) / bi:.0%}" if bi else "—"])
+    out.append(table(["model", "requests", "input", "cache reads", "cache writes (bill)", "output", "billed",
+                      "input not metered"], rows, {1, 2, 3, 4, 5, 6, 7}))
+    unc = sum(v.get("uncached", 0) for v in b.tokens.values())
+    wr = sum(v.get("writes", 0) for v in b.tokens.values())
+    if unc + wr:
+        out.append(f"\nCache writes were {wr / (unc + wr):.0%} of the uncached input billed; the expected range "
+                   "runs from none to all of it.")
+    odd = []
+    for d, m in sorted(set(b.tokens) | set(met)):
+        bt, mt = b.tokens.get((d, m), {}), met.get((d, m), {})
+        bi, mi, br, mr = inp(bt), mt.get("input", 0), bt.get("requests", 0), mt.get("calls", 0)
+        if abs(bi - mi) > max(0.05 * max(bi, mi), 20_000) or abs(br - mr) > max(0.05 * max(br, mr), 20):
+            odd.append([d, m, pair(br, mr), pair(bi, mi), pair(bt.get("reads", 0), mt.get("cached", 0)),
+                        f"{bt.get('writes', 0):,.0f}", usd(bt["usd"]) if "usd" in bt else "—"])
+    if odd:
+        out.append("\nDays on which they differ by more than 5%:\n")
+        out.append(table(["day (UTC)", "model", "requests", "input", "cache reads", "cache writes (bill)", "billed"],
+                         odd, {2, 3, 4, 5, 6}))
+    else:
+        out.append("\nNo day differs by more than 5%.")
+    return "\n".join(out) + "\n"
+
+
 def report(month: Month, rows: list[Row], got: dict[str, Bill], priced: list[Priced], met: Metered,
-           hand: dict, state: str) -> tuple[str, int]:
+           hand: dict, state: str, days: dict[tuple[str, str], dict[str, float]]) -> tuple[str, int]:
     out: list[str] = []
     w = out.append
     flagged = [r for r in rows if r.verdict() in ("over", "under")]
@@ -623,19 +786,25 @@ def report(month: Month, rows: list[Row], got: dict[str, Bill], priced: list[Pri
       f"EUR at {CFG['eur_usd']} USD where a bill was read by hand.\n")
 
     w("## Summary\n")
-    tb = [[r.name, usd(r.billed), usd(r.expected),
-           signed(r.billed - r.expected) if r.billed is not None else "—",
-           r.verdict(), r.basis] for r in rows]
-    billed_total = sum(r.billed for r in rows if r.billed is not None)
-    expected_total = sum(r.expected for r in rows if r.billed is not None)
-    tb.append(["**with a bill**", f"**{usd(billed_total)}**", f"**{usd(expected_total)}**",
-               f"**{signed(billed_total - expected_total)}**", "", ""])
+    tb = [[r.name, usd(r.billed), span(r.least, r.expected), difference(r), r.verdict(), r.basis] for r in rows]
+    with_bill = [r for r in rows if r.billed is not None]
+    total = Row("", "", sum(r.expected for r in with_bill), "", billed=sum(r.billed for r in with_bill),
+                low=sum(r.least for r in with_bill))
+    tb.append(["**with a bill**", f"**{usd(total.billed)}**", f"**{span(total.least, total.expected)}**",
+               f"**{difference(total)}**", "", ""])
     w(table(["", "billed", "expected", "difference", "verdict", "expected is"], tb, {1, 2, 3}))
     w("")
     if flagged:
-        w("Flagged: " + "; ".join(f"{r.name} ({r.verdict()} by {usd(abs(r.billed - r.expected))})" for r in flagged) + ".")
+        w("Flagged: " + "; ".join(f"{r.name} ({r.verdict()} by {usd(abs(r.gap()))})" for r in flagged) + ".")
     if missing:
         w("No bill yet: " + ", ".join(r.name for r in missing) + ". The Bills section says where to read each.")
+    a = got["anthropic"]
+    if a.tokens and days:
+        billed_in = sum(v.get("uncached", 0) + v.get("writes", 0) + v.get("reads", 0) for v in a.tokens.values())
+        metered_in = sum(v.get("input", 0) for v in days.values())
+        if billed_in and (billed_in - metered_in) / billed_in > CFG["tolerance"]["share"]:
+            w(f"Anthropic: {(billed_in - metered_in) / billed_in:.0%} of the input tokens billed on Kodama's keys "
+              "were not metered by kodama-api; the token section says which days.")
     w("")
 
     w("## Plans in use\n")
@@ -665,9 +834,9 @@ def report(month: Month, rows: list[Row], got: dict[str, Bill], priced: list[Pri
     for p in priced:
         u = p.use
         k = (p.bill or "local", u.provider, u.model, u.component, u.kind)
-        a = agg.setdefault(k, [0, 0, 0, 0, 0, 0, 0.0, p.how])
+        a = agg.setdefault(k, [0, 0, 0, 0, 0, 0, 0.0, p.how, 0.0])
         a[0] += u.calls; a[1] += u.input; a[2] += u.cached; a[3] += u.output
-        a[4] += u.audio_s; a[5] += u.chars; a[6] += p.usd
+        a[4] += u.audio_s; a[5] += u.chars; a[6] += p.usd; a[8] += p.least
     mrows = []
     for (bill, prov, model, comp, kind), a in sorted(agg.items(), key=lambda kv: (-kv[1][6], kv[0])):
         other = []
@@ -676,7 +845,7 @@ def report(month: Month, rows: list[Row], got: dict[str, Bill], priced: list[Pri
         if a[5]:
             other.append(f"{a[5]:,.0f} chars")
         mrows.append([bill, f"{prov} {model}", comp, kind, f"{a[0]:,.0f}", f"{a[1]:,.0f}", f"{a[2]:,.0f}",
-                      f"{a[3]:,.0f}", ", ".join(other), usd(a[6]), a[7]])
+                      f"{a[3]:,.0f}", ", ".join(other), span(a[8], a[6]), a[7]])
     w(table(["bill", "model", "component", "kind", "calls", "input", "cached", "output", "other", "USD",
              "priced as"], mrows, {4, 5, 6, 7, 9}))
     unpriced = sorted({p.use.model for p in priced if p.unpriced})
@@ -706,6 +875,10 @@ def report(month: Month, rows: list[Row], got: dict[str, Bill], priced: list[Pri
         w("\n".join(ahead))
         w("")
 
+    tc = token_check(got["anthropic"], days)
+    if tc:
+        w(tc)
+
     w("## Bills\n")
     for name, b in got.items():
         w(f"**{name}**: " + (f"{usd(b.usd)}" + (f" ({b.native[0]:,.2f} {b.native[1]})" if b.native and b.native[1] != "USD" else "")
@@ -717,6 +890,9 @@ def report(month: Month, rows: list[Row], got: dict[str, Bill], priced: list[Pri
         if b.lines:
             w("")
             w(table(["line", "USD"], [[k, usd(v)] for k, v in sorted(b.lines.items(), key=lambda kv: -kv[1])], {1}))
+        if b.other:
+            w("\nOn the same account, not Kodama's, so not compared:\n")
+            w(table(["line", "USD"], [[k, usd(v)] for k, v in sorted(b.other.items(), key=lambda kv: -kv[1])], {1}))
         extra = {k: v for k, v in b.facts.items() if name not in ("elevenlabs", "livekit")}
         if extra:
             w("\n" + "; ".join(f"{k}: {usd(v) if isinstance(v, float) else fact(v)}" for k, v in extra.items()) + ".")
@@ -753,7 +929,13 @@ def main() -> int:
     got = bills(month, hand.get("bills") or {}, eur_usd, args.offline)
     rows = expectations(month, priced, met, state)
     settle(rows, got)
-    text, flagged = report(month, rows, got, priced, met, hand, state)
+    days = {}
+    if got["anthropic"].tokens:
+        try:
+            days = metered_days(month, "anthropic")
+        except Unavailable as e:
+            print(f"warning: the meter's days were not read: {e}", file=sys.stderr)
+    text, flagged = report(month, rows, got, priced, met, hand, state, days)
     print(text)
     if args.write:
         CHECKS.mkdir(exist_ok=True)

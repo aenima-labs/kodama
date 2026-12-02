@@ -23,23 +23,25 @@ uv run python research/cost-model/check.py --month 2026-11 --write   # and write
 It exits 1 when a line is flagged. A workflow opens the month's ticket on the 2nd (`.github/workflows/cost-check.yml`).
 
 **Expected** is made of:
-- **Metered usage × list price.** The counters kodama-api exports to Managed Prometheus, summed over the month for every presence, real and eval, and priced at `prices` in `inputs.yaml`. Prices that change on a date (Gemini 3.8 Flash on 1 Jan 2027) are in `check.dated_prices`, and the report shows what the month would cost at the new price. A model without a price is listed, not guessed.
+- **Metered usage × list price.** The counters kodama-api exports to Managed Prometheus, summed over the month for every presence, real and eval, and priced at `prices` in `inputs.yaml`. Prices that change on a date (Gemini 3.8 Flash on 1 Jan 2027) are in `check.dated_prices`, and the report shows what the month would cost at the new price. A model without a price is listed, not guessed. Anthropic's is a range: the counter's uncached input includes cache writes, which cost more, and does not say how many there were, so the low end prices them all as plain input and the high end all as writes.
 - **The plans and fixed lines the model assumes:** ElevenLabs Creator, LiveKit Build, the GCP platform as deployed or scaled to zero (`check.platform_state`), Apple and Workspace.
 
-Usage that bypasses kodama-api is in the bills but not in the counters: Circumstances' judge calls, local development, and anything else on the same keys or projects. The bill's lines (by API key, project or service) show where it went.
+Only Kodama's part of a shared account is compared: the Anthropic workspaces and OpenAI projects in `check.accounts`. Lines elsewhere on the account (the chernov-consulting workspace) are listed apart.
+
+Usage that bypasses kodama-api is in the bills but not in the counters: Circumstances' judge calls, local development, probes, and anything else on Kodama's keys. For Anthropic the report sets the bill's tokens against the counters, by model for the month and then each day on which they differ by more than 5%. A day that is billed well above metered is traffic from outside kodama-api; the month's yaml notes say whose.
 
 **Billed** comes from the provider's API where a credential exists, else from `checks/<month>.yaml`, copied by hand from the dashboard the report names. An entry there wins over the API.
 
 | bill | read through | needs, once |
 |---|---|---|
-| Anthropic | Usage and Cost Analytics API, by API key and model | An Admin API key, in the keychain as `kodama-anthropic-admin-key` |
+| Anthropic | Usage and Cost Analytics API: cost by API key and model, tokens by day | An Admin API key, in the keychain as `kodama-anthropic-admin-key` |
 | OpenAI | Organization costs API, by project and line item | An Admin key that can read usage, in the keychain as `kodama-openai-admin-key` |
 | GCP, incl. Vertex AI | The Cloud Billing export to BigQuery, by service | Standard usage cost export on the billing account, into a multi-region (EU) dataset, which is backfilled from the start of the previous month; its table in `check.gcp_billing_export` |
 | ElevenLabs | The subscription and usage endpoints: plan, credits, characters | The app's key (`kodama-elevenlabs-api-key` in Secret Manager) with the `user_read` permission |
 | LiveKit Cloud | The dashboard only: the Analytics API needs the Scale plan and covers 7 days | — |
 | Apple, Google Workspace | Their invoices | — |
 
-A key is read from an environment variable (`ANTHROPIC_ADMIN_KEY`, `OPENAI_ADMIN_KEY`, `ELEVENLABS_API_KEY`), then the macOS keychain, then Secret Manager, and never printed. Admin keys belong in the keychain, not in Secret Manager: kodama-api's and the platform's service accounts can read every secret in the project. To add one, `security add-generic-password -a "$USER" -s kodama-anthropic-admin-key -w` prompts for the key.
+A key is read from an environment variable (`ANTHROPIC_ADMIN_KEY`, `OPENAI_ADMIN_KEY`, `ELEVENLABS_API_KEY`), then the macOS keychain, then Secret Manager, and never printed. Admin keys belong in the keychain, not in Secret Manager: kodama-api's and the platform's service accounts can read every secret in the project. To add one, copy the key and run `security add-generic-password -U -a "$USER" -s kodama-openai-admin-key -w "$(pbpaste)"`, then clear the clipboard with `pbcopy </dev/null`. Pass the key this way, not at the prompt `-w` gives without a value: that prompt keeps only the first 128 characters, and OpenAI's admin keys are longer.
 
 ElevenLabs' API does not list past invoices, so its bill is the plan's price from `inputs.yaml`; a plan without a price there goes in by hand. Its plan is counted in credits over a period from the 15th, not in characters per calendar month; the report converts at the month's credits per character.
 
