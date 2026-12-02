@@ -8,12 +8,13 @@ read_on: 2026-12-01
 
 # ---------------------------------------------------------------- prices
 prices:
-  # USD per million tokens. cached = cache read. write = Anthropic 5-min cache write.
+  # USD per million tokens. cached = cache read. write = cache write: Anthropic's
+  # 5-minute write; OpenAI's 30-minute write (GPT-5.6 and later, 1.25× input).
   tokens:
     claude-sonnet-5:   {input: 2.00, cached: 0.20, write: 2.50, output: 10.00, source: "platform.claude.com/docs/en/about-claude/pricing, 2026-12-01"}
     claude-haiku-4-5:  {input: 1.00, cached: 0.10, write: 1.25, output: 5.00,  source: "platform.claude.com/docs/en/about-claude/pricing, 2026-12-01"}
     claude-haiku-5-5:  {input: 0.10, cached: 0.01, write: 0.125, output: 0.50, source: "platform.claude.com/docs/en/about-claude/pricing, 2026-12-01; prompts up to 100k"}
-    gpt-5.6-luna:      {input: 0.20, cached: 0.02, output: 1.20, source: "developers.openai.com/api/docs/pricing, 2026-12-01"}
+    gpt-5.6-luna:      {input: 0.20, cached: 0.02, write: 0.25, output: 1.20, source: "developers.openai.com/api/docs/models/gpt-5.6-luna, 2026-12-01; write: developers.openai.com/api/docs/guides/prompt-caching, 1.25× input, 2026-12-02"}
     text-embedding-3-small: {input: 0.02, cached: 0.02, output: 0, source: "developers.openai.com/api/docs/pricing, 2026-12-01"}
     # Vertex, global endpoint. The introductory price ends 31 Dec 2026; the
     # model uses the 2027 list price. Regional (EU) endpoints are +10%.
