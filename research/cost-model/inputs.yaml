@@ -383,6 +383,6 @@ check:
     anthropic_admin: kodama-anthropic-admin-key   # an Admin API key (sk-ant-admin…)
     openai_admin: kodama-openai-admin-key         # an Admin key that can read usage
     elevenlabs: kodama-elevenlabs-api-key         # the app's key, in Secret Manager; needs user_read
-  # The Cloud Billing export to BigQuery, project.dataset.table; empty = the
-  # GCP bill is read by hand. KODAMA_BILLING_EXPORT overrides it.
-  gcp_billing_export: ""
+  # The Cloud Billing export to BigQuery (standard usage cost), project.dataset.table;
+  # empty = the GCP bill is read by hand. KODAMA_BILLING_EXPORT overrides it.
+  gcp_billing_export: kodama-500509.billing_export.gcp_billing_export_v1_0188DE_B648CB_F7E3BE

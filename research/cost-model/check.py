@@ -466,25 +466,33 @@ def gcp_bill(month: Month) -> Bill:
         FROM `{table}`
         WHERE invoice.month = '{month.start:%Y%m}'
         GROUP BY project, service"""
-    out = http_json(f"https://bigquery.googleapis.com/bigquery/v2/projects/{project}/queries",
-                    headers={"Authorization": f"Bearer {gcloud_token()}"},
-                    data={"query": sql, "useLegacySql": False, "timeoutMs": 60000})
+    try:
+        out = http_json(f"https://bigquery.googleapis.com/bigquery/v2/projects/{project}/queries",
+                        headers={"Authorization": f"Bearer {gcloud_token()}"},
+                        data={"query": sql, "useLegacySql": False, "timeoutMs": 60000})
+    except Unavailable as e:
+        if "Not found: Table" in str(e):
+            raise Unavailable(f"{table} does not exist yet: the export's first load lands hours after it is "
+                              "turned on") from None
+        raise
     if not out.get("jobComplete"):
         raise Unavailable("BigQuery did not finish within 60 s")
     names = [f["name"] for f in out["schema"]["fields"]]
     rows = [dict(zip(names, (c["v"] for c in r["f"]))) for r in out.get("rows", [])]
     lines: dict[str, float] = defaultdict(float)
-    native, currency, others = 0.0, "", 0.0
+    other: dict[str, float] = defaultdict(float)
+    native, currency = 0.0, ""
     for r in rows:
-        if r["project"] != PROJECT:
-            others += float(r["net_usd"])
+        if r["project"] != PROJECT:   # other projects on the billing account; no project: tax, rounding
+            other[f"{r['project'] or 'no project'} · {r['service']}"] += float(r["net_usd"])
             continue
         lines[r["service"]] += float(r["net_usd"])
         native += float(r["net"])
         currency = r["currency"]
     total = sum(lines.values())
-    facts = {"other projects on the account": others} if others else {}
-    return Bill(total, (native, currency or "?"), dict(lines), facts, f"API: billing export {table}")
+    facts = {"not Kodama, not compared": sum(other.values())} if other else {}
+    return Bill(total, (native, currency or "?"), dict(lines), facts, f"API: billing export {table}",
+                other={k: v for k, v in other.items() if abs(v) >= 0.005})
 
 
 def elevenlabs_bill(month: Month) -> Bill:
