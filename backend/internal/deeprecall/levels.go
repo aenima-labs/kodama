@@ -4,14 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
+	"log/slog"
 
 	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/internal/recall"
 )
 
 // Levels.
 const (
-	LevelFused    = 0 // today's fused search
+	LevelFused    = 0 // the reply path's fused search (recall.Fused)
 	LevelExpanded = 1 // level 0 + facet filters + cue seed + link expansion
 	LevelRead     = 2 // level 1, then a reader keeps what the reply needs
 )
@@ -64,29 +65,42 @@ const ReadPool = 12
 type Recaller struct {
 	Store Store
 	// Embedder embeds the query for the cosine leg. Nil searches by keywords
-	// only. An embedding error fails the call: a level that silently lost
-	// its cosine leg would measure something else.
+	// only. An embedding error falls back to keywords, as the reply path's
+	// level 0 does, unless StrictEmbedding is set.
 	Embedder QueryEmbedder
+	// StrictEmbedding fails the call on an embedding error instead. The
+	// benchmark sets it: a level that silently lost its cosine leg would
+	// measure something else.
+	StrictEmbedding bool
 	// Reader is level 2's reader. Nil makes level 2 unavailable.
 	Reader Reader
 	// Filter is the subject to search; zero is the donor's compiled pages.
 	Filter data.PageFilter
+	// BirthYears gives the donor's birth year, which level 1 and above need
+	// to read an age ("in her twenties") as a time. Nil reads no ages.
+	BirthYears *BirthYears
 }
 
-// QueryText is the search text of a conversation tail: the newest three
-// utterances joined, as the reply path's level 0 searches.
+// QueryText is the search text of a conversation tail: the reply path's
+// level-0 query (recall.Ambience), its newest three utterances with text.
 func QueryText(tail []Utterance) string {
-	start := len(tail) - 3
-	if start < 0 {
-		start = 0
+	conv := make([]recall.Utterance, len(tail))
+	for i, u := range tail {
+		conv[i] = recall.Utterance{Role: u.Role, Text: u.Text}
 	}
-	parts := make([]string, 0, 3)
-	for _, u := range tail[start:] {
-		if s := strings.TrimSpace(u.Text); s != "" {
-			parts = append(parts, s)
+	return recall.Ambience(conv)
+}
+
+// dropSkipped removes the pages no recall level returns (recall.Skipped:
+// synthesis pages the session brief already carries, the catalog, the log).
+func dropSkipped(candidates []Candidate) []Candidate {
+	out := candidates[:0]
+	for _, c := range candidates {
+		if !recall.Skipped(c.Path) {
+			out = append(out, c)
 		}
 	}
-	return strings.Join(parts, "\n")
+	return out
 }
 
 // Recall returns the pages for q at q.Level.
@@ -140,29 +154,42 @@ func (r *Recaller) embed(ctx context.Context, text string) ([]float32, string, e
 	}
 	vec, err := r.Embedder.EmbedQuery(ctx, text)
 	if err != nil {
-		return nil, "", fmt.Errorf("recall: embed query: %w", err)
+		if r.StrictEmbedding || ctx.Err() != nil {
+			return nil, "", fmt.Errorf("recall: embed query: %w", err)
+		}
+		slog.Warn("recall: embedding failed, using BM25 only", "err", err)
+		return nil, "", nil
 	}
 	return vec, r.Embedder.Model(), nil
 }
 
-// fused is today's search: both legs over the donor subject, superseded
-// pages included, no time filter.
+// fused is the reply path's level 0 (recall.Fused): both legs over the
+// donor subject, superseded pages left out as memorome_search does, no time
+// filter, the skipped pages dropped.
 func (r *Recaller) fused(ctx context.Context, q Query, k int) ([]Page, error) {
 	text := QueryText(q.Tail)
+	if text == "" {
+		return nil, nil
+	}
 	vec, model, err := r.embed(ctx, text)
 	if err != nil {
 		return nil, err
 	}
 	filter := r.Filter
-	filter.Superseded = data.SupersededIncluded
 	filter.During = data.Period{}
-	hits, err := r.Store.Search(ctx, q.PresenceID, text, vec, model, k, filter)
+	hits, err := r.Store.Search(ctx, q.PresenceID, text, vec, model, k+recall.SkipCount, filter)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]Page, len(hits))
-	for i, h := range hits {
-		out[i] = Page{ID: h.ID, Path: h.Path, Title: h.Title, Score: h.RRFScore, Excerpt: h.Excerpt, Found: []string{"search"}}
+	out := make([]Page, 0, k)
+	for _, h := range hits {
+		if recall.Skipped(h.Path) {
+			continue
+		}
+		out = append(out, Page{ID: h.ID, Path: h.Path, Title: h.Title, Score: h.RRFScore, Excerpt: h.Excerpt, Found: []string{"search"}})
+		if len(out) == k {
+			break
+		}
 	}
 	return out, nil
 }
@@ -170,11 +197,18 @@ func (r *Recaller) fused(ctx context.Context, q Query, k int) ([]Page, error) {
 // expanded is level 1's candidates, best first.
 func (r *Recaller) expanded(ctx context.Context, q Query) ([]Candidate, error) {
 	text := QueryText(q.Tail)
+	if text == "" {
+		return nil, nil
+	}
 	vec, model, err := r.embed(ctx, text)
 	if err != nil {
 		return nil, err
 	}
-	filter := AboutWhen(q.Tail).Filter(r.Filter)
+	birthYear, err := r.BirthYears.Of(ctx, q.PresenceID)
+	if err != nil {
+		return nil, err
+	}
+	filter := AboutWhen(q.Tail, birthYear).Filter(r.Filter)
 	hits, err := r.Store.Search(ctx, q.PresenceID, text, vec, model, SeedPool, filter)
 	if err != nil {
 		return nil, err
@@ -189,7 +223,7 @@ func (r *Recaller) expanded(ctx context.Context, q Query) ([]Candidate, error) {
 	if err := expand(ctx, r.Store, q.PresenceID, filter, candidates); err != nil {
 		return nil, err
 	}
-	return ranked(candidates), nil
+	return dropSkipped(ranked(candidates)), nil
 }
 
 func pages(candidates []Candidate, k int) []Page {

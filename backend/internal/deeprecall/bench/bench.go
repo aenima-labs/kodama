@@ -9,6 +9,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -160,7 +161,9 @@ type Recaller interface {
 // Run measures every level on every query. Levels take turns within a query,
 // in an order that rotates from query to query, so neither a warm cache nor
 // a slow moment of the machine favours one level. Before measuring, each
-// level runs the first query once, untimed, to load what it caches.
+// level runs the first query once, untimed, to load what it caches. A
+// level that cannot run stops the benchmark; a reader that answers that
+// query badly does not (deeprecall.ErrReaderAnswer is counted per query).
 func Run(ctx context.Context, r Recaller, cfg Config, queries []LabelledQuery, progress io.Writer) (Report, error) {
 	if cfg.K <= 0 {
 		cfg.K = deeprecall.DefaultK
@@ -177,7 +180,7 @@ func Run(ctx context.Context, r Recaller, cfg Config, queries []LabelledQuery, p
 	}
 	for _, level := range cfg.Levels {
 		q := deeprecall.Query{PresenceID: cfg.PresenceID, Tail: queries[0].Tail, Level: level, K: cfg.K}
-		if _, err := r.Recall(ctx, q); err != nil {
+		if _, err := r.Recall(ctx, q); err != nil && !errors.Is(err, deeprecall.ErrReaderAnswer) {
 			return rep, fmt.Errorf("bench: level %d does not run: %w", level, err)
 		}
 	}

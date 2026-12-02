@@ -60,6 +60,9 @@ type manifest struct {
 	Instruments []fileRef `yaml:"instruments"`
 	Modules     []fileRef `yaml:"modules"`
 	Facts       []Fact    `yaml:"facts"`
+	// Voids is the template-voids file (voids.yaml), relative to the
+	// manifest's directory. Empty: the definition has no template voids.
+	Voids string `yaml:"voids"`
 }
 
 // Predicate is a declarative condition over recorded facts, composed of
@@ -288,6 +291,14 @@ type Definition struct {
 	Instruments map[string]*Instrument
 	Modules     map[string]*Module
 	Facts       map[string]Fact
+	// Voids are the template voids from voids.yaml, in file order. The
+	// scaffold writes one compiled/voids/ page per entry; the engine reads
+	// their elicitation for the interviewer.
+	Voids []VoidTemplate
+	// VoidsOfferIn lists the sections in which open voids are offered to the
+	// interviewer (and void growth nodes are reachable). They are always
+	// offered once the journey is complete.
+	VoidsOfferIn []string
 }
 
 // NextSection returns the section id that follows sectionID in the default
@@ -387,6 +398,15 @@ func Load(root string) (*Definition, error) {
 			mod.ID = ref.ID
 		}
 		def.Modules[mod.ID] = &mod
+	}
+
+	if m.Voids != "" {
+		var vf voidsFile
+		if err := readYAML(filepath.Join(root, m.Voids), &vf); err != nil {
+			return nil, fmt.Errorf("onboarding: loading voids: %w", err)
+		}
+		def.Voids = vf.Voids
+		def.VoidsOfferIn = vf.OfferIn
 	}
 
 	return def, nil

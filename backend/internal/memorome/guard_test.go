@@ -256,15 +256,18 @@ func TestGuardRefusesDestructiveRewrites(t *testing.T) {
 	front := "title: Founding\nstatus: unverified\nsources: [raw/transcripts/session-1.md]\n" +
 		"links:\n  - to: compiled/entities/eero.md\n    kind: about\nrevisions:\n  - date: 2026-01-01"
 	old := existingFrom(t, pageWith(front, words(100)))
+	// A shorter body drops words of the old one, so it is also a changed
+	// claim: those rewrites record it, and the shrink rule is what is tested.
+	revised := front + "\n  - date: 2026-02-01\n    session: raw/transcripts/session-2.md\n    from: a\n    to: b"
 
 	for name, tc := range map[string]struct{ content, want string }{
 		"no frontmatter":        {words(120), "drop the frontmatter"},
 		"escaped JSON":          {`\n# Eero\n\n` + words(300) + `","metadata":{"status":"unverified"}`, "drop the frontmatter"},
 		"only a title left":     {pageWith("title: founding", words(100)), "status, sources, links, revisions"},
 		"links emptied":         {pageWith(strings.Replace(front, "links:\n  - to: compiled/entities/eero.md\n    kind: about", "links: []", 1), words(100)), "page.md has: links"},
-		"shrunk below half":     {pageWith(front, words(49)), "to 49 words and lose what it says. Keep what the page already holds, in at least 50 words"},
+		"shrunk below half":     {pageWith(revised, words(49)), "to 49 words and lose what it says. Keep what the page already holds, in at least 50 words"},
 		"replaced by a stub":    {pageWith(front, "See the other page."), "shrink"},
-		"half kept":             {pageWith(front, words(50)), ""},
+		"half kept":             {pageWith(revised, words(50)), ""},
 		"grown":                 {pageWith(front, words(200)), ""},
 		"unchanged":             {pageWith(front, words(100)), ""},
 		"marked superseded":     {pageWith(strings.Replace(front, "unverified", "superseded", 1), words(100)), ""},
@@ -279,7 +282,7 @@ func TestGuardRefusesDestructiveRewrites(t *testing.T) {
 
 	t.Run("a short page is rewritten freely", func(t *testing.T) {
 		stub := existingFrom(t, pageWith("title: Founding", words(shrinkGuardWords-1)))
-		wantRefusal(t, CheckWrite(path, "One line now.", stub), "")
+		wantRefusal(t, CheckWrite(path, pageWith("revisions:\n  - date: 2026-02-01\n    session: raw/transcripts/session-2.md\n    from: a\n    to: b", "One line now."), stub), "")
 	})
 	t.Run("frontmatter without history fields", func(t *testing.T) {
 		tagged := existingFrom(t, pageWith("title: Founding\ntags: [event]", words(10)))

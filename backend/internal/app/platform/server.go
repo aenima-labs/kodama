@@ -12,8 +12,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -22,6 +25,7 @@ import (
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data/catalog"
 	"github.com/aenimalabs/kodama/internal/mail"
+	"github.com/aenimalabs/kodama/internal/onboarding"
 )
 
 // Server holds the platform's dependencies.
@@ -37,6 +41,9 @@ type Server struct {
 	// circumstances-catalog service.
 	jobServer    *httpRunner
 	memoromeRoot string
+	// templateVoids are onboarding/voids.yaml's entries, written into the
+	// memorome of every presence registered here (scaffold.TemplateVoids).
+	templateVoids []onboarding.VoidTemplate
 	// mailer sends invite emails; nil when no SMTP host is configured.
 	mailer mail.Sender
 }
@@ -100,6 +107,9 @@ func NewServer(cfg *config.Config, cat *catalog.Store) (*Server, error) {
 		cat:          cat,
 		sessions:     sessions,
 		memoromeRoot: config.MemoromeRoot(),
+	}
+	if s.templateVoids, err = loadTemplateVoids(onboarding.DefaultRoot()); err != nil {
+		return nil, fmt.Errorf("platform: template voids: %w", err)
 	}
 	s.oauth = newGoogleOAuth(cfg.Platform)
 	s.runner = newEvalRunner(cfg)
@@ -192,4 +202,17 @@ func withCORS(publicURL string, next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// loadTemplateVoids reads voids.yaml with the onboarding definitions it
+// refers to, validated as kodama-api validates them. A tree without
+// onboarding definitions (a test binary run from its package directory)
+// registers presences without template voids; definitions that are present
+// but invalid stop the platform, as they stop kodama-api.
+func loadTemplateVoids(root string) ([]onboarding.VoidTemplate, error) {
+	if _, err := os.Stat(filepath.Join(root, "onboarding.yaml")); errors.Is(err, fs.ErrNotExist) {
+		slog.Warn("platform: no onboarding definitions; presences get no template voids", "root", root)
+		return nil, nil
+	}
+	return onboarding.LoadTemplateVoids(root)
 }

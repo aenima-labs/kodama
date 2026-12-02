@@ -17,17 +17,34 @@ const CompiledPrefix = "compiled/"
 const KodamaCompiledPrefix = "compiled/kodama/"
 
 // PageFilter scopes MemoromePageStore.Search to one compiled subject, and
-// filters on the page facets (page_facets.go).
+// filters on the page facets (page_facets.go). Every filter narrows the
+// subject; none widens it.
 //
 // Zero prefixes are treated as DonorCompiledFilter (donor pages only). The
 // zero Superseded leaves superseded pages out. A non-zero During keeps only
 // pages whose validity (valid_from..valid_to, an unknown end open) overlaps
 // it; a page that states no validity is kept.
+//
+// Tags keeps pages whose metadata tags: hold every listed tag, ignoring case
+// and extra white space. Folder keeps pages under one compiled folder
+// (compiled/events/), matched as written. MinImportance keeps pages of at
+// least that importance (1 low, 2 medium, 3 high); a page that states none is
+// kept only when it is 0.
 type PageFilter struct {
 	IncludePrefix string
 	ExcludePrefix string
 	Superseded    SupersededPolicy
 	During        Period
+	Tags          []string
+	Folder        string
+	MinImportance int
+}
+
+// IsDonorSubject reports whether f searches the donor subject, whatever its
+// facet filters.
+func (f PageFilter) IsDonorSubject() bool {
+	r, donor := ResolvePageFilter(f), DonorCompiledFilter()
+	return r.IncludePrefix == donor.IncludePrefix && r.ExcludePrefix == donor.ExcludePrefix
 }
 
 // DonorCompiledFilter is default recall: the donor's life, never
@@ -50,7 +67,9 @@ func KodamaCompiledFilter() PageFilter {
 const KodamaListenersPrefix = KodamaCompiledPrefix + "listeners/"
 
 // ListenerCompiledPrefix is the folder that holds Kodama's memory of one
-// listener's conversations. No listener ever reads another's folder.
+// listener's conversations. No listener ever reads another's folder. Ids
+// with other characters than a-z, 0-9, "-" and "_" can share a folder, so
+// CheckClientListenerID refuses them from a client.
 func ListenerCompiledPrefix(listenerID string) string {
 	var b strings.Builder
 	for _, r := range listenerID {
@@ -119,20 +138,30 @@ func ResolvePageFilter(filter PageFilter) PageFilter {
 	return filter
 }
 
+// hasPrefixSQL is the condition that col starts with the bound argument, as
+// strings.HasPrefix would have it: literal text, matched with case, and every
+// value when the argument is "". Every prefix query over memorome paths uses
+// it. LIKE would read "_" and "%" in a listener id or a folder as wildcards
+// and ignore ASCII case, and so reach another listener's folder.
+func hasPrefixSQL(col string) string {
+	return "instr(" + col + ", ?) = 1"
+}
+
 // PathFilterSQL returns a parameterized AND clause on col (e.g. "path" or
 // "w.path") and the bind args. A zero filter still applies the donor default.
+// Prefixes are matched as hasPrefixSQL matches them.
 func PathFilterSQL(filter PageFilter, col string) (clause string, args []any) {
 	if col == "" {
 		col = "path"
 	}
 	f := ResolvePageFilter(filter)
 	if f.IncludePrefix != "" {
-		clause += " AND " + col + " LIKE ?"
-		args = append(args, f.IncludePrefix+"%")
+		clause += " AND " + hasPrefixSQL(col)
+		args = append(args, f.IncludePrefix)
 	}
 	if f.ExcludePrefix != "" {
-		clause += " AND " + col + " NOT LIKE ?"
-		args = append(args, f.ExcludePrefix+"%")
+		clause += " AND NOT " + hasPrefixSQL(col)
+		args = append(args, f.ExcludePrefix)
 	}
 	return clause, args
 }

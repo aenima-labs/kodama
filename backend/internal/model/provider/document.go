@@ -13,15 +13,25 @@ type PromptPins struct {
 	Friend        int `json:"friend"`
 	Interviewer   int `json:"interviewer"`
 	SchemaDefault int `json:"schema_default"`
+	// RecallReader is the system prompt of recall level 2's reader. A
+	// document written before the prompt existed has 0 here; completing the
+	// document (settingsutil.Complete) pins the newest version.
+	RecallReader int `json:"recall_reader,omitempty"`
 }
 
-// Map returns name→version for the closed template set.
+// Map returns name→version for the closed template set. A pin a document
+// predates (RecallReader 0) is left out, so a deployed document from before
+// it still writes its files.
 func (p PromptPins) Map() map[string]int {
-	return map[string]int{
+	m := map[string]int{
 		prompts.Friend:        p.Friend,
 		prompts.Interviewer:   p.Interviewer,
 		prompts.SchemaDefault: p.SchemaDefault,
 	}
+	if p.RecallReader > 0 {
+		m[prompts.RecallReader] = p.RecallReader
+	}
+	return m
 }
 
 // Version returns the pin for a template name, or 0.
@@ -33,6 +43,8 @@ func (p PromptPins) Version(name string) int {
 		return p.Interviewer
 	case prompts.SchemaDefault:
 		return p.SchemaDefault
+	case prompts.RecallReader:
+		return p.RecallReader
 	default:
 		return 0
 	}
@@ -44,6 +56,7 @@ func PinsFromMap(m map[string]int) PromptPins {
 		Friend:        m[prompts.Friend],
 		Interviewer:   m[prompts.Interviewer],
 		SchemaDefault: m[prompts.SchemaDefault],
+		RecallReader:  m[prompts.RecallReader],
 	}
 }
 
@@ -63,6 +76,7 @@ func ResolveDocument(cfg *config.Config, opts ModelOptions, doc SettingsDocument
 	doc.Models.Realtime = resolveLLM(opts.LLM, doc.Models.Realtime)
 	doc.Models.TTS = resolveTTS(opts, doc.Models.TTS)
 	doc.Models.Memorizer = resolveLLM(opts.Memorizer, doc.Models.Memorizer)
+	doc.Models.RecallReader = resolveLLM(opts.RecallReader, doc.Models.RecallReader)
 	doc.Models.VAD = resolveVAD(opts, doc.Models.VAD)
 	return doc
 }
@@ -161,8 +175,8 @@ func resolveVAD(opts ModelOptions, s VADSettings) VADSettings {
 // checked by the catalog writer, not here. Availability (API keys, sidecars)
 // is not required — the catalog still lists unavailable providers.
 func ValidateComplete(doc SettingsDocument, opts ModelOptions) error {
-	if doc.Prompts.Friend < 1 || doc.Prompts.Interviewer < 1 || doc.Prompts.SchemaDefault < 1 {
-		return fmt.Errorf("prompts: friend, interviewer, and schema_default versions are required")
+	if doc.Prompts.Friend < 1 || doc.Prompts.Interviewer < 1 || doc.Prompts.SchemaDefault < 1 || doc.Prompts.RecallReader < 1 {
+		return fmt.Errorf("prompts: friend, interviewer, schema_default, and recall_reader versions are required")
 	}
 	if err := validateFilledStage("stt", doc.Models.STT.Provider, doc.Models.STT.Model, "", opts.STT); err != nil {
 		return err
@@ -174,6 +188,9 @@ func ValidateComplete(doc SettingsDocument, opts ModelOptions) error {
 		return err
 	}
 	if err := validateFilledStage("memorizer", doc.Models.Memorizer.Provider, doc.Models.Memorizer.Model, "", opts.Memorizer); err != nil {
+		return err
+	}
+	if err := validateFilledStage("recall_reader", doc.Models.RecallReader.Provider, doc.Models.RecallReader.Model, "", opts.RecallReader); err != nil {
 		return err
 	}
 	if doc.Models.VAD.EndSilenceFrames == 0 || doc.Models.VAD.SpeechThreshold == 0 {

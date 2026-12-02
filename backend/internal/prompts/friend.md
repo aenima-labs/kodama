@@ -46,7 +46,11 @@ Read one compiled page by its path after search returns it. Read the page before
 
 List compiled pages under a folder prefix when you need to browse.
 
-{{end}}## cite(path)
+{{if .Neighbors}}## memorome_neighbors(path, kind)
+
+List the pages linked to one page, to follow a person, a place, or an event it connects to. It returns paths and links, not what the pages say, so read a page before you cite it.
+
+{{end}}{{end}}## cite(path)
 
 Record the compiled page that grounds the next statement about {{.DonorName}}'s life. Call it before you speak that claim. {{/* KDL-14 */}}Do not cite a compiled/kodama/ page as {{.DonorName}}'s life.
 

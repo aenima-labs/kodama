@@ -152,7 +152,13 @@ type ProfileSettings struct {
 	Realtime  LLMSettings `json:"realtime"`
 	TTS       TTSSettings `json:"tts"`
 	Memorizer LLMSettings `json:"memorizer"`
-	VAD       VADSettings `json:"vad"`
+	// RecallReader is recall level 2's reader: one model call that keeps the
+	// level-1 candidates a reply needs (internal/deeprecall.ModelReader). It
+	// runs inside the reply's deadline when recall.wait_level=2, so its
+	// catalog defaults favour speed (ModelOptions.RecallReader). Omitted
+	// when unset; zero runs the deployment's default LLM.
+	RecallReader LLMSettings `json:"recall_reader,omitzero"`
+	VAD          VADSettings `json:"vad"`
 	// Fillers tunes what Kodama says while a voice reply is prepared.
 	// Omitted when unset, so documents written before it keep their shape.
 	Fillers FillerSettings `json:"fillers,omitzero"`
@@ -289,6 +295,8 @@ func (s ProfileSettings) Overlay(override ProfileSettings) ProfileSettings {
 		Memorizer: overlayLLM(s.Memorizer, override.Memorizer),
 		VAD:       overlayVAD(s.VAD, override.VAD),
 		Fillers:   overlayFillers(s.Fillers, override.Fillers),
+
+		RecallReader: overlayLLM(s.RecallReader, override.RecallReader),
 
 		ListenerMemory: overlayString(s.ListenerMemory, override.ListenerMemory),
 		Recall:         overlayRecall(s.Recall, override.Recall),
