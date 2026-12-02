@@ -14,7 +14,7 @@ Sign in once a day. The bearer stays in the macOS keychain and is not printed:
 kdctl login --env dev
 ```
 
-Use it for presences, settings, listeners, invites, passkeys, evals, traces, and the model catalog:
+Use it for presences, settings, prompt versions, listeners, invites, passkeys, evals, traces, and the model catalog:
 
 ```bash
 kdctl --env dev presences get donor-aina
@@ -22,6 +22,11 @@ kdctl --env dev presences set donor-aina --display-name "Aina Kaarnisto"
 kdctl --env dev settings clone --presence donor-aina
 kdctl --env dev settings set --presence donor-aina llm.model=<model>
 kdctl --env dev settings deploy --presence donor-aina <draft-id>
+kdctl --env dev prompts list
+kdctl --env dev prompts list schema_default
+kdctl --env dev prompts show friend > friend.md
+kdctl --env dev prompts diff friend
+kdctl --env dev prompts add friend --file friend.md
 kdctl --env dev evals run --presence donor-aina --pack aenima-grounding --allow-sensitive-data
 kdctl --env dev traces show <session-id>
 kdctl --env dev sessions delete --presence slush-aina --from 2026-11-17 --until 2026-11-20
@@ -29,6 +34,8 @@ kdctl --env dev models
 kdctl --env dev fixtures apply demo --presence donor-aina
 kdctl --env dev invites mint --presence donor-aina --listener <listener-id> --email <address> --note "<text>"
 ```
+
+`prompts` manages the stored versions of the system prompts (`friend`, `interviewer`, `schema_default`, `recall_reader`). `list` shows each name with its version numbers and who added the latest, and when; `list <name>` shows that for every version (`factory` is a text that shipped with the platform). `show <name>` prints the latest text, or `--version N`; only the text goes to stdout, so it can be redirected to a file and edited. `diff <name>` compares the latest with the one before it, or `--from N --to N`. `add <name> --file <path>` (`-` reads stdin) stores the next version, unless the latest already reads the same. A version cannot be edited or removed. Adding one changes no existing pin: deployed settings and their clones keep theirs, while settings built from deployment defaults, as for a new presence, pin the newest. To put a version on a presence, `settings clone`, `settings set prompts.<name>=N`, then `settings deploy`.
 
 `fixtures apply <name> --presence <slug>` resets a presence to the known-good state in `onboarding/fixtures/<name>.yaml`: display name, status, the donor's onboarding answers, the L1 self-portrait answers from `onboarding/fixtures/<responses>/l1_responses.yaml`, and onboarding marked complete, so neither the donor app nor the interviewer starts onboarding again. It overwrites whatever is there, so run it after a demo has changed the presence. The persona values are data in that YAML file; kodama-api reads it from its image, so an edit to it reaches hosted dev with the next kodama-api deploy.
 
