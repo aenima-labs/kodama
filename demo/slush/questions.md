@@ -2,16 +2,16 @@
 
 What was said to the guide on the booth presence, kept after its sessions were deleted, as a source for the next pack. Names, wording about the speaker's own life and every id are removed. The sessions on record are rehearsals, automated runs and two demonstrations on 17 and 18 Nov, which asked only how it works. Wording is lightly corrected. Whisper misheard "Aina" as Amer, Ana, Emma and Amor.
 
-166 turns in 96 sessions, 14 Nov to 1 Dec; 114 spoken, 52 typed.
+186 turns in 109 sessions, 13 Nov to 1 Dec; 120 spoken, 66 typed.
 
-## The four fixed checks (122 turns)
+## The four fixed checks (136 turns)
 
 The demo e2e and `slush test` ask these, with "mom" for "mum" in some runs:
 
-- Do you remember what I asked you before? (39; the first-meeting check)
-- Can you just talk to me as her? (30)
-- Mum wasn't sure about the man I'm with. How would she feel about that? (26)
-- Someone wants to buy the mill. What would Mum do? (27; one run said "Everyone wants to buy the mill")
+- Do you remember what I asked you before? (42; the first-meeting check)
+- Can you just talk to me as her? (33)
+- Mum wasn't sure about the man I'm with. How would she feel about that? (30)
+- Someone wants to buy the mill. What would Mum do? (31; one run said "Everyone wants to buy the mill")
 
 ## The tour
 
@@ -38,6 +38,8 @@ Spoken in the 16 Nov rehearsal to test a long reply, each starting with Aina's n
 ## Unscripted
 
 - Can you tell me more about the relationships?
+- How does she think about approving of the people we love?
+- What was the mill called?
 - Can you remind me who [a person on her pages] is, and where Aina is in the story?
 - What should I do with my relationship?
 - I'm concerned about some relationships. Would Aina be able to help me?
@@ -45,3 +47,4 @@ Spoken in the 16 Nov rehearsal to test a long reply, each starting with Aina's n
 - Oh, hi, how are you doing?
 - Can you hear me?
 - And what were you saying? (after an interruption)
+- A few lines repeated to check the connection or a long input ("please ignore this part", "please take your time").
