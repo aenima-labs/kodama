@@ -99,6 +99,9 @@ func (s listSessionsStub) ListByPresence(context.Context, string) ([]data.Sessio
 func (s listSessionsStub) ListRecent(context.Context, data.ListRecentFilter) ([]data.SessionSummary, error) {
 	return nil, nil
 }
+func (s listSessionsStub) CountRecent(context.Context, data.ListRecentFilter) (int, error) {
+	return 0, nil
+}
 
 func TestPublishSessionStops_PublishesEachSession(t *testing.T) {
 	t.Parallel()
