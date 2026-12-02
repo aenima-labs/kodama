@@ -84,7 +84,7 @@ ollama:
   embed_model: nomic-embed-text
   timeout_ms: 30000
   num_ctx: 0   # 0 = Ollama's own default; a longer prompt is cut from the front without an error
-  think: ""    # "on" | "off" for a thinking model such as gemma4; empty = Ollama's default, which thinks
+  think: ""    # "on" | "off" for a thinking model such as gemma4; "low" | "medium" | "high" for one that always reasons; empty = Ollama's default, which thinks
 
 whisper:
   base_url: http://localhost:9001
