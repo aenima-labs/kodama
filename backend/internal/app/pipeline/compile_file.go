@@ -356,7 +356,7 @@ func keepRawCopy(donorRoot, path, sessionID string, content []byte) (string, err
 }
 
 func embedMissingPages(ctx context.Context, presenceID string, repo *data.MemoromePageRepo, emb model.Embedder) error {
-	rows, err := repo.DB().Query(ctx, `SELECT id FROM memorome_pages WHERE presence_id = ? AND embedding IS NULL`, presenceID)
+	rows, err := repo.DB().Query(ctx, `SELECT id FROM memorome_pages WHERE presence_id = ? AND embedding_model = ''`, presenceID)
 	if err != nil {
 		return err
 	}

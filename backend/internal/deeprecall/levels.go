@@ -7,6 +7,7 @@ import (
 	"log/slog"
 
 	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/internal/memorome/chunk"
 	"github.com/aenimalabs/kodama/internal/recall"
 )
 
@@ -152,7 +153,7 @@ func (r *Recaller) embed(ctx context.Context, text string) ([]float32, string, e
 	if r.Embedder == nil || text == "" {
 		return nil, "", nil
 	}
-	vec, err := r.Embedder.EmbedQuery(ctx, text)
+	vec, err := r.Embedder.EmbedQuery(ctx, chunk.FitTail(text))
 	if err != nil {
 		if r.StrictEmbedding || ctx.Err() != nil {
 			return nil, "", fmt.Errorf("recall: embed query: %w", err)

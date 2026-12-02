@@ -115,6 +115,7 @@
     "ensō",
     "ensō's",
     "errgroup",
+    "errreport",
     "esbuild",
     "evals",
     "explainer",
@@ -140,6 +141,7 @@
     "getbbox",
     "getbody",
     "getchannel",
+    "getsentry",
     "glsl",
     "grandcat",
     "gsap",
@@ -441,6 +443,14 @@
     "openrouter",
     "deepinfra",
     "baai",
-    "gguf"
+    "gguf",
+    "unigram",
+    "jamo",
+    "NFKD",
+    "NFKC",
+    "chunker",
+    "chunkers",
+    "vecs",
+    "cctx"
   ]
 }

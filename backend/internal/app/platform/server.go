@@ -24,6 +24,7 @@ import (
 	"github.com/aenimalabs/kodama/internal/buildinfo"
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data/catalog"
+	"github.com/aenimalabs/kodama/internal/errreport"
 	"github.com/aenimalabs/kodama/internal/mail"
 	"github.com/aenimalabs/kodama/internal/onboarding"
 )
@@ -73,7 +74,7 @@ func Run(ctx context.Context, cfg *config.Config) error {
 	addr := fmt.Sprintf(":%d", port)
 	httpSrv := &http.Server{
 		Addr:         addr,
-		Handler:      srv.Handler(),
+		Handler:      errreport.Middleware(srv.Handler()),
 		ReadTimeout:  15 * time.Second,
 		WriteTimeout: 60 * time.Second,
 	}
