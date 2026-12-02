@@ -49,6 +49,15 @@ type Config struct {
 	OTEL          OTELConfig      `mapstructure:"otel"`
 	Platform      PlatformConfig  `mapstructure:"platform"`
 	Memorome      MemoromeConfig  `mapstructure:"memorome"`
+	Sentry        SentryConfig    `mapstructure:"sentry"`
+}
+
+// SentryConfig is error reporting to Sentry (internal/errreport). An empty
+// DSN turns it off. Hosted deploys set KODAMA_SENTRY__DSN and
+// KODAMA_SENTRY__ENVIRONMENT (dev, prod); KODAMA_ENV is gcp for both.
+type SentryConfig struct {
+	DSN         string `mapstructure:"dsn"`
+	Environment string `mapstructure:"environment"`
 }
 
 // MemoromeConfig is volume layout for memorome markdown (not the SQLite index).
