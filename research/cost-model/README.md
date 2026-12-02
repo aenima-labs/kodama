@@ -45,6 +45,8 @@ A key is read from an environment variable (`ANTHROPIC_ADMIN_KEY`, `OPENAI_ADMIN
 
 The `billing_export` dataset is not in terraform: the deploy account has no BigQuery role, and the export covers every project on the billing account, not only Kodama's. So only project owners and the export's own account (`billing-export-bigquery@system.gserviceaccount.com`) can read it; the project's Editor and Viewer groups were taken off its access list. The check counts `kodama-500509` and lists the other projects apart.
 
+A GCP invoice month runs on Pacific time, so November's runs to 1 Dec 08:00 UTC, while the meter counts UTC days. The export loads usage hourly, a few hours late, and a new export backfills the month before it at its own pace; the check reads the bill only once the table holds usage to within 3 hours of the invoice month's end, and otherwise says how far it got.
+
 ElevenLabs' API does not list past invoices, so its bill is the plan's price from `inputs.yaml`; a plan without a price there goes in by hand. Its plan is counted in credits over a period from the 15th, not in characters per calendar month; the report converts at the month's credits per character.
 
 A month's yaml, with every field optional except `amount`:
