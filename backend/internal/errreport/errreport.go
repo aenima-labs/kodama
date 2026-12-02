@@ -7,6 +7,10 @@
 // log attribute stays in Cloud Logging. Events carry no request bodies,
 // query strings, cookies, headers or user, because those can hold
 // transcript, memorome or prompt text, or credentials.
+//
+// The free plan has 5k errors a month, so a repeating error is sent once an
+// hour per process: for a logged error that is one message, for a panic one
+// type at one line. Cloud Logging still has every line.
 package errreport
 
 import (
@@ -15,7 +19,9 @@ import (
 	"log/slog"
 	"net/http"
 	"reflect"
+	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
@@ -46,12 +52,16 @@ const (
 	maxErrorText = 500
 	maxTagValue  = 200
 	flushTimeout = 2 * time.Second
+	repeatWindow = time.Hour
 )
 
 var enabled atomic.Bool
 
 // transport replaces Sentry's HTTP transport in tests.
 var transport sentry.Transport
+
+// clock tells the repeat cap the time; tests replace it.
+var clock = time.Now
 
 // Init starts the Sentry client for service when cfg has a DSN. The release
 // is the commit the binary was built from, the name deploy.yml gives the
@@ -76,7 +86,7 @@ func Init(cfg config.SentryConfig, fallbackEnv string) (flush func(), err error)
 		SendDefaultPII:   false,
 		EnableTracing:    false,
 		AttachStacktrace: false,
-		BeforeSend:       scrub,
+		BeforeSend:       (&repeats{last: map[string]*lastSent{}}).beforeSend,
 		Transport:        transport,
 	})
 	if err != nil {
@@ -108,11 +118,17 @@ func Middleware(next http.Handler) http.Handler {
 				return
 			}
 			if rec != http.ErrAbortHandler {
+				// Only an error gets a stack trace, which the repeat
+				// cap needs to tell panics apart.
+				reported, ok := rec.(error)
+				if !ok {
+					reported = panicError(fmt.Sprint(rec))
+				}
 				hub := sentry.CurrentHub().Clone()
 				hub.WithScope(func(s *sentry.Scope) {
 					s.SetTag("http.method", r.Method)
 					s.SetTag("http.path", truncate(r.URL.Path, maxTagValue))
-					hub.RecoverWithContext(r.Context(), rec)
+					hub.RecoverWithContext(r.Context(), reported)
 				})
 			}
 			panic(rec)
@@ -220,8 +236,7 @@ func callerStack() *sentry.Stacktrace {
 	}
 	frames := st.Frames[:0]
 	for _, f := range st.Frames {
-		// -trimpath builds have no AbsPath and a module-relative Filename.
-		if f.Module == "log/slog" || strings.HasSuffix(f.AbsPath, ownFile) || strings.HasSuffix(f.Filename, ownFile) {
+		if f.Module == "log/slog" || isOwnFrame(f) {
 			continue
 		}
 		frames = append(frames, f)
@@ -230,14 +245,89 @@ func callerStack() *sentry.Stacktrace {
 	return st
 }
 
+// isOwnFrame reports whether f is in this file.
+func isOwnFrame(f sentry.Frame) bool {
+	// -trimpath builds have no AbsPath and a module-relative Filename.
+	return strings.HasSuffix(f.AbsPath, ownFile) || strings.HasSuffix(f.Filename, ownFile)
+}
+
+// repeats holds back an error that was sent less than repeatWindow ago.
+type repeats struct {
+	mu   sync.Mutex
+	last map[string]*lastSent // by repeatKey, so bounded by the call sites
+}
+
+type lastSent struct {
+	at   time.Time
+	held int // repeats held back since
+}
+
+// beforeSend is the last stop of every event.
+func (rs *repeats) beforeSend(ev *sentry.Event, hint *sentry.EventHint) *sentry.Event {
+	held, ok := rs.allow(repeatKey(ev))
+	if !ok {
+		return nil
+	}
+	if held > 0 {
+		if ev.Tags == nil {
+			ev.Tags = map[string]string{}
+		}
+		ev.Tags["repeats_held_back"] = strconv.Itoa(held)
+	}
+	return scrub(ev, hint)
+}
+
+// allow reports whether the error with key may be sent now, and if so how
+// many repeats were held back since it was last sent.
+func (rs *repeats) allow(key string) (held int, ok bool) {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	now := clock()
+	l := rs.last[key]
+	if l == nil {
+		rs.last[key] = &lastSent{at: now}
+		return 0, true
+	}
+	if now.Sub(l.at) < repeatWindow {
+		l.held++
+		return 0, false
+	}
+	held = l.held
+	l.at, l.held = now, 0
+	return held, true
+}
+
+// repeatKey is what makes two events the same error: for a logged error its
+// message, which is also its Sentry issue; for a panic its type and the line
+// it came from, whatever its text says.
+func repeatKey(ev *sentry.Event) string {
+	if len(ev.Fingerprint) > 0 {
+		return ev.Fingerprint[0]
+	}
+	if n := len(ev.Exception); n > 0 && ev.Exception[n-1].Stacktrace != nil {
+		exc := ev.Exception[n-1]
+		frames := exc.Stacktrace.Frames
+		for i := len(frames) - 1; i >= 0; i-- {
+			if f := frames[i]; !isOwnFrame(f) {
+				return fmt.Sprintf("panic %s %s.%s:%d", exc.Type, f.Module, f.Function, f.Lineno)
+			}
+		}
+	}
+	return ev.Message
+}
+
 // scrub drops request data, headers, cookies, user and breadcrumbs from
-// every event, including the panics Middleware reports.
+// every event and truncates error texts, including those of the panics
+// Middleware reports.
 func scrub(ev *sentry.Event, _ *sentry.EventHint) *sentry.Event {
 	if ev.Request != nil {
 		ev.Request = &sentry.Request{Method: ev.Request.Method, URL: stripQuery(ev.Request.URL)}
 	}
 	ev.User = sentry.User{}
 	ev.Breadcrumbs = nil
+	for i := range ev.Exception {
+		ev.Exception[i].Value = truncate(ev.Exception[i].Value, maxErrorText)
+	}
 	return ev
 }
 
@@ -262,3 +352,8 @@ func truncate(s string, n int) string {
 type textError string
 
 func (e textError) Error() string { return string(e) }
+
+// panicError is the value of a panic that was not an error.
+type panicError string
+
+func (e panicError) Error() string { return string(e) }
