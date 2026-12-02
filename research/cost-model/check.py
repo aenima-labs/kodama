@@ -35,6 +35,7 @@ import urllib.request
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import yaml
 
@@ -452,33 +453,58 @@ def openai_bill(month: Month) -> Bill:
     return Bill(total, (total, "USD"), dict(lines), facts, "API: OpenAI organization costs", other=dict(other))
 
 
+def bigquery(project: str, sql: str) -> list[dict[str, str]]:
+    out = http_json(f"https://bigquery.googleapis.com/bigquery/v2/projects/{project}/queries",
+                    headers={"Authorization": f"Bearer {gcloud_token()}"},
+                    data={"query": sql, "useLegacySql": False, "timeoutMs": 60000})
+    if not out.get("jobComplete"):
+        raise Unavailable("BigQuery did not finish within 60 s")
+    names = [f["name"] for f in out["schema"]["fields"]]
+    return [dict(zip(names, (c["v"] for c in r["f"]))) for r in out.get("rows", [])]
+
+
 def gcp_bill(month: Month) -> Bill:
     table = os.environ.get("KODAMA_BILLING_EXPORT") or CFG["gcp_billing_export"]
     if not table:
         raise Unavailable("no Cloud Billing export to BigQuery is configured (check.gcp_billing_export)")
     project = table.split(".")[0]
-    sql = f"""
+    invoice = f"invoice.month = '{month.start:%Y%m}'"
+    try:
+        seen = bigquery(project, f"SELECT MIN(usage_start_time) AS since, MAX(usage_end_time) AS until "
+                                 f"FROM `{table}` WHERE {invoice} AND cost_type = 'regular'")   # tax and rounding rows span the month
+    except Unavailable as e:
+        if "Not found: Table" in str(e):
+            raise Unavailable(f"{table} does not exist yet: the export's first load lands hours after it is "
+                              "turned on") from None
+        raise
+    # An invoice month runs on Pacific time. Rows arrive hourly, hours late; a new
+    # export backfills from the start of the month before it, at its own pace, so a
+    # partial table is not the bill.
+    pacific = ZoneInfo("America/Los_Angeles")
+    starts = dt.datetime(month.start.year, month.start.month, 1, tzinfo=pacific)
+    ends = dt.datetime(month.end.year, month.end.month, 1, tzinfo=pacific)
+    utc = dt.timezone.utc
+
+    def at(field: str) -> dt.datetime | None:
+        v = seen[0].get(field) if seen else None
+        return dt.datetime.fromtimestamp(float(v), utc) if v else None
+
+    since, until = at("since"), at("until")
+    grace = dt.timedelta(hours=3)
+    if since is None or until is None or since > starts + grace or until < ends - grace:
+        held = f"usage from {since:%Y-%m-%d %H:%M} to {until:%Y-%m-%d %H:%M} UTC" if since and until else "no usage"
+        raise Unavailable(f"the export holds {held} for the {month.start:%B} invoice, which runs from "
+                          f"{starts.astimezone(utc):%Y-%m-%d %H:%M} to {ends.astimezone(utc):%Y-%m-%d %H:%M} UTC: "
+                          "the export started later, or its load or backfill has not caught up")
+    rows = bigquery(project, f"""
         SELECT project.id AS project, service.description AS service,
                SUM(cost) + SUM(IFNULL((SELECT SUM(c.amount) FROM UNNEST(credits) c), 0)) AS net,
                SUM(cost / currency_conversion_rate)
                  + SUM(IFNULL((SELECT SUM(c.amount) FROM UNNEST(credits) c), 0) / currency_conversion_rate) AS net_usd,
                ANY_VALUE(currency) AS currency
         FROM `{table}`
-        WHERE invoice.month = '{month.start:%Y%m}'
-        GROUP BY project, service"""
-    try:
-        out = http_json(f"https://bigquery.googleapis.com/bigquery/v2/projects/{project}/queries",
-                        headers={"Authorization": f"Bearer {gcloud_token()}"},
-                        data={"query": sql, "useLegacySql": False, "timeoutMs": 60000})
-    except Unavailable as e:
-        if "Not found: Table" in str(e):
-            raise Unavailable(f"{table} does not exist yet: the export's first load lands hours after it is "
-                              "turned on") from None
-        raise
-    if not out.get("jobComplete"):
-        raise Unavailable("BigQuery did not finish within 60 s")
-    names = [f["name"] for f in out["schema"]["fields"]]
-    rows = [dict(zip(names, (c["v"] for c in r["f"]))) for r in out.get("rows", [])]
+        WHERE {invoice}
+        GROUP BY project, service""")
     lines: dict[str, float] = defaultdict(float)
     other: dict[str, float] = defaultdict(float)
     native, currency = 0.0, ""
@@ -490,7 +516,11 @@ def gcp_bill(month: Month) -> Bill:
         native += float(r["net"])
         currency = r["currency"]
     total = sum(lines.values())
-    facts = {"not Kodama, not compared": sum(other.values())} if other else {}
+    facts: dict[str, object] = {"invoice month (Pacific time), UTC": f"{starts.astimezone(utc):%Y-%m-%d %H:%M} to "
+                                                                       f"{ends.astimezone(utc):%Y-%m-%d %H:%M}",
+                                "export holds usage, UTC": f"{since:%Y-%m-%d %H:%M} to {until:%Y-%m-%d %H:%M}"}
+    if other:
+        facts["not Kodama, not compared"] = sum(other.values())
     return Bill(total, (native, currency or "?"), dict(lines), facts, f"API: billing export {table}",
                 other={k: v for k, v in other.items() if abs(v) >= 0.005})
 
