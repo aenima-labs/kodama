@@ -3,13 +3,13 @@
 # This is DATA, not code: node scripts, branching, and instrument/module content
 # all live in this directory as versioned YAML, loaded by
 # backend/internal/onboarding (go:embed) and validated by `inv onboarding.validate`.
-# See docs/11-worklog.md (workstream W-001) for the design rationale, and
+# See docs/03-architecture.md ("Onboarding graph") for the design rationale, and
 # docs/reference/ for the source documents this content is transcribed from.
 #
 # Coverage voids (named gaps the memorome is expected to fill) live in the
 # file named by `voids:` below — a template the scaffold writes into a new
 # presence's compiled/voids/, and whose open and scheduled voids the engine
-# offers the interviewer (docs/14-memorome.md §5, W-009 phase 6). Validated
+# offers the interviewer (docs/14-memorome.md §5). Validated
 # with the rest of this directory.
 #
 # Versioning: `version` below is the graph version pinned per-donor in the
