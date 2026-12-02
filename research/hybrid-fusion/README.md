@@ -159,6 +159,33 @@ The benchmark is part of the problem, because it holds almost no questions the k
 fusion is the larger part: on the same benchmark, score fusion beats both the shipped fusion and cosine alone on
 short pages.
 
+## Shipped (kodama#259)
+
+`Search` fuses by score since memorome contract 1.14 (`docs/14-memorome.md` §2 "Fusion"). The rule is cosine +
+0.05 × BM25 ÷ best BM25, with hits at or below BM25 0.01 adding nothing. It differs from the rule tested above in one
+way: a keyword hit outside the cosine leg's best 2k pages gets its own cosine instead of 0. The bench now checks that
+`Search` returns exactly what `scoreFusion` gives, and tests the other rules against the RRF `Search` ran before.
+At level 0's depth, first / top 4 / top 5 (McNemar on first place against RRF):
+
+| | starter EN | starter FI | tail EN | tail FI | keyword EN, starter / tail |
+|---|---|---|---|---|---|
+| RRF k60 (before) | 39 / 58 / 59 | 43 / 56 / 57 | 30 / 41 / 46 | 37 / 49 / 50 | 26 / 21 |
+| `Search` now | 55 / 68 / 69 (0:16) | 54 / 68 / 68 (0:11) | 42 / 54 / 57 (0:12) | 48 / 62 / 62 (0:11) | 26 / 26 |
+
+Deep recall, starter pages, K = 5, before → after (first / top 4 / top 5; recall never returns the 4 synthesis
+targets):
+
+| | spike EN | spike FI | keyword EN | keyword FI |
+|---|---|---|---|---|
+| level 0 | 35/54/56 → 51/64/64 | 43/55/57 → 53/65/66 | 26/26/26 → 26/26/26 | 19/23/24 → 19/23/24 |
+| level 1 | 7/19/22 → 5/22/27 | 8/25/26 → 7/29/29 | 2/11/13 → 5/11/12 | 5/15/18 → 5/11/14 |
+
+- **Level 0.** The changes are significant: in English, first place 0:16 (p < 0.001), top 4 0:10 (p 0.002); in
+  Finnish, first place 0:10 (p 0.002).
+- **Level 1.** No change is significant. The largest is Finnish keyword top 4, 4:0, p 0.125. Level 1 seeds from
+  the search's order by rank (`deeprecall.SearchWeight`), and link expansion dominates it either way: before the
+  change, Elias's page was its first answer for 62 of 194 questions.
+
 ## Limits
 
 - **λ and the floor were chosen on these questions.** Four λ values were tried, so the chosen cell is optimistic.

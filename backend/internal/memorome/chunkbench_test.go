@@ -35,7 +35,9 @@ import (
 	openaimodel "github.com/aenimalabs/kodama/internal/model/openai"
 )
 
-type benchPage struct{ path, title, body string }
+// benchPage is one page; meta is its whole front matter as JSON (only the
+// starter pages have one).
+type benchPage struct{ path, title, body, meta string }
 
 type benchQuestion struct {
 	ID     string `json:"id"`
@@ -117,7 +119,11 @@ func loadPages(t *testing.T, dir string) []benchPage {
 		}
 		memorome.EnsureTitle(meta, body, rel)
 		title, _ := meta["title"].(string)
-		out = append(out, benchPage{path: "compiled/" + rel, title: title, body: body})
+		metaJSON, err := json.Marshal(meta)
+		if err != nil {
+			return err
+		}
+		out = append(out, benchPage{path: "compiled/" + rel, title: title, body: body, meta: string(metaJSON)})
 		return nil
 	})
 	if err != nil {

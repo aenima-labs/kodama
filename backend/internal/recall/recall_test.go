@@ -61,10 +61,10 @@ func TestFused_SearchesDonorPagesWithTheTail(t *testing.T) {
 	t.Parallel()
 	pages := &fakePages{hits: []data.MemoromeHit{
 		{ID: "1", Path: "compiled/synthesis/current.md", Excerpt: "brief"},
-		{ID: "2", Path: "compiled/events/a.md", Title: "A", Excerpt: "  first \n", RRFScore: 0.5},
+		{ID: "2", Path: "compiled/events/a.md", Title: "A", Excerpt: "  first \n", Score: 0.5},
 		{ID: "3", Path: "compiled/index.md"},
-		{ID: "4", Path: "compiled/events/b.md", Excerpt: "second", RRFScore: 0.4},
-		{ID: "5", Path: "compiled/events/c.md", Excerpt: "third", RRFScore: 0.3},
+		{ID: "4", Path: "compiled/events/b.md", Excerpt: "second", Score: 0.4},
+		{ID: "5", Path: "compiled/events/c.md", Excerpt: "third", Score: 0.3},
 	}}
 	got, err := Fused{Pages: pages, Embedder: fakeEmbedder{}}.Recall(context.Background(),
 		Query{PresenceID: "p1", Tail: tail("Did she keep bees?"), K: 2})

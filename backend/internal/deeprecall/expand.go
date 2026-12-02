@@ -25,11 +25,16 @@ type Candidate struct {
 	Found   []string `json:"found"` // "search", "cue: kitchen radio", "link recalled_with from compiled/…"
 }
 
-// Fusion and expansion constants. FusionK is the search's. A cue match is a
-// third ranked leg fused the same way. A neighbour of a seed gets
+// Fusion and expansion constants. Level 1 fuses ranks: the search's i-th
+// hit (rank i+1) scores SearchWeight/(rank+FusionK), and a cue match is
+// another ranked leg worth 1/(rank+FusionK). A neighbour of a seed gets
 // ExpandWeight × the seed's score × the link's importance weight.
 const (
-	FusionK      = 60
+	FusionK = 60
+	// SearchWeight counts the search's order as two legs: the search fused
+	// its keyword and cosine legs by rank until kodama#259, and its scores
+	// were on this scale, so the cue leg and expansion keep their weight.
+	SearchWeight = 2
 	ExpandWeight = 0.5
 	// SeedPool is how many fused hits seed the expansion.
 	SeedPool = 20

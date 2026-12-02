@@ -3,11 +3,13 @@
 
 package memorome_test
 
-// The hybrid fusion bench (research/hybrid-fusion/): why FTS5 + cosine RRF
-// ranks below the cosine leg alone, and what fusion would not. It reads each
-// leg's whole ranking once per question, checks that re-fusing them with the
-// shipped rule gives exactly what MemoromePageRepo.Search returns, and then
-// re-fuses them with other rules. Needs the chunk bench's bge-m3 server:
+// The hybrid fusion bench (research/hybrid-fusion/): how the FTS5 and cosine
+// legs are best fused. It reads each leg's whole ranking once per question,
+// checks that re-fusing them with Search's rule (scoreFusion) gives exactly
+// what MemoromePageRepo.Search returns, and then re-fuses them with other
+// rules, each tested against the RRF that Search ran until kodama#259. It
+// also runs deeprecall levels 0 and 1 on the starter pages. Needs the chunk
+// bench's bge-m3 server:
 //
 //	KODAMA_BENCH_EMBED_URL=http://localhost:8081 KODAMA_BENCH_CACHE=/tmp/vec-cache.json \
 //	KODAMA_BENCH_OUT=/tmp/fusionbench.json \
@@ -26,6 +28,7 @@ import (
 	"time"
 
 	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/internal/deeprecall"
 	"github.com/aenimalabs/kodama/internal/memorome"
 	"github.com/aenimalabs/kodama/internal/memorome/chunk"
 	openaimodel "github.com/aenimalabs/kodama/internal/model/openai"
@@ -49,10 +52,16 @@ type fusionQuestion struct {
 	TargetTerms []string `json:"target_terms"`
 	Lex         []legHit `json:"lex"`
 	Vec         []legHit `json:"vec"`
-	Shipped     []string `json:"shipped"` // MemoromeRepo.Search, hybrid, k = all pages
+	Shipped     []string `json:"shipped"` // MemoromePageRepo.Search, k = all pages
 	// ShippedL0 is Search at recall level 0's k (DefaultK + SkipCount = 7),
 	// whose legs read 14 pages each.
 	ShippedL0 []string `json:"shipped_l0"`
+	// allVec is Vec before truncated cut it: Search scores every page
+	// either leg found by its own cosine.
+	allVec []legHit
+	// Recall holds deeprecall's pages per level ("0", "1") at K = 5, on
+	// the corpus stored with its front matter (links, cues).
+	Recall map[string][]string `json:"recall,omitempty"`
 }
 
 // levelZeroK is recall level 0's k: DefaultK plus the skipped prefixes.
@@ -62,6 +71,9 @@ const levelZeroK = 7
 // reads 2k of each.
 func truncated(q *fusionQuestion, depth int) *fusionQuestion {
 	c := *q
+	if c.allVec == nil {
+		c.allVec = q.Vec
+	}
 	if len(c.Lex) > depth {
 		c.Lex = c.Lex[:depth]
 	}
@@ -76,8 +88,8 @@ type fusionRule struct {
 	fuse func(q *fusionQuestion) []string
 }
 
-// rrf is reciprocal rank fusion: each leg adds w/(rank+k). The shipped
-// Search counts keyword ranks from 1 and cosine ranks from 0; vecFrom says
+// rrf is reciprocal rank fusion: each leg adds w/(rank+k). Search's RRF
+// (until kodama#259) counted keyword ranks from 1 and cosine ranks from 0; vecFrom says
 // where cosine ranks start. keep says which keyword hits get a vote.
 func rrf(k, wLex, wVec float64, vecFrom int, keep func(q *fusionQuestion, i int) bool) func(*fusionQuestion) []string {
 	return func(q *fusionQuestion) []string {
@@ -95,6 +107,54 @@ func rrf(k, wLex, wVec float64, vecFrom int, keep func(q *fusionQuestion, i int)
 		}
 		return order(scores)
 	}
+}
+
+// scoreFusion is Search's rule (data.KeywordWeight): each page either leg
+// found scores its cosine plus KeywordWeight × BM25 over the best BM25,
+// hits at or under data.KeywordFloor adding nothing; ties by BM25, then path.
+func scoreFusion(q *fusionQuestion) []string {
+	all := q.allVec
+	if all == nil {
+		all = q.Vec
+	}
+	cos := map[string]float64{}
+	for _, h := range all {
+		cos[h.Path] = h.Score
+	}
+	bm := map[string]float64{}
+	in := map[string]bool{}
+	for _, h := range q.Lex {
+		bm[h.Path] = h.Score
+		in[h.Path] = true
+	}
+	for _, h := range q.Vec {
+		in[h.Path] = true
+	}
+	best := 0.0
+	if len(q.Lex) > 0 {
+		best = q.Lex[0].Score
+	}
+	scores := map[string]float64{}
+	out := make([]string, 0, len(in))
+	for p := range in {
+		s := cos[p]
+		if bm[p] > data.KeywordFloor && best > data.KeywordFloor {
+			s += data.KeywordWeight * bm[p] / best
+		}
+		scores[p] = s
+		out = append(out, p)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if scores[a] != scores[b] {
+			return scores[a] > scores[b]
+		}
+		if bm[a] != bm[b] {
+			return bm[a] > bm[b]
+		}
+		return a < b
+	})
+	return out
 }
 
 // convex is score fusion: min-max normalised cosine (raw cosine when
@@ -288,11 +348,16 @@ func fusionCorpus(t *testing.T, ctx context.Context, emb *cachedEmbedder, corpus
 	}
 	repo := data.NewMemoromePageRepo(db)
 	for _, p := range pages {
-		meta, _ := json.Marshal(map[string]string{"title": p.title})
-		if _, err := repo.Upsert(ctx, presenceID, p.path, p.body, string(meta), time.Unix(0, 0)); err != nil {
+		meta := p.meta
+		if meta == "" {
+			raw, _ := json.Marshal(map[string]string{"title": p.title})
+			meta = string(raw)
+		}
+		if _, err := repo.Upsert(ctx, presenceID, p.path, p.body, meta, time.Unix(0, 0)); err != nil {
 			t.Fatal(err)
 		}
 	}
+	recaller := &deeprecall.Recaller{Store: repo, Embedder: emb, StrictEmbedding: true}
 	todo, err := repo.PagesToEmbed(ctx, presenceID, emb.Model(), chunk.Version, false, "", 10000)
 	if err != nil {
 		t.Fatal(err)
@@ -303,6 +368,7 @@ func fusionCorpus(t *testing.T, ctx context.Context, emb *cachedEmbedder, corpus
 		}
 	}
 	n := len(pages)
+	withMeta := len(pages) > 0 && pages[0].meta != ""
 	var out []*fusionQuestion
 	setNames := make([]string, 0, len(sets))
 	for s := range sets {
@@ -348,6 +414,19 @@ func fusionCorpus(t *testing.T, ctx context.Context, emb *cachedEmbedder, corpus
 				for _, h := range h0 {
 					q.ShippedL0 = append(q.ShippedL0, h.Path)
 				}
+				if withMeta {
+					q.Recall = map[string][]string{}
+					for _, level := range []int{deeprecall.LevelFused, deeprecall.LevelExpanded} {
+						got, err := recaller.Recall(ctx, deeprecall.Query{PresenceID: presenceID, Level: level, K: 5,
+							Tail: []deeprecall.Utterance{{Role: deeprecall.RoleListener, Text: text}}})
+						if err != nil {
+							t.Fatal(err)
+						}
+						for _, p := range got {
+							q.Recall[fmt.Sprint(level)] = append(q.Recall[fmt.Sprint(level)], p.Path)
+						}
+					}
+				}
 				out = append(out, q)
 			}
 		}
@@ -381,7 +460,7 @@ type ruleResult struct {
 	Top4   int            `json:"top4"`
 	Top5   int            `json:"top5"`
 	Ranks  []int          `json:"ranks"`
-	Tests  map[string]any `json:"mcnemar_vs_shipped"`
+	Tests  map[string]any `json:"mcnemar_vs_before"`
 }
 
 func TestFusionBench(t *testing.T) {
@@ -408,7 +487,7 @@ func TestFusionBench(t *testing.T) {
 		{"head", longPages(aina, pool, 4000, false)},
 	}
 
-	shipped := rrf(60, 1, 1, 0, nil)
+	before := rrf(60, 1, 1, 0, nil) // Search until kodama#259
 	topM := func(m int) func(*fusionQuestion, int) bool {
 		return func(_ *fusionQuestion, i int) bool { return i < m }
 	}
@@ -425,7 +504,8 @@ func TestFusionBench(t *testing.T) {
 		}
 	}
 	rules := []fusionRule{
-		{"shipped (rrf k60)", shipped},
+		{"rrf k60 (before #259)", before},
+		{"score fusion (Search)", scoreFusion},
 		{"vector only", rrf(60, 0, 1, 0, nil)},
 		{"keyword only", rrf(60, 1, 0, 0, nil)},
 		{"rrf k60 ranks from 1", rrf(60, 1, 1, 1, nil)},
@@ -473,14 +553,14 @@ func TestFusionBench(t *testing.T) {
 	for _, c := range corpora {
 		qs := fusionCorpus(t, ctx, emb, c.name, c.pages, sets)
 		for _, q := range qs {
-			got := shipped(q)
+			got := scoreFusion(q)
 			if len(got) > len(q.Shipped) {
 				got = got[:len(q.Shipped)]
 			}
 			if strings.Join(got, ",") != strings.Join(q.Shipped, ",") {
-				t.Fatalf("%s %s %s: re-fused shipped order differs from Search:\n%v\n%v", c.name, q.ID, q.Lang, got, q.Shipped)
+				t.Fatalf("%s %s %s: re-fused score fusion differs from Search:\n%v\n%v", c.name, q.ID, q.Lang, got, q.Shipped)
 			}
-			got = shipped(truncated(q, 2*levelZeroK))
+			got = scoreFusion(truncated(q, 2*levelZeroK))
 			if len(got) > levelZeroK {
 				got = got[:levelZeroK]
 			}
@@ -531,7 +611,7 @@ func TestFusionBench(t *testing.T) {
 						res.Tests = map[string]any{}
 						for _, at := range []int{1, 4, 5} {
 							a, b, p := mcnemarAt(base, res.Ranks, at)
-							res.Tests[fmt.Sprintf("top%d", at)] = map[string]any{"shipped_only": a, "rule_only": b, "p": round3(p)}
+							res.Tests[fmt.Sprintf("top%d", at)] = map[string]any{"before_only": a, "rule_only": b, "p": round3(p)}
 						}
 						results = append(results, res)
 					}
@@ -539,12 +619,13 @@ func TestFusionBench(t *testing.T) {
 			}
 		}
 	}
+	recallLevels(t, all)
 	for _, r := range results {
 		t1 := r.Tests["top1"].(map[string]any)
 		t4 := r.Tests["top4"].(map[string]any)
 		t.Logf("d%-2d %-8s %-8s %s %-26s %2d/%2d/%2d of %2d | top1 %d:%d p %.3f | top4 %d:%d p %.3f",
 			r.Depth, r.Corpus, r.Set, r.Lang, r.Rule, r.Top1, r.Top4, r.Top5, r.N,
-			t1["shipped_only"], t1["rule_only"], t1["p"], t4["shipped_only"], t4["rule_only"], t4["p"])
+			t1["before_only"], t1["rule_only"], t1["p"], t4["before_only"], t4["rule_only"], t4["p"])
 	}
 	if out := os.Getenv("KODAMA_BENCH_OUT"); out != "" {
 		raw, _ := json.MarshalIndent(map[string]any{"questions": all, "results": results}, "", " ")
@@ -573,5 +654,50 @@ func (e *cachedEmbedder) save() {
 	if f := os.Getenv("KODAMA_BENCH_CACHE"); f != "" {
 		raw, _ := json.Marshal(e.cache)
 		_ = os.WriteFile(f, raw, 0o644)
+	}
+}
+
+// recallLevels logs deeprecall levels 0 and 1 (K = 5) on the corpora stored
+// with front matter: first / top 4 / top 5 per question set and language.
+// Recall never returns synthesis pages, so their questions always miss.
+func recallLevels(t *testing.T, qs []*fusionQuestion) {
+	type key struct{ set, lang, level string }
+	counts := map[key][3]int{}
+	n := map[key]int{}
+	var keys []key
+	for _, q := range qs {
+		for level, got := range q.Recall {
+			k := key{q.Set, q.Lang, level}
+			if _, ok := n[k]; !ok {
+				keys = append(keys, k)
+			}
+			n[k]++
+			c := counts[k]
+			r := rankOf(got, q.Target)
+			if r == 1 {
+				c[0]++
+			}
+			if r >= 1 && r <= 4 {
+				c[1]++
+			}
+			if r >= 1 && r <= 5 {
+				c[2]++
+			}
+			counts[k] = c
+		}
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		a, b := keys[i], keys[j]
+		if a.set != b.set {
+			return a.set < b.set
+		}
+		if a.lang != b.lang {
+			return a.lang < b.lang
+		}
+		return a.level < b.level
+	})
+	for _, k := range keys {
+		c := counts[k]
+		t.Logf("recall level %s %-16s %s %2d/%2d/%2d of %2d", k.level, k.set, k.lang, c[0], c[1], c[2], n[k])
 	}
 }

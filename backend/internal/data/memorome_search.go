@@ -7,14 +7,29 @@ import (
 	"strings"
 )
 
-// rrfK is the reciprocal rank fusion constant.
-const rrfK = 60
+// Fusion. A page's score is the cosine of its best chunk with the query,
+// plus KeywordWeight times its BM25 over the best BM25 among the query's
+// keyword hits. Rank fusion (RRF) gave every keyword hit a full vote by
+// rank, and the keyword query is every word of the query joined by OR, so
+// pages that shared only common words with it outranked the best cosine
+// match (research/hybrid-fusion/README.md, kodama#253). KeywordWeight is in
+// bge-m3 cosine units: at 0.05 the best keyword match can lift a page over
+// one whose cosine is up to 0.05 higher.
+const (
+	KeywordWeight = 0.05
+	// KeywordFloor is the BM25 at or below which a hit adds nothing. FTS5
+	// gives a term in more than half the pages an IDF of 1e-6, so a page
+	// that matches only such terms scores about 0 (for a Finnish query on
+	// English pages, typically only the donor's name).
+	KeywordFloor = 0.01
+)
 
 // searchRow is what a search leg knows about one page.
 type searchRow struct {
 	id, path, title, body, meta string
 	excerpt                     storedExcerpt
-	chunk                       *ChunkMatch // the cosine leg's best chunk
+	bm25                        float64     // the keyword leg's score, higher is better; 0 when it did not find the page
+	chunk                       *ChunkMatch // the page's best chunk for the query vector
 }
 
 type storedExcerpt struct {
@@ -22,53 +37,53 @@ type storedExcerpt struct {
 	start, end int
 }
 
-// Search performs hybrid BM25 + cosine search with Reciprocal Rank Fusion.
-// The BM25 leg uses FTS5. The cosine leg scores the query against an
-// in-memory copy of the presence's embeddings (see embedCache), so a query
-// does not read every row; 20,000 pages stay within tens of milliseconds.
-// embedModel names the model that wrote queryVec. Search refuses, with an
-// *EmbeddingMismatchError, to compare the query with rows from another model
-// or dimension; see embedIndex.mismatch.
+// Search returns the best k pages for a query: the best 2k by BM25 (FTS5)
+// and the best 2k by cosine, fused by score (KeywordWeight). Every page
+// either leg found gets its cosine, so a keyword hit outside the cosine's
+// best 2k keeps it. A page with no vector from the query's model scores its
+// keyword part only. Without a query vector the order is BM25's; without
+// keywords, cosine's. Equal scores break by BM25, then path.
+// The cosine leg scores the query against an in-memory copy of the
+// presence's embeddings (see embedCache), so a query does not read every
+// row; 20,000 pages stay within tens of milliseconds. embedModel names the
+// model that wrote queryVec. Search refuses, with an *EmbeddingMismatchError,
+// to compare the query with rows from another model or dimension; see
+// embedIndex.mismatch.
 func (r *MemoromePageRepo) Search(
 	ctx context.Context, presenceID, query string, queryVec []float32, embedModel string, k int, filter PageFilter,
 ) ([]MemoromeHit, error) {
-	rrfScores := make(map[string]float64)
-	found := make(map[string]searchRow)
-
 	lexical, err := r.lexicalLeg(ctx, presenceID, query, k*2, filter)
 	if err != nil {
 		return nil, err
 	}
-	for i, row := range lexical {
-		rank := int64(i + 1)
-		rrfScores[row.id] += 1.0 / float64(rank+rrfK)
+	found := make(map[string]searchRow, len(lexical))
+	for _, row := range lexical {
 		found[row.id] = row
 	}
-
-	semantic, err := r.semanticLeg(ctx, presenceID, queryVec, embedModel, k*2, filter, found)
-	if err != nil {
+	if err := r.semanticLeg(ctx, presenceID, queryVec, embedModel, k*2, filter, found); err != nil {
 		return nil, err
 	}
-	for rank, row := range semantic {
-		rrfScores[row.id] += 1.0 / float64(int64(rank)+rrfK)
-		found[row.id] = row
+	best := 0.0
+	if len(lexical) > 0 {
+		best = lexical[0].bm25
 	}
-
 	type scored struct {
-		id    string
+		row   searchRow
 		score float64
 	}
-	var merged []scored
-	for id, s := range rrfScores {
-		merged = append(merged, scored{id, s})
+	merged := make([]scored, 0, len(found))
+	for _, row := range found {
+		merged = append(merged, scored{row, fusedScore(row, best)})
 	}
-	// Equal scores are common in rank fusion (rank 3 in one leg ties rank 3
-	// in the other). Path breaks the tie, so a query has one answer.
 	sort.Slice(merged, func(i, j int) bool {
-		if merged[i].score != merged[j].score {
-			return merged[i].score > merged[j].score
+		a, b := merged[i], merged[j]
+		if a.score != b.score {
+			return a.score > b.score
 		}
-		return found[merged[i].id].path < found[merged[j].id].path
+		if a.row.bm25 != b.row.bm25 {
+			return a.row.bm25 > b.row.bm25
+		}
+		return a.row.path < b.row.path
 	})
 	if len(merged) > k {
 		merged = merged[:k]
@@ -76,9 +91,9 @@ func (r *MemoromePageRepo) Search(
 
 	hits := make([]MemoromeHit, 0, len(merged))
 	for _, m := range merged {
-		row := found[m.id]
+		row := m.row
 		hits = append(hits, MemoromeHit{
-			ID:           m.id,
+			ID:           row.id,
 			PresenceID:   presenceID,
 			Path:         row.path,
 			Title:        row.title,
@@ -86,15 +101,28 @@ func (r *MemoromePageRepo) Search(
 			ExcerptStart: row.excerpt.start,
 			ExcerptEnd:   row.excerpt.end,
 			Metadata:     row.meta,
-			RRFScore:     m.score,
+			Score:        m.score,
 			Chunk:        row.chunk,
 		})
 	}
 	return hits, nil
 }
 
-// lexicalLeg returns the best limit pages by BM25, best first, each with the
-// excerpt around its match.
+// fusedScore is a page's search score (KeywordWeight); best is the best
+// BM25 of the query's keyword hits.
+func fusedScore(row searchRow, best float64) float64 {
+	score := 0.0
+	if row.chunk != nil {
+		score = row.chunk.Cosine
+	}
+	if row.bm25 > KeywordFloor && best > KeywordFloor {
+		score += KeywordWeight * row.bm25 / best
+	}
+	return score
+}
+
+// lexicalLeg returns the best limit pages by BM25, best first, each with its
+// BM25 and the excerpt around its match.
 func (r *MemoromePageRepo) lexicalLeg(
 	ctx context.Context, presenceID, query string, limit int, filter PageFilter,
 ) ([]searchRow, error) {
@@ -113,7 +141,7 @@ func (r *MemoromePageRepo) lexicalLeg(
 	// Match bytes come from highlight() after this read finishes, because
 	// the pool has one connection.
 	rows, err := r.d.Query(ctx, `
-		SELECT w.id, w.path, w.title, w.content, COALESCE(w.metadata,''), w.rowid
+		SELECT w.id, w.path, w.title, w.content, COALESCE(w.metadata,''), w.rowid, fts.rank
 		FROM (
 		    SELECT rowid, rank
 		    FROM memorome_pages_fts
@@ -133,10 +161,12 @@ func (r *MemoromePageRepo) lexicalLeg(
 	for rows.Next() {
 		var row searchRow
 		var rowid int64
-		if err := rows.Scan(&row.id, &row.path, &row.title, &row.body, &row.meta, &rowid); err != nil {
+		var rank float64
+		if err := rows.Scan(&row.id, &row.path, &row.title, &row.body, &row.meta, &rowid, &rank); err != nil {
 			rows.Close()
 			return nil, fmt.Errorf("memorome search keywords: %w", err)
 		}
+		row.bm25 = -rank // FTS5's rank is bm25(), lower is better
 		out = append(out, row)
 		rowids = append(rowids, rowid)
 	}
@@ -192,72 +222,42 @@ func (r *MemoromePageRepo) ftsOffsets(ctx context.Context, match string, rowids 
 	return out, nil
 }
 
-// semanticLeg returns the best limit pages by cosine, best first. A page
-// scores its best chunk's cosine (max roll-up) and carries that chunk;
-// pages with equal scores keep row order. known holds rows another leg
-// already read, so their bodies are not read again; their excerpts stay
-// the keyword match. A page only this leg found has its excerpt at its best
-// chunk.
+// semanticLeg adds the cosine leg to found, which holds the keyword hits:
+// each keyword hit gets its best chunk, and the best limit pages by cosine
+// (keyword hits among them count) join found with theirs. A page scores its
+// best chunk's cosine (max roll-up); pages with equal scores keep row order.
+// A keyword hit keeps its excerpt (the keyword match); a page only this leg
+// found has its excerpt at its best chunk.
 func (r *MemoromePageRepo) semanticLeg(
 	ctx context.Context, presenceID string, queryVec []float32, embedModel string, limit int, filter PageFilter,
-	known map[string]searchRow,
-) ([]searchRow, error) {
+	found map[string]searchRow,
+) error {
 	if len(queryVec) == 0 {
-		return nil, nil
+		return nil
 	}
 	index, err := r.d.embedIndexFor(ctx, presenceID)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if err := index.mismatch(presenceID, queryVec, embedModel, filter); err != nil {
-		return nil, err
+		return err
 	}
-	best := rollUp(index, index.score(queryVec, filter), limit)
-	ids := make([]string, 0, len(best))
-	for _, c := range best {
-		id := index.rows[c.row].id
-		if _, ok := known[id]; !ok {
-			ids = append(ids, id)
-		}
-	}
-	fetched, err := r.rowsByID(ctx, ids)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]searchRow, 0, len(best))
-	for _, c := range best {
-		er := &index.rows[c.row]
-		match := &ChunkMatch{Ord: er.ord, Start: er.start, End: er.end, Cosine: c.score}
-		if row, ok := known[er.id]; ok {
-			row.chunk = match
-			out = append(out, row)
-			continue
-		}
-		// A page deleted since the index was loaded has no row to return.
-		row, ok := fetched[er.id]
-		if !ok {
-			continue
-		}
-		row.chunk = match
-		if text, start, end, ok := chunkExcerpt(row.body, er.start, er.end); ok {
-			row.excerpt = storedExcerpt{text: text, start: start, end: end}
-		}
-		out = append(out, row)
-	}
-	return out, nil
-}
-
-// rollUp keeps each page's best chunk and returns the best limit pages,
-// best first. Rows are in page order, so a stable sort keeps row order for
-// equal scores, and the first row of a page in that order is its best.
-func rollUp(index *embedIndex, candidates []cosineCandidate, limit int) []cosineCandidate {
+	candidates := index.score(queryVec, filter)
+	// Rows are in page order, so a stable sort keeps row order for equal
+	// scores, and the first row of a page in that order is its best.
 	sort.SliceStable(candidates, func(i, j int) bool {
 		return candidates[i].score > candidates[j].score
 	})
-	seen := make(map[string]struct{}, limit)
-	out := make([]cosineCandidate, 0, limit)
+	match := func(c cosineCandidate) *ChunkMatch {
+		er := &index.rows[c.row]
+		return &ChunkMatch{Ord: er.ord, Start: er.start, End: er.end, Cosine: c.score}
+	}
+	seen := make(map[string]struct{}, limit+len(found))
+	pending := len(found) // keyword hits not given their chunk yet
+	ranked := 0           // pages of the cosine leg's best limit so far
+	var fresh []cosineCandidate
 	for _, c := range candidates {
-		if len(out) == limit {
+		if ranked >= limit && pending == 0 {
 			break
 		}
 		id := index.rows[c.row].id
@@ -265,9 +265,42 @@ func rollUp(index *embedIndex, candidates []cosineCandidate, limit int) []cosine
 			continue
 		}
 		seen[id] = struct{}{}
-		out = append(out, c)
+		if row, ok := found[id]; ok {
+			row.chunk = match(c)
+			found[id] = row
+			pending--
+			if ranked < limit {
+				ranked++
+			}
+			continue
+		}
+		if ranked < limit {
+			ranked++
+			fresh = append(fresh, c)
+		}
 	}
-	return out
+	ids := make([]string, len(fresh))
+	for i, c := range fresh {
+		ids[i] = index.rows[c.row].id
+	}
+	fetched, err := r.rowsByID(ctx, ids)
+	if err != nil {
+		return err
+	}
+	for _, c := range fresh {
+		er := &index.rows[c.row]
+		// A page deleted since the index was loaded has no row to return.
+		row, ok := fetched[er.id]
+		if !ok {
+			continue
+		}
+		row.chunk = match(c)
+		if text, start, end, ok := chunkExcerpt(row.body, er.start, er.end); ok {
+			row.excerpt = storedExcerpt{text: text, start: start, end: end}
+		}
+		found[er.id] = row
+	}
+	return nil
 }
 
 // chunkExcerpt is the excerpt window at the start of a chunk's text: the
