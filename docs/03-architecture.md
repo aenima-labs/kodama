@@ -1,6 +1,6 @@
 # Kodama — Architecture
 
-> **Last updated:** 2026-11-14
+> **Last updated:** 2026-12-01
 
 Cognition (fast path, backthoughts, memorizer, synchronization): see [`docs/12-cognition.md`](12-cognition.md).
 
@@ -62,11 +62,11 @@ Local compose runs three containers (`livekit`, `audio`, `kodama`). Ollama stays
 ## 1. Mobile apps (Flutter)
 
 - **Two apps:** `apps/donor/` (story donation / onboarding) and `apps/listener/` (companion conversation). Shared session, login and UI live in `packages/kodama_core`; the design tokens live in `packages/aenima_brand`.
-- **LiveKit** carries inbound audio as a WebRTC Opus track. Outbound TTS currently goes over a data channel (`tts.audio`); switching that to an outbound RTP track is the remaining audio-path gap.
+- **LiveKit** carries audio both ways as WebRTC Opus tracks: the microphone in, and Kodama's voice out on the agent's `kodama-voice` track ([`22-cascade-voice-track.md`](22-cascade-voice-track.md)). Events and, with `voice.audio: clips`, speech clips (`tts.audio`) go over the data channel.
 - **Config generated** at build time by `uv run inv donor.config-gen` / `listener.config-gen`. Donor and listener TestFlight builds default to hosted `dev.api.kodama.house` (the only hosted environment; `api.kodama.house` has no DNS).
 - Donor app discovers a local backend via **Bonjour/mDNS** (`_kodama._tcp`). The mDNS beacon runs inside the `kodama` binary.
 - Native and loopback builds use a static bearer token (`auth.donor_token` / `auth.listener_token`) baked into generated config. Hosted web (`donor.kodama.house`, `listener.kodama.house`, and a build served from a laptop at `local.kodama.house`) bakes none. It signs in one of two ways:
-  - **Passkey** (the stand-in for the NFC unlock). A WebAuthn passkey on `kodama.house`, kept by the browser or a password manager such as LastPass, opens one presence in one role, for the donor or a **named listener**. The app goes straight to that presence; with no passkey the presence chooser stays. A platform enrollment link (`<app url>/l/enroll/<code>`; the web apps still accept the older `?enroll=<code>`) creates the passkey. On iOS and macOS the apps use AuthenticationServices through `packages/kodama_passkeys`: they carry `webcredentials:kodama.house`, and `https://kodama.house/.well-known/apple-app-site-association` in the `aenima-labs/kodama-website` repository lists them. The iOS apps also claim `/l/*` on their own hosts (`applinks:`), so on an iPhone with the app installed the enrollment link opens in the app, which enrolls there; elsewhere it opens the web app. Either way the passkey works in both. Android keeps the presence chooser and does not claim enrollment links.
+  - **Passkey** (the stand-in for the NFC unlock: the pads in the catalog bind a presence, not a person, so a passkey says who is holding the device; a later NFC pad maps to the same listener record). A WebAuthn passkey on `kodama.house`, kept by the browser or a password manager such as LastPass, opens one presence in one role, for the donor or a **named listener**. The app goes straight to that presence; with no passkey the presence chooser stays. A platform enrollment link (`<app url>/l/enroll/<code>`; the web apps still accept the older `?enroll=<code>`) creates the passkey. On iOS and macOS the apps use AuthenticationServices through `packages/kodama_passkeys`: they carry `webcredentials:kodama.house`, and `https://kodama.house/.well-known/apple-app-site-association` in the `aenima-labs/kodama-website` repository lists them. The iOS apps also claim `/l/*` on their own hosts (`applinks:`), so on an iPhone with the app installed the enrollment link opens in the app, which enrolls there; elsewhere it opens the web app. Either way the passkey works in both. Android keeps the presence chooser and does not claim enrollment links.
   - **QR handoff.** The browser shows a QR, the matching phone app approves it, and `POST /v1/handoff` mints a device token of that role.
 
 ---
@@ -76,7 +76,8 @@ Local compose runs three containers (`livekit`, `audio`, `kodama`). Ollama stays
 - Local: `livekit-server --dev` in Docker. Fixed API key `devkey` / secret from `config/secrets.yaml`.
 - Cloud: LiveKit Cloud; URL and keys from Secret Manager.
 - The agent worker joins the session room as a backend participant via `server-sdk-go`.
-- Inbound: WebRTC / Opus 48 kHz. `internal/livekit/room.go` decodes RTP, resamples to 16 kHz PCM, and runs energy-based VAD with barge-in.
+- Inbound: WebRTC / Opus 48 kHz. `internal/livekit/room.go` decodes RTP, resamples to 16 kHz PCM, and runs energy-based VAD with barge-in. Decoding the room's track on the server, rather than having the app record and upload WAV (the Flutter `record` package), was chosen in Aug 2026 and keeps audio encoding out of the apps. The VAD counts silence in RTP time (`rtpClock`), because clients publish with Opus DTX and send few packets once the speaker stops.
+- Outbound: the agent publishes an Opus track, `kodama-voice`, and sends one 20 ms frame every 20 ms; the cascade decodes each TTS clip onto it and Gemini Live streams onto it ([`22-cascade-voice-track.md`](22-cascade-voice-track.md), [`21-gemini-live.md`](21-gemini-live.md)). `voice.audio: clips` (or a build without cgo, which has no Opus encoder) falls back to `tts.audio` clips on the data channel, at most 800 bytes a message (`harness/data_limit.go`).
 
 ---
 
@@ -98,17 +99,18 @@ The previous binaries (`cmd/api`, `cmd/agent-worker`, `cmd/pipeline-worker`, `cm
 ### Agent-worker goroutine (`internal/app/agent`)
 
 - Subscribes to NATS `sessions.start`. Voice sessions join the LiveKit room; `text_mode` eval sessions skip LiveKit and mark ready after subscribing to `sessions.{id}.turn`. `DELETE /v1/eval/trials/{slug}` publishes `sessions.{id}.stop` so that worker exits.
-- Per-session goroutine runs an adk-go runner (`google.golang.org/adk/v2` v2.4.0) with the harness layers in `internal/harness/`.
-- Hot path per turn: RTP decode + VAD → audio sidecar STT → addressed/end-of-turn gates → working-memory assemble → adk runner (WM injected by `BeforeModelCallback`, not stored in session history) → TTS → data-channel audio to LiveKit. See [`docs/12-cognition.md`](12-cognition.md).
+- Per-session goroutine runs an adk-go runner (`google.golang.org/adk/v2` v2.8.0) with the harness layers in `internal/harness/`.
+- Hot path per turn: RTP decode + VAD → audio sidecar STT → addressed/end-of-turn gates → working-memory assemble → adk runner (WM injected by `BeforeModelCallback`, not stored in session history) → TTS → the `kodama-voice` track in the LiveKit room. See [`docs/12-cognition.md`](12-cognition.md).
 - Also runs `internal/memorome.Indexer`: startup sweep + fsnotify watch keeping the `memorome_pages` SQLite table in sync with on-disk markdown.
 
 ### Pipeline-worker goroutine (`internal/app/pipeline`)
 
 - Pulls from NATS JetStream consumers for embeddings (conversations + compiled pages) and memorizer ingest.
-- **Memorizer ingest** (`memorizerIngest`): a post-session LLM agent that reads a transcript and updates the compiled memorome, following the conventions in the presence's `SCHEMA.md` (used verbatim as the system prompt; see W-004). The write tools enforce part of it and refuse damaging writes (`memorome/guard.go`). Two paths both call the same function, guarded by an atomic claim on `sessions.maintained_at`:
+- **Memorizer ingest** (`memorizerIngest`): a post-session LLM agent that reads a transcript and updates the compiled memorome, following the conventions in the presence's `SCHEMA.md` (used verbatim as the system prompt). The write tools enforce part of it and refuse damaging writes (`memorome/guard.go`): `index.md` and `log.md`, new names that are not slugs, empty bodies, broken or doubled frontmatter, link kinds outside `SCHEMA.md`, new links to pages that do not exist, the engine-rendered `voice/identity.md` and `voice/persona-spec.md`, rewrites that drop history fields or more than half a page, and a changed donor claim without a new `revisions:` entry. A failed LLM run releases `sessions.maintained_at` so the scanner retries, and so does a donation pass that wrote no page or still lost tool calls (three passes per worker process, then the session stays unmaintained until a restart). On Ollama, tool calls its parser dropped are counted from the reply's tokens and asked for again, twice at most, within the pass. Page upserts publish an embed job. Two paths both call the same function, guarded by an atomic claim on `sessions.maintained_at`:
   - **Fast path** — event-triggered. `VoiceSession.maybePublishMaintainJob` publishes a `memorome.maintain.session` NATS message when a session ends; a serial JetStream consumer (`MaxAckPending: 1`) picks it up.
   - **Scanner path** — `runMemorizerScanner` runs on a fixed interval (`pipeline.maintain_interval_ms`, default 60s). It looks for sessions whose turns have gone quiet for at least `pipeline.maintain_settle_ms` (default 30s) but were never ingested — process restart, dropped NATS message, unclean disconnect.
 - Kodama does not wait for the memorizer at conversation time. Continuity is a fast, deterministic read (`harness.BuildSessionBrief`) plus, for the donor role, the onboarding-state contribution.
+- Turns are first-class SQLite rows (`conversations`), not a JSON blob on the session. Continuity across sessions is that session-start brief (`compiled/synthesis/current.md` plus recent turns), not a replayed history; within a session the history is the ADK in-memory session, trimmed drop-oldest by `history_trim.go`. Settled Aug 2026.
 
 ### Working memory (`internal/harness/brief.go` + `context_contributions.go` + `context/assembler.go`)
 
@@ -117,6 +119,17 @@ The previous binaries (`cmd/api`, `cmd/agent-worker`, `cmd/pipeline-worker`, `cm
 - A `BeforeModelCallback` injects that document into the outgoing LLM request after history trim. It is not written into the adk in-memory session, so previous assemblies cannot accumulate or go stale. Turn blobs store template name+version and contribution path hashes, not prompt text; see the prompt/tool registry TODO in [`docs/12-cognition.md`](12-cognition.md) §2.
 - Donor sessions: `compiled/synthesis/current.md` (falling back to `life-overview.md`) plus the donor's most recent donation-mode turns, plus onboarding state.
 - Listener sessions: donor `compiled/synthesis/current.md` (what claims can be grounded in), the listener's own conversation briefing `compiled/kodama/listeners/<listener>/synthesis/current.md`, and recent turns with that listener. A named listener (passkey sign-in) is introduced by name and relationship: "You are talking with Anton Chernov (Kodama representative). Address them by name."
+
+### Onboarding graph (`internal/onboarding`, `kodama/onboarding/`)
+
+The donor's journey (introduction → L1 questionnaire → L2 interview, plus void digressions) is a declarative graph in versioned YAML under `kodama/onboarding/`, embedded and run by the engine in `backend/internal/onboarding/`. Why it has this shape:
+
+- **Data, not code.** Node scripts, branching and instrument content are YAML, never closures in code: the lesson from social-pro's onboarding (PHP arrays of closures) that could only fail at runtime.
+- **Validated before it runs.** `Validate` checks every invariant the engine relies on (`inv onboarding.validate`, CI), so a malformed graph fails at build time, not mid-conversation with a donor.
+- **Pinned per presence.** `onboarding_state.graph_version` is set when onboarding starts and never auto-advanced, so an edit to the YAML cannot invalidate a donor's journey in flight.
+- **A real constraint on the model.** The interviewer reaches the graph only through the `onboarding_*` tools, and every call is checked against the presence's current frontier: the model cannot skip, advance or invent progress on a node that is not eligible.
+- **Traversal is data.** Node visits, time per section and recorded facts are first-class SQLite rows (`onboarding_node_visits`, `onboarding_state`, `onboarding_facts`, `questionnaire_responses`), not reconstructed from logs; section durations are derived from the visits.
+- **Fed through the context assembler.** The engine's current step reaches the model as the `onboarding_state` contribution in the `control` slot ([`12-cognition.md`](12-cognition.md) §2). The assembler was built generic for onboarding first, ahead of the guardrail monitor that was planned as its first consumer: onboarding needed "you are at step X, ask about Y" every turn, and two real contributions (the session brief and onboarding) tested the interface before a monitor with its own severity state would.
 
 ### Discovery goroutine (`internal/app/discovery`)
 
@@ -202,10 +215,10 @@ See [`docs/04-stack.md`](04-stack.md) §Configuration.
 | SQLite hybrid retrieval | inside the LLM-tool budget |
 | Ollama TTFT (gemma4:e4b, M-series) | 300–600 ms |
 | Piper TTS TTFA | 100–200 ms |
-| Audio downstream (data channel today) | <50 ms |
+| Audio downstream (Opus voice track) | <50 ms |
 | **End-to-end perceived (warm cache)** | **~1.5–2.5 s** |
 
-See [`docs/09-latency.md`](09-latency.md) for instrumentation. The backthought runtime (W-003) is designed so none of this budget is spent waiting on a background LLM.
+See [`docs/09-latency.md`](09-latency.md) for instrumentation. The backthought runtime ([`12-cognition.md`](12-cognition.md) §4) is designed so none of this budget is spent waiting on a background LLM.
 
 ---
 
@@ -213,6 +226,6 @@ See [`docs/09-latency.md`](09-latency.md) for instrumentation. The backthought r
 
 The dual-path memorizer ingest above (event-triggered JetStream consumer + scanner backstop, both funneling into one idempotent operation guarded by an atomic claim column) is the template for a general **backthought** runtime: many asynchronous processes that review live conversation state and write thought records a synchronous assembler can read without waiting.
 
-That design — typed recall (`episodic` / `semantic`), rumination as a memorizer pass into `compiled/implications/`, the thought blackboard, and the remaining memorizer passes — lives in [`docs/12-cognition.md`](12-cognition.md). It is not implemented yet beyond ingest, ephemeral working-memory injection, and the two deterministic assembler contributions.
+That design — typed recall (`episodic` / `semantic`), rumination as a memorizer pass into `compiled/implications/`, the thought blackboard, and the remaining memorizer passes — lives in [`docs/12-cognition.md`](12-cognition.md). Built so far: ingest and the contradiction pass, ephemeral working-memory injection, the deterministic contributions (brief, onboarding state, voids), and recall placement with background recall jobs inside the agent process.
 
-The L0 guardrail monitor is a backthought with an extra **control** interface (interrupt TTS, close a session, arm/disarm a synchronous safety hook). Its severity-decay, cadence, and override-scope questions remain open: OD-005, OD-006, OD-007.
+The L0 guardrail monitor is a backthought with an extra **control** interface (interrupt TTS, close a session, arm/disarm a synchronous safety hook). It is not built ([kodama#176](https://github.com/aenima-labs/kodama/issues/176)); its severity decay, cadence and override scope are open decisions ([kodama#184](https://github.com/aenima-labs/kodama/issues/184), [kodama#183](https://github.com/aenima-labs/kodama/issues/183), [kodama#185](https://github.com/aenima-labs/kodama/issues/185)).
