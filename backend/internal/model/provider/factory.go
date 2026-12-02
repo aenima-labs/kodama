@@ -280,7 +280,7 @@ func openaiLLMBaseURL(raw string) string {
 // Default is local Ollama (nomic-embed-text). Hosted GCP uses OpenAI
 // (text-embedding-3-small). llamacpp and openrouter are bge-m3 on the
 // laptop and on hosted, with one model id. Mixing models across
-// environments breaks cosine comparability — see OD-004.
+// environments breaks cosine comparability — see docs/14-memorome.md §6.
 func BuildEmbedder(cfg *config.Config) (model.Embedder, error) {
 	p := cfg.Models.EmbedProvider
 	if p == "" {

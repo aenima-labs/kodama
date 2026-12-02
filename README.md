@@ -4,16 +4,18 @@ Kodama is a voice-first companion that knows a person's stories and speaks about
 
 This is the monorepo: Flutter apps, the Go backend, the operator platform, eval packs, infrastructure and docs. Built by Ænima Labs.
 
-## Status (15 Nov 2026)
+## What runs where
 
-| Area | State |
+| Area | What |
 |---|---|
-| Hosted dev (GCP, `europe-west1`) | **Live**, the environment the demos run on. Prod is not deployed |
+| Hosted dev (GCP, `europe-west1`) | The only hosted environment; the demos run on it. There is no prod deployment |
 | Web apps | Listener and donor run in the browser with passkey sign-in (`kodama.house` is the relying party) |
-| iOS apps | **Moving to a new Apple team.** The individual membership lapsed; the apps move to Chernov Consulting OU (`QSV234QAPF`) under new bundle IDs ([iOS apps](#ios-apps)) |
-| Demo presence | Aina Kaarnisto (synthetic), `donor-aina` and the Slush clone `slush-aina`. **Slush is Tue 17 Nov**: start at [`demo/README.md`](demo/README.md) |
+| iOS apps | TestFlight builds signed by the Chernov Consulting OÜ team (`QSV234QAPF`), bundle IDs `house.kodama.*` ([iOS apps](#ios-apps)) |
+| Demo presence | Aina Kaarnisto (synthetic), `donor-aina` and the Slush clone `slush-aina` ([`docs/16-demo.md`](docs/16-demo.md), [`demo/README.md`](demo/README.md)) |
 | Evals | [Circumstances](https://github.com/aenima-labs/circumstances), Ænima Labs' open-source eval framework. Kodama's private plugin and packs are in [`evals/`](evals/). gears is archived |
 | Laptop stack | Docker Compose + Ollama (`gemma4:e4b`), for the inner loop |
+
+What is being built, what is planned and what is still to decide are issues on the [Ænima Labs board](https://github.com/orgs/aenima-labs/projects/1), not files in this repo.
 
 ## Where things are
 
@@ -86,9 +88,8 @@ API spend is watched, so rerun only failing cases and ask before a full round of
 
 ## iOS apps
 
-Both iOS apps are signed with fastlane match (certificates in the private `chernov-consulting/kodama-ios-certs`). They go to TestFlight only through the manual workflow [`release-ios.yml`](.github/workflows/release-ios.yml). Invite links (`https://<app host>/l/enroll/<code>`) and native passkeys both rely on Associated Domains: `applinks` in each web app's `apple-app-site-association`, and `webcredentials` on `kodama.house` (served from the `kodama-website` repo).
+Both iOS apps are signed with fastlane match (certificates in the private `chernov-consulting/kodama-ios-certs`). They go to TestFlight only through the manual workflow [`release-ios.yml`](.github/workflows/release-ios.yml). Team, bundle IDs, certificates and key rotation: [`docs/19-ios-apple-team.md`](docs/19-ios-apple-team.md). Invite links (`https://<app host>/l/enroll/<code>`) and native passkeys both rely on Associated Domains: `applinks` in each web app's `apple-app-site-association`, and `webcredentials` on `kodama.house` (served from the `kodama-website` repo).
 
-**Now:** Anton's individual Apple Developer membership (team `H5GUXF2ES5`) has lapsed. TestFlight uploads fail with "A required agreement is missing or has expired", and the last shipped build is from 5 Oct. The apps move to the **Chernov Consulting OU** team (`QSV234QAPF`, approved 15 Nov). Apple only transfers apps that have had an App Store release, so they get new bundle IDs: `house.kodama.listener` and `house.kodama.donor`. Until a build under the new team is installed, use the web apps on iPhone in Safari. A passkey created there is saved for `kodama.house` and works in the native app later. Remove old TestFlight builds from a phone, because they still claim invite links. The switch-over is prepared on branch `ios-chernov-consulting` (worktree `../.worktrees/ios-chernov-consulting`): one team file `apps/apple-team.xcconfig`, `uv run inv ios.team --id=<ID>` and `uv run inv ios.check --live`, with the steps in [`docs/19-ios-apple-team.md`](docs/19-ios-apple-team.md).
 
 ## Task namespaces
 
@@ -114,27 +115,23 @@ Run `uv run inv --list` for every task.
 
 | Doc | About |
 |---|---|
-| [00-overview](docs/00-overview.md) | What the prototype does, laptop and hosted |
+| [00-overview](docs/00-overview.md) | What the prototype does, laptop and hosted; quick start and smoke test |
 | [01-references](docs/01-references.md) | Prior art |
-| [02-product-surfaces](docs/02-product-surfaces.md) | Apps, platform and what works on each |
+| [02-product-surfaces](docs/02-product-surfaces.md) | Apps, platform and what each does |
 | [03-architecture](docs/03-architecture.md) | Components and how they connect |
 | [04-stack](docs/04-stack.md) | Tool and model choices |
-| [05-open-decisions](docs/05-open-decisions.md) | Decisions still open |
-| [06-mvp-scope](docs/06-mvp-scope.md) | In and out of scope |
-| [07-cost-model](docs/07-cost-model.md) | What hosting and models cost |
-| [08-risks](docs/08-risks.md) | Risk register |
+| [07-cost-model](docs/07-cost-model.md) | What a presence costs: a home box, hosted third-party models, or our own models, at 1–100 presences |
 | [09-latency](docs/09-latency.md) | Where the time goes in a reply |
-| [10-gcp-setup](docs/10-gcp-setup.md) | Hosted dev: services, secrets, evals |
-| [11-worklog](docs/11-worklog.md) | Work items and history |
+| [10-gcp-setup](docs/10-gcp-setup.md) | Hosted dev: services, secrets, evals, smoke test |
 | [12-cognition](docs/12-cognition.md) | Fast path, backthoughts, memorizer |
 | [13-glossary](docs/13-glossary.md) | Canonical terms |
 | [14-memorome](docs/14-memorome.md) | Memorome data contract |
 | [15-logotype](docs/15-logotype.md) | The logotype |
-| [16-demo](docs/16-demo.md) | Final demo plan: the Aina Kaarnisto presence (INSEAD, 3 Nov) |
-| [17-slush-booth](docs/17-slush-booth.md) | Slush quick demo plan (17 Nov) |
-| [18-slush-runbook](docs/18-slush-runbook.md) | Slush automated checks and how to run the station |
-| [20-slush-guests](docs/20-slush-guests.md) | After Slush: guests talk to Aina's guide at home, and the guests page (draft) |
-| [api/](docs/api/), [reference/](docs/reference/), [archive/](docs/archive/) | OpenAPI and data channel, guardrail and instrument specs, v1 cloud design (historical) |
+| [16-demo](docs/16-demo.md) | Aina Kaarnisto, the synthetic demo presence, and what the showcase packs test |
+| [19-ios-apple-team](docs/19-ios-apple-team.md) | iOS apps: Apple team, signing and releases |
+| [21-gemini-live](docs/21-gemini-live.md) | The Gemini Live voice engine |
+| [22-cascade-voice-track](docs/22-cascade-voice-track.md) | The cascade on the Opus voice track |
+| [api/](docs/api/), [reference/](docs/reference/), [archive/](docs/archive/) | OpenAPI and data channel, guardrail and instrument specs; archived: v1 cloud design, the final demo's run of show, the Slush 2026 docs |
 
 ## Related repositories
 

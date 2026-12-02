@@ -141,23 +141,37 @@ func registerSessionRoutesJoinTimeout(
 		// A passkey-minted token names its listener; that wins over any
 		// identity the client sends, and it opens only its own presence. An
 		// admin passkey may open any presence; on another one its listener
-		// is not that presence's, so it joins unnamed.
-		listenerID := req.Identity
+		// is not that presence's, so it joins unnamed. An identity the
+		// client sends cannot be a named listener's.
+		listenerID, named := req.Identity, false
 		bound, hasBound := listenerForToken(r.Context(), bearerToken)
 		if hasBound {
 			switch {
 			case bound.PresenceID == "" || bound.PresenceID == presenceID:
-				listenerID = bound.ListenerID
+				listenerID, named = bound.ListenerID, true
 			case !bound.Admin:
 				http.Error(w, "this passkey opens another presence", http.StatusForbidden)
 				return
 			}
 		}
-		if listenerID == "" {
-			if isEval {
-				listenerID = "eval-" + uuid.NewString()[:8]
-			} else {
-				listenerID = "anonymous-" + uuid.NewString()[:8]
+		switch {
+		case listenerID == "" && isEval:
+			listenerID = "eval-" + uuid.NewString()[:8]
+		case listenerID == "":
+			listenerID = data.AnonymousListenerPrefix + uuid.NewString()[:8]
+		case !named:
+			switch err := data.CheckClientListenerID(r.Context(), namedListeners(), listenerID); {
+			case errors.Is(err, data.ErrListenerIDFormat):
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			case errors.Is(err, data.ErrListenerIDNamed):
+				slog.Warn("session refused: identity names a listener", "presence_id", presenceID, "role", role, "listener_id", listenerID)
+				http.Error(w, err.Error(), http.StatusForbidden)
+				return
+			case err != nil:
+				slog.Error("create session", "err", err)
+				http.Error(w, "internal error", http.StatusInternalServerError)
+				return
 			}
 		}
 

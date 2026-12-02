@@ -76,10 +76,10 @@ The lines are in [`backend/internal/harness/tours/slush-aina.yaml`](../../backen
 
 ## After Slush
 
-- Revoke the test passkey: its id is `_meta.passkey_ids` in `demo/.secrets/passkeys/slush-aina.json`. Run `kdctl --env dev passkeys revoke <id>`, then delete the file.
-- Delete the booth sessions ([`docs/17-slush-booth.md`](../../docs/17-slush-booth.md) §4.4). There is no command for that yet.
+- The test passkey in `demo/.secrets/passkeys/slush-aina.json` is still the one `demo.e2e` signs in with; revoke it (`kdctl --env dev passkeys revoke <id>`, id in `_meta.passkey_ids`) only when the e2e moves to another presence.
+- Deleting the booth sessions, as visitors were promised ([`docs/archive/17-slush-booth.md`](../../docs/archive/17-slush-booth.md) §4.4), is [kodama#142](https://github.com/aenima-labs/kodama/issues/142).
 
 ## Where things are
 
 - [`slush.py`](slush.py) is the tool. The presence, listener, URLs and Chrome profile are constants at the top.
-- [`docs/17-slush-booth.md`](../../docs/17-slush-booth.md) (the design), [`docs/18-slush-runbook.md`](../../docs/18-slush-runbook.md) (the test record) and [`docs/20-slush-guests.md`](../../docs/20-slush-guests.md) (after Slush) are background. You don't need them on the day.
+- [`docs/archive/17-slush-booth.md`](../../docs/archive/17-slush-booth.md) (the design), [`docs/archive/18-slush-runbook.md`](../../docs/archive/18-slush-runbook.md) (the test record) and [`docs/archive/20-slush-guests.md`](../../docs/archive/20-slush-guests.md) (after Slush) are the archived background. You don't need them on the day.

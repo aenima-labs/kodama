@@ -126,7 +126,7 @@ pipeline:
 # Embed: "local" (Ollama nomic-embed-text, 768-d) | "openai" (text-embedding-3-small, 1536-d)
 #        | "llamacpp" (bge-m3, 1024-d, infra/embedder) | "openrouter" (bge-m3 on OpenRouter)
 #        llamacpp and openrouter both write model id bge-m3, so their vectors mix.
-# Do not mix embed models across environments (OD-004).
+# Do not mix embed models across environments (docs/14-memorome.md §6).
 # API keys and voice IDs must come from config/secrets.yaml.
 models:
   stt_provider: local      # "local" uses the whisper sidecar
