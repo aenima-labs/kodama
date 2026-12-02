@@ -90,6 +90,9 @@ func registerSessionDeleteRoutes(mux *http.ServeMux, cfg *config.Config, db *dat
 			return
 		}
 		done.Files = removed
+		// The memorome indexer drops a page's row as soon as its file is gone,
+		// so DeleteContent may find none left; the plan counted them first.
+		done.Pages = max(done.Pages, plan.Pages)
 		slog.Info("session content deleted", "presence", p.Slug, "listener_id", req.ListenerID,
 			"from", req.From, "until", req.Until, "sessions", len(done.Sessions), "live_skipped", len(done.Live),
 			"turns", done.Turns, "traces", done.Traces, "conversations", done.Conversations,
