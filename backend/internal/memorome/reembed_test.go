@@ -1,15 +1,19 @@
 //go:build sqlite_fts5
 
+// cspell:ignore kutoi pellavaa järven rannalla puhui pitkään järvestä kutomosta
+
 package memorome
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/internal/memorome/chunk"
 )
 
 // stubEmbedder is a made-up embedding model: no call leaves the process.
@@ -102,7 +106,7 @@ func TestReembedMovesAPresenceToTheConfiguredModel(t *testing.T) {
 	if steps != 3 || hosted.calls != 120 {
 		t.Fatalf("steps = %d, embed calls = %d", steps, hosted.calls)
 	}
-	want := []data.EmbeddingGroup{{Model: "text-embedding-3-small", Dim: 8, Pages: 120}}
+	want := []data.EmbeddingGroup{{Model: "text-embedding-3-small", Dim: 8, Chunker: chunk.Version, Pages: 120, Chunks: 120}}
 	if len(res.Stats.Groups) != 1 || res.Stats.Groups[0] != want[0] || res.Stats.Missing != 0 {
 		t.Fatalf("stats = %+v", res.Stats)
 	}
@@ -140,4 +144,133 @@ func TestReembedStopsOnAnEmbedderError(t *testing.T) {
 	if err != nil || st.Missing != 3 {
 		t.Fatalf("stats after a failed run = %+v, %v", st, err)
 	}
+}
+
+// cancelAfter cancels its context after n embedding calls, as a request
+// deadline cuts a call short.
+type cancelAfter struct {
+	stubEmbedder
+	n      int
+	cancel context.CancelFunc
+}
+
+func (e *cancelAfter) EmbedDocument(ctx context.Context, text string) ([]float32, error) {
+	if e.calls >= e.n {
+		e.cancel()
+		return nil, ctx.Err()
+	}
+	return e.stubEmbedder.EmbedDocument(ctx, text)
+}
+
+// A page too large for one call is finished by the calls after it: each
+// keeps the chunks it embedded.
+func TestReembedResumesInsideALargePage(t *testing.T) {
+	ctx := context.Background()
+	repo, presenceID := newReembedStore(t, 0)
+	var body strings.Builder
+	for i := 0; i < 30; i++ {
+		fmt.Fprintf(&body, "## Part %d\n\n%s\n\n", i, strings.Repeat("Hän kutoi pellavaa järven rannalla. ", 30))
+	}
+	if _, err := repo.Upsert(ctx, presenceID, "compiled/events/long.md", body.String(), `{"title":"Long"}`, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	total := len(chunk.Page("Long", body.String()))
+	if total < 20 {
+		t.Fatalf("the page has only %d chunks", total)
+	}
+	calls, rounds := 0, 0
+	for {
+		rounds++
+		cctx, cancel := context.WithCancel(ctx)
+		emb := &cancelAfter{stubEmbedder: stubEmbedder{model: "m", dim: 4}, n: 7, cancel: cancel}
+		res, err := Reembed(cctx, repo, presenceID, emb, ReembedOptions{})
+		cancel()
+		calls += emb.calls
+		if err == nil && res.Done {
+			break
+		}
+		if err != nil && !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+		if rounds > total {
+			t.Fatal("re-embed makes no progress")
+		}
+	}
+	if calls != total {
+		t.Fatalf("%d embedding calls for %d chunks: progress was lost", calls, total)
+	}
+	st, err := repo.EmbeddingStats(ctx, presenceID)
+	if err != nil || st.Embedded != 1 || st.Chunks != total {
+		t.Fatalf("stats = %+v, %v", st, err)
+	}
+}
+
+// Editing the end of a long page re-embeds only the chunks whose text
+// changed.
+func TestEmbedPageReusesUnchangedChunks(t *testing.T) {
+	ctx := context.Background()
+	repo, presenceID := newReembedStore(t, 0)
+	var body strings.Builder
+	for i := 0; i < 10; i++ {
+		fmt.Fprintf(&body, "## Part %d\n\n%s\n\n", i, strings.Repeat("She wove linen by the lake. ", 30))
+	}
+	id, err := repo.Upsert(ctx, presenceID, "compiled/events/long.md", body.String(), `{"title":"Long"}`, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	emb := &stubEmbedder{model: "m", dim: 4}
+	page, _ := repo.PageToEmbed(ctx, id)
+	res, err := EmbedPage(ctx, repo, emb, page, false)
+	if err != nil || !res.Complete || res.Embedded != res.Chunks {
+		t.Fatalf("first embed = %+v, %v", res, err)
+	}
+	if _, err := repo.Upsert(ctx, presenceID, "compiled/events/long.md", body.String()+"## Part 10\n\nA new memory.\n", `{"title":"Long"}`, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	page, _ = repo.PageToEmbed(ctx, id)
+	if page.Model != "" {
+		t.Fatal("an edited page is still complete")
+	}
+	res, err = EmbedPage(ctx, repo, emb, page, false)
+	if err != nil || !res.Complete || res.Embedded > 2 {
+		t.Fatalf("after an append = %+v, %v; want at most the last two chunks embedded", res, err)
+	}
+}
+
+func TestEmbedTextNeverSendsAnOversizedText(t *testing.T) {
+	ctx := context.Background()
+	emb := &fitChecker{t: t}
+	short, err := EmbedText(ctx, emb, "A short turn.")
+	if err != nil || len(short) != 3 || emb.calls != 1 {
+		t.Fatalf("short = %v, %v, %d calls", short, err, emb.calls)
+	}
+	long, err := EmbedText(ctx, emb, strings.Repeat("Hän puhui pitkään järvestä ja kutomosta. ", 2000))
+	if err != nil || len(long) != 3 || emb.calls < 3 {
+		t.Fatalf("long = %v, %v, %d calls", long, err, emb.calls)
+	}
+	var norm float64
+	for _, f := range long {
+		norm += float64(f) * float64(f)
+	}
+	if norm < 0.999 || norm > 1.001 {
+		t.Fatalf("mean vector norm^2 = %v", norm)
+	}
+	if v, err := EmbedText(ctx, emb, "  \n "); v != nil || err != nil {
+		t.Fatalf("blank = %v, %v", v, err)
+	}
+}
+
+type fitChecker struct {
+	t     *testing.T
+	calls int
+}
+
+func (f *fitChecker) Model() string { return "m" }
+
+func (f *fitChecker) EmbedDocument(_ context.Context, text string) ([]float32, error) {
+	if !chunk.Fits(text) {
+		f.t.Fatalf("an oversized text was sent: %d bytes", len(text))
+	}
+	f.calls++
+	return []float32{1, float32(f.calls), 0}, nil
 }

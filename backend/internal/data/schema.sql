@@ -174,11 +174,17 @@ CREATE TABLE IF NOT EXISTS memorome_pages (
     title            TEXT    NOT NULL DEFAULT '',
     content          TEXT    NOT NULL DEFAULT '',
     metadata         TEXT    NOT NULL DEFAULT '',
+    -- No longer written: a page's vectors are its rows in memorome_chunks.
+    -- Opening a database clears the whole-page vectors stored before them.
     embedding        BLOB,
-    -- Which model wrote the embedding and how many dimensions it has. Search
-    -- refuses to compare a query with rows from another model or dimension.
-    embedding_model  TEXT    NOT NULL DEFAULT '',
-    embedding_dim    INTEGER NOT NULL DEFAULT 0,
+    -- The page's complete marker: the model, dimension and chunker of its
+    -- chunk vectors, set once every chunk of the current chunking has one
+    -- from that model, empty otherwise. Search reads only marked pages and
+    -- refuses to compare a query with vectors from another model or
+    -- dimension.
+    embedding_model    TEXT    NOT NULL DEFAULT '',
+    embedding_dim      INTEGER NOT NULL DEFAULT 0,
+    embedding_chunker  TEXT    NOT NULL DEFAULT '',
     -- Facets copied out of metadata for search filters (page_facets.go).
     status           TEXT    NOT NULL DEFAULT '',
     valid_from       INTEGER NOT NULL DEFAULT 0,
@@ -195,6 +201,47 @@ CREATE INDEX IF NOT EXISTS idx_memorome_pages_presence
     ON memorome_pages (presence_id);
 CREATE INDEX IF NOT EXISTS idx_memorome_pages_embed
     ON memorome_pages (presence_id) WHERE embedding IS NOT NULL;
+
+-- One row per embedded chunk of a page (internal/memorome/chunk). The text
+-- is not stored: it is context followed by the trimmed body span
+-- [span_start, span_end). hash is the SHA-256 of that text, so a vector is
+-- reused only for the text it was made from. n is the number of chunks of
+-- the chunking the row belongs to. modality and source say where the text
+-- came from (the page body: 'text' and ''; later a media file's caption or
+-- transcript, docs/14-memorome.md §2). space is the vector space: search
+-- reads 'text'; another modality's vectors would get their own space.
+CREATE TABLE IF NOT EXISTS memorome_chunks (
+    page_id          TEXT    NOT NULL,
+    presence_id      TEXT    NOT NULL,
+    ord              INTEGER NOT NULL,
+    n                INTEGER NOT NULL,
+    span_start       INTEGER NOT NULL,
+    span_end         INTEGER NOT NULL,
+    context          TEXT    NOT NULL DEFAULT '',
+    hash             TEXT    NOT NULL,
+    modality         TEXT    NOT NULL DEFAULT 'text',
+    source           TEXT    NOT NULL DEFAULT '',
+    space            TEXT    NOT NULL DEFAULT 'text',
+    chunker          TEXT    NOT NULL,
+    embedding        BLOB    NOT NULL,
+    embedding_model  TEXT    NOT NULL,
+    embedding_dim    INTEGER NOT NULL,
+    PRIMARY KEY (page_id, ord)
+);
+CREATE INDEX IF NOT EXISTS idx_memorome_chunks_presence ON memorome_chunks (presence_id);
+-- A page's delete takes its chunks. A change of its body or title clears
+-- its complete marker, so search stops reading its vectors; the rows stay
+-- until it is embedded again, which reuses those whose text is unchanged.
+CREATE TRIGGER IF NOT EXISTS memorome_pages_chunks_ad AFTER DELETE ON memorome_pages BEGIN
+    DELETE FROM memorome_chunks WHERE page_id = old.id;
+END;
+CREATE TRIGGER IF NOT EXISTS memorome_pages_chunks_au AFTER UPDATE OF content, title ON memorome_pages
+WHEN old.content IS NOT new.content OR old.title IS NOT new.title
+BEGIN
+    UPDATE memorome_pages
+        SET embedding = NULL, embedding_model = '', embedding_dim = 0, embedding_chunker = ''
+        WHERE id = new.id;
+END;
 
 -- FTS5 virtual table for memorome_pages (title + content indexed together).
 CREATE VIRTUAL TABLE IF NOT EXISTS memorome_pages_fts USING fts5(
@@ -332,6 +379,22 @@ CREATE TRIGGER IF NOT EXISTS memorome_pages_gen2_au AFTER UPDATE ON memorome_pag
     INSERT INTO memorome_generations (presence_id, gen) SELECT new.presence_id, 0
         WHERE NOT EXISTS (SELECT 1 FROM memorome_generations WHERE presence_id = new.presence_id);
     UPDATE memorome_generations SET gen = gen + 1 WHERE presence_id IN (new.presence_id, old.presence_id);
+END;
+
+-- A chunk vector written or removed in place, as a forced re-embed does,
+-- moves the counter too, so search never scores a vector it has replaced.
+CREATE TRIGGER IF NOT EXISTS memorome_chunks_gen_ai AFTER INSERT ON memorome_chunks BEGIN
+    INSERT INTO memorome_generations (presence_id, gen) SELECT new.presence_id, 0
+        WHERE NOT EXISTS (SELECT 1 FROM memorome_generations WHERE presence_id = new.presence_id);
+    UPDATE memorome_generations SET gen = gen + 1 WHERE presence_id = new.presence_id;
+END;
+CREATE TRIGGER IF NOT EXISTS memorome_chunks_gen_au AFTER UPDATE ON memorome_chunks BEGIN
+    INSERT INTO memorome_generations (presence_id, gen) SELECT new.presence_id, 0
+        WHERE NOT EXISTS (SELECT 1 FROM memorome_generations WHERE presence_id = new.presence_id);
+    UPDATE memorome_generations SET gen = gen + 1 WHERE presence_id IN (new.presence_id, old.presence_id);
+END;
+CREATE TRIGGER IF NOT EXISTS memorome_chunks_gen_ad AFTER DELETE ON memorome_chunks BEGIN
+    UPDATE memorome_generations SET gen = gen + 1 WHERE presence_id = old.presence_id;
 END;
 
 -- Query-side analysis. unicode61 only: the search indexes above wrap this

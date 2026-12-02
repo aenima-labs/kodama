@@ -19,6 +19,7 @@ import (
 
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/internal/memorome/chunk"
 	"github.com/aenimalabs/kodama/internal/model"
 )
 
@@ -253,11 +254,19 @@ func TestMemoromeSnapshotHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	var batch []data.PageImport
+	chunksIn := 0
 	for i := 0; i < 40; i++ {
+		title, content := fmt.Sprintf("Sitting %d", i), fmt.Sprintf("Sitting %d. %s\n", i, strings.Repeat("words ", 200))
+		var vecs []data.ChunkVector
+		chunks := chunk.Page(title, content)
+		for _, c := range chunks {
+			vecs = append(vecs, data.ChunkVector{Ord: c.Ord, N: len(chunks), Start: c.Start, End: c.End, Context: c.Context,
+				Hash: c.Hash(), Chunker: chunk.Version, Model: "local-embed", Vector: []float32{float32(i), 1, 0.5}})
+		}
+		chunksIn += len(chunks)
 		batch = append(batch, data.PageImport{
-			Path: fmt.Sprintf("compiled/events/e%02d.md", i), Content: fmt.Sprintf("Sitting %d. %s\n", i, strings.Repeat("words ", 200)),
-			Metadata: fmt.Sprintf(`{"title":"Sitting %d"}`, i), Mtime: time.Now(),
-			Embedding: []float32{float32(i), 1, 0.5}, Model: "local-embed",
+			Path: fmt.Sprintf("compiled/events/e%02d.md", i), Content: content,
+			Metadata: fmt.Sprintf(`{"title":%q}`, title), Mtime: time.Now(), Chunks: vecs,
 		})
 	}
 	if _, err := local.pages.ReplacePresencePages(ctx, presenceID, batch); err != nil {
@@ -306,7 +315,7 @@ func TestMemoromeSnapshotHTTP(t *testing.T) {
 	if code := hosted.call(t, http.MethodPut, "/v1/eval/memorome/aina-full/snapshot", bytes.NewReader(snap), &res); code != http.StatusOK {
 		t.Fatalf("import: status %d", code)
 	}
-	if res.Import.Pages != 40 || res.Import.Embeddings != 40 || res.ConfiguredModel != "hosted-embed" || len(queued) != 0 {
+	if res.Import.Pages != 40 || res.Import.Embeddings != chunksIn || res.ConfiguredModel != "hosted-embed" || len(queued) != 0 {
 		t.Fatalf("import = %+v, queued %d", res, len(queued))
 	}
 	p, err := hosted.store.presences.GetBySlug(ctx, "aina-full")
