@@ -52,6 +52,11 @@ type TurnOutcome struct {
 	// (reveal.photo), so text sessions and evals can see it.
 	Photo string `json:"photo,omitempty"`
 	Kind  string `json:"kind"`
+	// InvocationID is the ADK invocation that produced this reply: the
+	// session's history holds its model events under that ID. Empty when
+	// the run yielded no event. A reply nobody heard is trimmed by it
+	// (StoreUnheardReply).
+	InvocationID string `json:"-"`
 }
 
 // OTELDump is the stripped span list for one turn's trace.
@@ -125,13 +130,21 @@ func RunTextTurn(ctx context.Context, p TextTurnParams) (TurnOutcome, error) {
 	userContent := genai.NewContentFromText(userText, genai.RoleUser)
 
 	var runErr error
+	invocation := ""
 	for event, err := range p.Runner.Run(agentCtx, p.ADKUserKey, p.ADKSessionKey, userContent, adkagent.RunConfig{}) {
 		if err != nil {
 			slog.Error("runner event error", "err", err)
 			runErr = err
 			break
 		}
-		if event == nil || event.Content == nil {
+		if event == nil {
+			continue
+		}
+		// The runner stores each finished event before it yields it.
+		if event.InvocationID != "" {
+			invocation = event.InvocationID
+		}
+		if event.Content == nil {
 			continue
 		}
 		for _, part := range event.Content.Parts {
@@ -161,10 +174,12 @@ func RunTextTurn(ctx context.Context, p TextTurnParams) (TurnOutcome, error) {
 		}
 	}
 
+	out := rec.Outcome()
+	out.InvocationID = invocation
 	if runErr != nil {
-		return rec.Outcome(), fmt.Errorf("text turn: %w", runErr)
+		return out, fmt.Errorf("text turn: %w", runErr)
 	}
-	return rec.Outcome(), nil
+	return out, nil
 }
 
 func recordToolSideEffects(out *TurnOutcome, citeSeen map[string]struct{}, prov *provenance.State, name string, args map[string]any) {

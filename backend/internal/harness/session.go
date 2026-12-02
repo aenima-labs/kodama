@@ -351,6 +351,8 @@ func (h *SessionHandler) buildRunnerSet(llm adkmodel.LLM, o provider.LLMSettings
 		Instruction: "",
 		Tools:       h.interviewerTools,
 		BeforeModelCallbacks: []llmagent.BeforeModelCallback{
+			// Before the history trim, which counts what this leaves.
+			heardRepliesBeforeModel(),
 			materializeBeforeModel("interviewer"),
 		},
 	})
@@ -379,6 +381,8 @@ func (h *SessionHandler) buildRunnerSet(llm adkmodel.LLM, o provider.LLMSettings
 		Instruction: "",
 		Tools:       h.friendTools,
 		BeforeModelCallbacks: []llmagent.BeforeModelCallback{
+			// Before the history trim, which counts what this leaves.
+			heardRepliesBeforeModel(),
 			materializeBeforeModel("friend"),
 		},
 	})
