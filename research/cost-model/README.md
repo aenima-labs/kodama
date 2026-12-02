@@ -23,19 +23,19 @@ uv run python research/cost-model/check.py --month 2026-11 --write   # and write
 It exits 1 when a line is flagged. A workflow opens the month's ticket on the 2nd (`.github/workflows/cost-check.yml`).
 
 **Expected** is made of:
-- **Metered usage × list price.** The counters kodama-api exports to Managed Prometheus, summed over the month for every presence, real and eval, and priced at `prices` in `inputs.yaml`. Prices that change on a date (Gemini 3.8 Flash on 1 Jan 2027) are in `check.dated_prices`, and the report shows what the month would cost at the new price. A model without a price is listed, not guessed. Anthropic's is a range: the counter's uncached input includes cache writes, which cost more, and does not say how many there were, so the low end prices them all as plain input and the high end all as writes.
+- **Metered usage × list price.** The counters kodama-api exports to Managed Prometheus, summed over the month for every presence, real and eval, and priced at `prices` in `inputs.yaml`. Prices that change on a date (Gemini 3.8 Flash on 1 Jan 2027) are in `check.dated_prices`, and the report shows what the month would cost at the new price. A model without a price is listed, not guessed. A model with a cache-write price (Anthropic's, and OpenAI's from GPT-5.6) is a range: the counter's uncached input includes cache writes, which cost more, and does not say how many there were, so the low end prices them all as plain input and the high end all as writes. Kodama's Anthropic classifiers mark nothing for caching, so they are priced as plain input.
 - **The plans and fixed lines the model assumes:** ElevenLabs Creator, LiveKit Build, the GCP platform as deployed or scaled to zero (`check.platform_state`), Apple and Workspace.
 
 Only Kodama's part of a shared account is compared: the Anthropic workspaces and OpenAI projects in `check.accounts`. Lines elsewhere on the account (the chernov-consulting workspace) are listed apart.
 
-Usage that bypasses kodama-api is in the bills but not in the counters: Circumstances' judge calls, local development, probes, and anything else on Kodama's keys. For Anthropic the report sets the bill's tokens against the counters, by model for the month and then each day on which they differ by more than 5%. A day that is billed well above metered is traffic from outside kodama-api; the month's yaml notes say whose.
+Usage that bypasses kodama-api is in the bills but not in the counters: Circumstances' judge calls, local development, probes, and anything else on Kodama's keys. For Anthropic and OpenAI the report sets the bill's tokens against the counters, by model for the month and then each day on which they differ by more than 5%; the bill's cache writes show where in the range the month fell. A day that is billed well above metered is traffic from outside kodama-api; the month's yaml notes say whose.
 
 **Billed** comes from the provider's API where a credential exists, else from `checks/<month>.yaml`, copied by hand from the dashboard the report names. An entry there wins over the API.
 
 | bill | read through | needs, once |
 |---|---|---|
 | Anthropic | Usage and Cost Analytics API: cost by API key and model, tokens by day | An Admin API key, in the keychain as `kodama-anthropic-admin-key` |
-| OpenAI | Organization costs API, by project and line item | An Admin key that can read usage, in the keychain as `kodama-openai-admin-key` |
+| OpenAI | Organization costs and usage APIs: cost by project and line item, tokens by day and model | An Admin key that can read usage, in the keychain as `kodama-openai-admin-key` |
 | GCP, incl. Vertex AI | The Cloud Billing export to BigQuery, by service | The standard usage cost export of billing account 0188DE-B648CB-F7E3BE, into `kodama-500509.billing_export` (EU, so it holds the month before it was turned on as well); the table is `check.gcp_billing_export` |
 | ElevenLabs | The subscription and usage endpoints: plan, credits, characters | The app's key (`kodama-elevenlabs-api-key` in Secret Manager) with the `user_read` permission |
 | LiveKit Cloud | The dashboard only: the Analytics API needs the Scale plan and covers 7 days | — |
