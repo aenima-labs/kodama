@@ -34,8 +34,30 @@ notes: |
   November's 0.22 credits a character it covers about 1.58 million characters a
   period, not the 550,000 inputs.yaml assumes (kodama#240).
 
-  Vertex AI: $16.41 metered, mostly the memorizer. gemini-3.8-flash doubles in
-  price from 1 Jan 2027: about +$16 a month at November's usage.
+  Vertex AI: flagged, $25.65 billed against $16.41 metered (+$9.24).
+  - Image generation, $5.03: the demo family photos (demo/family_photos.py,
+    gemini-3-pro-image) on 3 and 13 Nov, outside kodama-api.
+  - Gemini 3.8 Flash, $3.65: output. Billed input matches the meter within 0.3%,
+    but billed output is 1.85M tokens against 0.89M, because kodama-api did not
+    count thinking until PR #49 merged on 27 Nov. On 28 and 29 Nov billed and
+    metered output are equal. The cost model's measured memorizer output is from
+    before the fix (kodama#274).
+  - Gemini Live, $0.51: $0.37 on 20 Nov from the Live spike
+    (backend/cmd/live-spike), which the meter does not see; the rest is mostly
+    output tokens, which differ from the meter in both directions (kodama#275).
+  - The few cents left are small calls on other models.
+
+  The by-day comparison was made by hand from the billing export; the check does
+  not set Vertex's tokens against the meter (kodama#276). The bill is net of
+  Google's 50% price promotion on Gemini 3.8 Flash (EUR 17.55 off), which
+  inputs.yaml's 2026 price includes. The price doubles on 1 Jan 2027: about +$20
+  a month at November's billed tokens (the report's +$16 is from the meter).
+
+  GCP, everything else: $189 against $188, the platform as deployed (Cloud Run
+  $156, networking $18, Cloud SQL $9), net of EUR 4.69 of Cloud Run discounts.
+  Not compared: a EUR 20.00 manual adjustment on the billing account with no
+  project and no description (the console's invoice should say what it is), and
+  EUR 0.01 of rounding.
 
   Sessions: the meter shows 181 real listener sessions with 2 connected minutes;
   kodama_session_active_seconds misses most of a voice session (kodama#237), so

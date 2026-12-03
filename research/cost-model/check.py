@@ -320,7 +320,7 @@ class Bill:
     facts: dict[str, object] = field(default_factory=dict)  # plan, characters, minutes, ...
     source: str = ""
     error: str = ""            # why the API was not read
-    other: dict[str, float] = field(default_factory=dict)   # lines on the account that are not Kodama's, not in usd
+    other: dict[str, float] = field(default_factory=dict)   # lines on the account not counted as Kodama's, not in usd
     tokens: dict[tuple[str, str], dict[str, float]] = field(default_factory=dict)  # (day, model) -> counts and usd
 
     @property
@@ -421,7 +421,7 @@ def anthropic_bill(month: Month) -> Bill:
     total = sum(lines.values())
     facts: dict[str, object] = {"list price": listed}
     if other:
-        facts["not Kodama, not compared"] = sum(other.values())
+        facts["outside the comparison"] = sum(other.values())
     return Bill(total, (total, "USD"), dict(lines), facts, f"API: Anthropic cost analytics ({refreshed})",
                 other=dict(other), tokens={k: dict(v) for k, v in tokens.items()})
 
@@ -492,7 +492,7 @@ def openai_bill(month: Month) -> Bill:
         if k in tokens:   # transcription is billed by the minute and has no tokens
             tokens[k]["usd"] = v
     total = sum(lines.values())
-    facts = {"not Kodama, not compared": sum(other.values())} if other else {}
+    facts = {"outside the comparison": sum(other.values())} if other else {}
     return Bill(total, (total, "USD"), dict(lines), facts, "API: OpenAI organization costs and usage",
                 other=dict(other), tokens={k: dict(v) for k, v in tokens.items()})
 
@@ -564,7 +564,7 @@ def gcp_bill(month: Month) -> Bill:
                                                                        f"{ends.astimezone(utc):%Y-%m-%d %H:%M}",
                                 "export holds usage, UTC": f"{since:%Y-%m-%d %H:%M} to {until:%Y-%m-%d %H:%M}"}
     if other:
-        facts["not Kodama, not compared"] = sum(other.values())
+        facts["outside the comparison"] = sum(other.values())
     return Bill(total, (native, currency or "?"), dict(lines), facts, f"API: billing export {table}",
                 other={k: v for k, v in other.items() if abs(v) >= 0.005})
 
@@ -998,7 +998,7 @@ def report(month: Month, rows: list[Row], got: dict[str, Bill], priced: list[Pri
             w("")
             w(table(["line", "USD"], [[k, usd(v)] for k, v in sorted(b.lines.items(), key=lambda kv: -kv[1])], {1}))
         if b.other:
-            w("\nOn the same account, not Kodama's, so not compared:\n")
+            w("\nOn the same account but not counted as Kodama's, so not compared:\n")
             w(table(["line", "USD"], [[k, usd(v)] for k, v in sorted(b.other.items(), key=lambda kv: -kv[1])], {1}))
         extra = {k: v for k, v in b.facts.items() if name not in ("elevenlabs", "livekit")}
         if extra:
