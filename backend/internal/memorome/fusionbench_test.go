@@ -8,7 +8,8 @@ package memorome_test
 // checks that re-fusing them with Search's rule (scoreFusion) gives exactly
 // what MemoromePageRepo.Search returns, and then re-fuses them with other
 // rules, each tested against the RRF that Search ran until kodama#259. It
-// also runs deeprecall levels 0 and 1 on the starter pages. Needs the chunk
+// also runs deeprecall levels 0 and 1 on the starter pages, with the link
+// questions of research/recall-expansion/ (kodama#264). Needs the chunk
 // bench's bge-m3 server:
 //
 //	KODAMA_BENCH_EMBED_URL=http://localhost:8081 KODAMA_BENCH_CACHE=/tmp/vec-cache.json \
@@ -42,12 +43,14 @@ type legHit struct {
 
 // fusionQuestion is one question in one language with both legs' rankings.
 type fusionQuestion struct {
-	ID     string   `json:"id"`
-	Set    string   `json:"set"`
-	Lang   string   `json:"lang"`
-	Text   string   `json:"text"`
-	Target string   `json:"target"`
-	Terms  []string `json:"terms"`
+	ID     string `json:"id"`
+	Set    string `json:"set"`
+	Lang   string `json:"lang"`
+	Text   string `json:"text"`
+	Target string `json:"target"`
+	// Companion is the linked page a link question also needs.
+	Companion string   `json:"companion,omitempty"`
+	Terms     []string `json:"terms"`
 	// TargetTerms are the query terms the target page matches.
 	TargetTerms []string `json:"target_terms"`
 	Lex         []legHit `json:"lex"`
@@ -59,7 +62,7 @@ type fusionQuestion struct {
 	// allVec is Vec before truncated cut it: Search scores every page
 	// either leg found by its own cosine.
 	allVec []legHit
-	// Recall holds deeprecall's pages per level ("0", "1") at K = 5, on
+	// Recall holds deeprecall's pages per level: "0" at K = 5, "1" at K = 12, on
 	// the corpus stored with its front matter (links, cues).
 	Recall map[string][]string `json:"recall,omitempty"`
 }
@@ -390,6 +393,9 @@ func fusionCorpus(t *testing.T, ctx context.Context, emb *cachedEmbedder, corpus
 					t.Fatal(err)
 				}
 				q := &fusionQuestion{ID: bq.ID, Set: set, Lang: lang, Text: text, Target: "compiled/" + bq.Target}
+				if bq.Companion != "" {
+					q.Companion = "compiled/" + bq.Companion
+				}
 				q.Terms = queryTerms(ctx, t, db, text)
 				q.Lex = lexLeg(ctx, t, db, presenceID, q.Terms)
 				q.TargetTerms = matches(ctx, t, db, presenceID, q.Target, q.Terms)
@@ -416,15 +422,20 @@ func fusionCorpus(t *testing.T, ctx context.Context, emb *cachedEmbedder, corpus
 				}
 				if withMeta {
 					q.Recall = map[string][]string{}
-					for _, level := range []int{deeprecall.LevelFused, deeprecall.LevelExpanded} {
-						got, err := recaller.Recall(ctx, deeprecall.Query{PresenceID: presenceID, Level: level, K: 5,
-							Tail: []deeprecall.Utterance{{Role: deeprecall.RoleListener, Text: text}}})
-						if err != nil {
-							t.Fatal(err)
-						}
-						for _, p := range got {
-							q.Recall[fmt.Sprint(level)] = append(q.Recall[fmt.Sprint(level)], p.Path)
-						}
+					tail := []deeprecall.Utterance{{Role: deeprecall.RoleListener, Text: text}}
+					got, err := recaller.Recall(ctx, deeprecall.Query{PresenceID: presenceID, Level: deeprecall.LevelFused, K: 5, Tail: tail})
+					if err != nil {
+						t.Fatal(err)
+					}
+					for _, p := range got {
+						q.Recall["0"] = append(q.Recall["0"], p.Path)
+					}
+					got, err = recaller.Recall(ctx, deeprecall.Query{PresenceID: presenceID, Level: deeprecall.LevelExpanded, K: 12, Tail: tail})
+					if err != nil {
+						t.Fatal(err)
+					}
+					for _, p := range got {
+						q.Recall["1"] = append(q.Recall["1"], p.Path)
 					}
 				}
 				out = append(out, q)
@@ -474,6 +485,7 @@ func TestFusionBench(t *testing.T) {
 	sets := map[string][]benchQuestion{
 		"spike":   loadResearchQuestions(t, root, "spike", "page-chunking/questions.json", "page-chunking/questions-b.json"),
 		"keyword": loadResearchQuestions(t, root, "keyword", "hybrid-fusion/questions-keyword.json"),
+		"link":    loadResearchQuestions(t, root, "link", "recall-expansion/questions-link.json"),
 	}
 	aina := loadPages(t, filepath.Join(root, "data", "memorome-starter", "donor-aina", "compiled"))
 	pool := append(loadPages(t, filepath.Join(root, "data", "memorome-starter", "donor-elias", "compiled")),
@@ -657,47 +669,77 @@ func (e *cachedEmbedder) save() {
 	}
 }
 
-// recallLevels logs deeprecall levels 0 and 1 (K = 5) on the corpora stored
-// with front matter: first / top 4 / top 5 per question set and language.
-// Recall never returns synthesis pages, so their questions always miss.
+// recallLevels logs deeprecall level 0 (K = 5) and level 1 (K = 12, level
+// 2's reading pool) on the corpora stored with front matter: the target
+// first / in the top 4 / 5 / 12 per question set and language, a link
+// question's companion page in the top 4 / 5 / 12, and exact McNemar on
+// first and top 5 against level 0. Recall never returns synthesis pages, so
+// their questions always miss.
 func recallLevels(t *testing.T, qs []*fusionQuestion) {
-	type key struct{ set, lang, level string }
-	counts := map[key][3]int{}
-	n := map[key]int{}
+	type key struct{ set, lang string }
+	ranks := map[key]map[string][]int{}
+	comp := map[key]map[string][]int{}
 	var keys []key
+	var levels []string
+	seenLevel := map[string]bool{}
 	for _, q := range qs {
+		if q.Recall == nil {
+			continue
+		}
+		k := key{q.Set, q.Lang}
+		if ranks[k] == nil {
+			ranks[k] = map[string][]int{}
+			comp[k] = map[string][]int{}
+			keys = append(keys, k)
+		}
 		for level, got := range q.Recall {
-			k := key{q.Set, q.Lang, level}
-			if _, ok := n[k]; !ok {
-				keys = append(keys, k)
+			if !seenLevel[level] {
+				seenLevel[level] = true
+				levels = append(levels, level)
 			}
-			n[k]++
-			c := counts[k]
-			r := pathRank(got, q.Target)
-			if r == 1 {
-				c[0]++
+			ranks[k][level] = append(ranks[k][level], pathRank(got, q.Target))
+			if q.Companion != "" {
+				comp[k][level] = append(comp[k][level], pathRank(got, q.Companion))
 			}
-			if r >= 1 && r <= 4 {
-				c[1]++
-			}
-			if r >= 1 && r <= 5 {
-				c[2]++
-			}
-			counts[k] = c
 		}
 	}
 	sort.Slice(keys, func(i, j int) bool {
-		a, b := keys[i], keys[j]
-		if a.set != b.set {
-			return a.set < b.set
+		if keys[i].set != keys[j].set {
+			return keys[i].set < keys[j].set
 		}
-		if a.lang != b.lang {
-			return a.lang < b.lang
-		}
-		return a.level < b.level
+		return keys[i].lang < keys[j].lang
 	})
+	order := []string{"0", "1"}
+	within := func(r []int, at int) int {
+		n := 0
+		for _, x := range r {
+			if x >= 1 && x <= at {
+				n++
+			}
+		}
+		return n
+	}
 	for _, k := range keys {
-		c := counts[k]
-		t.Logf("recall level %s %-16s %s %2d/%2d/%2d of %2d", k.level, k.set, k.lang, c[0], c[1], c[2], n[k])
+		for _, level := range order {
+			r := ranks[k][level]
+			if r == nil {
+				continue
+			}
+			line := fmt.Sprintf("recall level %s %-14s %s %2d/%2d/%2d/%2d of %2d", level, k.set, k.lang,
+				within(r, 1), within(r, 4), within(r, 5), within(r, 12), len(r))
+			if c := comp[k][level]; c != nil {
+				line += fmt.Sprintf(" | companion %2d/%2d/%2d", within(c, 4), within(c, 5), within(c, 12))
+			}
+			if level != "0" {
+				a1, b1, p1 := mcnemarTop(ranks[k]["0"], r, 1)
+				a5, b5, p5 := mcnemarTop(ranks[k]["0"], r, 5)
+				line += fmt.Sprintf(" | vs 0 first %d:%d p %.3f top5 %d:%d p %.3f", a1, b1, p1, a5, b5, p5)
+				if c := comp[k][level]; c != nil {
+					a, b, p := mcnemarTop(comp[k]["0"], c, 5)
+					line += fmt.Sprintf(" | companion top5 %d:%d p %.3f", a, b, p)
+				}
+			}
+			t.Log(line)
+		}
 	}
 }

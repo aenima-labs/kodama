@@ -50,6 +50,9 @@ type benchQuestion struct {
 	Answer   string  `json:"answer,omitempty"`
 	Position string  `json:"position,omitempty"`
 	Offset   float64 `json:"offset,omitempty"`
+	// Companion is a page linked to the target that the reply also needs
+	// (research/recall-expansion/questions-link.json).
+	Companion string `json:"companion,omitempty"`
 }
 
 // benchPositions are the long-page set's answer places, in page order.

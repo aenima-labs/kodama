@@ -130,7 +130,7 @@ func TestCueSeedAndExpansion(t *testing.T) {
 	}
 
 	// Expansion: each neighbour of a seed gets ExpandWeight × seed × weight,
-	// in both directions; a neighbour of two seeds adds both.
+	// in both directions.
 	candidates = map[string]*Candidate{
 		"compiled/events/offer-2009.md": {Path: "compiled/events/offer-2009.md", Score: 0.03},
 		"compiled/entities/kaisa.md":    {Path: "compiled/entities/kaisa.md", Score: 0.01},
@@ -156,6 +156,18 @@ func TestCueSeedAndExpansion(t *testing.T) {
 	}
 	if candidates["compiled/themes/weather.md"].Excerpt != "Spring was cold that year." {
 		t.Fatalf("a neighbour's excerpt = %q", candidates["compiled/themes/weather.md"].Excerpt)
+	}
+	// A page two seeds link to takes the better offer, not both: the offer
+	// links to Kaisa (high) and to the weather (low).
+	candidates = map[string]*Candidate{
+		"compiled/entities/kaisa.md": {Path: "compiled/entities/kaisa.md", Score: 0.03},
+		"compiled/themes/weather.md": {Path: "compiled/themes/weather.md", Score: 0.02},
+	}
+	if err := expand(ctx, repo, presenceID, filter, candidates); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := candidates["compiled/events/offer-2009.md"].Score, ExpandWeight*0.03*1; got < want-1e-12 || got > want+1e-12 {
+		t.Fatalf("a page linked from two seeds = %v, want the better offer %v", got, want)
 	}
 	if ImportanceWeight(0, 2) != 2.0/3 || ImportanceWeight(0, 0) != 1.0/3 || ImportanceWeight(3, 1) != 1 {
 		t.Fatal("ImportanceWeight")
