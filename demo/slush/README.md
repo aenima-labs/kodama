@@ -77,7 +77,7 @@ The lines are in [`backend/internal/harness/tours/slush-aina.yaml`](../../backen
 ## After Slush
 
 - The test passkey in `demo/.secrets/passkeys/slush-aina.json` is still the one `demo.e2e` signs in with; revoke it (`kdctl --env dev passkeys revoke <id>`, id in `_meta.passkey_ids`) only when the e2e moves to another presence.
-- Deleting the booth sessions, as visitors were promised ([`docs/archive/17-slush-booth.md`](../../docs/archive/17-slush-booth.md) §4.4), is [kodama#142](https://github.com/aenima-labs/kodama/issues/142).
+- Visitors are promised their questions are deleted afterwards ([`docs/archive/17-slush-booth.md`](../../docs/archive/17-slush-booth.md) §4.4). `kdctl --env dev sessions delete --presence slush-aina --until <date>` lists what goes; add `--yes` to delete it. Keep what was asked first, without names: [`questions.md`](questions.md).
 
 ## Where things are
 

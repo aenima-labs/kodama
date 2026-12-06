@@ -9,8 +9,8 @@ import (
 )
 
 func TestTTSChunkFitsOneDataMessage(t *testing.T) {
-	if packet := 8 + ttsChunkSize; packet > maxDataMessage {
-		t.Fatalf("tts.audio message is %d bytes; the limit is %d", packet, maxDataMessage)
+	if msg := 8 + ttsChunkSize; msg != ttsMessageSize || msg > maxDataMessage {
+		t.Fatalf("tts.audio message is %d bytes; want %d, at most %d", msg, ttsMessageSize, maxDataMessage)
 	}
 }
 
@@ -24,7 +24,7 @@ func TestFitDataMessageLeavesSmallMessagesAlone(t *testing.T) {
 }
 
 func TestFitDataMessageShortensALongTranscript(t *testing.T) {
-	text := strings.Repeat("Mum said at the café: <weave> & wait — always. ", 90)
+	text := strings.Repeat("Mum said at the café: <weave> & wait — always. ", 400)
 	msg := map[string]string{"type": "transcript", "role": "agent", "text": text}
 	got, trimmed, ok := fitDataMessage(msg)
 	if !ok || !trimmed || len(got) > maxDataMessage {
@@ -44,7 +44,7 @@ func TestFitDataMessageShortensALongTranscript(t *testing.T) {
 	if !strings.HasPrefix(text, strings.TrimSuffix(short, "…")) {
 		t.Fatalf("text is not a prefix of the original: %q", short)
 	}
-	if len(short) < 400 {
+	if len(short) < maxDataMessage/2 {
 		t.Fatalf("cut far more than needed: %d bytes left", len(short))
 	}
 	if msg["text"] != text {
@@ -53,7 +53,7 @@ func TestFitDataMessageShortensALongTranscript(t *testing.T) {
 }
 
 func TestFitDataMessageDropsDiagnosticsBeforeCuttingTheReply(t *testing.T) {
-	paths := make([]string, 40)
+	paths := make([]string, 400)
 	for i := range paths {
 		paths[i] = "compiled/events/a-long-memorome-page-name.md"
 	}
@@ -82,11 +82,11 @@ func TestFitDataMessageSkipsWhatCannotBeShortened(t *testing.T) {
 	big := struct {
 		Type string `json:"type"`
 		Blob string `json:"blob"`
-	}{"onboarding.progress", strings.Repeat("x", 2000)}
+	}{"onboarding.progress", strings.Repeat("x", 2*maxDataMessage)}
 	if _, _, ok := fitDataMessage(big); ok {
 		t.Fatal("an oversized struct was reported as fitting")
 	}
-	if _, _, ok := fitDataMessage(map[string]any{"type": "x", "items": make([]int, 1000)}); ok {
+	if _, _, ok := fitDataMessage(map[string]any{"type": "x", "items": make([]int, maxDataMessage)}); ok {
 		t.Fatal("an oversized map without text was reported as fitting")
 	}
 }

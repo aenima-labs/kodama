@@ -22,6 +22,8 @@ func withTemperature(inner adkmodel.LLM, temperature float64) adkmodel.LLM {
 
 func (t *temperatureLLM) Name() string { return t.inner.Name() }
 
+func (t *temperatureLLM) Capabilities() adkmodel.Capabilities { return t.inner.Capabilities() }
+
 func (t *temperatureLLM) GenerateContent(ctx context.Context, req *adkmodel.LLMRequest, stream bool) iter.Seq2[*adkmodel.LLMResponse, error] {
 	if t.temperature != 0 && req != nil {
 		if req.Config == nil {
@@ -47,6 +49,8 @@ func omitRequestTemperature(inner adkmodel.LLM) adkmodel.LLM {
 }
 
 func (o *omitTemperatureLLM) Name() string { return o.inner.Name() }
+
+func (o *omitTemperatureLLM) Capabilities() adkmodel.Capabilities { return o.inner.Capabilities() }
 
 func (o *omitTemperatureLLM) GenerateContent(ctx context.Context, req *adkmodel.LLMRequest, stream bool) iter.Seq2[*adkmodel.LLMResponse, error] {
 	if req != nil && req.Config != nil {

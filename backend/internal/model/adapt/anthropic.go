@@ -69,6 +69,12 @@ func NewAnthropicClient(baseURL, apiKey string, httpClient option.HTTPClient) an
 
 func (m *Anthropic) Name() string { return m.modelName }
 
+// Capabilities reports that Claude takes an output schema and tools in one
+// request, as adk-go's anthropicmodel does.
+func (m *Anthropic) Capabilities() adkmodel.Capabilities {
+	return adkmodel.Capabilities{AcceptsOutputSchemaAndTools: true}
+}
+
 // GenerateContent calls Messages.New. stream is unused: the runner calls
 // with stream=false, and the hand-rolled client was non-streaming.
 func (m *Anthropic) GenerateContent(ctx context.Context, req *adkmodel.LLMRequest, _ bool) iter.Seq2[*adkmodel.LLMResponse, error] {
