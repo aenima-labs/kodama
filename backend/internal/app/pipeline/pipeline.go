@@ -163,6 +163,9 @@ func runEmbedConsumer(
 	}
 }
 
+// embedConversation embeds a turn that has no vector. A turn longer than
+// one chunk is embedded chunk by chunk and stored as their mean
+// (memorome.EmbedText), so no request exceeds the embedder's context.
 func embedConversation(ctx context.Context, id string, repo *data.ConversationRepo, emb model.Embedder) error {
 	var text string
 	err := repo.DB().QueryRow(ctx,
@@ -171,26 +174,35 @@ func embedConversation(ctx context.Context, id string, repo *data.ConversationRe
 	if err != nil {
 		return nil // already embedded or not found
 	}
-	vec, err := emb.EmbedDocument(ctx, text)
+	vec, err := memorome.EmbedText(ctx, emb, text)
 	if err != nil {
 		return fmt.Errorf("embed conversation: %w", err)
+	}
+	if vec == nil {
+		return nil // no text to embed
 	}
 	return repo.UpdateEmbedding(ctx, id, emb.Model(), vec)
 }
 
+// embedMemoromePage gives every chunk of a page a vector and marks the page
+// complete (memorome.EmbedPage). Chunks stored by an earlier, interrupted
+// job are not embedded again. A page rewritten meanwhile is left to the job
+// its rewrite queued.
 func embedMemoromePage(ctx context.Context, id string, repo *data.MemoromePageRepo, emb model.Embedder) error {
-	var content string
-	err := repo.DB().QueryRow(ctx,
-		`SELECT content FROM memorome_pages WHERE id = ? AND embedding IS NULL`, id,
-	).Scan(&content)
-	if err != nil {
-		return nil // already embedded or not found
+	page, err := repo.PageToEmbed(ctx, id)
+	if errors.Is(err, data.ErrPageNotFound) {
+		return nil
 	}
-	vec, err := emb.EmbedDocument(ctx, content)
 	if err != nil {
 		return fmt.Errorf("embed memorome page: %w", err)
 	}
-	return repo.UpdateEmbedding(ctx, id, emb.Model(), vec)
+	if page.Complete(emb.Model()) {
+		return nil
+	}
+	if _, err := memorome.EmbedPage(ctx, repo, emb, page, false); err != nil {
+		return fmt.Errorf("embed memorome page: %w", err)
+	}
+	return nil
 }
 
 const embedMaxDeliver = 5
@@ -309,8 +321,9 @@ func runMemorizerScanner(
 	}
 }
 
-// runEmbedBackfillScanner republishes embed jobs for conversation turns and
-// memorome pages whose embedding BLOB is still NULL. Live writers publish
+// runEmbedBackfillScanner republishes embed jobs for conversation turns
+// whose embedding BLOB is still NULL and memorome pages that are not
+// complete (no complete marker). Live writers publish
 // on upsert; this catches jobs that NAK'd before a working cloud embedder,
 // or pages written before embed-on-write. Bounded per tick so it cannot
 // flood JetStream.
@@ -359,7 +372,7 @@ func publishNullEmbeddings(ctx context.Context, db *data.DB, js jetstream.JetStr
 		}
 		n++
 	}
-	pageIDs, err := listNullEmbeddingIDs(ctx, db, `SELECT id FROM memorome_pages WHERE embedding IS NULL LIMIT ?`)
+	pageIDs, err := listNullEmbeddingIDs(ctx, db, `SELECT id FROM memorome_pages WHERE embedding_model = '' LIMIT ?`)
 	if err != nil {
 		return n, err
 	}

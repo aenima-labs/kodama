@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/aenimalabs/kodama/internal/memorome/chunk"
 )
 
 // ---- time helpers -----------------------------------------------------------
@@ -383,9 +385,10 @@ func (r *MemoromePageRepo) Upsert(
 	// The write is one statement, so it sees the row as it is when it runs,
 	// not as the check above saw it. Two upserts of the same new path no
 	// longer both insert: the second updates the row the first inserted.
-	// The embedding, with its model and dimension, survives only when the
-	// stored body is the same. A row that already holds this body and
-	// metadata is left unwritten, and RETURNING then yields no row.
+	// A change of body or title clears the page's complete marker by
+	// trigger (memorome_pages_chunks_au), so its vectors are searched again
+	// only once it is embedded again. A row that already holds this body
+	// and metadata is left unwritten, and RETURNING then yields no row.
 	var id string
 	err = tx.QueryRowContext(ctx, `
 		INSERT INTO memorome_pages (id, presence_id, path, title, content, metadata, file_mtime, indexed_at)
@@ -395,13 +398,7 @@ func (r *MemoromePageRepo) Upsert(
 			content = excluded.content,
 			metadata = excluded.metadata,
 			file_mtime = excluded.file_mtime,
-			indexed_at = excluded.indexed_at,
-			embedding = CASE WHEN memorome_pages.content = excluded.content
-				THEN memorome_pages.embedding ELSE NULL END,
-			embedding_model = CASE WHEN memorome_pages.content = excluded.content
-				THEN memorome_pages.embedding_model ELSE '' END,
-			embedding_dim = CASE WHEN memorome_pages.content = excluded.content
-				THEN memorome_pages.embedding_dim ELSE 0 END
+			indexed_at = excluded.indexed_at
 		WHERE memorome_pages.content != excluded.content
 			OR memorome_pages.metadata != excluded.metadata
 		RETURNING id`,
@@ -431,38 +428,40 @@ func (r *MemoromePageRepo) Upsert(
 	return id, nil
 }
 
-func (r *MemoromePageRepo) UpdateEmbedding(ctx context.Context, id, model string, vec []float32) error {
-	_, err := r.d.Exec(ctx,
-		`UPDATE memorome_pages SET embedding = ?, embedding_model = ?, embedding_dim = ? WHERE id = ? AND embedding IS NULL`,
-		encodeVec(vec), model, len(vec), id,
-	)
-	return err
-}
-
-// ClearStaleEmbeddings nulls vectors whose model id is not the one the
-// running embedder will write. The embed backfill republishes NULL blobs.
+// ClearStaleEmbeddings removes vectors the running embedder would not
+// write: page chunks from another model or another chunker version, with the
+// complete marker of their pages, and conversation turns from another model.
+// The embed backfill embeds those pages and turns again.
 func (d *DB) ClearStaleEmbeddings(ctx context.Context, model string) (int64, error) {
 	if model == "" {
 		return 0, fmt.Errorf("clear stale embeddings: empty model")
 	}
 	var n int64
-	for _, table := range []string{"memorome_pages", "conversations"} {
-		set := `embedding = NULL, embedding_model = ''`
-		if table == "memorome_pages" {
-			set += `, embedding_dim = 0`
-		}
-		res, err := d.Exec(ctx,
-			`UPDATE `+table+` SET `+set+` WHERE embedding IS NOT NULL AND embedding_model != ?`,
-			model,
-		)
+	for _, q := range []struct {
+		name, sql string
+		args      []any
+	}{
+		{"memorome_chunks", `DELETE FROM memorome_chunks WHERE embedding_model != ? OR chunker != ?`,
+			[]any{model, chunk.Version}},
+		{"memorome_pages", `UPDATE memorome_pages
+			SET embedding = NULL, embedding_model = '', embedding_dim = 0, embedding_chunker = ''
+			WHERE embedding IS NOT NULL OR (embedding_model != '' AND (embedding_model != ? OR embedding_chunker != ?))`,
+			[]any{model, chunk.Version}},
+		{"conversations", `UPDATE conversations SET embedding = NULL, embedding_model = ''
+			WHERE embedding IS NOT NULL AND embedding_model != ?`,
+			[]any{model}},
+	} {
+		res, err := d.Exec(ctx, q.sql, q.args...)
 		if err != nil {
-			return n, fmt.Errorf("clear stale embeddings on %s: %w", table, err)
+			return n, fmt.Errorf("clear stale embeddings on %s: %w", q.name, err)
 		}
 		affected, err := res.RowsAffected()
 		if err != nil {
-			return n, fmt.Errorf("clear stale embeddings on %s: %w", table, err)
+			return n, fmt.Errorf("clear stale embeddings on %s: %w", q.name, err)
 		}
-		n += affected
+		if q.name != "memorome_chunks" {
+			n += affected
+		}
 	}
 	return n, nil
 }

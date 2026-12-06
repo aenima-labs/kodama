@@ -254,12 +254,24 @@ func (f PageFilter) keepFacets(status string, from, to int) bool {
 	}
 }
 
-// rowMatcher returns the test of the facet filters on a cached row. It keeps
-// the pages FacetFilterSQL keeps.
+// pathMatcher returns the test of the path filter alone on a cached row.
+func (f PageFilter) pathMatcher() func(*embedRow) bool {
+	paths := ResolvePageFilter(f)
+	return func(row *embedRow) bool {
+		return strings.HasPrefix(row.path, paths.IncludePrefix) &&
+			(paths.ExcludePrefix == "" || !strings.HasPrefix(row.path, paths.ExcludePrefix))
+	}
+}
+
+// rowMatcher returns the test of the path and facet filters on a cached row.
+// It keeps the pages PathFilterSQL and FacetFilterSQL keep.
 func (f PageFilter) rowMatcher() func(*embedRow) bool {
 	folder, tags := f.folderPrefix(), f.tagNeedles()
+	paths := ResolvePageFilter(f)
 	return func(row *embedRow) bool {
-		if !f.keepFacets(row.status, row.from, row.to) ||
+		if !strings.HasPrefix(row.path, paths.IncludePrefix) ||
+			(paths.ExcludePrefix != "" && strings.HasPrefix(row.path, paths.ExcludePrefix)) ||
+			!f.keepFacets(row.status, row.from, row.to) ||
 			(f.MinImportance > 0 && row.importance < f.MinImportance) ||
 			!strings.HasPrefix(row.path, folder) {
 			return false

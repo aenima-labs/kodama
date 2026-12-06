@@ -107,3 +107,22 @@ func TestNameForRole(t *testing.T) {
 		t.Fatal(NameForRole("listener"))
 	}
 }
+
+func TestWriteSkipsUnchangedFile(t *testing.T) {
+	root := t.TempDir()
+	if err := Write(root, "p", Friend, "hello", "", WriteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	abs := filepath.Join(root, "p", "prompts", "friend.md")
+	// A read-only file proves the second write never opens it for writing.
+	if err := os.Chmod(abs, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(abs, 0o644) })
+	if err := Write(root, "p", Friend, "hello\n", "", WriteOptions{}); err != nil {
+		t.Fatalf("unchanged write: %v", err)
+	}
+	if err := Write(root, "p", Friend, "changed", "", WriteOptions{}); err == nil {
+		t.Fatal("changed body should have tried to write the read-only file")
+	}
+}

@@ -15,6 +15,7 @@ import (
 
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/internal/data/catalog"
+	"github.com/aenimalabs/kodama/internal/memorome/chunk"
 )
 
 func openTestDB(t *testing.T) *data.DB {
@@ -515,7 +516,7 @@ func TestEmbeddingRoundTrip(t *testing.T) {
 
 	// Store a small embedding.
 	vec := []float32{0.1, 0.2, 0.3}
-	if err := memoromeRepo.UpdateEmbedding(ctx, id, "", vec); err != nil {
+	if err := memoromeRepo.UpdateEmbedding(ctx, id, "m", vec); err != nil {
 		t.Fatalf("UpdateEmbedding: %v", err)
 	}
 
@@ -735,9 +736,9 @@ func TestMemoromePageRepo_SearchRefusesMixedEmbeddings(t *testing.T) {
 	if err != nil {
 		t.Fatalf("EmbeddingStats: %v", err)
 	}
-	want := data.EmbeddingStats{Pages: 4, Embedded: 3, Missing: 1, Groups: []data.EmbeddingGroup{
-		{Model: "nomic-embed-text", Dim: 3, Pages: 2},
-		{Model: "other-model", Dim: 4, Pages: 1},
+	want := data.EmbeddingStats{Pages: 4, Embedded: 3, Missing: 1, Chunks: 3, Groups: []data.EmbeddingGroup{
+		{Model: "nomic-embed-text", Dim: 3, Chunker: chunk.Version, Pages: 2, Chunks: 2},
+		{Model: "other-model", Dim: 4, Chunker: chunk.Version, Pages: 1, Chunks: 1},
 	}}
 	if !reflect.DeepEqual(st, want) {
 		t.Fatalf("stats = %+v, want %+v", st, want)
@@ -757,22 +758,34 @@ func TestMemoromePageRepo_EmbeddingProvenance(t *testing.T) {
 	now := time.Now()
 	idA := mustUpsert(t, pages, ctx, presenceID, "compiled/a.md", "A", "alpha page", now)
 	idB := mustUpsert(t, pages, ctx, presenceID, "compiled/b.md", "B", "beta page", now)
+	idC := mustUpsert(t, pages, ctx, presenceID, "compiled/c.md", "C", "gamma page", now)
 	if err := pages.UpdateEmbedding(ctx, idA, "nomic-embed-text", []float32{1, 0, 0}); err != nil {
 		t.Fatalf("embed A: %v", err)
 	}
-	// A row written before the dimension column: a vector, no dimension.
-	if _, err := db.Exec(ctx, `UPDATE memorome_pages SET embedding = x'0000803f00000000', embedding_model = 'old-model', embedding_dim = 0 WHERE id = ?`, idB); err != nil {
+	if err := pages.UpdateEmbedding(ctx, idC, "nomic-embed-text", []float32{0, 0, 1}); err != nil {
+		t.Fatalf("embed C: %v", err)
+	}
+	// A whole-page vector, as stored before chunks.
+	if _, err := db.Exec(ctx, `UPDATE memorome_pages SET embedding = x'0000803f00000000', embedding_model = 'old-model', embedding_dim = 2 WHERE id = ?`, idB); err != nil {
 		t.Fatalf("legacy row: %v", err)
 	}
-	dim := func(d *data.DB, id string) (model string, n int) {
+	marker := func(d *data.DB, id string) (model string, n int, chunker string) {
 		t.Helper()
-		if err := d.QueryRow(ctx, `SELECT embedding_model, embedding_dim FROM memorome_pages WHERE id = ?`, id).Scan(&model, &n); err != nil {
+		if err := d.QueryRow(ctx, `SELECT embedding_model, embedding_dim, embedding_chunker FROM memorome_pages WHERE id = ?`, id).Scan(&model, &n, &chunker); err != nil {
 			t.Fatalf("read provenance: %v", err)
 		}
-		return model, n
+		return model, n, chunker
 	}
-	if model, n := dim(db, idA); model != "nomic-embed-text" || n != 3 {
-		t.Fatalf("A = %s/%d", model, n)
+	chunks := func(d *data.DB, id string) int {
+		t.Helper()
+		var n int
+		if err := d.QueryRow(ctx, `SELECT COUNT(*) FROM memorome_chunks WHERE page_id = ?`, id).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if model, n, chunker := marker(db, idA); model != "nomic-embed-text" || n != 3 || chunker != chunk.Version {
+		t.Fatalf("A = %s/%d/%s", model, n, chunker)
 	}
 	db.Close()
 
@@ -782,30 +795,68 @@ func TestMemoromePageRepo_EmbeddingProvenance(t *testing.T) {
 	}
 	defer db.Close()
 	pages = data.NewMemoromePageRepo(db)
-	if model, n := dim(db, idB); model != "old-model" || n != 2 {
-		t.Fatalf("legacy row after reopen = %s/%d, want old-model/2", model, n)
+	// Opening drops the whole-page vector: it is not a chunk vector.
+	if model, n, _ := marker(db, idB); model != "" || n != 0 {
+		t.Fatalf("legacy row after reopen = %s/%d, want no marker", model, n)
+	}
+	var blobs int
+	if err := db.QueryRow(ctx, `SELECT COUNT(*) FROM memorome_pages WHERE embedding IS NOT NULL`).Scan(&blobs); err != nil || blobs != 0 {
+		t.Fatalf("whole-page vectors after reopen = %d, %v", blobs, err)
+	}
+	if model, _, _ := marker(db, idA); model != "nomic-embed-text" {
+		t.Fatalf("A lost its marker on reopen: %q", model)
 	}
 
-	// A changed body drops the vector and its provenance.
+	// A changed body clears the marker; the chunk rows stay for reuse.
 	if _, err := pages.Upsert(ctx, presenceID, "compiled/a.md", "alpha page, rewritten", `{"title":"A"}`, now); err != nil {
 		t.Fatalf("upsert: %v", err)
 	}
-	if model, n := dim(db, idA); model != "" || n != 0 {
-		t.Fatalf("A after a body change = %q/%d", model, n)
+	if model, n, chunker := marker(db, idA); model != "" || n != 0 || chunker != "" {
+		t.Fatalf("A after a body change = %q/%d/%q", model, n, chunker)
+	}
+	if chunks(db, idA) != 1 {
+		t.Fatalf("A's chunk rows were dropped by a body change")
+	}
+	// So does a changed title: it is part of every chunk's context.
+	if _, err := pages.Upsert(ctx, presenceID, "compiled/c.md", "gamma page", `{"title":"C renamed"}`, now); err != nil {
+		t.Fatalf("upsert: %v", err)
+	}
+	if model, _, _ := marker(db, idC); model != "" {
+		t.Fatalf("C after a title change = %q", model)
+	}
+	// Other metadata leaves it.
+	if err := pages.UpdateEmbedding(ctx, idC, "nomic-embed-text", []float32{0, 0, 1}); err != nil {
+		t.Fatalf("embed C: %v", err)
+	}
+	if _, err := pages.Upsert(ctx, presenceID, "compiled/c.md", "gamma page", `{"title":"C renamed","tags":["x"]}`, now); err != nil {
+		t.Fatalf("upsert: %v", err)
+	}
+	if model, _, _ := marker(db, idC); model != "nomic-embed-text" {
+		t.Fatalf("C after a tag change = %q, want its marker kept", model)
 	}
 
-	todo, err := pages.PagesToEmbed(ctx, presenceID, "nomic-embed-text", false, "", 10)
+	todo, err := pages.PagesToEmbed(ctx, presenceID, "nomic-embed-text", chunk.Version, false, "", 10)
 	if err != nil {
 		t.Fatalf("PagesToEmbed: %v", err)
 	}
-	if len(todo) != 2 || todo[0].Path != "compiled/a.md" || todo[1].Path != "compiled/b.md" {
+	if len(todo) != 2 || todo[0].Path != "compiled/a.md" || todo[1].Path != "compiled/b.md" || todo[0].Title != "A" {
 		t.Fatalf("to embed = %+v", todo)
+	}
+	if n, err := pages.CountPagesToEmbed(ctx, presenceID, "nomic-embed-text", chunk.Version); err != nil || n != 2 {
+		t.Fatalf("CountPagesToEmbed = %d, %v", n, err)
+	}
+	// A chunker change is treated as a model change.
+	if _, err := db.Exec(ctx, `UPDATE memorome_chunks SET chunker = 'md0' WHERE page_id = ?`, idC); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(ctx, `UPDATE memorome_pages SET embedding_chunker = 'md0' WHERE id = ?`, idC); err != nil {
+		t.Fatal(err)
 	}
 	if n, err := db.ClearStaleEmbeddings(ctx, "nomic-embed-text"); err != nil || n != 1 {
 		t.Fatalf("ClearStaleEmbeddings = %d, %v", n, err)
 	}
-	if model, n := dim(db, idB); model != "" || n != 0 {
-		t.Fatalf("B after clearing stale = %q/%d", model, n)
+	if model, _, _ := marker(db, idC); model != "" || chunks(db, idC) != 0 {
+		t.Fatalf("C under an old chunker after clearing stale = %q, %d chunks", model, chunks(db, idC))
 	}
 }
 
