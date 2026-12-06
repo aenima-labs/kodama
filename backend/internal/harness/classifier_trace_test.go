@@ -415,3 +415,5 @@ func spanByName(t *testing.T, traces *stubTraceStore, name string) telemetry.Spa
 	t.Fatalf("%s missing from %d spans", name, len(traces.recs[0].Spans))
 	return telemetry.SpanDump{}
 }
+
+func (*recordingClassifier) Capabilities() adkmodel.Capabilities { return adkmodel.Capabilities{} }

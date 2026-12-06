@@ -53,7 +53,19 @@ echo "Starting Litestream replication and kodama..."
 set +e
 litestream replicate -config /etc/litestream.yml -exec "/kodama" &
 LS_PID=$!
-trap 'kill -TERM "$LS_PID" 2>/dev/null' TERM INT
+
+# Cloud Run kills the container 10 s after SIGTERM. Litestream's final sync
+# and the release below must fit in that, so kodama gets 7 s to stop and is
+# then killed; Litestream syncs either way. Without a release, a fenced
+# instance waits for this one's heartbeat to go stale (kodama#271).
+KODAMA_STOP_GRACE="${KODAMA_STOP_GRACE:-7}"
+stop_kodama_later() {
+    sleep "$KODAMA_STOP_GRACE"
+    if pkill -KILL -P "$LS_PID" 2>/dev/null; then
+        echo "kodama still running ${KODAMA_STOP_GRACE}s after SIGTERM; killed it so Litestream can sync and release" >&2
+    fi
+}
+trap 'kill -TERM "$LS_PID" 2>/dev/null; stop_kodama_later &' TERM INT
 wait "$LS_PID"
 STATUS=$?
 # A trapped signal interrupts `wait`; wait again for Litestream to finish.

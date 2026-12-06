@@ -1,6 +1,7 @@
 package prompts
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -90,7 +91,13 @@ func Write(root, slug, name, body, donorName string, opts WriteOptions) error {
 	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
 		return fmt.Errorf("write prompt %s mkdir: %w", name, err)
 	}
-	if err := os.WriteFile(abs, []byte(body+"\n"), 0o644); err != nil {
+	content := []byte(body + "\n")
+	// Unchanged files are left alone: on the hosted memorome mount (GCS
+	// FUSE) every write is an object upload.
+	if cur, err := os.ReadFile(abs); err == nil && bytes.Equal(cur, content) {
+		return nil
+	}
+	if err := os.WriteFile(abs, content, 0o644); err != nil {
 		return fmt.Errorf("write prompt %s: %w", name, err)
 	}
 	return nil

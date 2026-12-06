@@ -8,12 +8,13 @@ read_on: 2026-12-01
 
 # ---------------------------------------------------------------- prices
 prices:
-  # USD per million tokens. cached = cache read. write = Anthropic 5-min cache write.
+  # USD per million tokens. cached = cache read. write = cache write: Anthropic's
+  # 5-minute write; OpenAI's 30-minute write (GPT-5.6 and later, 1.25× input).
   tokens:
     claude-sonnet-5:   {input: 2.00, cached: 0.20, write: 2.50, output: 10.00, source: "platform.claude.com/docs/en/about-claude/pricing, 2026-12-01"}
     claude-haiku-4-5:  {input: 1.00, cached: 0.10, write: 1.25, output: 5.00,  source: "platform.claude.com/docs/en/about-claude/pricing, 2026-12-01"}
     claude-haiku-5-5:  {input: 0.10, cached: 0.01, write: 0.125, output: 0.50, source: "platform.claude.com/docs/en/about-claude/pricing, 2026-12-01; prompts up to 100k"}
-    gpt-5.6-luna:      {input: 0.20, cached: 0.02, output: 1.20, source: "developers.openai.com/api/docs/pricing, 2026-12-01"}
+    gpt-5.6-luna:      {input: 0.20, cached: 0.02, write: 0.25, output: 1.20, source: "developers.openai.com/api/docs/models/gpt-5.6-luna, 2026-12-01; write: developers.openai.com/api/docs/guides/prompt-caching, 1.25× input, 2026-12-02"}
     text-embedding-3-small: {input: 0.02, cached: 0.02, output: 0, source: "developers.openai.com/api/docs/pricing, 2026-12-01"}
     # Vertex, global endpoint. The introductory price ends 31 Dec 2026; the
     # model uses the 2027 list price. Regional (EU) endpoints are +10%.
@@ -338,3 +339,51 @@ setups:
   local:
     relay_usd_month: 10.38      # e2-micro + IPv4: TURN relay for listeners outside the home, VPN hub for support
     boxes: [mac-studio-m5-ultra-96, dgx-spark-gx10, strix-halo-128]
+
+# ---------------------------------------------------------------- monthly check
+# check.py: each month's bills against what the counters metered, priced
+# above. Bills that no API gives are copied by hand into checks/<month>.yaml.
+check:
+  gcp_project: kodama-500509
+  # A line is flagged when billed and expected differ by more than both.
+  tolerance: {usd: 5, share: 0.15}
+  eur_usd: 1.11                 # for bills read by hand in EUR; the November GCP bill's rate
+  # The plans the cost model assumes (docs/07-cost-model.md §3.4).
+  elevenlabs_plan: creator
+  livekit_plan: build
+  # What the GCP line other than Vertex AI is compared with: `deployed`
+  # (kodama-api always on) or `zero` (scaled to zero). A month's yaml can override it.
+  platform_state: deployed
+  # Which bill a counter's `provider` label lands on; `local` is not billed.
+  bill_of_provider:
+    anthropic: anthropic
+    openai: openai
+    gemini: vertex
+    gemini-live: vertex
+    elevenlabs: elevenlabs
+    local: local
+    ollama: local
+    ollama-local: local
+  # Counter model names priced under another key of `prices`.
+  aliases:
+    tts-1: openai-tts-1
+  # Prices that change on a date: the key that applies up to and including `until`.
+  dated_prices:
+    gemini-3.8-flash: [{until: 2026-12-31, key: gemini-3.8-flash-2026}]
+  # What on a shared account is Kodama's. Lines elsewhere are listed apart and
+  # not compared; an empty list counts the whole account.
+  accounts:
+    anthropic_workspaces: [kodama]   # Console workspaces; the chernov-consulting one is not Kodama
+    openai_projects: []              # project names
+  # Where the keys are: an environment variable (ANTHROPIC_ADMIN_KEY,
+  # OPENAI_ADMIN_KEY, ELEVENLABS_API_KEY), else a macOS keychain item with
+  # this service name, else a Secret Manager secret of this name (project
+  # above). Keep the admin keys in the keychain: every runtime service account
+  # can read every secret in the project.
+  secrets:
+    anthropic_admin: kodama-anthropic-admin-key   # an Admin API key (sk-ant-admin…)
+    openai_admin: kodama-openai-admin-key         # an Admin key that can read usage
+    elevenlabs: kodama-elevenlabs-api-key         # the app's key, in Secret Manager; needs user_read
+  # The Cloud Billing export to BigQuery (standard usage cost), project.dataset.table;
+  # empty = the GCP bill is read by hand. KODAMA_BILLING_EXPORT overrides it.
+  gcp_billing_export: kodama-500509.billing_export.gcp_billing_export_v1_0188DE_B648CB_F7E3BE

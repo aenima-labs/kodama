@@ -336,6 +336,31 @@ func (r *recallSession) snapshotLocked(incoming string) ([]recall.Utterance, int
 	return append(tail, recall.Utterance{Role: recall.RoleListener, Text: incoming}), seq + 1
 }
 
+// replaceReply puts what the listener heard of Kodama's last reply in its
+// place in the tail, or drops the reply when they heard none of it
+// (trimToHeard). A job already started from the whole reply runs on.
+func (r *recallSession) replaceReply(reply, heard string) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for i := len(r.tail) - 1; i >= 0; i-- {
+		if r.tail[i].Role != recall.RoleAgent {
+			continue
+		}
+		if r.tail[i].Text != reply {
+			return
+		}
+		tail := append([]recall.Utterance(nil), r.tail[:i]...)
+		if strings.TrimSpace(heard) != "" {
+			tail = append(tail, recall.Utterance{Role: recall.RoleAgent, Text: heard})
+		}
+		r.tail = append(tail, r.tail[i+1:]...)
+		return
+	}
+}
+
 // noteReply records Kodama's reply and, in a background mode, starts the
 // recall job for the conversation as it now stands. It returns at once;
 // nothing on the reply path waits for the job. The returned trace is nil

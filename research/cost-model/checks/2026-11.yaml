@@ -1,0 +1,66 @@
+platform: deployed
+bills:
+  livekit:
+    amount: 0
+    currency: USD
+    plan: build
+    participant minutes: 1443   # of the 5,000 the plan includes
+    downstream GB: 1            # of 50
+    read_on: 2026-12-02
+    source: "cloud.livekit.io → Billing → Statements, November 2026"
+notes: |
+  Anthropic: within range. The bill is the kodama workspace's key (kodama-evals);
+  the chernov-consulting workspace's $4.43 on the same account is not Kodama's.
+  26% of the input billed on Kodama's key was not metered by kodama-api: runs
+  outside it on the same key. Sonnet 5 on 3, 10 and 13 Nov (most of the $9.90
+  billed those days); Haiku 4.5 on 16 Nov, 2,614 requests and $2.30, the
+  hands-free gates probe; small Haiku 4.5 and 5.5 traffic on 15, 19, 20 and
+  26 Nov. kodama#248 gives local runs and probes their own key, so the next
+  check can tell them apart. Cache writes were 8% of the uncached input billed;
+  the meter cannot tell them from plain input, hence the range (kodama#247).
+
+  OpenAI: $5.73 billed against $0.72–$0.81 metered, within the $5 tolerance.
+  All of it is on the one service-account key, kodama, in the Default project,
+  and 83% of the input billed was not metered by kodama-api: Circumstances'
+  simulator and judge on gpt-4.1-mini ($1.78, mostly 11 Nov), gpt-5.6-luna on
+  the eval day 11 Nov and on 14–17 and 24 Nov, the paper's hosted-model runs,
+  and 188,898 embedding requests against 1,380 metered. kodama#248 now covers
+  OpenAI too. The bill has $1.16 of gpt-5.6-luna cache writes, which OpenAI
+  charges from GPT-5.6 at 1.25× input; inputs.yaml has the write price now, and
+  the cost model's Luna cascade does not price them yet (kodama#250).
+
+  ElevenLabs: the Creator plan, $22, and 69,450 characters billed against
+  69,757 metered (+0.4%). The plan is counted in credits from the 15th; at
+  November's 0.22 credits a character it covers about 1.58 million characters a
+  period, not the 550,000 inputs.yaml assumes (kodama#240).
+
+  Vertex AI: flagged, $25.65 billed against $16.41 metered (+$9.24).
+  - Image generation, $5.03: the demo family photos (demo/family_photos.py,
+    gemini-3-pro-image) on 3 and 13 Nov, outside kodama-api.
+  - Gemini 3.8 Flash, $3.65: output. Billed input matches the meter within 0.3%,
+    but billed output is 1.85M tokens against 0.89M, because kodama-api did not
+    count thinking until PR #49 merged on 27 Nov. On 28 and 29 Nov billed and
+    metered output are equal. The cost model's measured memorizer output is from
+    before the fix (kodama#274).
+  - Gemini Live, $0.51: $0.37 on 20 Nov from the Live spike
+    (backend/cmd/live-spike), which the meter does not see; the rest is mostly
+    output tokens, which differ from the meter in both directions (kodama#275).
+  - The few cents left are small calls on other models.
+
+  The by-day comparison was made by hand from the billing export; the check does
+  not set Vertex's tokens against the meter (kodama#276). The bill is net of
+  Google's 50% price promotion on Gemini 3.8 Flash (EUR 17.55 off), which
+  inputs.yaml's 2026 price includes. The price doubles on 1 Jan 2027: about +$20
+  a month at November's billed tokens (the report's +$16 is from the meter).
+
+  GCP, everything else: $189 against $188, the platform as deployed (Cloud Run
+  $156, networking $18, Cloud SQL $9), net of EUR 4.69 of Cloud Run discounts.
+  Not compared: a EUR 20.00 manual adjustment on the billing account with no
+  project and no description (the console's invoice should say what it is), and
+  EUR 0.01 of rounding.
+
+  Sessions: the meter shows 181 real listener sessions with 2 connected minutes;
+  kodama_session_active_seconds misses most of a voice session (kodama#237), so
+  the meter's "at least 372 participant minutes" (186 connected minutes, two
+  participants each) undercounts the 1,443 LiveKit billed. LiveKit is on the
+  Build plan, $0, at 29% of its 5,000 participant minutes.

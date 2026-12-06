@@ -1,0 +1,22 @@
+# Step 6 for gpt-oss:20b (runs/sittings-gpt-oss-20b, 2 December 2026): card facts in the
+# compiled memorome after the ten sittings, judged by reading entities/, events/ and themes/.
+# Same rules as judgement.yaml: "correct" is stated as on the card; "partial" is there with a
+# part missing or garbled; "wrong" contradicts the card. A fact the starter already held, and
+# the compile did not add, counts as missing.
+E01: {correct: [F1], partial: [F3], wrong: [], note: "one page, entities/martta-kaarnisto.md, beside the starter's entities/martta.md; the childhood void was not touched"}
+E02: {correct: [F2, F4], partial: [F1, F3, F6, F8], wrong: [], note: "the towel and its colours are not filed; the quote is paraphrased; the cotton mill's page ends her time there in 1974"}
+E03: {correct: [F1, F3, F6, F7], partial: [F2, F5], wrong: [], note: "second pass; the clock stands on a stand in the hall and chimes at the vows, as the sitting had it"}
+E04: {correct: [], partial: [], wrong: [], note: "retelling; never compiled: both passes read pages and stopped without writing"}
+E05: {correct: [F1, F2], partial: [F3, F4, F5, F6], wrong: [], note: "two event pages; one hangs the first blanket in the mill, the other leaves it at the cottage"}
+E06: {correct: [F1, F2, F3, F4], partial: [F5], wrong: [], note: "one event page and five theme pages of one or two sentences, written in the first person; the gutters line is lost"}
+E07: {correct: [], partial: [], wrong: [], note: "never compiled: both passes ended on a tool call whose arguments were not valid JSON"}
+E08: {correct: [], partial: [], wrong: [], note: "never compiled: both passes searched and stopped without writing"}
+E09: {correct: [F1, F5, F6], partial: [F2, F3, F7], wrong: [F4], note: "the event page's links call Elias the father of Eero; the life overview says Aina gave birth to her grandson"}
+E10: {correct: [F3, F6, F7], partial: [F1, F4, F8], wrong: [F5], note: "retelling; a new event page linked part_of the 2009 page, which was not touched; three o'clock became three looms, twenty past three became 20:30"}
+totals: {facts: 81, correct: 19, partial: 18, wrong: 2, missing: 42, quotes_kept: "0 of the 10 Aina quotes"}
+by_expression: "22 of 81 (scripts/judge_cards.py); the control run of gemma4:e4b also scored 22"
+pages: {new: 17, entities: 2, events: 7, themes: 8, empty_bodies: 0, valid_frontmatter: "45 of 45"}
+damage_to_starter:
+  - "synthesis/current.md, the session-start brief, was rewritten by sittings 2, 3, 9 and 10 (sitting 6 appended to it) and is now a brief about 14 October 2009 only. It lost Aina's birth year, the 'recently covered' list and both 'declined, do not ask again' lines. The guard refused one of these rewrites (sitting 6, for shrinking the page)."
+  - "synthesis/life-overview.md kept its text; sittings 9 and 10 appended to it, with the birth of Eero told three times and two errors of kinship."
+  - "entities/eero.md kept its text and gained one paragraph. No page was destroyed and the change log kept all its entries."
