@@ -23,6 +23,7 @@ import (
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/model"
 	"github.com/aenimalabs/kodama/internal/model/adapt"
+	"github.com/aenimalabs/kodama/internal/model/bgem3"
 	"github.com/aenimalabs/kodama/internal/model/elevenlabs"
 	ollamamodel "github.com/aenimalabs/kodama/internal/model/ollama"
 	openaimodel "github.com/aenimalabs/kodama/internal/model/openai"
@@ -280,8 +281,9 @@ func openaiLLMBaseURL(raw string) string {
 
 // BuildEmbedder returns an Embedder for the configured embed_provider.
 // Default is local Ollama (nomic-embed-text). Hosted GCP uses OpenAI
-// (text-embedding-3-small). Mixing models across environments breaks
-// cosine comparability — see docs/14-memorome.md §6.
+// (text-embedding-3-small). llamacpp and openrouter are bge-m3 on the
+// laptop and on hosted, with one model id. Mixing models across
+// environments breaks cosine comparability — see docs/14-memorome.md §6.
 func BuildEmbedder(cfg *config.Config) (model.Embedder, error) {
 	p := cfg.Models.EmbedProvider
 	if p == "" {
@@ -309,7 +311,32 @@ func BuildEmbedder(cfg *config.Config) (model.Embedder, error) {
 			modelName,
 		), nil
 
+	case bgem3.ProviderLlamaCpp, bgem3.ProviderOpenRouter:
+		// Both write model id bge-m3, so a memorome moves between the
+		// laptop and hosted with its vectors.
+		c := bgem3.Config{
+			Provider:     p,
+			MaxChars:     cfg.Models.EmbedMaxChars,
+			QueryTimeout: time.Duration(cfg.Models.EmbedQueryTimeoutMS) * time.Millisecond,
+		}
+		if p == bgem3.ProviderLlamaCpp {
+			c.URL = cfg.Models.LlamaCppEmbedURL
+		} else {
+			c.APIKey = cfg.Models.OpenRouterAPIKey
+			c.Providers = cfg.Models.OpenRouterEmbedProviders
+			if c.APIKey == "" {
+				return nil, fmt.Errorf("provider: embed_provider=openrouter requires openrouter_api_key")
+			}
+		}
+		e, err := bgem3.New(c)
+		if err != nil {
+			return nil, fmt.Errorf("provider: %w", err)
+		}
+		slog.Info("provider: using bge-m3 for embeddings", "runtime", p,
+			"url", c.URL, "providers", c.Providers, "model", e.Model())
+		return e, nil
+
 	default:
-		return nil, fmt.Errorf("provider: unknown embed_provider %q (valid: local, openai)", p)
+		return nil, fmt.Errorf("provider: unknown embed_provider %q (valid: local, openai, llamacpp, openrouter)", p)
 	}
 }
