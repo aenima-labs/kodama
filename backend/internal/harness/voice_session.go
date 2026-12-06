@@ -200,6 +200,18 @@ type VoiceSessionDeps struct {
 	NATS *nats.Conn
 }
 
+// SetPresenceSettings copies the presence settings that change how a session
+// behaves onto d. Every process that starts a voice session calls it, so a
+// setting works the same wherever a session starts. The STT and
+// TTS clients and the runners are built by the caller.
+func (d *VoiceSessionDeps) SetPresenceSettings(s provider.ProfileSettings) {
+	d.Fillers = s.Fillers
+	d.SessionOnlyMemory = s.SessionOnlyListenerMemory()
+	d.Recall = s.Recall
+	d.RecallReader = s.RecallReader
+	d.MemorizerJobsOff = s.MemorizerJobsOff()
+}
+
 // ttsPlaybackMargin is added on top of the computed playback duration
 // before re-enabling VAD capture, to absorb final-chunk network transit,
 // client-side reassembly, and any residual echo tail.
