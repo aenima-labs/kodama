@@ -269,6 +269,20 @@ resource "google_secret_manager_secret_version" "initial" {
   }
 }
 
+# kodama-openrouter-api-key was created by hand (deploy.set-secret) on 1 Dec
+# 2026, before #58 added it here, so creating it failed with a 409. Adopt the
+# secret and its version 1, which holds the real key; without the version
+# import, Terraform would add the placeholder as a newer version.
+import {
+  to = google_secret_manager_secret.secrets["kodama-openrouter-api-key"]
+  id = "projects/${var.project_id}/secrets/kodama-openrouter-api-key"
+}
+
+import {
+  to = google_secret_manager_secret_version.initial["kodama-openrouter-api-key"]
+  id = "projects/${var.project_id}/secrets/kodama-openrouter-api-key/versions/1"
+}
+
 # ---------------------------------------------------------------------------
 # Service accounts
 # ---------------------------------------------------------------------------
