@@ -99,7 +99,7 @@ func (f Fused) Recall(ctx context.Context, q Query) ([]Page, error) {
 		if skipped(h.Path) {
 			continue
 		}
-		pages = append(pages, Page{ID: h.ID, Path: h.Path, Title: h.Title, Score: h.RRFScore, Excerpt: strings.TrimSpace(h.Excerpt)})
+		pages = append(pages, Page{ID: h.ID, Path: h.Path, Title: h.Title, Score: h.Score, Excerpt: strings.TrimSpace(h.Excerpt)})
 		if len(pages) == k {
 			break
 		}

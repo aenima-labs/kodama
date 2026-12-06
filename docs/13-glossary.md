@@ -263,7 +263,7 @@ A donor-personal trigger for an association ("kitchen radio", "smell of tar"). S
 
 Donor-weighted salience of a page or a link (`low | medium | high`), with `importance_context` explaining why and `stated_by: donor | inferred`. Distinct from **relevance**, which is computed at query time from FTS/cosine (culturally shared similarity). Assignment and decay: [kodama#180](https://github.com/aenima-labs/kodama/issues/180).
 
-- **Not:** RRF rank; not recency.
+- **Not:** a search score; not recency.
 - **Identifiers:** page/link `importance`, `importance_context`.
 - **Deprecated:** none.
 

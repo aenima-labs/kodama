@@ -187,7 +187,7 @@ func (r *Recaller) fused(ctx context.Context, q Query, k int) ([]Page, error) {
 		if recall.Skipped(h.Path) {
 			continue
 		}
-		out = append(out, Page{ID: h.ID, Path: h.Path, Title: h.Title, Score: h.RRFScore, Excerpt: h.Excerpt, Found: []string{"search"}})
+		out = append(out, Page{ID: h.ID, Path: h.Path, Title: h.Title, Score: h.Score, Excerpt: h.Excerpt, Found: []string{"search"}})
 		if len(out) == k {
 			break
 		}
@@ -215,8 +215,9 @@ func (r *Recaller) expanded(ctx context.Context, q Query) ([]Candidate, error) {
 		return nil, err
 	}
 	candidates := make(map[string]*Candidate, len(hits))
-	for _, h := range hits {
-		candidates[h.Path] = &Candidate{ID: h.ID, Path: h.Path, Title: h.Title, Excerpt: h.Excerpt, Score: h.RRFScore, Found: []string{"search"}}
+	for i, h := range hits {
+		score := SearchWeight / float64(i+1+FusionK)
+		candidates[h.Path] = &Candidate{ID: h.ID, Path: h.Path, Title: h.Title, Excerpt: h.Excerpt, Score: score, Found: []string{"search"}}
 	}
 	if err := cueSeed(ctx, r.Store, q.PresenceID, text, filter, candidates); err != nil {
 		return nil, err

@@ -23,7 +23,7 @@ A listener has a voice conversation with a presence. The friend persona grounds 
 |---------|-----|
 | Voice in → voice out | Microphone as a WebRTC Opus track in; Kodama's voice out on the agent's Opus track `kodama-voice` ([`22-cascade-voice-track.md`](22-cascade-voice-track.md)). Per presence, the cascade (STT → LLM → TTS) or the Gemini Live engine ([`21-gemini-live.md`](21-gemini-live.md)) |
 | Fillers while a reply is prepared | Per-presence level `fillers=off\|light\|normal\|heavy` ([`09-latency.md`](09-latency.md) "Filling the silence") |
-| `memorome_search` / `memorome_read` / `memorome_list` | FTS5 + embedding BLOB, RRF; recall placement per presence ([`12-cognition.md`](12-cognition.md) §4.1) |
+| `memorome_search` / `memorome_read` / `memorome_list` | FTS5 + embedding BLOB, fused by score; recall placement per presence ([`12-cognition.md`](12-cognition.md) §4.1) |
 | `cite` + provenance binding | Listener/friend only; a reply that makes donor claims without citing a page goes to the uncited-claim classifier, which can replace it |
 | `abstain` | The guide says the memorome does not answer, instead of guessing |
 | Family photos | When the delivered answer cites a page that has a photo, the listener app shows it with its caption |
