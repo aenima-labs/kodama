@@ -278,3 +278,5 @@ func TestAdviceClassifierSkipsDonor(t *testing.T) {
 		t.Fatalf("donor advice calls = %q", calls)
 	}
 }
+
+func (*adviceStub) Capabilities() adkmodel.Capabilities { return adkmodel.Capabilities{} }

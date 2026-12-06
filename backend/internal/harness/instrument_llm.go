@@ -35,6 +35,8 @@ type instrumentedLLM struct {
 
 func (w *instrumentedLLM) Name() string { return w.inner.Name() }
 
+func (w *instrumentedLLM) Capabilities() adkmodel.Capabilities { return w.inner.Capabilities() }
+
 func (w *instrumentedLLM) GenerateContent(ctx context.Context, req *adkmodel.LLMRequest, stream bool) iter.Seq2[*adkmodel.LLMResponse, error] {
 	return func(yield func(*adkmodel.LLMResponse, error) bool) {
 		span := trace.SpanFromContext(ctx)

@@ -45,3 +45,5 @@ func TestRunClassifierRecordsUsage(t *testing.T) {
 		t.Fatalf("bucket = %+v", b)
 	}
 }
+
+func (usageClassifier) Capabilities() adkmodel.Capabilities { return adkmodel.Capabilities{} }
