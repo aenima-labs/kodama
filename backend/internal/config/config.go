@@ -223,6 +223,11 @@ type ModelsConfig struct {
 	TTSFallbackProvider string `mapstructure:"tts_fallback_provider"`
 	// LLMProvider selects the language model backend. Default: "ollama-local".
 	LLMProvider string `mapstructure:"llm_provider"`
+	// LLMFallbackProvider is an optional second LLM provider. A call moves to
+	// its default model when the slot's own model fails with 404, 429 or 5xx
+	// after that model's retries. Empty (the default) means no fallback. It
+	// is skipped for a slot that already runs on this provider.
+	LLMFallbackProvider string `mapstructure:"llm_fallback_provider"`
 	// EmbedProvider selects the embedding backend. Default: "local" (Ollama).
 	EmbedProvider string `mapstructure:"embed_provider"`
 
