@@ -22,6 +22,7 @@ func TestOllama_NumCtxAndThinkGoOnTheWire(t *testing.T) {
 		{name: "unset sends neither", wantCtx: nil, wantThink: nil},
 		{name: "num_ctx and think off", numCtx: 32768, think: "off", wantCtx: float64(32768), wantThink: false},
 		{name: "think on", think: "on", wantCtx: nil, wantThink: true},
+		{name: "think level", think: "low", wantCtx: nil, wantThink: "low"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

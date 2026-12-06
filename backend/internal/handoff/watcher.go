@@ -55,7 +55,8 @@ func (w *Watcher) Run(ctx context.Context) error {
 		case w.o.stale(rec) || rec.State == StateReleased:
 			// Nobody owns the database now. Exit: if this revision still serves
 			// traffic, Cloud Run restarts it and the restart claims and restores.
-			slog.Error("handoff watcher: the instance that took over is gone",
+			// Warn, not Error: main reports the exit itself, once.
+			slog.Warn("handoff watcher: the instance that took over is gone",
 				"instance", w.o.Instance, "owner", rec.Instance, "state", rec.State, "heartbeat", rec.Heartbeat)
 			return ErrOwnerGone
 		}

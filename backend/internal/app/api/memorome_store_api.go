@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
@@ -60,6 +61,10 @@ func configuredEmbedder(cfg *config.Config) func() (model.Embedder, error) {
 }
 
 const reembedDefaultLimit = 100
+
+// reembedMaxDuration bounds one re-embed request: about 0.5 s a page on a
+// hosted embedder makes 100 pages close to Cloud Run's 60 s cut-off.
+const reembedMaxDuration = 40 * time.Second
 
 // registerMemoromeStoreRoutes wires the store maintenance routes:
 //
@@ -119,6 +124,9 @@ func registerMemoromeStoreRoutes(mux *http.ServeMux, s *memoromeStore) {
 			Limit: limit,
 			All:   queryFlag(q.Get("all")),
 			After: q.Get("after"),
+			// Hosted cuts a request at 60 s; stop early and let the
+			// caller (kdctl loops) send the next one.
+			MaxDuration: reembedMaxDuration,
 		})
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadGateway)

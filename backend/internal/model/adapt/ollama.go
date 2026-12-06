@@ -31,14 +31,18 @@ func NewOllama(client *api.Client, modelName string) *Ollama {
 	return &Ollama{client: client, modelName: modelName}
 }
 
-// WithThink sets the think flag sent with every chat request: "off" or
-// "on". Any other value sends none, and Ollama decides.
+// WithThink sets the think value sent with every chat request: "off", "on",
+// or a level ("low", "medium", "high") for a model that always reasons and
+// takes an effort instead, such as gpt-oss. Any other value sends none, and
+// Ollama decides.
 func (m *Ollama) WithThink(mode string) *Ollama {
 	switch mode {
 	case "off":
 		m.think = &api.ThinkValue{Value: false}
 	case "on":
 		m.think = &api.ThinkValue{Value: true}
+	case "low", "medium", "high":
+		m.think = &api.ThinkValue{Value: mode}
 	default:
 		m.think = nil
 	}
@@ -46,6 +50,12 @@ func (m *Ollama) WithThink(mode string) *Ollama {
 }
 
 func (m *Ollama) Name() string { return m.modelName }
+
+// Capabilities reports that Ollama takes a format schema and tools in one
+// request.
+func (m *Ollama) Capabilities() adkmodel.Capabilities {
+	return adkmodel.Capabilities{AcceptsOutputSchemaAndTools: true}
+}
 
 // WithNumCtx sets the context length Ollama loads the model with (num_ctx).
 // Zero leaves the server default, which cuts a longer prompt from the front

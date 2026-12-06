@@ -121,9 +121,10 @@ There is no `kodama-db-url-*` secret. SQLite is a file at `KODAMA_DATABASE__PATH
 
 A deploy starts the new instance while the old one still runs, so the database is handed over (`internal/handoff`, record `db/handoff.json` in the app-data bucket):
 - **New instance:** before restoring, `entrypoint.sh` claims the database and waits until the old instance has stopped writing, at most 40 s.
-- **Old instance:** stops its sessions and workers, closes the database, waits for Litestream's last sync and marks itself released. It then answers 503, with `/healthz` still 200, until Cloud Run stops it.
-- **Cost:** writes pause for the length of the restore and boot. Live sessions on the old instance end at the handoff.
+- **Old instance:** sees the claim within 0.5 s and from then on answers 503 with `Retry-After`, `/healthz` still 200. It keeps its port open: Cloud Run stops an instance whose port refuses a request, and requests then hang on restarted copies of the old revision. It stops its sessions and workers, waits up to 10 s for open requests, closes the database, waits 3 s for Litestream's last sync and marks itself released.
+- **Cost:** the API answers 503 from the claim until the new instance's first passing startup probe (probed every second): the sync wait, the restore and the boot. The boot does not wait for the active settings' prompt files; they are rewritten in the background, unchanged ones skipped. Live sessions on the old instance end at the handoff.
 - **Revisions:** an older revision never claims from a newer one.
+- **Stopping:** on SIGTERM kodama gets 7 s to stop before `entrypoint.sh` kills it. Litestream then syncs and the entrypoint marks the database released, all inside Cloud Run's 10 s. A fenced instance exits as soon as the instance that took over releases or goes 30 s without a heartbeat, and its restart claims again. This matters when Cloud Run starts a replacement instance of the same revision and then stops the replacement, not the fenced one.
 - **Failed restore:** the container exits rather than start on an empty database.
 - **Reading the record:** `gcloud storage cat gs://<app-data bucket>/db/handoff.json` shows who owns the database.
 
