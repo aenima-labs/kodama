@@ -102,7 +102,8 @@ second): starter vector 8:9 EN (p 1.0), 7:11 FI (p 0.48), hybrid 3:5, 4:8 (p ≥
 - **Top 4 and top 5 on the head and tail corpora are a little lower than first place suggests,** and on **head** they
   are below the capped whole page: vector top 4 53 (EN) against 57, hybrid top 4 41 against 46 (EN). With hundreds
   of small chunks from other donors' pages, more distractor chunks sit close to the question; the whole page wins
-  more second-to-fifth places. Recall loads 4 pages, so this is the number level 0 feels on such pages.
+  more second-to-fifth places. Recall loads 4 pages, so this is the number level 0 feels on such pages. The
+  distractor part holds, but md1 ranks the same on tail; see "Distractors" below.
 - **Per question, chunks lose some that whole pages won**: on the starter 8 English and 7 Finnish questions whole
   pages put first and chunks did not (and 9 and 11 the other way).
 - **Hybrid is below vector alone on every corpus and variant** (starter English 39 against 51 first): the keyword
@@ -116,7 +117,8 @@ second): starter vector 8:9 EN (p 1.0), 7:11 FI (p 0.48), hybrid 3:5, 4:8 (p ≥
 - `recall-bench` levels 1 and 2 (cue match, expansion, reader) were not run: the hybrid column is the search level 0
   runs, without its skip of synthesis pages. The grounding evals need `--allow-sensitive-data` and were not run.
   Hosted (OpenRouter) vectors were not used; the spike found them interchangeable with the laptop's.
-- Max against other roll-ups (sum of the best two, softmax): max was kept as the spike's choice.
+- Max against other roll-ups: max was kept as the spike's choice. Other roll-ups and coarser vectors are measured in
+  "Hierarchical retrieval against md1" below.
 
 ## Cost and scale
 
@@ -134,3 +136,239 @@ median chunk 302 units, 90th percentile 566, largest 1,388. The context prefix a
 
 Search time per vector is unchanged (`BenchmarkMemoromeSearch`, 20,000 rows: 50 ms p50 against 47 ms on `main`);
 there are about twice as many vectors. The vector cache now holds one copy per presence instead of one per subject.
+
+## Hierarchical retrieval against md1 (2 Dec 2026, kodama#254)
+
+The question: does a coarser vector beside md1's chunks, or another page roll-up, win back the head corpus's top 4
+(whole page 57 EN against md1 53) without losing the tail? Same embedder, questions and corpora as above.
+
+### Rerun
+
+```bash
+cd backend
+KODAMA_BENCH_EMBED_URL=http://localhost:8081 KODAMA_BENCH_CACHE=/tmp/hier-cache.json \
+  KODAMA_BENCH_OUT=/tmp/hierbench.json \
+  go test -tags 'chunkbench sqlite_fts5' ./internal/memorome -run HierBench -v -timeout 120m
+```
+
+`TestHierBench` (in `chunkbench_test.go`) embeds every vector set once and scores the variants in memory, because
+the shipped search only rolls chunks up by max. Scoring uses the shipped search's arithmetic: a cosine per vector,
+then one score per page. For **hybrid** it fuses that score with the repository's own FTS5 leg by the same RRF
+(lexical rank r from 1 adds 1/(r+60), cosine rank r from 0 adds 1/(r+60), ties broken by path). The `md1 (max)` row is
+checked against `MemoromePageRepo.Search`: the target's rank matched in all 852 rankings (3 corpora × 4 splits × 71).
+Both baseline rows reproduce the tables above exactly. No shipped code changed.
+
+### Variants
+
+| Variant | Vectors of a page | Page score |
+|---|---|---|
+| whole-capped-3000 | the body's first 3,000 characters (the baseline above) | its cosine |
+| md1 (max) | md1 chunks (shipped) | best chunk |
+| md1 + page vector | chunks, plus title + whole body where `chunk.Fits` | best of all |
+| md1 + page-head vector | chunks, plus title + body cut to its longest start that `chunk.Fits` | best of all |
+| md1 + section vectors | chunks, plus title + each H2 section that `chunk.Fits` | best of all |
+| md1 + sections + page-head | all three | best of all |
+| md1 max + 0.3 mean | md1 chunks | best + 0.3 × mean chunk cosine |
+| md1 sum of best two | md1 chunks | best + second best |
+| md1 0.5 / 0.3 page-head + best | chunks and the page-head vector | a × page-head cosine + (1 − a) × best chunk |
+| small-to-big 250 (max) | chunks packed to 250 units | best chunk; the page is returned, as today |
+
+- **The page vector does not exist on the long pages.** The head and tail pages are about 5 KB, over `chunk.Fits`'s
+  3,000 bytes, so no page vector fits, and "md1 + page vector" is md1 there (25 of 28 starter pages fit). The
+  page-head vector is the coarse vector that can be tested on long pages. It equals the page vector wherever the page
+  fits, which is nearly every repository page (only 5 of 301 are over 3,000 characters).
+- **Sections nearly duplicate chunks on the long pages.** Each filler page is one short H2 section (561 of 564 fit).
+  On the starter pages there are only 15 H2 sections in 28 pages.
+
+### Results
+
+Each cell is first / in top 4 / in top 5 of 71. bge-m3 Q8_0 on the pinned llama.cpp image (`infra/embedder`,
+2 threads, arm64). No request was refused.
+
+**starter** (28 pages as they are)
+
+| Variant | vectors / page | vector EN | vector FI | hybrid EN | hybrid FI |
+|---|---|---|---|---|---|
+| whole-capped-3000 | 1.0 | 50 / 63 / 66 | 50 / 63 / 66 | 37 / 56 / 59 | 39 / 53 / 56 |
+| md1 (max) | 2.9 | 51 / 66 / 68 | 54 / 68 / 68 | 39 / 58 / 61 | 43 / 56 / 58 |
+| md1 + page vector | 3.8 | 52 / 65 / 69 | 54 / 68 / 69 | 39 / 59 / 60 | 41 / 58 / 58 |
+| md1 + page-head vector | 3.9 | 53 / 66 / 69 | 54 / 69 / 69 | 41 / 60 / 61 | 41 / 57 / 57 |
+| md1 + section vectors | 3.5 | 51 / 66 / 68 | 54 / 68 / 68 | 39 / 59 / 62 | 43 / 56 / 58 |
+| md1 + sections + page-head | 4.5 | 52 / 66 / 69 | 53 / 69 / 69 | 41 / 61 / 62 | 41 / 56 / 56 |
+| md1 max + 0.3 mean | 2.9 | 52 / 68 / 69 | 52 / 68 / 68 | 40 / 59 / 62 | 41 / 56 / 58 |
+| md1 sum of best two | 2.9 | 42 / 59 / 61 | 42 / 55 / 58 | 31 / 53 / 55 | 33 / 45 / 47 |
+| md1 0.5 page-head + 0.5 best | 3.9 | 54 / 67 / 67 | 56 / 68 / 69 | 39 / 58 / 61 | 44 / 56 / 57 |
+| md1 0.3 page-head + 0.7 best | 3.9 | 54 / 66 / 67 | 54 / 68 / 69 | 39 / 61 / 62 | 42 / 58 / 60 |
+| small-to-big 250 (max) | 4.3 | 47 / 66 / 67 | 50 / 68 / 69 | 37 / 59 / 61 | 38 / 53 / 55 |
+
+Exact McNemar against md1 (questions only md1 gets : only the variant gets, two-sided p), first place / top 4:
+
+| Variant | vector EN | vector FI | hybrid EN | hybrid FI |
+|---|---|---|---|---|
+| whole-capped-3000 | 9:8 (1.00) / 4:1 (0.38) | 11:7 (0.48) / 6:1 (0.12) | 5:3 (0.73) / 4:2 (0.69) | 8:4 (0.39) / 6:3 (0.51) |
+| md1 + page vector | 3:4 (1.00) / 2:1 (1.00) | 4:4 (1.00) / 1:1 (1.00) | 1:1 (1.00) / 1:2 (1.00) | 4:2 (0.69) / 0:2 (0.50) |
+| md1 + page-head vector | 3:5 (0.73) / 1:1 (1.00) | 4:4 (1.00) / 0:1 (1.00) | 1:3 (0.62) / 0:2 (0.50) | 4:2 (0.69) / 1:2 (1.00) |
+| md1 + section vectors | 0:0 (1.00) / 0:0 (1.00) | 0:0 (1.00) / 0:0 (1.00) | 0:0 (1.00) / 0:1 (1.00) | 0:0 (1.00) / 0:0 (1.00) |
+| md1 + sections + page-head | 3:4 (1.00) / 1:1 (1.00) | 4:3 (1.00) / 0:1 (1.00) | 1:3 (0.62) / 0:3 (0.25) | 4:2 (0.69) / 1:1 (1.00) |
+| md1 max + 0.3 mean | 2:3 (1.00) / 0:2 (0.50) | 4:2 (0.69) / 0:0 (1.00) | 1:2 (1.00) / 1:2 (1.00) | 3:1 (0.62) / 2:2 (1.00) |
+| md1 sum of best two | 14:5 (0.06) / 10:3 (0.09) | 15:3 (0.01) / 13:0 (<0.01) | 10:2 (0.04) / 7:2 (0.18) | 12:2 (0.01) / 11:0 (<0.01) |
+| md1 0.5 page-head + 0.5 best | 3:6 (0.51) / 0:1 (1.00) | 4:6 (0.75) / 1:1 (1.00) | 2:2 (1.00) / 3:3 (1.00) | 3:4 (1.00) / 2:2 (1.00) |
+| md1 0.3 page-head + 0.7 best | 3:6 (0.51) / 0:0 (1.00) | 3:3 (1.00) / 0:0 (1.00) | 1:1 (1.00) / 1:4 (0.38) | 2:1 (1.00) / 0:2 (0.50) |
+| small-to-big 250 (max) | 7:3 (0.34) / 1:1 (1.00) | 7:3 (0.34) / 2:2 (1.00) | 4:2 (0.69) / 2:3 (1.00) | 6:1 (0.12) / 3:0 (0.25) |
+
+
+**tail** (the answer is the last section of a 4–5 KB page)
+
+| Variant | vectors / page | vector EN | vector FI | hybrid EN | hybrid FI |
+|---|---|---|---|---|---|
+| whole-capped-3000 | 1.0 | 0 / 7 / 9 | 1 / 7 / 13 | 9 / 21 / 24 | 1 / 9 / 13 |
+| md1 (max) | 22.8 | 45 / 53 / 55 | 49 / 62 / 62 | 30 / 42 / 48 | 37 / 50 / 51 |
+| md1 + page vector | 22.8 | 45 / 53 / 55 | 49 / 62 / 62 | 30 / 42 / 48 | 37 / 50 / 51 |
+| md1 + page-head vector | 23.8 | 45 / 53 / 55 | 48 / 63 / 63 | 30 / 42 / 48 | 36 / 51 / 52 |
+| md1 + section vectors | 42.8 | 44 / 54 / 56 | 52 / 61 / 62 | 29 / 42 / 47 | 37 / 47 / 50 |
+| md1 + sections + page-head | 43.8 | 44 / 54 / 56 | 52 / 61 / 62 | 29 / 42 / 47 | 37 / 47 / 50 |
+| md1 max + 0.3 mean | 22.8 | 46 / 57 / 57 | 48 / 61 / 62 | 34 / 45 / 48 | 35 / 49 / 52 |
+| md1 sum of best two | 22.8 | 44 / 57 / 58 | 46 / 63 / 64 | 28 / 42 / 49 | 35 / 49 / 50 |
+| md1 0.5 page-head + 0.5 best | 23.8 | 32 / 47 / 48 | 37 / 57 / 59 | 25 / 41 / 45 | 26 / 46 / 51 |
+| md1 0.3 page-head + 0.7 best | 23.8 | 46 / 55 / 57 | 47 / 61 / 62 | 30 / 40 / 46 | 35 / 50 / 52 |
+| small-to-big 250 (max) | 28.2 | 44 / 57 / 58 | 48 / 62 / 62 | 26 / 42 / 45 | 34 / 50 / 51 |
+
+Exact McNemar against md1 (questions only md1 gets : only the variant gets, two-sided p), first place / top 4:
+
+| Variant | vector EN | vector FI | hybrid EN | hybrid FI |
+|---|---|---|---|---|
+| whole-capped-3000 | 45:0 (<0.01) / 47:1 (<0.01) | 49:1 (<0.01) / 56:1 (<0.01) | 22:1 (<0.01) / 23:2 (<0.01) | 37:1 (<0.01) / 42:1 (<0.01) |
+| md1 + page vector | 0:0 (1.00) / 0:0 (1.00) | 0:0 (1.00) / 0:0 (1.00) | 0:0 (1.00) / 0:0 (1.00) | 0:0 (1.00) / 0:0 (1.00) |
+| md1 + page-head vector | 0:0 (1.00) / 0:0 (1.00) | 1:0 (1.00) / 0:1 (1.00) | 0:0 (1.00) / 0:0 (1.00) | 1:0 (1.00) / 0:1 (1.00) |
+| md1 + section vectors | 1:0 (1.00) / 0:1 (1.00) | 1:4 (0.38) / 2:1 (1.00) | 1:0 (1.00) / 1:1 (1.00) | 2:2 (1.00) / 3:0 (0.25) |
+| md1 + sections + page-head | 1:0 (1.00) / 0:1 (1.00) | 1:4 (0.38) / 2:1 (1.00) | 1:0 (1.00) / 1:1 (1.00) | 2:2 (1.00) / 3:0 (0.25) |
+| md1 max + 0.3 mean | 0:1 (1.00) / 0:4 (0.12) | 2:1 (1.00) / 1:0 (1.00) | 0:4 (0.12) / 0:3 (0.25) | 2:0 (0.50) / 2:1 (1.00) |
+| md1 sum of best two | 6:5 (1.00) / 2:6 (0.29) | 8:5 (0.58) / 1:2 (1.00) | 5:3 (0.73) / 3:3 (1.00) | 4:2 (0.69) / 3:2 (1.00) |
+| md1 0.5 page-head + 0.5 best | 16:3 (<0.01) / 10:4 (0.18) | 15:3 (0.01) / 8:3 (0.23) | 6:1 (0.12) / 5:4 (1.00) | 13:2 (0.01) / 7:3 (0.34) |
+| md1 0.3 page-head + 0.7 best | 1:2 (1.00) / 2:4 (0.69) | 5:3 (0.73) / 2:1 (1.00) | 0:0 (1.00) / 4:2 (0.69) | 5:3 (0.73) / 2:2 (1.00) |
+| small-to-big 250 (max) | 4:3 (1.00) / 0:4 (0.12) | 5:4 (1.00) / 1:1 (1.00) | 4:0 (0.12) / 1:1 (1.00) | 5:2 (0.45) / 0:0 (1.00) |
+
+
+**head** (the answer is the first section of a 4–5 KB page)
+
+| Variant | vectors / page | vector EN | vector FI | hybrid EN | hybrid FI |
+|---|---|---|---|---|---|
+| whole-capped-3000 | 1.0 | 39 / 57 / 59 | 39 / 56 / 61 | 30 / 46 / 49 | 29 / 48 / 51 |
+| md1 (max) | 22.8 | 44 / 53 / 55 | 48 / 62 / 62 | 30 / 41 / 48 | 36 / 50 / 51 |
+| md1 + page vector | 22.8 | 44 / 53 / 55 | 48 / 62 / 62 | 30 / 41 / 48 | 36 / 50 / 51 |
+| md1 + page-head vector | 23.8 | 45 / 53 / 53 | 50 / 62 / 62 | 29 / 41 / 46 | 34 / 50 / 51 |
+| md1 + section vectors | 42.8 | 43 / 54 / 56 | 51 / 61 / 62 | 29 / 42 / 47 | 36 / 47 / 50 |
+| md1 + sections + page-head | 43.8 | 45 / 54 / 54 | 51 / 61 / 61 | 29 / 43 / 47 | 35 / 49 / 49 |
+| md1 max + 0.3 mean | 22.8 | 45 / 57 / 57 | 48 / 61 / 62 | 34 / 45 / 48 | 35 / 49 / 52 |
+| md1 sum of best two | 22.8 | 43 / 57 / 58 | 45 / 63 / 64 | 28 / 42 / 49 | 34 / 49 / 50 |
+| md1 0.5 page-head + 0.5 best | 23.8 | 51 / 61 / 61 | 54 / 63 / 67 | 32 / 47 / 47 | 38 / 49 / 56 |
+| md1 0.3 page-head + 0.7 best | 23.8 | 50 / 60 / 61 | 50 / 65 / 66 | 34 / 46 / 49 | 37 / 51 / 55 |
+| small-to-big 250 (max) | 28.2 | 44 / 57 / 58 | 48 / 62 / 62 | 26 / 42 / 45 | 34 / 50 / 51 |
+
+Exact McNemar against md1 (questions only md1 gets : only the variant gets, two-sided p), first place / top 4:
+
+| Variant | vector EN | vector FI | hybrid EN | hybrid FI |
+|---|---|---|---|---|
+| whole-capped-3000 | 13:8 (0.38) / 5:9 (0.42) | 15:6 (0.08) / 10:4 (0.18) | 6:6 (1.00) / 3:8 (0.23) | 11:4 (0.12) / 7:5 (0.77) |
+| md1 + page vector | 0:0 (1.00) / 0:0 (1.00) | 0:0 (1.00) / 0:0 (1.00) | 0:0 (1.00) / 0:0 (1.00) | 0:0 (1.00) / 0:0 (1.00) |
+| md1 + page-head vector | 0:1 (1.00) / 1:1 (1.00) | 2:4 (0.69) / 1:1 (1.00) | 1:0 (1.00) / 2:2 (1.00) | 4:2 (0.69) / 2:2 (1.00) |
+| md1 + section vectors | 1:0 (1.00) / 0:1 (1.00) | 1:4 (0.38) / 2:1 (1.00) | 1:0 (1.00) / 1:2 (1.00) | 2:2 (1.00) / 3:0 (0.25) |
+| md1 + sections + page-head | 0:1 (1.00) / 1:2 (1.00) | 2:5 (0.45) / 2:1 (1.00) | 1:0 (1.00) / 2:4 (0.69) | 4:3 (1.00) / 2:1 (1.00) |
+| md1 max + 0.3 mean | 0:1 (1.00) / 0:4 (0.12) | 1:1 (1.00) / 1:0 (1.00) | 0:4 (0.12) / 0:4 (0.12) | 1:0 (1.00) / 2:1 (1.00) |
+| md1 sum of best two | 6:5 (1.00) / 2:6 (0.29) | 8:5 (0.58) / 1:2 (1.00) | 5:3 (0.73) / 3:4 (1.00) | 4:2 (0.69) / 3:2 (1.00) |
+| md1 0.5 page-head + 0.5 best | 3:10 (0.09) / 1:9 (0.02) | 2:8 (0.11) / 1:2 (1.00) | 3:5 (0.73) / 2:8 (0.11) | 4:6 (0.75) / 4:3 (1.00) |
+| md1 0.3 page-head + 0.7 best | 1:7 (0.07) / 1:8 (0.04) | 2:4 (0.69) / 0:3 (0.25) | 1:5 (0.22) / 2:7 (0.18) | 2:3 (1.00) / 2:3 (1.00) |
+| small-to-big 250 (max) | 4:4 (1.00) / 0:4 (0.12) | 4:4 (1.00) / 1:1 (1.00) | 4:0 (0.12) / 1:2 (1.00) | 4:2 (0.69) / 0:0 (1.00) |
+
+### Distractors: what holds places 2 to 5 when md1 misses on head
+
+There are 18 English and 9 Finnish head questions where md1's vector leg does not put the target in the top 4. For
+each, `KODAMA_BENCH_OUT` lists places 1–5 and the target: page, cosine, the winning chunk, and whether that chunk is
+the page's own (Aina) section or the other donors' filler.
+
+| | EN | FI |
+|---|---|---|
+| md1 misses top 4 | 18 | 9 |
+| of those, whole-capped-3000 has in top 4 | 9 | 4 |
+| places 2–5 won by a filler chunk (other donors' text) | 59 of 70 | 26 of 36 |
+| target page's own best chunk is filler, not its answer section | 8 of 18 | 3 of 9 |
+| median cosine spread from place 1 to place 5 | 0.006 | 0.013 |
+| median cosine gap, place 1 to target | 0.023 | 0.043 |
+
+- **What crowds the top 5 matches the README's guess.** Most places are won by single chunks of other donors' pages,
+  packed within about 0.01 of each other. Many of the filler pages are near-twins of Aina's. Elias's memorome has a
+  railway career, children, a summer cottage and Lake Pyhäjärvi; Tessaly's has a wedding, a first word and a
+  mother. So "How many years did Grandpa spend working on the trains?" finds Elias's railway page in other
+  "Notes" pages, and "What does her son do for work?" finds other donors' children.
+- **Why the gap exists does not match it.** The crowding is not specific to the head corpus:
+  - md1 ranks the target the same on head and on tail for 70 of 71 questions, in both languages. A chunk's text
+    does not depend on where its section sits.
+  - md1 is not worse on head. The whole page is better there, because its single vector is mostly the target
+    section. The same vector finds almost nothing on tail (0 / 7 / 9).
+  - The whole page's head advantage is uneven. In top 4 it wins 9:5 against md1 in English but loses 4:10 in
+    Finnish (whole page : md1).
+- **Part of it is the corpus.** A presence holds one donor's pages, so other donors' near-twin biographies never sit
+  in the same memorome. The real analogue is the same donor's other sections inside a long page, which the 301
+  repository pages hardly have (5 over 3,000 characters).
+
+### What the variants do
+
+In the McNemar tables, pairs are md1 : variant.
+
+- **Adding coarse vectors under max changes nothing significant.** No page, page-head or section row differs from md1
+  at p < 0.2 on any corpus or split. A coarse vector is one more candidate. It does not push down the filler chunks
+  of other pages, which are what beat the target.
+- **The page-head blend is the only thing that moves head, and it moves by position.**
+  - Blending page-head with the best chunk at 0.5 lifts head (vector EN 51 / 61 / 61 against 44 / 53 / 55; top 4
+    1:9, p 0.02). It loses tail at about the same size (first place 16:3, p < 0.01).
+  - At 0.3 the tail is neutral (46 / 55 / 57) and head gains (50 / 60 / 61; first 1:7, p 0.07; top 4 1:8, p 0.04).
+    Starter gains 3 first places in English (3:6, p 0.51).
+  - The 0.3 row is the best one in the tables. It is still not evidence. Its one p < 0.05 is one of about 240 tests
+    here, the head corpus is built so that a page's head is its answer, and it doubles the text embedded on
+    short pages.
+- **max + 0.3 mean is free and roughly neutral.** It costs no extra vectors. In English it gains top 4 on head and
+  tail (57 against 53; 0:4, p 0.12), and in Finnish it is level.
+- **Sum of the best two is worse.** It favours pages with more chunks, and on the starter it loses 13:0 in Finnish
+  top 4 (p < 0.01).
+- **Small-to-big at 250 does not help.** First place drops on the starter (47 against 51 EN), and long pages stay
+  level, at 1.2–1.5× the vectors.
+- **Hybrid stays below vector alone for every variant,** as above (kodama#253).
+
+### Cost
+
+Vectors a page and text embedded, against md1, on the bench corpora. The laptop time is estimated as in "Cost and
+scale": ~1,500 tokens/s plus ~20 ms a request, with units as tokens.
+
+| Variant | starter vectors/page | starter text vs md1 | head vectors/page | head text vs md1 | laptop embed, starter / head |
+|---|---|---|---|---|---|
+| whole-capped-3000 | 1.0 | 0.94× | 1.0 | 0.53× | 20 s / 57 s |
+| md1 (max) | 2.9 | 1.00× | 22.8 | 1.00× | 22 s / 119 s |
+| md1 + page vector | 3.8 | 1.72× | 22.8 | 1.00× | 38 s / 119 s |
+| md1 + page-head vector | 3.9 | 1.91× | 23.8 | 1.36× | 42 s / 158 s |
+| md1 + section vectors | 3.5 | 1.25× | 42.8 | 1.92× | 28 s / 228 s |
+| md1 + sections + page-head | 4.5 | 2.17× | 43.8 | 2.28× | 47 s / 267 s |
+| max + 0.3 mean, sum of best two (md1) | 2.9 | 1.00× | 22.8 | 1.00× | 22 s / 119 s |
+| page-head blends (md1) | 3.9 | 1.91× | 23.8 | 1.36× | 42 s / 158 s |
+| small-to-big 250 | 4.3 | 1.04× | 28.2 | 1.03× | 24 s / 126 s |
+
+Search time grows with the vectors (one cosine each), so the vectors-a-page column is also the search-cost multiplier.
+
+### Recommendation
+
+**Keep md1 with max.**
+- **No variant beats md1 in a way that does not depend on where the answer sits.** The head top-4 gap is not an md1
+  weakness: md1 ranks the same wherever the answer sits. A whole-page vector wins only when the answer is the
+  page's start and loses heavily when it is not.
+- **max + 0.3 mean and the 0.3 page-head blend are the two worth retesting.** That needs a better question set, not
+  a change now.
+
+**71 questions are too few to tell these variants apart.**
+- **Discordant pairs.** Exact McNemar needs at least 6:0, 8:1 or 10:2 to reach p < 0.05. Most variants here differ
+  from md1 on 0–10 questions, mostly split both ways.
+- **Required size.** Detecting a true 4-point gain in first place, with 10 % of questions discordant, at 80 % power
+  takes about 500 questions. A 7-point gain, with 13 % discordant, takes about 200.
+- **The two languages are not independent.** The English and Finnish sets are the same 71 questions translated, so
+  they are not 142 independent questions.
+- **What a decision needs.** A few hundred questions over one donor's real long pages, with answers at the start,
+  middle and end. At that size the results would separate, and the corpus would not mix in other donors' near-twin
+  pages.

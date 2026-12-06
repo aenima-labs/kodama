@@ -1,0 +1,57 @@
+{
+ "card": "E09",
+ "model": "gpt-oss:20b",
+ "think": "medium",
+ "parts": 6,
+ "num_ctx": 16384,
+ "temperature": 0.7,
+ "words": 2708,
+ "seconds": 279.8,
+ "prompt_tokens": 24506,
+ "output_tokens": 15728,
+ "max_prompt_tokens": 5524,
+ "calls": [
+  {
+   "seconds": 31.6,
+   "prompt_tokens": 2553,
+   "output_tokens": 1830,
+   "done_reason": "stop",
+   "words": 531
+  },
+  {
+   "seconds": 24.2,
+   "prompt_tokens": 3212,
+   "output_tokens": 1357,
+   "done_reason": "stop",
+   "words": 412
+  },
+  {
+   "seconds": 32.3,
+   "prompt_tokens": 3776,
+   "output_tokens": 1813,
+   "done_reason": "stop",
+   "words": 475
+  },
+  {
+   "seconds": 76.4,
+   "prompt_tokens": 4352,
+   "output_tokens": 4299,
+   "done_reason": "stop",
+   "words": 575
+  },
+  {
+   "seconds": 80.8,
+   "prompt_tokens": 5089,
+   "output_tokens": 4510,
+   "done_reason": "stop",
+   "words": 311
+  },
+  {
+   "seconds": 34.5,
+   "prompt_tokens": 5524,
+   "output_tokens": 1919,
+   "done_reason": "stop",
+   "words": 404
+  }
+ ]
+}

@@ -225,16 +225,21 @@ func (s *turnSpeaker) waitPlayed(ctx context.Context) {
 	}
 }
 
-// replyCut is what a barge-in left of this speaker's reply on the voice
-// track, or nil.
+// replyCut is what a barge-in left of this speaker's reply: the voice
+// track's cut, or, without a track, nothing heard when the barge-in came
+// before the first reply clip was sent. Nil when there was no barge-in, or
+// when a clip had been sent: clips have no playback cursor.
 func (s *turnSpeaker) replyCut() *ReplyCut {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.cut == nil {
-		return nil
+	if s.cut != nil {
+		c := *s.cut
+		return &c
 	}
-	c := *s.cut
-	return &c
+	if s.interrupted && !s.replying {
+		return &ReplyCut{TurnID: s.turnID, Reason: "barge-in", At: time.Now(), Chunk: -1}
+	}
+	return nil
 }
 
 // playbackEnd is when everything sent so far finishes playing on the client.

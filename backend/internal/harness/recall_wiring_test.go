@@ -459,6 +459,14 @@ func TestVoiceTurn_TraceRecordHasRecallAndFirstAudio(t *testing.T) {
 	rig := newRecallRig(t, provider.RecallSettings{Mode: provider.RecallModeWait}, config.VoiceConfig{}, "Did she have a cat?")
 	traces := &memTraceStore{}
 	rig.vs.deps.Traces = traces
+	// The rig's fakes answer instantly, so a whole turn takes well under a
+	// millisecond and the record's millisecond counts truncate to 0 (the
+	// record is right: audio went out within the first millisecond). Make
+	// synthesis take a known time instead, so first audio has a lower bound
+	// that does not depend on how fast the machine is.
+	const ttsPerChar = 2 * time.Millisecond
+	tts := &pacedTTS{perChar: ttsPerChar}
+	rig.vs.deps.TTS = tts
 	turn := rig.say(t)
 
 	if turn.TraceID == "" {
@@ -492,8 +500,18 @@ func TestVoiceTurn_TraceRecordHasRecallAndFirstAudio(t *testing.T) {
 	if got.Recall == nil || got.Recall.Mode != provider.RecallModeWait || len(got.Recall.Loaded) != 1 || got.Recall.Wait == nil {
 		t.Fatalf("record recall = %+v", got.Recall)
 	}
-	if got.Timing == nil || got.Timing.FirstAudioMs <= 0 || got.Timing.ReplyAudioMs <= 0 || got.Timing.FirstAudioMs < got.Timing.PathMs {
-		t.Fatalf("record timing = %+v", got.Timing)
+	// One reply clip, no fillers: the clip was synthesized for at least
+	// len(text)*ttsPerChar after the turn started (a timer never fires early),
+	// and the first audio is sent after that and after the reply path ended.
+	tts.mu.Lock()
+	spoken := append([]string(nil), tts.calls...)
+	tts.mu.Unlock()
+	if len(spoken) != 1 {
+		t.Fatalf("tts spoke %q, want the reply as one clip", spoken)
+	}
+	synthMs := (time.Duration(len(spoken[0])) * ttsPerChar).Milliseconds()
+	if got.Timing == nil || synthMs == 0 || got.Timing.ReplyAudioMs < synthMs || got.Timing.FirstAudioMs < synthMs || got.Timing.FirstAudioMs < got.Timing.PathMs {
+		t.Fatalf("record timing = %+v, want first and reply audio at least %d ms (synthesis)", got.Timing, synthMs)
 	}
 	if record.Attributes["kodama.recall.mode"] != provider.RecallModeWait {
 		t.Fatalf("record attributes = %v", record.Attributes)
@@ -560,3 +578,5 @@ func TestStartsMemorizerJob(t *testing.T) {
 		}
 	}
 }
+
+func (*groundedLLM) Capabilities() adkmodel.Capabilities { return adkmodel.Capabilities{} }

@@ -3,6 +3,7 @@ package memorome
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/internal/memorome/chunk"
@@ -25,6 +26,9 @@ type ReembedOptions struct {
 	// through the pages in path order, starting after After.
 	All   bool
 	After string
+	// MaxDuration stops the call once this much time has passed, between
+	// pages, with Done false; the caller repeats. Zero means no bound.
+	MaxDuration time.Duration
 }
 
 // ReembedResult reports one Reembed call.
@@ -62,7 +66,10 @@ func Reembed(ctx context.Context, store EmbedStore, presenceID string, emb Docum
 	if res.Model == "" {
 		return res, fmt.Errorf("reembed: the embedder names no model")
 	}
-	for opts.Limit == 0 || res.Embedded < opts.Limit {
+	start := time.Now()
+	outOfTime := func() bool { return opts.MaxDuration > 0 && time.Since(start) >= opts.MaxDuration }
+	stopped := false
+	for (opts.Limit == 0 || res.Embedded < opts.Limit) && !stopped {
 		n := reembedPage
 		if opts.Limit > 0 && opts.Limit-res.Embedded < n {
 			n = opts.Limit - res.Embedded
@@ -80,6 +87,10 @@ func Reembed(ctx context.Context, store EmbedStore, presenceID string, emb Docum
 		}
 		progressed := false
 		for _, p := range pages {
+			if outOfTime() {
+				stopped = true
+				break
+			}
 			if opts.All && p.Complete(res.Model) {
 				if err := store.ClearPageVectors(ctx, p.ID); err != nil {
 					return res, fmt.Errorf("reembed %s: %w", p.Path, err)

@@ -10,15 +10,16 @@ pilot=$(cd "$(dirname "$0")/.." && pwd)
 repo=$(cd "$pilot/../.." && pwd)
 cd "$repo" || exit 1
 [ $# -eq 0 ] && set -- "$pilot"/cards/*.yaml
-mkdir -p "$pilot/sittings/attempts"
+out=${SITTINGS_DIR:-$pilot/sittings}
+mkdir -p "$out/attempts"
 for card in "$@"; do
   name=$(basename "$card" .yaml)
   for attempt in 1 2; do
-    out=$pilot/sittings/attempts/$name.try$attempt.md
-    [ -f "$out" ] || uv run python "$pilot/scripts/gen_sitting.py" "$card" "$out" --model "$model" ${GEN_FLAGS:-} || exit 1
-    rep=$(uv run python "$pilot/scripts/check_sitting.py" "$card" "$out" --json); ok=$?
-    echo "$rep" | sed "s/^{/{\"attempt\": $attempt, /" >> "$pilot/sittings/checks.jsonl"
-    cp "$out" "$pilot/sittings/$name.md"
+    try=$out/attempts/$name.try$attempt.md
+    [ -f "$try" ] || uv run python "$pilot/scripts/gen_sitting.py" "$card" "$try" --model "$model" ${GEN_FLAGS:-} || exit 1
+    rep=$(uv run python "$pilot/scripts/check_sitting.py" "$card" "$try" --json); ok=$?
+    echo "$rep" | sed "s/^{/{\"attempt\": $attempt, /" >> "$out/checks.jsonl"
+    cp "$try" "$out/$name.md"
     if [ $ok -eq 0 ]; then echo "PASS $name (attempt $attempt)"; break; fi
     echo "FAIL $name (attempt $attempt)"
   done
