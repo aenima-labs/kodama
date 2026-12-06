@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/aenimalabs/kodama/internal/config"
+	"github.com/aenimalabs/kodama/internal/model/bgem3"
 	ollamamodel "github.com/aenimalabs/kodama/internal/model/ollama"
 	openaimodel "github.com/aenimalabs/kodama/internal/model/openai"
 
@@ -54,6 +55,39 @@ func TestBuildEmbedder_OpenAIMissingKey(t *testing.T) {
 
 	if _, err := BuildEmbedder(cfg); err == nil {
 		t.Fatal("expected error when openai_api_key is empty")
+	}
+}
+
+func TestBuildEmbedder_BgeM3SameModelOnBothRuntimes(t *testing.T) {
+	t.Parallel()
+	laptop := &config.Config{}
+	laptop.Models.EmbedProvider = "llamacpp"
+	hosted := &config.Config{}
+	hosted.Models.EmbedProvider = "openrouter"
+	hosted.Models.OpenRouterAPIKey = "or-test"
+
+	var models []string
+	for _, cfg := range []*config.Config{laptop, hosted} {
+		got, err := BuildEmbedder(cfg)
+		if err != nil {
+			t.Fatalf("BuildEmbedder(%s): %v", cfg.Models.EmbedProvider, err)
+		}
+		if _, ok := got.(*bgem3.Embedder); !ok {
+			t.Fatalf("got %T, want *bgem3.Embedder", got)
+		}
+		models = append(models, got.Model())
+	}
+	if models[0] != "bge-m3" || models[1] != "bge-m3" {
+		t.Fatalf("model ids %v, want bge-m3 on both", models)
+	}
+}
+
+func TestBuildEmbedder_OpenRouterMissingKey(t *testing.T) {
+	t.Parallel()
+	cfg := &config.Config{}
+	cfg.Models.EmbedProvider = "openrouter"
+	if _, err := BuildEmbedder(cfg); err == nil {
+		t.Fatal("expected error when openrouter_api_key is empty")
 	}
 }
 

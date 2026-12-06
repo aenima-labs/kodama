@@ -826,3 +826,5 @@ func TestRunTurnGates_SpeechSupersedesBothUnderOneWatch(t *testing.T) {
 		t.Fatalf("gates = %+v, want both superseded", g)
 	}
 }
+
+func (*slowClassifier) Capabilities() adkmodel.Capabilities { return adkmodel.Capabilities{} }

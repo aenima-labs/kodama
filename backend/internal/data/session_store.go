@@ -233,6 +233,25 @@ func listRecentLimit(n int) int {
 	return n
 }
 
+// CountRecent is how many sessions match filter, ignoring its limit, so a
+// caller can tell that ListRecent returned only part of them.
+func (r *SessionRepo) CountRecent(ctx context.Context, filter ListRecentFilter) (int, error) {
+	var n int
+	err := r.d.QueryRow(ctx, `
+		SELECT COUNT(*)
+		FROM sessions s
+		JOIN presences p ON p.id = s.presence_id
+		WHERE (? = '' OR s.presence_id = ?)
+		  AND (? = '' OR p.kind = ?)`,
+		filter.PresenceID, filter.PresenceID,
+		filter.Kind, filter.Kind,
+	).Scan(&n)
+	if err != nil {
+		return 0, fmt.Errorf("count recent sessions: %w", err)
+	}
+	return n, nil
+}
+
 func (r *SessionRepo) ListRecent(ctx context.Context, filter ListRecentFilter) ([]SessionSummary, error) {
 	rows, err := r.d.Query(ctx, `
 		SELECT s.id, s.presence_id, COALESCE(p.slug,''), COALESCE(p.kind,'real'),
@@ -240,7 +259,8 @@ func (r *SessionRepo) ListRecent(ctx context.Context, filter ListRecentFilter) (
 		       COALESCE(s.active_seconds,0), COALESCE(s.speech_seconds,0), COALESCE(s.user_turns,0),
 		       COALESCE(s.input_tokens,0), COALESCE(s.output_tokens,0), COALESCE(s.cached_tokens,0),
 		       COALESCE(s.settings_id,''), COALESCE(s.backend_version,''), COALESCE(s.client_version,''),
-		       (SELECT COUNT(*) FROM session_turns t WHERE t.session_id = s.id)
+		       (SELECT COUNT(*) FROM session_turns t WHERE t.session_id = s.id),
+		       s.listener_id, s.content_deleted_at
 		FROM sessions s
 		JOIN presences p ON p.id = s.presence_id
 		WHERE (? = '' OR s.presence_id = ?)
@@ -260,17 +280,22 @@ func (r *SessionRepo) ListRecent(ctx context.Context, filter ListRecentFilter) (
 		var s SessionSummary
 		var textMode int
 		var createdAt int64
-		var readyAt, endedAt, heartbeatAt sql.NullInt64
+		var readyAt, endedAt, heartbeatAt, contentDeletedAt sql.NullInt64
 		if err := rows.Scan(
 			&s.ID, &s.PresenceID, &s.PresenceSlug, &s.Kind,
 			&s.Role, &textMode, &createdAt, &readyAt, &endedAt, &heartbeatAt,
 			&s.ActiveSeconds, &s.SpeechSeconds, &s.UserTurns,
 			&s.InputTokens, &s.OutputTokens, &s.CachedTokens,
 			&s.SettingsID, &s.BackendVersion, &s.ClientVersion, &s.TurnCount,
+			&s.ListenerID, &contentDeletedAt,
 		); err != nil {
 			return nil, fmt.Errorf("scan session summary: %w", err)
 		}
 		s.TextMode = textMode != 0
+		if contentDeletedAt.Valid {
+			t := unixToTime(contentDeletedAt.Int64)
+			s.ContentDeletedAt = &t
+		}
 		s.CreatedAt = unixToTime(createdAt)
 		if readyAt.Valid {
 			t := unixToTime(readyAt.Int64)
