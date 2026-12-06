@@ -233,7 +233,7 @@ func (t evalMCPTools) search(ctx context.Context, _ *mcp.CallToolRequest, in sea
 			Excerpt:      h.Excerpt,
 			ExcerptStart: h.ExcerptStart,
 			ExcerptEnd:   h.ExcerptEnd,
-			Score:        h.RRFScore,
+			Score:        h.Score,
 			Metadata:     meta,
 		})
 	}
