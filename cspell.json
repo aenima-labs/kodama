@@ -119,6 +119,7 @@
     "esbuild",
     "evals",
     "explainer",
+    "fallbackmodel",
     "faststart",
     "fcol",
     "ferr",

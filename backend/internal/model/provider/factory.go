@@ -121,7 +121,10 @@ func BuildTTS(cfg *config.Config, overrides TTSSettings) (model.BatchTtsClient, 
 //
 // The returned model writes overrides.Temperature onto req.Config when the
 // request has none. Empty llm_provider is ollama-local. "local" is not an LLM id.
+// When models.llm_fallback_provider names another provider, the returned
+// model falls back to that provider's default model (llm_fallback.go).
 func BuildLLM(cfg *config.Config, overrides LLMSettings) (adkmodel.LLM, error) {
+	deployment := cfg
 	cfg = mergeLLM(cfg, overrides)
 	p := cfg.Models.LLMProvider
 	if p == "" {
@@ -221,7 +224,7 @@ func BuildLLM(cfg *config.Config, overrides LLMSettings) (adkmodel.LLM, error) {
 	if err != nil {
 		return nil, err
 	}
-	return withTemperature(llm, overrides.Temperature), nil
+	return withLLMFallback(deployment, p, withTemperature(llm, overrides.Temperature), overrides), nil
 }
 
 // cloudLLMTimeoutMS is the per-call budget for a hosted LLM. Ollama's

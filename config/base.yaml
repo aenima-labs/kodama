@@ -137,6 +137,7 @@ models:
   tts_provider: local      # "local" uses the piper sidecar
   tts_fallback_provider: ""  # empty = off; "openai" = fall back on quota/auth/rate-limit
   llm_provider: ollama-local  # Ollama native /api/chat on the Mac host
+  llm_fallback_provider: ""  # empty = off; another LLM provider whose default model takes a call that fails with 404, 429 or 5xx
   embed_provider: local    # "local" uses ollama nomic-embed-text
   openai_base_url: ""      # empty = https://api.openai.com/v1 (Responses API; /v1 is part of the base)
   openai_api_key: ""

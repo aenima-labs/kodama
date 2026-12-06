@@ -57,10 +57,6 @@ func (w *instrumentedLLM) GenerateContent(ctx context.Context, req *adkmodel.LLM
 			rec.NoteLLMSpan(ctx)
 			rec.RecordLLMRequest(llmRequestPayload(ctx, req, w.provider, w.temperature, w.inner.Name()))
 		}
-		model := w.inner.Name()
-		if req != nil && req.Model != "" {
-			model = req.Model
-		}
 		start := time.Now()
 		var ttft float64
 		var in, out, cached int32
@@ -86,8 +82,21 @@ func (w *instrumentedLLM) GenerateContent(ctx context.Context, req *adkmodel.LLM
 				break
 			}
 		}
+		// Read after the call: a fallback model leaves the name of the model
+		// that served it on the request, and that model's provider is billed.
+		model := w.inner.Name()
+		if req != nil && req.Model != "" {
+			model = req.Model
+		}
+		servedBy := w.provider
+		if p, ok := provider.ServedBy(w.inner, model); ok {
+			servedBy = p
+		}
+		if servedBy != w.provider && span.SpanContext().IsValid() {
+			span.SetAttributes(attribute.String("kodama.llm.fallback_provider", servedBy))
+		}
 		usage.Record(ctx, usage.Event{
-			Provider: w.provider, Model: model,
+			Provider: servedBy, Model: model,
 			InputTokens: int64(in), OutputTokens: int64(out), CachedTokens: int64(cached),
 			TTFTSeconds: ttft,
 		})
