@@ -373,6 +373,14 @@ resource "google_cloud_run_v2_service" "platform" {
         value = "gcp"
       }
       env {
+        name  = "KODAMA_SENTRY__DSN"
+        value = local.sentry_dsn_platform
+      }
+      env {
+        name  = "KODAMA_SENTRY__ENVIRONMENT"
+        value = var.env
+      }
+      env {
         name  = "KODAMA_PLATFORM__PUBLIC_URL"
         value = "https://${local.platform_domain}"
       }

@@ -145,7 +145,7 @@ func TestNeighbors_NotForTheInterviewerOrLive(t *testing.T) {
 	if names := agentToolNames(h.interviewerTools); slices.Contains(names, "memorome_neighbors") {
 		t.Fatalf("interviewer tools = %v", names)
 	}
-	for _, decl := range liveToolDeclarations() {
+	for _, decl := range liveToolDeclarations(nil) {
 		if decl.Name == "memorome_neighbors" {
 			t.Fatal("Live declares memorome_neighbors, so its role file may name it")
 		}

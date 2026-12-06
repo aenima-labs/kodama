@@ -588,7 +588,7 @@ What this model still assumes, and the issues that measure it:
 - voice sessions per kodama-api instance: [kodama#188](https://github.com/aenima-labs/kodama/issues/188);
 - a real 10–20 minute listener session: [kodama#165](https://github.com/aenima-labs/kodama/issues/165);
 - a hosted donor sitting and the memorizer per session: [kodama#190](https://github.com/aenima-labs/kodama/issues/190);
-- the bills against this model, monthly: [kodama#143](https://github.com/aenima-labs/kodama/issues/143).
+- the bills against this model: `research/cost-model/check.py` once a month puts each provider's bill against the metered usage and the plans assumed here; its records are in `research/cost-model/checks/`.
 
 ---
 

@@ -58,6 +58,7 @@ models:
   stt_provider: openai
   tts_provider: elevenlabs
   llm_provider: openai
+  llm_fallback_provider: gemini  # Vertex gemini_model takes a call that fails with 404, 429 or 5xx on another provider
   embed_provider: openai
   openai_model: "gpt-5.6-luna"
   gemini_model: "gemini-3.8-flash"
