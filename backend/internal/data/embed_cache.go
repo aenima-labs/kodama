@@ -10,8 +10,10 @@ import (
 	"sync"
 )
 
-// embedCacheEntries bounds the cache. One entry is one presence under one
-// path filter; 5,000 pages of 768 dimensions are about 15 MB.
+// embedCacheEntries bounds the cache. One entry is every chunk vector of
+// one presence: 5,000 pages of three chunks at 1,024 dimensions are about
+// 61 MB. Path filters are applied while scoring, so the donor and Kodama
+// subjects of a presence share one entry.
 const embedCacheEntries = 16
 
 // embedParallelRows is the row count above which the cosine leg is scored on
@@ -20,17 +22,18 @@ const embedParallelRows = 2000
 
 type embedKey struct {
 	presenceID string
-	include    string
-	exclude    string
 }
 
-// embedRow is one embedded page. vec aliases the entry's matrix.
+// embedRow is one chunk vector of a complete page. vec aliases the entry's
+// matrix.
 type embedRow struct {
-	id    string
-	model string
-	vec   []float32
-	norm2 float64 // sum of squares, accumulated in index order as cosine does
-	// What the facet filters read (page_facets.go).
+	id         string // the page's
+	ord        int    // the chunk's
+	start, end int    // the chunk's byte span in the page body
+	model      string
+	vec        []float32
+	norm2      float64 // sum of squares, accumulated in index order as cosine does
+	// What the path and facet filters read, the page's (page_facets.go).
 	path       string
 	status     string
 	from, to   int // valid_from, valid_to
@@ -38,19 +41,20 @@ type embedRow struct {
 	tags       string
 }
 
-// embedIndex is every embedded page of one presence under one path filter,
-// in the order the cosine leg read them from SQLite.
+// embedIndex is every chunk vector of the complete pages of one presence,
+// in page row order and then chunk order.
 type embedIndex struct {
 	gen    int64
 	rows   []embedRow
-	groups []EmbeddingGroup // distinct (model, dimension) among rows
+	groups []EmbeddingGroup // distinct (model, dimension) among rows, by page
 	used   uint64
 }
 
 // embedCache keeps embedIndex values between searches. An entry is valid
 // while the presence's generation in memorome_generations is unchanged; the
 // triggers in schema.sql bump it on every write to memorome_pages, from any
-// process that shares the database file.
+// process that shares the database file. Chunk rows are read only for pages
+// whose complete marker is set, and setting or clearing it is such a write.
 type embedCache struct {
 	mu      sync.Mutex
 	clock   uint64
@@ -106,11 +110,11 @@ func (d *DB) memoromeGeneration(ctx context.Context, presenceID string) (int64, 
 	return gen, nil
 }
 
-// embedIndexFor returns the embedded pages of a presence under filter, from
-// the cache when no page of the presence was written since it was loaded.
-func (d *DB) embedIndexFor(ctx context.Context, presenceID string, filter PageFilter) (*embedIndex, error) {
-	f := ResolvePageFilter(filter)
-	key := embedKey{presenceID: presenceID, include: f.IncludePrefix, exclude: f.ExcludePrefix}
+// embedIndexFor returns the chunk vectors of a presence's complete pages,
+// from the cache when no page of the presence was written since it was
+// loaded. The filter is applied when scoring, not here.
+func (d *DB) embedIndexFor(ctx context.Context, presenceID string) (*embedIndex, error) {
+	key := embedKey{presenceID: presenceID}
 	// The generation is read before the rows. A write that lands in between
 	// leaves the entry labelled older than its rows, so it is reloaded.
 	gen, err := d.memoromeGeneration(ctx, presenceID)
@@ -121,14 +125,16 @@ func (d *DB) embedIndexFor(ctx context.Context, presenceID string, filter PageFi
 		return e, nil
 	}
 
-	pathClause, filterArgs := PathFilterSQL(filter, "path")
-	args := append([]any{presenceID}, filterArgs...)
 	rows, err := d.Query(ctx, `
-		SELECT id, embedding_model, embedding, path, status, valid_from, valid_to, importance, tags
-		FROM memorome_pages
-		WHERE presence_id = ? AND embedding IS NOT NULL`+pathClause+`
-		ORDER BY rowid`,
-		args...,
+		SELECT p.id, c.ord, c.span_start, c.span_end, c.embedding_model, c.embedding,
+		       p.path, p.status, p.valid_from, p.valid_to, p.importance, p.tags
+		FROM memorome_pages p
+		JOIN memorome_chunks c ON c.page_id = p.id
+		WHERE p.presence_id = ? AND p.embedding_model != ''
+		  AND c.embedding_model = p.embedding_model AND c.chunker = p.embedding_chunker
+		  AND c.ord < c.n AND c.space = 'text'
+		ORDER BY p.rowid, c.ord`,
+		presenceID,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("memorome search cosine: %w", err)
@@ -138,8 +144,8 @@ func (d *DB) embedIndexFor(ctx context.Context, presenceID string, filter PageFi
 	for rows.Next() {
 		var row embedRow
 		var blob []byte
-		if err := rows.Scan(&row.id, &row.model, &blob, &row.path, &row.status, &row.from, &row.to,
-			&row.importance, &row.tags); err != nil {
+		if err := rows.Scan(&row.id, &row.ord, &row.start, &row.end, &row.model, &blob,
+			&row.path, &row.status, &row.from, &row.to, &row.importance, &row.tags); err != nil {
 			return nil, fmt.Errorf("memorome search cosine: %w", err)
 		}
 		row.vec = decodeVec(blob)
@@ -161,9 +167,9 @@ type cosineCandidate struct {
 	score float64
 }
 
-// score returns the cosine of queryVec with every row that passes the facet
-// filters, in row order. The caller has checked with mismatch that every row
-// is comparable. The arithmetic is cosine's, with the row norm taken from the
+// score returns the cosine of queryVec with every row that passes the path
+// and facet filters, in row order. The caller has checked with mismatch that
+// every row is comparable. The arithmetic is cosine's, with the row norm taken from the
 // cache.
 func (e *embedIndex) score(queryVec []float32, filter PageFilter) []cosineCandidate {
 	var qNorm2 float64

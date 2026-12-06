@@ -47,6 +47,12 @@ func (m *Ollama) WithThink(mode string) *Ollama {
 
 func (m *Ollama) Name() string { return m.modelName }
 
+// Capabilities reports that Ollama takes a format schema and tools in one
+// request.
+func (m *Ollama) Capabilities() adkmodel.Capabilities {
+	return adkmodel.Capabilities{AcceptsOutputSchemaAndTools: true}
+}
+
 // WithNumCtx sets the context length Ollama loads the model with (num_ctx).
 // Zero leaves the server default, which cuts a longer prompt from the front
 // without an error.

@@ -123,3 +123,5 @@ func TestBuildRunnerSet_SharesSessionService(t *testing.T) {
 			got2.Session.Events().Len(), eventsAfterFirst)
 	}
 }
+
+func (stubLLM) Capabilities() adkmodel.Capabilities { return adkmodel.Capabilities{} }

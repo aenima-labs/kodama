@@ -45,6 +45,8 @@ type sideLLM struct {
 
 func (s *sideLLM) Name() string { return s.inner.Name() }
 
+func (s *sideLLM) Capabilities() adkmodel.Capabilities { return s.inner.Capabilities() }
+
 func (s *sideLLM) GenerateContent(ctx context.Context, req *adkmodel.LLMRequest, stream bool) iter.Seq2[*adkmodel.LLMResponse, error] {
 	return func(yield func(*adkmodel.LLMResponse, error) bool) {
 		ctx, span := telemetry.Tracer().Start(ctx, s.call.Span, trace.WithAttributes(

@@ -54,9 +54,9 @@ const (
 	piperTimeout = 45 * time.Second
 
 	// ttsChunkSize is the audio per tts.audio data-channel message: the
-	// 8-byte framing header plus the chunk must fit maxDataMessage, so a
-	// reply goes out as many single-packet messages (see data_limit.go).
-	ttsChunkSize = maxDataMessage - 8
+	// 8-byte framing header plus the chunk make one ttsMessageSize message
+	// (see data_limit.go).
+	ttsChunkSize = ttsMessageSize - 8
 
 	// dataPublishTimeout bounds each PublishDataPacket call. The livekit SDK
 	// call has no context/deadline of its own, and on a degraded network path
@@ -1408,6 +1408,7 @@ func (vs *VoiceSession) runSyntheticTurn(ctx context.Context, prov *provenance.S
 	}
 	if sp.close() {
 		slog.Info("synthetic turn interrupted by barge-in", "session", vs.sessionID, "label", label)
+		vs.trimToHeard(ctx, adkSessionKey, out.InvocationID, replyText, speechText, sp.replyCut())
 		return nil
 	}
 	slog.Info("synthetic turn complete", "session", vs.sessionID, "label", label)
@@ -2046,6 +2047,11 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 		defer vs.publishOnboardingProgress(ctx)
 	}
 	if checkInterrupted != nil && checkInterrupted() {
+		// The listener spoke again while the reply was prepared: none of it
+		// was heard, but what the run stored of it is in the history.
+		timing.Interrupted = true
+		timing.Heard = &ReplyCut{TurnID: turnID, Reason: "speech", At: time.Now(), Chunk: -1, SpeechChars: len(sanitizeForSpeech(out.Reply))}
+		vs.trimToHeard(ctx, vs.sessionID, out.InvocationID, out.Reply, "", timing.Heard)
 		vs.finishTurnTrace(turnSpan, &out, turnID)
 		slog.Info("reply generation interrupted — user started speaking",
 			"session", vs.sessionID, "llm_total_ms", out.LLMTotalMs)
@@ -2154,6 +2160,7 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 		// Nothing of the reply was heard.
 		timing.Interrupted = true
 		timing.Heard = &ReplyCut{TurnID: turnID, Reason: "barge-in", At: time.Now(), Chunk: -1, SpeechChars: len(speechText)}
+		vs.trimToHeard(ctx, vs.sessionID, out.InvocationID, out.Reply, speechText, timing.Heard)
 		vs.finishTurnTrace(turnSpan, &out, turnID)
 		slog.Info("reply dropped — barge-in during a filler", "session", vs.sessionID)
 		return nil
@@ -2193,6 +2200,7 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 	if sp.close() {
 		timing.Interrupted = true
 		timing.Heard = sp.replyCut()
+		vs.trimToHeard(ctx, vs.sessionID, out.InvocationID, out.Reply, speechText, timing.Heard)
 		vs.finishTurnTrace(turnSpan, &out, turnID)
 		slog.Info("reply interrupted by barge-in — stopping",
 			"session", vs.sessionID, "speak_ms", speakMs)

@@ -351,6 +351,8 @@ func (h *SessionHandler) buildRunnerSet(llm adkmodel.LLM, o provider.LLMSettings
 		Instruction: "",
 		Tools:       h.interviewerTools,
 		BeforeModelCallbacks: []llmagent.BeforeModelCallback{
+			// Before the history trim, which counts what this leaves.
+			heardRepliesBeforeModel(),
 			materializeBeforeModel("interviewer"),
 		},
 	})
@@ -379,6 +381,8 @@ func (h *SessionHandler) buildRunnerSet(llm adkmodel.LLM, o provider.LLMSettings
 		Instruction: "",
 		Tools:       h.friendTools,
 		BeforeModelCallbacks: []llmagent.BeforeModelCallback{
+			// Before the history trim, which counts what this leaves.
+			heardRepliesBeforeModel(),
 			materializeBeforeModel("friend"),
 		},
 	})
@@ -433,7 +437,11 @@ func (h *SessionHandler) ClassifierClient(id string) (adkmodel.LLM, provider.LLM
 	if cached, ok := h.classifierCache.Load(settings.Key()); ok {
 		return cached.(adkmodel.LLM), settings, nil
 	}
-	llm, err := provider.BuildLLM(h.cfg, settings)
+	// A gate is tuned for its own model, so it does not fall back to the
+	// deployment's llm_fallback_provider.
+	cfg := *h.cfg
+	cfg.Models.LLMFallbackProvider = ""
+	llm, err := provider.BuildLLM(&cfg, settings)
 	if err != nil {
 		return nil, settings, fmt.Errorf("classifier %s: %w", id, err)
 	}

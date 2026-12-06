@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 )
 
 func (a *app) traces(args []string) error {
@@ -47,13 +48,24 @@ func (a *app) tracesShow(args []string) error {
 }
 
 func (a *app) sessions(args []string) error {
-	if len(args) == 0 || args[0] != "list" {
-		return fail(ExitUsage, "sessions requires list")
+	if len(args) == 0 {
+		return fail(ExitUsage, "sessions requires list or delete")
 	}
+	switch args[0] {
+	case "list":
+		return a.sessionsList(args[1:])
+	case "delete":
+		return a.sessionsDelete(args[1:])
+	default:
+		return fail(ExitUsage, "unknown sessions command %q", args[0])
+	}
+}
+
+func (a *app) sessionsList(args []string) error {
 	fs := a.flags("sessions list")
 	presence := fs.String("presence", "", "presence slug (optional)")
 	limit := fs.Int("limit", 20, "how many recent sessions")
-	if err := fs.Parse(args[1:]); err != nil {
+	if err := fs.Parse(args); err != nil {
 		return &ExitError{Code: ExitUsage}
 	}
 	if err := a.signedIn(); err != nil {
@@ -77,16 +89,159 @@ func (a *app) sessions(args []string) error {
 			EndedAt      *string `json:"ended_at"`
 			Status       string  `json:"status"`
 			UserTurns    int     `json:"user_turns"`
+			ListenerID   string  `json:"listener_id"`
+			Deleted      *string `json:"content_deleted_at"`
 		} `json:"sessions"`
+		Total int `json:"total"`
 	}
 	if err := a.client.JSON(a.ctx, http.MethodGet, a.client.Platform, "/v1/admin/sessions?"+q.Encode(), nil, &list); err != nil {
 		return err
 	}
 	var b strings.Builder
 	for _, s := range list.Sessions {
-		fmt.Fprintf(&b, "%s  %s  %s  %s  %s  %d turns\n", s.SessionID, s.CreatedAt, s.PresenceSlug, s.Role, s.Status, s.UserTurns)
+		listener := s.ListenerID
+		if listener == "" {
+			listener = "-"
+		}
+		fmt.Fprintf(&b, "%s  %s  %s  %s  %s  %s  %d turns", s.SessionID, s.CreatedAt, s.PresenceSlug, s.Role, listener, s.Status, s.UserTurns)
+		if s.Deleted != nil {
+			fmt.Fprintf(&b, "  content deleted %s", *s.Deleted)
+		}
+		b.WriteString("\n")
 	}
-	return a.emit(list.Sessions, b.String())
+	if err := a.emit(list.Sessions, b.String()); err != nil {
+		return err
+	}
+	// On stderr, so --json output stays a plain list.
+	if n := len(list.Sessions); list.Total > n {
+		fmt.Fprintf(a.io.Err, "showing the newest %d of %d sessions (--limit goes up to 200)\n", n, list.Total)
+	}
+	return nil
+}
+
+// sessionsDelete deletes the content of a presence's listener sessions:
+// their turns, traces and transcripts, and the compiled memory folder of a
+// listener with no session left. The session rows keep their counts.
+// Without --yes it is a dry run.
+func (a *app) sessionsDelete(args []string) error {
+	fs := a.flags("sessions delete")
+	presence := fs.String("presence", "", "presence slug")
+	listener := fs.String("listener", "", "only this listener's sessions")
+	from := fs.String("from", "", "only sessions created at or after this time: YYYY-MM-DD (UTC) or RFC 3339")
+	until := fs.String("until", "", "only sessions created before this time: YYYY-MM-DD (UTC) or RFC 3339")
+	yes := fs.Bool("yes", false, "delete; without it, show what would be deleted")
+	if err := fs.Parse(args); err != nil {
+		return &ExitError{Code: ExitUsage}
+	}
+	if fs.NArg() != 0 {
+		return fail(ExitUsage, "sessions delete takes flags only")
+	}
+	if *listener == "" && *from == "" && *until == "" {
+		return fail(ExitUsage, "sessions delete needs --listener, --from or --until")
+	}
+	fromTime, err := sessionTime("--from", *from)
+	if err != nil {
+		return err
+	}
+	untilTime, err := sessionTime("--until", *until)
+	if err != nil {
+		return err
+	}
+	p, err := a.requirePresence(*presence)
+	if err != nil {
+		return err
+	}
+	body := map[string]any{"listener_id": *listener, "from": fromTime, "until": untilTime, "delete": *yes}
+	var raw json.RawMessage
+	path := "/v1/admin/presences/" + url.PathEscape(p.ID) + "/sessions/delete"
+	if err := a.client.JSON(a.ctx, http.MethodPost, a.client.Platform, path, body, &raw); err != nil {
+		return err
+	}
+	var res sessionDeleteResult
+	if err := json.Unmarshal(raw, &res); err != nil {
+		return fail(ExitFailure, "the delete result is not valid JSON")
+	}
+	return a.emit(raw, res.text())
+}
+
+// sessionTime turns a YYYY-MM-DD (UTC midnight) or RFC 3339 flag value into
+// RFC 3339; empty stays empty.
+func sessionTime(flag, v string) (string, error) {
+	if v == "" {
+		return "", nil
+	}
+	if t, err := time.Parse(time.DateOnly, v); err == nil {
+		return t.UTC().Format(time.RFC3339), nil
+	}
+	if t, err := time.Parse(time.RFC3339, v); err == nil {
+		return t.Format(time.RFC3339), nil
+	}
+	return "", fail(ExitUsage, "%s must be YYYY-MM-DD or RFC 3339, not %q", flag, v)
+}
+
+type sessionDeleteResult struct {
+	Presence string `json:"presence"`
+	DryRun   bool   `json:"dry_run"`
+	Sessions []struct {
+		ID               string  `json:"id"`
+		ListenerID       string  `json:"listener_id"`
+		CreatedAt        string  `json:"created_at"`
+		UserTurns        int     `json:"user_turns"`
+		ContentDeletedAt *string `json:"content_deleted_at"`
+	} `json:"sessions"`
+	Live []struct {
+		ID string `json:"id"`
+	} `json:"live"`
+	Listeners []struct {
+		ListenerID        string `json:"listener_id"`
+		Folder            string `json:"folder"`
+		RemainingSessions int    `json:"remaining_sessions"`
+		Deleted           bool   `json:"deleted"`
+	} `json:"listeners"`
+	Turns         int `json:"turns"`
+	Traces        int `json:"traces"`
+	Conversations int `json:"conversations"`
+	Pages         int `json:"pages"`
+	LogEntries    int `json:"log_entries"`
+	Files         int `json:"files"`
+}
+
+func (r sessionDeleteResult) text() string {
+	var b strings.Builder
+	verb := "deleted"
+	if r.DryRun {
+		verb = "would delete"
+	}
+	fmt.Fprintf(&b, "%s: %s the content of %d sessions\n", r.Presence, verb, len(r.Sessions))
+	for _, s := range r.Sessions {
+		fmt.Fprintf(&b, "  %s  %s  %s  %d turns", s.ID, s.CreatedAt, s.ListenerID, s.UserTurns)
+		if s.ContentDeletedAt != nil {
+			fmt.Fprintf(&b, "  (already deleted %s)", *s.ContentDeletedAt)
+		}
+		b.WriteString("\n")
+	}
+	fmt.Fprintf(&b, "rows: %d turns, %d traces, %d transcript rows, %d memorome pages, %d log entries; %d files\n",
+		r.Turns, r.Traces, r.Conversations, r.Pages, r.LogEntries, r.Files)
+	gone := "deleted"
+	if r.DryRun {
+		gone = "would be deleted"
+	}
+	for _, l := range r.Listeners {
+		if l.Deleted {
+			fmt.Fprintf(&b, "listener %s: memory folder %s %s\n", l.ListenerID, l.Folder, gone)
+		} else {
+			fmt.Fprintf(&b, "listener %s: memory folder %s kept, %d of its sessions remain; delete them too (--listener %s) to remove it\n",
+				l.ListenerID, l.Folder, l.RemainingSessions, l.ListenerID)
+		}
+	}
+	if len(r.Live) > 0 {
+		fmt.Fprintf(&b, "%d live sessions left alone; run again after they end\n", len(r.Live))
+	}
+	b.WriteString("session rows keep their counts (turns, minutes, tokens)\n")
+	if r.DryRun {
+		b.WriteString("dry run: add --yes to delete\n")
+	}
+	return b.String()
 }
 
 func (a *app) tracesOpen(args []string) error {

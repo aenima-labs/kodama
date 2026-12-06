@@ -102,6 +102,9 @@ func TestLive_ToolsFollowTheRecallSettings(t *testing.T) {
 			if got := strings.Contains(system, "You have no tools in this session"); got == offered {
 				t.Fatalf("note says there are no tools = %v", got)
 			}
+			if got := strings.Contains(system, "read it before you answer"); got != offered {
+				t.Fatalf("note tells Live to read void pages = %v, want %v", got, offered)
+			}
 			if got := strings.Contains(system, "## memorome_search"); got != offered {
 				t.Fatalf("role file names memorome_search = %v, want %v", got, offered)
 			}

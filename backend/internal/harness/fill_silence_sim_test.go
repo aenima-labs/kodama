@@ -374,3 +374,5 @@ func TestSimTurn_SideTalkQuestionGetsNoFiller(t *testing.T) {
 		t.Fatalf("reply text changed: %q", spokenReply(asked))
 	}
 }
+
+func (*replyLLM) Capabilities() adkmodel.Capabilities { return adkmodel.Capabilities{} }

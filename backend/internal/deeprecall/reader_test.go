@@ -180,3 +180,5 @@ func TestReadMessageKeepsTheNewestTail(t *testing.T) {
 		t.Fatal("excerpt not bounded")
 	}
 }
+
+func (*fakeLLM) Capabilities() adkmodel.Capabilities { return adkmodel.Capabilities{} }

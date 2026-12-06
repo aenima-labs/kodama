@@ -46,7 +46,7 @@ What is being built, what is planned and what is still to decide are issues on t
 | Donor web app | `https://dev.donor.kodama.house` |
 | Platform (operators) | `https://dev.platform.kodama.house` |
 
-Operate it with `kdctl`, not the browser, wherever a command exists. Install with `uv run inv kdctl.install` and sign in once a day with `kdctl login --env dev`. [`CLAUDE.md`](CLAUDE.md) lists the commands (presences, settings, listeners, invites, passkeys, evals, traces, fixtures). GCP setup and secrets: [`docs/10-gcp-setup.md`](docs/10-gcp-setup.md).
+Operate it with `kdctl`, not the browser, wherever a command exists. Install with `uv run inv kdctl.install` and sign in once a day with `kdctl login --env dev`. [`CLAUDE.md`](CLAUDE.md) lists the commands (presences, settings, prompts, listeners, invites, passkeys, evals, traces, fixtures). GCP setup and secrets: [`docs/10-gcp-setup.md`](docs/10-gcp-setup.md).
 
 **Deploys.** Every push to `main` runs [`deploy.yml`](.github/workflows/deploy.yml). It always deploys kodama-api to dev. The platform, the two web bundles and the Circumstances job deploy only when their part changed. Prod is manual only. Check the result with `uv run inv deploy.check`.
 
@@ -58,7 +58,7 @@ Prerequisites: `docker`, `go` 1.22+, Flutter **3.44.9** (3.47 cannot compile `li
 uv run inv dev.setup                     # git hooks; once per clone
 cp config/secrets.example.yaml config/secrets.yaml   # fill in the LiveKit key and provider keys
 uv run inv llm.pull-all                  # Ollama models from config (gemma4:e4b, nomic-embed-text)
-uv run inv dev.up                        # LiveKit, audio sidecar, kodama, postgres, platform API
+uv run inv dev.up                        # LiveKit, audio sidecar, embedder, kodama, postgres, platform API
 uv run inv memorome.bootstrap --donor=donor-elias
 uv run inv listener.run --device=macos   # listener app against the laptop stack
 uv run inv donor.run                     # donor app; detects the Wi-Fi IP for a physical device

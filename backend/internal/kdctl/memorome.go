@@ -50,15 +50,18 @@ func isLoopback(origin string) bool {
 }
 
 type embeddingGroup struct {
-	Model string `json:"model"`
-	Dim   int    `json:"dim"`
-	Pages int    `json:"pages"`
+	Model   string `json:"model"`
+	Dim     int    `json:"dim"`
+	Chunker string `json:"chunker"`
+	Pages   int    `json:"pages"`
+	Chunks  int    `json:"chunks"`
 }
 
 type embeddingStats struct {
 	Pages    int              `json:"pages"`
 	Embedded int              `json:"embedded"`
 	Missing  int              `json:"missing"`
+	Chunks   int              `json:"chunks"`
 	Groups   []embeddingGroup `json:"groups"`
 }
 
@@ -71,7 +74,11 @@ func (st embeddingStats) text() string {
 		if model == "" {
 			model = "(unnamed)"
 		}
-		fmt.Fprintf(&b, "  %s, %d dimensions: %d pages\n", model, g.Dim, g.Pages)
+		fmt.Fprintf(&b, "  %s, %d dimensions: %d pages, %d chunks", model, g.Dim, g.Pages, g.Chunks)
+		if g.Chunker != "" {
+			fmt.Fprintf(&b, " (chunker %s)", g.Chunker)
+		}
+		b.WriteString("\n")
 	}
 	fmt.Fprintf(&b, "no embedding  %d\n", st.Missing)
 	return b.String()
