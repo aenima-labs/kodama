@@ -108,6 +108,12 @@ log:
   level: info
   format: json
 
+# Error reporting to Sentry (backend/internal/errreport). Empty dsn: off.
+# Hosted deploys set KODAMA_SENTRY__DSN and KODAMA_SENTRY__ENVIRONMENT.
+sentry:
+  dsn: ""
+  environment: ""
+
 # Memorizer ingest scanner. The session-end trigger (fast path) folds a
 # session into the compiled memorome as soon as it ends; this scanner is a backstop that
 # catches any session it missed (process restart, dropped NATS message,
@@ -124,7 +130,7 @@ pipeline:
 # TTS: "local" (piper sidecar) | "openai" | "elevenlabs"
 # LLM: "ollama-local" (Ollama /api/chat) | "openai" | "anthropic" | "gemini"
 # Embed: "local" (Ollama nomic-embed-text, 768-d) | "openai" (text-embedding-3-small, 1536-d)
-# Do not mix embed models across environments (OD-004).
+# Do not mix embed models across environments (docs/14-memorome.md §6).
 # API keys and voice IDs must come from config/secrets.yaml.
 models:
   stt_provider: local      # "local" uses the whisper sidecar

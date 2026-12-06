@@ -261,6 +261,9 @@ locals {
     "kodama-openai-api-key"     = "placeholder-set-via-deploy.set-secret"
     "kodama-elevenlabs-api-key" = "placeholder-set-via-deploy.set-secret"
     "kodama-anthropic-api-key"  = "placeholder-set-via-deploy.set-secret"
+    # Sentry organization token (org:ci) for deploy.yml's sentry-release job,
+    # read through WIF. While it holds this placeholder, that job skips.
+    "kodama-sentry-auth-token" = "placeholder-set-via-deploy.set-secret"
   }
 }
 
@@ -328,6 +331,19 @@ resource "google_storage_bucket_iam_member" "run_media_rw" {
 # Workload Identity Federation for GitHub Actions (keyless auth)
 # ---------------------------------------------------------------------------
 
+# Sentry DSNs, org aenima-labs (EU), projects from kodama#230. A DSN only lets
+# a client send events, so it is plain config, not a secret. dev and prod are
+# Sentry environments (KODAMA_SENTRY__ENVIRONMENT) within each project.
+locals {
+  sentry_dsn_api      = "https://1b123f18d84e3c100581f162d81dc56e@o4512531531104256.ingest.de.sentry.io/4512531538640976"
+  sentry_dsn_platform = "https://7c774ae7a11d8996e3e32e9011d0060c@o4512531531104256.ingest.de.sentry.io/4512531538706512"
+}
+
+locals {
+  # aenima-labs/kodama: `gh api repos/aenima-labs/kodama --jq .id`
+  github_repository_id = "1219216298"
+}
+
 resource "google_iam_workload_identity_pool" "github" {
   workload_identity_pool_id = "github-actions"
   display_name              = "GitHub Actions"
@@ -344,12 +360,15 @@ resource "google_iam_workload_identity_pool_provider" "github" {
   }
 
   attribute_mapping = {
-    "google.subject"       = "assertion.sub"
-    "attribute.actor"      = "assertion.actor"
-    "attribute.repository" = "assertion.repository"
+    "google.subject"          = "assertion.sub"
+    "attribute.actor"         = "assertion.actor"
+    "attribute.repository"    = "assertion.repository"
+    "attribute.repository_id" = "assertion.repository_id"
   }
 
-  attribute_condition = "assertion.repository == 'chernov-consulting/kodama'"
+  # Trust the repository by its numeric id, which survives transfers and renames
+  # (it moved from chernov-consulting to aenima-labs on 1 Dec 2026).
+  attribute_condition = "assertion.repository_id == '${local.github_repository_id}'"
 }
 
 resource "google_service_account" "github_actions" {
@@ -360,7 +379,7 @@ resource "google_service_account" "github_actions" {
 resource "google_service_account_iam_member" "wif_binding" {
   service_account_id = google_service_account.github_actions.name
   role               = "roles/iam.workloadIdentityUser"
-  member             = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}/attribute.repository/chernov-consulting/kodama"
+  member             = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}/attribute.repository_id/${local.github_repository_id}"
 }
 
 # Permissions needed for GitHub Actions deployer:
@@ -539,6 +558,14 @@ resource "google_cloud_run_v2_service" "kodama" {
         value = "gcp"
       }
       env {
+        name  = "KODAMA_SENTRY__DSN"
+        value = local.sentry_dsn_api
+      }
+      env {
+        name  = "KODAMA_SENTRY__ENVIRONMENT"
+        value = var.env
+      }
+      env {
         name  = "KODAMA_DATABASE__PATH"
         value = "/data/kodama.db"
       }
@@ -626,15 +653,21 @@ resource "google_cloud_run_v2_service" "kodama" {
       # this path would fail against whatever image is currently running).
       # /health (not /healthz) is used for all *external* checks, since GFE
       # reserves and intercepts paths ending in "z" for public traffic.
-      # Checked every second from the start: kodama-api scales to zero, and
-      # a request that wakes it waits for this probe. Two minutes in all.
+      # About two minutes: the entrypoint may wait up to 40 s for the old
+      # instance to hand the database over (internal/handoff), then restore.
+      # kodama-api scales to zero, so a request that wakes it waits for this
+      # probe too.
       startup_probe {
         http_get {
           path = "/healthz"
         }
+        # Polled every second from container start: a deploy's downtime
+        # ends at the first passing probe (kodama#245). 120 × 1 s keeps the
+        # two minutes the database handoff may need.
         initial_delay_seconds = 0
         failure_threshold     = 120
         period_seconds        = 1
+        timeout_seconds       = 1
       }
 
       liveness_probe {

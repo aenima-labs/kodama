@@ -2,7 +2,7 @@
 
 > GCP project: **`kodama-500509`**
 > Region: `europe-west1`
-> Last updated: 2026-11-15
+> Last updated: 2026-12-01
 
 There is no ParadeDB VM. The hosted backend is Cloud Run running the same `kodama` binary as local, with SQLite on the container disk replicated by Litestream to GCS, and memorome markdown on a GCS FUSE volume.
 
@@ -93,7 +93,7 @@ Copy `wif_provider` and `wif_service_account` — you'll need them as GitHub sec
 
 ### 4. Set GitHub secrets
 
-Go to: `github.com/chernov-consulting/kodama` → Settings → Secrets and variables → Actions
+Go to: `github.com/aenima-labs/kodama` → Settings → Secrets and variables → Actions
 
 | Secret name | Value |
 |---|---|
@@ -120,6 +120,15 @@ Gemini is Vertex on project `kodama-500509` (`models.gemini_project` in `config/
 
 There is no `kodama-db-url-*` secret. SQLite is a file at `KODAMA_DATABASE__PATH=/data/kodama.db`; Litestream replicates it to `LITESTREAM_GCS_BUCKET`. Schema is applied by the binary on open (`internal/data/schema.sql` + `migrateAddColumns`).
 
+A deploy starts the new instance while the old one still runs, so the database is handed over (`internal/handoff`, record `db/handoff.json` in the app-data bucket):
+- **New instance:** before restoring, `entrypoint.sh` claims the database and waits until the old instance has stopped writing, at most 40 s.
+- **Old instance:** sees the claim within 0.5 s and from then on answers 503 with `Retry-After`, `/healthz` still 200. It keeps its port open: Cloud Run stops an instance whose port refuses a request, and requests then hang on restarted copies of the old revision. It stops its sessions and workers, waits up to 10 s for open requests, closes the database, waits 3 s for Litestream's last sync and marks itself released.
+- **Cost:** the API answers 503 from the claim until the new instance's first passing startup probe (probed every second): the sync wait, the restore and the boot. The boot does not wait for the active settings' prompt files; they are rewritten in the background, unchanged ones skipped. Live sessions on the old instance end at the handoff.
+- **Revisions:** an older revision never claims from a newer one.
+- **Stopping:** on SIGTERM kodama gets 7 s to stop before `entrypoint.sh` kills it. Litestream then syncs and the entrypoint marks the database released, all inside Cloud Run's 10 s. A fenced instance exits as soon as the instance that took over releases or goes 30 s without a heartbeat, and its restart claims again. This matters when Cloud Run starts a replacement instance of the same revision and then stops the replacement, not the fenced one.
+- **Failed restore:** the container exits rather than start on an empty database.
+- **Reading the record:** `gcloud storage cat gs://<app-data bucket>/db/handoff.json` shows who owns the database.
+
 No `deploy.yml` changes are needed to overlay existing secrets — that workflow only overlays the LiveKit secret and the donor/listener bearer tokens; every other secret's Cloud Run wiring lives in Terraform's `env {}` blocks and persists across deploys (`lifecycle.ignore_changes` on the image only). Adding a brand-new *pasted* provider key (OpenAI, Anthropic, ElevenLabs) requires a `terraform apply` followed by exactly one `deploy.set-secret` call. Gemini has no secret: grant `roles/aiplatform.user` with `deploy.apply`, then deploy the image that calls Vertex.
 
 ### 6. Initial deployment
@@ -140,7 +149,7 @@ curl https://$(gcloud run services describe kodama-api-dev --region europe-west1
 # intercepts paths ending in "z" for its own internal use.
 ```
 
-Custom domain for the live Patient-0 / Terraform `env=dev` service: `https://dev.api.kodama.house` (Cloud Run domain mapping). `api.kodama.house` is reserved for a Horizon B prod env and currently has no DNS — do not document it as live.
+Custom domain for the Terraform `env=dev` service: `https://dev.api.kodama.house` (Cloud Run domain mapping). `api.kodama.house` is reserved for a prod environment and has no DNS — do not document it as live.
 
 ---
 
@@ -257,6 +266,16 @@ uv run inv deploy.logs
 
 `--hosted` pins the `gcp-dev` profile for that process (SharedPreferences still remembering "Here" from the laptop stack cannot win). Switch back to the laptop stack with plain `uv run inv donor.run` after `inv dev.up`.
 
+### Smoke test
+
+The same loop as the laptop stack ([`00-overview.md`](00-overview.md) "Quick start"), against hosted dev:
+
+- `GET https://dev.api.kodama.house/v1/version` shows which commit dev serves; `uv run inv deploy.check` checks health and LiveKit TLS.
+- **Listener:** on a presence seeded from a starter (`donor-elias` above, or `donor-aina`), hold the mic and ask where Elias worked. Expect a spoken answer from the railway page, cited. Ask what Elias thought about spaceflight: expect an abstention, not a guess.
+- **Donor:** start a session; Kodama greets from the onboarding graph (introduction), not from a blank interviewer.
+- Presences created at runtime with `POST /v1/presences` (Arnold, for example) start empty: they are not the eval fixture.
+- The automated version is `uv run --group demo inv demo.e2e` (`--level=smoke`, `text` or `full`), which signs in with a saved test passkey; run the full level after any change to the voice path.
+
 TestFlight donor builds bake the hosted URL and bearer token at build time. Manual config-gen for a release IPA:
 
 ```bash
@@ -270,7 +289,7 @@ uv run inv listener.config-gen --host=dev.api.kodama.house
 
 - **Cloud Run fails to start**: check logs via `uv run inv deploy.logs`. Common causes: secret not populated, Dockerfile build error, Litestream/FUSE misconfig.
 - **Empty memorome / unknown presence**: GCP-dev presences are created at runtime. Seed Elias with `uv run inv memorome.bootstrap --donor=donor-elias --url=https://dev.api.kodama.house` (eval token from Secret Manager). `POST /v1/presences` alone leaves an empty scaffold (Arnold).
-- **Memorome rename (W-008):** deploy the Terraform mount-path change (`/memoromes`, volume name `memoromes`, bucket unchanged) and the new image together. After deploy, `GET /v1/memoromes/arnold/tree` should list `compiled/` (migrated from `wiki/` on first indexer start). `/v1/wikis/...` aliases remain until the next TestFlight.
+- **Memorome rename ([kodama#74](https://github.com/aenima-labs/kodama/issues/74)):** deploy the Terraform mount-path change (`/memoromes`, volume name `memoromes`, bucket unchanged) and the new image together. After deploy, `GET /v1/memoromes/arnold/tree` should list `compiled/` (migrated from `wiki/` on first indexer start). `/v1/wikis/...` aliases remain until the next TestFlight.
 - **LiveKit connection fails**: verify `KODAMA_LIVEKIT__URL` is the LiveKit Cloud WSS URL (not `ws://`).
-- **Hosted search is FTS-only / embed jobs NAK**: after W-012 A3 the image must select `embed_provider=openai` (`config/gcp.yaml` plus Terraform `KODAMA_MODELS__EMBED_PROVIDER`). Apply terraform, deploy the new image, then confirm logs are not `memorome_search: embedding failed, using BM25 only`. The pipeline backfill scanner republishes rows with `embedding IS NULL`.
+- **Hosted search is FTS-only / embed jobs NAK**: since the Sep 2026 embedder change ([kodama#77](https://github.com/aenima-labs/kodama/issues/77)) the image must select `embed_provider=openai` (`config/gcp.yaml` plus Terraform `KODAMA_MODELS__EMBED_PROVIDER`). Apply terraform, deploy the new image, then confirm logs are not `memorome_search: embedding failed, using BM25 only`. The pipeline backfill scanner republishes rows with `embedding IS NULL`.
 - **Google sign-in “Couldn’t find this account” for `@aenimalabs.com` / `@kodama.house`**: that address is a Gmail send-as alias, not a Google identity. Google never calls `/auth/google/callback`. Sign in as the primary (`anton@chernov.io`); Kodama accepts it via `platform.allowed_emails`. Workspace directory aliases still pass after a successful primary login via the `hd` claim.

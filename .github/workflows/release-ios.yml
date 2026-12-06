@@ -56,7 +56,7 @@ jobs:
 
     env:
       # fastlane match — read-only in CI, decrypts certs/profiles from the
-      # private chernov-consulting/kodama-ios-certs repo.
+      # private aenima-labs/kodama-ios-certs repo.
       MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
       MATCH_GIT_URL: ${{ secrets.MATCH_GIT_URL }}
       MATCH_GIT_BASIC_AUTHORIZATION: ${{ secrets.MATCH_GIT_BASIC_AUTHORIZATION }}

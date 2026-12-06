@@ -1,5 +1,7 @@
 # Kodama — After Slush: Slush guests talk to Aina's guide at home
 
+> **Archived 1 Dec 2026: Slush is over.** Kept as the record of the event; nothing here is current. Open follow-ups are issues on the [board](https://github.com/orgs/aenima-labs/projects/1).
+
 > **Status:** Draft
 > **Owner:** Anton Chernov
 > **Last updated:** 2026-11-15

@@ -1,11 +1,13 @@
 # Kodama — Slush demos: automated checks and how to run the station
 
+> **Archived 1 Dec 2026: Slush is over.** Kept as the record of the event; nothing here is current. Open follow-ups are issues on the [board](https://github.com/orgs/aenima-labs/projects/1). §2.1's cause was later corrected: Cloud Run's IPv6 egress carries at most 1,280 bytes, and the agent's 1,200-byte SCTP packets are 1,285 bytes as IPv6. The LiveKit server SDK upgrade (v2.20.1, PR 55) fixed it.
+
 > **Status:** Draft
 > **Owner:** Anton Chernov
 > **Last updated:** 2026-11-16
 > **Version:** 0.10
 
-> **On the day, use [`demo/slush/README.md`](../demo/slush/README.md)** (the `slush` command and the stage card). This page is the test record; you don't need it to run the demo.
+> **On the day, use [`demo/slush/README.md`](../../demo/slush/README.md)** (the `slush` command and the stage card). This page is the test record; you don't need it to run the demo.
 
 ## Changelog
 

@@ -11,7 +11,7 @@ import (
 )
 
 // A listener-mode reply that calls abstain files a listener_miss void in the
-// listener's own folder (docs/14-memorome.md §5, OD-015). The abstain tool
+// listener's own folder (docs/14-memorome.md §5). The abstain tool
 // itself writes nothing: a speculative reply runs its tools and may be
 // dropped, so the void is filed from the outcome of the reply the session
 // kept, after the turn is stored.

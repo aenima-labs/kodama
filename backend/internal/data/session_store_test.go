@@ -462,6 +462,9 @@ func TestSessionStore_ListRecent(t *testing.T) {
 		t.Fatalf("sess-new slug = %q", byID["sess-new"].PresenceSlug)
 	}
 
+	if n, err := sessions.CountRecent(ctx, data.ListRecentFilter{Limit: 2}); err != nil || n != len(all) {
+		t.Fatalf("count %d (%v), want %d", n, err, len(all))
+	}
 	limited, err := sessions.ListRecent(ctx, data.ListRecentFilter{Limit: 2})
 	if err != nil {
 		t.Fatalf("ListRecent limit: %v", err)

@@ -278,7 +278,7 @@ func openaiLLMBaseURL(raw string) string {
 // BuildEmbedder returns an Embedder for the configured embed_provider.
 // Default is local Ollama (nomic-embed-text). Hosted GCP uses OpenAI
 // (text-embedding-3-small). Mixing models across environments breaks
-// cosine comparability — see OD-004.
+// cosine comparability — see docs/14-memorome.md §6.
 func BuildEmbedder(cfg *config.Config) (model.Embedder, error) {
 	p := cfg.Models.EmbedProvider
 	if p == "" {

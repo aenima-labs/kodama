@@ -22,11 +22,23 @@ type requestAuthenticator struct {
 	db  *data.DB
 	// cat is the platform catalog; nil when kodama-api runs without Postgres.
 	// Device tokens minted by platform invites live there.
-	cat *catalog.Store
+	cat requestCatalog
+}
+
+// requestCatalog is what request authentication reads from the platform
+// catalog.
+type requestCatalog interface {
+	LookupDeviceToken(ctx context.Context, raw string) (catalog.DeviceToken, error)
+	GetListener(ctx context.Context, id string) (catalog.Listener, error)
+	TouchDeviceClient(ctx context.Context, raw, version, platform string) error
 }
 
 func bindRequestAuth(cfg *config.Config, db *data.DB, cat *catalog.Store) {
-	requestAuth = &requestAuthenticator{cfg: cfg, db: db, cat: cat}
+	requestAuth = &requestAuthenticator{cfg: cfg, db: db}
+	// A nil *catalog.Store in the interface would not compare equal to nil.
+	if cat != nil {
+		requestAuth.cat = cat
+	}
 }
 
 func hasValidAdminToken(r *http.Request, cfg *config.Config) bool {
@@ -93,6 +105,14 @@ func lookupDeviceRole(ctx context.Context, token string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// namedListeners is the platform catalog's listeners, or nil without one.
+func namedListeners() data.NamedListeners {
+	if requestAuth == nil || requestAuth.cat == nil {
+		return nil
+	}
+	return requestAuth.cat
 }
 
 // boundListener is the named listener a device token was minted for.

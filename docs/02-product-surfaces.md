@@ -1,8 +1,8 @@
 # Kodama — Product Surfaces (current)
 
-> **Last updated:** 2026-11-02
+> **Last updated:** 2026-12-01
 
-Two family surfaces are active, plus the operator platform (Surface 3). Donation is no longer "seed-file only": the donor app creates presences and runs the onboarding graph over voice. The listener app talks to a presence's memorome. See [`docs/06-mvp-scope.md`](06-mvp-scope.md) for the honest working/not-working split.
+Two family surfaces are active, plus the operator platform (Surface 3). Donation is no longer "seed-file only": the donor app creates presences and runs the onboarding graph over voice. The listener app talks to a presence's memorome. This page describes what each surface does today; planned work is on the [Ænima Labs board](https://github.com/orgs/aenima-labs/projects/1).
 
 ---
 
@@ -17,30 +17,19 @@ A listener has a voice conversation with a presence. The friend persona grounds 
 3. Speak. The agent transcribes, searches the compiled memorome (`memorome_search` / `memorome_read`), generates a grounded response, and speaks it back.
 4. Repeat. Barge-in cancels in-flight TTS.
 
-### In
+### What it does
 
-| Feature | Status |
-|---------|--------|
-| Voice in → voice out loop | Working (inbound RTP; outbound TTS data channel) |
-| `memorome_search` / `memorome_read` / `memorome_list` | Working (FTS5 + embedding BLOB, RRF) |
-| `cite` + provenance binding | Working (listener/friend only) |
-| `abstain` | Working |
-| Session transcript persisted | Working (SQLite `conversations`) |
-| Barge-in | Working |
-
-### Out
-
-| Feature | Why |
+| Feature | How |
 |---------|-----|
-| NFC tap unlock | No hardware; requires auth infrastructure |
-| Presence / recipient access control | Static bearer tokens only |
-| Rate limiting / dependency detection | Policy layer deferred |
-| Fade / lifecycle state | No lifecycle yet |
-| Voice cloning | Needs consent infra |
-| Photo reveal card | Needs multi-modal corpus |
-| Transcript clip reveal card | Designed; not the current UI |
-| Live transcript on the listener screen | Slush item LIS2 (W-018) |
-| `recall` backthought | W-003; see [`docs/12-cognition.md`](12-cognition.md) |
+| Voice in → voice out | Microphone as a WebRTC Opus track in; Kodama's voice out on the agent's Opus track `kodama-voice` ([`22-cascade-voice-track.md`](22-cascade-voice-track.md)). Per presence, the cascade (STT → LLM → TTS) or the Gemini Live engine ([`21-gemini-live.md`](21-gemini-live.md)) |
+| Fillers while a reply is prepared | Per-presence level `fillers=off\|light\|normal\|heavy` ([`09-latency.md`](09-latency.md) "Filling the silence") |
+| `memorome_search` / `memorome_read` / `memorome_list` | FTS5 + embedding BLOB, RRF; recall placement per presence ([`12-cognition.md`](12-cognition.md) §4.1) |
+| `cite` + provenance binding | Listener/friend only; a reply that makes donor claims without citing a page goes to the uncited-claim classifier, which can replace it |
+| `abstain` | The guide says the memorome does not answer, instead of guessing |
+| Family photos | When the delivered answer cites a page that has a photo, the listener app shows it with its caption |
+| Named listeners | A passkey says which listener is holding the device; each named listener has their own Kodama memory |
+| Session transcript persisted | SQLite `conversations` |
+| Barge-in | Talking over Kodama stops its voice |
 
 ---
 
@@ -50,28 +39,22 @@ Donation is a live voice conversation with the interviewer persona, driven by th
 
 The Elias starter memorome (`data/memorome-starter/donor-elias/`) is a hand-authored fixture for local demos. New profiles (including Arnold on GCP dev) are empty scaffolds from `POST /v1/presences`. Marta is retired; `corpus.seed` is a no-op.
 
-### In
+### What it does
 
-| Feature | Status |
-|---------|--------|
-| Donor Flutter app | Working (TestFlight + local) |
-| Presence create / list / delete / settings | Working (`/v1/presences`) |
-| Onboarding graph over voice | Working (engine + per-turn context injection of the next unanswered item) |
-| L1 self-portrait form + status screen | Working (`/v1/presences/{slug}/onboarding*`; LiveKit stays up under the form) |
-| Persona Spec page | Working (`compiled/voice/persona-spec.md` after instruments complete) |
-| Elias memorome bootstrap | Working (`uv run inv memorome.bootstrap --donor=donor-elias`) |
-| Memorizer ingest | Working (one LLM turn per settled session) |
-| Memorome review (compiled + raw) | Working (`memorome_browser_screen.dart`) |
-| Photo / video staging upload | Working (staging review + vision draft + Kodama overlay; confirm writes `raw/media/`) |
-
-### Out
-
-| Feature | Why |
+| Feature | How |
 |---------|-----|
-| Guided L2 interview sequencing | Question bank is data; guided flow is 2027 (roadmap v3 Y4) |
-| Media consent management | Deferred |
-| Documents / audio / chat-export ingest | Photos and videos only |
-| SCHEMA.md enforcement | Prompted, not validated (W-004) |
+| Donor app | Flutter: TestFlight, web (`donor.kodama.house`) and local |
+| Presence create / list / delete / settings | `/v1/presences` |
+| Onboarding graph over voice | Engine + per-turn context injection of the next step ([`03-architecture.md`](03-architecture.md) "Onboarding graph") |
+| L1 self-portrait form + status screen | `/v1/presences/{slug}/onboarding*`; LiveKit stays up under the form |
+| Persona Spec page | `compiled/voice/persona-spec.md`, written when the instruments complete |
+| Starter memorome bootstrap | `uv run inv memorome.bootstrap --donor=donor-elias` (or `donor-aina`) |
+| Memorizer ingest | One LLM pass per settled session; the write tools refuse damaging writes and silent overwrites ([`14-memorome.md`](14-memorome.md) §4) |
+| Voids | Template and contradiction voids offered to the interviewer ([`14-memorome.md`](14-memorome.md) §5) |
+| Memorome review (compiled + raw) | `memorome_browser_screen.dart` |
+| Photo / video staging upload | Staging review + vision draft + Kodama overlay; confirm writes `raw/media/` |
+
+Only photos and videos can be donated as media; L2 interview modules are not yet a guided sequence.
 
 The longer donation-surface design remains in [`docs/archive/v1-product-surfaces.md`](archive/v1-product-surfaces.md) as historical context.
 
@@ -81,23 +64,16 @@ The longer donation-surface design remains in [`docs/archive/v1-product-surfaces
 
 Operator-only. Not a family product; donors and listeners never see it. Hosted as Next.js (`platform/frontend`) by the one Cloud Run service `kodama-platform` at `platform.kodama.house`. The same container runs the catalog API (`cmd/platform`), and Next proxies `/v1` `/auth` `/health` `/ready` to it. Google sign-in (`@kodama.house` / `@aenimalabs.com` operators auto-register). Vocabulary: [`13-glossary.md`](13-glossary.md) "Apps and services".
 
-### In
+### What it does
 
-| Feature | Status |
-|---------|--------|
-| Presence catalog (register, status, notes, activate) | Working (Postgres catalog; `kodama-api` reads the same rows) |
-| Donor / listener invite codes as QR | Working (`POST /v1/admin/presences/{id}/invites`, `POST /v1/invites/{code}/consume`) |
-| NFC pad binding (`https://kodama.house/t/{public_id}`) | API working; no platform writer (family apps later) |
-| Circumstances eval runs per presence: configure pack, run, log, results | Working (Cloud Run Job `circumstances-run`; results in `eval_runs` / `eval_run_cases`) |
-| Two-run comparison by `case_id` | Working |
-| Session traces (`/traces`), prompt registry (`/prompts`), versioned presence settings | Working (W-015–W-017) |
-| Readable eval case view and run results summary | Not yet (Slush items EVF2, EVF3; case detail is raw JSON today) |
-
-### Out
-
-| Feature | Why |
+| Feature | How |
 |---------|-----|
-| Donor / listener apps redeeming invites | Hosted web uses QR handoff device tokens; invite-code redeem is still a follow-up |
-| NFC tap-to-wake in family apps | `NfcWakeBinder` exists in `kodama_core`, not wired |
-| Hosting a separate eval report UI | The platform is the UI; Circumstances stays the runner |
-| Memorome search on Postgres | FTS/embeddings stay in SQLite |
+| Presence catalog (register, status, notes, activate) | Postgres catalog; `kodama-api` reads the same rows |
+| Named listeners, passkeys, enrollment links | Platform People panel and `kdctl invites mint`; an enrollment link can be emailed |
+| Donor / listener invite codes as QR | `POST /v1/admin/presences/{id}/invites`, `POST /v1/invites/{code}/consume` |
+| NFC pad binding (`https://kodama.house/t/{public_id}`) | API only: no platform writer, and the family apps do not read pads yet |
+| Circumstances eval runs per presence: configure pack, run, log, results | Cloud Run Job `circumstances-run`; results in `eval_runs` / `eval_run_cases`; case detail is raw JSON |
+| Two-run comparison by `case_id` | Platform and `kdctl evals compare` |
+| Session traces (`/traces`), prompt registry (`/prompts`), versioned presence settings | Platform pages and `kdctl` |
+
+By design: the platform is the eval UI and Circumstances stays the runner (no separate report UI); memorome search stays in SQLite, not Postgres.

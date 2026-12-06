@@ -124,13 +124,21 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, js
 
 	reg := newSessionRegistry()
 
+	// Sessions run on their own goroutines; track them so Run returns only
+	// after they have ended and written their last rows.
+	var sessions sessionTracker
+	defer sessions.closeAndWait(sessionDrain)
+
 	sub, err := nc.Subscribe("sessions.start", func(msg *nats.Msg) {
 		// A session sends no HTTP while it runs; hold the instance until it ends.
 		release := busy.Hold("voice session")
-		go func() {
+		if !sessions.start(func() {
 			defer release()
 			startVoiceSession(ctx, msg.Data, sessionHandler, cfg, lkCfg, js, vadCfg, reg, nc)
-		}()
+		}) {
+			release()
+			slog.Warn("agent: shutting down; session start dropped")
+		}
 	})
 	if err != nil {
 		return err
