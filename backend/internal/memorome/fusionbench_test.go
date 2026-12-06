@@ -209,7 +209,7 @@ func order(scores map[string]float64) []string {
 	return out
 }
 
-func rankOf(list []string, target string) int {
+func pathRank(list []string, target string) int {
 	for i, p := range list {
 		if p == target {
 			return i + 1
@@ -319,7 +319,7 @@ func matches(ctx context.Context, t *testing.T, db *data.DB, presenceID, path st
 	return out
 }
 
-func loadQuestions(t *testing.T, root string, set string, files ...string) []benchQuestion {
+func loadResearchQuestions(t *testing.T, root string, set string, files ...string) []benchQuestion {
 	var qs []benchQuestion
 	for _, f := range files {
 		raw, err := os.ReadFile(filepath.Join(root, "research", f))
@@ -445,9 +445,9 @@ func fusionCorpus(t *testing.T, ctx context.Context, emb *cachedEmbedder, corpus
 	return out
 }
 
-// mcnemarAt is the exact two-sided McNemar test of "target within the first
+// mcnemarTop is the exact two-sided McNemar test of "target within the first
 // at" between two rankings of the same questions.
-func mcnemarAt(a, b []int, at int) (int, int, float64) {
+func mcnemarTop(a, b []int, at int) (int, int, float64) {
 	conv := func(r []int) []int {
 		out := make([]int, len(r))
 		for i, x := range r {
@@ -483,9 +483,9 @@ func TestFusionBench(t *testing.T) {
 	root := repoRoot(t)
 	emb := newBenchEmbedder(url)
 	sets := map[string][]benchQuestion{
-		"spike":   loadQuestions(t, root, "spike", "page-chunking/questions.json", "page-chunking/questions-b.json"),
-		"keyword": loadQuestions(t, root, "keyword", "hybrid-fusion/questions-keyword.json"),
-		"link":    loadQuestions(t, root, "link", "recall-expansion/questions-link.json"),
+		"spike":   loadResearchQuestions(t, root, "spike", "page-chunking/questions.json", "page-chunking/questions-b.json"),
+		"keyword": loadResearchQuestions(t, root, "keyword", "hybrid-fusion/questions-keyword.json"),
+		"link":    loadResearchQuestions(t, root, "link", "recall-expansion/questions-link.json"),
 	}
 	aina := loadPages(t, filepath.Join(root, "data", "memorome-starter", "donor-aina", "compiled"))
 	pool := append(loadPages(t, filepath.Join(root, "data", "memorome-starter", "donor-elias", "compiled")),
@@ -605,7 +605,7 @@ func TestFusionBench(t *testing.T) {
 							if depth > 0 {
 								fq = truncated(q, depth)
 							}
-							rank := rankOf(r.fuse(fq), q.Target)
+							rank := pathRank(r.fuse(fq), q.Target)
 							res.Ranks = append(res.Ranks, rank)
 							if rank == 1 {
 								res.Top1++
@@ -622,7 +622,7 @@ func TestFusionBench(t *testing.T) {
 						}
 						res.Tests = map[string]any{}
 						for _, at := range []int{1, 4, 5} {
-							a, b, p := mcnemarAt(base, res.Ranks, at)
+							a, b, p := mcnemarTop(base, res.Ranks, at)
 							res.Tests[fmt.Sprintf("top%d", at)] = map[string]any{"before_only": a, "rule_only": b, "p": round3(p)}
 						}
 						results = append(results, res)
@@ -697,9 +697,9 @@ func recallLevels(t *testing.T, qs []*fusionQuestion) {
 				seenLevel[level] = true
 				levels = append(levels, level)
 			}
-			ranks[k][level] = append(ranks[k][level], rankOf(got, q.Target))
+			ranks[k][level] = append(ranks[k][level], pathRank(got, q.Target))
 			if q.Companion != "" {
-				comp[k][level] = append(comp[k][level], rankOf(got, q.Companion))
+				comp[k][level] = append(comp[k][level], pathRank(got, q.Companion))
 			}
 		}
 	}
@@ -731,11 +731,11 @@ func recallLevels(t *testing.T, qs []*fusionQuestion) {
 				line += fmt.Sprintf(" | companion %2d/%2d/%2d", within(c, 4), within(c, 5), within(c, 12))
 			}
 			if level != "0" {
-				a1, b1, p1 := mcnemarAt(ranks[k]["0"], r, 1)
-				a5, b5, p5 := mcnemarAt(ranks[k]["0"], r, 5)
+				a1, b1, p1 := mcnemarTop(ranks[k]["0"], r, 1)
+				a5, b5, p5 := mcnemarTop(ranks[k]["0"], r, 5)
 				line += fmt.Sprintf(" | vs 0 first %d:%d p %.3f top5 %d:%d p %.3f", a1, b1, p1, a5, b5, p5)
 				if c := comp[k][level]; c != nil {
-					a, b, p := mcnemarAt(comp[k]["0"], c, 5)
+					a, b, p := mcnemarTop(comp[k]["0"], c, 5)
 					line += fmt.Sprintf(" | companion top5 %d:%d p %.3f", a, b, p)
 				}
 			}
