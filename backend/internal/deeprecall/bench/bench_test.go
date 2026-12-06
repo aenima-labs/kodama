@@ -279,3 +279,5 @@ func TestBenchReaderModel(t *testing.T) {
 		t.Fatal("--reader model without a reader model build accepted")
 	}
 }
+
+func (keepFirst) Capabilities() adkmodel.Capabilities { return adkmodel.Capabilities{} }

@@ -203,3 +203,5 @@ func TestReaderModel(t *testing.T) {
 		t.Fatalf("no config provider = %q", p)
 	}
 }
+
+func (*readerLLM) Capabilities() adkmodel.Capabilities { return adkmodel.Capabilities{} }

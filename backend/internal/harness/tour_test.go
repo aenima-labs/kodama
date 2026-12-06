@@ -588,3 +588,5 @@ func TestTourClassifierNeverDelaysAnAnswer(t *testing.T) {
 		t.Fatalf("the turn waited %v", d)
 	}
 }
+
+func (*tourFake) Capabilities() adkmodel.Capabilities { return adkmodel.Capabilities{} }

@@ -578,3 +578,5 @@ func TestStartsMemorizerJob(t *testing.T) {
 		}
 	}
 }
+
+func (*groundedLLM) Capabilities() adkmodel.Capabilities { return adkmodel.Capabilities{} }
