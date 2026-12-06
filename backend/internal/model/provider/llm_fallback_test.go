@@ -1,8 +1,10 @@
 package provider
 
 import (
+	"context"
 	"encoding/json"
 	"io"
+	"iter"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -205,5 +207,54 @@ func TestBuildLLM_SlotOnFallbackProviderHasNoFallback(t *testing.T) {
 	}
 	if _, ok := llm.(*fallbackLLM); ok {
 		t.Fatal("got a fallback model")
+	}
+}
+
+// recordingLLM keeps the request it was called with.
+type recordingLLM struct{ got *adkmodel.LLMRequest }
+
+func (r *recordingLLM) Name() string                        { return "gemini-backup" }
+func (r *recordingLLM) Capabilities() adkmodel.Capabilities { return adkmodel.Capabilities{} }
+func (r *recordingLLM) GenerateContent(_ context.Context, req *adkmodel.LLMRequest, _ bool) iter.Seq2[*adkmodel.LLMResponse, error] {
+	r.got = req
+	return func(func(*adkmodel.LLMResponse, error) bool) {}
+}
+
+// The primary's function calls carry no thought signature, which Gemini 3
+// rejects in the current turn; the backup marks them, keeps Gemini's own,
+// and leaves the caller's history as it was.
+func TestSignForeignCalls(t *testing.T) {
+	t.Parallel()
+	foreign := &genai.Part{FunctionCall: &genai.FunctionCall{ID: "call_1", Name: "memorome_search"}}
+	own := &genai.Part{FunctionCall: &genai.FunctionCall{Name: "memorome_search"}, ThoughtSignature: []byte("gemini's")}
+	text := genai.NewContentFromText("hi", genai.RoleUser)
+	model := &genai.Content{Role: genai.RoleModel, Parts: []*genai.Part{{Text: "looking"}, foreign, own}}
+	history := []*genai.Content{text, model}
+	req := &adkmodel.LLMRequest{Contents: history}
+
+	inner := &recordingLLM{}
+	for range (signForeignCalls{inner}).GenerateContent(t.Context(), req, false) {
+	}
+
+	parts := inner.got.Contents[1].Parts
+	if string(parts[1].ThoughtSignature) != geminiSkipSignature {
+		t.Fatalf("foreign call signature = %q", parts[1].ThoughtSignature)
+	}
+	if string(parts[2].ThoughtSignature) != "gemini's" {
+		t.Fatalf("own call signature = %q", parts[2].ThoughtSignature)
+	}
+	if parts[0].Text != "looking" || inner.got.Contents[0] != text {
+		t.Fatalf("other parts changed: %+v", inner.got.Contents)
+	}
+	if foreign.ThoughtSignature != nil || history[1] != model || model.Parts[1] != foreign {
+		t.Fatal("the caller's history was edited")
+	}
+}
+
+func TestSignedContentsLeavesSignedHistoryAlone(t *testing.T) {
+	t.Parallel()
+	history := []*genai.Content{genai.NewContentFromText("hi", genai.RoleUser)}
+	if got := signedContents(history); &got[0] != &history[0] {
+		t.Fatal("copied a history with nothing to sign")
 	}
 }
