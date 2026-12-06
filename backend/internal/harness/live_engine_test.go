@@ -545,8 +545,8 @@ func TestLive_VoidHitIsReadAndCited(t *testing.T) {
 	t.Parallel()
 	const void = "compiled/voids/daughters-partner.md"
 	const theme = "compiled/themes/approval.md"
-	if !strings.Contains(liveSessionNote, "void page") {
-		t.Fatalf("liveSessionNote does not tell Live to read a void page: %q", liveSessionNote)
+	if note := liveSessionNote(liveToolDeclarations(nil)); !strings.Contains(note, "void page") {
+		t.Fatalf("the session note does not tell Live to read a void page: %q", note)
 	}
 	ls, conn, _, ctx := newLiveTestSession(t, true)
 	store := &lockedSessions{}
