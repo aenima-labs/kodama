@@ -73,7 +73,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("card"); ap.add_argument("out")
     ap.add_argument("--model", default="gemma4:e4b")
-    ap.add_argument("--think", default="off", choices=["on", "off"])
+    ap.add_argument("--think", default="off", choices=["on", "off", "low", "medium", "high"],
+                    help="a model that always reasons (gpt-oss) takes a level, not on/off")
     ap.add_argument("--parts", type=int, default=6)
     ap.add_argument("--words", type=int, default=2700)
     ap.add_argument("--temperature", type=float, default=0.7)
@@ -95,6 +96,9 @@ def main():
     episode = (f"EPISODE CARD {card['id']} — {card['title']}\nWho: {', '.join(card['who'])}\nWhen: {card['when']}\n"
                f"Where: {card['where']}\nWhat happened: {' '.join(card['what'].split())}\n"
                f"The sitting is recorded on {card['date']} at {card['place']}.")
+    # Reasoning tokens count against num_predict, so a thinking model gets room for them.
+    think = {"on": True, "off": False}.get(a.think, a.think)
+    num_predict = int(part_words * 2.5) + (0 if a.think == "off" else 4000)
     paras, calls = [], []
     for i, group in enumerate(groups):
         last = i == len(groups) - 1
@@ -109,7 +113,7 @@ def main():
                    "Do not end the interview: stop after an answer from Aina, mid-conversation.")
                 + " Start with **Interviewer:**.")
         text, meta = chat(a.model, [{"role": "system", "content": system}, {"role": "user", "content": task}],
-                          a.think == "on", int(part_words * 2.5), a.temperature, a.num_ctx)
+                          think, num_predict, a.temperature, a.num_ctx)
         got = clean(text)
         meta["words"] = sum(len(p.split()) for p in got)
         calls.append(meta)

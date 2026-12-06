@@ -6,12 +6,15 @@ import (
 	"encoding/json"
 	"math"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	lksdk "github.com/livekit/server-sdk-go/v2"
 	"google.golang.org/genai"
+
+	"github.com/aenimalabs/kodama/internal/data"
 )
 
 // fakeLiveConn records what the engine sends and returns queued messages.
@@ -522,5 +525,81 @@ func TestLive_ReadPageIsCited(t *testing.T) {
 	}
 	if len(out.ReadPaths) != 3 || !out.Searched {
 		t.Fatalf("read_paths %v, searched %v", out.ReadPaths, out.Searched)
+	}
+}
+
+// searchStubPages is stubPages whose search returns hits.
+type searchStubPages struct {
+	stubPages
+	hits []data.MemoromeHit
+}
+
+func (s searchStubPages) Search(context.Context, string, string, []float32, string, int, data.PageFilter) ([]data.MemoromeHit, error) {
+	return s.hits, nil
+}
+
+// TestLive_VoidHitIsReadAndCited: a void page in Live's search results
+// carries a note to read it before answering, and a decline after that read
+// cites the void.
+func TestLive_VoidHitIsReadAndCited(t *testing.T) {
+	t.Parallel()
+	const void = "compiled/voids/daughters-partner.md"
+	const theme = "compiled/themes/approval.md"
+	if note := liveSessionNote(liveToolDeclarations(nil)); !strings.Contains(note, "void page") {
+		t.Fatalf("the session note does not tell Live to read a void page: %q", note)
+	}
+	ls, conn, _, ctx := newLiveTestSession(t, true)
+	store := &lockedSessions{}
+	ls.vs.deps.Sessions = store
+	ls.vs.deps.Handler = &SessionHandler{memoromePages: searchStubPages{
+		stubPages: stubPages{pages: map[string]string{
+			void: "Aina chose not to record what she thinks of the man Kaisa has been with since 2025.",
+		}},
+		hits: []data.MemoromeHit{
+			{Path: void, Excerpt: "Aina chose not to record what she thinks of the man", Metadata: `{"lifecycle":"declined","tags":["void"]}`},
+			{Path: theme, Excerpt: "Approval is not something you wait for.", Metadata: `{"tags":["values"]}`},
+		},
+	}}
+
+	ls.handle(ctx, conn, &genai.LiveServerMessage{ServerContent: &genai.LiveServerContent{
+		InputTranscription: &genai.Transcription{Text: "Mum wasn't sure about the man I'm with. How would she feel about that?"},
+	}})
+	ls.handle(ctx, conn, &genai.LiveServerMessage{ToolCall: &genai.LiveServerToolCall{FunctionCalls: []*genai.FunctionCall{
+		{ID: "c1", Name: "memorome_search", Args: map[string]any{"query": "Kaisa's partner"}},
+	}}})
+	waitFor(t, "the search response", func() bool { return len(conn.toolResponses()) == 1 })
+	results, _ := conn.toolResponses()[0].Response["results"].([]any)
+	if len(results) != 2 {
+		t.Fatalf("search response %v", conn.toolResponses()[0].Response)
+	}
+	notes := map[string]any{}
+	for _, r := range results {
+		hit, _ := r.(map[string]any)
+		notes[hit["path"].(string)] = hit["note"]
+	}
+	if notes[void] != liveVoidNote {
+		t.Fatalf("void hit note %q, want %q", notes[void], liveVoidNote)
+	}
+	if notes[theme] != nil {
+		t.Fatalf("a page that is not a void got the note %q", notes[theme])
+	}
+
+	ls.handle(ctx, conn, &genai.LiveServerMessage{ToolCall: &genai.LiveServerToolCall{FunctionCalls: []*genai.FunctionCall{
+		{ID: "c2", Name: "memorome_read", Args: map[string]any{"path": void}},
+	}}})
+	waitFor(t, "the read response", func() bool { return len(conn.toolResponses()) == 2 })
+	ls.handle(ctx, conn, audioMsg(tone(200*time.Millisecond)))
+	ls.handle(ctx, conn, &genai.LiveServerMessage{ServerContent: &genai.LiveServerContent{
+		OutputTranscription: &genai.Transcription{Text: "She chose to keep that between the two of you."},
+	}})
+	ls.handle(ctx, conn, &genai.LiveServerMessage{ServerContent: &genai.LiveServerContent{TurnComplete: true}})
+
+	waitFor(t, "the stored turn", func() bool { return len(store.turns()) == 1 })
+	var out TurnOutcome
+	if err := json.Unmarshal([]byte(store.turns()[0].outcome), &out); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(out.CitePaths, []string{void}) {
+		t.Fatalf("cite_paths %v, want [%s]", out.CitePaths, void)
 	}
 }

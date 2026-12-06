@@ -3,14 +3,17 @@ package harness
 import (
 	"context"
 	"encoding/json"
+	"iter"
 	"strings"
 	"testing"
 
 	adkmodel "google.golang.org/adk/v2/model"
 	"google.golang.org/genai"
 
+	"github.com/aenimalabs/kodama/internal/data"
 	promptctx "github.com/aenimalabs/kodama/internal/harness/context"
 	"github.com/aenimalabs/kodama/internal/telemetry"
+	"github.com/aenimalabs/kodama/internal/usage"
 	"go.opentelemetry.io/otel/sdk/trace"
 )
 
@@ -203,5 +206,55 @@ func TestInstrumentLLM_RecordsTheTemperatureSent(t *testing.T) {
 				t.Fatalf("temperature = %#v, want %v", got, c.want)
 			}
 		})
+	}
+}
+
+// fallbackFake stands in for the fallback model BuildLLM returns: it serves the call
+// with its backup, leaves the backup's name on the request, and maps names to
+// providers.
+type fallbackFake struct{}
+
+func (fallbackFake) Name() string { return "gpt-primary" }
+
+func (fallbackFake) Capabilities() adkmodel.Capabilities { return adkmodel.Capabilities{} }
+
+func (fallbackFake) ProviderOf(model string) (string, bool) {
+	switch model {
+	case "gpt-primary":
+		return "openai", true
+	case "gemini-backup":
+		return "gemini", true
+	}
+	return "", false
+}
+
+func (fallbackFake) GenerateContent(_ context.Context, req *adkmodel.LLMRequest, _ bool) iter.Seq2[*adkmodel.LLMResponse, error] {
+	return func(yield func(*adkmodel.LLMResponse, error) bool) {
+		req.Model = "gemini-backup"
+		yield(&adkmodel.LLMResponse{
+			Content:       genai.NewContentFromText("ok", genai.RoleModel),
+			UsageMetadata: &genai.GenerateContentResponseUsageMetadata{PromptTokenCount: 100, CandidatesTokenCount: 7},
+		}, nil)
+	}
+}
+
+// A call the backup served is billed to the backup's provider and model.
+func TestInstrumentLLM_BillsTheProviderThatServed(t *testing.T) {
+	t.Parallel()
+	llm := InstrumentLLM(fallbackFake{}, "openai", 0)
+	ctx, flush := usage.Bind(usage.WithComponent(context.Background(), "realtime"), usage.Meta{PresenceID: "p", SessionID: "s"})
+	req := &adkmodel.LLMRequest{Model: "gpt-primary", Contents: []*genai.Content{genai.NewContentFromText("hi", genai.RoleUser)}}
+	for _, err := range llm.GenerateContent(ctx, req, false) {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	var got data.UsageDelta
+	flush(func(d data.UsageDelta) { got = d })
+	if len(got.Buckets) != 1 {
+		t.Fatalf("buckets = %+v", got.Buckets)
+	}
+	if b := got.Buckets[0]; b.Provider != "gemini" || b.Model != "gemini-backup" || b.InputTokens != 100 || b.OutputTokens != 7 {
+		t.Fatalf("bucket = %+v", b)
 	}
 }

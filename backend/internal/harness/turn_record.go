@@ -69,7 +69,8 @@ type TurnTiming struct {
 	Interrupted bool `json:"interrupted,omitempty"`
 	// Heard is how much of the reply was played when the listener spoke
 	// over it: on the voice track, where the turn lasts until its reply has
-	// been heard, and when the barge-in came during a filler (nothing).
+	// been heard, and nothing when they spoke before its first clip (during
+	// a filler, or while it was prepared).
 	Heard *ReplyCut `json:"heard,omitempty"`
 }
 

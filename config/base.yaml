@@ -84,7 +84,7 @@ ollama:
   embed_model: nomic-embed-text
   timeout_ms: 30000
   num_ctx: 0   # 0 = Ollama's own default; a longer prompt is cut from the front without an error
-  think: ""    # "on" | "off" for a thinking model such as gemma4; empty = Ollama's default, which thinks
+  think: ""    # "on" | "off" for a thinking model such as gemma4; "low" | "medium" | "high" for one that always reasons; empty = Ollama's default, which thinks
 
 whisper:
   base_url: http://localhost:9001
@@ -108,6 +108,12 @@ log:
   level: info
   format: json
 
+# Error reporting to Sentry (backend/internal/errreport). Empty dsn: off.
+# Hosted deploys set KODAMA_SENTRY__DSN and KODAMA_SENTRY__ENVIRONMENT.
+sentry:
+  dsn: ""
+  environment: ""
+
 # Memorizer ingest scanner. The session-end trigger (fast path) folds a
 # session into the compiled memorome as soon as it ends; this scanner is a backstop that
 # catches any session it missed (process restart, dropped NATS message,
@@ -124,6 +130,8 @@ pipeline:
 # TTS: "local" (piper sidecar) | "openai" | "elevenlabs"
 # LLM: "ollama-local" (Ollama /api/chat) | "openai" | "anthropic" | "gemini"
 # Embed: "local" (Ollama nomic-embed-text, 768-d) | "openai" (text-embedding-3-small, 1536-d)
+#        | "llamacpp" (bge-m3, 1024-d, infra/embedder) | "openrouter" (bge-m3 on OpenRouter)
+#        llamacpp and openrouter both write model id bge-m3, so their vectors mix.
 # Do not mix embed models across environments (docs/14-memorome.md §6).
 # API keys and voice IDs must come from config/secrets.yaml.
 models:
@@ -131,6 +139,7 @@ models:
   tts_provider: local      # "local" uses the piper sidecar
   tts_fallback_provider: ""  # empty = off; "openai" = fall back on quota/auth/rate-limit
   llm_provider: ollama-local  # Ollama native /api/chat on the Mac host
+  llm_fallback_provider: ""  # empty = off; another LLM provider whose default model takes a call that fails with 404, 429 or 5xx
   embed_provider: local    # "local" uses ollama nomic-embed-text
   openai_base_url: ""      # empty = https://api.openai.com/v1 (Responses API; /v1 is part of the base)
   openai_api_key: ""
@@ -139,6 +148,11 @@ models:
   openai_tts_model: "tts-1"
   openai_tts_voice: "onyx"
   openai_embed_model: "text-embedding-3-small"
+  llamacpp_embed_url: "http://localhost:8081"   # bge-m3 llama.cpp server (compose service embedder)
+  openrouter_api_key: ""                        # from config/secrets.yaml / Secret Manager
+  openrouter_embed_providers: [deepinfra, parasail]  # only these; both zero data retention
+  embed_max_chars: 3000          # bge-m3 input cap on every runtime (llama.cpp's context is 2,048 tokens)
+  embed_query_timeout_ms: 0      # 0 = 1 s llamacpp, 2 s openrouter; past it recall uses keywords
   elevenlabs_api_key: ""
   elevenlabs_voice_id: "cgSgspJ2msm6clMCkdW9"  # Jessica — playful, bright, warm
   elevenlabs_model_id: "eleven_turbo_v2_5"

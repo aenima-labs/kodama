@@ -815,6 +815,9 @@ jobs:
 
       - name: Read the Sentry auth token
         id: token
+        # An explicit `shell: bash` adds pipefail, so a failed read fails the
+        # job instead of looking like an empty token.
+        shell: bash
         run: |
           TOKEN=$(gcloud secrets versions access latest \
             --secret=kodama-sentry-auth-token \

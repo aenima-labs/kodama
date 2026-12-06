@@ -172,7 +172,8 @@ def compile(c, root, presence, file, model="", think="", num_ctx=0, timeout="5m"
     """Run the memorizer over transcript files, without a spoken session.
 
     Needs no running stack and no NATS: it opens its own SQLite index under
-    <root>/.compile/ and uses local Ollama for the model and the embeddings.
+    <root>/.compile/ and uses local Ollama for the model. Embeddings come from
+    the config's models.embed_provider.
     Finished files are skipped on the next call; a failed one runs again.
     See backend/cmd/memorome-compile.
     """

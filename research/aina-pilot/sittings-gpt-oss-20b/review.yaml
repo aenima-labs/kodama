@@ -1,0 +1,96 @@
+# Reading of the generated sittings against their cards and the canon
+# (gpt-oss:20b, reasoning level medium, 2 December 2026). Same form and rules as
+# sittings/review.yaml: "facts" counts card facts that Aina does say, judged by
+# reading; "contradictions" are statements against the canon, the card or the
+# sitting itself, and a sitting with any of them fails.
+#
+# The automatic check passed 2 of 10 first tries (E01, E04) and none of the 8
+# regenerations. Most of its "missing fact" findings were wrong: the model writes
+# compound numbers with a non-breaking hyphen (U+2011: "seventy‑second",
+# "twenty‑five", "Thirty‑four"), which the cards' expressions do not match, and it
+# spells out 3,650 grams in words.
+chosen:   # the version compiled in step 5
+  E01:
+    file: attempts/01-sewing-room-1961.try1.md
+    facts: 9/9
+    contradictions:
+      - The pattern paper is "a thin sheet, white" and "sticky", and later the brown offcuts of the card.
+      - She kept her drawings "in a drawer. I did not keep it", and later still has a scrap in a drawer near the loom.
+      - '"I am not in Pispala. I am in Tampere." Pispala is in Tampere.'
+  E02:
+    file: attempts/02-cotton-mill-1973.try1.md
+    facts: 7/8   # the three months are not said; the interviewer says "the first months"
+    contradictions: []
+    note: 'one nonsense line ("The stripes were narrow. They were wide. They were equal.")'
+  E03:
+    file: attempts/03-wedding-1975.try1.md
+    facts: 8/8
+    contradictions:
+      - The workmates' gift is "a brass pocket watch" on a wooden stand, and later the wall clock of the card.
+      - The clock already hangs in the railwaymen's hall and chimes at the vows; it was given at the wedding.
+    note: "one interviewer line is doubled (the form check fails); one invented foreign word, tarhonja"
+  E04:
+    file: attempts/04-loom-auction-1986.try1.md
+    facts: 8/8
+    contradictions:
+      - She counts euros at an auction in 1986, and goes five hundred markka over a limit of "a few hundred euros".
+      - Elias drives the looms to Tampere in a truck the next day, and later his workmate brings them on a borrowed lorry.
+      - The roof leaks "the first week" (canon, autumn 1988), and the fourteen months without salary are tied to the loan repayments (canon, the 1992 bankruptcy).
+      - The house "had been in our family for generations"; she writes the initials on the beam herself and later finds them scratched there.
+  E05:
+    file: attempts/05-pyhajarvi-blanket-1989.try1.md
+    facts: 7/7
+    contradictions:
+      - The first blanket hangs on the mill wall "for years" and is "kept for the family", and later Elias keeps it at the cottage.
+      - At the cottage it is "a sample for new workers", who discuss it in the break room.
+  E06:
+    file: attempts/06-last-repayment-1992.try2.md
+    facts: 8/8
+    contradictions:
+      - Elias says "Good" and "did not say anything else", and later the line about the gutters.
+      - From her kitchen at home she goes "to the loom room" and watches the workers start their shifts from the kitchen doorway; the mill is in the old dye-house.
+      - In September 1992 she thinks back on "the fourteen months" without salary, which began that spring.
+    note: "she does not send an email in 1992, and the receipt smells of toner"
+  E07:
+    file: attempts/07-elias-last-run-2001.try1.md
+    facts: 8/8   # the quote lacks its first words, "Thirty-four years and"
+    contradictions:
+      - Elias "had been a driver since 1967"; he began as a fireman.
+      - The train leaves Helsinki at 18:30 and reaches Tampere at 18:30.
+      - The cap is left on a hook in the station office, and later on the hook by the kitchen door.
+      - The family watches the train leave and the last carriage disappear; Elias was its driver and had stepped down.
+      - The whistle and the cap are at home and also in the mill workshop, where the workers see them.
+  E08:
+    file: attempts/08-kaisa-first-year-2003.try1.md
+    facts: 8/8
+    contradictions: []
+    note: 'Raija also says "You have done enough" to Kaisa; "She could set a warp in a minute"'
+  E09:
+    file: attempts/09-eero-born-2006.try2.md
+    facts: 8/8   # the quote lacks its first sentence; the weight is said in words
+    contradictions:
+      - The blanket is first plain wool dyed soft blue with tiny squares, eight inches square, and later the cream linen-and-wool blanket with one blue stripe.
+      - The blanket hangs framed above the crib and above the kitchen stove, "still there", and is also with Eero in Helsinki.
+      - '"I was in the back seat" while Elias counts in the hospital room; the doctor is "ready to discharge" a child a few hours old.'
+  E10:
+    file: attempts/10-reading-the-letter-2009.try1.md
+    facts: 9/9
+    contradictions:
+      - Only Raija and Pentti are in the hall, "no one else"; the letter is read to everybody and eleven come for tea.
+      - 'Raija''s first words are "You can''t do this", and later the question about the kettle.'
+      - The looms run again at twenty past three and later "stayed off"; the benches are empty.
+      - Mikko, in Stockholm, will come to the mill the next day to see the looms.
+read_and_rejected:
+  E10:
+    file: attempts/10-reading-the-letter-2009.try2.md
+    facts: 8/9
+    why: "the letter is 'from the buyer' and says the mill will be sold; Mikko will bring a spare loom; the looms stay stopped until the next day"
+not_read: [02.try2, 03.try2, 05.try2, 06.try1, 07.try2, 08.try2, 09.try1]
+totals:
+  contradiction_free: 2/10      # E02, E08   (gemma4:e4b: 3/10)
+  facts_said: 80/81             # (gemma4:e4b: 80/81)
+  automatic_check_first_try: 2/10
+  attempts: 18
+  words: {min: 1954, max: 3089, mean: 2520}
+  seconds_per_attempt: 226      # 4,066 s for 18 attempts; reasoning used up the whole output limit in 7 of 108 parts
+  largest_prompt_tokens: 5952   # context 16,384; nothing cut
