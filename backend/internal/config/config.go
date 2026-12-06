@@ -210,7 +210,8 @@ type DiscoveryConfig struct {
 //	STT:   "local" (whisper sidecar), "openai" (Whisper API)
 //	TTS:   "local" (piper sidecar), "elevenlabs", "openai"
 //	LLM:   "ollama-local" (ollama), "openai", "anthropic", "gemini"
-//	Embed: "local" (ollama nomic-embed-text), "openai" (text-embedding-3-small)
+//	Embed: "local" (ollama nomic-embed-text), "openai" (text-embedding-3-small),
+//	       "llamacpp" (bge-m3 in infra/embedder), "openrouter" (bge-m3 on OpenRouter)
 type ModelsConfig struct {
 	// STTProvider selects the speech-to-text backend. Default: "local".
 	STTProvider string `mapstructure:"stt_provider"`
@@ -223,6 +224,11 @@ type ModelsConfig struct {
 	TTSFallbackProvider string `mapstructure:"tts_fallback_provider"`
 	// LLMProvider selects the language model backend. Default: "ollama-local".
 	LLMProvider string `mapstructure:"llm_provider"`
+	// LLMFallbackProvider is an optional second LLM provider. A call moves to
+	// its default model when the slot's own model fails with 404, 429 or 5xx
+	// after that model's retries. Empty (the default) means no fallback. It
+	// is skipped for a slot that already runs on this provider.
+	LLMFallbackProvider string `mapstructure:"llm_fallback_provider"`
 	// EmbedProvider selects the embedding backend. Default: "local" (Ollama).
 	EmbedProvider string `mapstructure:"embed_provider"`
 
@@ -241,6 +247,21 @@ type ModelsConfig struct {
 	OpenAITTSVoice string `mapstructure:"openai_tts_voice"`
 	// OpenAIEmbedModel is the embeddings model. Default: "text-embedding-3-small".
 	OpenAIEmbedModel string `mapstructure:"openai_embed_model"`
+
+	// LlamaCppEmbedURL is the bge-m3 llama.cpp server (infra/embedder) for
+	// embed_provider llamacpp. Default: http://localhost:8081.
+	LlamaCppEmbedURL string `mapstructure:"llamacpp_embed_url"`
+	// OpenRouterAPIKey is the OpenRouter key for embed_provider openrouter.
+	OpenRouterAPIKey string `mapstructure:"openrouter_api_key"`
+	// OpenRouterEmbedProviders are the only providers OpenRouter may route
+	// bge-m3 to. Default: deepinfra, parasail (both zero data retention).
+	OpenRouterEmbedProviders []string `mapstructure:"openrouter_embed_providers"`
+	// EmbedMaxChars cuts bge-m3 input to this many characters, the same on
+	// every runtime: documents keep the start, queries the end. Default: 3000.
+	EmbedMaxChars int `mapstructure:"embed_max_chars"`
+	// EmbedQueryTimeoutMS bounds one bge-m3 query embedding; recall falls
+	// back to keywords past it. 0: 1 s for llamacpp, 2 s for openrouter.
+	EmbedQueryTimeoutMS int `mapstructure:"embed_query_timeout_ms"`
 
 	// ElevenLabsAPIKey is the API key for ElevenLabs.
 	ElevenLabsAPIKey string `mapstructure:"elevenlabs_api_key"`

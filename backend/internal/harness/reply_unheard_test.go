@@ -457,3 +457,5 @@ func TestVoiceTurn_SpeechWhileTheReplyIsPreparedLeavesTheMark(t *testing.T) {
 		})
 	}
 }
+
+func (*stepLLM) Capabilities() adkmodel.Capabilities { return adkmodel.Capabilities{} }

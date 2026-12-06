@@ -62,7 +62,7 @@ func TestEvalMCPToolsScopeToTheTrial(t *testing.T) {
 			"compiled/kodama/index.md":          {Path: "compiled/kodama/index.md", Title: "Kodama", Content: "listener notes", Metadata: `{"title":"Kodama"}`},
 		},
 		list: []string{"compiled/events/railway-career.md", "compiled/kodama/index.md"},
-		hits: []data.MemoromeHit{{Path: "compiled/events/railway-career.md", Title: "Railway", Excerpt: "Elias", RRFScore: 0.5}},
+		hits: []data.MemoromeHit{{Path: "compiled/events/railway-career.md", Title: "Railway", Excerpt: "Elias", Score: 0.5}},
 	}
 	tools := evalMCPTools{
 		pages:    pages,

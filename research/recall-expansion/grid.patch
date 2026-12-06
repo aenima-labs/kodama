@@ -1,0 +1,338 @@
+diff --git a/backend/internal/deeprecall/exp_tmp.go b/backend/internal/deeprecall/exp_tmp.go
+new file mode 100644
+index 0000000..69c542e
+--- /dev/null
++++ b/backend/internal/deeprecall/exp_tmp.go
+@@ -0,0 +1,16 @@
++package deeprecall
++
++// Exp is a temporary experiment switch for kodama#264. Not for commit.
++type ExpConfig struct {
++	Name    string
++	K       float64 // fusion k for the search and cue legs
++	Seed    string  // "rank": SearchWeight/(rank+K); "score": the search's own score
++	Combine string  // "sum" or "max" over seeds reaching a neighbour
++	W       float64 // ExpandWeight
++	Boost   bool    // expansion may add to pages the search or a cue found
++	Cue     bool
++	Expand  bool
++	Leg     bool // expansion is a ranked leg: neighbours ranked by strength, 1/(rank+K) × W
++}
++
++var Exp = ExpConfig{Name: "sum", K: FusionK, Seed: "rank", Combine: "sum", W: ExpandWeight, Boost: true, Cue: true, Expand: true}
+diff --git a/backend/internal/deeprecall/expand.go b/backend/internal/deeprecall/expand.go
+index b603f9e..672cba9 100644
+--- a/backend/internal/deeprecall/expand.go
++++ b/backend/internal/deeprecall/expand.go
+@@ -3,6 +3,7 @@ package deeprecall
+ import (
+ 	"context"
+ 	"sort"
++	"strings"
+ 
+ 	"github.com/aenimalabs/kodama/internal/data"
+ )
+@@ -27,21 +28,15 @@ type Candidate struct {
+ 
+ // Fusion and expansion constants. Level 1 fuses ranks: the search's i-th
+ // hit (rank i+1) scores SearchWeight/(rank+FusionK), and a cue match is
+-// another ranked leg worth 1/(rank+FusionK). A neighbour of the seeds gets
+-// ExpandWeight × the best score among the seeds that link it × that link's
+-// importance weight.
++// another ranked leg worth 1/(rank+FusionK). A neighbour of a seed gets
++// ExpandWeight × the seed's score × the link's importance weight.
+ const (
+-	// FusionK is small so that the search's order survives fusion: its
+-	// first hit scores 1, its second 2/3, its fifth 1/3. With the usual 60
+-	// the first twenty hits scored within 0.008 of each other, and any cue
+-	// or link outranked the search's best page (kodama#264).
+-	FusionK = 1
+-	// SearchWeight counts the search's order as two legs, keyword and
+-	// cosine, against the cue leg's one.
++	FusionK = 60
++	// SearchWeight counts the search's order as two legs: the search fused
++	// its keyword and cosine legs by rank until kodama#259, and its scores
++	// were on this scale, so the cue leg and expansion keep their weight.
+ 	SearchWeight = 2
+-	// ExpandWeight puts a high-importance neighbour of the first hit level
+-	// with the search's seventh hit.
+-	ExpandWeight = 0.25
++	ExpandWeight = 0.5
+ 	// SeedPool is how many fused hits seed the expansion.
+ 	SeedPool = 20
+ 	// ExpandFrom is how many of the best seeds are expanded.
+@@ -62,8 +57,7 @@ func ImportanceWeight(link, page int) float64 {
+ }
+ 
+ // cueSeed adds a cue-match leg to the fused candidates: the target of the
+-// i-th cue hit (rank i+1) gets 1/(rank+FusionK), half what the search's hit
+-// at that rank gets.
++// i-th cue hit (rank i+1) gets 1/(rank+FusionK), as a search leg gives.
+ func cueSeed(ctx context.Context, store Store, presenceID, text string, filter data.PageFilter, candidates map[string]*Candidate) error {
+ 	hits, err := store.SearchCues(ctx, presenceID, text, SeedPool, filter)
+ 	if err != nil {
+@@ -77,18 +71,17 @@ func cueSeed(ctx context.Context, store Store, presenceID, text string, filter d
+ 			candidates[h.Path] = c
+ 			missing = append(missing, h.Path)
+ 		}
+-		c.Score += 1.0 / float64(i+1+FusionK)
++		c.Score += 1.0 / (float64(i+1) + Exp.K)
+ 		c.Found = append(c.Found, "cue: "+h.Cue)
+ 	}
+ 	return fillHeads(ctx, store, presenceID, missing, candidates)
+ }
+ 
+ // expand adds the pages one link away from the best seeds. Each link a seed
+-// has, in either direction, offers its neighbour ExpandWeight × seed score ×
+-// ImportanceWeight, and the neighbour takes the best offer, not their sum:
+-// a page many seeds link to, such as the donor's husband, would otherwise
+-// outrank the page the question is about (kodama#264). Scores are those of
+-// the seeds before expansion, so the order of expansion does not matter.
++// has, in either direction, gives its neighbour ExpandWeight × seed score ×
++// ImportanceWeight; a page reached from several seeds adds them up. Scores
++// are those of the seeds before expansion, so the order of expansion does
++// not matter.
+ func expand(ctx context.Context, store Store, presenceID string, filter data.PageFilter, candidates map[string]*Candidate) error {
+ 	seeds := ranked(candidates)
+ 	if len(seeds) > ExpandFrom {
+@@ -108,23 +101,61 @@ func expand(ctx context.Context, store Store, presenceID string, filter data.Pag
+ 		return err
+ 	}
+ 	var missing []string
+-	best := map[string]float64{}
++	gain := map[string]float64{}
++	via := map[string]float64{}
+ 	for _, n := range links {
+ 		c, ok := candidates[n.Path]
+ 		if !ok {
+ 			c = &Candidate{Path: n.Path, Title: n.Title}
+ 			candidates[n.Path] = c
+ 			missing = append(missing, n.Path)
++		} else if !Exp.Boost && !strings.HasPrefix(c.Found[0], "link") {
++			continue
++		}
++		g := Exp.W * seedScore[n.Via] * ImportanceWeight(n.Importance, n.PageImportance)
++		if Exp.Leg {
++			g = seedScore[n.Via] * ImportanceWeight(n.Importance, n.PageImportance)
++		}
++		via[n.Path] = max(via[n.Path], seedScore[n.Via])
++		if Exp.Combine == "max" || Exp.Combine == "below" {
++			gain[n.Path] = max(gain[n.Path], g)
++		} else {
++			gain[n.Path] += g
+ 		}
+-		best[n.Path] = max(best[n.Path], ExpandWeight*seedScore[n.Via]*ImportanceWeight(n.Importance, n.PageImportance))
+ 		dir := "from"
+ 		if n.Direction == data.LinkIn {
+ 			dir = "to"
+ 		}
+ 		c.Found = append(c.Found, "link "+n.Kind+" "+dir+" "+n.Via)
+ 	}
+-	for path, gain := range best {
+-		candidates[path].Score += gain
++	if Exp.Leg {
++		type pg struct {
++			p string
++			g float64
++		}
++		var gs []pg
++		for p, g := range gain {
++			gs = append(gs, pg{p, g})
++		}
++		sort.Slice(gs, func(i, j int) bool {
++			if gs[i].g != gs[j].g {
++				return gs[i].g > gs[j].g
++			}
++			return gs[i].p < gs[j].p
++		})
++		for i, x := range gs {
++			candidates[x.p].Score += Exp.W / (float64(i+1) + Exp.K)
++		}
++	} else {
++		for p, g := range gain {
++			c := candidates[p]
++			if Exp.Combine == "below" {
++				// never above the best seed that reached it
++				c.Score = max(c.Score, min(c.Score+g, via[p]*0.999))
++				continue
++			}
++			c.Score += g
++		}
+ 	}
+ 	return fillHeads(ctx, store, presenceID, missing, candidates)
+ }
+diff --git a/backend/internal/deeprecall/levels.go b/backend/internal/deeprecall/levels.go
+index 5823c14..11ae462 100644
+--- a/backend/internal/deeprecall/levels.go
++++ b/backend/internal/deeprecall/levels.go
+@@ -216,14 +216,21 @@ func (r *Recaller) expanded(ctx context.Context, q Query) ([]Candidate, error) {
+ 	}
+ 	candidates := make(map[string]*Candidate, len(hits))
+ 	for i, h := range hits {
+-		score := SearchWeight / float64(i+1+FusionK)
++		score := SearchWeight / (float64(i+1) + Exp.K)
++		if Exp.Seed == "score" {
++			score = h.Score
++		}
+ 		candidates[h.Path] = &Candidate{ID: h.ID, Path: h.Path, Title: h.Title, Excerpt: h.Excerpt, Score: score, Found: []string{"search"}}
+ 	}
+-	if err := cueSeed(ctx, r.Store, q.PresenceID, text, filter, candidates); err != nil {
+-		return nil, err
++	if Exp.Cue {
++		if err := cueSeed(ctx, r.Store, q.PresenceID, text, filter, candidates); err != nil {
++			return nil, err
++		}
+ 	}
+-	if err := expand(ctx, r.Store, q.PresenceID, filter, candidates); err != nil {
+-		return nil, err
++	if Exp.Expand {
++		if err := expand(ctx, r.Store, q.PresenceID, filter, candidates); err != nil {
++			return nil, err
++		}
+ 	}
+ 	return dropSkipped(ranked(candidates)), nil
+ }
+diff --git a/backend/internal/memorome/fusionbench_test.go b/backend/internal/memorome/fusionbench_test.go
+index c3fcedf..af0eed8 100644
+--- a/backend/internal/memorome/fusionbench_test.go
++++ b/backend/internal/memorome/fusionbench_test.go
+@@ -8,8 +8,7 @@ package memorome_test
+ // checks that re-fusing them with Search's rule (scoreFusion) gives exactly
+ // what MemoromePageRepo.Search returns, and then re-fuses them with other
+ // rules, each tested against the RRF that Search ran until kodama#259. It
+-// also runs deeprecall levels 0 and 1 on the starter pages, with the link
+-// questions of research/recall-expansion/ (kodama#264). Needs the chunk
++// also runs deeprecall levels 0 and 1 on the starter pages. Needs the chunk
+ // bench's bge-m3 server:
+ //
+ //	KODAMA_BENCH_EMBED_URL=http://localhost:8081 KODAMA_BENCH_CACHE=/tmp/vec-cache.json \
+@@ -62,7 +61,7 @@ type fusionQuestion struct {
+ 	// allVec is Vec before truncated cut it: Search scores every page
+ 	// either leg found by its own cosine.
+ 	allVec []legHit
+-	// Recall holds deeprecall's pages per level: "0" at K = 5, "1" at K = 12, on
++	// Recall holds deeprecall's pages per level ("0", "1") at K = 5, on
+ 	// the corpus stored with its front matter (links, cues).
+ 	Recall map[string][]string `json:"recall,omitempty"`
+ }
+@@ -430,13 +429,18 @@ func fusionCorpus(t *testing.T, ctx context.Context, emb *cachedEmbedder, corpus
+ 					for _, p := range got {
+ 						q.Recall["0"] = append(q.Recall["0"], p.Path)
+ 					}
+-					got, err = recaller.Recall(ctx, deeprecall.Query{PresenceID: presenceID, Level: deeprecall.LevelExpanded, K: 12, Tail: tail})
+-					if err != nil {
+-						t.Fatal(err)
+-					}
+-					for _, p := range got {
+-						q.Recall["1"] = append(q.Recall["1"], p.Path)
++					saved := deeprecall.Exp
++					for _, cfg := range expConfigs() {
++						deeprecall.Exp = cfg
++						got, err := recaller.Recall(ctx, deeprecall.Query{PresenceID: presenceID, Level: deeprecall.LevelExpanded, K: 12, Tail: tail})
++						if err != nil {
++							t.Fatal(err)
++						}
++						for _, p := range got {
++							q.Recall["1:"+cfg.Name] = append(q.Recall["1:"+cfg.Name], p.Path)
++						}
+ 					}
++					deeprecall.Exp = saved
+ 				}
+ 				out = append(out, q)
+ 			}
+@@ -669,12 +673,50 @@ func (e *cachedEmbedder) save() {
+ 	}
+ }
+ 
+-// recallLevels logs deeprecall level 0 (K = 5) and level 1 (K = 12, level
+-// 2's reading pool) on the corpora stored with front matter: the target
+-// first / in the top 4 / 5 / 12 per question set and language, a link
+-// question's companion page in the top 4 / 5 / 12, and exact McNemar on
+-// first and top 5 against level 0. Recall never returns synthesis pages, so
+-// their questions always miss.
++// expConfigs is the temporary kodama#264 experiment grid.
++func expConfigs() []deeprecall.ExpConfig {
++	base := deeprecall.Exp
++	var out []deeprecall.ExpConfig
++	add := func(name string, f func(c *deeprecall.ExpConfig)) {
++		c := base
++		c.Name = name
++		f(&c)
++		out = append(out, c)
++	}
++	add("sum", func(c *deeprecall.ExpConfig) {})
++	add("off", func(c *deeprecall.ExpConfig) { c.Cue, c.Expand = false, false })
++	add("cue", func(c *deeprecall.ExpConfig) { c.Expand = false })
++	add("max", func(c *deeprecall.ExpConfig) { c.Combine = "max" })
++	add("noboost-sum", func(c *deeprecall.ExpConfig) { c.Boost = false })
++	add("noboost-max", func(c *deeprecall.ExpConfig) { c.Boost = false; c.Combine = "max" })
++	for _, w := range []float64{0.25, 0.5, 1} {
++		add(fmt.Sprintf("leg-w%.2g", w), func(c *deeprecall.ExpConfig) { c.Leg = true; c.W = w; c.Combine = "max" })
++		add(fmt.Sprintf("leg-sum-w%.2g", w), func(c *deeprecall.ExpConfig) { c.Leg = true; c.W = w })
++	}
++	for _, k := range []float64{1, 5, 10} {
++		for _, w := range []float64{0.25, 0.5} {
++			add(fmt.Sprintf("k%g-max-w%.2g", k, w), func(c *deeprecall.ExpConfig) { c.K = k; c.W = w; c.Combine = "max" })
++			add(fmt.Sprintf("k%g-sum-w%.2g", k, w), func(c *deeprecall.ExpConfig) { c.K = k; c.W = w })
++		}
++	}
++	for _, k := range []float64{1, 5, 60} {
++		for _, w := range []float64{0.5, 0.9} {
++			add(fmt.Sprintf("k%g-below-w%.2g", k, w), func(c *deeprecall.ExpConfig) { c.K = k; c.W = w; c.Combine = "below" })
++			add(fmt.Sprintf("k%g-nbmax-w%.2g", k, w), func(c *deeprecall.ExpConfig) { c.K = k; c.W = w; c.Combine = "max"; c.Boost = false })
++		}
++	}
++	for _, w := range []float64{0.05, 0.1, 0.25} {
++		add(fmt.Sprintf("score-max-w%.2g", w), func(c *deeprecall.ExpConfig) { c.Seed = "score"; c.W = w; c.Combine = "max" })
++		add(fmt.Sprintf("score-sum-w%.2g", w), func(c *deeprecall.ExpConfig) { c.Seed = "score"; c.W = w })
++	}
++	return out
++}
++
++// recallLevels logs deeprecall levels 0 (K = 5) and the level-1 variants
++// (K = 12) on the corpora stored with front matter: first / top 4 / top 5 /
++// top 12 per question set and language, with exact McNemar on first and top
++// 5 against level 0 and against level 1 as shipped (1:sum). Recall never
++// returns synthesis pages, so their questions always miss.
+ func recallLevels(t *testing.T, qs []*fusionQuestion) {
+ 	type key struct{ set, lang string }
+ 	ranks := map[key]map[string][]int{}
+@@ -709,7 +751,10 @@ func recallLevels(t *testing.T, qs []*fusionQuestion) {
+ 		}
+ 		return keys[i].lang < keys[j].lang
+ 	})
+-	order := []string{"0", "1"}
++	order := []string{"0"}
++	for _, c := range expConfigs() {
++		order = append(order, "1:"+c.Name)
++	}
+ 	within := func(r []int, at int) int {
+ 		n := 0
+ 		for _, x := range r {
+@@ -725,19 +770,18 @@ func recallLevels(t *testing.T, qs []*fusionQuestion) {
+ 			if r == nil {
+ 				continue
+ 			}
+-			line := fmt.Sprintf("recall level %s %-14s %s %2d/%2d/%2d/%2d of %2d", level, k.set, k.lang,
++			line := fmt.Sprintf("recall %-8s %s %-22s %2d/%2d/%2d/%2d of %2d", k.set, k.lang, level,
+ 				within(r, 1), within(r, 4), within(r, 5), within(r, 12), len(r))
+ 			if c := comp[k][level]; c != nil {
+ 				line += fmt.Sprintf(" | companion %2d/%2d/%2d", within(c, 4), within(c, 5), within(c, 12))
+ 			}
+-			if level != "0" {
+-				a1, b1, p1 := mcnemarAt(ranks[k]["0"], r, 1)
+-				a5, b5, p5 := mcnemarAt(ranks[k]["0"], r, 5)
+-				line += fmt.Sprintf(" | vs 0 first %d:%d p %.3f top5 %d:%d p %.3f", a1, b1, p1, a5, b5, p5)
+-				if c := comp[k][level]; c != nil {
+-					a, b, p := mcnemarAt(comp[k]["0"], c, 5)
+-					line += fmt.Sprintf(" | companion top5 %d:%d p %.3f", a, b, p)
++			for _, ref := range []string{"0", "1:sum"} {
++				if level == ref || level == "0" {
++					continue
+ 				}
++				a1, b1, p1 := mcnemarAt(ranks[k][ref], r, 1)
++				a5, b5, p5 := mcnemarAt(ranks[k][ref], r, 5)
++				line += fmt.Sprintf(" | vs %s first %d:%d p %.3f top5 %d:%d p %.3f", ref, a1, b1, p1, a5, b5, p5)
+ 			}
+ 			t.Log(line)
+ 		}
