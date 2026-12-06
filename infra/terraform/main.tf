@@ -261,6 +261,8 @@ locals {
     "kodama-openai-api-key"     = "placeholder-set-via-deploy.set-secret"
     "kodama-elevenlabs-api-key" = "placeholder-set-via-deploy.set-secret"
     "kodama-anthropic-api-key"  = "placeholder-set-via-deploy.set-secret"
+    # bge-m3 embeddings on OpenRouter (the laptop runs the same model locally).
+    "kodama-openrouter-api-key" = "placeholder-set-via-deploy.set-secret"
     # Sentry organization token (org:ci) for deploy.yml's sentry-release job,
     # read through WIF. While it holds this placeholder, that job skips.
     "kodama-sentry-auth-token" = "placeholder-set-via-deploy.set-secret"
@@ -287,6 +289,20 @@ resource "google_secret_manager_secret_version" "initial" {
     # Don't overwrite secret values that CI/operators have updated.
     ignore_changes = [secret_data]
   }
+}
+
+# kodama-openrouter-api-key was created by hand (deploy.set-secret) on 1 Dec
+# 2026, before #58 added it here, so creating it failed with a 409. Adopt the
+# secret and its version 1, which holds the real key; without the version
+# import, Terraform would add the placeholder as a newer version.
+import {
+  to = google_secret_manager_secret.secrets["kodama-openrouter-api-key"]
+  id = "projects/${var.project_id}/secrets/kodama-openrouter-api-key"
+}
+
+import {
+  to = google_secret_manager_secret_version.initial["kodama-openrouter-api-key"]
+  id = "projects/${var.project_id}/secrets/kodama-openrouter-api-key/versions/1"
 }
 
 # ---------------------------------------------------------------------------
@@ -518,6 +534,16 @@ resource "google_cloud_run_v2_service" "kodama" {
         value_source {
           secret_key_ref {
             secret  = google_secret_manager_secret.secrets["kodama-anthropic-api-key"].secret_id
+            version = "latest"
+          }
+        }
+      }
+      # Read once embed_provider is openrouter; until then the backend ignores it.
+      env {
+        name = "KODAMA_MODELS__OPENROUTER_API_KEY"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.secrets["kodama-openrouter-api-key"].secret_id
             version = "latest"
           }
         }

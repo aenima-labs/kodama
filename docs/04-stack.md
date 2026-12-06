@@ -20,7 +20,7 @@ Concrete tool choices. Every choice is made replaceable behind an interface.
 | STT (local) | audio sidecar — `faster-whisper` (base.en) | `SttClient` |
 | TTS (local) | audio sidecar — Piper (default) or Higgs Audio v2 (`TTS_ENGINE=higgs`) | `TtsClient` |
 | Embeddings | Ollama `/api/embed` (`nomic-embed-text`) | `Embedder` |
-| Vector + FTS | SQLite FTS5 + embedding BLOB, hybrid RRF in `MemoromePages.Search` | `MemoromePageStore` |
+| Vector + FTS | SQLite FTS5 + embedding BLOB, hybrid, fused by score, in `MemoromePageRepo.Search` | `MemoromePageStore` |
 | Object / memorome store | Filesystem (local); GCS FUSE + Litestream (cloud) | `MediaStore` |
 | Job queue | NATS JetStream — embedded in `kodama` binary | `Queue` |
 | Relational | SQLite (same file as FTS/embeddings) | `ConversationStore` etc. |

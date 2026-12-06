@@ -437,7 +437,11 @@ func (h *SessionHandler) ClassifierClient(id string) (adkmodel.LLM, provider.LLM
 	if cached, ok := h.classifierCache.Load(settings.Key()); ok {
 		return cached.(adkmodel.LLM), settings, nil
 	}
-	llm, err := provider.BuildLLM(h.cfg, settings)
+	// A gate is tuned for its own model, so it does not fall back to the
+	// deployment's llm_fallback_provider.
+	cfg := *h.cfg
+	cfg.Models.LLMFallbackProvider = ""
+	llm, err := provider.BuildLLM(&cfg, settings)
 	if err != nil {
 		return nil, settings, fmt.Errorf("classifier %s: %w", id, err)
 	}

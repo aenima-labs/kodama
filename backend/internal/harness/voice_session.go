@@ -54,9 +54,9 @@ const (
 	piperTimeout = 45 * time.Second
 
 	// ttsChunkSize is the audio per tts.audio data-channel message: the
-	// 8-byte framing header plus the chunk must fit maxDataMessage, so a
-	// reply goes out as many single-packet messages (see data_limit.go).
-	ttsChunkSize = maxDataMessage - 8
+	// 8-byte framing header plus the chunk make one ttsMessageSize message
+	// (see data_limit.go).
+	ttsChunkSize = ttsMessageSize - 8
 
 	// dataPublishTimeout bounds each PublishDataPacket call. The livekit SDK
 	// call has no context/deadline of its own, and on a degraded network path
@@ -198,6 +198,18 @@ type VoiceSessionDeps struct {
 
 	// NATS, if set, receives HTTP eval turns on TurnSubject(sessionID).
 	NATS *nats.Conn
+}
+
+// SetPresenceSettings copies the presence settings that change how a session
+// behaves onto d. Every process that starts a voice session calls it, so a
+// setting works the same wherever a session starts. The STT and
+// TTS clients and the runners are built by the caller.
+func (d *VoiceSessionDeps) SetPresenceSettings(s provider.ProfileSettings) {
+	d.Fillers = s.Fillers
+	d.SessionOnlyMemory = s.SessionOnlyListenerMemory()
+	d.Recall = s.Recall
+	d.RecallReader = s.RecallReader
+	d.MemorizerJobsOff = s.MemorizerJobsOff()
 }
 
 // ttsPlaybackMargin is added on top of the computed playback duration

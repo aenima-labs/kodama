@@ -405,3 +405,5 @@ func TestVoiceTurn_BargeInTrimsTheNextTurnsHistory(t *testing.T) {
 		}
 	}
 }
+
+func (*recordingLLM) Capabilities() adkmodel.Capabilities { return adkmodel.Capabilities{} }

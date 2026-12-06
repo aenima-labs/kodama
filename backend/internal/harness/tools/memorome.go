@@ -167,7 +167,7 @@ func SearchPages(ctx context.Context, input MemoromeSearchInput) (MemoromeSearch
 			Excerpt:      h.Excerpt,
 			ExcerptStart: h.ExcerptStart,
 			ExcerptEnd:   h.ExcerptEnd,
-			Score:        h.RRFScore,
+			Score:        h.Score,
 			Metadata:     meta,
 		}
 		if h.Chunk != nil {
