@@ -2,12 +2,15 @@ package provider
 
 import (
 	"context"
+	"iter"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 
 	"google.golang.org/adk/v2/exp/fallbackmodel"
 	adkmodel "google.golang.org/adk/v2/model"
+	"google.golang.org/genai"
 
 	"github.com/aenimalabs/kodama/internal/config"
 )
@@ -42,6 +45,9 @@ func withLLMFallback(deployment *config.Config, primaryName string, primary adkm
 	if err != nil {
 		slog.Warn("llm fallback_provider ignored", "primary", primaryName, "fallback", backupName, "err", err)
 		return primary
+	}
+	if backupName == "gemini" {
+		backup = signForeignCalls{backup}
 	}
 	llm, err := fallbackmodel.New(fallbackmodel.Config{
 		Models:               []adkmodel.LLM{primary, backup},
@@ -121,4 +127,55 @@ func (h warnHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 
 func (h warnHandler) WithGroup(name string) slog.Handler {
 	return warnHandler{h.inner.WithGroup(name)}
+}
+
+// geminiSkipSignature is the thought signature Gemini documents for a
+// function call that another model made: it tells Gemini not to validate it.
+const geminiSkipSignature = "skip_thought_signature_validator"
+
+// signForeignCalls is a Gemini backup. Its history holds the primary's
+// function calls, which carry no thought signature, and Gemini 3 answers an
+// unsigned call in the current turn with 400 INVALID_ARGUMENT. It gives each
+// unsigned call geminiSkipSignature. Gemini's own calls keep theirs.
+type signForeignCalls struct{ adkmodel.LLM }
+
+func (s signForeignCalls) GenerateContent(ctx context.Context, req *adkmodel.LLMRequest, stream bool) iter.Seq2[*adkmodel.LLMResponse, error] {
+	if req != nil {
+		req.Contents = signedContents(req.Contents)
+	}
+	return s.LLM.GenerateContent(ctx, req, stream)
+}
+
+// signedContents returns contents with geminiSkipSignature on every function
+// call that has no signature. A content it changes is copied, with its parts,
+// so the caller's history is not edited.
+func signedContents(contents []*genai.Content) []*genai.Content {
+	var out []*genai.Content
+	for i, c := range contents {
+		if c == nil || !slices.ContainsFunc(c.Parts, unsignedCall) {
+			continue
+		}
+		if out == nil {
+			out = slices.Clone(contents)
+		}
+		signed := *c
+		signed.Parts = make([]*genai.Part, len(c.Parts))
+		for j, part := range c.Parts {
+			if unsignedCall(part) {
+				cp := *part
+				cp.ThoughtSignature = []byte(geminiSkipSignature)
+				part = &cp
+			}
+			signed.Parts[j] = part
+		}
+		out[i] = &signed
+	}
+	if out == nil {
+		return contents
+	}
+	return out
+}
+
+func unsignedCall(p *genai.Part) bool {
+	return p != nil && p.FunctionCall != nil && len(p.ThoughtSignature) == 0
 }
