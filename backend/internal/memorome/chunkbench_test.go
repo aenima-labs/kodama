@@ -1,4 +1,4 @@
-// cspell:ignore chunkbench unembedded mcnemar binom
+// cspell:ignore chunkbench unembedded mcnemar binom hier hierbench hcos hcost hquestion hrow hscored hvariant hvec
 //go:build chunkbench && sqlite_fts5
 
 package memorome_test
@@ -459,6 +459,667 @@ func TestChunkBench(t *testing.T) {
 	if cacheFile != "" {
 		raw, _ := json.Marshal(emb.cache)
 		_ = os.WriteFile(cacheFile, raw, 0o644)
+	}
+	t.Logf("embedding calls failed (server refused): %d", emb.failed)
+}
+
+// ---- hierarchical retrieval (kodama#254) -----------------------------------
+//
+// TestHierBench scores coarser vectors beside md1's chunks and other page
+// roll-ups. The shipped search only rolls chunks up by max, so these
+// variants are scored here, in memory, with the shipped search's arithmetic:
+// cosine per vector, a page score per page, then (hybrid) the repository's
+// own FTS5 leg fused by the same RRF. md1 with max is checked against
+// MemoromePageRepo.Search rank for rank. No shipped code changes.
+//
+//	KODAMA_BENCH_EMBED_URL=http://localhost:8081 KODAMA_BENCH_CACHE=/tmp/hier-cache.json \
+//	KODAMA_BENCH_OUT=/tmp/hierbench.json \
+//	go test -tags 'chunkbench sqlite_fts5' ./internal/memorome -run HierBench -v -timeout 120m
+
+// hvec is one embedded vector of a page.
+type hvec struct {
+	Kind       string `json:"kind"` // chunk, page, head, section, capped
+	Start, End int    `json:"-"`
+	Context    string `json:"-"`
+	vec        []float32
+}
+
+// hpage is a page's vectors, by set.
+type hpage struct {
+	p        benchPage
+	split    int // byte offset where the target section ends (head) or starts (tail); 0 on starter
+	md1      []hvec
+	c250     []hvec
+	page     *hvec // the whole page with its title, only where chunk.Fits
+	head     hvec  // the page, or its longest start that fits, with its title
+	capped   hvec  // the body's first 3,000 characters, as whole-capped-3000
+	sections []hvec
+	secTotal int // H2 sections, fitting or not
+}
+
+func hcos(a, b []float32) float64 {
+	var dot, na, nb float64
+	for i := range a {
+		dot += float64(a[i]) * float64(b[i])
+		na += float64(a[i]) * float64(a[i])
+		nb += float64(b[i]) * float64(b[i])
+	}
+	if na == 0 || nb == 0 {
+		return 0
+	}
+	return dot / (math.Sqrt(na) * math.Sqrt(nb))
+}
+
+// fitPrefix is the longest start of s that chunk.Fits.
+func fitPrefix(s string) string {
+	if chunk.Fits(s) {
+		return s
+	}
+	units, end := 0, 0
+	for end < len(s) {
+		r, size := utf8.DecodeRuneInString(s[end:])
+		u := chunk.RuneUnits(r)
+		if units+u+3 > chunk.MaxTokens || end+size > chunk.MaxBytes {
+			break
+		}
+		units += u
+		end += size
+	}
+	return s[:end]
+}
+
+// h2Sections returns the byte spans of the body's H2 sections (a "## "
+// line outside fenced code, to the next one). Text before the first is not
+// a section.
+func h2Sections(body string) [][2]int {
+	var starts []int
+	inFence := false
+	off := 0
+	for _, line := range strings.SplitAfter(body, "\n") {
+		t := strings.TrimSpace(line)
+		if strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~") {
+			inFence = !inFence
+		}
+		if !inFence && strings.HasPrefix(line, "## ") {
+			starts = append(starts, off)
+		}
+		off += len(line)
+	}
+	var out [][2]int
+	for i, s := range starts {
+		e := len(body)
+		if i+1 < len(starts) {
+			e = starts[i+1]
+		}
+		out = append(out, [2]int{s, e})
+	}
+	return out
+}
+
+func embedOne(ctx context.Context, t *testing.T, emb *cachedEmbedder, kind, text string, start, end int, ctxText string) hvec {
+	v, err := emb.EmbedDocument(ctx, text)
+	if err != nil {
+		t.Fatalf("embed %s: %v", kind, err)
+	}
+	return hvec{Kind: kind, Start: start, End: end, Context: ctxText, vec: v}
+}
+
+func embedChunks(ctx context.Context, t *testing.T, emb *cachedEmbedder, p benchPage, o chunk.Options) []hvec {
+	var out []hvec
+	for _, c := range chunk.PageWith(p.title, p.body, o) {
+		out = append(out, embedOne(ctx, t, emb, "chunk", c.Text, c.Start, c.End, c.Context))
+	}
+	return out
+}
+
+// hcost is what one vector set costs to embed.
+type hcost struct {
+	Vectors int `json:"vectors"`
+	Units   int `json:"units"`
+}
+
+func buildHPages(ctx context.Context, t *testing.T, emb *cachedEmbedder, pages []benchPage, splits []int, cost map[string]*hcost) []hpage {
+	add := func(set string, texts ...string) {
+		c := cost[set]
+		if c == nil {
+			c = &hcost{}
+			cost[set] = c
+		}
+		for _, s := range texts {
+			c.Vectors++
+			c.Units += chunk.Units(s)
+		}
+	}
+	var out []hpage
+	for i, p := range pages {
+		hp := hpage{p: p, split: splits[i]}
+		for _, c := range chunk.Page(p.title, p.body) {
+			add("md1", c.Text)
+		}
+		hp.md1 = embedChunks(ctx, t, emb, p, chunk.Options{})
+		for _, c := range chunk.PageWith(p.title, p.body, chunk.Options{Target: 250}) {
+			add("c250", c.Text)
+		}
+		hp.c250 = embedChunks(ctx, t, emb, p, chunk.Options{Target: 250})
+		whole := p.title + "\n\n" + strings.TrimSpace(p.body)
+		if chunk.Fits(whole) {
+			v := embedOne(ctx, t, emb, "page", whole, 0, len(p.body), p.title)
+			hp.page = &v
+			add("page", whole)
+		}
+		head := fitPrefix(whole)
+		hp.head = embedOne(ctx, t, emb, "head", head, 0, len(p.body), p.title)
+		add("head", head)
+		capped := p.body
+		if utf8.RuneCountInString(capped) > 3000 {
+			capped = string([]rune(capped)[:3000])
+		}
+		hp.capped = embedOne(ctx, t, emb, "capped", capped, 0, len(p.body), "")
+		add("capped", capped)
+		for _, s := range h2Sections(p.body) {
+			hp.secTotal++
+			text := p.title + "\n\n" + strings.TrimSpace(p.body[s[0]:s[1]])
+			if !chunk.Fits(text) {
+				continue
+			}
+			hp.sections = append(hp.sections, embedOne(ctx, t, emb, "section", text, s[0], s[1], p.title))
+			add("section", text)
+		}
+		out = append(out, hp)
+	}
+	return out
+}
+
+// best is the highest cosine in vs, and its index.
+func best(q []float32, vs []hvec) (float64, int) {
+	b, bi := math.Inf(-1), -1
+	for i := range vs {
+		if c := hcos(q, vs[i].vec); c > b {
+			b, bi = c, i
+		}
+	}
+	return b, bi
+}
+
+// hvariant scores a page for a query vector. The winning vector is returned
+// for the distractor breakdown (nil when a roll-up has no single winner).
+type hvariant struct {
+	name    string
+	vectors func(hp *hpage) int
+	sets    []string // what it embeds, for its cost
+	score   func(q []float32, hp *hpage) (float64, *hvec)
+}
+
+func maxOver(q []float32, sets ...[]hvec) (float64, *hvec) {
+	b := math.Inf(-1)
+	var w *hvec
+	for _, s := range sets {
+		if c, i := best(q, s); i >= 0 && c > b {
+			b, w = c, &s[i]
+		}
+	}
+	return b, w
+}
+
+func pageOrNil(hp *hpage) []hvec {
+	if hp.page == nil {
+		return nil
+	}
+	return []hvec{*hp.page}
+}
+
+func hierVariants() []hvariant {
+	n := func(f func(hp *hpage) int) func(hp *hpage) int { return f }
+	md1n := n(func(hp *hpage) int { return len(hp.md1) })
+	return []hvariant{
+		{"whole-capped-3000", n(func(hp *hpage) int { return 1 }), []string{"capped"},
+			func(q []float32, hp *hpage) (float64, *hvec) { return hcos(q, hp.capped.vec), &hp.capped }},
+		{"md1 (max)", md1n, []string{"md1"},
+			func(q []float32, hp *hpage) (float64, *hvec) { return maxOver(q, hp.md1) }},
+		{"md1 + page vector", n(func(hp *hpage) int { return len(hp.md1) + len(pageOrNil(hp)) }), []string{"md1", "page"},
+			func(q []float32, hp *hpage) (float64, *hvec) { return maxOver(q, hp.md1, pageOrNil(hp)) }},
+		{"md1 + page-head vector", n(func(hp *hpage) int { return len(hp.md1) + 1 }), []string{"md1", "head"},
+			func(q []float32, hp *hpage) (float64, *hvec) { return maxOver(q, hp.md1, []hvec{hp.head}) }},
+		{"md1 + section vectors", n(func(hp *hpage) int { return len(hp.md1) + len(hp.sections) }), []string{"md1", "section"},
+			func(q []float32, hp *hpage) (float64, *hvec) { return maxOver(q, hp.md1, hp.sections) }},
+		{"md1 + sections + page-head", n(func(hp *hpage) int { return len(hp.md1) + len(hp.sections) + 1 }), []string{"md1", "section", "head"},
+			func(q []float32, hp *hpage) (float64, *hvec) { return maxOver(q, hp.md1, hp.sections, []hvec{hp.head}) }},
+		{"md1 max + 0.3 mean", md1n, []string{"md1"},
+			func(q []float32, hp *hpage) (float64, *hvec) {
+				b, w := maxOver(q, hp.md1)
+				sum := 0.0
+				for i := range hp.md1 {
+					sum += hcos(q, hp.md1[i].vec)
+				}
+				return b + 0.3*sum/float64(len(hp.md1)), w
+			}},
+		{"md1 sum of best two", md1n, []string{"md1"},
+			func(q []float32, hp *hpage) (float64, *hvec) {
+				var cs []float64
+				for i := range hp.md1 {
+					cs = append(cs, hcos(q, hp.md1[i].vec))
+				}
+				sort.Sort(sort.Reverse(sort.Float64Slice(cs)))
+				s := cs[0]
+				if len(cs) > 1 {
+					s += cs[1]
+				}
+				_, w := maxOver(q, hp.md1)
+				return s, w
+			}},
+		{"md1 0.5 page-head + 0.5 best", n(func(hp *hpage) int { return len(hp.md1) + 1 }), []string{"md1", "head"},
+			func(q []float32, hp *hpage) (float64, *hvec) {
+				b, w := maxOver(q, hp.md1)
+				return 0.5*hcos(q, hp.head.vec) + 0.5*b, w
+			}},
+		{"md1 0.3 page-head + 0.7 best", n(func(hp *hpage) int { return len(hp.md1) + 1 }), []string{"md1", "head"},
+			func(q []float32, hp *hpage) (float64, *hvec) {
+				b, w := maxOver(q, hp.md1)
+				return 0.3*hcos(q, hp.head.vec) + 0.7*b, w
+			}},
+		{"small-to-big 250 (max)", n(func(hp *hpage) int { return len(hp.c250) }), []string{"c250"},
+			func(q []float32, hp *hpage) (float64, *hvec) { return maxOver(q, hp.c250) }},
+	}
+}
+
+// hscored is one page's place in a ranking.
+type hscored struct {
+	idx   int
+	score float64
+	win   *hvec
+}
+
+// vectorRank is the cosine leg: pages by score, best first, equal scores in
+// row (path) order, as rollUp keeps them.
+func vectorRank(q []float32, hps []hpage, v hvariant) []hscored {
+	out := make([]hscored, len(hps))
+	for i := range hps {
+		s, w := v.score(q, &hps[i])
+		out[i] = hscored{i, s, w}
+	}
+	sort.SliceStable(out, func(a, b int) bool { return out[a].score > out[b].score })
+	return out
+}
+
+// fuse is MemoromePageRepo.Search's RRF: lexical rank r (from 1) adds
+// 1/(r+60), cosine rank r (from 0) adds 1/(r+60); equal scores by path.
+func fuse(lexical []int, vector []hscored, hps []hpage, k int) []int {
+	scores := map[int]float64{}
+	for i, idx := range lexical {
+		scores[idx] += 1 / float64(i+1+60)
+	}
+	for r, s := range vector {
+		if r == 2*k {
+			break
+		}
+		scores[s.idx] += 1 / float64(r+60)
+	}
+	var ids []int
+	for id := range scores {
+		ids = append(ids, id)
+	}
+	sort.Slice(ids, func(a, b int) bool {
+		if scores[ids[a]] != scores[ids[b]] {
+			return scores[ids[a]] > scores[ids[b]]
+		}
+		return hps[ids[a]].p.path < hps[ids[b]].p.path
+	})
+	if len(ids) > k {
+		ids = ids[:k]
+	}
+	return ids
+}
+
+func rankOf(ids []int, target int) int {
+	for i, id := range ids {
+		if id == target {
+			return i + 1
+		}
+	}
+	return 0
+}
+
+// mcnemarAt is the exact two-sided McNemar p-value of "in top k".
+func mcnemarAt(a, b []int, k int) (int, int, float64) {
+	in := func(r int) int {
+		if r > 0 && r <= k {
+			return 1
+		}
+		return 2
+	}
+	a1, b1 := make([]int, len(a)), make([]int, len(b))
+	for i := range a {
+		a1[i], b1[i] = in(a[i]), in(b[i])
+	}
+	return mcnemar(a1, b1)
+}
+
+// distractor is one page above the target, or the target, in a ranking.
+type distractor struct {
+	Place   int     `json:"place"`
+	Page    string  `json:"page"`   // the page's own (target) section, by starter path
+	Target  bool    `json:"target"` // the question's page
+	Score   float64 `json:"score"`
+	Kind    string  `json:"kind"`    // the winning vector's kind
+	Where   string  `json:"where"`   // own section, or filler
+	Section string  `json:"section"` // the winning chunk's heading path
+}
+
+type hquestion struct {
+	ID         string       `json:"id"`
+	Lang       string       `json:"lang"`
+	Question   string       `json:"question"`
+	MD1Rank    int          `json:"md1_rank"`
+	CappedRank int          `json:"capped_rank"`
+	Top        []distractor `json:"top"`
+}
+
+func describe(hps []hpage, corpus string, place int, s hscored, target int) distractor {
+	hp := &hps[s.idx]
+	d := distractor{Place: place, Page: strings.TrimPrefix(hp.p.path, "compiled/"), Target: s.idx == target,
+		Score: math.Round(s.score*10000) / 10000}
+	if s.win == nil {
+		return d
+	}
+	d.Kind = s.win.Kind
+	d.Section = strings.ReplaceAll(strings.TrimSpace(s.win.Context), "\n", " | ")
+	own := true
+	switch corpus {
+	case "head":
+		own = s.win.Start < hp.split
+	case "tail":
+		own = s.win.End > hp.split
+	}
+	if s.win.Kind == "chunk" || s.win.Kind == "section" {
+		if own {
+			d.Where = "own section"
+		} else {
+			d.Where = "filler"
+		}
+	} else {
+		d.Where = "whole page"
+	}
+	return d
+}
+
+func TestHierBench(t *testing.T) {
+	url := os.Getenv("KODAMA_BENCH_EMBED_URL")
+	if url == "" {
+		t.Skip("KODAMA_BENCH_EMBED_URL is not set")
+	}
+	ctx := context.Background()
+	root := repoRoot(t)
+	emb := &cachedEmbedder{inner: openaimodel.NewEmbedder(url, "none", "bge-m3"), cache: map[string][]float32{}}
+	cacheFile := os.Getenv("KODAMA_BENCH_CACHE")
+	if cacheFile != "" {
+		if raw, err := os.ReadFile(cacheFile); err == nil {
+			_ = json.Unmarshal(raw, &emb.cache)
+		}
+	}
+	saveCache := func() {
+		if cacheFile != "" {
+			raw, _ := json.Marshal(emb.cache)
+			_ = os.WriteFile(cacheFile, raw, 0o644)
+		}
+	}
+	defer saveCache()
+	var qs []benchQuestion
+	for _, f := range []string{"questions.json", "questions-b.json"} {
+		raw, err := os.ReadFile(filepath.Join(root, "research", "page-chunking", f))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var part []benchQuestion
+		if err := json.Unmarshal(raw, &part); err != nil {
+			t.Fatal(err)
+		}
+		qs = append(qs, part...)
+	}
+	aina := loadPages(t, filepath.Join(root, "data", "memorome-starter", "donor-aina", "compiled"))
+	pool := append(loadPages(t, filepath.Join(root, "data", "memorome-starter", "donor-elias", "compiled")),
+		loadPages(t, filepath.Join(root, "data", "memorome-starter", "donor-tessaly", "compiled"))...)
+	headSplits, tailSplits := make([]int, len(aina)), make([]int, len(aina))
+	tail := longPages(aina, pool, 4000, true)
+	for i, p := range aina {
+		own := len(demote(p.title, p.body))
+		headSplits[i] = own
+		tailSplits[i] = len(tail[i].body) - own
+	}
+	corpora := []struct {
+		name   string
+		pages  []benchPage
+		splits []int
+	}{
+		{"starter", aina, make([]int, len(aina))},
+		{"tail", tail, tailSplits},
+		{"head", longPages(aina, pool, 4000, false), headSplits},
+	}
+	variants := hierVariants()
+	type hrow struct {
+		Corpus         string            `json:"corpus"`
+		Variant        string            `json:"variant"`
+		Pages          int               `json:"pages"`
+		Vectors        int               `json:"vectors"`
+		UnitsEmbedded  int               `json:"units_embedded"`
+		Splits         map[string]*split `json:"splits"`
+		Ranks          map[string][]int  `json:"ranks"`
+		McNemarTop1    map[string][3]any `json:"mcnemar_top1_vs_md1"`
+		McNemarTop4    map[string][3]any `json:"mcnemar_top4_vs_md1"`
+		ReproMismatch  int               `json:"repro_mismatch,omitempty"`
+		SectionsFit    int               `json:"sections_fit,omitempty"`
+		SectionsTotal  int               `json:"sections_total,omitempty"`
+		PageVectorsFit int               `json:"page_vectors_fit,omitempty"`
+	}
+	var rows []hrow
+	var breakdown []hquestion
+	costs := map[string]map[string]*hcost{}
+	modes := []string{"vector-en", "vector-fi", "hybrid-en", "hybrid-fi"}
+	for _, c := range corpora {
+		cost := map[string]*hcost{}
+		costs[c.name] = cost
+		hps := buildHPages(ctx, t, emb, c.pages, c.splits, cost)
+		saveCache()
+		pathIdx := map[string]int{}
+		for i, hp := range hps {
+			pathIdx[hp.p.path] = i
+		}
+		// The repository, for the lexical leg and the md1 check.
+		db, err := data.OpenSQLite(":memory:")
+		if err != nil {
+			t.Fatal(err)
+		}
+		presenceID, err := data.NewPresenceRepo(db).Create(ctx, "Bench", "bench-"+c.name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		repo := data.NewMemoromePageRepo(db)
+		for _, p := range c.pages {
+			meta, _ := json.Marshal(map[string]string{"title": p.title})
+			if _, err := repo.Upsert(ctx, presenceID, p.path, p.body, string(meta), time.Unix(0, 0)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		todo, err := repo.PagesToEmbed(ctx, presenceID, emb.Model(), chunk.Version, false, "", 10000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range todo {
+			if _, err := memorome.EmbedPage(ctx, repo, emb, p, false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		k := len(c.pages)
+		type qv struct {
+			vec     []float32
+			lexical []int
+			repoVec []int // repo.Search vector-only ranks (md1, max)
+			repoHyb []int
+		}
+		qvs := map[string][]qv{}
+		for _, lang := range []string{"en", "fi"} {
+			for _, q := range qs {
+				text := q.EN
+				if lang == "fi" {
+					text = q.FI
+				}
+				vec, err := emb.EmbedQuery(ctx, chunk.FitTail(text))
+				if err != nil {
+					t.Fatal(err)
+				}
+				ids := func(hits []data.MemoromeHit) []int {
+					var out []int
+					for _, h := range hits {
+						out = append(out, pathIdx[h.Path])
+					}
+					return out
+				}
+				lex, err := repo.Search(ctx, presenceID, text, nil, emb.Model(), k, data.PageFilter{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				rv, err := repo.Search(ctx, presenceID, "", vec, emb.Model(), k, data.PageFilter{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				rh, err := repo.Search(ctx, presenceID, text, vec, emb.Model(), k, data.PageFilter{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				qvs[lang] = append(qvs[lang], qv{vec, ids(lex), ids(rv), ids(rh)})
+			}
+		}
+		db.Close()
+		var md1Ranks map[string][]int
+		for vi, v := range variants {
+			r := hrow{Corpus: c.name, Variant: v.name, Pages: len(hps), Splits: map[string]*split{}, Ranks: map[string][]int{},
+				McNemarTop1: map[string][3]any{}, McNemarTop4: map[string][3]any{}}
+			for i := range hps {
+				r.Vectors += v.vectors(&hps[i])
+				r.SectionsFit += len(hps[i].sections)
+				r.SectionsTotal += hps[i].secTotal
+				if hps[i].page != nil {
+					r.PageVectorsFit++
+				}
+			}
+			for _, s := range v.sets {
+				if cost[s] != nil {
+					r.UnitsEmbedded += cost[s].Units
+				}
+			}
+			for _, mode := range modes {
+				lang := mode[len(mode)-2:]
+				sp := &split{}
+				for qi, q := range qs {
+					target := pathIdx["compiled/"+q.Target]
+					vr := vectorRank(qvs[lang][qi].vec, hps, v)
+					var order []int
+					if strings.HasPrefix(mode, "vector") {
+						for _, s := range vr {
+							order = append(order, s.idx)
+						}
+						if len(order) > k {
+							order = order[:k]
+						}
+					} else {
+						order = fuse(qvs[lang][qi].lexical, vr, hps, k)
+					}
+					if v.name == "md1 (max)" {
+						repoOrder := qvs[lang][qi].repoVec
+						if strings.HasPrefix(mode, "hybrid") {
+							repoOrder = qvs[lang][qi].repoHyb
+						}
+						if rankOf(repoOrder, target) != rankOf(order, target) {
+							r.ReproMismatch++
+						}
+					}
+					rank := rankOf(order, target)
+					sp.N++
+					sp.ranks = append(sp.ranks, rank)
+					if rank == 0 {
+						sp.Missing++
+						continue
+					}
+					sp.MRR += 1 / float64(rank)
+					if rank == 1 {
+						sp.Top1++
+					}
+					if rank <= 4 {
+						sp.Top4++
+					}
+					if rank <= 5 {
+						sp.Top5++
+					}
+				}
+				sp.MRR = math.Round(sp.MRR/float64(sp.N)*1000) / 1000
+				r.Splits[mode] = sp
+				r.Ranks[mode] = sp.ranks
+			}
+			if vi == 1 {
+				md1Ranks = r.Ranks
+			}
+			if md1Ranks != nil {
+				for _, mode := range modes {
+					a, b, p := mcnemar(md1Ranks[mode], r.Ranks[mode])
+					r.McNemarTop1[mode] = [3]any{a, b, math.Round(p*1000) / 1000}
+					a, b, p = mcnemarAt(md1Ranks[mode], r.Ranks[mode], 4)
+					r.McNemarTop4[mode] = [3]any{a, b, math.Round(p*1000) / 1000}
+				}
+			}
+			rows = append(rows, r)
+			line := fmt.Sprintf("%-8s %-30s vec/page %5.2f |", c.name, v.name, float64(r.Vectors)/float64(r.Pages))
+			for _, m := range modes {
+				s := r.Splits[m]
+				line += fmt.Sprintf(" %s %2d/%2d/%2d", m, s.Top1, s.Top4, s.Top5)
+			}
+			if r.ReproMismatch > 0 || v.name == "md1 (max)" {
+				line += fmt.Sprintf(" repro-mismatch %d", r.ReproMismatch)
+			}
+			t.Log(line)
+		}
+		// The distractor breakdown: on head and tail, every question md1's
+		// vector leg does not put in the top 4, with places 1 to 5.
+		if c.name != "starter" {
+			md1 := variants[1]
+			capped := variants[0]
+			for _, lang := range []string{"en", "fi"} {
+				for qi, q := range qs {
+					target := pathIdx["compiled/"+q.Target]
+					vr := vectorRank(qvs[lang][qi].vec, hps, md1)
+					cr := vectorRank(qvs[lang][qi].vec, hps, capped)
+					var mr, crk int
+					for i, s := range vr {
+						if s.idx == target {
+							mr = i + 1
+						}
+					}
+					for i, s := range cr {
+						if s.idx == target {
+							crk = i + 1
+						}
+					}
+					if mr <= 4 {
+						continue
+					}
+					text := q.EN
+					if lang == "fi" {
+						text = q.FI
+					}
+					hq := hquestion{ID: c.name + "/" + q.ID, Lang: lang, Question: text, MD1Rank: mr, CappedRank: crk}
+					for i := 0; i < 5; i++ {
+						hq.Top = append(hq.Top, describe(hps, c.name, i+1, vr[i], target))
+					}
+					hq.Top = append(hq.Top, describe(hps, c.name, mr, vr[mr-1], target))
+					breakdown = append(breakdown, hq)
+				}
+			}
+		}
+	}
+	if out := os.Getenv("KODAMA_BENCH_OUT"); out != "" {
+		raw, _ := json.MarshalIndent(map[string]any{"questions": len(qs), "results": rows, "costs": costs,
+			"distractors": breakdown}, "", " ")
+		if err := os.WriteFile(out, raw, 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	t.Logf("embedding calls failed (server refused): %d", emb.failed)
 }
