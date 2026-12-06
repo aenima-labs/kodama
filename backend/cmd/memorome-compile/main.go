@@ -11,8 +11,10 @@
 // One JSON line per file goes to --log: seconds, model calls, tokens, the
 // largest prompt, whether the limit was hit, tool calls, pages written.
 //
-// The model and the embedder default to local Ollama whatever the config
-// files say, so a call costs nothing unless a hosted provider is asked for.
+// The memorizer model defaults to local Ollama whatever the config files
+// say. The embedder is the config's models.embed_provider unless --embed
+// names one: opening an index clears every vector from another model, so
+// compiling into an existing index with a different embedder would wipe it.
 //
 // --contradictions runs the contradiction pass for the presence (the pipeline
 // worker's scheduled pass): the memorizer compares the donor pages changed
@@ -58,7 +60,7 @@ func run(args []string) error {
 	configDir := fs.String("config", "", "config directory (default: KODAMA_CONFIG_DIR, else ./config or ../config)")
 	llmProvider := fs.String("provider", "ollama-local", "memorizer LLM provider")
 	modelName := fs.String("model", "", "memorizer model (default: the config's model for the provider)")
-	embedProvider := fs.String("embed", "local", "embedding provider")
+	embedProvider := fs.String("embed", "", "embedding provider (default: the config's models.embed_provider)")
 	numCtx := fs.Int("num-ctx", 0, "Ollama context length (0: the config's ollama.num_ctx)")
 	think := fs.String("think", "", "Ollama thinking: on, off, or empty for the config's ollama.think")
 	timeout := fs.Duration("timeout", 5*time.Minute, "limit for one pass (the pipeline worker allows 5m)")
@@ -91,7 +93,9 @@ func run(args []string) error {
 		return fmt.Errorf("loading config: %w", err)
 	}
 	slog.SetDefault(config.NewLogger(cfg.Log))
-	cfg.Models.EmbedProvider = *embedProvider
+	if *embedProvider != "" {
+		cfg.Models.EmbedProvider = *embedProvider
+	}
 	if *numCtx > 0 {
 		cfg.Ollama.NumCtx = *numCtx
 	}

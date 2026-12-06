@@ -43,6 +43,11 @@ func configuredEmbedder() (deeprecall.QueryEmbedder, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The bench fails on any query embedding error and reports the time, so
+	// a slow query should be measured, not cut at live recall's 1-2 s.
+	if cfg.Models.EmbedQueryTimeoutMS == 0 {
+		cfg.Models.EmbedQueryTimeoutMS = 30_000
+	}
 	return provider.BuildEmbedder(cfg)
 }
 

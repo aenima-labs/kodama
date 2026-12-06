@@ -117,3 +117,5 @@ func TestInstrumentSideLLM_FailsTheSpanOnAModelError(t *testing.T) {
 		t.Fatal("an unset temperature was recorded")
 	}
 }
+
+func (failingLLM) Capabilities() adkmodel.Capabilities { return adkmodel.Capabilities{} }
