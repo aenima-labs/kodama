@@ -32,6 +32,6 @@ presences:
       interest.use_cases: satisfied
       questionnaire.debrief_given: true
 
-  # The Slush copy of Aina (docs/17-slush-booth.md): the same persona, reset
+  # The Slush copy of Aina (docs/archive/17-slush-booth.md): the same persona, reset
   # with `kdctl --env dev fixtures apply demo --presence slush-aina`.
   slush-aina: *aina

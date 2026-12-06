@@ -3,9 +3,9 @@
 > **Status:** Active contract
 > **Last updated:** 2026-12-01
 
-This is the architecture for how Kodama thinks, remembers, and what it puts in front of the realtime model. Implementation status is called out per section; do not treat planned kinds as shipped.
+This is the architecture for how Kodama thinks, remembers, and what it puts in front of the realtime model. Each section says what is built; parts marked planned link the issue that tracks them. Do not treat planned kinds as shipped.
 
-Related: assembler code in `backend/internal/harness/context/`, hot path in `backend/internal/harness/voice_session.go`, memorizer ingest in `backend/internal/app/pipeline/pipeline.go`, workstreams in [`11-worklog.md`](11-worklog.md). Memorome data contract (associations, revisions, voids): [`14-memorome.md`](14-memorome.md).
+Related: assembler code in `backend/internal/harness/context/`, hot path in `backend/internal/harness/voice_session.go`, memorizer ingest in `backend/internal/app/pipeline/pipeline.go`. Memorome data contract (associations, revisions, voids): [`14-memorome.md`](14-memorome.md).
 
 ---
 
@@ -37,7 +37,7 @@ fast path (VoiceSession.processTurn)
 |-------|------------|--------------|
 | **Control** | Onboarding frontier, later guardrail directives | Reserved floor; never starved by richness |
 | **Working memory** | Named slots assembled every turn from snapshots | Cheap, no LLM |
-| **Short-term** | Live ADK session history, later compacted (W-002) | Drop-oldest today; must not store WM copies |
+| **Short-term** | Live ADK session history, later compacted ([kodama#219](https://github.com/aenima-labs/kodama/issues/219)) | Drop-oldest today; must not store WM copies |
 | **Long-term** | Memorome (`raw/` + `compiled/`) + SQLite FTS5/embedding indexes | Written only by the memorizer |
 
 The fast path **reads**. It never waits on a background LLM and never writes compiled pages.
@@ -67,9 +67,9 @@ Working memory is a **per-turn snapshot**, not a string frozen into ADK history.
 
 Each offered void is also an `on_request` growth node. When the donor asks for one, the interviewer calls `onboarding_enter_node` (`Engine.EnterOnRequest`): the engine pushes `void.<id>` as a digression frame, the onboarding state then shows it as the current step (type `void`, goal from the title and elicitation, `must_cover` from `covers`), and `onboarding_complete_node` or `onboarding_skip_node` pops back to where the conversation was. A void entered after onboarding is complete does not reopen it (`Frontier.JourneyComplete`, `Status.Complete`). Entering and closing a void record node visits only: the void page changes through the memorizer's ordinary page writes, never from the engine.
 
-System templates `friend`, `interviewer`, and `schema_default` are versioned in the Postgres catalog (`prompt_versions`). A presence settings document cites three version numbers; deploy writes `{slug}/prompts/friend.md`, `{slug}/prompts/interviewer.md`, and `{slug}/SCHEMA.md` (`schema_default` fills `{{.DonorName}}` at write). Session start reads the role file from disk and records the settings id plus the cited prompt version. A missing pin fails session start. A `BeforeModelCallback` copies the loaded file onto `SystemInstruction` on every model call, replacing the ADK identity sentence, because the shared runners cannot bake a per-presence Instruction. `PromptRef.Version` is that catalog integer. In-flight sessions keep the body they loaded; a deploy is visible on the next session. Turn blobs cite name + version only (no prompt bodies).
+System templates `friend`, `interviewer`, and `schema_default` are versioned in the Postgres catalog (`prompt_versions`). Operators read and add versions on the platform's Prompts page or with `kdctl prompts` (`list`, `show`, `diff`, `add`). A presence settings document cites three version numbers; deploy writes `{slug}/prompts/friend.md`, `{slug}/prompts/interviewer.md`, and `{slug}/SCHEMA.md` (`schema_default` fills `{{.DonorName}}` at write). Session start reads the role file from disk and records the settings id plus the cited prompt version. A missing pin fails session start. A `BeforeModelCallback` copies the loaded file onto `SystemInstruction` on every model call, replacing the ADK identity sentence, because the shared runners cannot bake a per-presence Instruction. `PromptRef.Version` is that catalog integer. In-flight sessions keep the body they loaded; a deploy is visible on the next session. Turn blobs cite name + version only (no prompt bodies).
 
-TODO: tool registry. Tools are `functiontool.New` registrations in `session.go` with schemas inferred from Go input structs in `harness/tools` (plus a one-line Description). Assembler sources are memorome path + content hash. Reconstruction cannot replay a tool schema after the Go struct changes.
+Tool registry (not built, [kodama#192](https://github.com/aenima-labs/kodama/issues/192)): tools are `functiontool.New` registrations in `session.go` with schemas inferred from Go input structs in `harness/tools` (plus a one-line Description). Assembler sources are memorome path + content hash. Reconstruction cannot replay a tool schema after the Go struct changes.
 
 ---
 
@@ -77,10 +77,10 @@ TODO: tool registry. Tools are `functiontool.New` registrations in `session.go` 
 
 | System | Question | Store | How it reaches WM |
 |--------|----------|-------|-------------------|
-| Short-term | What are we talking about *right now*? | Compacted session history + `now` slot | Deterministic; W-002 compaction fills the hole left by drop-oldest |
-| Episodic LTM | What *happened*? (dated, situated) | `compiled/events/`, `raw/transcripts/` | `recall.episodic` backthought (W-003) |
-| Semantic LTM | What *is true*? (people, roles, values) | `compiled/entities/`, `themes/`, `voice/` | `recall.semantic` backthought (W-003) |
-| Associative | What *brings what else to mind*? (no shared words required) | `links:` + `cues` on pages | Graph expansion inside `recall.*` (W-009) |
+| Short-term | What are we talking about *right now*? | Compacted session history + `now` slot | Deterministic; compaction ([kodama#219](https://github.com/aenima-labs/kodama/issues/219)) would fill the hole left by drop-oldest |
+| Episodic LTM | What *happened*? (dated, situated) | `compiled/events/`, `raw/transcripts/` | `recall.episodic` backthought ([kodama#202](https://github.com/aenima-labs/kodama/issues/202)) |
+| Semantic LTM | What *is true*? (people, roles, values) | `compiled/entities/`, `themes/`, `voice/` | `recall.semantic` backthought (built in process: recall placement, §4.1) |
+| Associative | What *brings what else to mind*? (no shared words required) | `links:` + `cues` on pages | Graph expansion inside `recall.*` (recall level 1, [`14-memorome.md`](14-memorome.md) §7) |
 | Implications | What *follows* if we believe these facts/events? | `compiled/implications/` | Memorizer `ruminate` pass writes; `recall` selects for this turn |
 | Voids | What is *missing or unknown*? | `compiled/voids/` | `control` slot (interviewer elicitation); cite-or-abstain for listeners |
 | Procedural | How to interview / speak / stay safe | Prompts, onboarding graph, later L0 | `control` slot |
@@ -91,7 +91,7 @@ Implications are durable compiled pages (`status: inferred`, `sources`, `links`,
 
 ---
 
-## 4. Recall placement and backthoughts (W-003)
+## 4. Recall placement and backthoughts
 
 ### 4.1 Recall placement (built 2026-11-26)
 
@@ -128,24 +128,33 @@ A presence chooses where memorome recall sits on a **listener's** reply path: `m
 
 A backthought is a background process that reviews live conversation state and writes a **thought record** a contribution can read without waiting. The recall jobs of §4.1 are the first instance, kept in process memory; what follows is the durable shape the other kinds need.
 
-**Runtime (Go workers, not ADK workflow graphs).** Same shape as memorizer ingest: event-driven JetStream consumer + optional scanner, atomic claim, bounded timeout. A kind that needs an LLM constructs a runner internally. W-003 is **not** blocked on rewriting anything as `workflowagent`.
+**Runtime (Go workers, not ADK workflow graphs).** Same shape as memorizer ingest: event-driven JetStream consumer + optional scanner, atomic claim, bounded timeout. A kind that needs an LLM constructs a runner internally. Backthoughts do not wait on rewriting anything as an ADK `workflowagent`.
 
-**Blackboard.** SQLite `thoughts` keyed `(conversation_id, kind)` with `generation`, `based_on_turn_seq`, `expires_at`, `priority`, `body`, `status`. Single writer per key. Body is YAML. Not built: while every job runs in the agent process that holds the session, the in-memory board of §4.1 is that single writer. A first version with an atomic claim exists on branch `w003-backthought-recall`.
+**Blackboard.** SQLite `thoughts` keyed `(conversation_id, kind)` with `generation`, `based_on_turn_seq`, `expires_at`, `priority`, `body`, `status`. Single writer per key. Body is YAML. Not built ([kodama#201](https://github.com/aenima-labs/kodama/issues/201)): while every job runs in the agent process that holds the session, the in-memory board of §4.1 is that single writer.
 
-**Read adapter.** A missing or stale record renders `""`. Staleness is read-side: drop when `current_seq - based_on_turn_seq > max_turn_lag` (OD-008).
+**Read adapter.** A missing or stale record renders `""`. Staleness is read-side: drop when `current_seq - based_on_turn_seq > max_turn_lag`; the limit per kind is open ([kodama#194](https://github.com/aenima-labs/kodama/issues/194)).
 
 **Kinds (isolation, independent lag and budget):**
 
 | Kind | Scope | First consumer |
 |------|-------|----------------|
 | `recall.semantic` | conversation | Built in process as recall placement `background` (§4.1) |
-| `recall.episodic` | conversation | After semantic, same runtime |
-| `topics` | listener conversation | Phase 7 |
-| `guardrail` | conversation | Phase 4, after 4.6; also has a **control** interface (interrupt TTS, close session, arm/disarm sync safety hook) |
+| `recall.episodic` | conversation | After semantic, same runtime ([kodama#202](https://github.com/aenima-labs/kodama/issues/202)) |
+| `topics` | listener conversation | Planned ([kodama#203](https://github.com/aenima-labs/kodama/issues/203)) |
+| `guardrail` | conversation | Planned ([kodama#176](https://github.com/aenima-labs/kodama/issues/176)); also has a **control** interface (interrupt TTS, close session, arm/disarm sync safety hook) |
 
 Do not collapse typed recall into one untyped `recall` blob. If the snapshot is not `ready`, the slot is empty. Never stall TTS.
 
 **Control vs output.** Most kinds only write thought records. Guardrail may also invoke harness controls. The interface stays generic.
+
+**The asynchronous guardrail window (accepted risk).** The L0 guardrail is a backthought, not a synchronous gate on every turn, so that safety checks add no latency to ordinary turns. The cost is a window: an S0 reply (crisis, child safety) could be generated, and spoken, before the monitor reacts, at least on the first flagged turn of a conversation. That is the trade-off, not a bug. The design bounds it four ways:
+
+1. Keep monitor lag (event to flag) small and measure it; `guardrail`'s `max_turn_lag` is 0, so a stale warning is dropped, never spoken as current.
+2. A hybrid synchronous hook: once a conversation's severity crosses a threshold, a light synchronous check is armed on that conversation's hot path only, so only conversations already escalating pay for it.
+3. On S0, in-flight TTS and streaming output stop at once instead of finishing the utterance.
+4. Every flag, false negative and near miss goes to a flag-event log for Ethics Council audit.
+
+Today's synchronous parts are the input and output guardrails (KDL-04 crisis keywords, the KDL-01 advice classifier with warn-then-flag, the uncited-claim and greeting classifiers).
 
 `recall.*` and `topics` exist in part to surface **dark matter of memory** — compiled or raw content that no explicit `memorome_search` would find, recalled from the current conversation's **ambience** (proactive recall). See [`13-glossary.md`](13-glossary.md).
 
@@ -165,7 +174,7 @@ The memorizer is the only **LLM** process that writes `compiled/` (and `raw/tran
 | `ingest` | Shipped | Transcript → the matching compiled subject (donation → donor compiled; interaction → that listener's `compiled/kodama/listeners/<listener>/` only); rewrite that subject's `synthesis/current.md`; engine refreshes that subject's `index.md` |
 | `ruminate` | Not started | When enough evidence exists, write `compiled/implications/` (inferred, sourced). Presence-scoped; may run after ingest and on a slow periodic scanner |
 | `synthesize` | Not started | Narrative coherence (`life-overview.md`), recency/importance tags |
-| `lint` | Not started (W-004) | Contradictions (revision candidates), orphans → voids, frontmatter (`links` / `revisions` / `status`); `open-questions.md` |
+| `lint` | Not started ([kodama#223](https://github.com/aenima-labs/kodama/issues/223)) | Contradictions (revision candidates), orphans → voids, frontmatter (`links` / `revisions` / `status`); `open-questions.md` |
 | `exemplars` | Not started | Verbatim quotes |
 | `index` | Shipped | Deterministic catalog hygiene (`memorome.RefreshCatalog`) after ingest |
 
@@ -192,7 +201,7 @@ When Kodama serializes **its own** documents, prefer YAML:
 - Compiled page frontmatter (already YAML; `links:` / `revisions:` — [`14-memorome.md`](14-memorome.md))
 - Config (`config/*.yaml`)
 - Working-memory snapshot presented to the model
-- Thought-record bodies (when W-003 lands)
+- Thought-record bodies (when the blackboard lands)
 - Onboarding graph / instruments (already YAML)
 
 Keep JSON only where a foreign contract requires it:
@@ -206,18 +215,18 @@ Do not introduce a second JSON document format for new internal state.
 
 ---
 
-## 8. Budget (OD-009)
+## 8. Budget
 
 Operational floors (`control`, later `guardrail`) outrank optional richness (`brief`, recall excerpts, topics). Guardrail at high severity may shrink retrieval slots rather than compete as an equal peer.
 
-Floors today: `brief` 600, `control` onboarding state 1200, `control` voids 300, `semantic` recall 1000 — 3100 of `TurnAssemblerBudget` 3200. Numeric split among `recall.*` / `topics` / `guardrail` is still open; do not add a floor that cannot fit in the 3200 without revisiting this table.
+Floors today: `brief` 600, `control` onboarding state 1200, `control` voids 300, `semantic` recall 1000 — 3100 of `TurnAssemblerBudget` 3200. Numeric split among `recall.*` / `topics` / `guardrail` is still open ([kodama#182](https://github.com/aenima-labs/kodama/issues/182)); do not add a floor that cannot fit in the 3200 without revisiting this table.
 
 ---
 
 ## 9. What is not this document
 
-- L0 severity decay, cadence, 24h override scope: OD-005, OD-006, OD-007.
-- Per-kind `max_turn_lag`: OD-008.
-- Embedding-model mixing: OD-004.
-- ADK compaction / isolation scopes: W-002 (STM quality, not the blackboard).
-- Associations, revisions, voids (data contract): [`14-memorome.md`](14-memorome.md); OD-012–015.
+- L0 severity decay, cadence, 24h override scope: open decisions [kodama#184](https://github.com/aenima-labs/kodama/issues/184), [kodama#183](https://github.com/aenima-labs/kodama/issues/183), [kodama#185](https://github.com/aenima-labs/kodama/issues/185).
+- Per-kind `max_turn_lag`: [kodama#194](https://github.com/aenima-labs/kodama/issues/194).
+- Embedding-model mixing: one model per environment, recorded per vector ([`14-memorome.md`](14-memorome.md) §6).
+- ADK compaction / isolation scopes: [kodama#219](https://github.com/aenima-labs/kodama/issues/219), [kodama#214](https://github.com/aenima-labs/kodama/issues/214) (STM quality, not the blackboard).
+- Associations, revisions, voids (data contract): [`14-memorome.md`](14-memorome.md); its open decisions are [kodama#137](https://github.com/aenima-labs/kodama/issues/137), [kodama#180](https://github.com/aenima-labs/kodama/issues/180), [kodama#181](https://github.com/aenima-labs/kodama/issues/181).

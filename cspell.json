@@ -115,6 +115,7 @@
     "ensō",
     "ensō's",
     "errgroup",
+    "errreport",
     "esbuild",
     "evals",
     "explainer",
@@ -140,6 +141,7 @@
     "getbbox",
     "getbody",
     "getchannel",
+    "getsentry",
     "glsl",
     "grandcat",
     "gsap",
@@ -279,6 +281,7 @@
     "pgxpool",
     "pionopus",
     "pispala",
+    "pkill",
     "playout",
     "playwright",
     "pnpm",
@@ -435,6 +438,14 @@
     "Corwin",
     "logprob",
     "logprobs",
-    "qwen"
+    "qwen",
+    "unigram",
+    "jamo",
+    "NFKD",
+    "NFKC",
+    "chunker",
+    "chunkers",
+    "vecs",
+    "cctx"
   ]
 }

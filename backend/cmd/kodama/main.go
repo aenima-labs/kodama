@@ -15,12 +15,15 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sync"
 	"syscall"
+	"time"
 
 	"golang.org/x/sync/errgroup"
 
@@ -31,6 +34,8 @@ import (
 	"github.com/aenimalabs/kodama/internal/busy"
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/internal/errreport"
+	"github.com/aenimalabs/kodama/internal/handoff"
 	"github.com/aenimalabs/kodama/internal/queue"
 	"github.com/aenimalabs/kodama/internal/telemetry"
 	natsserver "github.com/nats-io/nats-server/v2/server"
@@ -38,13 +43,16 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "handoff" {
+		os.Exit(runHandoff(os.Args[2:]))
+	}
 	if err := run(context.Background()); err != nil {
 		fmt.Fprintf(os.Stderr, "fatal: %s\n", err)
 		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context) error {
+func run(ctx context.Context) (err error) {
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
@@ -54,7 +62,18 @@ func run(ctx context.Context) error {
 		return fmt.Errorf("loading config: %w", err)
 	}
 
-	slog.SetDefault(config.NewLogger(cfg.Log))
+	flushErrors, err := errreport.Init(cfg.Sentry, cfg.Env)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		// A signal (deploy, scale to zero) is a normal stop, not an error.
+		if ctx.Err() == nil {
+			errreport.CaptureError("kodama stopped", err)
+		}
+		flushErrors()
+	}()
+	slog.SetDefault(slog.New(errreport.Handler(config.NewLogger(cfg.Log).Handler())))
 	slog.Info("kodama starting",
 		"env", cfg.Env,
 		"nats_embed", cfg.NATS.Embed,
@@ -105,23 +124,56 @@ func run(ctx context.Context) error {
 	}
 	defer db.Close()
 
+	// ---- HTTP port ----
+	// Opens when the API mounts its handler; a fenced instance keeps it open.
+	front := newFrontDoor(cfg)
+	defer front.shutdown(10 * time.Second)
+
+	// ---- Database handoff (hosted only) ----
+	// When a new instance claims the database, appCtx is cancelled so every
+	// writer stops; see internal/handoff.
+	appCtx, stopApp := context.WithCancel(ctx)
+	defer stopApp()
+	hs, ho, handoffOn, err := handoffFromEnv(ctx)
+	if err != nil {
+		return fmt.Errorf("handoff: %w", err)
+	}
+	var watcher *handoff.Watcher
+	watchDone := make(chan error, 1)
+	if handoffOn {
+		watcher = handoff.NewWatcher(hs, ho)
+		go func() { watchDone <- watcher.Run(ctx) }()
+		go func() {
+			select {
+			case <-watcher.Fenced():
+				front.fence()
+				stopApp()
+			case <-ctx.Done():
+			}
+		}()
+		slog.Info("handoff: watching database ownership", "instance", ho.Instance, "revision", ho.Revision)
+	}
+
 	// ---- Launch all subsystems via errgroup ----
-	g, gCtx := errgroup.WithContext(ctx)
+	g, gCtx := errgroup.WithContext(appCtx)
+	// Each subsystem logs how long it took to stop: Cloud Run kills the
+	// container 10 s after SIGTERM (kodama#271).
+	stopAt := sync.OnceValue(time.Now)
+	go func() { <-gCtx.Done(); stopAt() }()
+	goTimed := func(name string, run func() error) {
+		g.Go(func() error {
+			slog.Info("starting " + name)
+			err := run()
+			if gCtx.Err() != nil {
+				slog.Info("stopped "+name, "after", time.Since(stopAt()).Round(time.Millisecond))
+			}
+			return err
+		})
+	}
 
-	g.Go(func() error {
-		slog.Info("starting api")
-		return api.Run(gCtx, cfg, db, nc)
-	})
-
-	g.Go(func() error {
-		slog.Info("starting agent worker")
-		return agent.Run(gCtx, cfg, db, nc, js)
-	})
-
-	g.Go(func() error {
-		slog.Info("starting pipeline worker")
-		return pipeline.Run(gCtx, cfg, db, nc, js)
-	})
+	goTimed("api", func() error { return api.Run(gCtx, cfg, db, nc, front.mount) })
+	goTimed("agent worker", func() error { return agent.Run(gCtx, cfg, db, nc, js) })
+	goTimed("pipeline worker", func() error { return pipeline.Run(gCtx, cfg, db, nc, js) })
 
 	// On Cloud Run, keep the instance while it works outside a request
 	// (voice sessions, memorizer and embed jobs); kodama-api scales to zero.
@@ -139,13 +191,46 @@ func run(ctx context.Context) error {
 	// In-process beacon is for host `go run` only. Docker Compose sets
 	// discovery.enabled=false; LAN ads come from host discoveryd.
 	if cfg.Discovery.Enabled {
-		g.Go(func() error {
-			slog.Info("starting discovery beacon")
-			return discovery.Run(gCtx, cfg)
-		})
+		goTimed("discovery beacon", func() error { return discovery.Run(gCtx, cfg) })
 	}
 
-	return g.Wait()
+	err = g.Wait()
+	if watcher == nil || ctx.Err() != nil {
+		return err
+	}
+	select {
+	case <-watcher.Fenced():
+	default:
+		return err
+	}
+
+	// Fenced: the front door answers 503 and every subsystem has stopped.
+	// Close the database, give Litestream time to sync the last frames, then
+	// tell the new instance it may restore. Stay up rather than exit: an exit
+	// would make Cloud Run restart this revision, and the restart would claim
+	// again.
+	if err != nil && !errors.Is(err, context.Canceled) {
+		slog.Warn("subsystem error while handing over", "err", err)
+	}
+	db.Close()
+	if err := sleepCtx(ctx, handoffSyncWait); err != nil {
+		return nil
+	}
+	if err := handoff.Release(ctx, hs, ho); err != nil {
+		slog.Error("handoff: release failed; the new instance will start after its wait", "err", err)
+	}
+	return waitFenced(ctx, watchDone)
+}
+
+func sleepCtx(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
 }
 
 // loadConfig resolves the config directory and loads the merged config.

@@ -141,23 +141,37 @@ func registerSessionRoutesJoinTimeout(
 		// A passkey-minted token names its listener; that wins over any
 		// identity the client sends, and it opens only its own presence. An
 		// admin passkey may open any presence; on another one its listener
-		// is not that presence's, so it joins unnamed.
-		listenerID := req.Identity
+		// is not that presence's, so it joins unnamed. An identity the
+		// client sends cannot be a named listener's.
+		listenerID, named := req.Identity, false
 		bound, hasBound := listenerForToken(r.Context(), bearerToken)
 		if hasBound {
 			switch {
 			case bound.PresenceID == "" || bound.PresenceID == presenceID:
-				listenerID = bound.ListenerID
+				listenerID, named = bound.ListenerID, true
 			case !bound.Admin:
 				http.Error(w, "this passkey opens another presence", http.StatusForbidden)
 				return
 			}
 		}
-		if listenerID == "" {
-			if isEval {
-				listenerID = "eval-" + uuid.NewString()[:8]
-			} else {
-				listenerID = "anonymous-" + uuid.NewString()[:8]
+		switch {
+		case listenerID == "" && isEval:
+			listenerID = "eval-" + uuid.NewString()[:8]
+		case listenerID == "":
+			listenerID = data.AnonymousListenerPrefix + uuid.NewString()[:8]
+		case !named:
+			switch err := data.CheckClientListenerID(r.Context(), namedListeners(), listenerID); {
+			case errors.Is(err, data.ErrListenerIDFormat):
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			case errors.Is(err, data.ErrListenerIDNamed):
+				slog.Warn("session refused: identity names a listener", "presence_id", presenceID, "role", role, "listener_id", listenerID)
+				http.Error(w, err.Error(), http.StatusForbidden)
+				return
+			case err != nil:
+				slog.Error("create session", "err", err)
+				http.Error(w, "internal error", http.StatusInternalServerError)
+				return
 			}
 		}
 
@@ -281,12 +295,18 @@ func registerSessionRoutesJoinTimeout(
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
 		}
+		total, err := sessions.CountRecent(r.Context(), filter)
+		if err != nil {
+			slog.Error("count sessions", "err", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
 		views := make([]sessionSummaryView, 0, len(list))
 		for _, s := range list {
 			views = append(views, sessionSummaryViewFrom(s))
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(sessionListDocument{Sessions: views})
+		json.NewEncoder(w).Encode(sessionListDocument{Sessions: views, Total: total})
 	})
 
 	mux.HandleFunc("GET /v1/sessions/{id}", func(w http.ResponseWriter, r *http.Request) {
@@ -637,6 +657,8 @@ type sessionDocument struct {
 
 type sessionListDocument struct {
 	Sessions []sessionSummaryView `json:"sessions"`
+	// Total is how many sessions match, of which Sessions holds the newest.
+	Total int `json:"total"`
 }
 
 type sessionSummaryView struct {
@@ -661,6 +683,10 @@ type sessionSummaryView struct {
 	SettingsID     string  `json:"settings_id"`
 	BackendVersion string  `json:"backend_version"`
 	ClientVersion  string  `json:"client_version"`
+	ListenerID     string  `json:"listener_id"`
+	// ContentDeletedAt is set once `kdctl sessions delete` removed the
+	// session's turns, traces and transcript; the counts above stay.
+	ContentDeletedAt *string `json:"content_deleted_at,omitempty"`
 }
 
 func sessionSummaryViewFrom(s data.SessionSummary) sessionSummaryView {
@@ -683,6 +709,11 @@ func sessionSummaryViewFrom(s data.SessionSummary) sessionSummaryView {
 		SettingsID:     s.SettingsID,
 		BackendVersion: s.BackendVersion,
 		ClientVersion:  s.ClientVersion,
+		ListenerID:     s.ListenerID,
+	}
+	if s.ContentDeletedAt != nil {
+		deleted := s.ContentDeletedAt.UTC().Format(time.RFC3339)
+		v.ContentDeletedAt = &deleted
 	}
 	if s.ReadyAt != nil {
 		ready := s.ReadyAt.UTC().Format(time.RFC3339)
