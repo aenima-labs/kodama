@@ -8,20 +8,20 @@ import (
 
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
-	"github.com/aenimalabs/kodama/internal/deeprecall"
 	"github.com/aenimalabs/kodama/internal/harness"
 	"github.com/aenimalabs/kodama/internal/model"
 	"github.com/aenimalabs/kodama/internal/model/provider"
 	"github.com/aenimalabs/kodama/internal/prompts"
 	"github.com/aenimalabs/kodama/internal/recall"
+	"github.com/aenimalabs/kodama/memorome/search"
 	adkmodel "google.golang.org/adk/v2/model"
 )
 
 // recallLevels are the recall levels beyond level 0 that the reply path can
-// be set to (recall.wait_level, recall.background_level), from deeprecall:
+// be set to (recall.wait_level, recall.background_level), from memorome search:
 //
 //	level 1  level 0 plus facet filters, the cue seed and link expansion
-//	level 2  level 1's best deeprecall.ReadPool, then one model call (the
+//	level 2  level 1's best search.ReadPool, then one model call (the
 //	         recall reader) keeps the pages the reply needs
 //
 // Both levels read an age in the question ("in her twenties") as years,
@@ -36,14 +36,14 @@ import (
 // reader that fails, answers badly
 // or runs past the reply's deadline fails the level: the turn records the
 // error and gets no pages, never level 1's.
-func recallLevels(pages *data.MemoromePageRepo, facts deeprecall.FactStore, embedder model.Embedder, root string, buildLLM func(provider.LLMSettings) (adkmodel.LLM, error)) map[int]recall.Recaller {
-	r := &deeprecall.Recaller{Store: pages, BirthYears: deeprecall.NewBirthYears(facts)}
+func recallLevels(pages *data.MemoromePageRepo, facts recall.OnboardingFactStore, embedder model.Embedder, root string, buildLLM func(provider.LLMSettings) (adkmodel.LLM, error)) map[int]recall.Recaller {
+	r := &search.Recaller{Store: pages, BirthYears: search.NewBirthYears(recall.OnboardingFacts(facts))}
 	if embedder != nil {
 		r.Embedder = embedder
 	}
 	return map[int]recall.Recaller{
-		deeprecall.LevelExpanded: deepLevel{r: r, level: deeprecall.LevelExpanded},
-		deeprecall.LevelRead:     &readLevel{r: r, root: root, build: buildLLM},
+		search.LevelExpanded: deepLevel{r: r, level: search.LevelExpanded},
+		search.LevelRead:     &readLevel{r: r, root: root, build: buildLLM},
 	}
 }
 
@@ -77,9 +77,9 @@ func readerProvider(cfg *config.Config, s provider.LLMSettings) string {
 	return "ollama-local"
 }
 
-// deepLevel runs one deeprecall level behind the reply path's interface.
+// deepLevel runs one memorome search level behind the reply path's interface.
 type deepLevel struct {
-	r     *deeprecall.Recaller
+	r     *search.Recaller
 	level int
 }
 
@@ -90,7 +90,7 @@ func (d deepLevel) Recall(ctx context.Context, q recall.Query) ([]recall.Page, e
 // readLevel is level 2 with the model reader, built per query from the
 // session's reader slot and the presence's deployed prompt.
 type readLevel struct {
-	r     *deeprecall.Recaller
+	r     *search.Recaller
 	root  string
 	build func(provider.LLMSettings) (adkmodel.LLM, error)
 	// built caches one model per distinct reader slot
@@ -111,8 +111,8 @@ func (d *readLevel) Recall(ctx context.Context, q recall.Query) ([]recall.Page, 
 		return nil, fmt.Errorf("recall level 2: %w", err)
 	}
 	r := *d.r
-	r.Reader = deeprecall.ModelReader{LLM: llm, Prompt: prompt, MaxTokens: q.Reader.MaxTokens}
-	return runDeep(ctx, &r, deeprecall.LevelRead, q)
+	r.Reader = search.ModelReader{LLM: llm, Prompt: prompt, MaxTokens: q.Reader.MaxTokens}
+	return runDeep(ctx, &r, search.LevelRead, q)
 }
 
 func (d *readLevel) llm(s provider.LLMSettings) (adkmodel.LLM, error) {
@@ -131,12 +131,12 @@ func (d *readLevel) llm(s provider.LLMSettings) (adkmodel.LLM, error) {
 	return v.(adkmodel.LLM), nil
 }
 
-func runDeep(ctx context.Context, r *deeprecall.Recaller, level int, q recall.Query) ([]recall.Page, error) {
-	tail := make([]deeprecall.Utterance, len(q.Tail))
+func runDeep(ctx context.Context, r *search.Recaller, level int, q recall.Query) ([]recall.Page, error) {
+	tail := make([]search.Utterance, len(q.Tail))
 	for i, u := range q.Tail {
-		tail[i] = deeprecall.Utterance{Role: u.Role, Text: u.Text}
+		tail[i] = search.Utterance{Role: u.Role, Text: u.Text}
 	}
-	pages, err := r.Recall(ctx, deeprecall.Query{PresenceID: q.PresenceID, Tail: tail, Level: level, K: q.K})
+	pages, err := r.Recall(ctx, search.Query{PresenceID: q.PresenceID, Tail: tail, Level: level, K: q.K})
 	if err != nil {
 		return nil, err
 	}

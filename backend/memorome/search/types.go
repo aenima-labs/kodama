@@ -1,14 +1,14 @@
-// Package deeprecall is recall from the memorome at three depths, behind one
+// Package search is recall from the memorome at three depths, behind one
 // function that takes a presence, the end of a conversation and a level:
 //
-//	level 0  the reply path's fused search (recall.Fused: FTS5 + cosine)
-//	level 1  level 0 with the facet filters and the link expansion
+//	level 0  the fused search (store.Search: FTS5 + cosine)
+//	level 1  level 0 with the facet filters, the cue seed and the link expansion
 //	level 2  level 1, then a reader model keeps what the reply needs
 //
-// The shapes match the recall-placement interface (internal/recall on that
-// branch: Utterance, Query, Page, Recaller), so a level registers there with
-// a one-line adapter.
-package deeprecall
+// Each leg can be switched off (Recaller.Off) to measure what it adds.
+// Kodama's reply path registers these levels behind its own recall
+// interface (internal/recall).
+package search
 
 // Utterance is one turn of the conversation.
 type Utterance struct {

@@ -1,4 +1,4 @@
-package bench
+package recallbench
 
 import (
 	"context"
@@ -16,15 +16,16 @@ import (
 	adkmodel "google.golang.org/adk/v2/model"
 
 	"github.com/aenimalabs/kodama/internal/data"
-	"github.com/aenimalabs/kodama/internal/deeprecall"
 	"github.com/aenimalabs/kodama/internal/prompts"
+	"github.com/aenimalabs/kodama/internal/recall"
+	"github.com/aenimalabs/kodama/memorome/search"
 )
 
 // Deps are what the command needs from outside: the configured embedding
 // model, built only when --embed configured asks for it, and level 2's
 // reader model, built only when --reader model asks for it.
 type Deps struct {
-	Embedder func() (deeprecall.QueryEmbedder, error)
+	Embedder func() (search.QueryEmbedder, error)
 	// ReaderModel builds the reader's model from --reader-provider,
 	// --reader-model (empty: the deployment's models.recall_reader
 	// default) and --reader-temperature (0: the provider's default), and
@@ -59,7 +60,7 @@ func Main(ctx context.Context, args []string, deps Deps) error {
 	slug := fs.String("presence", "", "presence slug")
 	queriesPath := fs.String("queries", "", "labelled query file (JSON lines)")
 	levelsFlag := fs.String("levels", "0,1,2", "levels to measure")
-	k := fs.Int("k", deeprecall.DefaultK, "pages loaded per query")
+	k := fs.Int("k", search.DefaultK, "pages loaded per query")
 	repeat := fs.Int("repeat", 1, "timed runs of every query per level")
 	embed := fs.String("embed", "configured", "query embedding: configured (the model in config) or none (keywords only)")
 	reader := fs.String("reader", "stub", "level 2's reader: stub (keeps level 1's first K, no model) or model (one call to the recall reader model)")
@@ -68,6 +69,7 @@ func Main(ctx context.Context, args []string, deps Deps) error {
 	readerModel := fs.String("reader-model", "", "--reader model: model id (default: the provider's models.recall_reader default)")
 	readerTemp := fs.Float64("reader-temperature", 0, "--reader model: sampling temperature, 0 to 2 (0: the provider's default, as an unset models.recall_reader.temperature)")
 	readerPrompt := fs.String("reader-prompt", "factory", "--reader model: the system prompt, factory (the shipped recall_reader) or a file, such as a presence's deployed prompts/recall_reader.md")
+	offFlag := fs.String("off", "", "legs to switch off, comma-separated: keyword, vector, when, cues, links (for ablations)")
 	asJSON := fs.Bool("json", false, "print the report as JSON instead of a table")
 	out := fs.String("out", "", "also save the report as JSON to this file")
 	perQuery := fs.Bool("per-query", false, "include every query's result in the JSON")
@@ -79,6 +81,10 @@ func Main(ctx context.Context, args []string, deps Deps) error {
 		return errors.New("--db, --presence and --queries are required")
 	}
 	levels, err := parseLevels(*levelsFlag)
+	if err != nil {
+		return err
+	}
+	off, err := parseLegs(*offFlag)
 	if err != nil {
 		return err
 	}
@@ -109,13 +115,16 @@ func Main(ctx context.Context, args []string, deps Deps) error {
 		return err
 	}
 
-	birthYears := deeprecall.NewBirthYears(data.NewOnboardingFactRepo(db))
+	birthYears := search.NewBirthYears(recall.OnboardingFacts(data.NewOnboardingFactRepo(db)))
 	birthYear, err := birthYears.Of(ctx, presenceID)
 	if err != nil {
 		return err
 	}
-	r := &deeprecall.Recaller{Store: pages, StrictEmbedding: true, BirthYears: birthYears}
+	r := &search.Recaller{Store: pages, StrictEmbedding: true, BirthYears: birthYears, Off: off}
 	describe := map[string]any{"database": *dbPath, "pages": stats.Pages}
+	if *offFlag != "" {
+		describe["off"] = *offFlag
+	}
 	if birthYear == 0 {
 		describe["birth_year"] = "unknown (ages are not read as times)"
 	} else {
@@ -162,7 +171,7 @@ func Main(ctx context.Context, args []string, deps Deps) error {
 		if err != nil {
 			return fmt.Errorf("reader model: %w", err)
 		}
-		r.Reader = deeprecall.ModelReader{LLM: llm, Prompt: prompt}
+		r.Reader = search.ModelReader{LLM: llm, Prompt: prompt}
 		describe["reader"] = "model: " + name
 		describe["reader_prompt"] = promptName
 	default:
@@ -194,9 +203,9 @@ func Main(ctx context.Context, args []string, deps Deps) error {
 }
 
 // stubReader is the stub reader that waits ms, standing in for the model.
-func stubReader(ms int) deeprecall.StubReader {
+func stubReader(ms int) search.StubReader {
 	delay := time.Duration(ms) * time.Millisecond
-	return deeprecall.StubReader{Delay: func(ctx context.Context) error {
+	return search.StubReader{Delay: func(ctx context.Context) error {
 		if delay <= 0 {
 			return nil
 		}
@@ -238,7 +247,7 @@ func parseLevels(s string) ([]int, error) {
 			continue
 		}
 		n, err := strconv.Atoi(part)
-		if err != nil || n < 0 || n > deeprecall.LevelRead {
+		if err != nil || n < 0 || n > search.LevelRead {
 			return nil, fmt.Errorf("--levels: %q is not a level (0, 1 or 2)", part)
 		}
 		if !seen[n] {
@@ -250,4 +259,27 @@ func parseLevels(s string) ([]int, error) {
 		return nil, errors.New("--levels names no level")
 	}
 	return out, nil
+}
+
+// parseLegs reads --off: leg names, comma-separated.
+func parseLegs(s string) (search.Legs, error) {
+	var off search.Legs
+	for _, name := range strings.Split(s, ",") {
+		switch strings.TrimSpace(name) {
+		case "":
+		case "keyword":
+			off.Keyword = true
+		case "vector":
+			off.Vector = true
+		case "when":
+			off.When = true
+		case "cues":
+			off.Cues = true
+		case "links":
+			off.Links = true
+		default:
+			return off, fmt.Errorf("--off: unknown leg %q (keyword, vector, when, cues, links)", name)
+		}
+	}
+	return off, nil
 }

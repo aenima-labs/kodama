@@ -1,18 +1,18 @@
-package deeprecall
+package search
 
 import (
 	"context"
 	"sort"
 
-	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/memorome/store"
 )
 
 // Store is what recall reads from the memorome index.
 type Store interface {
-	Search(ctx context.Context, presenceID, query string, queryVec []float32, embedModel string, k int, filter data.PageFilter) ([]data.MemoromeHit, error)
-	SearchCues(ctx context.Context, presenceID, query string, limit int, filter data.PageFilter) ([]data.CueHit, error)
-	Neighbors(ctx context.Context, presenceID string, paths []string, kind string, filter data.PageFilter) ([]data.Neighbor, error)
-	Heads(ctx context.Context, presenceID string, paths []string) (map[string]data.PageHead, error)
+	Search(ctx context.Context, presenceID, query string, queryVec []float32, embedModel string, k int, filter store.PageFilter) ([]store.MemoromeHit, error)
+	SearchCues(ctx context.Context, presenceID, query string, limit int, filter store.PageFilter) ([]store.CueHit, error)
+	Neighbors(ctx context.Context, presenceID string, paths []string, kind string, filter store.PageFilter) ([]store.Neighbor, error)
+	Heads(ctx context.Context, presenceID string, paths []string) (map[string]store.PageHead, error)
 }
 
 // Candidate is a page recall considers, with how it was found.
@@ -64,8 +64,8 @@ func ImportanceWeight(link, page int) float64 {
 // cueSeed adds a cue-match leg to the fused candidates: the target of the
 // i-th cue hit (rank i+1) gets 1/(rank+FusionK), half what the search's hit
 // at that rank gets.
-func cueSeed(ctx context.Context, store Store, presenceID, text string, filter data.PageFilter, candidates map[string]*Candidate) error {
-	hits, err := store.SearchCues(ctx, presenceID, text, SeedPool, filter)
+func cueSeed(ctx context.Context, st Store, presenceID, text string, filter store.PageFilter, candidates map[string]*Candidate) error {
+	hits, err := st.SearchCues(ctx, presenceID, text, SeedPool, filter)
 	if err != nil {
 		return err
 	}
@@ -80,7 +80,7 @@ func cueSeed(ctx context.Context, store Store, presenceID, text string, filter d
 		c.Score += 1.0 / float64(i+1+FusionK)
 		c.Found = append(c.Found, "cue: "+h.Cue)
 	}
-	return fillHeads(ctx, store, presenceID, missing, candidates)
+	return fillHeads(ctx, st, presenceID, missing, candidates)
 }
 
 // expand adds the pages one link away from the best seeds. Each link a seed
@@ -89,7 +89,7 @@ func cueSeed(ctx context.Context, store Store, presenceID, text string, filter d
 // a page many seeds link to, such as the donor's husband, would otherwise
 // outrank the page the question is about (kodama#264). Scores are those of
 // the seeds before expansion, so the order of expansion does not matter.
-func expand(ctx context.Context, store Store, presenceID string, filter data.PageFilter, candidates map[string]*Candidate) error {
+func expand(ctx context.Context, st Store, presenceID string, filter store.PageFilter, candidates map[string]*Candidate) error {
 	seeds := ranked(candidates)
 	if len(seeds) > ExpandFrom {
 		seeds = seeds[:ExpandFrom]
@@ -103,7 +103,7 @@ func expand(ctx context.Context, store Store, presenceID string, filter data.Pag
 		paths[i] = s.Path
 		seedScore[s.Path] = s.Score
 	}
-	links, err := store.Neighbors(ctx, presenceID, paths, "", filter)
+	links, err := st.Neighbors(ctx, presenceID, paths, "", filter)
 	if err != nil {
 		return err
 	}
@@ -118,7 +118,7 @@ func expand(ctx context.Context, store Store, presenceID string, filter data.Pag
 		}
 		best[n.Path] = max(best[n.Path], ExpandWeight*seedScore[n.Via]*ImportanceWeight(n.Importance, n.PageImportance))
 		dir := "from"
-		if n.Direction == data.LinkIn {
+		if n.Direction == store.LinkIn {
 			dir = "to"
 		}
 		c.Found = append(c.Found, "link "+n.Kind+" "+dir+" "+n.Via)
@@ -126,14 +126,14 @@ func expand(ctx context.Context, store Store, presenceID string, filter data.Pag
 	for path, gain := range best {
 		candidates[path].Score += gain
 	}
-	return fillHeads(ctx, store, presenceID, missing, candidates)
+	return fillHeads(ctx, st, presenceID, missing, candidates)
 }
 
-func fillHeads(ctx context.Context, store Store, presenceID string, paths []string, candidates map[string]*Candidate) error {
+func fillHeads(ctx context.Context, st Store, presenceID string, paths []string, candidates map[string]*Candidate) error {
 	if len(paths) == 0 {
 		return nil
 	}
-	heads, err := store.Heads(ctx, presenceID, paths)
+	heads, err := st.Heads(ctx, presenceID, paths)
 	if err != nil {
 		return err
 	}

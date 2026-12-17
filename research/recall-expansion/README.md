@@ -15,7 +15,7 @@ git apply ../research/recall-expansion/grid.patch   # the rule grid below; rever
 The bench is `TestFusionBench` (`backend/internal/memorome/fusionbench_test.go`, see
 [`research/hybrid-fusion/`](../hybrid-fusion/README.md)). It stores the 28 starter pages of `donor-aina` with their
 front matter, so links, cues and validity are real. Level 0 loads 5 pages, and level 1 loads 12, level 2's reading
-pool; first and top 5 are the same for both. `grid.patch` adds a temporary switch (`deeprecall.Exp`) and runs every
+pool; first and top 5 are the same for both. `grid.patch` adds a temporary switch (`search.Exp`) and runs every
 rule below in one pass.
 
 ## Questions
@@ -86,8 +86,8 @@ Results:
 
 ## Shipped
 
-`deeprecall.FusionK` = 1, `deeprecall.ExpandWeight` = 0.25, and a neighbour takes the best seed's offer
-(`deeprecall/expand.go`). Exact McNemar against level 0, as "level 0 only : level 1 only":
+`search.FusionK` = 1, `search.ExpandWeight` = 0.25, and a neighbour takes the best seed's offer
+(`memorome/search/expand.go`). Exact McNemar against level 0, as "level 0 only : level 1 only":
 
 | Set | Level 0 first / top 4 / top 5 | Level 1 before | Level 1 after | First vs level 0 | Top 5 vs level 0 |
 |---|---|---|---|---|---|

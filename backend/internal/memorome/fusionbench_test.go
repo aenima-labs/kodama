@@ -8,7 +8,7 @@ package memorome_test
 // checks that re-fusing them with Search's rule (scoreFusion) gives exactly
 // what MemoromePageRepo.Search returns, and then re-fuses them with other
 // rules, each tested against the RRF that Search ran until kodama#259. It
-// also runs deeprecall levels 0 and 1 on the starter pages, with the link
+// also runs memorome search levels 0 and 1 on the starter pages, with the link
 // questions of research/recall-expansion/ (kodama#264). Needs the chunk
 // bench's bge-m3 server:
 //
@@ -29,7 +29,7 @@ import (
 	"time"
 
 	"github.com/aenimalabs/kodama/internal/data"
-	"github.com/aenimalabs/kodama/internal/deeprecall"
+	"github.com/aenimalabs/kodama/memorome/search"
 	"github.com/aenimalabs/kodama/internal/memorome"
 	openaimodel "github.com/aenimalabs/kodama/internal/model/openai"
 	"github.com/aenimalabs/kodama/memorome/chunk"
@@ -62,7 +62,7 @@ type fusionQuestion struct {
 	// allVec is Vec before truncated cut it: Search scores every page
 	// either leg found by its own cosine.
 	allVec []legHit
-	// Recall holds deeprecall's pages per level: "0" at K = 5, "1" at K = 12, on
+	// Recall holds memorome search's pages per level: "0" at K = 5, "1" at K = 12, on
 	// the corpus stored with its front matter (links, cues).
 	Recall map[string][]string `json:"recall,omitempty"`
 }
@@ -360,7 +360,7 @@ func fusionCorpus(t *testing.T, ctx context.Context, emb *cachedEmbedder, corpus
 			t.Fatal(err)
 		}
 	}
-	recaller := &deeprecall.Recaller{Store: repo, Embedder: emb, StrictEmbedding: true}
+	recaller := &search.Recaller{Store: repo, Embedder: emb, StrictEmbedding: true}
 	todo, err := repo.PagesToEmbed(ctx, presenceID, emb.Model(), chunk.Version, false, "", 10000)
 	if err != nil {
 		t.Fatal(err)
@@ -422,15 +422,15 @@ func fusionCorpus(t *testing.T, ctx context.Context, emb *cachedEmbedder, corpus
 				}
 				if withMeta {
 					q.Recall = map[string][]string{}
-					tail := []deeprecall.Utterance{{Role: deeprecall.RoleListener, Text: text}}
-					got, err := recaller.Recall(ctx, deeprecall.Query{PresenceID: presenceID, Level: deeprecall.LevelFused, K: 5, Tail: tail})
+					tail := []search.Utterance{{Role: search.RoleListener, Text: text}}
+					got, err := recaller.Recall(ctx, search.Query{PresenceID: presenceID, Level: search.LevelFused, K: 5, Tail: tail})
 					if err != nil {
 						t.Fatal(err)
 					}
 					for _, p := range got {
 						q.Recall["0"] = append(q.Recall["0"], p.Path)
 					}
-					got, err = recaller.Recall(ctx, deeprecall.Query{PresenceID: presenceID, Level: deeprecall.LevelExpanded, K: 12, Tail: tail})
+					got, err = recaller.Recall(ctx, search.Query{PresenceID: presenceID, Level: search.LevelExpanded, K: 12, Tail: tail})
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -669,7 +669,7 @@ func (e *cachedEmbedder) save() {
 	}
 }
 
-// recallLevels logs deeprecall level 0 (K = 5) and level 1 (K = 12, level
+// recallLevels logs memorome search level 0 (K = 5) and level 1 (K = 12, level
 // 2's reading pool) on the corpora stored with front matter: the target
 // first / in the top 4 / 5 / 12 per question set and language, a link
 // question's companion page in the top 4 / 5 / 12, and exact McNemar on

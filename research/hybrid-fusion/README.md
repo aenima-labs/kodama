@@ -147,7 +147,7 @@ only inside the cosine top m, and convex λ values. `KODAMA_BENCH_OUT` writes al
 1. **Replace RRF in `Search` with score fusion:** best-chunk cosine + 0.05 × BM25 ÷ the query's best BM25. Keyword
    hits with BM25 ≤ 0.01 get nothing. Keep path as the tie-break. Laptop and hosted both use bge-m3 vectors and the
    same SQLite FTS5, so they stay the same.
-2. **Before shipping, check the score's consumers.** Deep recall level 1 (`internal/deeprecall/expand.go`) adds
+2. **Before shipping, check the score's consumers.** Deep recall level 1 (`memorome/search/expand.go`) adds
    `ExpandWeight × seed score` and its own RRF over cue matches to the search's `RRFScore`. It was tuned on RRF's
    ~0.03 scale, and a cosine-scale score (~0.5–0.8) would swamp the cue and link terms. Either keep a rank-derived
    score for level 1 or retune it with `recall-bench`. `RRFScore` is also what `memorome_search` and the eval MCP
@@ -183,7 +183,7 @@ targets):
 - **Level 0.** The changes are significant: in English, first place 0:16 (p < 0.001), top 4 0:10 (p 0.002); in
   Finnish, first place 0:10 (p 0.002).
 - **Level 1.** No change is significant. The largest is Finnish keyword top 4, 4:0, p 0.125. Level 1 seeds from
-  the search's order by rank (`deeprecall.SearchWeight`), and link expansion dominates it either way: before the
+  the search's order by rank (`search.SearchWeight`), and link expansion dominates it either way: before the
   change, Elias's page was its first answer for 62 of 194 questions.
   kodama#264 fixed that ([`research/recall-expansion/`](../recall-expansion/README.md)).
 

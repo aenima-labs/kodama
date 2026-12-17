@@ -1,6 +1,6 @@
 //go:build sqlite_fts5
 
-package bench
+package recallbench
 
 import (
 	"context"
@@ -18,7 +18,7 @@ import (
 	"google.golang.org/genai"
 
 	"github.com/aenimalabs/kodama/internal/data"
-	"github.com/aenimalabs/kodama/internal/deeprecall"
+	"github.com/aenimalabs/kodama/memorome/search"
 )
 
 // bagEmbedder is a made-up embedding model; no call leaves the process.
@@ -91,7 +91,7 @@ func TestBenchCommand(t *testing.T) {
 	}
 	report := filepath.Join(dir, "report.json")
 	var out, errOut strings.Builder
-	deps := Deps{Embedder: func() (deeprecall.QueryEmbedder, error) { return bagEmbedder{name: "bag"}, nil }, Out: &out, Err: &errOut}
+	deps := Deps{Embedder: func() (search.QueryEmbedder, error) { return bagEmbedder{name: "bag"}, nil }, Out: &out, Err: &errOut}
 	err := Main(context.Background(), []string{
 		"--db", dbPath, "--presence", "aina-full", "--queries", queries, "--k", "2", "--repeat", "3",
 		"--out", report, "--per-query",
@@ -149,7 +149,7 @@ func TestBenchCommand(t *testing.T) {
 	}
 
 	// Stored vectors from another model: the run stops before it measures.
-	other := Deps{Embedder: func() (deeprecall.QueryEmbedder, error) { return bagEmbedder{name: "hosted"}, nil }, Out: &out, Err: &errOut}
+	other := Deps{Embedder: func() (search.QueryEmbedder, error) { return bagEmbedder{name: "hosted"}, nil }, Out: &out, Err: &errOut}
 	err = Main(context.Background(), []string{"--db", dbPath, "--presence", "aina-full", "--queries", queries}, other)
 	if err == nil || !strings.Contains(err.Error(), "level 0 does not run") || !strings.Contains(err.Error(), "re-embed") {
 		t.Fatalf("mismatch: %v", err)
@@ -281,3 +281,13 @@ func TestBenchReaderModel(t *testing.T) {
 }
 
 func (keepFirst) Capabilities() adkmodel.Capabilities { return adkmodel.Capabilities{} }
+
+func TestParseLegs(t *testing.T) {
+	off, err := parseLegs("keyword, links")
+	if err != nil || !off.Keyword || !off.Links || off.Vector || off.When || off.Cues {
+		t.Fatalf("parseLegs = %+v, %v", off, err)
+	}
+	if _, err := parseLegs("rerank"); err == nil {
+		t.Fatal("an unknown leg parsed")
+	}
+}

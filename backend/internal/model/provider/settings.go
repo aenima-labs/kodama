@@ -153,7 +153,7 @@ type ProfileSettings struct {
 	TTS       TTSSettings `json:"tts"`
 	Memorizer LLMSettings `json:"memorizer"`
 	// RecallReader is recall level 2's reader: one model call that keeps the
-	// level-1 candidates a reply needs (internal/deeprecall.ModelReader). It
+	// level-1 candidates a reply needs (memorome/search.ModelReader). It
 	// runs inside the reply's deadline when recall.wait_level=2, so its
 	// catalog defaults favour speed (ModelOptions.RecallReader). Omitted
 	// when unset; zero runs the deployment's default LLM.

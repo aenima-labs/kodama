@@ -1,5 +1,5 @@
 // Command recall-bench measures Kodama's recall levels on labelled queries
-// (internal/deeprecall/bench). Build with -tags sqlite_fts5:
+// (internal/recallbench). Build with -tags sqlite_fts5:
 //
 //	go run -tags sqlite_fts5 ./cmd/recall-bench --db ../data/kodama.db --presence aina-full --queries queries.jsonl --out report.json
 //
@@ -17,8 +17,8 @@ import (
 	"path/filepath"
 
 	"github.com/aenimalabs/kodama/internal/config"
-	"github.com/aenimalabs/kodama/internal/deeprecall"
-	"github.com/aenimalabs/kodama/internal/deeprecall/bench"
+	"github.com/aenimalabs/kodama/memorome/search"
+	"github.com/aenimalabs/kodama/internal/recallbench"
 	"github.com/aenimalabs/kodama/internal/model/provider"
 	adkmodel "google.golang.org/adk/v2/model"
 )
@@ -26,7 +26,7 @@ import (
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	err := bench.Main(ctx, os.Args[1:], bench.Deps{
+	err := recallbench.Main(ctx, os.Args[1:], recallbench.Deps{
 		Embedder:    configuredEmbedder,
 		ReaderModel: readerModel,
 		Out:         os.Stdout,
@@ -38,7 +38,7 @@ func main() {
 	}
 }
 
-func configuredEmbedder() (deeprecall.QueryEmbedder, error) {
+func configuredEmbedder() (search.QueryEmbedder, error) {
 	cfg, err := loadConfig()
 	if err != nil {
 		return nil, err

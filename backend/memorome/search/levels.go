@@ -1,4 +1,4 @@
-package deeprecall
+package search
 
 import (
 	"context"
@@ -6,9 +6,8 @@ import (
 	"fmt"
 	"log/slog"
 
-	"github.com/aenimalabs/kodama/internal/data"
-	"github.com/aenimalabs/kodama/internal/recall"
 	"github.com/aenimalabs/kodama/memorome/chunk"
+	"github.com/aenimalabs/kodama/memorome/store"
 )
 
 // Levels.
@@ -59,6 +58,32 @@ type ReadRequest struct {
 	K          int
 }
 
+// Legs are the parts of recall that can be switched off one at a time
+// (Recaller.Off). A leg switched off changes no other leg: with Keyword off
+// the cosine leg still ranks by the same query text's vector, and so on.
+type Legs struct {
+	// Keyword is the FTS5/BM25 leg of the store's search.
+	Keyword bool
+	// Vector is the cosine leg over chunk vectors (and the query
+	// embedding it needs).
+	Vector bool
+	// When is level 1's time filter, read from the question (AboutWhen).
+	When bool
+	// Cues is level 1's cue-match seed.
+	Cues bool
+	// Links is level 1's one-link expansion.
+	Links bool
+}
+
+// keywordText is the text the keyword leg searches: text, or nothing when
+// the leg is off.
+func (r *Recaller) keywordText(text string) string {
+	if r.Off.Keyword {
+		return ""
+	}
+	return text
+}
+
 // ReadPool is how many level-1 candidates a reader reads.
 const ReadPool = 12
 
@@ -76,7 +101,10 @@ type Recaller struct {
 	// Reader is level 2's reader. Nil makes level 2 unavailable.
 	Reader Reader
 	// Filter is the subject to search; zero is the donor's compiled pages.
-	Filter data.PageFilter
+	Filter store.PageFilter
+	// Off switches legs off, for experiments that measure what each adds.
+	// The zero value runs them all.
+	Off Legs
 	// BirthYears gives the donor's birth year, which level 1 and above need
 	// to read an age ("in her twenties") as a time. Nil reads no ages.
 	BirthYears *BirthYears
@@ -85,11 +113,7 @@ type Recaller struct {
 // QueryText is the search text of a conversation tail: the reply path's
 // level-0 query (recall.Ambience), its newest three utterances with text.
 func QueryText(tail []Utterance) string {
-	conv := make([]recall.Utterance, len(tail))
-	for i, u := range tail {
-		conv[i] = recall.Utterance{Role: u.Role, Text: u.Text}
-	}
-	return recall.Ambience(conv)
+	return Ambience(tail)
 }
 
 // dropSkipped removes the pages no recall level returns (recall.Skipped:
@@ -97,7 +121,7 @@ func QueryText(tail []Utterance) string {
 func dropSkipped(candidates []Candidate) []Candidate {
 	out := candidates[:0]
 	for _, c := range candidates {
-		if !recall.Skipped(c.Path) {
+		if !Skipped(c.Path) {
 			out = append(out, c)
 		}
 	}
@@ -150,7 +174,7 @@ func (r *Recaller) Recall(ctx context.Context, q Query) ([]Page, error) {
 }
 
 func (r *Recaller) embed(ctx context.Context, text string) ([]float32, string, error) {
-	if r.Embedder == nil || text == "" {
+	if r.Embedder == nil || text == "" || r.Off.Vector {
 		return nil, "", nil
 	}
 	vec, err := r.Embedder.EmbedQuery(ctx, chunk.FitTail(text))
@@ -177,14 +201,14 @@ func (r *Recaller) fused(ctx context.Context, q Query, k int) ([]Page, error) {
 		return nil, err
 	}
 	filter := r.Filter
-	filter.During = data.Period{}
-	hits, err := r.Store.Search(ctx, q.PresenceID, text, vec, model, k+recall.SkipCount, filter)
+	filter.During = store.Period{}
+	hits, err := r.Store.Search(ctx, q.PresenceID, r.keywordText(text), vec, model, k+SkipCount, filter)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]Page, 0, k)
 	for _, h := range hits {
-		if recall.Skipped(h.Path) {
+		if Skipped(h.Path) {
 			continue
 		}
 		out = append(out, Page{ID: h.ID, Path: h.Path, Title: h.Title, Score: h.Score, Excerpt: h.Excerpt, Found: []string{"search"}})
@@ -205,12 +229,16 @@ func (r *Recaller) expanded(ctx context.Context, q Query) ([]Candidate, error) {
 	if err != nil {
 		return nil, err
 	}
-	birthYear, err := r.BirthYears.Of(ctx, q.PresenceID)
-	if err != nil {
-		return nil, err
+	filter := r.Filter
+	filter.During = store.Period{}
+	if !r.Off.When {
+		birthYear, err := r.BirthYears.Of(ctx, q.PresenceID)
+		if err != nil {
+			return nil, err
+		}
+		filter = AboutWhen(q.Tail, birthYear).Filter(r.Filter)
 	}
-	filter := AboutWhen(q.Tail, birthYear).Filter(r.Filter)
-	hits, err := r.Store.Search(ctx, q.PresenceID, text, vec, model, SeedPool, filter)
+	hits, err := r.Store.Search(ctx, q.PresenceID, r.keywordText(text), vec, model, SeedPool, filter)
 	if err != nil {
 		return nil, err
 	}
@@ -219,11 +247,15 @@ func (r *Recaller) expanded(ctx context.Context, q Query) ([]Candidate, error) {
 		score := SearchWeight / float64(i+1+FusionK)
 		candidates[h.Path] = &Candidate{ID: h.ID, Path: h.Path, Title: h.Title, Excerpt: h.Excerpt, Score: score, Found: []string{"search"}}
 	}
-	if err := cueSeed(ctx, r.Store, q.PresenceID, text, filter, candidates); err != nil {
-		return nil, err
+	if !r.Off.Cues {
+		if err := cueSeed(ctx, r.Store, q.PresenceID, text, filter, candidates); err != nil {
+			return nil, err
+		}
 	}
-	if err := expand(ctx, r.Store, q.PresenceID, filter, candidates); err != nil {
-		return nil, err
+	if !r.Off.Links {
+		if err := expand(ctx, r.Store, q.PresenceID, filter, candidates); err != nil {
+			return nil, err
+		}
 	}
 	return dropSkipped(ranked(candidates)), nil
 }
