@@ -141,7 +141,7 @@ Run `uv run inv --list` for every task.
 | [aenima-labs/kodama-website](https://github.com/aenima-labs/kodama-website) | `kodama.house` and its `apple-app-site-association` (passkeys) |
 | [aenima-labs/aenimalabs](https://github.com/aenima-labs/aenimalabs) | The Ænima Labs website |
 | [aenima-labs/aenima-redirect](https://github.com/aenima-labs/aenima-redirect) | `aenima.io` redirect |
-| [aenima-labs/stale-but-on-time](https://github.com/aenima-labs/stale-but-on-time) | Paper on asynchronous memory recall, with experiments on Kodama |
+| [aenima-labs/science](https://github.com/aenima-labs/science) | Ænima Labs experiments, among them the paper on asynchronous memory recall (`experiments/stale-but-on-time`) |
 | `chernov-consulting/kodama-ios-certs` | fastlane match certificates and profiles (private) |
 | `chernov-consulting/gears` | Archived. The eval runner before Circumstances |
 

@@ -1,7 +1,7 @@
 """Port the async-recall study pack to Kodama.
 
 Reads the fictional memorome and the 40-case pack of the paper "Stale but on
-Time" (repository aenima-labs/stale-but-on-time) and writes
+Time" (aenima-labs/science, folder experiments/stale-but-on-time) and writes
 
   data/memorome-starter/donor-tessaly/   one compiled page per memory note
   evals/packs/kodama-async-recall/       the same cases for the Kodama plugin
@@ -26,7 +26,7 @@ What changes, and nothing else:
   declared it in a JSON field.
 
 Usage:
-  uv run python recall/build_pack.py --paper ../../../papers/stale-but-on-time
+  uv run python recall/build_pack.py --paper ../../../papers/science
 """
 
 from __future__ import annotations
@@ -270,11 +270,13 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--paper",
-        default=str(REPO.parent / "papers" / "stale-but-on-time"),
-        help="checkout of aenima-labs/stale-but-on-time",
+        default=str(REPO.parent / "papers" / "science"),
+        help="checkout of aenima-labs/science, or its experiments/stale-but-on-time folder",
     )
     args = parser.parse_args()
     paper = Path(args.paper).resolve()
+    if (paper / "experiments" / "stale-but-on-time").is_dir():
+        paper = paper / "experiments" / "stale-but-on-time"
     fixture = json.loads((paper / "fixtures" / "tessaly-v1.json").read_text())
     write_memorome(fixture)
     cases = write_pack(paper / "pack")

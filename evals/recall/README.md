@@ -2,7 +2,7 @@
 
 Runs the async-recall pack against a local Kodama once per recall condition
 and summarises the sealed bundles. The pack and its memorome are fictional and
-come from the paper "Stale but on Time" (`aenima-labs/stale-but-on-time`).
+come from the paper "Stale but on Time" (`aenima-labs/science`, folder `experiments/stale-but-on-time`).
 
 | File | What it is |
 |---|---|
@@ -46,7 +46,7 @@ Needs Docker and a local Ollama with `gemma4:e4b` and `nomic-embed-text`.
 ```bash
 docker compose -p kodama-recall -f evals/recall/docker-compose.yml up -d --build
 cd evals
-uv run python recall/build_pack.py --paper ../../papers/stale-but-on-time   # only to regenerate
+uv run python recall/build_pack.py --paper ../../papers/science   # only to regenerate
 uv run python recall/run.py --out /path/to/results
 uv run python recall/analyze.py /path/to/results
 docker compose -p kodama-recall -f recall/docker-compose.yml down -v
