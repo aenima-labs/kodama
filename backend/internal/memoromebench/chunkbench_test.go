@@ -1,7 +1,7 @@
 // cspell:ignore chunkbench lqs qplace qplaces unembedded mcnemar binom hier hierbench hcos hcost hquestion hrow hscored hvariant hvec
 //go:build chunkbench && sqlite_fts5
 
-package memorome_test
+package memoromebench
 
 // The page-chunking retrieval bench (docs/14-memorome.md §2): whole-page
 // vectors against chunk vectors on the spike's question set and on long
@@ -31,8 +31,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/aenimalabs/kodama/internal/data"
-	"github.com/aenimalabs/kodama/internal/memorome"
 	openaimodel "github.com/aenimalabs/kodama/internal/model/openai"
+	"github.com/aenimalabs/kodama/memorome"
 	"github.com/aenimalabs/kodama/memorome/chunk"
 )
 

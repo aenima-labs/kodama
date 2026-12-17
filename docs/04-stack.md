@@ -114,7 +114,7 @@ Hybrid retrieval (`memorome_search` and `recall_listener`):
 2. **FTS5:** keyword search on page title + content (external-content virtual table).
 3. **Reciprocal Rank Fusion:** `1/(rank + 60)` fused score.
 
-Markdown remains the canonical compiled memorome; the indexer (`backend/internal/memorome/indexer.go`) keeps `memorome_pages.content` in sync via fsnotify.
+Markdown remains the canonical compiled memorome; the indexer (`backend/memorome/indexer.go`) keeps `memorome_pages.content` in sync via fsnotify.
 
 ---
 

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/memorome/store"
 )
 
 const loomClaims = `claims:
@@ -52,24 +52,21 @@ func TestGuardChecksContradictions(t *testing.T) {
 
 func TestContradictionsInTheStore(t *testing.T) {
 	ctx := context.Background()
-	db, err := data.OpenSQLite(filepath.Join(t.TempDir(), "c.db"))
+	db, err := store.Open(filepath.Join(t.TempDir(), "c.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(db.Close)
-	presenceID, err := data.NewPresenceRepo(db).Create(ctx, "Aina", "aina-c")
-	if err != nil {
-		t.Fatal(err)
-	}
-	pages := data.NewMemoromePageRepo(db)
+	t.Cleanup(func() { db.Close() })
+	presenceID := "aina-c"
+	pages := store.NewMemoromePageRepo(db)
 	now := time.Now()
-	store := func(path, raw string) {
+	put := func(path, raw string) {
 		t.Helper()
 		if _, _, err := StorePage(ctx, pages, presenceID, path, raw, now); err != nil {
 			t.Fatal(err)
 		}
 	}
-	store("compiled/events/founding-1986.md", pageWith("title: Founding", "In 1986 she bought two second-hand looms at an auction."))
+	put("compiled/events/founding-1986.md", pageWith("title: Founding", "In 1986 she bought two second-hand looms at an auction."))
 	root := t.TempDir()
 
 	// Claims must point at pages that exist; one the void already held may
@@ -78,12 +75,12 @@ func TestContradictionsInTheStore(t *testing.T) {
 	if err := CheckLinkTargets(ctx, pages, presenceID, root, "compiled/voids/conflict-loom-count.md", raw, nil); err == nil || !strings.Contains(err.Error(), "compiled/events/initial-loom-purchase.md") {
 		t.Fatalf("claim on a missing page: %v", err)
 	}
-	store("compiled/events/initial-loom-purchase.md", pageWith("title: Looms", "She bought three looms."))
+	put("compiled/events/initial-loom-purchase.md", pageWith("title: Looms", "She bought three looms."))
 	if err := CheckLinkTargets(ctx, pages, presenceID, root, "compiled/voids/conflict-loom-count.md", raw, nil); err != nil {
 		t.Fatal(err)
 	}
-	store("compiled/voids/conflict-loom-count.md", raw)
-	store("compiled/voids/siblings.md", pageWith("title: Siblings\norigin: deferral\nlifecycle: open\npriority: high", "Later."))
+	put("compiled/voids/conflict-loom-count.md", raw)
+	put("compiled/voids/siblings.md", pageWith("title: Siblings\norigin: deferral\nlifecycle: open\npriority: high", "Later."))
 
 	c, ok, err := ReadContradiction(ctx, pages, presenceID, "compiled/voids/conflict-loom-count.md")
 	if err != nil || !ok || c.Question != "Two looms or three?" || len(c.Claims) != 2 || c.Claims[1].Said != "she bought three" {
@@ -96,7 +93,7 @@ func TestContradictionsInTheStore(t *testing.T) {
 	}
 	// Donor search never sees a contradiction as a listener's page, and the
 	// void is the donor's: it is in the donor compiled filter.
-	if hits, err := pages.Search(ctx, presenceID, "looms auction", nil, "", 10, data.DonorCompiledFilter()); err != nil || len(hits) == 0 {
+	if hits, err := pages.Search(ctx, presenceID, "looms auction", nil, "", 10, store.DonorCompiledFilter()); err != nil || len(hits) == 0 {
 		t.Errorf("donor search = %v, %v", hits, err)
 	}
 }

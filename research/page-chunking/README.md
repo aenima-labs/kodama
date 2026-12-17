@@ -9,7 +9,7 @@ measured with.
 docker compose -f infra/docker-compose.yml up -d embedder      # bge-m3 Q8_0 on llama.cpp, :8081
 cd backend
 KODAMA_BENCH_EMBED_URL=http://localhost:8081 KODAMA_BENCH_OUT=/tmp/chunkbench.json \
-  go test -tags 'chunkbench sqlite_fts5' ./internal/memorome -run ChunkBench -v -timeout 60m
+  go test -tags 'chunkbench sqlite_fts5' ./internal/memoromebench -run ChunkBench -v -timeout 60m
 KODAMA_TOKENIZE_URL=http://localhost:8081 go test ./memorome/chunk -run Server -v   # the token bound
 ```
 
@@ -148,7 +148,7 @@ The question: does a coarser vector beside md1's chunks, or another page roll-up
 cd backend
 KODAMA_BENCH_EMBED_URL=http://localhost:8081 KODAMA_BENCH_CACHE=/tmp/hier-cache.json \
   KODAMA_BENCH_OUT=/tmp/hierbench.json \
-  go test -tags 'chunkbench sqlite_fts5' ./internal/memorome -run HierBench -v -timeout 120m
+  go test -tags 'chunkbench sqlite_fts5' ./internal/memoromebench -run HierBench -v -timeout 120m
 ```
 
 `TestHierBench` (in `chunkbench_test.go`) embeds every vector set once and scores the variants in memory, because
@@ -409,7 +409,7 @@ md1's max roll-up? Those are the two candidates #254 left open.
 cd backend
 KODAMA_BENCH_SET=long KODAMA_BENCH_EMBED_URL=http://localhost:8081 KODAMA_BENCH_CACHE=/tmp/long-cache.json \
   KODAMA_BENCH_OUT=/tmp/hier-long.json \
-  go test -tags 'chunkbench sqlite_fts5' ./internal/memorome -run HierBench -v -timeout 120m
+  go test -tags 'chunkbench sqlite_fts5' ./internal/memoromebench -run HierBench -v -timeout 120m
 ```
 
 - **What the flag does.** `KODAMA_BENCH_SET=long` swaps the corpora and questions in `TestHierBench` and

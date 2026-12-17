@@ -8,12 +8,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/memorome/chunk"
+	"github.com/aenimalabs/kodama/memorome/store"
 )
 
 // stubEmbedder is a made-up embedding model: no call leaves the process.
@@ -46,19 +47,16 @@ func (e *stubEmbedder) EmbedQuery(ctx context.Context, text string) ([]float32, 
 	return e.EmbedDocument(ctx, text)
 }
 
-func newReembedStore(t *testing.T, pages int) (*data.MemoromePageRepo, string) {
+func newReembedStore(t *testing.T, pages int) (*store.MemoromePageRepo, string) {
 	t.Helper()
-	db, err := data.OpenSQLite(":memory:")
+	db, err := store.Open(filepath.Join(t.TempDir(), "memorome.db"))
 	if err != nil {
-		t.Fatalf("OpenSQLite: %v", err)
+		t.Fatalf("Open: %v", err)
 	}
-	t.Cleanup(db.Close)
+	t.Cleanup(func() { db.Close() })
 	ctx := context.Background()
-	presenceID, err := data.NewPresenceRepo(db).Create(ctx, "Aina Kaarnisto", "aina-full")
-	if err != nil {
-		t.Fatalf("create presence: %v", err)
-	}
-	repo := data.NewMemoromePageRepo(db)
+	presenceID := "aina-full"
+	repo := store.NewMemoromePageRepo(db)
 	for i := 0; i < pages; i++ {
 		path := fmt.Sprintf("compiled/events/e%03d.md", i)
 		if _, err := repo.Upsert(ctx, presenceID, path, fmt.Sprintf("body of page %d", i), `{"title":"t"}`, time.Now()); err != nil {
@@ -85,7 +83,7 @@ func TestReembedMovesAPresenceToTheConfiguredModel(t *testing.T) {
 	hosted := &stubEmbedder{model: "text-embedding-3-small", dim: 8}
 	query, _ := hosted.EmbedQuery(ctx, "q")
 	hosted.calls = 0
-	if _, err := repo.Search(ctx, presenceID, "", query, hosted.Model(), 4, data.PageFilter{}); !errors.Is(err, data.ErrEmbeddingMismatch) {
+	if _, err := repo.Search(ctx, presenceID, "", query, hosted.Model(), 4, store.PageFilter{}); !errors.Is(err, store.ErrEmbeddingMismatch) {
 		t.Fatalf("search before re-embed: err = %v, want a mismatch", err)
 	}
 
@@ -100,7 +98,7 @@ func TestReembedMovesAPresenceToTheConfiguredModel(t *testing.T) {
 		if res.Done {
 			break
 		}
-		if _, err := repo.Search(ctx, presenceID, "", query, hosted.Model(), 4, data.PageFilter{}); !errors.Is(err, data.ErrEmbeddingMismatch) {
+		if _, err := repo.Search(ctx, presenceID, "", query, hosted.Model(), 4, store.PageFilter{}); !errors.Is(err, store.ErrEmbeddingMismatch) {
 			t.Fatalf("search during re-embed: err = %v, want a mismatch", err)
 		}
 		if steps > 10 {
@@ -110,11 +108,11 @@ func TestReembedMovesAPresenceToTheConfiguredModel(t *testing.T) {
 	if steps != 3 || hosted.calls != 120 {
 		t.Fatalf("steps = %d, embed calls = %d", steps, hosted.calls)
 	}
-	want := []data.EmbeddingGroup{{Model: "text-embedding-3-small", Dim: 8, Chunker: chunk.Version, Pages: 120, Chunks: 120}}
+	want := []store.EmbeddingGroup{{Model: "text-embedding-3-small", Dim: 8, Chunker: chunk.Version, Pages: 120, Chunks: 120}}
 	if len(res.Stats.Groups) != 1 || res.Stats.Groups[0] != want[0] || res.Stats.Missing != 0 {
 		t.Fatalf("stats = %+v", res.Stats)
 	}
-	hits, err := repo.Search(ctx, presenceID, "", query, hosted.Model(), 4, data.PageFilter{})
+	hits, err := repo.Search(ctx, presenceID, "", query, hosted.Model(), 4, store.PageFilter{})
 	if err != nil || len(hits) != 4 {
 		t.Fatalf("search after re-embed: %d hits, %v", len(hits), err)
 	}

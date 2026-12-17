@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/memorome/store"
 )
 
 // Subject is which compiled memorome a page belongs to. One presence
@@ -28,17 +28,17 @@ const (
 
 // KodamaCurrentFor is a listener's conversation briefing.
 func KodamaCurrentFor(listenerID string) string {
-	return data.ListenerCompiledPrefix(listenerID) + "synthesis/current.md"
+	return store.ListenerCompiledPrefix(listenerID) + "synthesis/current.md"
 }
 
 // KodamaIndexFor is a listener's compiled-memory index.
 func KodamaIndexFor(listenerID string) string {
-	return data.ListenerCompiledPrefix(listenerID) + "index.md"
+	return store.ListenerCompiledPrefix(listenerID) + "index.md"
 }
 
 // KodamaLogFor is a listener's compiled-memory change log.
 func KodamaLogFor(listenerID string) string {
-	return data.ListenerCompiledPrefix(listenerID) + "log.md"
+	return store.ListenerCompiledPrefix(listenerID) + "log.md"
 }
 
 // SubjectForMode is the compiled subject an ingest pass of [mode] writes.
@@ -53,7 +53,7 @@ func SubjectForMode(mode string) Subject {
 // compiled/kodama/ is the donor subject (including compiled/listeners/,
 // which is deprecated).
 func SubjectOf(path string) Subject {
-	if data.IsKodamaPath(path) {
+	if store.IsKodamaPath(path) {
 		return SubjectKodama
 	}
 	return SubjectDonor
@@ -61,7 +61,7 @@ func SubjectOf(path string) Subject {
 
 // LogMDRelPath is the changelog file for the subject that owns pagePath.
 func LogMDRelPath(pagePath string) string {
-	if id := data.ListenerOfPath(pagePath); id != "" {
+	if id := store.ListenerOfPath(pagePath); id != "" {
 		return KodamaLogFor(id)
 	}
 	if SubjectOf(pagePath) == SubjectKodama {
@@ -75,22 +75,22 @@ func LogMDRelPath(pagePath string) string {
 // listener's own folder under compiled/kodama/listeners/. Listener facts
 // must never be filed as if the donor said them, nor under another listener.
 func AssertWriteForMode(relPath, mode, listenerID string) error {
-	p, err := data.NormalizeCompiledPath(relPath)
+	p, err := store.NormalizeCompiledPath(relPath)
 	if err != nil {
 		return err
 	}
-	if !strings.HasPrefix(p, data.CompiledPrefix) {
-		return fmt.Errorf("memorome write path must start with %s", data.CompiledPrefix)
+	if !strings.HasPrefix(p, store.CompiledPrefix) {
+		return fmt.Errorf("memorome write path must start with %s", store.CompiledPrefix)
 	}
-	kodama := data.IsKodamaPath(p)
+	kodama := store.IsKodamaPath(p)
 	switch mode {
 	case "interaction":
-		if !kodama || !data.InListenerMemory(p, listenerID) {
-			return fmt.Errorf("interaction ingest may only write under %s", data.ListenerCompiledPrefix(listenerID))
+		if !kodama || !store.InListenerMemory(p, listenerID) {
+			return fmt.Errorf("interaction ingest may only write under %s", store.ListenerCompiledPrefix(listenerID))
 		}
 	default:
 		if kodama {
-			return fmt.Errorf("donation ingest may not write under %s", data.KodamaCompiledPrefix)
+			return fmt.Errorf("donation ingest may not write under %s", store.KodamaCompiledPrefix)
 		}
 	}
 	return nil
@@ -101,16 +101,16 @@ func AssertWriteForMode(relPath, mode, listenerID string) error {
 // (KDL-08: listener compiled must not leak into a donor session). Empty
 // requested subject uses defaultSubject (memorizer ingest of interaction
 // sessions defaults to kodama).
-func SearchFilter(role, requested, defaultSubject, listenerID string) data.PageFilter {
+func SearchFilter(role, requested, defaultSubject, listenerID string) store.PageFilter {
 	if role == "donor" {
-		return data.DonorCompiledFilter()
+		return store.DonorCompiledFilter()
 	}
 	subj := requested
 	if subj == "" {
 		subj = defaultSubject
 	}
 	if subj == string(SubjectKodama) {
-		return data.ListenerCompiledFilter(listenerID)
+		return store.ListenerCompiledFilter(listenerID)
 	}
-	return data.DonorCompiledFilter()
+	return store.DonorCompiledFilter()
 }

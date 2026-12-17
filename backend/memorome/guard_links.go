@@ -10,14 +10,14 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/memorome/store"
 )
 
 // CheckLinkTargets refuses a write that adds a links: entry pointing at no
 // page. content is the page CheckWrite has accepted. A link the existing page
 // already carries is left alone, so an old broken link does not stop the page
 // being updated. Hyperlinks in the body are not checked.
-func CheckLinkTargets(ctx context.Context, pages data.MemoromePageStore, presenceID, donorRoot, relPath, content string, existing *ExistingPage) error {
+func CheckLinkTargets(ctx context.Context, pages store.MemoromePageStore, presenceID, donorRoot, relPath, content string, existing *ExistingPage) error {
 	meta, _, err := splitFrontmatter(content)
 	if err != nil {
 		return fmt.Errorf("unparseable frontmatter: %w", err)
@@ -62,7 +62,7 @@ func linkTargets(meta map[string]any) []string {
 
 // pageExists looks in the store and then on disk, where a page may not have
 // been indexed yet.
-func pageExists(ctx context.Context, pages data.MemoromePageStore, presenceID, donorRoot, relPath string) (bool, error) {
+func pageExists(ctx context.Context, pages store.MemoromePageStore, presenceID, donorRoot, relPath string) (bool, error) {
 	if !plainPagePath(relPath) || !strings.HasSuffix(relPath, ".md") {
 		return false, nil
 	}
@@ -70,7 +70,7 @@ func pageExists(ctx context.Context, pages data.MemoromePageStore, presenceID, d
 	if err == nil {
 		return true, nil
 	}
-	if !errors.Is(err, data.ErrPageNotFound) {
+	if !errors.Is(err, store.ErrPageNotFound) {
 		return false, fmt.Errorf("look up linked page %s: %w", relPath, err)
 	}
 	info, err := os.Stat(filepath.Join(donorRoot, filepath.FromSlash(relPath)))

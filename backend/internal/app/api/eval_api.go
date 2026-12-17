@@ -18,9 +18,9 @@ import (
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/internal/data/catalog"
 	"github.com/aenimalabs/kodama/internal/harness"
-	"github.com/aenimalabs/kodama/internal/memorome"
 	"github.com/aenimalabs/kodama/internal/onboarding"
 	"github.com/aenimalabs/kodama/internal/queue"
+	"github.com/aenimalabs/kodama/memorome"
 	"github.com/google/uuid"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
@@ -52,7 +52,7 @@ func registerEvalRoutes(
 ) {
 	memoromeRoot := config.MemoromeRoot()
 	memoromeRepo := data.NewMemoromePageRepo(db)
-	indexer := memorome.NewIndexer(memoromeRoot, memoromeRepo, presenceRepo, js)
+	indexer := memorome.NewIndexer(memoromeRoot, memoromeRepo, presenceRepo, queue.MemoromePageEmbeds(js))
 	sessions := data.NewSessionRepo(db)
 
 	mux.HandleFunc("POST /v1/eval/trials", func(w http.ResponseWriter, r *http.Request) {

@@ -17,13 +17,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/memorome/chunk"
+	"github.com/aenimalabs/kodama/memorome/store"
 )
 
 type snapStack struct {
-	db    *data.DB
-	pages *data.MemoromePageRepo
+	db    *store.DB
+	pages *store.MemoromePageRepo
 	root  string
 	p     SnapshotPresence
 }
@@ -32,18 +32,15 @@ type snapStack struct {
 // the hosted service has.
 func newSnapStack(t *testing.T, slug string) *snapStack {
 	t.Helper()
-	db, err := data.OpenSQLite(filepath.Join(t.TempDir(), "kodama.db"))
+	db, err := store.Open(filepath.Join(t.TempDir(), "kodama.db"))
 	if err != nil {
-		t.Fatalf("OpenSQLite: %v", err)
+		t.Fatalf("Open: %v", err)
 	}
-	t.Cleanup(db.Close)
-	id, err := data.NewPresenceRepo(db).Create(context.Background(), "Aina Kaarnisto", slug)
-	if err != nil {
-		t.Fatalf("create presence: %v", err)
-	}
+	t.Cleanup(func() { db.Close() })
+	id := slug
 	root := t.TempDir()
 	return &snapStack{
-		db: db, pages: data.NewMemoromePageRepo(db), root: root,
+		db: db, pages: store.NewMemoromePageRepo(db), root: root,
 		p: SnapshotPresence{ID: id, Slug: slug, DisplayName: "Aina Kaarnisto", Root: root},
 	}
 }
@@ -99,7 +96,7 @@ func (s *snapStack) rows(t *testing.T) map[string]string {
 		t.Fatal(err)
 	}
 	vectors := map[string]string{}
-	if err := s.pages.EachEmbedding(ctx, s.p.ID, func(e data.ChunkEmbedding) error {
+	if err := s.pages.EachEmbedding(ctx, s.p.ID, func(e store.ChunkEmbedding) error {
 		vectors[e.Path] += fmt.Sprintf("%d %d..%d %s %s %v;", e.Ord, e.Start, e.End, e.Hash, e.Model, e.Vector)
 		return nil
 	}); err != nil {
@@ -146,7 +143,7 @@ func TestSnapshotRoundTripBetweenStacks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
-	if man.Pages != 4 || man.Files != 8 || len(man.Embeddings) != 1 || man.Embeddings[0] != (data.EmbeddingGroup{Model: "nomic-embed-text", Dim: 3, Chunker: chunk.Version, Pages: 2, Chunks: 2}) {
+	if man.Pages != 4 || man.Files != 8 || len(man.Embeddings) != 1 || man.Embeddings[0] != (store.EmbeddingGroup{Model: "nomic-embed-text", Dim: 3, Chunker: chunk.Version, Pages: 2, Chunks: 2}) {
 		t.Fatalf("manifest = %+v", man)
 	}
 
@@ -184,7 +181,7 @@ func TestSnapshotRoundTripBetweenStacks(t *testing.T) {
 	wantTree := local.tree(t)
 	delete(wantTree, "staging/batch-1/upload.bin")
 	page, _ := local.pages.Get(ctx, local.p.ID, "compiled/entities/kaisa.md")
-	meta, _ := data.ParsePageMetadata(page.Metadata)
+	meta, _ := store.ParsePageMetadata(page.Metadata)
 	wantTree["compiled/entities/kaisa.md"], _ = ExportPage(meta, page.Content)
 	wantTree["staging/batch-9/keep.bin"] = "a donor's pending upload"
 	if got := hosted.tree(t); !reflect.DeepEqual(got, wantTree) {
@@ -193,7 +190,7 @@ func TestSnapshotRoundTripBetweenStacks(t *testing.T) {
 
 	// Search on the imported store: the local model's query works, the
 	// hosted model's is refused until the presence is re-embedded.
-	hits, err := hosted.pages.Search(ctx, hosted.p.ID, "2009", []float32{0.5, -1.25, 3}, "nomic-embed-text", 4, data.PageFilter{})
+	hits, err := hosted.pages.Search(ctx, hosted.p.ID, "2009", []float32{0.5, -1.25, 3}, "nomic-embed-text", 4, store.PageFilter{})
 	if err != nil || len(hits) == 0 || hits[0].Path != "compiled/events/declining-the-offer-2009.md" {
 		t.Fatalf("search after import: %+v, %v", hits, err)
 	}
@@ -220,7 +217,7 @@ func TestSnapshotOfAFewThousandPages(t *testing.T) {
 	ctx := context.Background()
 	const pages, dim = 3000, 768
 	src := newSnapStack(t, "aina-full")
-	batch := make([]data.PageImport, 0, pages)
+	batch := make([]store.PageImport, 0, pages)
 	rng := rand.New(rand.NewSource(3)) // vectors that compress as real ones do: barely
 	body := strings.Repeat("A sentence from a generated sitting about a year in her life. ", 30)
 	for i := 0; i < pages; i++ {
@@ -230,13 +227,13 @@ func TestSnapshotOfAFewThousandPages(t *testing.T) {
 		}
 		rel := fmt.Sprintf("compiled/events/sitting-%04d.md", i)
 		title, content := fmt.Sprintf("Sitting %d", i), fmt.Sprintf("%s page %d\n", body, i)
-		var vecs []data.ChunkVector
+		var vecs []store.ChunkVector
 		chunks := chunk.Page(title, content)
 		for _, c := range chunks {
-			vecs = append(vecs, data.ChunkVector{Ord: c.Ord, N: len(chunks), Start: c.Start, End: c.End, Context: c.Context,
+			vecs = append(vecs, store.ChunkVector{Ord: c.Ord, N: len(chunks), Start: c.Start, End: c.End, Context: c.Context,
 				Hash: c.Hash(), Chunker: chunk.Version, Model: "nomic-embed-text", Vector: vec})
 		}
-		batch = append(batch, data.PageImport{
+		batch = append(batch, store.PageImport{
 			Path: rel, Content: content, Metadata: fmt.Sprintf(`{"title":%q}`, title), Mtime: time.Now(), Chunks: vecs,
 		})
 	}

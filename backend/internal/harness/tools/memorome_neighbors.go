@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/aenimalabs/kodama/internal/data"
-	"github.com/aenimalabs/kodama/internal/memorome"
+	"github.com/aenimalabs/kodama/memorome"
 	adkagent "google.golang.org/adk/v2/agent"
 )
 

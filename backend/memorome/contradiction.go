@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/memorome/store"
 )
 
 // A contradiction is a void in the donor's own tree (docs/14-memorome.md §5):
@@ -34,7 +34,7 @@ import (
 const OriginContradiction = "contradiction"
 
 // ContradictionsFolder is where contradictions live: the donor's voids.
-const ContradictionsFolder = data.CompiledPrefix + "voids/"
+const ContradictionsFolder = store.CompiledPrefix + "voids/"
 
 // Claim is one side of a contradiction.
 type Claim struct {
@@ -77,7 +77,7 @@ func checkContradiction(relPath string, meta map[string]any) error {
 	if origin, _ := meta["origin"].(string); origin != OriginContradiction {
 		return nil
 	}
-	if !strings.HasPrefix(relPath, ContradictionsFolder) || strings.HasPrefix(relPath, data.KodamaCompiledPrefix) {
+	if !strings.HasPrefix(relPath, ContradictionsFolder) || strings.HasPrefix(relPath, store.KodamaCompiledPrefix) {
 		return fmt.Errorf("origin: contradiction is filed only in %s, the donor's own voids, as %s. Do not write it at %s", ContradictionsFolder, ContradictionsFolder+"conflict-<topic>.md", relPath)
 	}
 	claims := parseClaims(meta)
@@ -89,8 +89,8 @@ func checkContradiction(relPath string, meta map[string]any) error {
 		switch {
 		case c.Page == "":
 			return fmt.Errorf("claim %d has no page:. Give the path of the page that holds it, such as compiled/events/some-event.md", i+1)
-		case !strings.HasPrefix(c.Page, data.CompiledPrefix) || strings.HasPrefix(c.Page, data.KodamaCompiledPrefix):
-			return fmt.Errorf("claim %d points at %s: a contradiction is between donor pages under %s, not Kodama's memory of listeners", i+1, c.Page, data.CompiledPrefix)
+		case !strings.HasPrefix(c.Page, store.CompiledPrefix) || strings.HasPrefix(c.Page, store.KodamaCompiledPrefix):
+			return fmt.Errorf("claim %d points at %s: a contradiction is between donor pages under %s, not Kodama's memory of listeners", i+1, c.Page, store.CompiledPrefix)
 		case c.Said == "":
 			return fmt.Errorf("claim %d has no said:. Quote or closely paraphrase what the donor said there", i+1)
 		}
@@ -110,7 +110,7 @@ func checkContradiction(relPath string, meta map[string]any) error {
 // CheckClaimPages refuses a contradiction whose new claims point at no page.
 // A claim the existing page already carries is left alone, so a merged or
 // renamed page does not stop the void being closed.
-func CheckClaimPages(ctx context.Context, pages data.MemoromePageStore, presenceID, donorRoot, content string, existing *ExistingPage) error {
+func CheckClaimPages(ctx context.Context, pages store.MemoromePageStore, presenceID, donorRoot, content string, existing *ExistingPage) error {
 	meta, _, err := splitFrontmatter(content)
 	if err != nil {
 		return fmt.Errorf("unparseable frontmatter: %w", err)
@@ -152,15 +152,15 @@ func CheckClaimPages(ctx context.Context, pages data.MemoromePageStore, presence
 // ReadContradiction reads the contradiction at path, for the interviewer's
 // void line. ok is false when the page is gone, is not a contradiction, or no
 // longer has two claims: there is nothing to ask.
-func ReadContradiction(ctx context.Context, pages data.MemoromePageStore, presenceID, path string) (c Contradiction, ok bool, err error) {
+func ReadContradiction(ctx context.Context, pages store.MemoromePageStore, presenceID, path string) (c Contradiction, ok bool, err error) {
 	page, err := pages.Get(ctx, presenceID, path)
-	if errors.Is(err, data.ErrPageNotFound) {
+	if errors.Is(err, store.ErrPageNotFound) {
 		return Contradiction{}, false, nil
 	}
 	if err != nil {
 		return Contradiction{}, false, err
 	}
-	meta, err := data.ParsePageMetadata(page.Metadata)
+	meta, err := store.ParsePageMetadata(page.Metadata)
 	if err != nil {
 		return Contradiction{}, false, nil
 	}

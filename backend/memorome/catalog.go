@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/memorome/store"
 	"gopkg.in/yaml.v3"
 )
 
@@ -19,10 +19,10 @@ import (
 // a hint; this pass is the source of truth for catalog completeness.
 func RefreshCatalog(memoromeRoot string, subject Subject, displayName string) error {
 	indexRel := DonorIndexMD
-	prefix := data.CompiledPrefix
+	prefix := store.CompiledPrefix
 	if subject == SubjectKodama {
 		indexRel = KodamaIndexMD
-		prefix = data.KodamaCompiledPrefix
+		prefix = store.KodamaCompiledPrefix
 	}
 	return refreshCatalog(memoromeRoot, subject, prefix, indexRel, displayName)
 }
@@ -30,7 +30,7 @@ func RefreshCatalog(memoromeRoot string, subject Subject, displayName string) er
 // RefreshListenerCatalog rewrites one listener's index.md under
 // compiled/kodama/listeners/<id>/.
 func RefreshListenerCatalog(memoromeRoot, listenerID, displayName string) error {
-	return refreshCatalog(memoromeRoot, SubjectKodama, data.ListenerCompiledPrefix(listenerID), KodamaIndexFor(listenerID), displayName)
+	return refreshCatalog(memoromeRoot, SubjectKodama, store.ListenerCompiledPrefix(listenerID), KodamaIndexFor(listenerID), displayName)
 }
 
 func refreshCatalog(memoromeRoot string, subject Subject, prefix, indexRel, displayName string) error {
@@ -87,7 +87,7 @@ func collectCatalogPages(memoromeRoot string, subject Subject, prefix, indexRel 
 		relSlash := filepath.ToSlash(rel)
 
 		if d.IsDir() {
-			if subject == SubjectDonor && relSlash == strings.TrimSuffix(data.KodamaCompiledPrefix, "/") {
+			if subject == SubjectDonor && relSlash == strings.TrimSuffix(store.KodamaCompiledPrefix, "/") {
 				return filepath.SkipDir
 			}
 			return nil

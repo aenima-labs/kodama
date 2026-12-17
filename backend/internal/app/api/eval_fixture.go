@@ -12,9 +12,9 @@ import (
 	"time"
 
 	"github.com/aenimalabs/kodama/internal/data"
-	"github.com/aenimalabs/kodama/internal/memorome"
 	"github.com/aenimalabs/kodama/internal/memorome/scaffold"
 	"github.com/aenimalabs/kodama/internal/onboarding"
+	"github.com/aenimalabs/kodama/memorome"
 )
 
 // evalFixture is a git-shipped starter. ProbePath is a compiled page whose

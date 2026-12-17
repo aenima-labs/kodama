@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/memorome/store"
 )
 
 // The guard on the memorizer's write tools. A model's write replaces a page in
@@ -46,7 +46,7 @@ const briefWords = 400
 
 // The engine renders these pages from structured stores (onboarding facts, L1
 // scores) and rewrites them, so the memorizer may read and link to them only.
-var enginePages = []string{data.CompiledPrefix + "voice/identity.md", data.CompiledPrefix + "voice/persona-spec.md"}
+var enginePages = []string{store.CompiledPrefix + "voice/identity.md", store.CompiledPrefix + "voice/persona-spec.md"}
 
 // keptFields carry a page's provenance, associations and history. A rewrite
 // may change them but may not drop or empty one the page has.
@@ -77,12 +77,12 @@ type ExistingPage struct {
 // file under donorRoot that the store does not hold yet (a seeded page the
 // indexer has not swept) is imported first: without that, a write would
 // replace it unseen and an append would start the page afresh.
-func LoadExistingPage(ctx context.Context, pages data.MemoromePageStore, presenceID, donorRoot, relPath string) (*ExistingPage, error) {
+func LoadExistingPage(ctx context.Context, pages store.MemoromePageStore, presenceID, donorRoot, relPath string) (*ExistingPage, error) {
 	if err := checkPagePath(relPath); err != nil {
 		return nil, err
 	}
 	page, err := pages.Get(ctx, presenceID, relPath)
-	if errors.Is(err, data.ErrPageNotFound) {
+	if errors.Is(err, store.ErrPageNotFound) {
 		abs := filepath.Join(donorRoot, filepath.FromSlash(relPath))
 		raw, rerr := os.ReadFile(abs)
 		if errors.Is(rerr, fs.ErrNotExist) {
@@ -103,7 +103,7 @@ func LoadExistingPage(ctx context.Context, pages data.MemoromePageStore, presenc
 	if err != nil {
 		return nil, fmt.Errorf("load existing page %s: %w", relPath, err)
 	}
-	meta, err := data.ParsePageMetadata(page.Metadata)
+	meta, err := store.ParsePageMetadata(page.Metadata)
 	if err != nil {
 		return nil, err
 	}
@@ -184,13 +184,13 @@ func CheckAppend(relPath, addition string, existing *ExistingPage) error {
 // plainPagePath reports whether p is a clean relative path under compiled/.
 func plainPagePath(p string) bool {
 	clean := path.Clean(strings.TrimLeft(strings.ReplaceAll(strings.TrimSpace(p), "\\", "/"), "/"))
-	return p == clean && !strings.Contains(p, "..") && strings.HasPrefix(clean, data.CompiledPrefix)
+	return p == clean && !strings.Contains(p, "..") && strings.HasPrefix(clean, store.CompiledPrefix)
 }
 
 // checkPagePath accepts a plain path to a page the memorizer owns.
 func checkPagePath(relPath string) error {
 	if !plainPagePath(relPath) {
-		return fmt.Errorf("invalid path %q: use a plain relative path under %s, such as compiled/entities/some-name.md", relPath, data.CompiledPrefix)
+		return fmt.Errorf("invalid path %q: use a plain relative path under %s, such as compiled/entities/some-name.md", relPath, store.CompiledPrefix)
 	}
 	for _, own := range enginePages {
 		if strings.EqualFold(relPath, own) {
@@ -209,10 +209,10 @@ func checkPagePath(relPath string) error {
 // checkSlugs applies to new pages only, so a page that already has another
 // kind of name can still be updated.
 func checkSlugs(relPath string) error {
-	rest := strings.TrimPrefix(relPath, data.CompiledPrefix)
+	rest := strings.TrimPrefix(relPath, store.CompiledPrefix)
 	// A listener's folder is named after the listener id, which is not a slug.
-	if id := data.ListenerOfPath(relPath); id != "" {
-		rest = strings.TrimPrefix(relPath, data.KodamaListenersPrefix+id+"/")
+	if id := store.ListenerOfPath(relPath); id != "" {
+		rest = strings.TrimPrefix(relPath, store.KodamaListenersPrefix+id+"/")
 	}
 	parts := strings.Split(rest, "/")
 	name, isPage := strings.CutSuffix(parts[len(parts)-1], ".md")
@@ -343,7 +343,7 @@ func checkRewrite(relPath string, meta map[string]any, body string, hasBlock boo
 
 func isBrief(relPath string) bool {
 	return relPath == DonorCurrentMD || relPath == KodamaCurrentMD ||
-		(data.ListenerOfPath(relPath) != "" && strings.HasSuffix(relPath, "/synthesis/current.md"))
+		(store.ListenerOfPath(relPath) != "" && strings.HasSuffix(relPath, "/synthesis/current.md"))
 }
 
 // hasFields reports whether a page has frontmatter beyond the title that

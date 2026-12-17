@@ -25,7 +25,7 @@ What is being built, what is planned and what is still to decide are issues on t
 | [`apps/donor/`](apps/donor/) | Flutter donor app (iOS, web): Kodama as interviewer |
 | [`packages/`](packages/) | `kodama_core` (sessions, sign-in, shared UI), `kodama_passkeys`, `kodama_permissions`, `aenima_brand` (design tokens) |
 | [`backend/`](backend/) | Go: `cmd/kodama` (API, LiveKit agent, pipeline, memorome), `cmd/platform` (operator API), `cmd/kdctl` (operator CLI) |
-| [`backend/memorome/`](backend/memorome/) | The memorome engine as a library: `store` (SQLite page index and hybrid search), `search` (recall levels 0 to 2, each leg switchable) and `chunk`. It imports nothing else from Kodama, so it can be used on its own |
+| [`backend/memorome/`](backend/memorome/) | The memorome engine as a library: page rules, indexer, embedding and snapshots, with `store` (SQLite page index and hybrid search), `search` (recall levels 0 to 2, each leg switchable) and `chunk`. It imports nothing else from Kodama, so it can be used on its own |
 | [`platform/frontend/`](platform/frontend/) | The platform: the operator web app (Next), at `dev.platform.kodama.house` |
 | [`evals/`](evals/) | Circumstances subject plugin for Kodama, the eval packs, and the job image |
 | [`data/memorome-starter/`](data/memorome-starter/) | Git-shipped memoromes: `donor-aina` (demo) and `donor-elias` (regression packs) |

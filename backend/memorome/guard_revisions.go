@@ -8,7 +8,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/memorome/store"
 )
 
 // No silent overwrite (docs/14-memorome.md §4). A memorome_write that rewrites
@@ -48,7 +48,7 @@ func revisionsGuarded(relPath string) bool {
 	if SubjectOf(relPath) != SubjectDonor {
 		return false
 	}
-	rest := strings.TrimPrefix(relPath, data.CompiledPrefix)
+	rest := strings.TrimPrefix(relPath, store.CompiledPrefix)
 	for _, free := range []string{"synthesis/", "voids/", "implications/", "listeners/"} {
 		if strings.HasPrefix(rest, free) {
 			return false

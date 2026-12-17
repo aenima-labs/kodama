@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/memorome/store"
 )
 
 func TestSubjectOf(t *testing.T) {
@@ -47,19 +47,19 @@ func TestAssertWriteForMode(t *testing.T) {
 
 func TestSearchFilter(t *testing.T) {
 	donor := SearchFilter("donor", "kodama", "kodama", "l1")
-	if !reflect.DeepEqual(donor, data.DonorCompiledFilter()) {
+	if !reflect.DeepEqual(donor, store.DonorCompiledFilter()) {
 		t.Fatal("donor role must ignore requested kodama subject")
 	}
 	listenerDefault := SearchFilter("listener", "", "", "l1")
-	if !reflect.DeepEqual(listenerDefault, data.DonorCompiledFilter()) {
+	if !reflect.DeepEqual(listenerDefault, store.DonorCompiledFilter()) {
 		t.Fatal("listener default search is donor biography")
 	}
 	listenerKodama := SearchFilter("listener", "kodama", "", "l1")
-	if !reflect.DeepEqual(listenerKodama, data.ListenerCompiledFilter("l1")) {
+	if !reflect.DeepEqual(listenerKodama, store.ListenerCompiledFilter("l1")) {
 		t.Fatal("listener kodama search is their own memory only")
 	}
 	ingest := SearchFilter("listener", "", "kodama", "l2")
-	if !reflect.DeepEqual(ingest, data.ListenerCompiledFilter("l2")) {
+	if !reflect.DeepEqual(ingest, store.ListenerCompiledFilter("l2")) {
 		t.Fatal("interaction ingest searches that listener's memory")
 	}
 }
@@ -68,7 +68,7 @@ func TestListenerPaths(t *testing.T) {
 	if got := KodamaCurrentFor("a1b2"); got != "compiled/kodama/listeners/a1b2/synthesis/current.md" {
 		t.Fatalf("current = %q", got)
 	}
-	if got := data.ListenerCompiledPrefix("../x"); got != "compiled/kodama/listeners/---x/" {
+	if got := store.ListenerCompiledPrefix("../x"); got != "compiled/kodama/listeners/---x/" {
 		t.Fatalf("unsafe id not neutralised: %q", got)
 	}
 	if got := LogMDRelPath("compiled/kodama/listeners/a1b2/events/e.md"); got != KodamaLogFor("a1b2") {
@@ -83,7 +83,7 @@ func TestLogMDRelPath(t *testing.T) {
 	if got := LogMDRelPath("compiled/events/x.md"); got != DonorLogMD {
 		t.Fatalf("donor log: %s", got)
 	}
-	if !strings.HasPrefix(KodamaCurrentMD, data.KodamaCompiledPrefix) {
+	if !strings.HasPrefix(KodamaCurrentMD, store.KodamaCompiledPrefix) {
 		t.Fatal("kodama current.md must live under kodama prefix")
 	}
 }

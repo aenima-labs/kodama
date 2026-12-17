@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/aenimalabs/kodama/internal/harness/tools"
-	"github.com/aenimalabs/kodama/internal/memorome"
+	"github.com/aenimalabs/kodama/memorome"
 )
 
 // A listener-mode reply that calls abstain files a listener_miss void in the

@@ -9,8 +9,8 @@ import (
 
 	promptctx "github.com/aenimalabs/kodama/internal/harness/context"
 	"github.com/aenimalabs/kodama/internal/harness/tools"
-	"github.com/aenimalabs/kodama/internal/memorome"
 	"github.com/aenimalabs/kodama/internal/onboarding"
+	"github.com/aenimalabs/kodama/memorome"
 )
 
 // onboardingContribution reads the donor graph frontier into an OnboardingView.

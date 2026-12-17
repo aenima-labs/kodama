@@ -8,11 +8,11 @@ the ways to fix it, and ships the one that keeps level 0's first place and still
 docker compose -f infra/docker-compose.yml up -d embedder      # bge-m3 Q8_0 on llama.cpp, :8081
 cd backend
 KODAMA_BENCH_EMBED_URL=http://localhost:8081 KODAMA_BENCH_CACHE=/tmp/vec-cache.json \
-  go test -tags 'chunkbench sqlite_fts5' ./internal/memorome -run FusionBench -v   # the "recall level" lines
+  go test -tags 'chunkbench sqlite_fts5' ./internal/memoromebench -run FusionBench -v   # the "recall level" lines
 git apply ../research/recall-expansion/grid.patch   # the rule grid below; revert it afterwards
 ```
 
-The bench is `TestFusionBench` (`backend/internal/memorome/fusionbench_test.go`, see
+The bench is `TestFusionBench` (`backend/internal/memoromebench/fusionbench_test.go`, see
 [`research/hybrid-fusion/`](../hybrid-fusion/README.md)). It stores the 28 starter pages of `donor-aina` with their
 front matter, so links, cues and validity are real. Level 0 loads 5 pages, and level 1 loads 12, level 2's reading
 pool; first and top 5 are the same for both. `grid.patch` adds a temporary switch (`search.Exp`) and runs every

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/memorome/store"
 )
 
 const revisedPage = "compiled/entities/elias-karvonen.md"
@@ -94,16 +94,13 @@ func TestGuardRefusesSilentOverwrite(t *testing.T) {
 // a revision's date is a string there and a time in the write's YAML.
 func TestGuardRevisionsThroughTheStore(t *testing.T) {
 	ctx := context.Background()
-	db, err := data.OpenSQLite(filepath.Join(t.TempDir(), "revisions.db"))
+	db, err := store.Open(filepath.Join(t.TempDir(), "revisions.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(db.Close)
-	presenceID, err := data.NewPresenceRepo(db).Create(ctx, "Elias", "elias-revisions")
-	if err != nil {
-		t.Fatal(err)
-	}
-	pages := data.NewMemoromePageRepo(db)
+	t.Cleanup(func() { db.Close() })
+	presenceID := "elias-revisions"
+	pages := store.NewMemoromePageRepo(db)
 	stored := pageWith(eliasFront+newRevision, eliasBody)
 	if _, _, err := StorePage(ctx, pages, presenceID, revisedPage, stored, fixedTime); err != nil {
 		t.Fatal(err)
