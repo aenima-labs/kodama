@@ -29,9 +29,16 @@ func skipped(path string) bool {
 
 // Ambience is the search query for a conversation tail: its newest Window
 // utterances that have text, oldest first, joined by spaces.
-func Ambience(tail []Utterance) string {
-	kept := make([]string, 0, Window)
-	for i := len(tail) - 1; i >= 0 && len(kept) < Window; i-- {
+func Ambience(tail []Utterance) string { return AmbienceN(tail, Window) }
+
+// AmbienceN is Ambience over the newest n utterances that have text; n below
+// 1 means Window. Benchmarks vary n to measure the query window.
+func AmbienceN(tail []Utterance, n int) string {
+	if n < 1 {
+		n = Window
+	}
+	kept := make([]string, 0, n)
+	for i := len(tail) - 1; i >= 0 && len(kept) < n; i-- {
 		if text := strings.TrimSpace(tail[i].Text); text != "" {
 			kept = append(kept, text)
 		}

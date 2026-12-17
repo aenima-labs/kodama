@@ -24,12 +24,36 @@ const (
 	KeywordFloor = 0.01
 )
 
+// Fusion is how Search combines its two legs. The zero value is the shipped
+// rule (score fusion with the keyword floor). The other rules are the ones
+// the search used before, kept so that an ablation can measure what each
+// change bought (aenima-labs/kodama#285).
+type Fusion struct {
+	// RRF fuses by reciprocal rank, as before 1.14: a page scores
+	// 1/(RRFK + rank) in each leg that ranked it, ranks counted from 1,
+	// the cosine leg ranking only its best limit pages.
+	RRF bool
+	// NoFloor counts every keyword hit in score fusion, also those at or
+	// below KeywordFloor. RRF ignores it: rank fusion uses no scores.
+	NoFloor bool
+}
+
+// RRFK is the rank-fusion constant of Fusion.RRF (the shipped value until 1.13).
+const RRFK = 60
+
+// WithFusion returns a repository over the same database whose Search fuses
+// its legs by f. Only benchmarks use it; the reply path keeps the shipped rule.
+func (r *MemoromePageRepo) WithFusion(f Fusion) *MemoromePageRepo {
+	return &MemoromePageRepo{d: r.d, fusion: f}
+}
+
 // searchRow is what a search leg knows about one page.
 type searchRow struct {
 	id, path, title, body, meta string
 	excerpt                     storedExcerpt
 	bm25                        float64     // the keyword leg's score, higher is better; 0 when it did not find the page
 	chunk                       *ChunkMatch // the page's best chunk for the query vector
+	lexRank, cosRank            int         // 1-based rank in each leg's own list; 0 when that leg did not list the page
 }
 
 type storedExcerpt struct {
@@ -57,7 +81,8 @@ func (r *MemoromePageRepo) Search(
 		return nil, err
 	}
 	found := make(map[string]searchRow, len(lexical))
-	for _, row := range lexical {
+	for i, row := range lexical {
+		row.lexRank = i + 1
 		found[row.id] = row
 	}
 	if err := r.semanticLeg(ctx, presenceID, queryVec, embedModel, k*2, filter, found); err != nil {
@@ -73,7 +98,7 @@ func (r *MemoromePageRepo) Search(
 	}
 	merged := make([]scored, 0, len(found))
 	for _, row := range found {
-		merged = append(merged, scored{row, fusedScore(row, best)})
+		merged = append(merged, scored{row, r.fusion.score(row, best)})
 	}
 	sort.Slice(merged, func(i, j int) bool {
 		a, b := merged[i], merged[j]
@@ -108,18 +133,35 @@ func (r *MemoromePageRepo) Search(
 	return hits, nil
 }
 
-// fusedScore is a page's search score (KeywordWeight); best is the best
-// BM25 of the query's keyword hits.
-func fusedScore(row searchRow, best float64) float64 {
+// score is a page's search score under f; best is the best BM25 of the
+// query's keyword hits.
+func (f Fusion) score(row searchRow, best float64) float64 {
+	if f.RRF {
+		score := 0.0
+		if row.lexRank > 0 {
+			score += 1 / float64(RRFK+row.lexRank)
+		}
+		if row.cosRank > 0 {
+			score += 1 / float64(RRFK+row.cosRank)
+		}
+		return score
+	}
 	score := 0.0
 	if row.chunk != nil {
 		score = row.chunk.Cosine
 	}
-	if row.bm25 > KeywordFloor && best > KeywordFloor {
+	floor := KeywordFloor
+	if f.NoFloor {
+		floor = 0
+	}
+	if row.bm25 > floor && best > floor {
 		score += KeywordWeight * row.bm25 / best
 	}
 	return score
 }
+
+// fusedScore is a page's search score under the shipped rule (KeywordWeight).
+func fusedScore(row searchRow, best float64) float64 { return Fusion{}.score(row, best) }
 
 // lexicalLeg returns the best limit pages by BM25, best first, each with its
 // BM25 and the excerpt around its match.
@@ -255,7 +297,7 @@ func (r *MemoromePageRepo) semanticLeg(
 	seen := make(map[string]struct{}, limit+len(found))
 	pending := len(found) // keyword hits not given their chunk yet
 	ranked := 0           // pages of the cosine leg's best limit so far
-	var fresh []cosineCandidate
+	var fresh []rankedCandidate
 	for _, c := range candidates {
 		if ranked >= limit && pending == 0 {
 			break
@@ -267,21 +309,24 @@ func (r *MemoromePageRepo) semanticLeg(
 		seen[id] = struct{}{}
 		if row, ok := found[id]; ok {
 			row.chunk = match(c)
-			found[id] = row
 			pending--
 			if ranked < limit {
 				ranked++
+				row.cosRank = ranked
 			}
+			found[id] = row
 			continue
 		}
 		if ranked < limit {
 			ranked++
-			fresh = append(fresh, c)
+			fresh = append(fresh, rankedCandidate{c, ranked})
 		}
 	}
 	ids := make([]string, len(fresh))
+	rankOf := make(map[string]int, len(fresh)) // the cosine leg's rank of each page only it found
 	for i, c := range fresh {
 		ids[i] = index.rows[c.row].id
+		rankOf[ids[i]] = c.rank
 	}
 	fetched, err := r.rowsByID(ctx, ids)
 	if err != nil {
@@ -294,7 +339,8 @@ func (r *MemoromePageRepo) semanticLeg(
 		if !ok {
 			continue
 		}
-		row.chunk = match(c)
+		row.chunk = match(c.cosineCandidate)
+		row.cosRank = rankOf[er.id]
 		if text, start, end, ok := chunkExcerpt(row.body, er.start, er.end); ok {
 			row.excerpt = storedExcerpt{text: text, start: start, end: end}
 		}
@@ -362,4 +408,10 @@ func placeholders(n int) string {
 		return ""
 	}
 	return strings.TrimSuffix(strings.Repeat("?,", n), ",")
+}
+
+// rankedCandidate is a page only the cosine leg found, with its rank there.
+type rankedCandidate struct {
+	cosineCandidate
+	rank int
 }
