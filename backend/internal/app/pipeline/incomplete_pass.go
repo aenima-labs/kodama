@@ -1,9 +1,10 @@
 package pipeline
 
 import (
-	"errors"
 	"log/slog"
 	"sync"
+
+	"github.com/aenimalabs/kodama/memorome/compile"
 )
 
 // A donation pass fails when it writes no page (the donor's session has
@@ -18,11 +19,9 @@ import (
 const maxIncompletePasses = 3
 
 // maxResends is how many times one pass asks again for lost tool calls.
-const maxResends = 2
+const maxResends = compile.MaxResends
 
-const resendPrompt = "%d of your tool calls could not be read, so they changed nothing: what they would have written is missing. Send those memorome_write and memorome_append calls again now, one call per reply, each with its path and its content as complete quoted strings. Do not repeat a call that returned ok."
-
-var errLostCalls = errors.New("memorizer lost tool calls")
+var errLostCalls = compile.ErrLostCalls
 
 type passCounter struct {
 	mu sync.Mutex

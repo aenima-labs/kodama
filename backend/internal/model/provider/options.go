@@ -202,7 +202,7 @@ type ModelOptions struct {
 	// Empty means fallback is off.
 	TTSFallbackDefault string `json:"tts_fallback_default,omitempty"`
 	// Memorizer is the background memorome-ingest catalog (see
-	// provider.ProfileSettings.Memorizer and harness.RunnerForMemorizer). It
+	// provider.ProfileSettings.Memorizer and harness.MemorizerLLM). It
 	// currently offers the same providers/models as LLM — a slot being
 	// independently *selectable* doesn't mean the two catalogs must differ —
 	// but is a separate field so the UI can present it as its own section
