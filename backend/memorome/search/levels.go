@@ -105,6 +105,9 @@ type Recaller struct {
 	// Off switches legs off, for experiments that measure what each adds.
 	// The zero value runs them all.
 	Off Legs
+	// Window is how many of the newest utterances form the search text;
+	// zero is the reply path's Window (3). For experiments.
+	Window int
 	// BirthYears gives the donor's birth year, which level 1 and above need
 	// to read an age ("in her twenties") as a time. Nil reads no ages.
 	BirthYears *BirthYears
@@ -192,7 +195,7 @@ func (r *Recaller) embed(ctx context.Context, text string) ([]float32, string, e
 // donor subject, superseded pages left out as memorome_search does, no time
 // filter, the skipped pages dropped.
 func (r *Recaller) fused(ctx context.Context, q Query, k int) ([]Page, error) {
-	text := QueryText(q.Tail)
+	text := AmbienceN(q.Tail, r.Window)
 	if text == "" {
 		return nil, nil
 	}
@@ -221,7 +224,7 @@ func (r *Recaller) fused(ctx context.Context, q Query, k int) ([]Page, error) {
 
 // expanded is level 1's candidates, best first.
 func (r *Recaller) expanded(ctx context.Context, q Query) ([]Candidate, error) {
-	text := QueryText(q.Tail)
+	text := AmbienceN(q.Tail, r.Window)
 	if text == "" {
 		return nil, nil
 	}

@@ -19,6 +19,7 @@ import (
 
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/memorome/search"
+	"github.com/aenimalabs/kodama/memorome/store"
 )
 
 // bagEmbedder is a made-up embedding model; no call leaves the process.
@@ -289,5 +290,51 @@ func TestParseLegs(t *testing.T) {
 	}
 	if _, err := parseLegs("bogus"); err == nil {
 		t.Fatal("an unknown leg parsed")
+	}
+}
+
+func TestParseFusion(t *testing.T) {
+	for in, want := range map[string]store.Fusion{"score": {}, "score-all": {NoFloor: true}, "rrf": {RRF: true}} {
+		got, err := parseFusion(in)
+		if err != nil || got != want {
+			t.Errorf("parseFusion(%q) = %+v, %v; want %+v", in, got, err, want)
+		}
+	}
+	if _, err := parseFusion("max"); err == nil {
+		t.Error("parseFusion accepts an unknown rule")
+	}
+}
+
+// TestBenchFusionAndWindow runs the bench with the older fusion rules and a
+// one-utterance window: each must run every query and load pages.
+func TestBenchFusionAndWindow(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := benchDB(t)
+	queries := filepath.Join(dir, "queries.jsonl")
+	if err := os.WriteFile(queries, []byte(queryFile), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	deps := func(out *strings.Builder) Deps {
+		return Deps{Embedder: func() (search.QueryEmbedder, error) { return bagEmbedder{name: "bag"}, nil }, Out: out, Err: out}
+	}
+	for _, extra := range [][]string{{"--fusion", "rrf"}, {"--fusion", "score-all"}, {"--window", "1"}} {
+		var out strings.Builder
+		args := append([]string{"--db", dbPath, "--presence", "aina-full", "--queries", queries, "--levels", "0,1", "--k", "2", "--json", "--per-query"}, extra...)
+		if err := Main(context.Background(), args, deps(&out)); err != nil {
+			t.Fatalf("%v: %v\n%s", extra, err, out.String())
+		}
+		var rep Report
+		if err := json.Unmarshal([]byte(out.String()), &rep); err != nil {
+			t.Fatalf("%v: %v", extra, err)
+		}
+		for _, r := range rep.Results {
+			if len(r.Loaded) == 0 {
+				t.Fatalf("%v: level %d loaded nothing for %s", extra, r.Level, r.ID)
+			}
+		}
+	}
+	var out strings.Builder
+	if err := Main(context.Background(), []string{"--db", dbPath, "--presence", "aina-full", "--queries", queries, "--window", "0"}, deps(&out)); err == nil {
+		t.Fatal("--window 0 accepted")
 	}
 }

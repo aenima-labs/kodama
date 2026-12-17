@@ -19,6 +19,7 @@ import (
 	"github.com/aenimalabs/kodama/internal/prompts"
 	"github.com/aenimalabs/kodama/internal/recall"
 	"github.com/aenimalabs/kodama/memorome/search"
+	"github.com/aenimalabs/kodama/memorome/store"
 )
 
 // Deps are what the command needs from outside: the configured embedding
@@ -70,6 +71,8 @@ func Main(ctx context.Context, args []string, deps Deps) error {
 	readerTemp := fs.Float64("reader-temperature", 0, "--reader model: sampling temperature, 0 to 2 (0: the provider's default, as an unset models.recall_reader.temperature)")
 	readerPrompt := fs.String("reader-prompt", "factory", "--reader model: the system prompt, factory (the shipped recall_reader) or a file, such as a presence's deployed prompts/recall_reader.md")
 	offFlag := fs.String("off", "", "legs to switch off, comma-separated: keyword, vector, when, cues, links (for ablations)")
+	fusionFlag := fs.String("fusion", "score", "how the search fuses its keyword and cosine legs: score (shipped), score-all (every keyword hit counts) or rrf (reciprocal rank, k = 60, as before 1.14)")
+	window := fs.Int("window", search.Window, "how many of the newest utterances form the search text")
 	asJSON := fs.Bool("json", false, "print the report as JSON instead of a table")
 	out := fs.String("out", "", "also save the report as JSON to this file")
 	perQuery := fs.Bool("per-query", false, "include every query's result in the JSON")
@@ -87,6 +90,13 @@ func Main(ctx context.Context, args []string, deps Deps) error {
 	off, err := parseLegs(*offFlag)
 	if err != nil {
 		return err
+	}
+	fusion, err := parseFusion(*fusionFlag)
+	if err != nil {
+		return err
+	}
+	if *window < 1 {
+		return errors.New("--window must be at least 1")
 	}
 	f, err := os.Open(*queriesPath)
 	if err != nil {
@@ -120,8 +130,8 @@ func Main(ctx context.Context, args []string, deps Deps) error {
 	if err != nil {
 		return err
 	}
-	r := &search.Recaller{Store: pages, StrictEmbedding: true, BirthYears: birthYears, Off: off}
-	describe := map[string]any{"database": *dbPath, "pages": stats.Pages}
+	r := &search.Recaller{Store: pages.WithFusion(fusion), StrictEmbedding: true, BirthYears: birthYears, Off: off, Window: *window}
+	describe := map[string]any{"database": *dbPath, "pages": stats.Pages, "fusion": *fusionFlag, "window": *window}
 	if *offFlag != "" {
 		describe["off"] = *offFlag
 	}
@@ -259,6 +269,19 @@ func parseLevels(s string) ([]int, error) {
 		return nil, errors.New("--levels names no level")
 	}
 	return out, nil
+}
+
+// parseFusion reads --fusion.
+func parseFusion(s string) (store.Fusion, error) {
+	switch s {
+	case "score":
+		return store.Fusion{}, nil
+	case "score-all":
+		return store.Fusion{NoFloor: true}, nil
+	case "rrf":
+		return store.Fusion{RRF: true}, nil
+	}
+	return store.Fusion{}, fmt.Errorf("--fusion: unknown rule %q (score, score-all, rrf)", s)
 }
 
 // parseLegs reads --off: leg names, comma-separated.
