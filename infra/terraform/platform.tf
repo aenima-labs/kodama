@@ -450,12 +450,14 @@ resource "google_cloud_run_v2_service" "platform" {
         mount_path = "/memoromes"
       }
 
-      # Next and Go share the instance.
+      # Next and Go share the instance. CPU only while a request runs
+      # (request-based billing): nothing here works between requests.
       resources {
         limits = {
           cpu    = "1"
           memory = "1Gi"
         }
+        cpu_idle = true
       }
 
       startup_probe {
@@ -654,11 +656,13 @@ resource "google_cloud_run_v2_service" "circumstances_catalog" {
         container_port = 8091
       }
 
+      # CPU only while a request runs (request-based billing).
       resources {
         limits = {
           cpu    = "1"
           memory = "1Gi"
         }
+        cpu_idle = true
       }
 
       startup_probe {
