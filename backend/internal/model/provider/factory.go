@@ -118,7 +118,7 @@ func BuildTTS(cfg *config.Config, overrides TTSSettings) (model.BatchTtsClient, 
 // Called once per independently-selectable LLM slot (realtime reasoning and
 // the background memorizer each call this separately with their own
 // overrides — see harness.SessionHandler.RunnersForSettings and
-// harness.RunnerForMemorizer).
+// harness.MemorizerLLM).
 //
 // The returned model writes overrides.Temperature onto req.Config when the
 // request has none. Empty llm_provider is ollama-local. "local" is not an LLM id.

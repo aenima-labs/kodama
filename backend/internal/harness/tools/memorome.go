@@ -12,8 +12,8 @@ import (
 
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/internal/onboarding"
-	"github.com/aenimalabs/kodama/memorome"
 	"github.com/aenimalabs/kodama/memorome/chunk"
+	memorometools "github.com/aenimalabs/kodama/memorome/tools"
 	adkagent "google.golang.org/adk/v2/agent"
 )
 
@@ -78,38 +78,35 @@ func FromContext(ctx context.Context) (SessionContext, bool) {
 	return sc, ok
 }
 
-// ---- memorome_search ------------------------------------------------------------
+// ---- memorome_search, memorome_read, memorome_list ----------------------------
+//
+// The page tools are memorome/tools; these wrappers read the session's
+// scope from ctx.
 
-type MemoromeSearchInput struct {
-	Query string `json:"query"`
-	K     int    `json:"k,omitempty"`
-	// Subject is "donor" (default) or "kodama". Donor-role sessions ignore
-	// "kodama" so listener compiled never leaks into an interview.
-	Subject string `json:"subject,omitempty"`
-	// Tags keeps pages that carry every one of these tags.
-	Tags []string `json:"tags,omitempty"`
-	// Folder keeps pages under one compiled folder of the subject searched.
-	Folder string `json:"folder,omitempty"`
-	// MinImportance keeps pages of at least this importance: 1 low, 2 medium,
-	// 3 high. 0 is no filter.
-	MinImportance int `json:"min_importance,omitempty"`
-}
+type (
+	MemoromeSearchInput  = memorometools.SearchInput
+	MemoromeSearchOutput = memorometools.SearchOutput
+	MemoromeSearchResult = memorometools.SearchResult
+	MemoromeReadInput    = memorometools.ReadInput
+	MemoromeReadOutput   = memorometools.ReadOutput
+	MemoromeListInput    = memorometools.ListInput
+	MemoromeListOutput   = memorometools.ListOutput
+)
 
-type MemoromeSearchOutput struct {
-	Results []MemoromeSearchResult `json:"results"`
-}
-
-type MemoromeSearchResult struct {
-	Path         string         `json:"path"`
-	Excerpt      string         `json:"excerpt"`
-	ExcerptStart int            `json:"excerpt_start"`
-	ExcerptEnd   int            `json:"excerpt_end"`
-	Score        float64        `json:"score"`
-	Metadata     map[string]any `json:"metadata"`
-	// ChunkStart and ChunkEnd are the byte span of the page's chunk that
-	// matched the query best by meaning; absent when only keywords found it.
-	ChunkStart *int `json:"chunk_start,omitempty"`
-	ChunkEnd   *int `json:"chunk_end,omitempty"`
+// Scope is what the session's tools may see of the memorome.
+func (sc SessionContext) Scope() memorometools.Scope {
+	s := memorometools.Scope{
+		PresenceID:        sc.PresenceID,
+		ListenerID:        sc.ListenerID,
+		Role:              sc.Role,
+		SearchSubject:     sc.SearchSubject,
+		SessionOnlyMemory: sc.SessionOnlyMemory,
+		Pages:             sc.MemoromePages,
+	}
+	if sc.Embedder != nil {
+		s.Embedder = sc.Embedder
+	}
+	return s
 }
 
 func MemoromeSearch(ctx adkagent.Context, input MemoromeSearchInput) (MemoromeSearchOutput, error) {
@@ -123,94 +120,7 @@ func SearchPages(ctx context.Context, input MemoromeSearchInput) (MemoromeSearch
 	if !ok {
 		return MemoromeSearchOutput{}, fmt.Errorf("memorome_search: no session context")
 	}
-	if input.K == 0 {
-		input.K = 5
-	}
-	folder, err := searchFolder(sc, input.Folder)
-	if err != nil {
-		return MemoromeSearchOutput{}, fmt.Errorf("memorome_search: %w", err)
-	}
-	if input.MinImportance < 0 || input.MinImportance > 3 {
-		return MemoromeSearchOutput{}, fmt.Errorf("memorome_search: min_importance must be 1 (low), 2 (medium) or 3 (high)")
-	}
-
-	var queryVec []float32
-	var embedModel string
-	if sc.Embedder != nil && input.Query != "" {
-		v, err := sc.Embedder.EmbedQuery(ctx, chunk.FitTail(input.Query))
-		if err != nil {
-			slog.Warn("memorome_search: embedding failed, using BM25 only", "err", err)
-		} else {
-			queryVec = v
-			embedModel = sc.Embedder.Model()
-		}
-	}
-
-	filter := memorome.SearchFilter(sc.Role, input.Subject, sc.SearchSubject, sc.ListenerID)
-	if sc.SessionOnlyMemory && !filter.IsDonorSubject() {
-		return MemoromeSearchOutput{Results: []MemoromeSearchResult{}}, nil
-	}
-	filter.Tags, filter.Folder, filter.MinImportance = input.Tags, folder, input.MinImportance
-	hits, err := sc.MemoromePages.Search(ctx, sc.PresenceID, input.Query, queryVec, embedModel, input.K, filter)
-	if err != nil {
-		return MemoromeSearchOutput{}, fmt.Errorf("memorome_search: %w", err)
-	}
-
-	out := MemoromeSearchOutput{Results: make([]MemoromeSearchResult, 0, len(hits))}
-	for _, h := range hits {
-		meta, err := data.ParsePageMetadata(h.Metadata)
-		if err != nil {
-			return MemoromeSearchOutput{}, fmt.Errorf("memorome_search: %s: %w", h.Path, err)
-		}
-		r := MemoromeSearchResult{
-			Path:         h.Path,
-			Excerpt:      h.Excerpt,
-			ExcerptStart: h.ExcerptStart,
-			ExcerptEnd:   h.ExcerptEnd,
-			Score:        h.Score,
-			Metadata:     meta,
-		}
-		if h.Chunk != nil {
-			start, end := h.Chunk.Start, h.Chunk.End
-			r.ChunkStart, r.ChunkEnd = &start, &end
-		}
-		out.Results = append(out.Results, r)
-	}
-	slog.Debug("memorome_search", "query", input.Query, "results", len(out.Results))
-	return out, nil
-}
-
-// searchFolder checks the folder a search is narrowed to: a folder under
-// compiled/ that the session may read. "" is no folder. The subject filter
-// still applies, so a folder never adds pages to a search.
-func searchFolder(sc SessionContext, folder string) (string, error) {
-	if strings.TrimSpace(folder) == "" {
-		return "", nil
-	}
-	p, err := data.NormalizeCompiledPath(folder)
-	if err != nil {
-		return "", err
-	}
-	p = strings.TrimRight(p, "/") + "/"
-	if !strings.HasPrefix(p, data.CompiledPrefix) {
-		return "", fmt.Errorf("folder must be a compiled folder, such as compiled/events/")
-	}
-	if err := denyKodamaAccess(sc, p); err != nil {
-		return "", err
-	}
-	return p, nil
-}
-
-// ---- memorome_read -------------------------------------------------------------
-
-type MemoromeReadInput struct {
-	Path string `json:"path"`
-}
-
-type MemoromeReadOutput struct {
-	Path     string         `json:"path"`
-	Content  string         `json:"content"`
-	Metadata map[string]any `json:"metadata"`
+	return memorometools.Search(ctx, sc.Scope(), input)
 }
 
 func MemoromeRead(ctx adkagent.Context, input MemoromeReadInput) (MemoromeReadOutput, error) {
@@ -224,32 +134,7 @@ func ReadPage(ctx context.Context, input MemoromeReadInput) (MemoromeReadOutput,
 	if !ok {
 		return MemoromeReadOutput{}, fmt.Errorf("memorome_read: no session context")
 	}
-	if err := denyKodamaAccess(sc, input.Path); err != nil {
-		return MemoromeReadOutput{}, err
-	}
-	page, err := sc.MemoromePages.Get(ctx, sc.PresenceID, input.Path)
-	if err != nil {
-		return MemoromeReadOutput{}, fmt.Errorf("memorome_read: %w", err)
-	}
-	meta, err := data.ParsePageMetadata(page.Metadata)
-	if err != nil {
-		return MemoromeReadOutput{}, fmt.Errorf("memorome_read: %w", err)
-	}
-	return MemoromeReadOutput{
-		Path:     page.Path,
-		Content:  page.Content,
-		Metadata: meta,
-	}, nil
-}
-
-// ---- memorome_list -------------------------------------------------------------
-
-type MemoromeListInput struct {
-	Folder string `json:"folder"`
-}
-
-type MemoromeListOutput struct {
-	Paths []string `json:"paths"`
+	return memorometools.Read(ctx, sc.Scope(), input)
 }
 
 func MemoromeList(ctx adkagent.Context, input MemoromeListInput) (MemoromeListOutput, error) {
@@ -257,42 +142,12 @@ func MemoromeList(ctx adkagent.Context, input MemoromeListInput) (MemoromeListOu
 	if !ok {
 		return MemoromeListOutput{}, fmt.Errorf("memorome_list: no session context")
 	}
-	if err := denyKodamaAccess(sc, input.Folder); err != nil {
-		return MemoromeListOutput{}, err
-	}
-	paths, err := sc.MemoromePages.List(ctx, sc.PresenceID, input.Folder)
-	if err != nil {
-		return MemoromeListOutput{}, fmt.Errorf("memorome_list: %w", err)
-	}
-	filtered := paths[:0]
-	for _, p := range paths {
-		if denyKodamaAccess(sc, p) == nil {
-			filtered = append(filtered, p)
-		}
-	}
-	return MemoromeListOutput{Paths: filtered}, nil
+	return memorometools.List(ctx, sc.Scope(), input)
 }
 
-// denyKodamaAccess keeps donor sessions out of compiled/kodama/ (KDL-08) and
-// keeps every other session inside its own listener's folder there. A folder
-// that contains the listener's folder (compiled/, compiled/kodama/) is
-// allowed; List filters what comes back.
+// denyKodamaAccess is memorometools.CheckRead for the session.
 func denyKodamaAccess(sc SessionContext, path string) error {
-	p := strings.TrimSuffix(strings.ReplaceAll(path, "\\", "/"), "/") + "/"
-	if !data.IsKodamaPath(p) {
-		return nil
-	}
-	if sc.Role == "donor" {
-		return fmt.Errorf("donor sessions cannot access compiled/kodama/")
-	}
-	if sc.SessionOnlyMemory {
-		return fmt.Errorf("this presence keeps no listener memory between sessions")
-	}
-	own := data.ListenerCompiledPrefix(sc.ListenerID)
-	if strings.HasPrefix(p, own) || strings.HasPrefix(own, p) {
-		return nil
-	}
-	return fmt.Errorf("this session can only read its own listener's memory under %s", own)
+	return memorometools.CheckRead(sc.Scope(), path)
 }
 
 // ---- recall_listener -------------------------------------------------------

@@ -16,10 +16,7 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
-	adkagent "google.golang.org/adk/v2/agent"
 	adksession "google.golang.org/adk/v2/session"
-	adktool "google.golang.org/adk/v2/tool"
-	"google.golang.org/genai"
 
 	"github.com/aenimalabs/kodama/internal/app/settingsutil"
 	"github.com/aenimalabs/kodama/internal/busy"
@@ -33,6 +30,7 @@ import (
 	"github.com/aenimalabs/kodama/internal/queue"
 	"github.com/aenimalabs/kodama/internal/usage"
 	"github.com/aenimalabs/kodama/memorome"
+	"github.com/aenimalabs/kodama/memorome/compile"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 )
@@ -665,8 +663,9 @@ type memorizerPass struct {
 	allowWrite func(path string) error
 }
 
-// runMemorizerAgent builds the memorizer from SCHEMA.md and the six memorome
-// tools, runs it once over the pass's turns, and rebuilds the catalog.
+// runMemorizerAgent runs the memorizer (memorome/compile) once over the
+// pass's turns with the model the pass's settings pick, traced and billed as
+// the memorizer, and rebuilds the catalog.
 func runMemorizerAgent(
 	ctx context.Context,
 	cfg *config.Config,
@@ -676,303 +675,64 @@ func runMemorizerAgent(
 	memoromeLogRepo *data.MemoromeLogRepo,
 	embedder model.Embedder,
 ) error {
-	sessionID, presenceID, turns := pass.sessionID, pass.presenceID, pass.turns
-	donorMemoromeRoot := pass.donorMemoromeRoot
-
-	schemaPath := filepath.Join(donorMemoromeRoot, "SCHEMA.md")
-	schemaBytes, readErr := os.ReadFile(schemaPath)
-	if readErr != nil {
-		return fmt.Errorf("memorizer: SCHEMA.md: %w", readErr)
-	}
 	mode, listenerID := "", ""
-	if len(turns) > 0 {
-		mode, listenerID = turns[0].Mode, turns[0].ListenerID
+	if len(pass.turns) > 0 {
+		mode, listenerID = pass.turns[0].Mode, pass.turns[0].ListenerID
 	}
-
-	task := "You have just received a session transcript. Read it, then update the appropriate compiled memorome pages.\n\n" + IngestTaskForMode(mode, listenerID)
-	if pass.task != "" {
-		task = pass.task
+	llm, err := harness.MemorizerLLM(cfg, pass.settings)
+	if err != nil {
+		return fmt.Errorf("build memorizer model: %w", err)
 	}
-	systemPrompt := string(schemaBytes) + "\n\n## Your task\n\n" + task
-
+	transcript := make([]compile.Utterance, len(pass.turns))
+	for i, t := range pass.turns {
+		transcript[i] = compile.Utterance{Role: t.Role, Text: t.ContentText, At: t.CreatedAt}
+	}
+	c := &compile.Compiler{
+		LLM:              llm,
+		Pages:            memoromeRepo,
+		Log:              memoromeLogRepo,
+		OnPage:           pass.embedPage,
+		OnEvent:          pass.onEvent,
+		DroppedToolCalls: adapt.DroppedToolCalls,
+		Observe:          tools.Observe,
+	}
+	if embedder != nil {
+		c.Embedder = embedder
+	}
+	// The model's instrumentation reads the session from ctx.
 	sc := tools.SessionContext{
-		PresenceID:    presenceID,
+		PresenceID:    pass.presenceID,
 		ListenerID:    listenerID,
 		Embedder:      embedder,
 		Conversations: convRepo,
 		MemoromePages: memoromeRepo,
-		Role:          ingestRole(mode),
-		SearchSubject: ingestSearchSubject(mode),
+		Role:          compileRole(mode),
 	}
-
-	var written atomic.Int32
-	embedPage := func(ctx context.Context, pageID string) error {
-		written.Add(1) // called once for every page a tool has written
-		return pass.embedPage(ctx, pageID)
-	}
-	toolset, err := buildMemorizerTools(ctx, sc, donorMemoromeRoot, presenceID, sessionID, mode, listenerID, memoromeRepo, memoromeLogRepo, embedPage, pass.allowWrite)
-	if err != nil {
-		return fmt.Errorf("build memorizer tools: %w", err)
-	}
-
-	runner, err := harness.RunnerForMemorizer(ctx, cfg, pass.settings, toolset, systemPrompt)
-	if err != nil {
-		return fmt.Errorf("build memorizer runner: %w", err)
-	}
-
-	prompt := pass.promptPreamble + formatTranscriptPrompt(sessionID, turns)
-	if pass.userMessage != "" {
-		prompt = pass.userMessage
-	}
-	agentCtx := tools.WithSessionContext(ctx, sc)
-
-	// One run of the agent, then, while calls Ollama dropped are still owed,
-	// another in the same session asking for them again. They are owed until a
-	// run drops nothing and writes a page: an answer without a write does not
-	// make up for them.
-	lost, message := 0, prompt
-	for resend := 0; resend <= maxResends; resend++ {
-		dropped, before := 0, written.Load()
-		var runFailed error
-		for ev, runErr := range runner.Run(agentCtx, "memorizer", sessionID, genai.NewContentFromText(message, genai.RoleUser), adkagent.RunConfig{}) {
-			if runErr != nil {
-				slog.Warn("memorizer: runner event error", "err", runErr)
-				runFailed = runErr
-			}
-			if ev == nil {
-				continue
-			}
-			dropped += adapt.DroppedToolCalls(ev.LLMResponse)
-			if pass.onEvent != nil {
-				pass.onEvent(ev)
-			}
-		}
-		if runFailed != nil {
-			if resend == 0 {
-				return fmt.Errorf("memorizer runner: %w", runFailed)
-			}
-			break // the calls asked for again are still lost
-		}
-		switch {
-		case dropped > 0:
-			lost = dropped
-		case written.Load() > before:
-			lost = 0
-		}
-		if lost == 0 {
-			break
-		}
-		slog.Warn("memorizer: tool calls were lost", "session_id", sessionID, "lost", lost, "resends", resend)
-		message = fmt.Sprintf(resendPrompt, lost)
-	}
-
-	refresh := memorome.RefreshCatalog(donorMemoromeRoot, memorome.SubjectDonor, pass.displayName)
-	if mode == "interaction" {
-		refresh = memorome.RefreshListenerCatalog(donorMemoromeRoot, listenerID, pass.displayName)
-	}
-	if cerr := refresh; cerr != nil {
-		slog.Warn("memorizer: catalog refresh failed", "session_id", sessionID, "err", cerr)
-	}
-
-	if lost > 0 {
-		return fmt.Errorf("%w: %d still missing after asking again", errLostCalls, lost)
-	}
-	slog.Info("memorizer: session maintenance complete", "session_id", sessionID)
-	return nil
+	return c.Run(tools.WithSessionContext(ctx, sc), compile.Pass{
+		Root:        pass.donorMemoromeRoot,
+		PresenceID:  pass.presenceID,
+		SessionID:   pass.sessionID,
+		DisplayName: pass.displayName,
+		Mode:        mode,
+		ListenerID:  listenerID,
+		Transcript:  transcript,
+		Preamble:    pass.promptPreamble,
+		Task:        pass.task,
+		UserMessage: pass.userMessage,
+		AllowWrite:  pass.allowWrite,
+	})
 }
 
-func ingestRole(mode string) string {
-	if mode == "interaction" {
+func compileRole(mode string) string {
+	if mode == compile.ModeInteraction {
 		return "listener"
 	}
 	return "donor"
 }
 
-func ingestSearchSubject(mode string) string {
-	if mode == "interaction" {
-		return "kodama"
-	}
-	return ""
-}
-
-// IngestTaskForMode is the memorizer's task for one session: donation mode
-// writes donor pages; interaction mode writes only that listener's folder.
-func IngestTaskForMode(mode, listenerID string) string {
-	if mode == "interaction" {
-		dir := data.ListenerCompiledPrefix(listenerID)
-		return "This session is **interaction mode** (a listener talking with Kodama). Write only under `" + dir + "`, this listener's own memory (same inner taxonomy: entities, events, themes, synthesis, voids). Never write about this listener anywhere else, and never under another listener's folder. Use `memorome_search` with `subject=kodama` (that is the default for this pass; it searches only this listener's folder). You may `memorome_search` with `subject=donor` to see what is already known about the person — never copy listener-said facts into donor compiled pages. Refresh `" + dir + "synthesis/current.md`. " + engineOwnedPages
-	}
-	return "This session is **donation mode**. Write into the donor compiled memorome (`compiled/entities/`, `events/`, `themes/`, `voice/`, `voids/`, `synthesis/`). Do not write under `compiled/kodama/`. " + engineOwnedPages
-}
-
-// engineOwnedPages overrides the steps in an older SCHEMA.md that ask for the
-// index and the change log: a presence keeps the schema version it has pinned,
-// and the write guard refuses both files.
-const engineOwnedPages = "Never write an `index.md` or `log.md` with `memorome_write` or `memorome_append`, whatever the steps above say: the engine rebuilds the index after this pass and logs every write."
-
-func buildMemorizerTools(
-	ctx context.Context,
-	sc tools.SessionContext,
-	donorMemoromeRoot, presenceID, sessionID, sessionMode, listenerID string,
-	memoromeRepo *data.MemoromePageRepo,
-	memoromeLogRepo *data.MemoromeLogRepo,
-	embedPage func(ctx context.Context, pageID string) error,
-	allowWrite func(path string) error, // nil: any path the mode allows
-) ([]adktool.Tool, error) {
-	memoromeSearchTool, err := tools.New(tools.Config{
-		Name:        "memorome_search",
-		Description: "Search the compiled memorome for relevant pages.",
-	}, tools.MemoromeSearch)
-	if err != nil {
-		return nil, err
-	}
-
-	memoromeReadTool, err := tools.New(tools.Config{
-		Name:        "memorome_read",
-		Description: "Read a compiled memorome page by path.",
-	}, tools.MemoromeRead)
-	if err != nil {
-		return nil, err
-	}
-
-	memoromeListTool, err := tools.New(tools.Config{
-		Name:        "memorome_list",
-		Description: "List pages under a folder prefix.",
-	}, tools.MemoromeList)
-	if err != nil {
-		return nil, err
-	}
-
-	// ADK runs the tool calls of one reply side by side. The writing tools take
-	// turns, so the guard judges the page its write will replace.
-	var writing sync.Mutex
-
-	memoromeWriteTool, err := tools.New(tools.Config{
-		Name:        "memorome_write",
-		Description: "Create or overwrite a compiled memorome page. Prefix path with compiled/ (donor pages) or compiled/kodama/listeners/<listener>/ (this listener's conversation memory). Do not mix subjects. content is the whole page: one frontmatter block as SCHEMA.md shows, then the page's text. A new file name is a lower-case-hyphen slug ending in .md. An existing page keeps its fields and what it says: a rewrite of a donor page that removes or rewords a sentence of its body, or adds a \"not\" to one, must add a revisions: entry (date, session, from, to, why) and keep the old entries, and is refused otherwise; new detail goes around the old sentences or in memorome_append. A new link must point at a page that exists, so write that page first. index.md, log.md, voice/identity.md and voice/persona-spec.md are refused.",
-	}, func(ctx adkagent.Context, args struct {
-		Path    string `json:"path"`
-		Content string `json:"content"`
-	}) (map[string]string, error) {
-		if err := memorome.AssertWriteForMode(args.Path, sessionMode, listenerID); err != nil {
-			return nil, err
-		}
-		if allowWrite != nil {
-			if err := allowWrite(args.Path); err != nil {
-				return nil, err
-			}
-		}
-		writing.Lock()
-		defer writing.Unlock()
-		existing, err := memorome.LoadExistingPage(ctx, memoromeRepo, presenceID, donorMemoromeRoot, args.Path)
-		if err != nil {
-			return nil, err
-		}
-		if err := memorome.CheckWrite(args.Path, args.Content, existing); err != nil {
-			return nil, err
-		}
-		if err := memorome.CheckLinkTargets(ctx, memoromeRepo, presenceID, donorMemoromeRoot, args.Path, args.Content, existing); err != nil {
-			return nil, err
-		}
-		absPath := filepath.Join(donorMemoromeRoot, args.Path)
-		pageID, exported, err := memorome.StorePage(ctx, memoromeRepo, presenceID, args.Path, args.Content, time.Now())
-		if err != nil {
-			return nil, err
-		}
-		if err := atomicWrite(absPath, []byte(exported)); err != nil {
-			return nil, err
-		}
-		if err := memoromeLogRepo.Append(ctx, presenceID, sessionID, "update", args.Path, "memorizer wrote"); err != nil {
-			return nil, err
-		}
-		if err := appendLogMD(donorMemoromeRoot, "update", args.Path, "memorizer wrote"); err != nil {
-			return nil, err
-		}
-		if err := embedPage(ctx, pageID); err != nil {
-			return nil, fmt.Errorf("publish embed job: %w", err)
-		}
-		return map[string]string{"status": "ok", "path": args.Path}, nil
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	memoromeAppendTool, err := tools.New(tools.Config{
-		Name:        "memorome_append",
-		Description: "Append body text, without frontmatter, to an existing compiled memorome page. If the page does not exist, content must be a whole page as for memorome_write. index.md, log.md, voice/identity.md and voice/persona-spec.md are refused.",
-	}, func(ctx adkagent.Context, args struct {
-		Path    string `json:"path"`
-		Content string `json:"content"`
-	}) (map[string]string, error) {
-		if err := memorome.AssertWriteForMode(args.Path, sessionMode, listenerID); err != nil {
-			return nil, err
-		}
-		if allowWrite != nil {
-			if err := allowWrite(args.Path); err != nil {
-				return nil, err
-			}
-		}
-		writing.Lock()
-		defer writing.Unlock()
-		existing, err := memorome.LoadExistingPage(ctx, memoromeRepo, presenceID, donorMemoromeRoot, args.Path)
-		if err != nil {
-			return nil, err
-		}
-		if err := memorome.CheckAppend(args.Path, args.Content, existing); err != nil {
-			return nil, err
-		}
-		if existing == nil { // the append creates the page, links and all
-			if err := memorome.CheckLinkTargets(ctx, memoromeRepo, presenceID, donorMemoromeRoot, args.Path, args.Content, nil); err != nil {
-				return nil, err
-			}
-		}
-		absPath := filepath.Join(donorMemoromeRoot, args.Path)
-		pageID, exported, err := memorome.AppendPage(ctx, memoromeRepo, presenceID, args.Path, args.Content, time.Now())
-		if err != nil {
-			return nil, err
-		}
-		if err := atomicWrite(absPath, []byte(exported)); err != nil {
-			return nil, err
-		}
-		if err := memoromeLogRepo.Append(ctx, presenceID, sessionID, "append", args.Path, "memorizer appended"); err != nil {
-			return nil, err
-		}
-		if err := appendLogMD(donorMemoromeRoot, "append", args.Path, "memorizer appended"); err != nil {
-			return nil, err
-		}
-		if err := embedPage(ctx, pageID); err != nil {
-			return nil, fmt.Errorf("publish embed job: %w", err)
-		}
-		return map[string]string{"status": "ok", "path": args.Path}, nil
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	logAppendTool, err := tools.New(tools.Config{
-		Name:        "log_append",
-		Description: "Add a note about a change to the memorome maintenance log. Each page write is logged already, so call this only to say something more.",
-	}, func(ctx adkagent.Context, args struct {
-		Op      string `json:"op"`
-		Path    string `json:"path"`
-		Summary string `json:"summary"`
-	}) (map[string]string, error) {
-		if err := memorome.AssertWriteForMode(args.Path, sessionMode, listenerID); err != nil {
-			return nil, err
-		}
-		_ = memoromeLogRepo.Append(ctx, presenceID, sessionID, args.Op, args.Path, args.Summary)
-		_ = appendLogMD(donorMemoromeRoot, args.Op, args.Path, args.Summary)
-		return map[string]string{"status": "ok"}, nil
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	return []adktool.Tool{
-		memoromeSearchTool, memoromeReadTool, memoromeListTool,
-		memoromeWriteTool, memoromeAppendTool, logAppendTool,
-	}, nil
-}
+// IngestTaskForMode is the memorizer's task for one session
+// (compile.IngestTask).
+func IngestTaskForMode(mode, listenerID string) string { return compile.IngestTask(mode, listenerID) }
 
 // ---- File helpers -----------------------------------------------------------
 
@@ -1008,45 +768,6 @@ func atomicWrite(path string, fileData []byte) error {
 		return err
 	}
 	return os.Rename(tmp, path)
-}
-
-func appendFileBytes(path string, fileData []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	_, err = f.Write(fileData)
-	return err
-}
-
-func appendLogMD(donorMemoromeRoot, op, path, summary string) error {
-	logPath := filepath.Join(donorMemoromeRoot, memorome.LogMDRelPath(path))
-	entry := fmt.Sprintf("## [%s] %s | %s | %s\n",
-		time.Now().Format("2006-01-02"), op, path, summary)
-	return appendFileBytes(logPath, []byte(entry))
-}
-
-func formatTranscriptPrompt(sessionID string, turns []data.Turn) string {
-	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("Session ID: %s\n\n", sessionID))
-	mode, listenerID := "", ""
-	if len(turns) > 0 {
-		mode, listenerID = turns[0].Mode, turns[0].ListenerID
-	}
-	if mode != "" {
-		sb.WriteString(fmt.Sprintf("Mode: %s\n\n", mode))
-	}
-	sb.WriteString("Transcript:\n\n")
-	for _, t := range turns {
-		sb.WriteString(fmt.Sprintf("[%s] %s: %s\n\n", t.CreatedAt.Format("15:04:05"), strings.ToUpper(t.Role), t.ContentText))
-	}
-	sb.WriteString("\nBased on this transcript, update the appropriate compiled memorome pages. Follow the SCHEMA.md conventions.\n")
-	sb.WriteString(IngestTaskForMode(mode, listenerID))
-	return sb.String()
 }
 
 // BindMemorizerUsage attributes the memorizer's model calls to the real
