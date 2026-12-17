@@ -147,4 +147,4 @@ Run `uv run inv --list` for every task.
 
 ## License
 
-All rights reserved.
+[Apache License 2.0](LICENSE). The Cinzel font in [`assets/brand/fonts/`](assets/brand/fonts/) is under the SIL Open Font License ([`OFL.txt`](assets/brand/fonts/OFL.txt)).
