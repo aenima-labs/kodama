@@ -12,7 +12,7 @@ const (
 	SchemaDefault = "schema_default"
 	// RecallReader is the system prompt of recall level 2's reader: the
 	// model call that keeps the candidate pages a reply needs
-	// (internal/deeprecall, ModelReader).
+	// (memorome/search, ModelReader).
 	RecallReader = "recall_reader"
 )
 

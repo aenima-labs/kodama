@@ -10,7 +10,7 @@ import (
 
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
-	"github.com/aenimalabs/kodama/internal/memorome"
+	"github.com/aenimalabs/kodama/memorome"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 

@@ -25,6 +25,7 @@ What is being built, what is planned and what is still to decide are issues on t
 | [`apps/donor/`](apps/donor/) | Flutter donor app (iOS, web): Kodama as interviewer |
 | [`packages/`](packages/) | `kodama_core` (sessions, sign-in, shared UI), `kodama_passkeys`, `kodama_permissions`, `aenima_brand` (design tokens) |
 | [`backend/`](backend/) | Go: `cmd/kodama` (API, LiveKit agent, pipeline, memorome), `cmd/platform` (operator API), `cmd/kdctl` (operator CLI) |
+| [`backend/memorome/`](backend/memorome/) | The memorome engine as a library: page rules, indexer, embedding and snapshots, with `store` (SQLite page index and hybrid search), `search` (recall levels 0 to 2, each leg switchable) and `chunk`. It imports nothing else from Kodama, so it can be used on its own |
 | [`platform/frontend/`](platform/frontend/) | The platform: the operator web app (Next), at `dev.platform.kodama.house` |
 | [`evals/`](evals/) | Circumstances subject plugin for Kodama, the eval packs, and the job image |
 | [`data/memorome-starter/`](data/memorome-starter/) | Git-shipped memoromes: `donor-aina` (demo) and `donor-elias` (regression packs) |
@@ -120,7 +121,6 @@ Run `uv run inv --list` for every task.
 | [02-product-surfaces](docs/02-product-surfaces.md) | Apps, platform and what each does |
 | [03-architecture](docs/03-architecture.md) | Components and how they connect |
 | [04-stack](docs/04-stack.md) | Tool and model choices |
-| [07-cost-model](docs/07-cost-model.md) | What a presence costs: a home box, hosted third-party models, or our own models, at 1–100 presences |
 | [09-latency](docs/09-latency.md) | Where the time goes in a reply |
 | [10-gcp-setup](docs/10-gcp-setup.md) | Hosted dev: services, secrets, evals, smoke test |
 | [12-cognition](docs/12-cognition.md) | Fast path, backthoughts, memorizer |
@@ -147,4 +147,4 @@ Run `uv run inv --list` for every task.
 
 ## License
 
-All rights reserved.
+[Apache License 2.0](LICENSE). The Cinzel font in [`assets/brand/fonts/`](assets/brand/fonts/) is under the SIL Open Font License ([`OFL.txt`](assets/brand/fonts/OFL.txt)).

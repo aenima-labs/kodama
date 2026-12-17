@@ -17,20 +17,6 @@ import (
 	"github.com/aenimalabs/kodama/internal/model/provider"
 )
 
-// Roles of an Utterance.
-const (
-	RoleListener = "listener"
-	RoleAgent    = "agent"
-)
-
-// Utterance is one thing said in the conversation.
-type Utterance struct {
-	// Role is RoleListener for the human (donor or listener) and RoleAgent
-	// for Kodama.
-	Role string
-	Text string
-}
-
 // Query is one recall request.
 type Query struct {
 	PresenceID string

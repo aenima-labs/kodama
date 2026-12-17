@@ -44,6 +44,18 @@ research/papers/
 *.swo
 .vscode/settings.json
 
+# ---- Go binaries from `go build ./cmd/<name>` run in backend/ ----
+/backend/api
+/backend/discoveryd
+/backend/kodama
+/backend/kdctl
+/backend/platform
+/backend/pipeline-worker
+/backend/memorome-compile
+/backend/recall-bench
+/backend/onboarding-tool
+/backend/live-spike
+
 # ---- Docker volumes baked in by mistake ----
 *.pid
 .dev-discoveryd.log

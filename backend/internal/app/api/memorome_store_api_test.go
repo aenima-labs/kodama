@@ -19,8 +19,8 @@ import (
 
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
-	"github.com/aenimalabs/kodama/internal/memorome/chunk"
 	"github.com/aenimalabs/kodama/internal/model"
+	"github.com/aenimalabs/kodama/memorome/chunk"
 )
 
 // madeUpEmbedder stands in for the configured embedding model in tests. No

@@ -14,7 +14,7 @@ import (
 
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
-	"github.com/aenimalabs/kodama/internal/memorome"
+	"github.com/aenimalabs/kodama/memorome"
 )
 
 const passPresence = "11111111-1111-1111-1111-111111111111"

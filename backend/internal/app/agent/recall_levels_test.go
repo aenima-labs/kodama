@@ -15,10 +15,10 @@ import (
 
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
-	"github.com/aenimalabs/kodama/internal/deeprecall"
 	"github.com/aenimalabs/kodama/internal/model/provider"
 	"github.com/aenimalabs/kodama/internal/prompts"
 	"github.com/aenimalabs/kodama/internal/recall"
+	"github.com/aenimalabs/kodama/memorome/search"
 )
 
 // readerLLM answers every call with answer and remembers the system prompt.
@@ -66,7 +66,7 @@ func TestRecallLevels(t *testing.T) {
 	}
 
 	facts := data.NewOnboardingFactRepo(db)
-	if err := facts.RecordFact(ctx, presenceID, "", deeprecall.BirthYearFact, "1953", "test"); err != nil {
+	if err := facts.RecordFact(ctx, presenceID, "", search.BirthYearFact, "1953", "test"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := repo.Upsert(ctx, presenceID, "compiled/events/move-1995.md", "The mill moved.",
@@ -154,7 +154,7 @@ func TestRecallLevels(t *testing.T) {
 	}
 
 	llm.answer = `{"keep": [7]}`
-	if pages, err := levels.Recall(ctx, q); !errors.Is(err, deeprecall.ErrReaderAnswer) || pages != nil {
+	if pages, err := levels.Recall(ctx, q); !errors.Is(err, search.ErrReaderAnswer) || pages != nil {
 		t.Fatalf("bad reader answer: pages %v, err %v", pages, err)
 	}
 	q.Slug = ""
@@ -185,8 +185,8 @@ func TestReaderModel(t *testing.T) {
 	if got != slot || llm == adkmodel.LLM(inner) || llm.Name() != "fake-reader" {
 		t.Fatalf("built %+v as %T", got, llm)
 	}
-	keep, err := deeprecall.ModelReader{LLM: llm, Prompt: "p"}.Keep(context.Background(), deeprecall.ReadRequest{
-		Candidates: []deeprecall.Candidate{{Path: "compiled/a.md"}}, K: 1,
+	keep, err := search.ModelReader{LLM: llm, Prompt: "p"}.Keep(context.Background(), search.ReadRequest{
+		Candidates: []search.Candidate{{Path: "compiled/a.md"}}, K: 1,
 	})
 	if err != nil || len(keep) != 1 || keep[0] != 0 {
 		t.Fatalf("keep = %v, %v", keep, err)
