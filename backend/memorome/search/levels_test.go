@@ -198,3 +198,15 @@ func TestLevelTwoWithTheModelReader(t *testing.T) {
 		}
 	}
 }
+
+func TestAmbienceN(t *testing.T) {
+	tail := []Utterance{{Text: "a"}, {Text: "b"}, {Text: " "}, {Text: "c"}, {Text: "d"}}
+	for n, want := range map[int]string{1: "d", 2: "c d", 3: "b c d", 0: "b c d", 9: "a b c d"} {
+		if got := AmbienceN(tail, n); got != want {
+			t.Errorf("AmbienceN(%d) = %q, want %q", n, got, want)
+		}
+	}
+	if Ambience(tail) != AmbienceN(tail, Window) {
+		t.Error("Ambience is not AmbienceN at Window")
+	}
+}
