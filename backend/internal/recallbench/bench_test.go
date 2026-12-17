@@ -287,7 +287,7 @@ func TestParseLegs(t *testing.T) {
 	if err != nil || !off.Keyword || !off.Links || off.Vector || off.When || off.Cues {
 		t.Fatalf("parseLegs = %+v, %v", off, err)
 	}
-	if _, err := parseLegs("rerank"); err == nil {
+	if _, err := parseLegs("bogus"); err == nil {
 		t.Fatal("an unknown leg parsed")
 	}
 }
