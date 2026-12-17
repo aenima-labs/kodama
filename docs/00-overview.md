@@ -94,7 +94,6 @@ Do not run `corpus.seed` or `corpus.wipe`: they are deprecated no-ops. Do not ru
 | [02-product-surfaces.md](02-product-surfaces.md) | Listener, donor, and the operator platform surfaces |
 | [03-architecture.md](03-architecture.md) | Running architecture; component map [img/kodama-components.svg](img/kodama-components.svg) (`inv docs.architecture`) |
 | [04-stack.md](04-stack.md) | Concrete tool choices |
-| [07-cost-model.md](07-cost-model.md) | What a presence costs, in three setups |
 | [09-latency.md](09-latency.md) | Where the time goes in a reply, and how it is measured |
 | [10-gcp-setup.md](10-gcp-setup.md) | Hosted dev on Cloud Run + Litestream; hosted smoke test |
 | [12-cognition.md](12-cognition.md) | Fast path / backthoughts / memorizer |

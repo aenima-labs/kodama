@@ -121,7 +121,6 @@ Run `uv run inv --list` for every task.
 | [02-product-surfaces](docs/02-product-surfaces.md) | Apps, platform and what each does |
 | [03-architecture](docs/03-architecture.md) | Components and how they connect |
 | [04-stack](docs/04-stack.md) | Tool and model choices |
-| [07-cost-model](docs/07-cost-model.md) | What a presence costs: a home box, hosted third-party models, or our own models, at 1–100 presences |
 | [09-latency](docs/09-latency.md) | Where the time goes in a reply |
 | [10-gcp-setup](docs/10-gcp-setup.md) | Hosted dev: services, secrets, evals, smoke test |
 | [12-cognition](docs/12-cognition.md) | Fast path, backthoughts, memorizer |
