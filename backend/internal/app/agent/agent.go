@@ -17,9 +17,10 @@ import (
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/internal/harness"
 	kodamalivekit "github.com/aenimalabs/kodama/internal/livekit"
-	"github.com/aenimalabs/kodama/internal/memorome"
 	"github.com/aenimalabs/kodama/internal/model/provider"
 	"github.com/aenimalabs/kodama/internal/onboarding"
+	"github.com/aenimalabs/kodama/internal/queue"
+	"github.com/aenimalabs/kodama/memorome"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 )
@@ -61,7 +62,7 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, js
 		MemoromeRoot: memoromeRoot,
 		ResolveSlug:  presenceRepo.GetSlug,
 	})
-	onboardingEngine.SetVoidSource(memoromeRepo)
+	onboardingEngine.SetVoidSource(data.VoidSource(memoromeRepo))
 
 	slog.Info("agent worker starting",
 		"livekit", cfg.LK.URL,
@@ -161,7 +162,7 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, js
 	}
 	defer settingsSub.Unsubscribe()
 
-	indexer := memorome.NewIndexer(memoromeRoot, memoromeRepo, presenceRepo, js)
+	indexer := memorome.NewIndexer(memoromeRoot, memoromeRepo, presenceRepo, queue.MemoromePageEmbeds(js))
 
 	g, gCtx := errgroup.WithContext(ctx)
 	g.Go(func() error {

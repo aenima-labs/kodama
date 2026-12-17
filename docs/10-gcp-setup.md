@@ -118,7 +118,7 @@ uv run inv deploy.set-secret --name=kodama-anthropic-api-key  --value='sk-ant-..
 
 Gemini is Vertex on project `kodama-500509` (`models.gemini_project` in `config/base.yaml`), not a Developer API key and not AI Studio Prepay. Cloud Run calls it as `kodama-run-{env}` (`roles/aiplatform.user`). A laptop stack uses the same project with the developer's Application Default Credentials. `terraform apply` removes the old `kodama-gemini` key, service account, and `kodama-gemini-api-key` secret.
 
-There is no `kodama-db-url-*` secret. SQLite is a file at `KODAMA_DATABASE__PATH=/data/kodama.db`; Litestream replicates it to `LITESTREAM_GCS_BUCKET`. Schema is applied by the binary on open (`internal/data/schema.sql` + `migrateAddColumns`).
+There is no `kodama-db-url-*` secret. SQLite is a file at `KODAMA_DATABASE__PATH=/data/kodama.db`; Litestream replicates it to `LITESTREAM_GCS_BUCKET`. Schema is applied by the binary on open (`internal/data/schema.sql`, `memorome/store/schema.sql` + `migrateAddColumns`).
 
 A deploy starts the new instance while the old one still runs, so the database is handed over (`internal/handoff`, record `db/handoff.json` in the app-data bucket):
 - **New instance:** before restoring, `entrypoint.sh` claims the database and waits until the old instance has stopped writing, at most 40 s.

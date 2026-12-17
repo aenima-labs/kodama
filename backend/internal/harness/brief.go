@@ -8,7 +8,7 @@ import (
 	"github.com/aenimalabs/kodama/internal/data"
 	promptctx "github.com/aenimalabs/kodama/internal/harness/context"
 	"github.com/aenimalabs/kodama/internal/harness/tools"
-	"github.com/aenimalabs/kodama/internal/memorome"
+	"github.com/aenimalabs/kodama/memorome"
 )
 
 // briefRecentK is how many recent turns are considered when building the

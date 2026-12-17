@@ -90,7 +90,7 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, mo
 		MemoromeRoot: config.MemoromeRoot(),
 		ResolveSlug:  presenceRepo.GetSlug,
 	})
-	onboardingEngine.SetVoidSource(data.NewMemoromePageRepo(db))
+	onboardingEngine.SetVoidSource(data.VoidSource(data.NewMemoromePageRepo(db)))
 	registerOnboardingRoutes(mux, cfg, presenceRepo, onboardingEngine, config.MemoromeRoot())
 	registerFixtureRoutes(mux, cfg, presenceRepo, onboardingEngine, onboardingRoot, config.MemoromeRoot())
 	registerSessionDeleteRoutes(mux, cfg, db, presenceRepo, config.MemoromeRoot())

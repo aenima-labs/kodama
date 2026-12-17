@@ -11,7 +11,7 @@ import (
 	"github.com/aenimalabs/kodama/internal/data"
 	promptctx "github.com/aenimalabs/kodama/internal/harness/context"
 	"github.com/aenimalabs/kodama/internal/harness/tools"
-	"github.com/aenimalabs/kodama/internal/memorome"
+	"github.com/aenimalabs/kodama/memorome"
 )
 
 const loomConflict = `---
@@ -57,7 +57,7 @@ func TestContradictionReachesTheInterviewerAsAVoid(t *testing.T) {
 	def := introTestDefinition()
 	def.VoidsOfferIn = []string{"introduction"}
 	eng := newMemEngine(def)
-	eng.SetVoidSource(pages)
+	eng.SetVoidSource(data.VoidSource(pages))
 	if err := eng.Start(ctx, presenceID, "s1"); err != nil {
 		t.Fatal(err)
 	}

@@ -182,7 +182,7 @@ The entire individual-specific memory corpus of one **presence** (Xiao et al. 20
 Consequence for Kodama: cite-or-abstain must never let world knowledge from the model's weights pose as a memory. Gears' LoCoMo-style "world knowledge" questions are out of scope for memory grading.
 
 - **Not:** a presence (the actor); not world knowledge; not the Kodama harness.
-- **Identifiers:** on-disk `{KODAMA_MEMOROME_ROOT}/{slug}/`, package `internal/memorome`, tools `memorome_*`, routes `/v1/memoromes/{slug}/…`, NATS `KODAMA_MEMOROME_MAINTAIN`.
+- **Identifiers:** on-disk `{KODAMA_MEMOROME_ROOT}/{slug}/`, package `memorome` (`backend/memorome`), tools `memorome_*`, routes `/v1/memoromes/{slug}/…`, NATS `KODAMA_MEMOROME_MAINTAIN`.
 - **Deprecated:** wiki, LLM wiki, L3 wiki, knowledge base, donor wiki.
 
 ### raw memorome

@@ -101,7 +101,7 @@ The previous binaries (`cmd/api`, `cmd/agent-worker`, `cmd/pipeline-worker`, `cm
 - Subscribes to NATS `sessions.start`. Voice sessions join the LiveKit room; `text_mode` eval sessions skip LiveKit and mark ready after subscribing to `sessions.{id}.turn`. `DELETE /v1/eval/trials/{slug}` publishes `sessions.{id}.stop` so that worker exits.
 - Per-session goroutine runs an adk-go runner (`google.golang.org/adk/v2` v2.8.0) with the harness layers in `internal/harness/`.
 - Hot path per turn: RTP decode + VAD → audio sidecar STT → addressed/end-of-turn gates → working-memory assemble → adk runner (WM injected by `BeforeModelCallback`, not stored in session history) → TTS → the `kodama-voice` track in the LiveKit room. See [`docs/12-cognition.md`](12-cognition.md).
-- Also runs `internal/memorome.Indexer`: startup sweep + fsnotify watch keeping the `memorome_pages` SQLite table in sync with on-disk markdown.
+- Also runs `memorome.Indexer` (`backend/memorome`): startup sweep + fsnotify watch keeping the `memorome_pages` SQLite table in sync with on-disk markdown.
 
 ### Pipeline-worker goroutine (`internal/app/pipeline`)
 

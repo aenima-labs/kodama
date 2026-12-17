@@ -13,8 +13,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 
+	"github.com/aenimalabs/kodama/memorome/store"
 	"github.com/google/uuid"
 	_ "github.com/mattn/go-sqlite3"
 )
@@ -25,16 +25,14 @@ var sqliteSchema string
 // DB wraps *sql.DB and provides the interface used by all repos and subsystems.
 // It replaces *pgxpool.Pool throughout the codebase.
 type DB struct {
-	db     *sql.DB
-	path   string
-	ftsMu  sync.Mutex
-	embeds *embedCache
+	db   *sql.DB
+	path string
+	mem  *store.DB
 }
 
-// ftsIndexTokenizer is the analyzer for both search indexes. The query
-// scratch table uses the same unicode61 options without porter; MATCH
-// applies porter once. Keep this string identical to schema.sql.
-const ftsIndexTokenizer = "porter unicode61 remove_diacritics 1"
+// ftsIndexTokenizer is the analyzer of both search indexes (memorome pages
+// and conversations).
+const ftsIndexTokenizer = store.FTSIndexTokenizer
 
 // OpenSQLite opens (or creates) the SQLite database at path, ensures the
 // parent directory exists, applies the embedded schema (idempotent), and
@@ -66,7 +64,7 @@ func OpenSQLite(path string) (*DB, error) {
 		return nil, fmt.Errorf("rename wiki tables: %w", err)
 	}
 
-	if _, err := db.Exec(sqliteSchema); err != nil {
+	if err := applySchema(db); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("apply schema: %w", err)
 	}
@@ -95,12 +93,21 @@ func OpenSQLite(path string) (*DB, error) {
 		db.Close()
 		return nil, fmt.Errorf("clear whole-page vectors: %w", err)
 	}
-	if err := deriveStale(db); err != nil {
+	if err := store.DeriveStale(db); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("derive page facets: %w", err)
 	}
 
-	return &DB{db: db, path: path, embeds: newEmbedCache()}, nil
+	return &DB{db: db, path: path, mem: store.New(db)}, nil
+}
+
+// applySchema creates what is missing of Kodama's tables and the memorome
+// store's (memorome/store/schema.sql). It is idempotent.
+func applySchema(db *sql.DB) error {
+	if _, err := db.Exec(sqliteSchema); err != nil {
+		return err
+	}
+	return store.Apply(db)
 }
 
 // migrateAddColumns adds columns introduced after the initial schema to
@@ -256,7 +263,7 @@ func ensureIndexTokenizer(db *sql.DB) error {
 	if !stale {
 		return nil
 	}
-	if _, err := db.Exec(sqliteSchema); err != nil {
+	if err := applySchema(db); err != nil {
 		return fmt.Errorf("recreate fts: %w", err)
 	}
 	for _, name := range names {
@@ -418,7 +425,7 @@ func rewriteCompiledPaths(db *sql.DB) error {
 			return fmt.Errorf("rewrite memorome_log.path: %w", err)
 		}
 	}
-	if _, err := db.Exec(sqliteSchema); err != nil {
+	if err := applySchema(db); err != nil {
 		return fmt.Errorf("recreate memorome_pages triggers: %w", err)
 	}
 	if hasFTS, err := tableExists(db, "memorome_pages_fts"); err != nil {
