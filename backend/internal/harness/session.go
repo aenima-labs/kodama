@@ -648,21 +648,15 @@ func (h *SessionHandler) RunnerForRole(role string) *adkrunner.Runner {
 	return friend
 }
 
-// RunnerForMemorizer creates a separate adk runner for the memorizer
-// agent — the background ingest pass described in config/base.yaml's
-// pipeline: comment. The memorizer uses a different system prompt (from
-// SCHEMA.md), has write tools, and — unlike the realtime interviewer/friend
-// runners — is deliberately independent of the realtime reasoning slot: it
-// can afford a larger/slower model with high reasoning effort since it runs
-// as a background scan rather than in a live voice turn. Pass a zero
+// MemorizerLLM builds the model for the memorizer (memorome/compile) — the
+// background ingest pass described in config/base.yaml's pipeline: comment —
+// traced and billed like the reply models. The memorizer uses a different
+// system prompt (from SCHEMA.md), has write tools, and — unlike the realtime
+// interviewer/friend runners — is deliberately independent of the realtime
+// reasoning slot: it can afford a larger/slower model with high reasoning
+// effort since it runs as a background scan rather than in a live voice turn. Pass a zero
 // LLMSettings to fall back to the deployment default (cfg.Models.LLMProvider).
-func RunnerForMemorizer(
-	ctx context.Context,
-	cfg *config.Config,
-	overrides provider.LLMSettings,
-	toolset []adktool.Tool,
-	systemPrompt string,
-) (*adkrunner.Runner, error) {
+func MemorizerLLM(cfg *config.Config, overrides provider.LLMSettings) (adkmodel.LLM, error) {
 	llm, err := provider.BuildLLM(cfg, overrides)
 	if err != nil {
 		return nil, fmt.Errorf("building memorizer LLM: %w", err)
@@ -674,29 +668,7 @@ func RunnerForMemorizer(
 	if providerName == "" {
 		providerName = "ollama-local"
 	}
-	llm = InstrumentLLM(llm, providerName, overrides.Temperature)
-
-	agent, err := llmagent.New(llmagent.Config{
-		Name:        "kodama-memorizer",
-		Description: "Memorizer agent — reads sessions, updates compiled memorome pages",
-		Model:       llm,
-		Instruction: systemPrompt,
-		Tools:       toolset,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("building memorizer agent: %w", err)
-	}
-
-	runner, err := adkrunner.New(adkrunner.Config{
-		AppName:           "kodama-memorizer",
-		Agent:             agent,
-		SessionService:    adksession.InMemoryService(),
-		AutoCreateSession: true,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("building memorizer runner: %w", err)
-	}
-	return runner, nil
+	return InstrumentLLM(llm, providerName, overrides.Temperature), nil
 }
 
 func (h *SessionHandler) instrumentLLM(llm adkmodel.LLM, o provider.LLMSettings) adkmodel.LLM {

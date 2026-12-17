@@ -86,7 +86,7 @@ func (f FillerSettings) Validate() error {
 // LLMSettings carries optional overrides for one independently-selectable
 // LLM slot. ProfileSettings has two of these — Realtime (the LiveKit voice
 // agent) and Memorizer (the background memorome-ingest pass; see
-// harness.RunnerForMemorizer) — because they have very different
+// harness.MemorizerLLM) — because they have very different
 // latency/quality tradeoffs: realtime favors a fast local/small model,
 // the memorizer can afford a large model with high reasoning effort.
 //

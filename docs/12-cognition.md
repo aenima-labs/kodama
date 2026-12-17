@@ -5,7 +5,7 @@
 
 This is the architecture for how Kodama thinks, remembers, and what it puts in front of the realtime model. Each section says what is built; parts marked planned link the issue that tracks them. Do not treat planned kinds as shipped.
 
-Related: assembler code in `backend/internal/harness/context/`, hot path in `backend/internal/harness/voice_session.go`, memorizer ingest in `backend/internal/app/pipeline/pipeline.go`. Memorome data contract (associations, revisions, voids): [`14-memorome.md`](14-memorome.md).
+Related: assembler code in `backend/internal/harness/context/`, hot path in `backend/internal/harness/voice_session.go`, memorizer run in `backend/memorome/compile/` (queued and claimed by `backend/internal/app/pipeline/pipeline.go`). Memorome data contract (associations, revisions, voids): [`14-memorome.md`](14-memorome.md).
 
 ---
 

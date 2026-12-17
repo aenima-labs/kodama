@@ -20,6 +20,7 @@ import (
 	"github.com/aenimalabs/kodama/internal/queue"
 	"github.com/aenimalabs/kodama/internal/usage"
 	"github.com/aenimalabs/kodama/memorome"
+	"github.com/aenimalabs/kodama/memorome/compile"
 	"github.com/nats-io/nats.go/jetstream"
 )
 
@@ -43,7 +44,7 @@ const contradictionTask = "This is a **contradiction pass**, not a session: ther
 	"The user message lists donor pages that changed since the last pass. For each, `memorome_read` it, then `memorome_search` for pages about the same people, events and years, and compare what the donor said. " +
 	"Where two donor pages state things that cannot both be true, and no `revisions:` entry already settles it, and no open contradiction void already covers it (`memorome_list` `compiled/voids/`), write `compiled/voids/conflict-<topic>.md` with `origin: contradiction`, `lifecycle: open`, `priority: medium`, a one-line `question:` to put to the donor, and `claims:` (`page`, `said`, `session` from each page's sources). " +
 	"Do not file differences of detail or wording, only claims that cannot both be true. " +
-	"Write nothing else: never change a donor page. If nothing clashes, write nothing. " + engineOwnedPages
+	"Write nothing else: never change a donor page. If nothing clashes, write nothing. " + compile.EngineOwnedPages
 
 // ContradictionPassOptions says which presence to run a pass over.
 type ContradictionPassOptions struct {

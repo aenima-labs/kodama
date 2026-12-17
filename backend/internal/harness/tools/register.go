@@ -21,24 +21,36 @@ type Config = functiontool.Config
 func New[I, O any](cfg Config, fn func(adkagent.Context, I) (O, error)) (adktool.Tool, error) {
 	return functiontool.New(cfg, func(ctx adkagent.Context, in I) (O, error) {
 		var out O
-		var fnErr error
-		runErr := telemetry.Run(ctx, "kodama.tool."+cfg.Name, func(spanCtx context.Context) error {
-			out, fnErr = fn(ctx, in)
-			if telemetry.Enabled(toolNamespace) {
-				recorded := any(out)
-				if fnErr != nil {
-					recorded = map[string]any{"error": fnErr.Error()}
-				}
-				telemetry.AttachIO(spanCtx, in, recorded)
-			}
-			return fnErr
-		}, telemetry.WithNamespace(toolNamespace), telemetry.WithAttributes(
-			attribute.String("kodama.operation", "tool"),
-			attribute.String("gen_ai.tool.name", cfg.Name),
-		))
-		if fnErr != nil {
-			return out, fnErr
-		}
-		return out, runErr
+		_, err := Observe(ctx, cfg.Name, in, func() (any, error) {
+			o, err := fn(ctx, in)
+			out = o
+			return o, err
+		})
+		return out, err
 	})
+}
+
+// Observe runs one tool call on a kodama.tool span with its input and
+// output (memorome/compile's Compiler.Observe).
+func Observe(ctx context.Context, name string, in any, run func() (any, error)) (any, error) {
+	var out any
+	var fnErr error
+	runErr := telemetry.Run(ctx, "kodama.tool."+name, func(spanCtx context.Context) error {
+		out, fnErr = run()
+		if telemetry.Enabled(toolNamespace) {
+			recorded := out
+			if fnErr != nil {
+				recorded = map[string]any{"error": fnErr.Error()}
+			}
+			telemetry.AttachIO(spanCtx, in, recorded)
+		}
+		return fnErr
+	}, telemetry.WithNamespace(toolNamespace), telemetry.WithAttributes(
+		attribute.String("kodama.operation", "tool"),
+		attribute.String("gen_ai.tool.name", name),
+	))
+	if fnErr != nil {
+		return out, fnErr
+	}
+	return out, runErr
 }
