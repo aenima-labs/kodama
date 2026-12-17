@@ -29,6 +29,10 @@ Populate secrets (after terraform apply):
 Tail logs:
     uv run inv deploy.logs --env=dev
 
+Keep kodama-api running through a demo (it scales to zero when idle):
+    uv run inv deploy.warm           # one instance stays up
+    uv run inv deploy.cold           # back to scale-to-zero
+
 Decide which dev artifacts a push should ship (also the Deploy workflow):
     uv run inv deploy.relevant-changes --env=dev
 """
@@ -405,6 +409,53 @@ def logs(c, env="dev", tail=100):
         f"--project={PROJECT_ID}",
         pty=True,
     )
+
+
+@task(help={"env": "Target environment (default: dev)"})
+def warm(c, env="dev"):
+    """Keep one kodama-api instance running, e.g. before a demo.
+
+    kodama-api scales to zero, and the first request after an idle spell
+    waits for a cold start. This sets the service-level minimum to 1 (a
+    running instance costs about $0.16 an hour) and wakes it. Terraform
+    leaves the service-level minimum alone. Undo with `deploy.cold`.
+
+    Usage:
+        uv run inv deploy.warm
+    """
+    check_prerequisites(["gcloud"])
+    service = f"kodama-api-{env}"
+    header(c, f"Keeping one {service} instance running...")
+    c.run(
+        f"gcloud run services update {service} --min=1 "
+        f"--region={REGION} --project={PROJECT_ID}",
+        pty=True,
+    )
+    url = c.run(
+        f"gcloud run services describe {service} --region={REGION} "
+        f"--project={PROJECT_ID} --format='value(status.url)'",
+        hide=True,
+    ).stdout.strip()
+    c.run(f"curl -sf --max-time 120 {url}/health", hide=True, warn=True)
+    success(c, f"{service} is warm. Run `uv run inv deploy.cold --env={env}` afterwards.")
+
+
+@task(help={"env": "Target environment (default: dev)"})
+def cold(c, env="dev"):
+    """Let kodama-api scale to zero again after `deploy.warm`.
+
+    Usage:
+        uv run inv deploy.cold
+    """
+    check_prerequisites(["gcloud"])
+    service = f"kodama-api-{env}"
+    header(c, f"Letting {service} scale to zero...")
+    c.run(
+        f"gcloud run services update {service} --min=0 "
+        f"--region={REGION} --project={PROJECT_ID}",
+        pty=True,
+    )
+    success(c, f"{service} scales to zero when idle.")
 
 
 @task

@@ -11,6 +11,7 @@ export 'src/client/auth/session_token_store.dart';
 export 'src/client/auth/unlock.dart';
 export 'src/client/backend/backend_discovery.dart';
 export 'src/client/backend/backend_profile.dart';
+export 'src/client/backend/backend_wake.dart';
 export 'src/client/backend/web_runtime.dart';
 export 'src/client/nfc_api.dart';
 export 'src/client/data_messages.dart';

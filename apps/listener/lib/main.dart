@@ -26,6 +26,8 @@ Future<void> main() async {
   final container = ProviderContainer();
   final tokens = container.read(sessionTokenProvider.notifier);
   final backend = await const BackendProfileStore().selected();
+  // Hosted kodama-api scales to zero: start it while the lock screen shows.
+  wakeBackend(backend);
   if (listenerUnlockMethod(backend) == UnlockMethod.passkey) {
     // Every start is locked, and the unlock signs in afresh: a sign-in left
     // over from a closed tab must not outlive the lock.
