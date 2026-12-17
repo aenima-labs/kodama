@@ -64,7 +64,10 @@ func cosine(a, b []float32) float64 {
 // ---- MemoromePageRepo -----------------------------------------------------------
 
 // MemoromePageRepo implements MemoromePageStore over SQLite.
-type MemoromePageRepo struct{ d *DB }
+type MemoromePageRepo struct {
+	d      *DB
+	fusion Fusion // how Search fuses its legs; zero is the shipped rule
+}
 
 // NewMemoromePageRepo creates a MemoromePageRepo backed by db.
 func NewMemoromePageRepo(d *DB) *MemoromePageRepo { return &MemoromePageRepo{d: d} }
