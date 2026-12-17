@@ -20,10 +20,10 @@ func TestFusionRules(t *testing.T) {
 	if got, want := (Fusion{NoFloor: true}).score(weak, best), KeywordWeight*(KeywordFloor/2)/best; !near(got, want) {
 		t.Errorf("no-floor fusion = %v, want %v", got, want)
 	}
-	if got, want := (Fusion{RRF: true}).score(both, best), 1.0/(RRFK+3)+1.0/(RRFK+1); !near(got, want) {
+	if got, want := (Fusion{RRF: true}).score(both, best), 1.0/(RRFConstant+3)+1.0/(RRFConstant+1); !near(got, want) {
 		t.Errorf("rank fusion = %v, want %v", got, want)
 	}
-	if got, want := (Fusion{RRF: true}).score(weak, best), 1.0/(RRFK+9); !near(got, want) {
+	if got, want := (Fusion{RRF: true}).score(weak, best), 1.0/(RRFConstant+9); !near(got, want) {
 		t.Errorf("rank fusion of a keyword-only hit = %v, want %v", got, want)
 	}
 	if fusedScore(both, best) != (Fusion{}).score(both, best) {

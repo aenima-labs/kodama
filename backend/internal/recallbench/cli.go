@@ -71,7 +71,7 @@ func Main(ctx context.Context, args []string, deps Deps) error {
 	readerTemp := fs.Float64("reader-temperature", 0, "--reader model: sampling temperature, 0 to 2 (0: the provider's default, as an unset models.recall_reader.temperature)")
 	readerPrompt := fs.String("reader-prompt", "factory", "--reader model: the system prompt, factory (the shipped recall_reader) or a file, such as a presence's deployed prompts/recall_reader.md")
 	offFlag := fs.String("off", "", "legs to switch off, comma-separated: keyword, vector, when, cues, links (for ablations)")
-	fusionFlag := fs.String("fusion", "score", "how the search fuses its keyword and cosine legs: score (shipped), score-nofloor (every keyword hit counts) or rrf (reciprocal rank, k = 60, as before 1.14)")
+	fusionFlag := fs.String("fusion", "score", "how the search fuses its keyword and cosine legs: score (shipped), score-all (every keyword hit counts) or rrf (reciprocal rank, k = 60, as before 1.14)")
 	window := fs.Int("window", search.Window, "how many of the newest utterances form the search text")
 	asJSON := fs.Bool("json", false, "print the report as JSON instead of a table")
 	out := fs.String("out", "", "also save the report as JSON to this file")
@@ -276,12 +276,12 @@ func parseFusion(s string) (store.Fusion, error) {
 	switch s {
 	case "score":
 		return store.Fusion{}, nil
-	case "score-nofloor":
+	case "score-all":
 		return store.Fusion{NoFloor: true}, nil
 	case "rrf":
 		return store.Fusion{RRF: true}, nil
 	}
-	return store.Fusion{}, fmt.Errorf("--fusion: unknown rule %q (score, score-nofloor, rrf)", s)
+	return store.Fusion{}, fmt.Errorf("--fusion: unknown rule %q (score, score-all, rrf)", s)
 }
 
 // parseLegs reads --off: leg names, comma-separated.
