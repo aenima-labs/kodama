@@ -266,6 +266,19 @@ def write_pack(source: Path) -> int:
     return cases
 
 
+def _default_paper() -> Path:
+    """The paper's folder in a sibling checkout of aenima-labs/science.
+
+    The repository was called stale-but-on-time until 17 December 2026, so a
+    checkout under that older folder name is found too.
+    """
+    candidates = [
+        REPO.parent / "papers" / name / "experiments" / "stale-but-on-time"
+        for name in ("science", "stale-but-on-time")
+    ]
+    return next((path for path in candidates if path.is_dir()), candidates[0])
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument(
