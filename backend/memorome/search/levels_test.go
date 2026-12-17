@@ -1,6 +1,6 @@
 //go:build sqlite_fts5
 
-package deeprecall
+package search
 
 import (
 	"context"
@@ -9,11 +9,9 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/aenimalabs/kodama/internal/recall"
 )
 
-func TestLevelZeroIsTheReplyPathsLevelZero(t *testing.T) {
+func TestLevelZeroSkipsBriefAndSupersededPages(t *testing.T) {
 	repo, presenceID := ainaStore(t)
 	ctx := context.Background()
 	// The session brief carries synthesis pages; no level returns them.
@@ -30,20 +28,8 @@ func TestLevelZeroIsTheReplyPathsLevelZero(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	conv := make([]recall.Utterance, len(tail))
-	for i, u := range tail {
-		conv[i] = recall.Utterance{Role: u.Role, Text: u.Text}
-	}
-	want, err := recall.Fused{Pages: repo, Embedder: bagEmbedder{}}.Recall(ctx, recall.Query{PresenceID: presenceID, Tail: conv, K: DefaultK})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var wantPaths []string
-	for _, p := range want {
-		wantPaths = append(wantPaths, p.Path)
-	}
-	if !reflect.DeepEqual(paths(got), wantPaths) || len(got) != DefaultK {
-		t.Fatalf("level 0 = %v, the reply path's level 0 = %v", paths(got), wantPaths)
+	if len(got) != DefaultK {
+		t.Fatalf("level 0 = %v, want %d pages", paths(got), DefaultK)
 	}
 	for _, level := range []int{LevelFused, LevelExpanded} {
 		pages, err := r.Recall(ctx, Query{PresenceID: presenceID, Tail: tail, Level: level, K: 20})

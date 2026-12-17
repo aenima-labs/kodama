@@ -1,11 +1,11 @@
-package deeprecall
+package search
 
 import (
 	"regexp"
 	"strconv"
 	"strings"
 
-	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/memorome/store"
 )
 
 // When is what the end of a conversation says about time.
@@ -24,22 +24,22 @@ import (
 // superseded pages; a question about a time keeps the superseded pages that
 // were valid then; any other question leaves superseded pages out.
 type When struct {
-	During     data.Period
+	During     store.Period
 	Historical bool
 	// Because is the words that decided it, for the benchmark output.
 	Because string
 }
 
 // Filter applies When to a page filter.
-func (w When) Filter(f data.PageFilter) data.PageFilter {
+func (w When) Filter(f store.PageFilter) store.PageFilter {
 	f.During = w.During
 	switch {
 	case w.Historical:
-		f.Superseded = data.SupersededIncluded
+		f.Superseded = store.SupersededIncluded
 	case !w.During.IsZero():
-		f.Superseded = data.SupersededInPeriod
+		f.Superseded = store.SupersededInPeriod
 	default:
-		f.Superseded = data.SupersededExcluded
+		f.Superseded = store.SupersededExcluded
 	}
 	return f
 }
@@ -66,8 +66,8 @@ var monthNumbers = map[string]int{
 
 // namedTime returns the span of every time text names, and the words that
 // named them. Ages are times only when birthYear, the donor's, is not zero.
-func namedTime(text string, birthYear int) (data.Period, []string) {
-	var p data.Period
+func namedTime(text string, birthYear int) (store.Period, []string) {
+	var p store.Period
 	var words []string
 	add := func(from, to int, word string) {
 		if p.From == 0 || from < p.From {
@@ -223,8 +223,8 @@ func namedAges(text string) []ageSpan {
 	return out
 }
 
-// YearPeriod is data.YearPeriod.
-func YearPeriod(first, last int) data.Period { return data.YearPeriod(first, last) }
+// YearPeriod is store.YearPeriod.
+func YearPeriod(first, last int) store.Period { return store.YearPeriod(first, last) }
 
 // AboutWhen reads the time a conversation's newest utterance asks about.
 // birthYear is the donor's, which turns ages into years; 0 is unknown, and

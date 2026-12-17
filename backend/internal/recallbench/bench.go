@@ -3,7 +3,7 @@
 // the time one recall takes. It is what the "Stale but on Time" experiment
 // runs to test its premise, that recall good enough to find the right memory
 // takes noticeably longer than a fast search.
-package bench
+package recallbench
 
 import (
 	"bufio"
@@ -18,7 +18,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/aenimalabs/kodama/internal/deeprecall"
+	"github.com/aenimalabs/kodama/memorome/search"
 )
 
 // LabelledQuery is one line of the query file:
@@ -28,9 +28,9 @@ import (
 // tail is the end of the conversation, oldest first. needed lists the pages a
 // good reply needs, by path (stable across stacks) or by row id.
 type LabelledQuery struct {
-	ID     string                 `json:"id"`
-	Tail   []deeprecall.Utterance `json:"tail"`
-	Needed []string               `json:"needed"`
+	ID     string             `json:"id"`
+	Tail   []search.Utterance `json:"tail"`
+	Needed []string           `json:"needed"`
 }
 
 // utteranceJSON is the file's spelling of an utterance.
@@ -50,9 +50,9 @@ func (q *LabelledQuery) UnmarshalJSON(raw []byte) error {
 		return err
 	}
 	q.ID, q.Needed = v.ID, v.Needed
-	q.Tail = make([]deeprecall.Utterance, len(v.Tail))
+	q.Tail = make([]search.Utterance, len(v.Tail))
 	for i, u := range v.Tail {
-		q.Tail[i] = deeprecall.Utterance{Role: u.Role, Text: u.Text}
+		q.Tail[i] = search.Utterance{Role: u.Role, Text: u.Text}
 	}
 	return nil
 }
@@ -155,7 +155,7 @@ type Report struct {
 
 // Recaller is the function under test.
 type Recaller interface {
-	Recall(ctx context.Context, q deeprecall.Query) ([]deeprecall.Page, error)
+	Recall(ctx context.Context, q search.Query) ([]search.Page, error)
 }
 
 // Run measures every level on every query. Levels take turns within a query,
@@ -163,10 +163,10 @@ type Recaller interface {
 // a slow moment of the machine favours one level. Before measuring, each
 // level runs the first query once, untimed, to load what it caches. A
 // level that cannot run stops the benchmark; a reader that answers that
-// query badly does not (deeprecall.ErrReaderAnswer is counted per query).
+// query badly does not (search.ErrReaderAnswer is counted per query).
 func Run(ctx context.Context, r Recaller, cfg Config, queries []LabelledQuery, progress io.Writer) (Report, error) {
 	if cfg.K <= 0 {
-		cfg.K = deeprecall.DefaultK
+		cfg.K = search.DefaultK
 	}
 	if cfg.Repeat <= 0 {
 		cfg.Repeat = 1
@@ -179,8 +179,8 @@ func Run(ctx context.Context, r Recaller, cfg Config, queries []LabelledQuery, p
 		Presence:  cfg.Presence, K: cfg.K, Repeat: cfg.Repeat, Queries: len(queries), Describe: cfg.Describe,
 	}
 	for _, level := range cfg.Levels {
-		q := deeprecall.Query{PresenceID: cfg.PresenceID, Tail: queries[0].Tail, Level: level, K: cfg.K}
-		if _, err := r.Recall(ctx, q); err != nil && !errors.Is(err, deeprecall.ErrReaderAnswer) {
+		q := search.Query{PresenceID: cfg.PresenceID, Tail: queries[0].Tail, Level: level, K: cfg.K}
+		if _, err := r.Recall(ctx, q); err != nil && !errors.Is(err, search.ErrReaderAnswer) {
 			return rep, fmt.Errorf("bench: level %d does not run: %w", level, err)
 		}
 	}
@@ -194,7 +194,7 @@ func Run(ctx context.Context, r Recaller, cfg Config, queries []LabelledQuery, p
 			res := QueryResult{ID: lq.ID, Level: level, Needed: len(lq.Needed)}
 			for run := 0; run < cfg.Repeat; run++ {
 				start := time.Now()
-				pages, err := r.Recall(ctx, deeprecall.Query{PresenceID: cfg.PresenceID, Tail: lq.Tail, Level: level, K: cfg.K})
+				pages, err := r.Recall(ctx, search.Query{PresenceID: cfg.PresenceID, Tail: lq.Tail, Level: level, K: cfg.K})
 				ms := float64(time.Since(start).Microseconds()) / 1000
 				if err != nil {
 					res.Error = err.Error()
@@ -220,7 +220,7 @@ func Run(ctx context.Context, r Recaller, cfg Config, queries []LabelledQuery, p
 	return rep, nil
 }
 
-func score(pages []deeprecall.Page, needed []string) ([]string, int) {
+func score(pages []search.Page, needed []string) ([]string, int) {
 	want := map[string]bool{}
 	for _, n := range needed {
 		want[n] = true
@@ -290,9 +290,9 @@ func Percentile(samples []float64, p float64) float64 {
 
 // levelNames say what a level adds, for the table.
 var levelNames = map[int]string{
-	deeprecall.LevelFused:    "fused search",
-	deeprecall.LevelExpanded: "+ filters, cues, links",
-	deeprecall.LevelRead:     "+ reader",
+	search.LevelFused:    "fused search",
+	search.LevelExpanded: "+ filters, cues, links",
+	search.LevelRead:     "+ reader",
 }
 
 // WriteTable prints the report for a person.

@@ -1,16 +1,17 @@
 //go:build sqlite_fts5
 
-package deeprecall
+package search
 
 import (
 	"context"
 	"hash/fnv"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 	"unicode"
 
-	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/memorome/store"
 )
 
 // bagEmbedder is a made-up embedding model: each word adds one to a hashed
@@ -48,19 +49,16 @@ type page struct {
 // ainaStore is a small memorome with the shapes level 1 is for: a page
 // reached only by a cue, a page reached only by a link, a superseded page,
 // dated pages and a listener's folder.
-func ainaStore(t *testing.T) (*data.MemoromePageRepo, string) {
+func ainaStore(t *testing.T) (*store.MemoromePageRepo, string) {
 	t.Helper()
-	db, err := data.OpenSQLite(":memory:")
+	db, err := store.Open(filepath.Join(t.TempDir(), "memorome.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(db.Close)
+	t.Cleanup(func() { db.Close() })
 	ctx := context.Background()
-	presenceID, err := data.NewPresenceRepo(db).Create(ctx, "Aina Kaarnisto", "aina-full")
-	if err != nil {
-		t.Fatal(err)
-	}
-	repo := data.NewMemoromePageRepo(db)
+	presenceID := "aina-full"
+	repo := store.NewMemoromePageRepo(db)
 	for _, p := range []page{
 		{"compiled/events/offer-2009.md", `{"title":"Declining the offer","valid_from":"2009-03","valid_to":"2009-05","importance":"high",
 			"links":[{"to":"compiled/entities/kaisa.md","kind":"mentions","importance":"high"},
@@ -117,7 +115,7 @@ func contains(list []string, s string) bool {
 func TestCueSeedAndExpansion(t *testing.T) {
 	repo, presenceID := ainaStore(t)
 	ctx := context.Background()
-	filter := data.DonorCompiledFilter()
+	filter := store.DonorCompiledFilter()
 
 	// The cue leg adds 1/(rank+FusionK) to the link's target.
 	candidates := map[string]*Candidate{}

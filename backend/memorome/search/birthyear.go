@@ -1,4 +1,4 @@
-package deeprecall
+package search
 
 import (
 	"context"
@@ -9,14 +9,12 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/aenimalabs/kodama/internal/onboarding"
 )
 
 var reBirthYear = regexp.MustCompile(`^(?:1[89]\d\d|20\d\d)$`)
 
-// BirthYearFact is the onboarding fact that holds the donor's birth year, as
-// four digits ("1953"). onboarding/onboarding.yaml declares it.
+// BirthYearFact is the fact that holds the donor's birth year, as four
+// digits ("1953"). In Kodama it is an onboarding fact.
 const BirthYearFact = "birth_year"
 
 // birthYearTTL is how long a presence's birth year, or its absence, is kept
@@ -24,9 +22,10 @@ const BirthYearFact = "birth_year"
 // worker runs is picked up.
 const birthYearTTL = 5 * time.Minute
 
-// FactStore reads a presence's onboarding facts (data.OnboardingFactRepo).
+// FactStore reads a presence's facts, by key. Kodama adapts its onboarding
+// facts to it (recall.OnboardingFacts).
 type FactStore interface {
-	GetFacts(ctx context.Context, presenceID string) (onboarding.Facts, error)
+	GetFacts(ctx context.Context, presenceID string) (map[string]string, error)
 }
 
 // BirthYears reads donors' birth years from their onboarding facts and
