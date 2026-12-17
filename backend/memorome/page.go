@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/memorome/store"
 	"gopkg.in/yaml.v3"
 )
 
@@ -57,7 +57,7 @@ func EnsureTitle(metadata map[string]any, body, path string) {
 
 // StorePage parses a write payload, upserts the body and metadata, and
 // returns the markdown export of that row.
-func StorePage(ctx context.Context, pages data.MemoromePageStore, presenceID, relPath, raw string, mtime time.Time) (string, string, error) {
+func StorePage(ctx context.Context, pages store.MemoromePageStore, presenceID, relPath, raw string, mtime time.Time) (string, string, error) {
 	meta, body, err := ImportPage(raw)
 	if err != nil {
 		return "", "", err
@@ -67,22 +67,22 @@ func StorePage(ctx context.Context, pages data.MemoromePageStore, presenceID, re
 
 // AppendPage appends addition to the stored body and re-exports the row.
 // A missing page is stored as a new page from addition.
-func AppendPage(ctx context.Context, pages data.MemoromePageStore, presenceID, relPath, addition string, mtime time.Time) (string, string, error) {
+func AppendPage(ctx context.Context, pages store.MemoromePageStore, presenceID, relPath, addition string, mtime time.Time) (string, string, error) {
 	page, err := pages.Get(ctx, presenceID, relPath)
 	if err != nil {
-		if errors.Is(err, data.ErrPageNotFound) {
+		if errors.Is(err, store.ErrPageNotFound) {
 			return StorePage(ctx, pages, presenceID, relPath, addition, mtime)
 		}
 		return "", "", err
 	}
-	meta, err := data.ParsePageMetadata(page.Metadata)
+	meta, err := store.ParsePageMetadata(page.Metadata)
 	if err != nil {
 		return "", "", err
 	}
 	return upsertBody(ctx, pages, presenceID, relPath, page.Content+addition, meta, mtime)
 }
 
-func upsertBody(ctx context.Context, pages data.MemoromePageStore, presenceID, relPath, body string, meta map[string]any, mtime time.Time) (string, string, error) {
+func upsertBody(ctx context.Context, pages store.MemoromePageStore, presenceID, relPath, body string, meta map[string]any, mtime time.Time) (string, string, error) {
 	EnsureTitle(meta, body, relPath)
 	blob, err := json.Marshal(meta)
 	if err != nil {

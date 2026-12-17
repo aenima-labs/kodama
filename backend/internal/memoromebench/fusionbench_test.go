@@ -1,7 +1,7 @@
 // cspell:ignore chunkbench fusionbench mcnemar wlex
 //go:build chunkbench && sqlite_fts5
 
-package memorome_test
+package memoromebench
 
 // The hybrid fusion bench (research/hybrid-fusion/): how the FTS5 and cosine
 // legs are best fused. It reads each leg's whole ranking once per question,
@@ -29,10 +29,10 @@ import (
 	"time"
 
 	"github.com/aenimalabs/kodama/internal/data"
-	"github.com/aenimalabs/kodama/memorome/search"
-	"github.com/aenimalabs/kodama/internal/memorome"
 	openaimodel "github.com/aenimalabs/kodama/internal/model/openai"
+	"github.com/aenimalabs/kodama/memorome"
 	"github.com/aenimalabs/kodama/memorome/chunk"
+	"github.com/aenimalabs/kodama/memorome/search"
 )
 
 // legHit is one page in one leg's ranking, best first.

@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/memorome/store"
 )
 
 func TestListenerMissPath(t *testing.T) {
@@ -30,16 +30,13 @@ func TestListenerMissPath(t *testing.T) {
 
 func TestRecordListenerMiss(t *testing.T) {
 	ctx := context.Background()
-	db, err := data.OpenSQLite(filepath.Join(t.TempDir(), "miss.db"))
+	db, err := store.Open(filepath.Join(t.TempDir(), "miss.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(db.Close)
-	presenceID, err := data.NewPresenceRepo(db).Create(ctx, "Aina", "aina-miss")
-	if err != nil {
-		t.Fatal(err)
-	}
-	pages := data.NewMemoromePageRepo(db)
+	t.Cleanup(func() { db.Close() })
+	presenceID := "aina-miss"
+	pages := store.NewMemoromePageRepo(db)
 	root := t.TempDir()
 	first := time.Date(2026, 11, 20, 18, 0, 0, 0, time.UTC)
 
@@ -73,7 +70,7 @@ func TestRecordListenerMiss(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	meta, err := data.ParsePageMetadata(page.Metadata)
+	meta, err := store.ParsePageMetadata(page.Metadata)
 	if err != nil {
 		t.Fatal(err)
 	}

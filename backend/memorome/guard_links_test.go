@@ -8,14 +8,14 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/memorome/store"
 )
 
 // noPages is a store that holds nothing, so only the files on disk exist.
-type noPages struct{ data.MemoromePageStore }
+type noPages struct{ store.MemoromePageStore }
 
-func (noPages) Get(context.Context, string, string) (*data.MemoromePage, error) {
-	return nil, data.ErrPageNotFound
+func (noPages) Get(context.Context, string, string) (*store.MemoromePage, error) {
+	return nil, store.ErrPageNotFound
 }
 
 func linking(targets ...string) string {
@@ -28,16 +28,13 @@ func linking(targets ...string) string {
 
 func TestCheckLinkTargets(t *testing.T) {
 	ctx := context.Background()
-	db, err := data.OpenSQLite(filepath.Join(t.TempDir(), "links.db"))
+	db, err := store.Open(filepath.Join(t.TempDir(), "links.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(db.Close)
-	presenceID, err := data.NewPresenceRepo(db).Create(ctx, "Aina", "aina-links")
-	if err != nil {
-		t.Fatal(err)
-	}
-	pages := data.NewMemoromePageRepo(db)
+	t.Cleanup(func() { db.Close() })
+	presenceID := "aina-links"
+	pages := store.NewMemoromePageRepo(db)
 	root := t.TempDir()
 	if _, err := pages.Upsert(ctx, presenceID, "compiled/entities/stored.md", "Stored.", "", fixedTime); err != nil {
 		t.Fatal(err)

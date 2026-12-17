@@ -11,8 +11,8 @@ import (
 	"unicode"
 
 	"github.com/aenimalabs/kodama/internal/data"
-	"github.com/aenimalabs/kodama/internal/memorome"
 	"github.com/aenimalabs/kodama/internal/onboarding"
+	"github.com/aenimalabs/kodama/memorome"
 	"github.com/aenimalabs/kodama/memorome/chunk"
 	adkagent "google.golang.org/adk/v2/agent"
 )

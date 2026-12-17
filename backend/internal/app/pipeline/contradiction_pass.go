@@ -15,11 +15,11 @@ import (
 	"github.com/aenimalabs/kodama/internal/app/settingsutil"
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
-	"github.com/aenimalabs/kodama/internal/memorome"
 	"github.com/aenimalabs/kodama/internal/model"
 	"github.com/aenimalabs/kodama/internal/model/provider"
 	"github.com/aenimalabs/kodama/internal/queue"
 	"github.com/aenimalabs/kodama/internal/usage"
+	"github.com/aenimalabs/kodama/memorome"
 	"github.com/nats-io/nats.go/jetstream"
 )
 

@@ -20,8 +20,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/memorome/chunk"
+	"github.com/aenimalabs/kodama/memorome/store"
 )
 
 // A snapshot is one presence's memorome as one gzipped tar file, so a
@@ -62,16 +62,16 @@ type SnapshotManifest struct {
 	Pages int `json:"pages"`
 	// Embeddings lists the models whose vectors are in embeddings.jsonl. It
 	// is empty when the snapshot carries none.
-	Embeddings []data.EmbeddingGroup `json:"embeddings,omitempty"`
+	Embeddings []store.EmbeddingGroup `json:"embeddings,omitempty"`
 }
 
 // SnapshotStore is the part of the page store a snapshot reads and writes.
 type SnapshotStore interface {
 	List(ctx context.Context, presenceID, folderPrefix string) ([]string, error)
-	Get(ctx context.Context, presenceID, path string) (*data.MemoromePage, error)
-	EmbeddingStats(ctx context.Context, presenceID string) (data.EmbeddingStats, error)
-	EachEmbedding(ctx context.Context, presenceID string, fn func(data.ChunkEmbedding) error) error
-	ReplacePresencePages(ctx context.Context, presenceID string, pages []data.PageImport) (map[string]string, error)
+	Get(ctx context.Context, presenceID, path string) (*store.MemoromePage, error)
+	EmbeddingStats(ctx context.Context, presenceID string) (store.EmbeddingStats, error)
+	EachEmbedding(ctx context.Context, presenceID string, fn func(store.ChunkEmbedding) error) error
+	ReplacePresencePages(ctx context.Context, presenceID string, pages []store.PageImport) (map[string]string, error)
 	PagesMissingEmbedding(ctx context.Context, presenceID string) ([]string, error)
 }
 
@@ -106,7 +106,7 @@ type snapshotEmbedding struct {
 // isIndexedPage reports whether a path relative to the presence folder is a
 // page the indexer keeps a row for.
 func isIndexedPage(rel string) bool {
-	if !strings.HasPrefix(rel, data.CompiledPrefix) || !strings.HasSuffix(rel, ".md") {
+	if !strings.HasPrefix(rel, store.CompiledPrefix) || !strings.HasSuffix(rel, ".md") {
 		return false
 	}
 	base := path.Base(rel)
@@ -114,7 +114,7 @@ func isIndexedPage(rel string) bool {
 }
 
 // ExportSnapshot writes the presence's memorome to w as one snapshot.
-func ExportSnapshot(ctx context.Context, w io.Writer, store SnapshotStore, p SnapshotPresence, withEmbeddings bool) (SnapshotManifest, error) {
+func ExportSnapshot(ctx context.Context, w io.Writer, st SnapshotStore, p SnapshotPresence, withEmbeddings bool) (SnapshotManifest, error) {
 	man := SnapshotManifest{
 		Format:      SnapshotFormat,
 		Version:     SnapshotVersion,
@@ -155,7 +155,7 @@ func ExportSnapshot(ctx context.Context, w io.Writer, store SnapshotStore, p Sna
 	if err != nil {
 		return man, fmt.Errorf("export snapshot: read %s: %w", folder, err)
 	}
-	rowPaths, err := store.List(ctx, p.ID, "")
+	rowPaths, err := st.List(ctx, p.ID, "")
 	if err != nil {
 		return man, fmt.Errorf("export snapshot: %w", err)
 	}
@@ -174,7 +174,7 @@ func ExportSnapshot(ctx context.Context, w io.Writer, store SnapshotStore, p Sna
 	man.Files = len(all)
 	man.Pages = len(rowPaths)
 	if withEmbeddings {
-		stats, err := store.EmbeddingStats(ctx, p.ID)
+		stats, err := st.EmbeddingStats(ctx, p.ID)
 		if err != nil {
 			return man, fmt.Errorf("export snapshot: %w", err)
 		}
@@ -204,11 +204,11 @@ func ExportSnapshot(ctx context.Context, w io.Writer, store SnapshotStore, p Sna
 		}
 		if hasRow[rel] {
 			// The row is the record; the file on disk is an export of it.
-			page, err := store.Get(ctx, p.ID, rel)
+			page, err := st.Get(ctx, p.ID, rel)
 			if err != nil {
 				return man, fmt.Errorf("export snapshot: %w", err)
 			}
-			meta, err := data.ParsePageMetadata(page.Metadata)
+			meta, err := store.ParsePageMetadata(page.Metadata)
 			if err != nil {
 				return man, fmt.Errorf("export snapshot: %s: %w", rel, err)
 			}
@@ -229,7 +229,7 @@ func ExportSnapshot(ctx context.Context, w io.Writer, store SnapshotStore, p Sna
 		// The size of a tar entry is written before its bytes, so the lines
 		// are gathered first. 5,000 vectors of 1,536 dimensions are 41 MB.
 		var lines []byte
-		err := store.EachEmbedding(ctx, p.ID, func(e data.ChunkEmbedding) error {
+		err := st.EachEmbedding(ctx, p.ID, func(e store.ChunkEmbedding) error {
 			line, err := json.Marshal(snapshotEmbedding{
 				Path: e.Path, Ord: e.Ord, N: e.N, Start: e.Start, End: e.End, Context: e.Context, Hash: e.Hash,
 				Modality: e.Modality, Source: e.Source, Space: e.Space, Chunker: e.Chunker,
@@ -321,15 +321,15 @@ type ImportResult struct {
 	Embeddings int `json:"embeddings"`
 	Skipped    int `json:"skipped_embeddings"`
 	// Removed is how many page rows the presence had before.
-	Removed int                 `json:"removed"`
-	Stats   data.EmbeddingStats `json:"stats"`
+	Removed int                  `json:"removed"`
+	Stats   store.EmbeddingStats `json:"stats"`
 }
 
 // ImportSnapshot replaces the presence's memorome with the snapshot read from
 // r: the folder on disk (staging/ aside), and every page row. No row from
 // before survives. The snapshot is unpacked and checked in full before
 // anything is replaced.
-func ImportSnapshot(ctx context.Context, r io.Reader, store SnapshotStore, p SnapshotPresence, opts ImportOptions) (ImportResult, error) {
+func ImportSnapshot(ctx context.Context, r io.Reader, st SnapshotStore, p SnapshotPresence, opts ImportOptions) (ImportResult, error) {
 	var res ImportResult
 	if p.Slug == "" || p.Root == "" || p.ID == "" {
 		return res, fmt.Errorf("import snapshot: presence id, slug and root are required")
@@ -348,7 +348,7 @@ func ImportSnapshot(ctx context.Context, r io.Reader, store SnapshotStore, p Sna
 	res.Files = len(files)
 
 	staged := filepath.Join(work, "folder")
-	var pages []data.PageImport
+	var pages []store.PageImport
 	var titles []string
 	index := map[string]int{}
 	for _, rel := range files {
@@ -380,17 +380,17 @@ func ImportSnapshot(ctx context.Context, r io.Reader, store SnapshotStore, p Sna
 			}
 		}
 		index[rel] = len(pages)
-		pages = append(pages, data.PageImport{Path: rel, Content: body, Metadata: string(blob), Mtime: man.CreatedAt})
+		pages = append(pages, store.PageImport{Path: rel, Content: body, Metadata: string(blob), Mtime: man.CreatedAt})
 		title, _ := meta["title"].(string)
 		titles = append(titles, title)
 	}
 	res.Pages = len(pages)
 
 	if !opts.SkipEmbeddings {
-		byPage := map[int][]data.ChunkVector{}
+		byPage := map[int][]store.ChunkVector{}
 		n, err := readSnapshotEmbeddings(filepath.Join(work, snapshotEmbeddingsName), func(e snapshotEmbedding, vec []float32) {
 			if i, ok := index[e.Path]; ok && e.Chunker != "" {
-				byPage[i] = append(byPage[i], data.ChunkVector{
+				byPage[i] = append(byPage[i], store.ChunkVector{
 					Ord: e.Ord, N: e.N, Start: e.Start, End: e.End, Context: e.Context, Hash: e.Hash,
 					Modality: e.Modality, Source: e.Source, Space: e.Space, Chunker: e.Chunker,
 					Model: e.Model, Vector: vec,
@@ -409,7 +409,7 @@ func ImportSnapshot(ctx context.Context, r io.Reader, store SnapshotStore, p Sna
 		res.Skipped = n - res.Embeddings
 	}
 
-	before, err := store.List(ctx, p.ID, "")
+	before, err := st.List(ctx, p.ID, "")
 	if err != nil {
 		return res, fmt.Errorf("import snapshot: %w", err)
 	}
@@ -418,7 +418,7 @@ func ImportSnapshot(ctx context.Context, r io.Reader, store SnapshotStore, p Sna
 	// Rows first, then the files, and each file by rename. The indexer that
 	// watches the folder then finds a row for every file it is told about,
 	// and is told to remove only pages the snapshot does not have.
-	if _, err := store.ReplacePresencePages(ctx, p.ID, pages); err != nil {
+	if _, err := st.ReplacePresencePages(ctx, p.ID, pages); err != nil {
 		return res, fmt.Errorf("import snapshot: %w", err)
 	}
 	dst := filepath.Join(p.Root, p.Slug)
@@ -430,7 +430,7 @@ func ImportSnapshot(ctx context.Context, r io.Reader, store SnapshotStore, p Sna
 	}
 
 	if opts.Publish != nil {
-		missing, err := store.PagesMissingEmbedding(ctx, p.ID)
+		missing, err := st.PagesMissingEmbedding(ctx, p.ID)
 		if err != nil {
 			return res, fmt.Errorf("import snapshot: %w", err)
 		}
@@ -438,7 +438,7 @@ func ImportSnapshot(ctx context.Context, r io.Reader, store SnapshotStore, p Sna
 			opts.Publish(id)
 		}
 	}
-	res.Stats, err = store.EmbeddingStats(ctx, p.ID)
+	res.Stats, err = st.EmbeddingStats(ctx, p.ID)
 	if err != nil {
 		return res, fmt.Errorf("import snapshot: %w", err)
 	}
@@ -496,7 +496,7 @@ func unpackSnapshot(ctx context.Context, r io.Reader, work string) (SnapshotMani
 			}
 		case strings.HasPrefix(hdr.Name, snapshotFolderPrefix):
 			raw := strings.TrimPrefix(hdr.Name, snapshotFolderPrefix)
-			rel, err := data.NormalizeCompiledPath(raw)
+			rel, err := store.NormalizeCompiledPath(raw)
 			if err != nil || rel != raw || path.Clean(rel) != rel {
 				return man, nil, fmt.Errorf("unsafe path in snapshot: %q", hdr.Name)
 			}
@@ -580,7 +580,7 @@ func readSnapshotEmbeddings(file string, fn func(snapshotEmbedding, []float32)) 
 // matchesChunking reports whether vecs are every chunk of the page as this
 // build cuts it, in order, with the same spans and texts, from one model and
 // dimension.
-func matchesChunking(title, body string, vecs []data.ChunkVector) bool {
+func matchesChunking(title, body string, vecs []store.ChunkVector) bool {
 	want := chunk.Page(title, body)
 	if len(vecs) != len(want) || len(want) == 0 {
 		return false

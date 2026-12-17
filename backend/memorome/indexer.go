@@ -1,15 +1,15 @@
-// Package memorome indexes compiled memorome markdown into memorome_pages.
-//
-// The indexer runs inside agent-worker:
+// The indexer keeps memorome_pages in sync with compiled memorome markdown.
+// In Kodama it runs inside agent-worker:
 //
 //  1. On startup, it performs a full sweep of all compiled-memorome directories.
 //  2. It then watches for file changes via fsnotify and re-indexes changed pages.
 //
-// Indexing writes the body and metadata row (embedding=NULL). The embed worker in
-// pipeline-worker handles the Ollama embed and updates the embedding column.
+// Indexing writes the body and metadata row (embedding=NULL) and calls the
+// OnPage hook; Kodama's hook queues an embed job for the pipeline worker.
 // The markdown file is an export of that row. A file is imported only when it
 // has no row yet, or when the stored body still begins with front matter and
 // metadata is empty. Later file edits are not read back onto metadata.
+
 package memorome
 
 import (
@@ -23,33 +23,38 @@ import (
 	"strings"
 	"time"
 
-	"github.com/aenimalabs/kodama/internal/data"
-	"github.com/aenimalabs/kodama/internal/queue"
+	"github.com/aenimalabs/kodama/memorome/store"
 	"github.com/fsnotify/fsnotify"
-	"github.com/nats-io/nats.go/jetstream"
 )
 
 // Indexer keeps memorome_pages in sync with on-disk compiled markdown.
 type Indexer struct {
 	memoromeRoot string // e.g. /memoromes
-	pages        data.MemoromePageStore
-	presences    data.PresenceStore
-	js           jetstream.JetStream
+	pages        store.MemoromePageStore
+	presences    SlugResolver
+	onPage       func(ctx context.Context, pageID string) error
+}
+
+// SlugResolver maps a presence's folder name (its slug) to its id.
+type SlugResolver interface {
+	ResolveSlug(ctx context.Context, slug string) (presenceID string, err error)
 }
 
 // NewIndexer creates an Indexer.
-// memoromeRoot is the volume mount point (KODAMA_MEMOROME_ROOT).
+// memoromeRoot holds one folder per presence (KODAMA_MEMOROME_ROOT in
+// Kodama). onPage, when not nil, is called with each page the indexer
+// writes, for instance to queue its embedding; its error is logged.
 func NewIndexer(
 	memoromeRoot string,
-	pages data.MemoromePageStore,
-	presences data.PresenceStore,
-	js jetstream.JetStream,
+	pages store.MemoromePageStore,
+	presences SlugResolver,
+	onPage func(ctx context.Context, pageID string) error,
 ) *Indexer {
 	return &Indexer{
 		memoromeRoot: memoromeRoot,
 		pages:        pages,
 		presences:    presences,
-		js:           js,
+		onPage:       onPage,
 	}
 }
 
@@ -193,7 +198,7 @@ func (idx *Indexer) indexFile(ctx context.Context, absPath string) error {
 func (idx *Indexer) indexFileForPresence(ctx context.Context, presenceID, slug, absPath string) error {
 	relPath := idx.relPath(slug, absPath)
 	page, err := idx.pages.Get(ctx, presenceID, relPath)
-	if err != nil && !errors.Is(err, data.ErrPageNotFound) {
+	if err != nil && !errors.Is(err, store.ErrPageNotFound) {
 		return err
 	}
 	if err == nil && !pageNeedsImport(page) {
@@ -231,20 +236,19 @@ func (idx *Indexer) indexFileForPresence(ctx context.Context, presenceID, slug, 
 		}
 	}
 
-	// Publish embed job. Nil JetStream (API tests, process without NATS)
-	// still leaves the FTS row; hybrid search degrades to BM25.
-	msgID := fmt.Sprintf("memorome:%s:%s", slug, pageID)
-	if idx.js != nil {
-		if err := queue.PublishEmbed(ctx, idx.js, queue.EmbedMemoromeSubject, pageID); err != nil {
-			slog.Warn("memorome indexer: publish embed job", "page", relPath, "err", err)
+	// Without a hook the page still has its FTS row; until it is embedded,
+	// hybrid search ranks it by BM25 alone.
+	if idx.onPage != nil {
+		if err := idx.onPage(ctx, pageID); err != nil {
+			slog.Warn("memorome indexer: page hook", "page", relPath, "err", err)
 		}
 	}
 
-	slog.Debug("memorome indexer: indexed", "path", relPath, "msg_id", msgID)
+	slog.Debug("memorome indexer: indexed", "path", relPath, "presence", slug)
 	return nil
 }
 
-func pageNeedsImport(page *data.MemoromePage) bool {
+func pageNeedsImport(page *store.MemoromePage) bool {
 	if page == nil {
 		return true
 	}

@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/memorome/store"
 )
 
 // A listener miss is a question a listener asked that Kodama abstained on
@@ -83,7 +83,7 @@ func ListenerMissPath(listenerID, question string) string {
 	if strings.TrimSpace(listenerID) == "" || len(kept) == 0 {
 		return ""
 	}
-	return data.ListenerCompiledPrefix(listenerID) + "voids/asked-" + strings.Join(kept, "-") + ".md"
+	return store.ListenerCompiledPrefix(listenerID) + "voids/asked-" + strings.Join(kept, "-") + ".md"
 }
 
 // listenerMissWrites makes the read-modify-write of one void page atomic
@@ -94,7 +94,7 @@ var listenerMissWrites sync.Mutex
 // page an earlier miss on the same question made. donorRoot is the presence's
 // folder ({memorome root}/{slug}); the page is stored and written there, and
 // noted in the listener's log.md. It returns the page's path.
-func RecordListenerMiss(ctx context.Context, pages data.MemoromePageStore, donorRoot, presenceID string, m ListenerMiss) (string, error) {
+func RecordListenerMiss(ctx context.Context, pages store.MemoromePageStore, donorRoot, presenceID string, m ListenerMiss) (string, error) {
 	question := ListenerMissQuestion(m.Question)
 	relPath := ListenerMissPath(m.ListenerID, question)
 	if relPath == "" {
@@ -113,10 +113,10 @@ func RecordListenerMiss(ctx context.Context, pages data.MemoromePageStore, donor
 	page, err := pages.Get(ctx, presenceID, relPath)
 	switch {
 	case err == nil:
-		if meta, err = data.ParsePageMetadata(page.Metadata); err != nil {
+		if meta, err = store.ParsePageMetadata(page.Metadata); err != nil {
 			return "", fmt.Errorf("listener miss %s: %w", relPath, err)
 		}
-	case !errors.Is(err, data.ErrPageNotFound):
+	case !errors.Is(err, store.ErrPageNotFound):
 		return "", fmt.Errorf("listener miss %s: %w", relPath, err)
 	}
 
@@ -226,7 +226,7 @@ func checkListenerMissOrigin(relPath string, meta map[string]any) error {
 	if origin, _ := meta["origin"].(string); origin != OriginListenerMiss {
 		return nil
 	}
-	if id := data.ListenerOfPath(relPath); id != "" && strings.HasPrefix(relPath, data.ListenerCompiledPrefix(id)+"voids/") {
+	if id := store.ListenerOfPath(relPath); id != "" && strings.HasPrefix(relPath, store.ListenerCompiledPrefix(id)+"voids/") {
 		return nil
 	}
 	return fmt.Errorf("origin: listener_miss is a listener's question, and it is filed only in that listener's own voids/ folder, which the engine writes when Kodama abstains. Do not write it at %s: use another origin, or leave the void out", relPath)

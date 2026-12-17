@@ -9,12 +9,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/aenimalabs/kodama/internal/data"
+	"github.com/aenimalabs/kodama/memorome/store"
 )
 
 func TestIndexFileImportsFrontMatter(t *testing.T) {
 	t.Parallel()
-	db, err := data.OpenSQLite(":memory:")
+	db, err := store.Open(filepath.Join(t.TempDir(), "memorome.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +31,7 @@ func TestIndexFileImportsFrontMatter(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	repo := data.NewMemoromePageRepo(db)
+	repo := store.NewMemoromePageRepo(db)
 	idx := &Indexer{memoromeRoot: root, pages: repo}
 	if err := idx.indexFileForPresence(ctx, "pres", "elias", abs); err != nil {
 		t.Fatal(err)
@@ -44,7 +44,7 @@ func TestIndexFileImportsFrontMatter(t *testing.T) {
 	if strings.Contains(page.Content, "tags:") || !strings.Contains(page.Content, "Tampere") {
 		t.Fatalf("content = %q", page.Content)
 	}
-	meta, err := data.ParsePageMetadata(page.Metadata)
+	meta, err := store.ParsePageMetadata(page.Metadata)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func TestIndexFileImportsFrontMatter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	meta, err = data.ParsePageMetadata(page.Metadata)
+	meta, err = store.ParsePageMetadata(page.Metadata)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestIndexFileImportsFrontMatter(t *testing.T) {
 		t.Fatalf("front matter edit was applied: %#v", meta["title"])
 	}
 
-	hits, err := repo.Search(ctx, "pres", "Tampere", nil, "", 5, data.PageFilter{})
+	hits, err := repo.Search(ctx, "pres", "Tampere", nil, "", 5, store.PageFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}

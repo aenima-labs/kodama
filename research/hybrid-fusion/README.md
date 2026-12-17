@@ -14,7 +14,7 @@ docker compose -f infra/docker-compose.yml up -d embedder      # bge-m3 Q8_0 on 
 cd backend
 KODAMA_BENCH_EMBED_URL=http://localhost:8081 KODAMA_BENCH_CACHE=/tmp/vec-cache.json \
 KODAMA_BENCH_OUT=/tmp/fusionbench.json \
-  go test -tags 'chunkbench sqlite_fts5' ./internal/memorome -run FusionBench -v
+  go test -tags 'chunkbench sqlite_fts5' ./internal/memoromebench -run FusionBench -v
 python3 -I ../research/hybrid-fusion/diagnose.py /tmp/fusionbench.json starter
 ```
 

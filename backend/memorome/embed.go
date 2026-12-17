@@ -5,15 +5,15 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/memorome/chunk"
+	"github.com/aenimalabs/kodama/memorome/store"
 )
 
 // ChunkStore is the part of the page store that embedding a page needs.
 type ChunkStore interface {
-	StoredChunks(ctx context.Context, pageID string) ([]data.StoredChunk, error)
-	PutChunk(ctx context.Context, page data.PageText, c data.ChunkVector) (bool, error)
-	CompletePage(ctx context.Context, page data.PageText, model, chunker string, n, dim int) (bool, error)
+	StoredChunks(ctx context.Context, pageID string) ([]store.StoredChunk, error)
+	PutChunk(ctx context.Context, page store.PageText, c store.ChunkVector) (bool, error)
+	CompletePage(ctx context.Context, page store.PageText, model, chunker string, n, dim int) (bool, error)
 }
 
 // DocumentEmbedder embeds stored text and names its model.
@@ -39,7 +39,7 @@ type EmbedPageResult struct {
 // crash) keeps its progress, and a page edited at its end re-embeds only the
 // chunks whose text changed. Each chunk is stored as soon as it is embedded.
 // No text larger than chunk.Fits allows is ever sent to emb.
-func EmbedPage(ctx context.Context, store ChunkStore, emb DocumentEmbedder, page data.PageText, force bool) (EmbedPageResult, error) {
+func EmbedPage(ctx context.Context, st ChunkStore, emb DocumentEmbedder, page store.PageText, force bool) (EmbedPageResult, error) {
 	var res EmbedPageResult
 	model := emb.Model()
 	if model == "" {
@@ -47,9 +47,9 @@ func EmbedPage(ctx context.Context, store ChunkStore, emb DocumentEmbedder, page
 	}
 	chunks := chunk.Page(page.Title, page.Content)
 	res.Chunks = len(chunks)
-	stored := map[int]data.StoredChunk{}
+	stored := map[int]store.StoredChunk{}
 	if !force {
-		rows, err := store.StoredChunks(ctx, page.ID)
+		rows, err := st.StoredChunks(ctx, page.ID)
 		if err != nil {
 			return res, err
 		}
@@ -80,7 +80,7 @@ func EmbedPage(ctx context.Context, store ChunkStore, emb DocumentEmbedder, page
 			return res, fmt.Errorf("embed %s chunk %d: %s returned %d dimensions after %d", page.Path, c.Ord, model, len(vec), res.Dim)
 		}
 		res.Dim = len(vec)
-		ok, err := store.PutChunk(ctx, page, data.ChunkVector{
+		ok, err := st.PutChunk(ctx, page, store.ChunkVector{
 			Ord: c.Ord, N: len(chunks), Start: c.Start, End: c.End, Context: c.Context, Hash: c.Hash(),
 			Modality: "text", Space: "text", Chunker: chunk.Version, Model: model, Vector: vec,
 		})
@@ -93,7 +93,7 @@ func EmbedPage(ctx context.Context, store ChunkStore, emb DocumentEmbedder, page
 		}
 		res.Embedded++
 	}
-	ok, err := store.CompletePage(ctx, page, model, chunk.Version, len(chunks), res.Dim)
+	ok, err := st.CompletePage(ctx, page, model, chunk.Version, len(chunks), res.Dim)
 	if err != nil {
 		return res, err
 	}

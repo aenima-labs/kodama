@@ -5,17 +5,17 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/memorome/chunk"
+	"github.com/aenimalabs/kodama/memorome/store"
 )
 
 // EmbedStore is the part of the page store that re-embedding needs.
 type EmbedStore interface {
 	ChunkStore
-	PagesToEmbed(ctx context.Context, presenceID, model, chunker string, all bool, afterPath string, limit int) ([]data.PageText, error)
+	PagesToEmbed(ctx context.Context, presenceID, model, chunker string, all bool, afterPath string, limit int) ([]store.PageText, error)
 	CountPagesToEmbed(ctx context.Context, presenceID, model, chunker string) (int, error)
 	ClearPageVectors(ctx context.Context, id string) error
-	EmbeddingStats(ctx context.Context, presenceID string) (data.EmbeddingStats, error)
+	EmbeddingStats(ctx context.Context, presenceID string) (store.EmbeddingStats, error)
 }
 
 // ReembedOptions bounds one Reembed call.
@@ -45,8 +45,8 @@ type ReembedResult struct {
 	// walk reached the last page.
 	Done bool `json:"done"`
 	// Next is the After of the following call when All is set.
-	Next  string              `json:"next,omitempty"`
-	Stats data.EmbeddingStats `json:"stats"`
+	Next  string               `json:"next,omitempty"`
+	Stats store.EmbeddingStats `json:"stats"`
 }
 
 const reembedPage = 50
@@ -61,7 +61,7 @@ const reembedPage = 50
 // context, however large the page it was on, is continued by the next call
 // where it stopped. With All, a page already complete on the model has its
 // vectors cleared before it is embedded again, so that too can be resumed.
-func Reembed(ctx context.Context, store EmbedStore, presenceID string, emb DocumentEmbedder, opts ReembedOptions) (ReembedResult, error) {
+func Reembed(ctx context.Context, st EmbedStore, presenceID string, emb DocumentEmbedder, opts ReembedOptions) (ReembedResult, error) {
 	res := ReembedResult{Model: emb.Model(), Chunker: chunk.Version, Next: opts.After}
 	if res.Model == "" {
 		return res, fmt.Errorf("reembed: the embedder names no model")
@@ -78,7 +78,7 @@ func Reembed(ctx context.Context, store EmbedStore, presenceID string, emb Docum
 		if opts.All {
 			after = res.Next
 		}
-		pages, err := store.PagesToEmbed(ctx, presenceID, res.Model, chunk.Version, opts.All, after, n)
+		pages, err := st.PagesToEmbed(ctx, presenceID, res.Model, chunk.Version, opts.All, after, n)
 		if err != nil {
 			return res, err
 		}
@@ -92,11 +92,11 @@ func Reembed(ctx context.Context, store EmbedStore, presenceID string, emb Docum
 				break
 			}
 			if opts.All && p.Complete(res.Model) {
-				if err := store.ClearPageVectors(ctx, p.ID); err != nil {
+				if err := st.ClearPageVectors(ctx, p.ID); err != nil {
 					return res, fmt.Errorf("reembed %s: %w", p.Path, err)
 				}
 			}
-			r, err := EmbedPage(ctx, store, emb, p, false)
+			r, err := EmbedPage(ctx, st, emb, p, false)
 			res.Chunks += r.Embedded
 			if r.Dim != 0 {
 				if res.Dim != 0 && r.Dim != res.Dim {
@@ -119,7 +119,7 @@ func Reembed(ctx context.Context, store EmbedStore, presenceID string, emb Docum
 			break
 		}
 	}
-	stats, err := store.EmbeddingStats(ctx, presenceID)
+	stats, err := st.EmbeddingStats(ctx, presenceID)
 	if err != nil {
 		return res, err
 	}
@@ -129,7 +129,7 @@ func Reembed(ctx context.Context, store EmbedStore, presenceID string, emb Docum
 			res.Dim = g.Dim
 		}
 	}
-	if res.Remaining, err = store.CountPagesToEmbed(ctx, presenceID, res.Model, chunk.Version); err != nil {
+	if res.Remaining, err = st.CountPagesToEmbed(ctx, presenceID, res.Model, chunk.Version); err != nil {
 		return res, err
 	}
 	if !opts.All {
@@ -137,7 +137,7 @@ func Reembed(ctx context.Context, store EmbedStore, presenceID string, emb Docum
 		res.Done = res.Remaining == 0
 		return res, nil
 	}
-	rest, err := store.PagesToEmbed(ctx, presenceID, res.Model, chunk.Version, true, res.Next, 1)
+	rest, err := st.PagesToEmbed(ctx, presenceID, res.Model, chunk.Version, true, res.Next, 1)
 	if err != nil {
 		return res, err
 	}

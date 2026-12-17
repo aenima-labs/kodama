@@ -18,9 +18,9 @@ import (
 	"github.com/aenimalabs/kodama/internal/audio"
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
-	"github.com/aenimalabs/kodama/internal/memorome"
 	"github.com/aenimalabs/kodama/internal/model/provider"
 	"github.com/aenimalabs/kodama/internal/prompts"
+	"github.com/aenimalabs/kodama/memorome"
 	lksdk "github.com/livekit/server-sdk-go/v2"
 )
 

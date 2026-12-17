@@ -200,3 +200,15 @@ func subjectToPrefix(subject string) string {
 		return "embed"
 	}
 }
+
+// MemoromePageEmbeds is the memorome indexer's page hook: it queues an embed
+// job for each page the indexer writes. A nil js gives a nil hook, so the
+// pages keep their FTS rows and wait for the embed backfill.
+func MemoromePageEmbeds(js jetstream.JetStream) func(ctx context.Context, pageID string) error {
+	if js == nil {
+		return nil
+	}
+	return func(ctx context.Context, pageID string) error {
+		return PublishEmbed(ctx, js, EmbedMemoromeSubject, pageID)
+	}
+}

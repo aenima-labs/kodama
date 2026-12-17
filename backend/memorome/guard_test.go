@@ -6,14 +6,12 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/aenimalabs/kodama/internal/data"
-	"github.com/aenimalabs/kodama/internal/prompts"
+	"github.com/aenimalabs/kodama/memorome/store"
 )
 
 const goodPage = `---
@@ -235,22 +233,6 @@ func TestGuardRefusesUnknownLinkKinds(t *testing.T) {
 	}
 }
 
-func TestGuardLinkKindsMatchSchema(t *testing.T) {
-	schema := prompts.Factory(prompts.SchemaDefault)
-	_, list, ok := strings.Cut(schema, "Kinds (use these; do not invent near-synonyms):")
-	if !ok {
-		t.Fatal("schema_default.md no longer introduces the link kinds as this test expects")
-	}
-	list, _, _ = strings.Cut(strings.TrimSpace(list), "\n\n")
-	var kinds []string
-	for _, m := range regexp.MustCompile("`([a-z_]+)`").FindAllStringSubmatch(list, -1) {
-		kinds = append(kinds, m[1])
-	}
-	if !slices.Equal(kinds, LinkKinds) {
-		t.Errorf("schema kinds = %v\nLinkKinds    = %v", kinds, LinkKinds)
-	}
-}
-
 func TestGuardRefusesDestructiveRewrites(t *testing.T) {
 	const path = "compiled/events/founding.md"
 	front := "title: Founding\nstatus: unverified\nsources: [raw/transcripts/session-1.md]\n" +
@@ -320,7 +302,7 @@ func TestGuardRewritesTheCurrentBrief(t *testing.T) {
 // Every page of the shipped starters, written by a better memorizer than the
 // guard is meant for, passes it both as a new page and as its own rewrite.
 func TestGuardAcceptsStarterPages(t *testing.T) {
-	root := filepath.Join("..", "..", "..", "data", "memorome-starter")
+	root := filepath.Join("..", "..", "data", "memorome-starter")
 	files, err := filepath.Glob(filepath.Join(root, "*", "compiled", "*", "*.md"))
 	if err != nil {
 		t.Fatal(err)
@@ -362,16 +344,13 @@ func TestGuardAcceptsStarterPages(t *testing.T) {
 
 func TestLoadExistingPage(t *testing.T) {
 	ctx := context.Background()
-	db, err := data.OpenSQLite(filepath.Join(t.TempDir(), "guard.db"))
+	db, err := store.Open(filepath.Join(t.TempDir(), "guard.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(db.Close)
-	presenceID, err := data.NewPresenceRepo(db).Create(ctx, "Aina", "aina-guard")
-	if err != nil {
-		t.Fatal(err)
-	}
-	pages := data.NewMemoromePageRepo(db)
+	t.Cleanup(func() { db.Close() })
+	presenceID := "aina-guard"
+	pages := store.NewMemoromePageRepo(db)
 	root := t.TempDir()
 
 	got, err := LoadExistingPage(ctx, pages, presenceID, root, "compiled/entities/nobody.md")
