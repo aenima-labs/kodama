@@ -10,7 +10,7 @@ docker compose -f infra/docker-compose.yml up -d embedder      # bge-m3 Q8_0 on 
 cd backend
 KODAMA_BENCH_EMBED_URL=http://localhost:8081 KODAMA_BENCH_OUT=/tmp/chunkbench.json \
   go test -tags 'chunkbench sqlite_fts5' ./internal/memorome -run ChunkBench -v -timeout 60m
-KODAMA_TOKENIZE_URL=http://localhost:8081 go test ./internal/memorome/chunk -run Server -v   # the token bound
+KODAMA_TOKENIZE_URL=http://localhost:8081 go test ./memorome/chunk -run Server -v   # the token bound
 ```
 
 `questions.json` (31) and `questions-b.json` (40) are the embedding spike's question sets (branch

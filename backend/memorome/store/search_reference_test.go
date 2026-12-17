@@ -1,6 +1,6 @@
 //go:build sqlite_fts5
 
-package data
+package store
 
 import (
 	"context"
@@ -294,9 +294,9 @@ func sameResults(t *testing.T, label string, got, want []MemoromeHit) {
 
 func TestSearchMatchesReference(t *testing.T) {
 	ctx := context.Background()
-	db, err := OpenSQLite(filepath.Join(t.TempDir(), "ref.db"))
+	db, err := Open(filepath.Join(t.TempDir(), "ref.db"))
 	if err != nil {
-		t.Fatalf("OpenSQLite: %v", err)
+		t.Fatalf("Open: %v", err)
 	}
 	defer db.Close()
 	repo := NewMemoromePageRepo(db)
@@ -378,9 +378,9 @@ func TestSearchMatchesReference(t *testing.T) {
 func TestSearchSeesEveryWrite(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "writes.db")
-	db, err := OpenSQLite(path)
+	db, err := Open(path)
 	if err != nil {
-		t.Fatalf("OpenSQLite: %v", err)
+		t.Fatalf("Open: %v", err)
 	}
 	defer db.Close()
 	repo := NewMemoromePageRepo(db)
@@ -466,9 +466,9 @@ func TestSearchSeesEveryWrite(t *testing.T) {
 	}
 
 	// A write from another connection to the same file, as another process makes.
-	other, err := OpenSQLite(path)
+	other, err := Open(path)
 	if err != nil {
-		t.Fatalf("OpenSQLite (second): %v", err)
+		t.Fatalf("Open (second): %v", err)
 	}
 	defer other.Close()
 	if _, err := other.Exec(ctx, `UPDATE memorome_chunks SET embedding = ? WHERE page_id = ?`,

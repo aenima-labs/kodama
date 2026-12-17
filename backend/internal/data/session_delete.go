@@ -274,3 +274,11 @@ func stringArgs(ss []string) []any {
 	}
 	return out
 }
+
+// placeholders returns n comma-separated SQL parameters ("?,?,?").
+func placeholders(n int) string {
+	if n <= 0 {
+		return ""
+	}
+	return strings.TrimSuffix(strings.Repeat("?,", n), ",")
+}

@@ -57,7 +57,7 @@ func TestContradictionReachesTheInterviewerAsAVoid(t *testing.T) {
 	def := introTestDefinition()
 	def.VoidsOfferIn = []string{"introduction"}
 	eng := newMemEngine(def)
-	eng.SetVoidSource(pages)
+	eng.SetVoidSource(data.VoidSource(pages))
 	if err := eng.Start(ctx, presenceID, "s1"); err != nil {
 		t.Fatal(err)
 	}

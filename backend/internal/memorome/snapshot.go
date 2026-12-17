@@ -21,7 +21,7 @@ import (
 	"time"
 
 	"github.com/aenimalabs/kodama/internal/data"
-	"github.com/aenimalabs/kodama/internal/memorome/chunk"
+	"github.com/aenimalabs/kodama/memorome/chunk"
 )
 
 // A snapshot is one presence's memorome as one gzipped tar file, so a
