@@ -32,8 +32,8 @@ import (
 
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/internal/memorome"
-	"github.com/aenimalabs/kodama/internal/memorome/chunk"
 	openaimodel "github.com/aenimalabs/kodama/internal/model/openai"
+	"github.com/aenimalabs/kodama/memorome/chunk"
 )
 
 // benchPage is one page; meta is its whole front matter as JSON (only the

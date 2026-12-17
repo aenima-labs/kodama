@@ -31,8 +31,8 @@ import (
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/internal/deeprecall"
 	"github.com/aenimalabs/kodama/internal/memorome"
-	"github.com/aenimalabs/kodama/internal/memorome/chunk"
 	openaimodel "github.com/aenimalabs/kodama/internal/model/openai"
+	"github.com/aenimalabs/kodama/memorome/chunk"
 )
 
 // legHit is one page in one leg's ranking, best first.

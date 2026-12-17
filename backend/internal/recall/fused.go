@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/aenimalabs/kodama/internal/data"
-	"github.com/aenimalabs/kodama/internal/memorome/chunk"
+	"github.com/aenimalabs/kodama/memorome/chunk"
 )
 
 // Window is how many of the newest utterances form the level-0 search query.

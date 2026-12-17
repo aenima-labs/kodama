@@ -15,7 +15,7 @@ import (
 
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/internal/data/catalog"
-	"github.com/aenimalabs/kodama/internal/memorome/chunk"
+	"github.com/aenimalabs/kodama/memorome/chunk"
 )
 
 func openTestDB(t *testing.T) *data.DB {

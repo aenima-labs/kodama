@@ -6,7 +6,7 @@ import (
 	"math"
 
 	"github.com/aenimalabs/kodama/internal/data"
-	"github.com/aenimalabs/kodama/internal/memorome/chunk"
+	"github.com/aenimalabs/kodama/memorome/chunk"
 )
 
 // ChunkStore is the part of the page store that embedding a page needs.

@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/aenimalabs/kodama/internal/data"
-	"github.com/aenimalabs/kodama/internal/memorome/chunk"
+	"github.com/aenimalabs/kodama/memorome/chunk"
 )
 
 // EmbedStore is the part of the page store that re-embedding needs.

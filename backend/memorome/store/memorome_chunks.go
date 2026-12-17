@@ -1,4 +1,4 @@
-package data
+package store
 
 import (
 	"context"
@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/aenimalabs/kodama/internal/memorome/chunk"
+	"github.com/aenimalabs/kodama/memorome/chunk"
 )
 
 // PageText is a page as the embedder needs it, with its complete marker.

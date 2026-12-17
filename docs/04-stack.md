@@ -106,7 +106,7 @@ ollama:
 
 ## SQLite + FTS5 + embedding BLOB
 
-One SQLite file. Schema in `backend/internal/data/schema.sql`, applied on open.
+One SQLite file. Schema in `backend/internal/data/schema.sql` and, for the memorome tables, `backend/memorome/store/schema.sql`; both applied on open.
 
 Hybrid retrieval (`memorome_search` and `recall_listener`):
 

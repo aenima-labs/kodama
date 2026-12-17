@@ -60,7 +60,7 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, js
 		MemoromeRoot: memoromeRoot,
 		ResolveSlug:  presenceRepo.GetSlug,
 	})
-	onboardingEngine.SetVoidSource(memoromeRepo)
+	onboardingEngine.SetVoidSource(data.VoidSource(memoromeRepo))
 
 	slog.Info("agent worker starting",
 		"livekit", cfg.LK.URL,

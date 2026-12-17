@@ -1,4 +1,4 @@
-package data
+package store
 
 import (
 	"context"
@@ -361,8 +361,8 @@ func writeDerived(ctx context.Context, ex execer, id, presenceID, path, canon st
 	return writeDerivedTables(ctx, ex, id, presenceID, path, meta)
 }
 
-// deriveStale derives again every row written with an older derivation.
-func deriveStale(db *sql.DB) error {
+// DeriveStale derives again every row written with an older derivation.
+func DeriveStale(db *sql.DB) error {
 	ctx := context.Background()
 	rows, err := db.QueryContext(ctx,
 		`SELECT id, presence_id, path, metadata FROM memorome_pages WHERE derived_v < ?`, derivedVersion)

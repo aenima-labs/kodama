@@ -1,6 +1,6 @@
 # Hybrid fusion: why FTS5 + cosine RRF ranks below cosine alone (2 Dec 2026)
 
-Ticket: aenima-labs/kodama#253. `MemoromePageRepo.Search` (`backend/internal/data/memorome_search.go`) fuses the
+Ticket: aenima-labs/kodama#253. `MemoromePageRepo.Search` (`backend/memorome/store/memorome_search.go`) fuses the
 FTS5 keyword leg and the bge-m3 cosine leg with reciprocal rank fusion, k = 60. The page-chunking bench found it
 below its cosine leg on every corpus and variant (starter English first place 39 against 51). Recall level 0, the
 `memorome_search` tool and deep recall's seeds all use this search.

@@ -14,7 +14,7 @@ import (
 // only when KODAMA_TOKENIZE_URL names the server, e.g.
 //
 //	docker compose up -d embedder
-//	KODAMA_TOKENIZE_URL=http://localhost:8081 go test ./internal/memorome/chunk -run Server -v
+//	KODAMA_TOKENIZE_URL=http://localhost:8081 go test ./memorome/chunk -run Server -v
 func TestBoundAgainstServer(t *testing.T) {
 	base := os.Getenv("KODAMA_TOKENIZE_URL")
 	if base == "" {

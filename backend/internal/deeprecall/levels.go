@@ -7,8 +7,8 @@ import (
 	"log/slog"
 
 	"github.com/aenimalabs/kodama/internal/data"
-	"github.com/aenimalabs/kodama/internal/memorome/chunk"
 	"github.com/aenimalabs/kodama/internal/recall"
+	"github.com/aenimalabs/kodama/memorome/chunk"
 )
 
 // Levels.
