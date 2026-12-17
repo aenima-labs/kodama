@@ -294,7 +294,7 @@ func TestParseLegs(t *testing.T) {
 }
 
 func TestParseFusion(t *testing.T) {
-	for in, want := range map[string]store.Fusion{"score": {}, "score-nofloor": {NoFloor: true}, "rrf": {RRF: true}} {
+	for in, want := range map[string]store.Fusion{"score": {}, "score-all": {NoFloor: true}, "rrf": {RRF: true}} {
 		got, err := parseFusion(in)
 		if err != nil || got != want {
 			t.Errorf("parseFusion(%q) = %+v, %v; want %+v", in, got, err, want)
@@ -317,7 +317,7 @@ func TestBenchFusionAndWindow(t *testing.T) {
 	deps := func(out *strings.Builder) Deps {
 		return Deps{Embedder: func() (search.QueryEmbedder, error) { return bagEmbedder{name: "bag"}, nil }, Out: out, Err: out}
 	}
-	for _, extra := range [][]string{{"--fusion", "rrf"}, {"--fusion", "score-nofloor"}, {"--window", "1"}} {
+	for _, extra := range [][]string{{"--fusion", "rrf"}, {"--fusion", "score-all"}, {"--window", "1"}} {
 		var out strings.Builder
 		args := append([]string{"--db", dbPath, "--presence", "aina-full", "--queries", queries, "--levels", "0,1", "--k", "2", "--json", "--per-query"}, extra...)
 		if err := Main(context.Background(), args, deps(&out)); err != nil {

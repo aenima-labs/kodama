@@ -30,7 +30,7 @@ const (
 // change bought (aenima-labs/kodama#285).
 type Fusion struct {
 	// RRF fuses by reciprocal rank, as before 1.14: a page scores
-	// 1/(RRFK + rank) in each leg that ranked it, ranks counted from 1,
+	// 1/(RRFConstant + rank) in each leg that ranked it, ranks counted from 1,
 	// the cosine leg ranking only its best limit pages.
 	RRF bool
 	// NoFloor counts every keyword hit in score fusion, also those at or
@@ -38,8 +38,8 @@ type Fusion struct {
 	NoFloor bool
 }
 
-// RRFK is the rank-fusion constant of Fusion.RRF (the shipped value until 1.13).
-const RRFK = 60
+// RRFConstant is the rank-fusion constant of Fusion.RRF (the shipped value until 1.13).
+const RRFConstant = 60
 
 // WithFusion returns a repository over the same database whose Search fuses
 // its legs by f. Only benchmarks use it; the reply path keeps the shipped rule.
@@ -139,10 +139,10 @@ func (f Fusion) score(row searchRow, best float64) float64 {
 	if f.RRF {
 		score := 0.0
 		if row.lexRank > 0 {
-			score += 1 / float64(RRFK+row.lexRank)
+			score += 1 / float64(RRFConstant+row.lexRank)
 		}
 		if row.cosRank > 0 {
-			score += 1 / float64(RRFK+row.cosRank)
+			score += 1 / float64(RRFConstant+row.cosRank)
 		}
 		return score
 	}
