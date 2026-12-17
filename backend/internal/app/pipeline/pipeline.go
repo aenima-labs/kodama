@@ -22,6 +22,7 @@ import (
 	"google.golang.org/genai"
 
 	"github.com/aenimalabs/kodama/internal/app/settingsutil"
+	"github.com/aenimalabs/kodama/internal/busy"
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/internal/harness"
@@ -152,6 +153,7 @@ func runEmbedConsumer(
 				slog.Error("embed consumer: dropping after MaxDeliver",
 					"consumer", consumerName, "id", payload.ID,
 					"delivered", delivered, "err", err)
+				embedGaveUp.Store(payload.ID, struct{}{})
 			} else {
 				slog.Warn("embed consumer: handler error",
 					"consumer", consumerName, "id", payload.ID, "err", err)
@@ -310,12 +312,14 @@ func runMemorizerScanner(
 				continue
 			}
 			for _, id := range ids {
+				release := busy.Hold("memorizer scan")
 				scanCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 				if err := memorizerIngest(scanCtx, id, cfg, memoromeRoot,
 					convRepo, memoromeRepo, memoromeLogRepo, presenceRepo, embedder, js); err != nil {
 					slog.Warn("maintenance scanner: session error", "session_id", id, "err", err)
 				}
 				cancel()
+				release()
 			}
 		}
 	}
@@ -359,6 +363,22 @@ func runEmbedBackfillScanner(
 
 const embedBackfillBatch = 32
 
+// embedGaveUp holds the embed jobs this process dropped after MaxDeliver.
+// The backfill skips them: a page that can never embed (one longer than
+// the model's input limit) was republished every minute, failing five
+// times each round and keeping the instance from ever scaling to zero.
+// A restart tries each of them once more.
+var embedGaveUp sync.Map
+
+func embedGaveUpCount() int {
+	n := 0
+	embedGaveUp.Range(func(any, any) bool {
+		n++
+		return true
+	})
+	return n
+}
+
 func publishNullEmbeddings(ctx context.Context, db *data.DB, js jetstream.JetStream) (int, error) {
 	n := 0
 	convIDs, err := listNullEmbeddingIDs(ctx, db, `SELECT id FROM conversations WHERE embedding IS NULL LIMIT ?`)
@@ -386,8 +406,10 @@ func publishNullEmbeddings(ctx context.Context, db *data.DB, js jetstream.JetStr
 	return n, nil
 }
 
+// listNullEmbeddingIDs returns up to embedBackfillBatch ids from q (which
+// takes a LIMIT), leaving out jobs this process gave up on.
 func listNullEmbeddingIDs(ctx context.Context, db *data.DB, q string) ([]string, error) {
-	rows, err := db.Query(ctx, q, embedBackfillBatch)
+	rows, err := db.Query(ctx, q, embedBackfillBatch+embedGaveUpCount())
 	if err != nil {
 		return nil, err
 	}
@@ -398,7 +420,12 @@ func listNullEmbeddingIDs(ctx context.Context, db *data.DB, q string) ([]string,
 		if err := rows.Scan(&id); err != nil {
 			return nil, err
 		}
-		ids = append(ids, id)
+		if _, skip := embedGaveUp.Load(id); skip {
+			continue
+		}
+		if len(ids) < embedBackfillBatch {
+			ids = append(ids, id)
+		}
 	}
 	return ids, rows.Err()
 }

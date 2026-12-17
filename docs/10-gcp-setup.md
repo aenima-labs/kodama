@@ -18,6 +18,7 @@ GitHub Actions
 
 Cloud Run (kodama-api-dev / kodama-api-prod)
   └─ single Go binary (API + agent + pipeline + embedded NATS + SQLite)
+  └─ at most one instance, none when idle (see "Scaling to zero")
   └─ ephemeral disk: /data/kodama.db  (Litestream → GCS)
   └─ GCS FUSE: /memoromes                 (markdown memorome + media)
   └─ Cloud SQL socket: /cloudsql          (presence catalog, read + mirror)
@@ -210,7 +211,33 @@ Locally, Compose runs Mailpit instead (`http://localhost:8025`).
 | Terraform diff | `uv run inv deploy.plan` |
 | Update a secret | `uv run inv deploy.set-secret --name=... --value=...` |
 
+| Keep kodama-api up for a demo | `uv run inv deploy.warm`, then `uv run inv deploy.cold` |
+
 There is no DB VM to SSH into. To inspect SQLite, copy the Litestream replica out of the app-data bucket, or exec into a Cloud Run revision that still has the file.
+
+---
+
+## Scaling to zero
+
+kodama-api runs at most one instance (SQLite has a single writer) and none
+when idle. The first request after an idle spell starts one: it restores
+the database from the Litestream replica, then answers once `/healthz`
+passes, checked every second. The hosted web apps ask for `/health` as they load, so that start
+overlaps the lock screen.
+
+Cloud Run stops an instance that has had no request in flight for up to
+15 minutes, even with CPU always allocated. A voice session is not a
+request, and neither are the memorizer and embed jobs after it. While such
+work runs, and for a minute after, `internal/busy` keeps one request open
+to the instance's own run.app URL (`/internal/hold`, refused without a
+per-process secret). Its log lines start with `busy:`.
+
+kodama-platform and the Circumstances catalogue bill CPU only while a
+request runs; the Circumstances job bills per run.
+
+Before a demo, `uv run inv deploy.warm` sets the service-level minimum to
+one instance (about $0.16 an hour); `uv run inv deploy.cold` sets it back.
+Terraform ignores the service-level minimum.
 
 ---
 
