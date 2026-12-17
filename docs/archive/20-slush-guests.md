@@ -232,5 +232,5 @@ Nothing in this plan is built before Slush. The booth deletion on `slush-aina` h
 3. **Memory:** `remember` proposed (each guest is remembered, only by their own guide). `session` would make every visit a first meeting, as at the booth.
 4. **Showing the source** in the listener app (a line under a cited answer) or the photo only.
 5. **Invite email:** merge `invite-email` and set up the relay, or Javier sends links by hand for the first round.
-6. **Cost:** tokens and minutes only, or euros from a price per model (prices in `07-cost-model.md`).
+6. **Cost:** tokens and minutes only, or euros from a price per model.
 7. **Transcripts in follow-ups:** who may read them, and whether a follow-up may mention them.
