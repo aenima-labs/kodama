@@ -20,6 +20,8 @@ Future<void> main() async {
   // Path URLs so QR / Universal Links at /l/handoff/:code work on hosted web
   // (hash strategy would ignore the path GCS serves as index.html).
   usePathUrlStrategy();
+  // Hosted kodama-api scales to zero: start it while the lock screen shows.
+  wakeBackend(await const BackendProfileStore().selected());
   final container = ProviderContainer();
   await container.read(sessionTokenProvider.notifier).restore();
   runApp(

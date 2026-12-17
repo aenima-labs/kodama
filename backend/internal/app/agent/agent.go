@@ -12,6 +12,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/aenimalabs/kodama/internal/audio"
+	"github.com/aenimalabs/kodama/internal/busy"
 	"github.com/aenimalabs/kodama/internal/config"
 	"github.com/aenimalabs/kodama/internal/data"
 	"github.com/aenimalabs/kodama/internal/harness"
@@ -130,9 +131,13 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, js
 	defer sessions.closeAndWait(sessionDrain)
 
 	sub, err := nc.Subscribe("sessions.start", func(msg *nats.Msg) {
+		// A session sends no HTTP while it runs; hold the instance until it ends.
+		release := busy.Hold("voice session")
 		if !sessions.start(func() {
+			defer release()
 			startVoiceSession(ctx, msg.Data, sessionHandler, cfg, lkCfg, js, vadCfg, reg, nc)
 		}) {
+			release()
 			slog.Warn("agent: shutting down; session start dropped")
 		}
 	})
