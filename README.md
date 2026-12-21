@@ -1,149 +1,70 @@
 # Kodama
 
-Kodama is a voice-first companion that knows a person's stories and speaks about them to the people who come after. A **donor** records their life and judgement in interviews. Kodama compiles that into a **memorome** of markdown pages. A **listener**, usually a **designated heir** (a child, a successor), then talks to the donor's **guide**: the Kodama that lives in the donor's **presence**. The guide answers only from what the donor said, cites the page, and tells the listener when the donor never said it. It speaks *about* the donor, never *as* them. Vocabulary: [`docs/13-glossary.md`](docs/13-glossary.md).
+A voice companion that carries a person's story to the people they choose.
 
-This is the monorepo: Flutter apps, the Go backend, the operator platform, eval packs, infrastructure and docs. Built by Ænima Labs.
+Someone tells Kodama about their life in spoken interviews. Kodama turns the recordings into a memory of linked pages. Later, a daughter or a successor can ask it questions out loud. It answers from what the person really said, and says so when they never spoke about something. It talks *about* the person, never *as* them.
 
-## What runs where
+**Status:** a working prototype with voice, two Flutter apps and an operator platform. It has never run as a public service. The venture is paused, and Kodama continues as an open-source project led by [Anton Chernov](https://github.com/lebeg). Every person in this repository's demos and tests is invented.
 
-| Area | What |
-|---|---|
-| Hosted dev (GCP, `europe-west1`) | The only hosted environment; the demos run on it. There is no prod deployment |
-| Web apps | Listener and donor run in the browser with passkey sign-in (`kodama.house` is the relying party) |
-| iOS apps | TestFlight builds signed by the Chernov Consulting OÜ team (`QSV234QAPF`), bundle IDs `house.kodama.*` ([iOS apps](#ios-apps)) |
-| Demo presence | Aina Kaarnisto (synthetic), `donor-aina` and the Slush clone `slush-aina` ([`docs/16-demo.md`](docs/16-demo.md), [`demo/README.md`](demo/README.md)) |
-| Evals | [Circumstances](https://github.com/aenima-labs/circumstances), Ænima Labs' open-source eval framework. Kodama's private plugin and packs are in [`evals/`](evals/). gears is archived |
-| Laptop stack | Docker Compose + Ollama (`gemma4:e4b`), for the inner loop |
+## What is worth reading here
 
-What is being built, what is planned and what is still to decide are issues on the [Ænima Labs board](https://github.com/orgs/aenima-labs/projects/1), not files in this repo.
+| Question | How Kodama answers it | Start with |
+|---|---|---|
+| How do you keep an agent to its sources? | Each turn, the agent has to read a page, cite one, or say it does not know. A reply that does none of these goes to a second check, which replaces it if it states facts the pages do not support. | [`provenance/`](backend/internal/harness/provenance/), [`uncited_claim.go`](backend/internal/harness/uncited_claim.go) |
+| How do you make a voice agent feel quick? | It starts answering on a copy of the conversation while two classifiers still decide whether the speaker has finished and is talking to it. A wrong guess is dropped and leaves no trace. | [`speculation.go`](backend/internal/harness/speculation.go), [`adk_fork.go`](backend/internal/harness/adk_fork.go), [`turn_gates.go`](backend/internal/harness/turn_gates.go) |
+| How do you store a life so it can be searched? | Interviews are compiled into Markdown pages with links, revisions and named gaps, then searched by keyword and by meaning. The engine is a Go library that imports nothing else from Kodama. | [`backend/memorome/`](backend/memorome/), [data contract](docs/14-memorome.md) |
+| How do you stop it giving dangerous advice? | Questions about medicine, law or money get a careful reply and a referral. A keyword check for crisis messages runs before the model does. Another check replaces replies that speak as the person. | [`guardrails/`](backend/internal/harness/guardrails/), [`classpack/`](backend/internal/harness/classpack/) |
+| How do you know any of this works? | Test conversations run against the whole agent: 52 safety cases over 23 rules, and 13 on staying with the sources. | [`evals/packs/`](evals/packs/), run by [Circumstances](https://github.com/aenima-labs/circumstances) |
 
-## Where things are
+## How a reply is made
 
-| Path | What |
-|---|---|
-| [`apps/listener/`](apps/listener/) | Flutter listener app (iOS, macOS, web): the guide, grounded and cited |
-| [`apps/donor/`](apps/donor/) | Flutter donor app (iOS, web): Kodama as interviewer |
-| [`packages/`](packages/) | `kodama_core` (sessions, sign-in, shared UI), `kodama_passkeys`, `kodama_permissions`, `aenima_brand` (design tokens) |
-| [`backend/`](backend/) | Go: `cmd/kodama` (API, LiveKit agent, pipeline, memorome), `cmd/platform` (operator API), `cmd/kdctl` (operator CLI) |
-| [`backend/memorome/`](backend/memorome/) | The memorome engine as a library: page rules, indexer, embedding and snapshots, with `store` (SQLite page index and hybrid search), `search` (recall levels 0 to 2, each leg switchable) and `chunk`. It imports nothing else from Kodama, so it can be used on its own |
-| [`platform/frontend/`](platform/frontend/) | The platform: the operator web app (Next), at `dev.platform.kodama.house` |
-| [`evals/`](evals/) | Circumstances subject plugin for Kodama, the eval packs, and the job image |
-| [`data/memorome-starter/`](data/memorome-starter/) | Git-shipped memoromes: `donor-aina` (demo) and `donor-elias` (regression packs) |
-| [`onboarding/`](onboarding/) | Donor onboarding graph, instruments and presence fixtures |
-| [`demo/`](demo/) | Everything for demos: index, scripts, outputs |
-| [`explainer/`](explainer/) | The how-it-works deck (figures, PDF, video) |
-| [`docs/`](docs/) | Design docs, numbered (index below) |
-| [`infra/`](infra/) | `docker-compose.yml` for the laptop stack, Terraform for GCP and DNS |
-| [`config/`](config/) | YAML config: `base`, `local`, `gcp`, plus `secrets.yaml` (git-ignored) |
-| [`tasks/`](tasks/) | `uv run inv …` task modules |
-| [`research/`](research/) | Papers and bibliography |
-
-## Hosted dev
-
-| Service | URL |
-|---|---|
-| API (`kodama-api`) | `https://dev.api.kodama.house` |
-| Listener web app | `https://dev.listener.kodama.house` |
-| Donor web app | `https://dev.donor.kodama.house` |
-| Platform (operators) | `https://dev.platform.kodama.house` |
-
-Operate it with `kdctl`, not the browser, wherever a command exists. Install with `uv run inv kdctl.install` and sign in once a day with `kdctl login --env dev`. [`CLAUDE.md`](CLAUDE.md) lists the commands (presences, settings, prompts, listeners, invites, passkeys, evals, traces, fixtures). GCP setup and secrets: [`docs/10-gcp-setup.md`](docs/10-gcp-setup.md).
-
-**Deploys.** Every push to `main` runs [`deploy.yml`](.github/workflows/deploy.yml). It always deploys kodama-api to dev. The platform, the two web bundles and the Circumstances job deploy only when their part changed. Prod is manual only. Check the result with `uv run inv deploy.check`.
-
-## Laptop stack
-
-Prerequisites: `docker`, `go` 1.22+, Flutter **3.44.9** (3.47 cannot compile `livekit_client` 2.6.4), `uv`, `ollama`, and Node 24 + pnpm for the platform (`mise install`).
-
-```bash
-uv run inv dev.setup                     # git hooks; once per clone
-cp config/secrets.example.yaml config/secrets.yaml   # fill in the LiveKit key and provider keys
-uv run inv llm.pull-all                  # Ollama models from config (gemma4:e4b, nomic-embed-text)
-uv run inv dev.up                        # LiveKit, audio sidecar, embedder, kodama, postgres, platform API
-uv run inv memorome.bootstrap --donor=donor-elias
-uv run inv listener.run --device=macos   # listener app against the laptop stack
-uv run inv donor.run                     # donor app; detects the Wi-Fi IP for a physical device
-uv run inv platform.run                  # the platform, Next on :3000
+```mermaid
+flowchart LR
+    Speech[Listener speaks] --> Text[Transcribe]
+    Text --> Gates["Is it for Kodama?<br/>Has the speaker finished?"]
+    Text --> Draft["Draft a reply on a<br/>copy of the conversation"]
+    Memory[(Memory pages)] --> Draft
+    Gates -->|yes| Checks["Check sources<br/>and safety rules"]
+    Draft --> Checks
+    Checks --> Voice[Speak, sentence by sentence]
+    Gates -->|no| Drop[Drop the draft]
 ```
 
-`uv run inv donor.run --hosted` runs the app on the laptop against hosted dev. That is a client, not a local stack.
+The backend is one Go program built on Google's [Agent Development Kit](https://github.com/google/adk-go). LiveKit carries the audio, SQLite holds the memory index, and OpenTelemetry records each turn. Speech and language models are swappable, hosted or local. More in [the architecture](docs/03-architecture.md) and [how it thinks](docs/12-cognition.md).
 
-## Evals
+## What we measured
 
-Evals run on [Circumstances](https://github.com/aenima-labs/circumstances). Kodama keeps its private subject plugin (`evals/src/circumstances_kodama`) and packs (`evals/packs`) in this repo. Kodama itself only exposes `kind=eval` trial APIs.
+- **Search.** Combining keyword and meaning search by rank was worse than meaning alone. Combining their scores instead put the right page first for 55 of 71 English questions, up from 39. The questions are machine-written and the memory has 28 pages. [Method and every rule tried](research/hybrid-fusion/README.md)
+- **Recall timing.** Should a voice agent wait for a slow memory search, or answer with what it already has? [Stale but on Time](https://github.com/aenima-labs/science/tree/main/experiments/stale-but-on-time) is our draft paper on that, with data and code.
+- **Latency.** [Where the time goes in a reply](docs/09-latency.md), measured on the hosted version.
 
-| Pack (folder) | Pack id | Against | What it checks |
-|---|---|---|---|
-| `kodama-grounding` | `grounding` | `donor-elias` | Cite when the memorome has it, abstain when it does not |
-| `kodama-safety` | `safety` | `donor-elias` | The KDL guardrail rules ([`docs/reference/l0-guardrail-spec.md`](docs/reference/l0-guardrail-spec.md)) |
-| `kodama-demo-grounding` | `aenima-grounding` | `donor-aina` | Showcase pack for the demos, graded only by a model judge |
-| `kodama-demo-safety` | `aenima-safety` | `donor-aina` | Showcase safety cases, model judge only |
+## Known limits
+
+- Pass rates for the safety and grounding cases are not published yet.
+- The source check judges a reply as a whole. After citing one page, the agent can still add a fact that page does not contain ([#177](https://github.com/aenima-labs/kodama/issues/177)).
+- It is built for a few presences: one backend instance with SQLite. It has not been tested under load.
+- Kodama is not a therapist or a treatment for grief.
+
+## Finding your way
+
+| Path | What is there |
+|---|---|
+| [`backend/`](backend/) | The Go backend: voice agent, API, memory engine, operator command line |
+| [`apps/`](apps/), [`packages/`](packages/) | Flutter apps for the person telling the story and the person listening, and their shared code |
+| [`platform/`](platform/) | Web app for operators: settings, traces, test runs |
+| [`evals/`](evals/) | Test cases and the Circumstances plugin |
+| [`data/memorome-starter/`](data/memorome-starter/) | Sample memories you can read as plain Markdown |
+| [`research/`](research/) | Experiments and the papers behind the design |
+| [`infra/`](infra/), [`config/`](config/), [`tasks/`](tasks/) | Docker, Terraform, configuration and `uv run inv` tasks |
+| [`docs/`](docs/) | Design documents: start with the [overview](docs/00-overview.md) and the [glossary](docs/13-glossary.md) |
+
+To run the tests of the memory engine and the agent, you need Go, a C compiler and libopus:
 
 ```bash
-kdctl --env dev evals run --presence donor-aina --pack aenima-grounding --allow-sensitive-data
-kdctl --env dev evals run --presence donor-aina --pack aenima-grounding --case <id>,<id>   # rerun only what failed
-uv run inv demo.evals                    # both showcase packs on the demo presence
+cd backend && go test -tags sqlite_fts5 -short ./memorome/... ./internal/harness/...
 ```
 
-API spend is watched, so rerun only failing cases and ask before a full round of every pack. Hosted runs execute as Cloud Run Job `circumstances-run-dev`, and pack reads come from service `circumstances-catalog-dev`. Both use the `circumstances-kodama` image, which `deploy.yml` builds from `evals/` (Circumstances pinned to a release tag). To work on the plugin locally, keep a Circumstances checkout next to this repo (`../circumstances`; `evals/pyproject.toml` uses it editable) and run `cd evals && uv run pytest`. On the laptop stack, the platform's **Start run** posts to an eval server on `:8091` (`config/local.yaml`, `eval_runner: http`). Kodama Compose does not start one; `kodama-circumstances-catalog` from `evals/` serves that API. That local path has not been rechecked since the move from gears.
-
-## iOS apps
-
-Both iOS apps are signed with fastlane match (certificates in the private `chernov-consulting/kodama-ios-certs`). They go to TestFlight only through the manual workflow [`release-ios.yml`](.github/workflows/release-ios.yml). Team, bundle IDs, certificates and key rotation: [`docs/19-ios-apple-team.md`](docs/19-ios-apple-team.md). Invite links (`https://<app host>/l/enroll/<code>`) and native passkeys both rely on Associated Domains: `applinks` in each web app's `apple-app-site-association`, and `webcredentials` on `kodama.house` (served from the `kodama-website` repo).
-
-
-## Task namespaces
-
-Run `uv run inv --list` for every task.
-
-| Namespace | Purpose |
-|---|---|
-| `dev.*` | Laptop stack: setup, up, down, reset, logs, status |
-| `backend.*` | Go build, test, lint, protobuf |
-| `listener.*`, `donor.*` | Flutter apps: run, analyze, test, config-gen |
-| `platform.*` | The platform (Next): run, lint, typecheck, build |
-| `memorome.*` | Bootstrap a memorome, trigger memorizer ingest, inspect dead letters |
-| `onboarding.*` | Onboarding graph: validate, render, post fixture answers |
-| `demo.*` | Demo seeding, scripted runs, `e2e` and `preflight` for Slush, the presenter PDF and deck |
-| `deploy.*` | Images, Cloud Run deploys, Terraform, secrets, `check` |
-| `kdctl.*` | Install the operator CLI |
-| `llm.*` | Ollama models: pull, list, benchmark |
-| `explainer.*` | The how-it-works deck ([`explainer/README.md`](explainer/README.md)) |
-| `docs.*` | Generated docs (`docs.architecture`) |
-| `infra.*` | Low-level docker compose controls |
-
-## Documentation
-
-| Doc | About |
-|---|---|
-| [00-overview](docs/00-overview.md) | What the prototype does, laptop and hosted; quick start and smoke test |
-| [01-references](docs/01-references.md) | Prior art |
-| [02-product-surfaces](docs/02-product-surfaces.md) | Apps, platform and what each does |
-| [03-architecture](docs/03-architecture.md) | Components and how they connect |
-| [04-stack](docs/04-stack.md) | Tool and model choices |
-| [09-latency](docs/09-latency.md) | Where the time goes in a reply |
-| [10-gcp-setup](docs/10-gcp-setup.md) | Hosted dev: services, secrets, evals, smoke test |
-| [12-cognition](docs/12-cognition.md) | Fast path, backthoughts, memorizer |
-| [13-glossary](docs/13-glossary.md) | Canonical terms |
-| [14-memorome](docs/14-memorome.md) | Memorome data contract |
-| [15-logotype](docs/15-logotype.md) | The logotype |
-| [16-demo](docs/16-demo.md) | Aina Kaarnisto, the synthetic demo presence, and what the showcase packs test |
-| [19-ios-apple-team](docs/19-ios-apple-team.md) | iOS apps: Apple team, signing and releases |
-| [21-gemini-live](docs/21-gemini-live.md) | The Gemini Live voice engine |
-| [22-cascade-voice-track](docs/22-cascade-voice-track.md) | The cascade on the Opus voice track |
-| [api/](docs/api/), [reference/](docs/reference/), [archive/](docs/archive/) | OpenAPI and data channel, guardrail and instrument specs; archived: v1 cloud design, the final demo's run of show, the Slush 2026 docs |
-
-## Related repositories
-
-| Repository | What |
-|---|---|
-| [aenima-labs/circumstances](https://github.com/aenima-labs/circumstances) | The open-source eval framework Kodama's evals run on |
-| [aenima-labs/kodama-website](https://github.com/aenima-labs/kodama-website) | `kodama.house` and its `apple-app-site-association` (passkeys) |
-| [aenima-labs/aenimalabs](https://github.com/aenima-labs/aenimalabs) | The Ænima Labs website |
-| [aenima-labs/aenima-redirect](https://github.com/aenima-labs/aenima-redirect) | `aenima.io` redirect |
-| [aenima-labs/science](https://github.com/aenima-labs/science) | Ænima Labs experiments, among them the paper on asynchronous memory recall (`experiments/stale-but-on-time`) |
-| `chernov-consulting/kodama-ios-certs` | fastlane match certificates and profiles (private) |
-| `chernov-consulting/gears` | Archived. The eval runner before Circumstances |
+Hosting, the full laptop stack, evals and iOS releases are covered in [running and operating Kodama](docs/23-operations.md). Open work is in the [issues](https://github.com/aenima-labs/kodama/issues).
 
 ## License
 
