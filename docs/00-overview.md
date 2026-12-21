@@ -104,6 +104,7 @@ Do not run `corpus.seed` or `corpus.wipe`: they are deprecated no-ops. Do not ru
 | [19-ios-apple-team.md](19-ios-apple-team.md) | iOS signing: Apple team, bundle IDs, certificates, releases |
 | [21-gemini-live.md](21-gemini-live.md) | The Gemini Live voice engine |
 | [22-cascade-voice-track.md](22-cascade-voice-track.md) | The cascade on the Opus voice track |
+| [23-operations.md](23-operations.md) | Running and operating Kodama: hosted dev, laptop stack, evals, iOS apps, tasks |
 | [api/](api/) | OpenAPI, data channel messages, tool schemas |
 | [reference/](reference/) | L0 guardrail, L1 and L2 source specs; old and new commit ids from the history rewrite of 21 December 2026 |
 | [archive/](archive/) | Historical: v1 cloud architecture, the final demo's run of show, the Slush 2026 docs |
