@@ -8,14 +8,19 @@
 #   platform   eslint on staged platform/frontend files; tsc when any .ts/.tsx (as CI)
 #   Flutter    flutter analyze in each touched app or package (as CI)
 #
-# Tests stay in CI. Skip once with `git commit --no-verify`, or set
+#   binaries   check_binaries.py on every staged file; runs even with
+#              KODAMA_SKIP_HOOKS=1, and CI repeats it on every commit of a PR
+#
+# Tests stay in CI. Skip the rest once with `git commit --no-verify`, or set
 # KODAMA_SKIP_HOOKS=1. Installed by `uv run inv dev.setup`
 # (git config core.hooksPath .githooks).
 
-[ "${KODAMA_SKIP_HOOKS:-}" = "1" ] && exit 0
-
 root=$(git rev-parse --show-toplevel) || exit 1
 cd "$root" || exit 1
+
+python3 .githooks/check_binaries.py --staged >/dev/null || exit 1
+
+[ "${KODAMA_SKIP_HOOKS:-}" = "1" ] && exit 0
 
 staged=$(git diff --cached --name-only --diff-filter=ACMR)
 [ -z "$staged" ] && exit 0

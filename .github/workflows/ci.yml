@@ -344,6 +344,28 @@ jobs:
       - name: Spellcheck app and backend
         run: cspell lint --no-progress --gitignore --locale en-GB,en apps packages backend
 
+  # ---- No binaries ----------------------------------------------------------------
+  # Always runs. On a PR it reads every commit, so a binary that one commit adds
+  # and a later one deletes still fails: it would stay in history.
+
+  binaries:
+    name: No binaries
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Check every commit of the pull request
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: python3 .githooks/check_binaries.py --range "$BASE..HEAD"
+
+      - name: Check the tree
+        run: python3 .githooks/check_binaries.py --tree HEAD
+
   # ---- Aggregation gate -------------------------------------------------------
   # Suites are conditionally skipped on PRs that don't touch their paths, so
   # this job gives Deploy and branch protection a single, always-run check to
@@ -351,7 +373,7 @@ jobs:
   # dependencies are fine.
   ci:
     name: CI
-    needs: [go, flutter, python, platform, spelling]
+    needs: [binaries, go, flutter, python, platform, spelling]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
