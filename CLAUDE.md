@@ -43,6 +43,16 @@ kdctl --env dev invites mint --presence donor-aina --listener <listener-id> --em
 
 `settings set` also pins a stored prompt version: `prompts.friend=3` (likewise `prompts.interviewer`, `prompts.schema_default`, `prompts.recall_reader`). A prompt edit reaches a presence only through that pin. `--env` is `dev` or `prod`. `--json` is for scripts. `settings clone` prints the new id. `llm.model` is the voice model (`models.realtime`). `fillers=off|light|normal|heavy` is how much Kodama says while a reply is prepared, and `fillers.after_ms=N` the wait before the first phrase. `recall=tool|wait|background|both` is where memorome recall sits on a listener's reply path (`tool`, the default, leaves it to the model's `memorome_search`); `recall.tool=on|off`, `recall.wait_level=N` and `recall.background_level=N` refine it (`docs/12-cognition.md` §4.1): level 0 is the fused search, 1 adds filters, cues and links, and 2 has a model, the recall reader, keep the pages the reply needs. `recall.neighbors=on` also offers the listener's reply model `memorome_neighbors`, the walk along a page's links (default `off`); it needs the lookup tools, so a mode that withholds them takes `recall.tool=on` with it. `recall_reader.provider=…` and `recall_reader.model=…` pick that model (`models.recall_reader`; each provider defaults to its fast model, Ollama to the deployment's `ollama.model`), `recall_reader.temperature=T` (0 to 2; 0, the default, leaves it to the provider) its sampling, and `prompts.recall_reader` its prompt. `memorizer.jobs=off` keeps a presence's sessions from the memorizer during an evaluation run. Embeddings are deployment config, not a presence setting. A missing login exits 3.
 
+## No binaries in git
+
+Never commit compiled programs, libraries, archives, databases, model weights or any other build output, and never a file over 1 MB. Git keeps a file forever, so deleting it later does not help. Images, fonts and PDFs are allowed under 1 MB.
+
+- `.githooks/check_binaries.py` enforces this before every commit, and CI repeats it on every commit of a pull request. Do not get around it with `--no-verify`.
+- Build outside the tree or into an ignored folder: `go build -o bin/<name> ./cmd/<name>` in `backend/`. Stage files by name, not with `git add -A` after a build.
+- Large results, models and media go to a bucket or a release, with a link.
+- An exception is a line in `MEDIA` or `LARGE` in the script, and needs Anton's approval in the pull request.
+- If one slips into a branch, remove it from the branch's history before merging. A commit that deletes it is not enough.
+
 ## Work tracking
 
 Kodama's work is tracked as issues on the Ænima Labs board (https://github.com/orgs/aenima-labs/projects/1), not in files here. Start from a ticket: find or open one before writing code. `hq` lives in `aenima-labs/hq` (`/Users/achernov/projects/aenima/hq/bin/hq` on Anton's Mac):
