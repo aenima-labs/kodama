@@ -383,8 +383,10 @@ resource "google_iam_workload_identity_pool_provider" "github" {
   }
 
   # Trust the repository by its numeric id, which survives transfers and renames
-  # (it moved from chernov-consulting to aenima-labs on 1 Dec 2026).
-  attribute_condition = "assertion.repository_id == '${local.github_repository_id}'"
+  # (it moved from chernov-consulting to aenima-labs on 1 Dec 2026), and only
+  # for runs on main: a run on any other branch, tag or pull request gets no
+  # Google Cloud credentials, so it cannot deploy.
+  attribute_condition = "assertion.repository_id == '${local.github_repository_id}' && assertion.ref == 'refs/heads/main'"
 }
 
 resource "google_service_account" "github_actions" {
