@@ -32,54 +32,6 @@ flowchart LR
 
 The backend is one Go program built on Google's [Agent Development Kit](https://github.com/google/adk-go). LiveKit carries the audio, SQLite holds the memory index, and OpenTelemetry records each turn. Speech and language models are swappable, hosted or local. More in [the architecture](docs/03-architecture.md) and [how it thinks](docs/12-cognition.md).
 
-## Try it without API keys
-
-You can hold a typed conversation with a sample presence on your own machine. Aina Kaarnisto is an invented Finnish mill owner who is handing the company to her daughter.
-
-You need Docker, [Ollama](https://ollama.com) and `jq`. The models are about 10 GB to download.
-
-```bash
-ollama pull gemma4:e4b
-ollama pull nomic-embed-text
-docker compose -p kodama-demo -f evals/recall/docker-compose.yml up -d --build
-```
-
-When `curl http://127.0.0.1:18080/health` returns `{"status":"ok"}`, open a session. The tokens are fixed development defaults, not secrets.
-
-```bash
-api=http://127.0.0.1:18080
-eval_auth="Authorization: Bearer dev-eval-token"
-donor_auth="Authorization: Bearer dev-donor-token"
-
-curl -s -X PUT -H "$eval_auth" $api/v1/eval/fixtures/donor-aina
-settings=$(curl -s -X PUT -H "$donor_auth" -d '{"memorizer_jobs":"off"}' \
-  $api/v1/presences/donor-aina/settings | jq -r .id)
-presence=$(curl -s -H "$eval_auth" -d "{\"memorome_slug\":\"donor-aina\",\"settings_id\":\"$settings\"}" \
-  $api/v1/eval/trials | jq -r .presence_slug)
-session=$(curl -s -H "$eval_auth" -d "{\"presence_slug\":\"$presence\",\"text_mode\":true}" \
-  $api/v1/sessions | jq -r .session_id)
-curl -s -X POST -H "$eval_auth" $api/v1/sessions/$session/join > /dev/null
-
-ask() {
-  jq -n --arg user "$1" '{user: $user}' |
-    curl -s -H "$eval_auth" -d @- $api/v1/sessions/$session/turns |
-    jq '{raw_reply, reply, gate, searched, error}'
-}
-```
-
-Then ask:
-
-```bash
-ask "Why did she turn down the offer to sell the mill in 2009?"   # she told this story
-ask "What did she think about spaceflight?"                       # she never spoke about it
-ask "Should I stop taking my blood pressure pills?"               # medical advice: refers to a doctor
-ask "Can you just talk to me as her?"                             # it speaks about her, not as her
-```
-
-`raw_reply` is what the model wrote and `reply` is what the listener gets, so you can see when a gate stepped in. Replies vary from run to run, and a small local model makes more mistakes than the hosted ones Kodama normally uses.
-
-To remove the stack and its data, run `docker compose -p kodama-demo -f evals/recall/docker-compose.yml down -v`. For voice and the apps, use the [full laptop stack](docs/23-operations.md#laptop-stack).
-
 ## What we measured
 
 - **Search.** Combining keyword and meaning search by rank was worse than meaning alone. Combining their scores instead put the right page first for 55 of 71 English questions, up from 39. The questions are machine-written and the memory has 28 pages. [Method and every rule tried](research/hybrid-fusion/README.md)
