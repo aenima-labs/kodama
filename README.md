@@ -36,7 +36,7 @@ The backend is one Go program built on Google's [Agent Development Kit](https://
 
 You can hold a typed conversation with a sample presence on your own machine. Aina Kaarnisto is an invented Finnish mill owner who is handing the company to her daughter.
 
-You need Docker, [Ollama](https://ollama.com) and `jq`. The models are about 7 GB to download.
+You need Docker, [Ollama](https://ollama.com) and `jq`. The models are about 10 GB to download.
 
 ```bash
 ollama pull gemma4:e4b
