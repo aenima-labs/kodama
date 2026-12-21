@@ -36,12 +36,12 @@ The backend is one Go program built on Google's [Agent Development Kit](https://
 
 You can hold a typed conversation with a sample presence on your own machine. Aina Kaarnisto is an invented Finnish mill owner who is handing the company to her daughter.
 
-You need Docker, [Ollama](https://ollama.com) and `jq`. The models are about 10 GB to download.
+You need Docker, [Ollama](https://ollama.com) and `jq`. The models are about 7 GB to download.
 
 ```bash
 ollama pull gemma4:e4b
 ollama pull nomic-embed-text
-docker compose -p kodama-recall -f evals/recall/docker-compose.yml up -d --build
+docker compose -p kodama-demo -f evals/recall/docker-compose.yml up -d --build
 ```
 
 When `curl http://127.0.0.1:18080/health` returns `{"status":"ok"}`, open a session. The tokens are fixed development defaults, not secrets.
@@ -78,7 +78,7 @@ ask "Can you just talk to me as her?"                             # it speaks ab
 
 `raw_reply` is what the model wrote and `reply` is what the listener gets, so you can see when a gate stepped in. Replies vary from run to run, and a small local model makes more mistakes than the hosted ones Kodama normally uses.
 
-To remove the stack and its data, run `docker compose -p kodama-recall -f evals/recall/docker-compose.yml down -v`. For voice and the apps, use the [full laptop stack](docs/23-operations.md#laptop-stack).
+To remove the stack and its data, run `docker compose -p kodama-demo -f evals/recall/docker-compose.yml down -v`. For voice and the apps, use the [full laptop stack](docs/23-operations.md#laptop-stack).
 
 ## What we measured
 
