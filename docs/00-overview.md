@@ -105,5 +105,5 @@ Do not run `corpus.seed` or `corpus.wipe`: they are deprecated no-ops. Do not ru
 | [21-gemini-live.md](21-gemini-live.md) | The Gemini Live voice engine |
 | [22-cascade-voice-track.md](22-cascade-voice-track.md) | The cascade on the Opus voice track |
 | [api/](api/) | OpenAPI, data channel messages, tool schemas |
-| [reference/](reference/) | L0 guardrail, L1 and L2 source specs |
+| [reference/](reference/) | L0 guardrail, L1 and L2 source specs; old and new commit ids from the history rewrite of 21 December 2026 |
 | [archive/](archive/) | Historical: v1 cloud architecture, the final demo's run of show, the Slush 2026 docs |
