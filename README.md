@@ -1,10 +1,10 @@
 # Kodama
 
-A voice companion that carries a person's story to the people they choose.
+An identity continuity service: a living AI guide that passes a person's knowledge and judgement on to the heirs they choose.
 
 Someone tells Kodama about their life in spoken interviews. Kodama turns the recordings into a memory of linked pages. Later, a daughter or a successor can ask it questions out loud. It answers from what the person really said, and says so when they never spoke about something. It talks *about* the person, never *as* them.
 
-**Status:** a working prototype with voice, two Flutter apps and an operator platform. It has never run as a public service. The venture is paused, and Kodama continues as an open-source project led by [Anton Chernov](https://github.com/lebeg). Every person in this repository's demos and tests is invented.
+**Status:** a working prototype with voice, two Flutter apps and an operator platform. It has never run as a public service. Every person in this repository's demos and tests is invented.
 
 ## What is worth reading here
 
