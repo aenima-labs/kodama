@@ -146,3 +146,13 @@ func TestImport(t *testing.T) {
 		t.Fatal("a second import of the same presence was accepted")
 	}
 }
+
+func TestSessionMetadataDatesOnlyTheEnd(t *testing.T) {
+	var m map[string]any
+	if err := json.Unmarshal([]byte(Session{ID: "session-01", Title: "Session 1", Date: "2023-04-18"}.Metadata()), &m); err != nil {
+		t.Fatal(err)
+	}
+	if m["valid_to"] != "2023-04-18" || m["valid_from"] != nil {
+		t.Fatalf("metadata = %v; want valid_to only, so earlier periods still reach the session", m)
+	}
+}
