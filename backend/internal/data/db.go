@@ -191,6 +191,9 @@ func migrateAddColumns(db *sql.DB) error {
 	if err := addColumnIfMissing(db, "device_tokens", "client_platform", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		return err
 	}
+	if err := addColumnIfMissing(db, "device_tokens", "approved_by", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
 	if err := addColumnIfMissing(db, "presences", "active_settings_id", "TEXT"); err != nil {
 		return err
 	}

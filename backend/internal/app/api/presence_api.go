@@ -32,6 +32,17 @@ import (
 //	PUT    /v1/presences/{slug}/settings   — write a profile's model settings
 func registerPresenceRoutes(mux *http.ServeMux, cfg *config.Config, presenceRepo data.PresenceStore, nc *nats.Conn, templateVoids []onboarding.VoidTemplate) {
 	mux.HandleFunc("GET /v1/presences", func(w http.ResponseWriter, r *http.Request) {
+		token := bearerToken(r)
+		if _, _, ok := resolveRole(cfg, nil, r.Context(), token); !ok && !hasValidAdminToken(r, cfg) {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		device, scoped, err := deviceScope(r.Context(), token)
+		if err != nil {
+			slog.Error("look up device token", "err", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
 		list, err := presenceRepo.List(r.Context())
 		if err != nil {
 			http.Error(w, "list presences: "+err.Error(), http.StatusInternalServerError)
@@ -40,32 +51,28 @@ func registerPresenceRoutes(mux *http.ServeMux, cfg *config.Config, presenceRepo
 		if list == nil {
 			list = []data.Presence{}
 		}
-		if id, ok := devicePresenceID(r, cfg); ok {
-			list = scopePresences(list, id)
+		if scoped && !device.Admin {
+			list = scopePresences(list, device.PresenceID)
 		}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(list)
 	})
 
 	mux.HandleFunc("DELETE /v1/presences/{slug}", func(w http.ResponseWriter, r *http.Request) {
-		// Require donor bearer token to delete a profile.
-		if !hasValidDonorToken(r, cfg) {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
+		if _, ok := donorPresence(w, r, cfg, presenceRepo); !ok {
 			return
 		}
-
 		slug := r.PathValue("slug")
-		if !isValidSlug(slug) {
-			http.Error(w, "invalid slug", http.StatusBadRequest)
-			return
-		}
-
 		if err := presenceRepo.DeleteSlug(r.Context(), slug); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
+			switch {
+			case errors.Is(err, sql.ErrNoRows):
 				http.Error(w, "presence not found", http.StatusNotFound)
-				return
+			case errors.Is(err, data.ErrPresenceInUse):
+				http.Error(w, "this presence has sessions or memories, so it cannot be deleted here", http.StatusConflict)
+			default:
+				slog.Error("delete presence", "slug", slug, "err", err)
+				http.Error(w, "internal error", http.StatusInternalServerError)
 			}
-			http.Error(w, "delete presence: "+err.Error(), http.StatusInternalServerError)
 			return
 		}
 
@@ -76,6 +83,10 @@ func registerPresenceRoutes(mux *http.ServeMux, cfg *config.Config, presenceRepo
 		// Require donor bearer token to create a profile.
 		if !hasValidDonorToken(r, cfg) {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		// A donor's own sign-in opens one presence, never a new one.
+		if !opensPresence(w, r, bearerToken(r), "") {
 			return
 		}
 
@@ -132,14 +143,8 @@ func registerPresenceRoutes(mux *http.ServeMux, cfg *config.Config, presenceRepo
 	})
 
 	mux.HandleFunc("GET /v1/presences/{slug}/settings", func(w http.ResponseWriter, r *http.Request) {
-		if !hasValidDonorToken(r, cfg) && !hasValidAdminToken(r, cfg) {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return
-		}
-		slug := r.PathValue("slug")
-		presenceID, err := presenceRepo.ResolveSlug(r.Context(), slug)
-		if err != nil {
-			http.Error(w, "presence not found", http.StatusNotFound)
+		presenceID, ok := donorOrAdminPresence(w, r, cfg, presenceRepo)
+		if !ok {
 			return
 		}
 		row, err := presenceRepo.GetActiveSettings(r.Context(), presenceID)
@@ -156,14 +161,8 @@ func registerPresenceRoutes(mux *http.ServeMux, cfg *config.Config, presenceRepo
 	})
 
 	mux.HandleFunc("PUT /v1/presences/{slug}/settings", func(w http.ResponseWriter, r *http.Request) {
-		if !hasValidDonorToken(r, cfg) {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return
-		}
-		slug := r.PathValue("slug")
-		presenceID, err := presenceRepo.ResolveSlug(r.Context(), slug)
-		if err != nil {
-			http.Error(w, "presence not found", http.StatusNotFound)
+		presenceID, ok := donorPresence(w, r, cfg, presenceRepo)
+		if !ok {
 			return
 		}
 		var models provider.ProfileSettings
@@ -181,8 +180,7 @@ func registerPresenceRoutes(mux *http.ServeMux, cfg *config.Config, presenceRepo
 	})
 
 	mux.HandleFunc("POST /v1/presences/{slug}/settings/{id}/deploy", func(w http.ResponseWriter, r *http.Request) {
-		if !hasValidDonorToken(r, cfg) && !hasValidAdminToken(r, cfg) {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
+		if _, ok := donorOrAdminPresence(w, r, cfg, presenceRepo); !ok {
 			return
 		}
 		slug := r.PathValue("slug")
@@ -315,32 +313,8 @@ func writeSettingsFiles(ctx context.Context, repo data.PresenceStore, slug, disp
 	return prompts.WriteFiles(config.MemoromeRoot(), slug, displayName, files, prompts.WriteOptions{SkipSchemaIfExists: skipSchema})
 }
 
-// devicePresenceID is the presence a passkey (or other catalog device token)
-// was minted for. Static donor, listener, eval and admin bearers are not
-// scoped: they are deployment credentials, not a person's sign-in. Nor is an
-// admin passkey's token: it may open every presence.
-func devicePresenceID(r *http.Request, cfg *config.Config) (string, bool) {
-	token := bearerToken(r)
-	if token == "" || cfg == nil || requestAuth == nil || requestAuth.cat == nil {
-		return "", false
-	}
-	switch token {
-	case cfg.Auth.DonorToken, cfg.Auth.ListenerToken, cfg.Auth.EvalToken, cfg.Auth.AdminToken:
-		return "", false
-	}
-	t, err := requestAuth.cat.LookupDeviceToken(r.Context(), token)
-	if err != nil || t.PresenceID == "" || t.Admin {
-		return "", false
-	}
-	return t.PresenceID, true
-}
-
 // scopePresences keeps the presence a passkey opens and drops the rest.
-// An empty id leaves the catalog list unchanged.
 func scopePresences(list []data.Presence, presenceID string) []data.Presence {
-	if presenceID == "" {
-		return list
-	}
 	out := make([]data.Presence, 0, 1)
 	for _, p := range list {
 		if p.ID == presenceID {

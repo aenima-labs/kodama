@@ -100,6 +100,9 @@ func registerSessionRoutesJoinTimeout(
 			return
 		}
 		presenceID := presence.ID
+		if !opensPresence(w, r, bearerToken, presenceID) {
+			return
+		}
 		kind := presence.Kind
 		if kind == "" {
 			kind = data.PresenceKindReal
@@ -145,14 +148,8 @@ func registerSessionRoutesJoinTimeout(
 		// client sends cannot be a named listener's.
 		listenerID, named := req.Identity, false
 		bound, hasBound := listenerForToken(r.Context(), bearerToken)
-		if hasBound {
-			switch {
-			case bound.PresenceID == "" || bound.PresenceID == presenceID:
-				listenerID, named = bound.ListenerID, true
-			case !bound.Admin:
-				http.Error(w, "this passkey opens another presence", http.StatusForbidden)
-				return
-			}
+		if hasBound && bound.PresenceID == presenceID {
+			listenerID, named = bound.ListenerID, true
 		}
 		switch {
 		case listenerID == "" && isEval:
@@ -338,6 +335,9 @@ func registerSessionRoutesJoinTimeout(
 			http.Error(w, err.Error(), http.StatusForbidden)
 			return
 		}
+		if !opensSession(w, r, bearerToken, sess) {
+			return
+		}
 
 		doc, err := sessionDocumentFrom(sess)
 		if err != nil {
@@ -376,6 +376,9 @@ func registerSessionRoutesJoinTimeout(
 		}
 		if err := gateSessionKind(isEval, isAdmin, sess.Kind); err != nil {
 			http.Error(w, err.Error(), http.StatusForbidden)
+			return
+		}
+		if !opensSession(w, r, bearerToken, sess) {
 			return
 		}
 
@@ -431,6 +434,9 @@ func registerSessionRoutesJoinTimeout(
 		}
 		if err := gateSessionKind(isEval, false, sess.Kind); err != nil {
 			http.Error(w, err.Error(), http.StatusForbidden)
+			return
+		}
+		if !opensSession(w, r, bearerToken, sess) {
 			return
 		}
 

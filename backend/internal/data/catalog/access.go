@@ -75,7 +75,7 @@ func randomHex(n int) (string, error) {
 	return hex.EncodeToString(b), nil
 }
 
-// CreateInvite mints an 8-hex-char code for role on presenceID.
+// CreateInvite mints a 16-hex-char code for role on presenceID.
 func (s *Store) CreateInvite(ctx context.Context, presenceID, role, createdBy string, ttl time.Duration) (Invite, error) {
 	return s.CreateListenerInvite(ctx, presenceID, role, "", createdBy, ttl)
 }
@@ -99,7 +99,7 @@ func (s *Store) CreateListenerInvite(ctx context.Context, presenceID, role, list
 			return Invite{}, fmt.Errorf("catalog: listener %s is not active on this presence", listenerID)
 		}
 	}
-	code, err := randomHex(4)
+	code, err := randomHex(8)
 	if err != nil {
 		return Invite{}, err
 	}
@@ -269,6 +269,28 @@ func (s *Store) LookupDeviceToken(ctx context.Context, raw string) (DeviceToken,
 	t.PresenceID = presence.String
 	t.ListenerID = listener.String
 	return t, nil
+}
+
+// CloneDeviceToken stores newRaw as a token that opens what fromRaw opens: the
+// same role, presence, listener and passkey, so revoking the listener or the
+// passkey ends both.
+func (s *Store) CloneDeviceToken(ctx context.Context, fromRaw, newRaw string) error {
+	res, err := s.db.ExecContext(ctx, `
+		INSERT INTO device_tokens (id, token_hash, role, presence_id, listener_id, passkey_id)
+		SELECT $1, $2, role, presence_id, listener_id, passkey_id
+		FROM device_tokens WHERE token_hash = $3 AND revoked_at IS NULL`,
+		uuid.NewString(), HashToken(newRaw), HashToken(fromRaw))
+	if err != nil {
+		return fmt.Errorf("catalog: clone device token: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("catalog: clone device token: %w", err)
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // InsertNFCKey binds uid/publicID to a presence.

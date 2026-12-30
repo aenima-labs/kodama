@@ -140,24 +140,6 @@ func registerStagingRoutes(
 	})
 }
 
-func donorPresence(w http.ResponseWriter, r *http.Request, cfg *config.Config, presenceRepo data.PresenceStore) (string, bool) {
-	slug := r.PathValue("slug")
-	if !isValidSlug(slug) {
-		http.Error(w, "invalid slug", http.StatusBadRequest)
-		return "", false
-	}
-	if !hasValidDonorToken(r, cfg) {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
-		return "", false
-	}
-	presenceID, err := presenceRepo.ResolveSlug(r.Context(), slug)
-	if err != nil {
-		http.Error(w, "presence not found", http.StatusNotFound)
-		return "", false
-	}
-	return presenceID, true
-}
-
 func parseStagingFiles(w http.ResponseWriter, r *http.Request) ([]data.StagingFile, string, error) {
 	const maxUploadSize = 100 << 20
 	r.Body = http.MaxBytesReader(w, r.Body, maxUploadSize)

@@ -50,21 +50,8 @@ type formPayload struct {
 
 func registerOnboardingRoutes(mux *http.ServeMux, cfg *config.Config, presenceRepo data.PresenceStore, eng *onboarding.Engine, memoromeRoot string) {
 	resolve := func(w http.ResponseWriter, r *http.Request) (presenceID, slug string, ok bool) {
-		if !hasValidDonorToken(r, cfg) {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return "", "", false
-		}
-		slug = r.PathValue("slug")
-		if !isValidSlug(slug) {
-			http.Error(w, "invalid slug", http.StatusBadRequest)
-			return "", "", false
-		}
-		presenceID, err := presenceRepo.ResolveSlug(r.Context(), slug)
-		if err != nil {
-			http.Error(w, "presence not found", http.StatusNotFound)
-			return "", "", false
-		}
-		return presenceID, slug, true
+		presenceID, ok = donorPresence(w, r, cfg, presenceRepo)
+		return presenceID, r.PathValue("slug"), ok
 	}
 
 	mux.HandleFunc("GET /v1/presences/{slug}/onboarding", func(w http.ResponseWriter, r *http.Request) {

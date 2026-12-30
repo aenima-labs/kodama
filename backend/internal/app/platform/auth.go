@@ -385,7 +385,7 @@ func (s *Server) registerAuthRoutes(mux *http.ServeMux) {
 		}
 		state := randomState()
 		next := r.URL.Query().Get("next")
-		if next == "" || !strings.HasPrefix(next, "/") {
+		if !localPath(next) {
 			next = "/"
 		}
 		http.SetCookie(w, &http.Cookie{
@@ -436,7 +436,7 @@ func (s *Server) registerAuthRoutes(mux *http.ServeMux) {
 		}
 		s.sessions.issue(w, op.ID)
 		next := rest
-		if next == "" || !strings.HasPrefix(next, "/") {
+		if !localPath(next) {
 			next = "/"
 		}
 		http.Redirect(w, r, next, http.StatusFound)
@@ -542,4 +542,10 @@ func (s *Server) requireJobToken(next http.HandlerFunc) http.HandlerFunc {
 		}
 		next(w, r)
 	}
+}
+
+// localPath reports whether next is a path on this site. "//host" and "/\\host"
+// start with a slash, but browsers read them as another site.
+func localPath(next string) bool {
+	return strings.HasPrefix(next, "/") && !strings.HasPrefix(next, "//") && !strings.ContainsAny(next, "\\\r\n\t")
 }

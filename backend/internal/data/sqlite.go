@@ -645,9 +645,15 @@ func (r *PresenceRepo) UpdateDisplayName(ctx context.Context, presenceID, displa
 
 // DeleteSlug removes the presence row matching slug.
 // Returns an error wrapping sql.ErrNoRows if no row matched.
+// ErrPresenceInUse means rows still point at the presence, such as its sessions.
+var ErrPresenceInUse = errors.New("presence is in use")
+
 func (r *PresenceRepo) DeleteSlug(ctx context.Context, slug string) error {
 	res, err := r.d.Exec(ctx, `DELETE FROM presences WHERE slug = ?`, slug)
 	if err != nil {
+		if strings.Contains(err.Error(), "FOREIGN KEY constraint failed") {
+			return fmt.Errorf("delete presence %s: %w", slug, ErrPresenceInUse)
+		}
 		return fmt.Errorf("delete presence: %w", err)
 	}
 	n, err := res.RowsAffected()

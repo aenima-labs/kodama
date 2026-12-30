@@ -26,9 +26,14 @@ type memCatalog struct {
 	listeners map[string]catalog.Listener
 	// broken is a listener id whose lookup fails.
 	broken string
+	// down makes every token lookup fail.
+	down bool
 }
 
 func (m *memCatalog) LookupDeviceToken(_ context.Context, raw string) (catalog.DeviceToken, error) {
+	if m.down {
+		return catalog.DeviceToken{}, errors.New("catalog is down")
+	}
 	if t, ok := m.tokens[raw]; ok {
 		return t, nil
 	}
@@ -43,6 +48,15 @@ func (m *memCatalog) GetListener(_ context.Context, id string) (catalog.Listener
 		return l, nil
 	}
 	return catalog.Listener{}, catalog.ErrNotFound
+}
+
+func (m *memCatalog) CloneDeviceToken(_ context.Context, from, to string) error {
+	t, ok := m.tokens[from]
+	if !ok {
+		return catalog.ErrNotFound
+	}
+	m.tokens[to] = t
+	return nil
 }
 
 func (m *memCatalog) TouchDeviceClient(context.Context, string, string, string) error { return nil }

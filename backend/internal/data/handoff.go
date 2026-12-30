@@ -94,9 +94,12 @@ func ConsumeHandoff(ctx context.Context, db *DB, id string) error {
 	return err
 }
 
+// InsertDeviceToken stores a token a deployment token approved. It carries a
+// role and no presence, like the deployment token itself; a token that opens
+// one presence lives in the platform catalog.
 func InsertDeviceToken(ctx context.Context, db *DB, id, rawToken, role string) error {
 	_, err := db.Exec(ctx,
-		`INSERT INTO device_tokens (id, token_hash, role) VALUES (?, ?, ?)`,
+		`INSERT INTO device_tokens (id, token_hash, role, approved_by) VALUES (?, ?, ?, 'deployment')`,
 		id, hashToken(rawToken), role,
 	)
 	if err != nil {
@@ -105,10 +108,13 @@ func InsertDeviceToken(ctx context.Context, db *DB, id, rawToken, role string) e
 	return nil
 }
 
+// LookupDeviceTokenRole returns a stored token's role. Tokens from before
+// approved_by was recorded are refused: nothing says what their approver could
+// open, so those browsers pair again.
 func LookupDeviceTokenRole(ctx context.Context, db *DB, rawToken string) (string, error) {
 	var role string
 	err := db.QueryRow(ctx,
-		`SELECT role FROM device_tokens WHERE token_hash = ?`,
+		`SELECT role FROM device_tokens WHERE token_hash = ? AND approved_by <> ''`,
 		hashToken(rawToken),
 	).Scan(&role)
 	if errors.Is(err, sql.ErrNoRows) {
