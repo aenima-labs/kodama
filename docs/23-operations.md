@@ -1,6 +1,6 @@
 # Kodama: running and operating it
 
-> **Last updated:** 2026-12-21
+> **Last updated:** 2026-12-30
 
 For people who run Kodama: the hosted environment, the full laptop stack, evals, the iOS apps and the task list. If you only want to see what Kodama does, start with the [README](../README.md).
 
@@ -85,7 +85,7 @@ kdctl --env dev evals run --presence donor-aina --pack aenima-grounding --case <
 uv run inv demo.evals                    # both showcase packs on the demo presence
 ```
 
-API spend is watched, so rerun only failing cases and ask before a full round of every pack. Hosted runs execute as Cloud Run Job `circumstances-run-dev`, and pack reads come from service `circumstances-catalog-dev`. Both use the `circumstances-kodama` image, which `deploy.yml` builds from `evals/` (Circumstances pinned to a release tag). To work on the plugin locally, keep a Circumstances checkout next to this repo (`../circumstances`; `evals/pyproject.toml` uses it editable) and run `cd evals && uv run pytest`. On the laptop stack, the platform's **Start run** posts to an eval server on `:8091` (`config/local.yaml`, `eval_runner: http`). Kodama Compose does not start one; `kodama-circumstances-catalog` from `evals/` serves that API. That local path has not been rechecked since the move from gears.
+API spend is watched, so rerun only failing cases and ask before a full round of every pack. Hosted runs execute as Cloud Run Job `circumstances-run-dev`, and pack reads come from service `circumstances-catalog-dev`. Both use the `circumstances-kodama` image, which `deploy.yml` builds from `evals/` (Circumstances pinned to a release tag). The plugin's tests run with `cd evals && uv run pytest`; `evals/pyproject.toml` pins the same Circumstances release. To test against a local Circumstances checkout, run `uv run --with-editable <path> pytest`. On the laptop stack, the platform's **Start run** posts to an eval server on `:8091` (`config/local.yaml`, `eval_runner: http`). Kodama Compose does not start one; `kodama-circumstances-catalog` from `evals/` serves that API. That local path has not been rechecked since the move from gears.
 
 ## iOS apps
 

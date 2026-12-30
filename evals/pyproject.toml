@@ -1,7 +1,7 @@
 [project]
 name = "circumstances-kodama"
 version = "0.1.0"
-description = "Private Kodama subject plugin and packs for Circumstances"
+description = "Kodama subject plugin and packs for Circumstances"
 requires-python = ">=3.12"
 dependencies = [
   "circumstances>=0.1,<0.2",
@@ -12,7 +12,8 @@ dependencies = [
 ]
 
 [tool.uv.sources]
-circumstances = { path = "../../circumstances", editable = true }
+# The release the hosted image installs too (CIRCUMSTANCES_VERSION in Dockerfile).
+circumstances = { git = "https://github.com/aenima-labs/circumstances", tag = "v0.1.0" }
 
 [project.entry-points."circumstances.subjects"]
 kodama = "circumstances_kodama.plugin:KodamaSubjectPlugin"
