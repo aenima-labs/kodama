@@ -1,6 +1,0 @@
-#!/bin/sh
-# Previously pushed the vendored adk-go submodule before the parent repo.
-# adk-go is now the official google.golang.org/adk/v2 module, so this hook
-# is a no-op. Kept so existing `git config core.hooksPath .githooks` clones
-# do not break.
-exit 0

@@ -410,12 +410,6 @@ func (vs *VoiceSession) tts() model.BatchTtsClient {
 	return vs.deps.TTS
 }
 
-func (vs *VoiceSession) friendRunner() *adkrunner.Runner {
-	vs.mu.Lock()
-	defer vs.mu.Unlock()
-	return vs.deps.FriendRunner
-}
-
 func (vs *VoiceSession) classifierClient(id string) (adkmodel.LLM, provider.LLMSettings, error) {
 	vs.mu.Lock()
 	handler := vs.deps.Handler

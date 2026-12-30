@@ -555,11 +555,6 @@ func (d *DB) Path() string {
 	return d.path
 }
 
-func (d *DB) checkpointWAL(ctx context.Context) error {
-	_, err := d.db.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`)
-	return err
-}
-
 // OpenLabs opens the control-plane catalog. Same schema as a presence file
 // today (monolith-compatible); split files still use OpenSQLite.
 func OpenLabs(path string) (*DB, error) { return OpenSQLite(path) }

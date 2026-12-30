@@ -91,14 +91,6 @@ type voiceTrack struct {
 	queued, sent int64
 }
 
-func newVoiceTrack(session string, out VoiceTrack) (*voiceTrack, error) {
-	enc, err := newVoiceEncoder()
-	if err != nil {
-		return nil, err
-	}
-	return &voiceTrack{session: session, name: "live.voice", out: out, enc: enc}, nil
-}
-
 // startVoiceTrack publishes the voice track and starts sending frames.
 func startVoiceTrack(ctx context.Context, session string, publish func() (VoiceTrack, error)) (*voiceTrack, error) {
 	enc, err := newVoiceEncoder()
