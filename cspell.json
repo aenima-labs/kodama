@@ -458,6 +458,9 @@
     "chunker",
     "chunkers",
     "vecs",
-    "cctx"
+    "cctx",
+    "benchimport",
+    "LoCoMo",
+    "LongMemEval"
   ]
 }
