@@ -1,16 +1,29 @@
-# kodama
+# Kodama donor app
 
-A new Flutter project.
+The Flutter app for the person who tells their story. Kodama interviews them by voice, and they can read the memory it builds, add photos and answer the onboarding questions. It runs on iOS and the web.
 
-## Getting Started
+| Folder | What is there |
+|---|---|
+| `lib/screen/` | The interview, transcript and model settings |
+| `lib/screen/memorome/` | Browse and read memory pages, and add photos and video |
+| `lib/screen/onboarding/` | Questionnaires and progress |
+| `lib/service/` | Calls to the backend, and how memory pages and links are read |
 
-This project is a starting point for a Flutter application.
+Sessions, sign-in and shared widgets are in [`packages/kodama_core`](../../packages/README.md).
 
-A few resources to get you started if this is your first Flutter project:
+## Test
 
-- [Lab: Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Cookbook: Useful Flutter samples](https://docs.flutter.dev/cookbook)
+You need Flutter 3.44.9 and `uv`. From the repository root, generate the app's configuration first; the file is not in git:
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+```bash
+uv run inv donor.config-gen
+cd apps/donor && flutter pub get && flutter analyze && flutter test
+```
+
+## Run
+
+With the [laptop stack](../../docs/23-operations.md#laptop-stack) running:
+
+```bash
+uv run inv donor.run    # finds the stack from a phone on the same Wi-Fi
+```
