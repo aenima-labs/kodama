@@ -122,16 +122,16 @@ func ReadLoCoMo(r io.Reader) ([]Presence, error) {
 		if i < LoCoMoDevConversations {
 			p.Split = Dev
 		}
-		var nums []int
+		var numbers []int
 		for k := range s.Conversation {
 			if m := sessionKey.FindStringSubmatch(k); m != nil {
 				n, _ := strconv.Atoi(m[1])
-				nums = append(nums, n)
+				numbers = append(numbers, n)
 			}
 		}
-		sort.Ints(nums)
+		sort.Ints(numbers)
 		have := map[int]bool{}
-		for _, n := range nums {
+		for _, n := range numbers {
 			var turns []locomoTurn
 			if err := json.Unmarshal(s.Conversation[fmt.Sprintf("session_%d", n)], &turns); err != nil {
 				return nil, fmt.Errorf("locomo %s session %d: %w", s.SampleID, n, err)
