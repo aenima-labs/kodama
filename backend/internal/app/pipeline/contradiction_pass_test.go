@@ -229,7 +229,7 @@ func TestContradictionPass_OnlyConflictVoidsAreWritten(t *testing.T) {
 		"  - page: compiled/events/b.md\n    said: three looms\n    session: raw/transcripts/s2.md\n---\n\nTwo looms or three.\n"
 	model := &scriptedModel{calls: []toolCall{
 		write("compiled/events/x.md", sewingRoom),
-		toolCall{"memorome_append", map[string]any{"path": "compiled/events/a.md", "content": "\nmore\n"}},
+		{"memorome_append", map[string]any{"path": "compiled/events/a.md", "content": "\nmore\n"}},
 		write("compiled/voids/conflict-looms.md", void),
 	}}
 	srv := httptest.NewServer(model)

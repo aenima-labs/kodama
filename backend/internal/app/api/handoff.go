@@ -16,8 +16,8 @@ import (
 )
 
 const (
-	handoffTTL      = 5 * time.Minute
-	handoffCodeLen  = 8
+	handoffTTL       = 5 * time.Minute
+	handoffCodeLen   = 8
 	deviceTokenBytes = 32
 )
 

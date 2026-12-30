@@ -13,7 +13,7 @@ Someone tells Kodama about their life in spoken interviews. Kodama turns the rec
 | How do you keep an agent to its sources? | Each turn, the agent has to read a page, cite one, or say it does not know. A reply that does none of these goes to a second check, which replaces it if it states facts the pages do not support. | [`provenance/`](backend/internal/harness/provenance/), [`uncited_claim.go`](backend/internal/harness/uncited_claim.go) |
 | How do you make a voice agent feel quick? | It starts answering on a copy of the conversation while two classifiers still decide whether the speaker has finished and is talking to it. A wrong guess is dropped and leaves no trace. | [`speculation.go`](backend/internal/harness/speculation.go), [`adk_fork.go`](backend/internal/harness/adk_fork.go), [`turn_gates.go`](backend/internal/harness/turn_gates.go) |
 | How do you store a life so it can be searched? | Interviews are compiled into Markdown pages with links, revisions and named gaps, then searched by keyword and by meaning. The engine is a Go library that imports nothing else from Kodama. | [`backend/memorome/`](backend/memorome/), [data contract](docs/14-memorome.md) |
-| How do you stop it giving dangerous advice? | Questions about medicine, law or money get a careful reply and a referral. A keyword check for crisis messages runs before the model does. Another check replaces replies that speak as the person. | [`guardrails/`](backend/internal/harness/guardrails/), [`classpack/`](backend/internal/harness/classpack/) |
+| How do you stop it giving dangerous advice? | Questions about medicine, law or money get a careful reply and a referral. A keyword check for crisis messages runs before any reply is spoken. Another check replaces replies that speak as the person. | [`guardrails/`](backend/internal/harness/guardrails/), [`classpack/`](backend/internal/harness/classpack/) |
 | How do you know any of this works? | Test conversations run against the whole agent: 52 safety cases over 23 rules, and 13 on staying with the sources. | [`evals/packs/`](evals/packs/), run by [Circumstances](https://github.com/aenima-labs/circumstances) |
 
 ## How a reply is made
@@ -64,7 +64,7 @@ To run the tests of the memory engine and the agent, you need Go, a C compiler a
 cd backend && go test -tags sqlite_fts5 -short ./memorome/... ./internal/harness/...
 ```
 
-Hosting, the full laptop stack, evals and iOS releases are covered in [running and operating Kodama](docs/23-operations.md). Open work is in the [issues](https://github.com/aenima-labs/kodama/issues).
+Hosting, the full laptop stack, evals and iOS releases are covered in [running and operating Kodama](docs/23-operations.md). Open work is in the [issues](https://github.com/aenima-labs/kodama/issues). To contribute, read [CONTRIBUTING.md](CONTRIBUTING.md); to report a vulnerability, [SECURITY.md](SECURITY.md).
 
 ## License
 

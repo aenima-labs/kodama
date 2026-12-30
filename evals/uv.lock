@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.12"
 
 [[package]]
@@ -45,28 +45,11 @@ wheels = [
 [[package]]
 name = "circumstances"
 version = "0.1.0"
-source = { editable = "../../circumstances" }
+source = { git = "https://github.com/aenima-labs/circumstances?tag=v0.1.0#269676781062984379d807d924db1441222947ef" }
 dependencies = [
     { name = "pydantic" },
     { name = "pyyaml" },
 ]
-
-[package.metadata]
-requires-dist = [
-    { name = "build", marker = "extra == 'dev'", specifier = ">=1.2" },
-    { name = "fastapi", marker = "extra == 'server'", specifier = ">=0.115" },
-    { name = "httpx", marker = "extra == 'dev'", specifier = ">=0.27" },
-    { name = "httpx", marker = "extra == 'http'", specifier = ">=0.27" },
-    { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.13" },
-    { name = "pydantic", specifier = ">=2.10" },
-    { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
-    { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = ">=0.24" },
-    { name = "pyyaml", specifier = ">=6.0" },
-    { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.8" },
-    { name = "types-pyyaml", marker = "extra == 'dev'", specifier = ">=6.0" },
-    { name = "uvicorn", marker = "extra == 'server'", specifier = ">=0.32" },
-]
-provides-extras = ["http", "server", "dev"]
 
 [[package]]
 name = "circumstances-kodama"
@@ -82,7 +65,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "circumstances", editable = "../../circumstances" },
+    { name = "circumstances", git = "https://github.com/aenima-labs/circumstances?tag=v0.1.0" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "pytest", specifier = ">=8.0" },

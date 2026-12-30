@@ -1,4 +1,4 @@
-"""Private Kodama subject plugin implemented only against public contracts."""
+"""Kodama subject plugin implemented only against public contracts."""
 
 from __future__ import annotations
 

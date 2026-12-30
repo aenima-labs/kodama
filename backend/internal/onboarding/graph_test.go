@@ -12,7 +12,7 @@ func testGraphDef() *Definition {
 				{To: "c"}, // unconditional fallback
 			}},
 			{ID: "b", Type: "say", Next: []Edge{{To: "c"}}},
-			{ID: "c", Type: "checkpoint"}, // terminal leaf
+			{ID: "c", Type: "checkpoint"},                // terminal leaf
 			{ID: "helper", Type: "say", OnRequest: true}, // on_request call/return leaf
 		},
 	}

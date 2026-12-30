@@ -290,9 +290,9 @@ func ECRDerivedStyle(anxiety, avoidance float64) string {
 
 // PVQValueScore is one ranked Schwartz value.
 type PVQValueScore struct {
-	Rank int     `json:"rank" yaml:"rank"`
+	Rank  int     `json:"rank" yaml:"rank"`
 	Value string  `json:"value" yaml:"value"`
-	Mean float64 `json:"mean" yaml:"mean"`
+	Mean  float64 `json:"mean" yaml:"mean"`
 }
 
 // RankPVQValues sorts per-value means descending (name ascending on ties)

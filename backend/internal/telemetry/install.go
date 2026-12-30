@@ -9,7 +9,6 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
-	otellog "go.opentelemetry.io/otel/log/global"
 	"go.opentelemetry.io/otel/sdk/log"
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -100,7 +99,7 @@ func Install(ctx context.Context, cfg Config) (func(context.Context) error, erro
 	tp := sdktrace.NewTracerProvider(tpOpts...)
 	lp := log.NewLoggerProvider(lpOpts...)
 	otel.SetTracerProvider(tp)
-	otellog.SetLoggerProvider(lp)
+	otel.SetLoggerProvider(lp)
 	shutdowns = append(shutdowns, tp.Shutdown, lp.Shutdown)
 
 	return func(ctx context.Context) error {

@@ -35,6 +35,8 @@ jobs:
       python: ${{ steps.filter.outputs.python }}
       platform: ${{ steps.filter.outputs.platform }}
       spelling: ${{ steps.filter.outputs.spelling }}
+      evals: ${{ steps.filter.outputs.evals }}
+      diagram: ${{ steps.filter.outputs.diagram }}
     steps:
       - uses: actions/checkout@v5
 
@@ -66,6 +68,15 @@ jobs:
               - 'packages/**'
               - 'backend/**'
               - 'cspell.json'
+              - '.github/workflows/ci.yml'
+            evals:
+              - 'evals/**'
+              - '.github/workflows/ci.yml'
+            diagram:
+              - 'tasks/**'
+              - 'docs/img/**'
+              - 'pyproject.toml'
+              - 'uv.lock'
               - '.github/workflows/ci.yml'
 
   # ---- Go -------------------------------------------------------------------
@@ -172,6 +183,30 @@ jobs:
             ~/go/pkg/mod
             ~/.cache/go-build
           key: go-unit-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('backend/go.sum') }}
+
+  go-lint:
+    name: Go (lint + format)
+    needs: changes
+    if: needs.changes.outputs.backend == 'true' || github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: backend/go.mod
+          cache: false
+
+      - name: Install opus library (needed for pion/opus CGo)
+        run: .github/scripts/install-libopus.sh
+
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@v10
+        with:
+          version: v2.14.0
+          working-directory: backend
 
   # ---- Flutter ---------------------------------------------------------------
 
@@ -296,6 +331,9 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
+      - name: Unit tests
+        run: pnpm test
+
   # ---- Python (audio sidecar) ------------------------------------------------
 
   python:
@@ -322,6 +360,48 @@ jobs:
       - name: Python sidecar tests
         working-directory: infra/audio
         run: python -m pytest test_server.py -v
+
+  # ---- Evals (Circumstances plugin and packs) -----------------------------------
+  # Tests the plugin and validates the packs. It runs no model.
+
+  evals:
+    name: Evals plugin
+    needs: changes
+    if: needs.changes.outputs.evals == 'true' || github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v9.0.0
+        with:
+          enable-cache: true
+          cache-suffix: evals
+
+      - name: Tests
+        working-directory: evals
+        run: uv run --locked pytest -q
+
+  # ---- Component diagram ---------------------------------------------------------
+
+  diagram:
+    name: Component diagram
+    needs: changes
+    if: needs.changes.outputs.diagram == 'true' || github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v9.0.0
+        with:
+          enable-cache: true
+          cache-suffix: diagram
+
+      - name: docs/img matches tasks/_architecture.py
+        run: uv run inv docs.architecture --check
 
   # ---- Spelling ------------------------------------------------------------------
 
@@ -373,7 +453,7 @@ jobs:
   # dependencies are fine.
   ci:
     name: CI
-    needs: [binaries, go, flutter, python, platform, spelling]
+    needs: [binaries, go, go-lint, flutter, python, platform, evals, diagram, spelling]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

@@ -158,10 +158,11 @@ func (k *softKey) authData(rpID string, flags byte, attested bool) []byte {
 		buf.Write(make([]byte, 16))
 		_ = binary.Write(&buf, binary.BigEndian, uint16(len(k.credID)))
 		buf.Write(k.credID)
+		point, _ := k.priv.PublicKey.Bytes() // 0x04, then X and Y
 		cose, _ := cbor.Marshal(map[int]any{
 			1: 2, 3: -7, -1: 1,
-			-2: k.priv.PublicKey.X.FillBytes(make([]byte, 32)),
-			-3: k.priv.PublicKey.Y.FillBytes(make([]byte, 32)),
+			-2: point[1:33],
+			-3: point[33:],
 		})
 		buf.Write(cose)
 	}

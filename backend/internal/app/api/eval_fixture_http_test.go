@@ -27,7 +27,7 @@ func TestEvalFixtureHTTP(t *testing.T) {
 	t.Cleanup(func() { db.Close() })
 
 	cfg := &config.Config{
-		Auth: config.AuthConfig{EvalToken: "dev-eval-token"},
+		Auth:     config.AuthConfig{EvalToken: "dev-eval-token"},
 		Memorome: config.MemoromeConfig{StarterRoot: starter},
 	}
 	mux := http.NewServeMux()
