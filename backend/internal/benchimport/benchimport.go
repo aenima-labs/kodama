@@ -5,7 +5,9 @@
 //
 // Each conversation (LoCoMo) or each question's haystack (LongMemEval) is
 // one eval presence; each session is one compiled page,
-// compiled/sessions/<id>.md, dated by valid_from and valid_to. A question's
+// compiled/sessions/<id>.md, whose valid_to is the session's date: a session
+// can tell of anything up to the day it took place, so a question about
+// March still reaches a session held in April. A question's
 // needed pages are the sessions that hold its evidence, the benchmarks' own
 // session-level labels. Questions with no evidence (LongMemEval's abstention
 // questions) go to a separate file, since recall-bench needs a needed page.
@@ -321,7 +323,8 @@ func rawText(raws ...json.RawMessage) string {
 func (s Session) Metadata() string {
 	m := map[string]any{"title": s.Title, "tags": []string{"session"}}
 	if s.Date != "" {
-		m["valid_from"], m["valid_to"] = s.Date, s.Date
+		// valid_to only: what is told can have happened any time before.
+		m["valid_to"] = s.Date
 	}
 	raw, _ := json.Marshal(m)
 	return string(raw)
