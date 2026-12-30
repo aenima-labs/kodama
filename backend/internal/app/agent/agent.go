@@ -231,23 +231,36 @@ func startVoiceSession(
 		"model_settings", payload.ModelSettings,
 	)
 
+	// A session that cannot start is closed, so the client's join answers at
+	// once instead of waiting for its timeout.
+	abandon := func(msg string, err error) {
+		slog.Error(msg, "session_id", payload.SessionID, "err", err)
+		sessions := handler.Sessions()
+		if sessions == nil {
+			return
+		}
+		if cerr := sessions.Close(context.WithoutCancel(ctx), payload.SessionID); cerr != nil {
+			slog.Error("close session that did not start", "session_id", payload.SessionID, "err", cerr)
+		}
+	}
+
 	// Build this session's STT/TTS clients and LLM/runner set from the merged
 	// (deployment defaults + per-session overrides) settings. Building these
 	// is cheap local construction (no network I/O), so doing it per session
 	// rather than once at worker startup is not a meaningful cost.
 	sttClient, err := provider.BuildSTT(cfg, payload.ModelSettings.STT)
 	if err != nil {
-		slog.Error("failed to build STT client for session", "session_id", payload.SessionID, "err", err)
+		abandon("failed to build STT client for session", err)
 		return
 	}
 	ttsClient, err := provider.BuildTTS(cfg, payload.ModelSettings.TTS)
 	if err != nil {
-		slog.Error("failed to build TTS client for session", "session_id", payload.SessionID, "err", err)
+		abandon("failed to build TTS client for session", err)
 		return
 	}
 	interviewerRunner, friendRunner, err := handler.RunnersForSettings(provider.CascadeRealtime(payload.ModelSettings.Realtime))
 	if err != nil {
-		slog.Error("failed to resolve runners for session", "session_id", payload.SessionID, "err", err)
+		abandon("failed to resolve runners for session", err)
 		return
 	}
 
@@ -378,12 +391,7 @@ func startVoiceSession(
 
 		room, err = kodamalivekit.JoinRoom(lkCfg, payload.Room, "agent-"+payload.SessionID[:8], cb)
 		if err != nil {
-			slog.Error("failed to join livekit room", "err", err)
-			if sessions := handler.Sessions(); sessions != nil {
-				if cerr := sessions.Close(context.Background(), payload.SessionID); cerr != nil {
-					slog.Warn("close session after join failure", "session_id", payload.SessionID, "err", cerr)
-				}
-			}
+			abandon("failed to join livekit room", err)
 			return
 		}
 		defer room.Disconnect()
@@ -486,6 +494,9 @@ func startVoiceSession(
 
 	if err := vs.Run(sessionCtx); err != nil {
 		slog.Error("voice session error", "session_id", payload.SessionID, "err", err)
+	}
+	if err := handler.ForgetSession(context.WithoutCancel(ctx), role, payload.SessionID); err != nil {
+		slog.Warn("forget session history", "session_id", payload.SessionID, "err", err)
 	}
 }
 

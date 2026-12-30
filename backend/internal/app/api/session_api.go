@@ -630,6 +630,19 @@ func registerSessionRoutesJoinTimeout(
 			})
 			return
 		}
+		var failed struct {
+			Error string `json:"error"`
+		}
+		if json.Unmarshal(msg.Data, &failed) == nil && failed.Error != "" {
+			writeSessionAPIError(w, http.StatusBadGateway, sessionAPIError{
+				Error:     "turn_failed",
+				Message:   failed.Error,
+				SessionID: sessionID,
+				Status:    status,
+				Ready:     true,
+			})
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		w.Write(msg.Data)
 	})

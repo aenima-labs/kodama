@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -909,6 +910,82 @@ func TestPostSessionTurn_ReturnsTurnView(t *testing.T) {
 	}
 	if forwarded["user"] != "Hi" || forwarded["kind"] != "user" {
 		t.Fatalf("forwarded = %v", forwarded)
+	}
+}
+
+func TestPostTurn_ReportsAFailedTurn(t *testing.T) {
+	t.Parallel()
+	opts := &natsserver.Options{Port: -1, NoLog: true, NoSigs: true}
+	ns, err := natsserver.NewServer(opts)
+	if err != nil {
+		t.Fatalf("nats server: %v", err)
+	}
+	go ns.Start()
+	if !ns.ReadyForConnections(5e9) {
+		t.Fatal("nats not ready")
+	}
+	t.Cleanup(ns.Shutdown)
+	nc, err := nats.Connect(ns.ClientURL())
+	if err != nil {
+		t.Fatalf("nats connect: %v", err)
+	}
+	t.Cleanup(func() { nc.Close() })
+
+	db, err := data.OpenSQLite(filepath.Join(t.TempDir(), "kodama.db"))
+	if err != nil {
+		t.Fatalf("OpenSQLite: %v", err)
+	}
+	t.Cleanup(func() { db.Close() })
+	cfg := &config.Config{
+		Auth: config.AuthConfig{
+			DonorToken: "dev-donor-token", ListenerToken: "dev-listener-token", EvalToken: "dev-eval-token",
+		},
+		LK: config.LKConfig{URL: "ws://localhost:7880", APIKey: "devkey", APISecret: "devsecret"},
+	}
+	presenceRepo := data.NewPresenceRepo(db)
+	sessions := data.NewSessionRepo(db)
+	mux := http.NewServeMux()
+	registerSessionRoutes(mux, cfg, db, sessions, presenceRepo, nc)
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	ctx := context.Background()
+	evalID, err := presenceRepo.CreateEval(ctx, "Eval", "eval-turn-failed")
+	if err != nil {
+		t.Fatalf("CreateEval: %v", err)
+	}
+	if err := sessions.Create(ctx, data.SessionCreate{
+		ID: "sess-turn-failed", PresenceID: evalID, LivekitRoom: "r",
+		ListenerID: "e1", Role: "listener", TextMode: true,
+	}); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if err := sessions.MarkReady(ctx, "sess-turn-failed"); err != nil {
+		t.Fatalf("MarkReady: %v", err)
+	}
+
+	_, err = nc.Subscribe(harness.TurnSubject("sess-turn-failed"), func(msg *nats.Msg) {
+		_ = msg.Respond([]byte(`{"error":"model unavailable"}`))
+	})
+	if err != nil {
+		t.Fatalf("subscribe: %v", err)
+	}
+
+	body := bytes.NewBufferString(`{"user":"Hi"}`)
+	req, err := http.NewRequest(http.MethodPost, srv.URL+"/v1/sessions/sess-turn-failed/turns", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer dev-eval-token")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusBadGateway || !strings.Contains(string(b), "model unavailable") {
+		t.Fatalf("status = %d body = %s", resp.StatusCode, b)
 	}
 }
 

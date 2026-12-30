@@ -129,8 +129,9 @@ func consumerSpecs() []consumerSpec {
 	return []consumerSpec{
 		{EmbeddingsStream, durable(EmbedConvConsumer, EmbedConvSubject, 30*time.Second, 5, 16)},
 		{EmbeddingsStream, durable(EmbedMemoromeConsumer, EmbedMemoromeSubject, 30*time.Second, 5, 16)},
-		// serial: one memorizer ingest job at a time globally
-		{MaintainStream, durable(MaintainConsumer, MaintainSubject, 5*time.Minute, 3, 1)},
+		// serial: one memorizer ingest job at a time globally. The wait outlasts
+		// the 5 minutes a job may run, so a slow job is not handed out twice.
+		{MaintainStream, durable(MaintainConsumer, MaintainSubject, 6*time.Minute, 3, 1)},
 		{MaintainStream, durable(MediaConsumer, MediaSubject, 2*time.Minute, 3, 4)},
 	}
 }

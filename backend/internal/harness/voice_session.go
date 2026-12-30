@@ -1033,7 +1033,7 @@ func (vs *VoiceSession) Run(ctx context.Context) error {
 			vs.pendingText = ""
 			vs.pendingSince = time.Time{}
 			slog.Info("pending turn wait exceeded with no further speech — forcing response",
-				"session", vs.sessionID, "pending", turnText[:min(len(turnText), 80)])
+				"session", vs.sessionID, "pending_chars", len(turnText))
 			vs.publishAgentState("thinking")
 			if err := vs.respondToTurn(ctx, prov, time.Now(), turnText, "user", true); err != nil {
 				slog.Error("forced pending-turn response error", "session", vs.sessionID, "err", err)
@@ -1285,7 +1285,7 @@ func (vs *VoiceSession) sendIdleNudge(ctx context.Context, prov *provenance.Stat
 		if err != nil {
 			return err
 		}
-		return vs.runSyntheticTurn(ctx, prov, "idle_nudge", vs.sessionID+"-idle_nudge", mat)
+		return vs.runSyntheticTurn(ctx, prov, "idle_nudge", vs.sessionID+idleNudgeKey, mat)
 	})
 }
 
@@ -1295,7 +1295,7 @@ func (vs *VoiceSession) sendMediaNudge(ctx context.Context, prov *provenance.Sta
 		if err != nil {
 			return err
 		}
-		return vs.runSyntheticTurn(ctx, prov, "media_nudge", vs.sessionID+"-media_nudge", mat)
+		return vs.runSyntheticTurn(ctx, prov, "media_nudge", vs.sessionID+mediaNudgeKey, mat)
 	})
 }
 
@@ -1460,7 +1460,7 @@ func (vs *VoiceSession) processTurn(ctx context.Context, utt audio.Utterance, pr
 		vs.publishAgentNotice("Heard nothing — the transcription was empty.")
 		return nil
 	}
-	slog.Info("transcribed", "session", vs.sessionID, "text", text)
+	slog.Info("transcribed", "session", vs.sessionID, "chars", len(text))
 	vs.marks.sttMs = time.Since(turnStart).Milliseconds()
 	// Publish before the silence and end-of-turn gates. A held turn never
 	// reaches respondToTurn, which is otherwise the only place the user
@@ -1578,7 +1578,7 @@ func (vs *VoiceSession) processTurn(ctx context.Context, utt audio.Utterance, pr
 		// says otherwise.
 		if !gates.wantsReply && !directQuestion(text) {
 			slog.Info("questionnaire aside — staying silent",
-				"session", vs.sessionID, "text", text[:min(len(text), 60)])
+				"session", vs.sessionID, "chars", len(text))
 			vs.publishAgentNotice("Heard you, staying quiet — self-portrait form.")
 			vs.publishAgentState("heard_but_silent")
 			vs.abandonOpenTurn()
@@ -1586,7 +1586,7 @@ func (vs *VoiceSession) processTurn(ctx context.Context, utt audio.Utterance, pr
 		}
 		if !gates.wantsReply {
 			slog.Info("questionnaire question — answering",
-				"session", vs.sessionID, "text", text[:min(len(text), 60)])
+				"session", vs.sessionID, "chars", len(text))
 		}
 	case addressGateListener:
 		addressed, classErr := gates.addressed, gates.addrErr
@@ -1607,7 +1607,7 @@ func (vs *VoiceSession) processTurn(ctx context.Context, utt audio.Utterance, pr
 		} else if !addressed {
 			vs.dropSpeculation("not addressed")
 			slog.Info("ambient speech detected — staying silent",
-				"session", vs.sessionID, "text", text[:min(len(text), 60)])
+				"session", vs.sessionID, "chars", len(text))
 			vs.holdUnaddressed(ctx, turnID, text)
 			return nil
 		}
@@ -1632,7 +1632,7 @@ func (vs *VoiceSession) processTurn(ctx context.Context, utt audio.Utterance, pr
 			// verdict rather than trust it, and keep pendingText intact for
 			// the next (already-arriving) chunk.
 			slog.Info("end-of-turn check superseded by new speech — turn stays open",
-				"session", vs.sessionID, "pending", turnText[:min(len(turnText), 80)])
+				"session", vs.sessionID, "pending_chars", len(turnText))
 			return nil
 		}
 		if classErr != nil {
@@ -1642,7 +1642,7 @@ func (vs *VoiceSession) processTurn(ctx context.Context, utt audio.Utterance, pr
 		}
 		if !complete {
 			slog.Info("turn incomplete — awaiting continuation",
-				"session", vs.sessionID, "pending", turnText[:min(len(turnText), 80)])
+				"session", vs.sessionID, "pending_chars", len(turnText))
 			vs.publishAgentNotice("Heard you — waiting in case you're not finished.")
 			return nil
 		}
@@ -1716,7 +1716,11 @@ func (vs *VoiceSession) onHTTPTurn(msg *nats.Msg) {
 		kind = "user"
 	}
 	ctx := context.Background()
-	var err error
+	before, err := vs.storedTurns(ctx)
+	if err != nil {
+		respondTurnError(msg, err)
+		return
+	}
 	switch kind {
 	case "wait":
 		if req.WaitUntil != "idle_nudge" {
@@ -1770,19 +1774,25 @@ func (vs *VoiceSession) onHTTPTurn(msg *nats.Msg) {
 	if err != nil {
 		slog.Error("http turn processing error", "session", vs.sessionID, "err", err)
 	}
-	turn, terr := vs.lastTurnView(ctx)
+	turn, terr := vs.turnViewAfter(ctx, before)
 	if terr != nil {
-		payload, _ := json.Marshal(map[string]string{"error": terr.Error()})
-		_ = msg.Respond(payload)
+		if err != nil {
+			terr = err
+		}
+		respondTurnError(msg, terr)
 		return
 	}
 	b, err := json.Marshal(turn)
 	if err != nil {
-		payload, _ := json.Marshal(map[string]string{"error": err.Error()})
-		_ = msg.Respond(payload)
+		respondTurnError(msg, err)
 		return
 	}
 	_ = msg.Respond(b)
+}
+
+func respondTurnError(msg *nats.Msg, err error) {
+	payload, _ := json.Marshal(map[string]string{"error": err.Error()})
+	_ = msg.Respond(payload)
 }
 
 // scriptedExchange writes one fixed exchange into the conversation without
@@ -1835,16 +1845,28 @@ func (vs *VoiceSession) persistGuardrails(ctx context.Context, st guardrails.Sta
 	return vs.deps.Sessions.SetGuardrails(ctx, vs.sessionID, string(b))
 }
 
-func (vs *VoiceSession) lastTurnView(ctx context.Context) (SessionTurn, error) {
+// storedTurns counts the session's stored turns.
+func (vs *VoiceSession) storedTurns(ctx context.Context) (int, error) {
 	if vs.deps.Sessions == nil {
-		return SessionTurn{}, fmt.Errorf("no session store")
+		return 0, errors.New("no session store")
 	}
+	sess, err := vs.deps.Sessions.Get(ctx, vs.sessionID)
+	if err != nil {
+		return 0, err
+	}
+	return len(sess.Turns), nil
+}
+
+// turnViewAfter is the newest stored turn, as the API returns it. It fails when
+// nothing was stored since the count was before: the newest turn is then an
+// earlier one, and returning it would pass an old answer off as this turn's.
+func (vs *VoiceSession) turnViewAfter(ctx context.Context, before int) (SessionTurn, error) {
 	sess, err := vs.deps.Sessions.Get(ctx, vs.sessionID)
 	if err != nil {
 		return SessionTurn{}, err
 	}
-	if len(sess.Turns) == 0 {
-		return SessionTurn{}, fmt.Errorf("no turns")
+	if len(sess.Turns) <= before {
+		return SessionTurn{}, errors.New("the turn was not stored")
 	}
 	return SessionTurnFromRecord(sess.Turns[len(sess.Turns)-1], len(sess.Turns))
 }
@@ -2100,7 +2122,7 @@ func (vs *VoiceSession) respondToTurn(ctx context.Context, prov *provenance.Stat
 		"cited", prov.HasCitation(),
 		"llm_ttft_ms", out.LLTTTFTMs,
 		"llm_total_ms", out.LLMTotalMs,
-		"reply", out.Reply[:min(len(out.Reply), 80)],
+		"reply_chars", len(out.Reply),
 	)
 	if out.Reply != "" {
 		vs.publishTranscript("agent", out.Reply)
@@ -2457,7 +2479,9 @@ func withSignalCancel(ctx context.Context, sig <-chan struct{}) (context.Context
 	child, cancel := context.WithCancel(ctx)
 	var superseded atomic.Bool
 	stop := make(chan struct{})
+	exited := make(chan struct{})
 	go func() {
+		defer close(exited)
 		select {
 		case <-sig:
 			superseded.Store(true)
@@ -2471,6 +2495,9 @@ func withSignalCancel(ctx context.Context, sig <-chan struct{}) (context.Context
 			close(stop)
 			cancel()
 		}
+		// Wait for the watcher to go. One still waiting to be scheduled could
+		// take the next signal on sig, meant for the guard that follows.
+		<-exited
 		return superseded.Load()
 	}
 	return child, check
@@ -2904,8 +2931,8 @@ func shortAgentError(prefix string, err error) string {
 	if i := strings.Index(detail, "\n"); i >= 0 {
 		detail = detail[:i]
 	}
-	if len(detail) > 160 {
-		detail = detail[:160] + "…"
+	if r := []rune(detail); len(r) > 160 {
+		detail = string(r[:160]) + "…"
 	}
 	return prefix + ": " + detail
 }
