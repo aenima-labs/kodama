@@ -40,7 +40,7 @@ type albertExpectedSpec struct {
 	HexacoFacetScores   map[string]float64            `yaml:"hexaco_facet_scores"`
 	HexacoDomainScores  map[string]float64            `yaml:"hexaco_domain_scores"`
 	MfqFoundationScores map[string]MFQFoundationScore `yaml:"mfq_foundation_scores"`
-	MfqCatchItemsPassed bool                           `yaml:"mfq_catch_items_passed"`
+	MfqCatchItemsPassed bool                          `yaml:"mfq_catch_items_passed"`
 	EcrDimensionScores  struct {
 		AttachmentAnxiety   float64 `yaml:"attachment_anxiety"`
 		AttachmentAvoidance float64 `yaml:"attachment_avoidance"`

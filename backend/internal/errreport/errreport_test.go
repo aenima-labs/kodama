@@ -233,7 +233,7 @@ func TestRepeatedPanicsAreSentOncePerHour(t *testing.T) {
 			panic("bad turn " + r.URL.RawQuery + strings.Repeat("x", 2*maxErrorText))
 		}
 		var m map[string]int
-		m[r.URL.RawQuery] = 1
+		m[r.URL.RawQuery] = 1 //nolint:staticcheck // the panic is the point
 	}))
 	serve := func(target string) {
 		defer func() { _ = recover() }()

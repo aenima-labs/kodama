@@ -3,13 +3,16 @@
 // Package app_integration provides integration tests for the Kodama backend.
 //
 // These tests require the full docker-compose stack to be running:
-//   uv run inv dev.up
+//
+//	uv run inv dev.up
 //
 // Run with:
-//   go test -tags integration -timeout 120s ./internal/app/... -v
+//
+//	go test -tags integration -timeout 120s ./internal/app/... -v
 //
 // Or via the task runner:
-//   uv run inv test.integration
+//
+//	uv run inv test.integration
 package app_integration_test
 
 import (

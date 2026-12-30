@@ -175,7 +175,7 @@ func TestFormatWorkingMemory_EmptyIsEmpty(t *testing.T) {
 }
 
 func TestMaterializeRoundTrip(t *testing.T) {
-	if MaterializeFrom(nil) != nil {
+	if MaterializeFrom(nil) != nil { //nolint:staticcheck // a nil context must be tolerated
 		t.Fatal("nil ctx")
 	}
 	m := NewMaterialize(Turn{})

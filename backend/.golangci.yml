@@ -1,19 +1,35 @@
-linters:
-  enable:
-    - gofmt
-    - govet
-    - errcheck
-    - staticcheck
-    - unused
-    - gosimple
-    - ineffassign
-    - typecheck
+version: "2"
 
-linters-settings:
-  gofmt:
-    simplify: true
+run:
+  build-tags: [sqlite_fts5]
+
+linters:
+  default: none
+  enable: [errcheck, govet, ineffassign, staticcheck, unused]
+  settings:
+    staticcheck:
+      # Bugs and deprecated calls. The style checks (S, ST, QF) are left out.
+      checks: ["SA*"]
+    errcheck:
+      # Nothing useful can be done when these fail: the client has gone, the
+      # process is stopping, the transaction is already closed, or the writer
+      # is an in-memory buffer.
+      exclude-functions:
+        - (*encoding/json.Encoder).Encode
+        - (net/http.ResponseWriter).Write
+        - (*database/sql.Tx).Rollback
+        - (*mime/multipart.Writer).WriteField
+        - (*github.com/nats-io/nats.go.Conn).Drain
+        - (*github.com/nats-io/nats.go.Subscription).Unsubscribe
+  exclusions:
+    presets: [std-error-handling]
+    rules:
+      - path: _test\.go
+        linters: [errcheck]
+
+formatters:
+  enable: [gofmt]
 
 issues:
-  exclude-rules:
-    - path: _test\.go
-      linters: [errcheck]
+  max-issues-per-linter: 0
+  max-same-issues: 0

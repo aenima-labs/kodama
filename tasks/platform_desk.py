@@ -12,7 +12,7 @@ split is Next HMR on the host (:3000) and the `platform` compose service
 uv run inv platform.run          # pnpm dev on :3000, proxies to the Go catalog API :8090
 # Platform evals: platform.eval_runner=http in local.yaml, served by kodama-circumstances-catalog (evals/) on :8091
 uv run inv platform.analyze      # pnpm lint
-uv run inv platform.test         # pnpm lint + typecheck
+uv run inv platform.test         # pnpm lint + typecheck + unit tests
 uv run inv platform.build-web    # pnpm build (standalone output the image copies)
 """
 
@@ -51,7 +51,7 @@ def analyze(c):
 
 @task
 def test(c):
-    """Lint and typecheck the platform."""
+    """Lint, typecheck and test the platform."""
     header(c, "Checking platform...")
     _pnpm(c, "lint")
     _pnpm(c, "typecheck")

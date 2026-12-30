@@ -416,8 +416,8 @@ func Load(root string) (*Definition, error) {
 // cmd/kodama/main.go resolves the config directory: an explicit env var
 // first, then a walk-up search for candidate onboarding/ directories from
 // the current working directory, so `go run ./cmd/kodama` works both from
-// the repo root and from backend/. Loading from the filesystem (rather than
-// go:embed) is deliberate: onboarding/ lives at the repo root, one level
+// the repo root and from backend/. Loading from the filesystem, not
+// with go:embed, is deliberate: onboarding/ lives at the repo root, one level
 // above the backend Go module, which go:embed's ".."-free path model cannot
 // reach — and it keeps content edits (a new on_request node, a fixed typo)
 // from requiring a full rebuild in local dev, matching config/'s behaviour.

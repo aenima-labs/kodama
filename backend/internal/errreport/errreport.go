@@ -83,7 +83,7 @@ func Init(cfg config.SentryConfig, fallbackEnv string) (flush func(), err error)
 		Dsn:              cfg.DSN,
 		Environment:      env,
 		Release:          release,
-		SendDefaultPII:   false,
+		SendDefaultPII:   false, //nolint:staticcheck // deprecated, but keep saying no explicitly
 		EnableTracing:    false,
 		AttachStacktrace: false,
 		BeforeSend:       (&repeats{last: map[string]*lastSent{}}).beforeSend,
