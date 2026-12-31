@@ -320,7 +320,8 @@ CREATE TABLE IF NOT EXISTS device_tokens (
     created_at      INTEGER NOT NULL DEFAULT (unixepoch('now')),
     last_used       INTEGER,
     client_version  TEXT    NOT NULL DEFAULT '',
-    client_platform TEXT    NOT NULL DEFAULT ''
+    client_platform TEXT    NOT NULL DEFAULT '',
+    approved_by     TEXT    NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_device_tokens_hash ON device_tokens (token_hash);
 

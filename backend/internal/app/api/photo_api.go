@@ -45,8 +45,7 @@ func registerPhotoRoutes(mux *http.ServeMux, cfg *config.Config, db *data.DB, pr
 			http.Error(w, "presence not found", http.StatusNotFound)
 			return
 		}
-		if bound, ok := listenerForToken(r.Context(), token); ok && !bound.Admin && bound.PresenceID != "" && bound.PresenceID != presence.ID {
-			http.Error(w, "this passkey opens another presence", http.StatusForbidden)
+		if !opensPresence(w, r, token, presence.ID) {
 			return
 		}
 		path := filepath.Join(memoromeRoot, presence.Slug, "raw", "media", "photos", file)

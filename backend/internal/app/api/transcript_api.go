@@ -43,19 +43,8 @@ func registerTranscriptRoutes(
 	conversations data.ConversationStore,
 ) {
 	mux.HandleFunc("GET /v1/presences/{slug}/transcript", func(w http.ResponseWriter, r *http.Request) {
-		if !hasValidDonorToken(r, cfg) {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return
-		}
-
-		slug := r.PathValue("slug")
-		if !isValidSlug(slug) {
-			http.Error(w, "invalid slug", http.StatusBadRequest)
-			return
-		}
-		presenceID, err := presenceRepo.ResolveSlug(r.Context(), slug)
-		if err != nil {
-			http.Error(w, "presence not found", http.StatusNotFound)
+		presenceID, ok := donorPresence(w, r, cfg, presenceRepo)
+		if !ok {
 			return
 		}
 
@@ -75,6 +64,7 @@ func registerTranscriptRoutes(
 		var before time.Time
 		var beforeID string
 		if raw := r.URL.Query().Get("before"); raw != "" {
+			var err error
 			before, beforeID, err = parseTranscriptCursor(raw)
 			if err != nil {
 				http.Error(w, "invalid before cursor", http.StatusBadRequest)
@@ -86,7 +76,7 @@ func registerTranscriptRoutes(
 			r.Context(), presenceID, transcriptModeDonation, before, beforeID, limit,
 		)
 		if err != nil {
-			slog.Error("page transcript", "slug", slug, "err", err)
+			slog.Error("page transcript", "slug", r.PathValue("slug"), "err", err)
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
 		}

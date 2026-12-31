@@ -119,7 +119,15 @@ func Run(ctx context.Context, cfg *config.Config, db *data.DB, nc *nats.Conn, mo
 		w.Header().Set("Content-Type", "application/json")
 		w.Write([]byte(`{"status":"ok"}`))
 	}
-	mux.Handle("GET /metrics", telemetry.MetricsHandler())
+	mux.HandleFunc("GET /metrics", func(w http.ResponseWriter, r *http.Request) {
+		// Prometheus scrapes from inside. A request that came through the
+		// public front end carries X-Forwarded-For and needs the admin token.
+		if r.Header.Get("X-Forwarded-For") != "" && !hasValidAdminToken(r, cfg) {
+			http.NotFound(w, r)
+			return
+		}
+		telemetry.MetricsHandler().ServeHTTP(w, r)
+	})
 	mux.HandleFunc("GET /v1/version", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]string{

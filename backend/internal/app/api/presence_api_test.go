@@ -23,8 +23,8 @@ func TestScopePresencesKeepsThePasskeyPresence(t *testing.T) {
 	if len(got) != 1 || got[0].Slug != "donor-aina" {
 		t.Fatalf("scoped = %+v", got)
 	}
-	if all := scopePresences(list, ""); len(all) != 2 {
-		t.Fatalf("unscoped = %+v", all)
+	if none := scopePresences(list, ""); len(none) != 0 {
+		t.Fatalf("a token without a presence sees %+v", none)
 	}
 }
 

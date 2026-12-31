@@ -119,8 +119,8 @@ func TestInviteConsumeMintsScopedToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(inv.Code) != 8 {
-		t.Fatalf("code %q should be 8 hex chars", inv.Code)
+	if len(inv.Code) != 16 {
+		t.Fatalf("code %q should be 16 hex chars", inv.Code)
 	}
 
 	raw, role, presenceID, err := s.ConsumeInvite(ctx, inv.Code)

@@ -2,6 +2,10 @@ package api
 
 import (
 	"context"
+	"crypto/subtle"
+	"database/sql"
+	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -31,6 +35,7 @@ type requestCatalog interface {
 	LookupDeviceToken(ctx context.Context, raw string) (catalog.DeviceToken, error)
 	GetListener(ctx context.Context, id string) (catalog.Listener, error)
 	TouchDeviceClient(ctx context.Context, raw, version, platform string) error
+	CloneDeviceToken(ctx context.Context, fromRaw, newRaw string) error
 }
 
 func bindRequestAuth(cfg *config.Config, db *data.DB, cat *catalog.Store) {
@@ -42,10 +47,13 @@ func bindRequestAuth(cfg *config.Config, db *data.DB, cat *catalog.Store) {
 }
 
 func hasValidAdminToken(r *http.Request, cfg *config.Config) bool {
-	if cfg.Auth.AdminToken == "" {
-		return false
-	}
-	return bearerToken(r) == cfg.Auth.AdminToken
+	return isToken(bearerToken(r), cfg.Auth.AdminToken)
+}
+
+// isToken compares a bearer with a configured token in constant time. An empty
+// configured token never matches.
+func isToken(got, configured string) bool {
+	return configured != "" && subtle.ConstantTimeCompare([]byte(got), []byte(configured)) == 1
 }
 
 func bearerToken(r *http.Request) string {
@@ -62,7 +70,9 @@ func stringsEqualFoldPrefix(s, prefix string) bool {
 }
 
 // hasValidDonorToken reports whether r carries a donor-role bearer: the
-// deployment donor_token, or a hashed device token with role=donor.
+// deployment donor_token, or a hashed device token with role=donor. It says
+// nothing about which presence the token opens: a route about one presence
+// uses donorPresence.
 func hasValidDonorToken(r *http.Request, cfg *config.Config) bool {
 	role, ok := approverRole(r, cfg)
 	return ok && role == "donor"
@@ -77,9 +87,9 @@ func approverRole(r *http.Request, cfg *config.Config) (string, bool) {
 		return "", false
 	}
 	switch {
-	case cfg.Auth.DonorToken != "" && token == cfg.Auth.DonorToken:
+	case isToken(token, cfg.Auth.DonorToken):
 		return "donor", true
-	case cfg.Auth.ListenerToken != "" && token == cfg.Auth.ListenerToken:
+	case isToken(token, cfg.Auth.ListenerToken):
 		return "listener", true
 	}
 	role, ok := lookupDeviceRole(r.Context(), token)
@@ -105,6 +115,100 @@ func lookupDeviceRole(ctx context.Context, token string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// deviceScope is the catalog device token behind a bearer. scoped is false for
+// a bearer the catalog does not know: a deployment token (static, eval, admin)
+// or one a QR handoff approved with a deployment token minted. An error means
+// the catalog could not say, and the caller must refuse.
+func deviceScope(ctx context.Context, token string) (t catalog.DeviceToken, scoped bool, err error) {
+	if requestAuth == nil || requestAuth.cat == nil || token == "" {
+		return catalog.DeviceToken{}, false, nil
+	}
+	t, err = requestAuth.cat.LookupDeviceToken(ctx, token)
+	if errors.Is(err, catalog.ErrNotFound) {
+		return catalog.DeviceToken{}, false, nil
+	}
+	if err != nil {
+		return catalog.DeviceToken{}, false, err
+	}
+	return t, true, nil
+}
+
+// opensPresence reports whether a bearer whose role already passed may touch
+// presenceID. A device token opens the presence it was minted for, and an
+// admin passkey's token opens every one. On failure it writes the error
+// response and returns false.
+func opensPresence(w http.ResponseWriter, r *http.Request, token, presenceID string) bool {
+	t, scoped, err := deviceScope(r.Context(), token)
+	if err != nil {
+		slog.Error("look up device token", "err", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return false
+	}
+	if scoped && !t.Admin && t.PresenceID != presenceID {
+		http.Error(w, "this sign-in opens another presence", http.StatusForbidden)
+		return false
+	}
+	return true
+}
+
+// opensSession reports whether a bearer may read or join sess. A device token
+// is held to its presence and role, and a named listener's to their own
+// sessions. On failure it writes the error response and returns false.
+func opensSession(w http.ResponseWriter, r *http.Request, token string, sess data.Session) bool {
+	t, scoped, err := deviceScope(r.Context(), token)
+	if err != nil {
+		slog.Error("look up device token", "err", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return false
+	}
+	if !scoped || t.Admin {
+		return true
+	}
+	if t.PresenceID != sess.PresenceID || t.Role != sess.Role || (t.ListenerID != "" && t.ListenerID != sess.ListenerID) {
+		http.Error(w, "this sign-in does not open that session", http.StatusForbidden)
+		return false
+	}
+	return true
+}
+
+// donorPresence resolves slug for a donor route: the bearer must have the
+// donor role and open this presence. On failure it writes the error response
+// and returns false.
+func donorPresence(w http.ResponseWriter, r *http.Request, cfg *config.Config, presences data.PresenceStore) (string, bool) {
+	return resolveForDonor(w, r, cfg, presences, false)
+}
+
+// donorOrAdminPresence is donorPresence for a route the platform calls too,
+// with the admin token.
+func donorOrAdminPresence(w http.ResponseWriter, r *http.Request, cfg *config.Config, presences data.PresenceStore) (string, bool) {
+	return resolveForDonor(w, r, cfg, presences, true)
+}
+
+func resolveForDonor(w http.ResponseWriter, r *http.Request, cfg *config.Config, presences data.PresenceStore, allowAdmin bool) (string, bool) {
+	admin := allowAdmin && hasValidAdminToken(r, cfg)
+	if !admin && !hasValidDonorToken(r, cfg) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return "", false
+	}
+	slug := r.PathValue("slug")
+	if !isValidSlug(slug) {
+		http.Error(w, "invalid slug", http.StatusBadRequest)
+		return "", false
+	}
+	presenceID, err := presences.ResolveSlug(r.Context(), slug)
+	if err != nil {
+		if !errors.Is(err, sql.ErrNoRows) && !errors.Is(err, catalog.ErrNotFound) {
+			slog.Warn("resolve presence", "slug", slug, "err", err)
+		}
+		http.Error(w, "presence not found", http.StatusNotFound)
+		return "", false
+	}
+	if !admin && !opensPresence(w, r, bearerToken(r), presenceID) {
+		return "", false
+	}
+	return presenceID, true
 }
 
 // namedListeners is the platform catalog's listeners, or nil without one.
@@ -189,22 +293,21 @@ func resolveSessionReader(cfg *config.Config, db *data.DB, ctx context.Context, 
 	if ok {
 		return isEval, false, true
 	}
-	if token != "" && cfg.Auth.AdminToken != "" && token == cfg.Auth.AdminToken {
+	if isToken(token, cfg.Auth.AdminToken) {
 		return false, true, true
 	}
 	return false, false, false
 }
 
 func resolveRole(cfg *config.Config, db *data.DB, ctx context.Context, token string) (role string, isEval bool, ok bool) {
-	switch token {
-	case cfg.Auth.DonorToken:
+	switch {
+	case token == "":
+		return "", false, false
+	case isToken(token, cfg.Auth.DonorToken):
 		return "donor", false, true
-	case cfg.Auth.ListenerToken:
+	case isToken(token, cfg.Auth.ListenerToken):
 		return "listener", false, true
-	case cfg.Auth.EvalToken:
-		if cfg.Auth.EvalToken == "" {
-			return "", false, false
-		}
+	case isToken(token, cfg.Auth.EvalToken):
 		return "listener", true, true
 	}
 	if validScopedEvalCapability(cfg.Auth.EvalToken, token, time.Now().UTC()) {

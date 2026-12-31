@@ -193,3 +193,38 @@ func TestPasskeyAdminReachesItsTokens(t *testing.T) {
 		t.Fatalf("admin on a revoked passkey: %v", err)
 	}
 }
+
+func TestCloneDeviceTokenKeepsScopeAndEndsWithThePasskey(t *testing.T) {
+	s := openStore(t)
+	ctx := context.Background()
+	p := catalog.Presence{ID: uuid.NewString(), Slug: "clone-" + uuid.NewString()[:8], DisplayName: "Clone"}
+	if err := s.InsertPresence(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.DeletePresence(ctx, p.ID) })
+	inv, err := s.CreateInvite(ctx, p.ID, "donor", "test", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	enrolled, err := s.CompleteRegistration(ctx, inv.ID, []byte("h"), []byte(uuid.NewString()), []byte(`{}`), "Phone")
+	if err != nil {
+		t.Fatal(err)
+	}
+	browser := uuid.NewString()
+	if err := s.CloneDeviceToken(ctx, enrolled.Token, browser); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.LookupDeviceToken(ctx, browser)
+	if err != nil || got.Role != "donor" || got.PresenceID != p.ID {
+		t.Fatalf("clone = %+v, %v", got, err)
+	}
+	if err := s.RevokePasskey(ctx, enrolled.Passkey.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.LookupDeviceToken(ctx, browser); !errors.Is(err, catalog.ErrNotFound) {
+		t.Fatalf("clone after revoke: %v", err)
+	}
+	if err := s.CloneDeviceToken(ctx, enrolled.Token, uuid.NewString()); !errors.Is(err, catalog.ErrNotFound) {
+		t.Fatalf("clone of a revoked token: %v", err)
+	}
+}

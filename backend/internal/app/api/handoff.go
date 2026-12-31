@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -134,9 +135,8 @@ func registerHandoffRoutes(mux *http.ServeMux, cfg *config.Config, db *data.DB) 
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
 		}
-		tokenID := uuid.NewString()
-		if err := data.InsertDeviceToken(r.Context(), db, tokenID, raw, h.Role); err != nil {
-			slog.Error("handoff: insert device token", "err", err)
+		if err := mintHandoffToken(r.Context(), db, bearerToken(r), raw, h.Role); err != nil {
+			slog.Error("handoff: mint device token", "err", err)
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
 		}
@@ -147,6 +147,21 @@ func registerHandoffRoutes(mux *http.ServeMux, cfg *config.Config, db *data.DB) 
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
+}
+
+// mintHandoffToken stores the browser's token. It opens exactly what the
+// approving phone's does: a phone signed in with its own device token passes
+// on that token's presence, listener and passkey, and one that holds a
+// deployment token passes on the role alone.
+func mintHandoffToken(ctx context.Context, db *data.DB, approver, raw, role string) error {
+	_, scoped, err := deviceScope(ctx, approver)
+	if err != nil {
+		return err
+	}
+	if scoped {
+		return requestAuth.cat.CloneDeviceToken(ctx, approver, raw)
+	}
+	return data.InsertDeviceToken(ctx, db, uuid.NewString(), raw, role)
 }
 
 func randomHandoffCode() (string, error) {
