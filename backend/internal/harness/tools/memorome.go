@@ -219,7 +219,7 @@ func RecallListener(ctx adkagent.Context, input RecallListenerInput) (RecallList
 			When:    t.CreatedAt.Format("2006-01-02"),
 		})
 	}
-	slog.Debug("recall_listener", "query", input.Query, "results", len(out.Turns))
+	slog.Debug("recall_listener", "query_chars", len(input.Query), "results", len(out.Turns))
 	return out, nil
 }
 

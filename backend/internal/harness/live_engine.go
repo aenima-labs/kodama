@@ -905,7 +905,7 @@ func (ls *liveSession) answerTool(ctx context.Context, conn LiveConn, t *liveTur
 		slog.Warn("live: tool response", "session", vs.sessionID, "tool", fc.Name, "err", err)
 	}
 	_, failed := result["error"]
-	slog.Info("live: tool answered", "session", vs.sessionID, "tool", fc.Name, "args", fc.Args,
+	slog.Info("live: tool answered", "session", vs.sessionID, "tool", fc.Name,
 		"ms", time.Since(start).Milliseconds(), "failed", failed)
 }
 

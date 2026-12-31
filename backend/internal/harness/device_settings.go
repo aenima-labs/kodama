@@ -450,15 +450,6 @@ func targetListenMode(text string, hits []listenModeHit) (string, bool) {
 	return "", false
 }
 
-func clipSettingsReply(reply string) string {
-	reply = strings.TrimSpace(reply)
-	const max = 160
-	if len(reply) <= max {
-		return reply
-	}
-	return reply[:max]
-}
-
 // settingsOutcome is the spoken confirmation and whether the client should
 // apply a new value. current is the session's last device mode.
 func settingsOutcome(cmd settingsCommand, current string) (sentence string, apply bool) {
@@ -534,7 +525,7 @@ func (vs *VoiceSession) maybeHandleDeviceSettings(ctx context.Context, text stri
 	}
 	cmd := parseSettingsCommand(reply)
 	if !cmd.isCommand() {
-		slog.Info("settings classifier declined", "session", vs.sessionID, "reply", clipSettingsReply(reply))
+		slog.Info("settings classifier declined", "session", vs.sessionID, "reply_chars", len(reply))
 		return settingsIgnored, nil
 	}
 	vs.pendingText = ""

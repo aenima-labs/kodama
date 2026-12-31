@@ -10,8 +10,10 @@ package catalog
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	_ "embed"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"time"
@@ -96,6 +98,20 @@ var addedColumns = []struct{ table, column, ddl string }{
 	{"invites", "emailed_at", `ALTER TABLE invites ADD COLUMN emailed_at TIMESTAMPTZ`},
 }
 
+// schemaDigest identifies the schema this build applies.
+func schemaDigest() string {
+	h := sha256.New()
+	h.Write([]byte(schemaSQL))
+	for _, c := range addedColumns {
+		h.Write([]byte(c.ddl))
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// applySchema brings the database to this build's schema, and does nothing
+// when the last build to apply one applied the same. The skip matters: even
+// ALTER TABLE ... IF NOT EXISTS locks its table exclusively, so a service
+// that starts while another is writing could deadlock with it.
 func applySchema(ctx context.Context, db *sql.DB) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -104,6 +120,22 @@ func applySchema(ctx context.Context, db *sql.DB) error {
 	defer tx.Rollback()
 	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, schemaLockKey); err != nil {
 		return fmt.Errorf("catalog: schema lock: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `
+		CREATE TABLE IF NOT EXISTS schema_applied (
+			only_row BOOLEAN PRIMARY KEY DEFAULT true CHECK (only_row),
+			digest   TEXT NOT NULL
+		)`); err != nil {
+		return fmt.Errorf("catalog: schema record: %w", err)
+	}
+	digest := schemaDigest()
+	var applied string
+	err = tx.QueryRowContext(ctx, `SELECT digest FROM schema_applied`).Scan(&applied)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("catalog: read schema record: %w", err)
+	}
+	if applied == digest {
+		return tx.Commit()
 	}
 	if _, err := tx.ExecContext(ctx, schemaSQL); err != nil {
 		return fmt.Errorf("catalog: apply schema: %w", err)
@@ -122,6 +154,11 @@ func applySchema(ctx context.Context, db *sql.DB) error {
 		if _, err := tx.ExecContext(ctx, c.ddl); err != nil {
 			return fmt.Errorf("catalog: add %s.%s: %w", c.table, c.column, err)
 		}
+	}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO schema_applied (digest) VALUES ($1)
+		ON CONFLICT (only_row) DO UPDATE SET digest = EXCLUDED.digest`, digest); err != nil {
+		return fmt.Errorf("catalog: record schema: %w", err)
 	}
 	return tx.Commit()
 }

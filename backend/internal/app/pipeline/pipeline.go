@@ -3,6 +3,7 @@ package pipeline
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -171,8 +172,11 @@ func embedConversation(ctx context.Context, id string, repo *data.ConversationRe
 	err := repo.DB().QueryRow(ctx,
 		`SELECT content_text FROM conversations WHERE id = ? AND embedding IS NULL`, id,
 	).Scan(&text)
-	if err != nil {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil // already embedded or not found
+	}
+	if err != nil {
+		return fmt.Errorf("embed conversation: %w", err)
 	}
 	vec, err := memorome.EmbedText(ctx, emb, text)
 	if err != nil {

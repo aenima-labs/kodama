@@ -555,6 +555,26 @@ func (h *SessionHandler) StoreGuardedReply(ctx context.Context, role, sessionID,
 	return nil
 }
 
+// Nudges run on conversations of their own beside the session's.
+const (
+	idleNudgeKey  = "-idle_nudge"
+	mediaNudgeKey = "-media_nudge"
+)
+
+// ForgetSession drops the model's in-memory history of an ended session. The
+// stored turns stay in the database.
+func (h *SessionHandler) ForgetSession(ctx context.Context, role, sessionID string) error {
+	if h == nil || h.sessionSvc == nil || sessionID == "" {
+		return nil
+	}
+	app := adkAppForRole(role)
+	var errs []error
+	for _, key := range []string{sessionID, sessionID + idleNudgeKey, sessionID + mediaNudgeKey} {
+		errs = append(errs, dropADKFork(ctx, h.sessionSvc, app, key))
+	}
+	return errors.Join(errs...)
+}
+
 // AppendScriptedExchange appends a human utterance and a reply to the
 // model's conversation history for a session, creating the history when
 // the session has had no turn yet. Later turns see the pair as an ordinary
