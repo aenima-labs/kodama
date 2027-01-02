@@ -155,12 +155,21 @@ func opensPresence(w http.ResponseWriter, r *http.Request, token, presenceID str
 
 // opensSession reports whether a bearer may read or join sess. A device token
 // is held to its presence and role, and a named listener's to their own
-// sessions. On failure it writes the error response and returns false.
+// sessions. No donor bearer opens a listener's session, whichever presence it
+// opens. On failure it writes the error response and returns false.
 func opensSession(w http.ResponseWriter, r *http.Request, token string, sess data.Session) bool {
 	t, scoped, err := deviceScope(r.Context(), token)
 	if err != nil {
 		slog.Error("look up device token", "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
+		return false
+	}
+	role := t.Role
+	if !scoped && requestAuth != nil {
+		role, _ = approverRole(r, requestAuth.cfg)
+	}
+	if role == "donor" && sess.Role == "listener" {
+		http.Error(w, "what a listener said is not open to donors", http.StatusForbidden)
 		return false
 	}
 	if !scoped || t.Admin {

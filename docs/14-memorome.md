@@ -69,6 +69,7 @@ Donor pages stay at `compiled/events/…` (not `compiled/donor/`) so eval cases'
 | `memorome_read` / `memorome_list` | A listener session reads no other listener's folder; a donor session no listener folder |
 | Interaction ingest | Writes only `compiled/kodama/listeners/<listener>/` for the session's listener |
 | Donation ingest | Must not write `compiled/kodama/` |
+| Donor app (memorome files, stored sessions) | No transcript of a listener session, nothing under `compiled/kodama/` or `compiled/listeners/`. Operators read them on the platform |
 | `cite` | Donor compiled paths only for biographical claims |
 | Listeners | Named catalog records (name, relationship) bound to a presence by a passkey; no per-listener presence, no listener material uploads, no new `compiled/listeners/<uuid>.md` |
 
