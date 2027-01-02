@@ -51,7 +51,7 @@ The Elias starter memorome (`data/memorome-starter/donor-elias/`) is a hand-auth
 | Starter memorome bootstrap | `uv run inv memorome.bootstrap --donor=donor-elias` (or `donor-aina`) |
 | Memorizer ingest | One LLM pass per settled session; the write tools refuse damaging writes and silent overwrites ([`14-memorome.md`](14-memorome.md) §4) |
 | Voids | Template and contradiction voids offered to the interviewer ([`14-memorome.md`](14-memorome.md) §5) |
-| Memorome review (compiled + raw) | `memorome_browser_screen.dart` |
+| Memorome review (compiled + raw, without what listeners said) | `memorome_browser_screen.dart` |
 | Photo / video staging upload | Staging review + vision draft + Kodama overlay; confirm writes `raw/media/` |
 
 Only photos and videos can be donated as media; L2 interview modules are not yet a guided sequence.

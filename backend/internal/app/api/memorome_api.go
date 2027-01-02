@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -32,9 +34,9 @@ type MemoromeFileEntry struct {
 //	GET  /v1/memoromes/{slug}/media          — list media items (JSON)
 //	POST /v1/memoromes/{slug}/media          — upload a media file (multipart)
 //
-// They show the donor's own files and what every listener said, so they need
-// a donor bearer that opens this presence, or the platform's admin token.
-// Listeners hear the memorome through the guide, never as files.
+// They need a donor bearer that opens this presence, or the platform's admin
+// token. A donor does not see what listeners said (donorView); the admin token
+// does. Listeners hear the memorome through the guide, never as files.
 func registerMemoromeRoutes(mux *http.ServeMux, cfg *config.Config, db *data.DB, presenceRepo data.PresenceStore, mediaStore data.MediaStore, staging data.MediaStagingStore, js jetstream.JetStream) {
 	memoromeRoot := config.MemoromeRoot()
 	// /v1/wikis aliases stay until the next TestFlight build ships.
@@ -44,7 +46,8 @@ func registerMemoromeRoutes(mux *http.ServeMux, cfg *config.Config, db *data.DB,
 	}
 
 	register("GET /v1/memoromes/{slug}/tree", func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := donorOrAdminPresence(w, r, cfg, presenceRepo); !ok {
+		presenceID, ok := donorOrAdminPresence(w, r, cfg, presenceRepo)
+		if !ok {
 			return
 		}
 		slug := r.PathValue("slug")
@@ -53,12 +56,22 @@ func registerMemoromeRoutes(mux *http.ServeMux, cfg *config.Config, db *data.DB,
 			http.Error(w, fmt.Sprintf("tree error: %v", err), http.StatusInternalServerError)
 			return
 		}
+		if !hasValidAdminToken(r, cfg) {
+			view, err := newDonorView(r.Context(), db, filepath.Join(memoromeRoot, slug), presenceID)
+			if err != nil {
+				slog.Error("memorome tree: read sessions", "slug", slug, "err", err)
+				http.Error(w, "internal error", http.StatusInternalServerError)
+				return
+			}
+			entries = slices.DeleteFunc(entries, func(e MemoromeFileEntry) bool { return !view.shows(e.Path) })
+		}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(entries)
 	})
 
 	register("GET /v1/memoromes/{slug}/file", func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := donorOrAdminPresence(w, r, cfg, presenceRepo); !ok {
+		presenceID, ok := donorOrAdminPresence(w, r, cfg, presenceRepo)
+		if !ok {
 			return
 		}
 		slug := r.PathValue("slug")
@@ -80,6 +93,18 @@ func registerMemoromeRoutes(mux *http.ServeMux, cfg *config.Config, db *data.DB,
 		if err != nil || fi.IsDir() {
 			http.Error(w, "file not found", http.StatusNotFound)
 			return
+		}
+		if !hasValidAdminToken(r, cfg) {
+			view, err := newDonorView(r.Context(), db, filepath.Join(memoromeRoot, slug), presenceID)
+			if err != nil {
+				slog.Error("memorome file: read sessions", "slug", slug, "err", err)
+				http.Error(w, "internal error", http.StatusInternalServerError)
+				return
+			}
+			if !view.shows(relPath) {
+				http.Error(w, "file not found", http.StatusNotFound)
+				return
+			}
 		}
 
 		ct := mime.TypeByExtension(filepath.Ext(absPath))
